@@ -21,10 +21,13 @@ struct Dependency {
     std::string git = {}, rev = {}, subdir = {};
     std::string git_rev_spec = {}, git_tag = {}, git_branch = {}, git_package = {},
                 resolved_tag = {};
+    // G0.2: registry dependency source fields (`foo = "^1.2"` or `{ version = ..., registry = ... }`).
+    std::string registry = {}, registry_package = {}, archive_sha256 = {};
     // H5.3a slice 2: `features = [..]` / `default_features = false` of the requirement.
     std::vector<std::string> features = {};
     bool default_features = true;
     bool is_git_source = false;
+    bool is_registry_source = false;
 };
 // R6a.9e (D-C236 / D-C237): one `[c-import.<name>]` table. `header` / `includes` are canonical
 // paths inside the package root; `module` is the import path (`c::<name>` by default) with
@@ -127,6 +130,8 @@ struct Package {
     // `subdir` is its directory inside the checkout (empty at the checkout root).
     std::string git, rev, checksum, subdir;
     std::vector<std::string> git_tags, git_branches;
+    // G0.2: set when the package comes from a package registry (`source = "registry"` row).
+    std::string registry, archive_sha256;
     std::map<std::string, Dependency> requirements;
     std::map<std::string, std::string> dependencies;
     // H1.3a: `[profile.dev]` / `[profile.release]` `debug` (none|lines|full; empty = unset).
@@ -277,6 +282,8 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra = {});
 struct AddSource {
     fs::path path;
     std::string git, rev, tag, branch, version, subdir, package;
+    std::string registry;
+    bool is_registry = false;
 };
 // Writes the requirement into the manifest and re-resolves the lock (git: fetched unless
 // `offline`). The same source again only re-resolves; `locked` refuses any change.

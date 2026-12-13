@@ -19,6 +19,7 @@
 #include "process_tuning.hpp"
 #include "progress.hpp"
 #include "project.hpp"
+#include "registry_source.hpp"
 #include "stack.hpp"
 
 #include <algorithm>
@@ -535,6 +536,9 @@ struct Report {
     bool bench_ran = false;
     std::vector<std::string> copied_artifacts;
     MigrationSummary migration;
+    std::optional<cp::PublishSummary> publish_summary;
+    std::vector<std::pair<std::string, std::string>> owners_list;
+    bool owners_listed = false;
     void emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const {
         crux::progress::stop(); // the report never lands on the progress line
         if (!json) {
@@ -684,6 +688,31 @@ struct Report {
             std::cout << ",\"warnings\":[";
             for (size_t i = 0; i < graph->warnings.size(); ++i) {
                 std::cout << (i ? "," : "") << crux::json_string(graph->warnings[i]);
+            }
+            std::cout << ']';
+        }
+        if (publish_summary) {
+            std::cout << ",\"publish\":{\"name\":" << crux::json_string(publish_summary->name)
+                      << ",\"version\":" << crux::json_string(publish_summary->version)
+                      << ",\"registry\":" << crux::json_string(publish_summary->registry)
+                      << ",\"archive_sha256\":"
+                      << crux::json_string(publish_summary->archive_sha256)
+                      << ",\"tree_blake3\":" << crux::json_string(publish_summary->tree_blake3)
+                      << ",\"uncompressed_bytes\":" << publish_summary->uncompressed_bytes
+                      << ",\"compressed_bytes\":" << publish_summary->compressed_bytes
+                      << ",\"dry_run\":" << (publish_summary->dry_run ? "true" : "false")
+                      << ",\"files\":[";
+            for (size_t i = 0; i < publish_summary->files.size(); ++i) {
+                std::cout << (i ? "," : "") << crux::json_string(publish_summary->files[i]);
+            }
+            std::cout << "]}";
+        }
+        if (owners_listed) {
+            std::cout << ",\"owners\":[";
+            for (size_t i = 0; i < owners_list.size(); ++i) {
+                std::cout << (i ? "," : "") << "{\"github_login\":"
+                          << crux::json_string(owners_list[i].first) << ",\"added_at\":"
+                          << crux::json_string(owners_list[i].second) << '}';
             }
             std::cout << ']';
         }
@@ -2329,9 +2358,13 @@ void help() {
         << "  " << cli << " new DIRECTORY [--lib]\n"
         << "  " << cli << " migrate [--dry-run] [--manifest-path PATH] [--format json]\n"
         << "  " << cli
-        << " add ALIAS --path DIRECTORY | --git URL (--rev HASH | --tag TAG | --branch BRANCH | "
-           "--version REQ) [--subdir DIR | --package PKG]\n"
+        << " add PKG[@VER] [VER] [--registry R] | ALIAS --path DIR | --git URL ...\n"
         << "  " << cli << " update [ALIAS] [--manifest-path PATH] [--offline]\n"
+        << "  " << cli << " login [--registry R] [--device | --token [TOK]]\n"
+        << "  " << cli << " logout [--registry R]\n"
+        << "  " << cli << " publish [--dry-run] [--allow-dirty] [--registry R]\n"
+        << "  " << cli << " yank [--undo] PKG@VER [--reason R] [--registry R]\n"
+        << "  " << cli << " owner (add|remove|list) PKG [LOGIN] [--registry R]\n"
         << "  " << cli
         << " fetch|check|build|run|test|plan [--manifest-path PATH] [--locked] [--offline]\n"
         << "  " << cli << " check [--lint] [--doc-check] [--test] [--deny-warnings]\n"
@@ -2767,6 +2800,10 @@ int run_project(int argc, char** argv) {
         std::string git_url, git_rev, git_tag, git_branch, git_version, git_subdir, git_package;
         bool has_git_url = false, has_git_rev = false, has_git_tag = false, has_git_branch = false,
              has_git_version = false, has_git_subdir = false, has_git_package = false;
+        std::string registry_opt, login_token_val, yank_reason, owner_add_login,
+            owner_remove_login;
+        bool has_login_device = false, has_login_token = false, allow_dirty = false,
+             yank_undo = false, owner_list = false;
         // RF2.d.5 (F-040): forwarded to cruxc; the flags win over `[lib]` deny-panic-from /
         // panic-allowlist.
         std::vector<std::string> deny_panic_from;
@@ -3050,6 +3087,32 @@ int run_project(int argc, char** argv) {
                 check_tests = true;
             } else if (arg == "--dry-run") {
                 dry_run = true;
+            } else if (arg == "--allow-dirty") {
+                allow_dirty = true;
+            } else if (arg == "--registry" || arg.starts_with("--registry=")) {
+                registry_opt = arg == "--registry" ? value() : arg.substr(11);
+                if (registry_opt.empty()) {
+                    throw cp::Error("PKG0001", "--registry takes a registry URL or name");
+                }
+            } else if (arg == "--device") {
+                has_login_device = true;
+            } else if (arg == "--token" || arg.starts_with("--token=")) {
+                has_login_token = true;
+                if (arg.starts_with("--token=")) {
+                    login_token_val = arg.substr(8);
+                } else if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with('-')) {
+                    login_token_val = argv[++i];
+                }
+            } else if (arg == "--undo") {
+                yank_undo = true;
+            } else if (arg == "--reason" || arg.starts_with("--reason=")) {
+                yank_reason = arg == "--reason" ? value() : arg.substr(9);
+            } else if (arg == "--add" || arg.starts_with("--add=")) {
+                owner_add_login = arg == "--add" ? value() : arg.substr(6);
+            } else if (arg == "--remove" || arg.starts_with("--remove=")) {
+                owner_remove_login = arg == "--remove" ? value() : arg.substr(9);
+            } else if (arg == "--list") {
+                owner_list = true;
             } else if (arg == "--apply" || arg == "--no-dry-run") {
                 apply_flag = true;
             } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
@@ -3195,8 +3258,17 @@ int run_project(int argc, char** argv) {
             (!panic_allowlist.empty() && deny_panic_from.empty()) ||
             ((lint_check || doc_check || check_tests || deny_warnings) && !check_or_lint) ||
             (check_conventions && report.command != "doc" && !check_or_lint) ||
-            (dry_run && report.command != "fix" && report.command != "migrate") ||
+            (dry_run && report.command != "fix" && report.command != "migrate" &&
+             report.command != "publish") ||
             (dry_run && apply_flag) ||
+            (!registry_opt.empty() && report.command != "login" && report.command != "logout" &&
+             report.command != "publish" && report.command != "yank" &&
+             report.command != "owner" && report.command != "add") ||
+            ((has_login_device || has_login_token) && report.command != "login") ||
+            (allow_dirty && report.command != "publish") ||
+            ((yank_undo || !yank_reason.empty()) && report.command != "yank") ||
+            ((!owner_add_login.empty() || !owner_remove_login.empty() || owner_list) &&
+             report.command != "owner") ||
             ((has_migrate || apply_flag || !diagnostics_json_path.empty()) &&
              report.command != "fix") ||
             (!diagnostics_json_path.empty() && !has_migrate) ||
@@ -3341,24 +3413,227 @@ int run_project(int argc, char** argv) {
             }
             return 0;
         }
+        if (report.command == "login") {
+            if (!positional.empty() || (has_login_device && has_login_token)) {
+                throw cp::Error(
+                    "PKG0001", "login takes [--registry R] and at most one of --device | --token");
+            }
+            fs::path proj_root;
+            try {
+                proj_root = cp::discover(manifest);
+            } catch (...) {
+            }
+            const auto cfg =
+                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            std::string who;
+            if (has_login_token) {
+                std::string tok = login_token_val;
+                if (tok.empty()) {
+                    std::getline(std::cin, tok);
+                }
+                while (!tok.empty() && (tok.back() == '\r' || tok.back() == '\n' ||
+                                        tok.back() == ' ' || tok.back() == '\t')) {
+                    tok.pop_back();
+                }
+                if (tok.empty()) {
+                    throw cp::Error("PKG0001", "no token provided on --token or stdin");
+                }
+                who = cp::registry_whoami(cfg, tok);
+                cp::save_registry_token(cfg, tok);
+            } else if (has_login_device) {
+                who = cp::registry_login_device(cfg);
+            } else {
+                who = cp::registry_login_browser(cfg);
+            }
+            if (!report.json && !report.quiet) {
+                std::cout << "Logged in to " << cfg.canonical_url << " as " << who << "\n";
+            }
+            report.emit(0);
+            return 0;
+        }
+        if (report.command == "logout") {
+            if (!positional.empty()) {
+                throw cp::Error("PKG0001", "logout takes [--registry R] with no positional args");
+            }
+            fs::path proj_root;
+            try {
+                proj_root = cp::discover(manifest);
+            } catch (...) {
+            }
+            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, true, false);
+            const bool removed = cp::remove_registry_token(cfg);
+            if (!report.json && !report.quiet) {
+                std::cout << (removed ? "Removed credentials for " : "Not logged in to ")
+                          << cfg.canonical_url << "\n";
+            }
+            report.emit(0);
+            return 0;
+        }
+        if (report.command == "publish") {
+            if (!positional.empty()) {
+                throw cp::Error("PKG0001",
+                                "publish takes no positional arguments (use [--dry-run] [--allow-dirty] [--registry R])");
+            }
+            const auto root = cp::discover(manifest);
+            auto summary = cp::registry_publish(root, registry_opt, dry_run, allow_dirty);
+            if (!report.json && !report.quiet) {
+                if (summary.dry_run) {
+                    std::cout << "Dry-run publish " << summary.name << " " << summary.version
+                              << " (" << summary.files.size() << " files, "
+                              << summary.uncompressed_bytes << " bytes raw, "
+                              << summary.compressed_bytes << " bytes .tar.gz)\n"
+                              << "archive_sha256: " << summary.archive_sha256 << "\n"
+                              << "tree_checksum:  " << summary.tree_blake3 << "\n";
+                    for (const auto& f : summary.files) {
+                        std::cout << "  " << f << "\n";
+                    }
+                } else {
+                    std::cout << "Published " << summary.name << " " << summary.version << " to "
+                              << summary.registry << " (" << summary.archive_sha256 << ")\n";
+                }
+            }
+            report.publish_summary = std::move(summary);
+            report.emit(0);
+            return 0;
+        }
+        if (report.command == "yank") {
+            if (positional.size() != 1) {
+                throw cp::Error("PKG0001", "yank requires <PKG>@<VER> [--undo] [--reason R]");
+            }
+            const auto at = positional[0].find('@');
+            if (at == std::string::npos || at == 0 || at + 1 >= positional[0].size()) {
+                throw cp::Error("PKG0001", "yank target must be <PKG>@<VER>");
+            }
+            const std::string pkg_name = positional[0].substr(0, at);
+            const std::string ver = positional[0].substr(at + 1);
+            fs::path proj_root;
+            try {
+                proj_root = cp::discover(manifest);
+            } catch (...) {
+            }
+            const auto cfg =
+                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            cp::registry_yank(cfg, pkg_name, ver, yank_undo, yank_reason);
+            if (!report.json && !report.quiet) {
+                std::cout << (yank_undo ? "Unyanked " : "Yanked ") << pkg_name << "@" << ver
+                          << " on " << cfg.canonical_url << "\n";
+            }
+            report.emit(0);
+            return 0;
+        }
+        if (report.command == "owner") {
+            std::string op;
+            std::string pkg_name;
+            std::string target_login;
+            if (!owner_add_login.empty() || !owner_remove_login.empty() || owner_list) {
+                if (positional.size() != 1 ||
+                    (!owner_add_login.empty() && !owner_remove_login.empty()) ||
+                    (owner_list && (!owner_add_login.empty() || !owner_remove_login.empty()))) {
+                    throw cp::Error("PKG0001",
+                                    "owner requires (--add LOGIN | --remove LOGIN | --list) PKG");
+                }
+                pkg_name = positional[0];
+                if (!owner_add_login.empty()) {
+                    op = "add";
+                    target_login = owner_add_login;
+                } else if (!owner_remove_login.empty()) {
+                    op = "remove";
+                    target_login = owner_remove_login;
+                } else {
+                    op = "list";
+                }
+            } else if (!positional.empty() &&
+                       (positional[0] == "add" || positional[0] == "remove" ||
+                        positional[0] == "list")) {
+                op = positional[0];
+                if (op == "list") {
+                    if (positional.size() != 2) {
+                        throw cp::Error("PKG0001", "owner list requires PKG");
+                    }
+                    pkg_name = positional[1];
+                } else {
+                    if (positional.size() != 3) {
+                        throw cp::Error("PKG0001", "owner " + op + " requires PKG GITHUB_LOGIN");
+                    }
+                    pkg_name = positional[1];
+                    target_login = positional[2];
+                }
+            } else {
+                throw cp::Error(
+                    "PKG0001",
+                    "owner requires (add|remove|list) PKG [LOGIN] or (--add|--remove|--list) PKG");
+            }
+            fs::path proj_root;
+            try {
+                proj_root = cp::discover(manifest);
+            } catch (...) {
+            }
+            const auto cfg =
+                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            if (op == "list") {
+                report.owners_list = cp::registry_owners(cfg, pkg_name);
+                report.owners_listed = true;
+                if (!report.json && !report.quiet) {
+                    for (const auto& [login, added_at] : report.owners_list) {
+                        std::cout << login << (added_at.empty() ? "" : " (" + added_at + ")")
+                                  << "\n";
+                    }
+                }
+            } else {
+                cp::registry_owner_mutate(cfg, pkg_name, target_login, op == "add");
+                if (!report.json && !report.quiet) {
+                    std::cout << (op == "add" ? "Added owner " : "Removed owner ")
+                              << target_login << " on " << pkg_name << "\n";
+                }
+            }
+            report.emit(0);
+            return 0;
+        }
         if (report.command == "add") {
             const bool empty_git_arg =
                 (has_git_url && git_url.empty()) || (has_git_rev && git_rev.empty()) ||
                 (has_git_tag && git_tag.empty()) || (has_git_branch && git_branch.empty()) ||
                 (has_git_version && git_version.empty()) ||
                 (has_git_subdir && git_subdir.empty()) || (has_git_package && git_package.empty());
-            if (positional.size() != 1 || empty_git_arg || path.empty() == !has_git_url) {
+            const bool has_git_flags = has_git_rev || has_git_tag || has_git_branch ||
+                                       has_git_version || has_git_subdir || has_git_package;
+            if (empty_git_arg || (!path.empty() && has_git_url) ||
+                (has_git_flags && !has_git_url) ||
+                ((!path.empty() || has_git_url) &&
+                 (!registry_opt.empty() || positional.size() != 1))) {
                 throw cp::Error(
                     "PKG0001",
-                    "add requires an alias and either --path DIRECTORY or --git URL "
-                    "[--rev H | --tag T | --branch B | --version V] [--subdir D | --package P]");
+                    "add requires <PKG>[@<VER>] [--registry R], or ALIAS --path DIRECTORY | "
+                    "--git URL [--rev H | --tag T | --branch B | --version V] [--subdir D | "
+                    "--package P]");
             }
             fs::path logical_root;
             const auto root = cp::discover(manifest, &logical_root);
-            cp::add_dependency(
-                root, positional[0],
-                {path, git_url, git_rev, git_tag, git_branch, git_version, git_subdir, git_package},
-                report.locked, report.offline, logical_root);
+            if (path.empty() && !has_git_url) {
+                if (positional.empty() || positional.size() > 2) {
+                    throw cp::Error("PKG0001", "add registry package takes PKG[@VER] [VER]");
+                }
+                std::string pkg_spec = positional[0];
+                std::string req_ver = positional.size() == 2 ? positional[1] : std::string{};
+                if (const auto at = pkg_spec.find('@'); at != std::string::npos) {
+                    if (!req_ver.empty() || at == 0 || at + 1 >= pkg_spec.size()) {
+                        throw cp::Error("PKG0001", "add takes PKG@VER, not both @VER and VER");
+                    }
+                    req_ver = pkg_spec.substr(at + 1);
+                    pkg_spec = pkg_spec.substr(0, at);
+                }
+                const std::string alias = cp::canonical_package_name(pkg_spec);
+                cp::add_dependency(
+                    root, alias,
+                    {fs::path(), "", "", "", "", req_ver, "", pkg_spec, registry_opt, true},
+                    report.locked, report.offline, logical_root);
+            } else {
+                cp::add_dependency(
+                    root, positional[0],
+                    {path, git_url, git_rev, git_tag, git_branch, git_version, git_subdir,
+                     git_package, "", false},
+                    report.locked, report.offline, logical_root);
+            }
             report.graph = cp::resolve(root, report.locked, true, report.offline, logical_root);
             report.emit(0);
             return 0;

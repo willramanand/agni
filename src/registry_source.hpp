@@ -1,0 +1,136 @@
+#pragma once
+
+#include "git_source.hpp"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace crux::project {
+
+struct RegistryConfig {
+    std::string name;          // alias from config ("default", "corp") or empty
+    std::string canonical_url; // e.g. "https://pkg.willram.dev" (no trailing '/')
+    std::string api_url;       // e.g. "https://pkg.willram.dev/api/v1"
+    std::string index_url;     // e.g. "https://static.pkg.willram.dev/index"
+    std::string dl_url;        // e.g. "https://static.pkg.willram.dev/archives"
+};
+
+struct RegistryIndexDep {
+    std::string name;
+    std::string package;
+    std::string req;
+    std::string registry;
+    std::vector<std::string> features;
+    bool default_features = true;
+};
+
+struct RegistryIndexVersion {
+    std::string name;
+    std::string vers;
+    std::string cksum;       // 64-hex SHA-256 of .tar.gz
+    std::string tree_blake3; // 64-hex BLAKE3 tree_checksum
+    bool yanked = false;
+    std::vector<RegistryIndexDep> deps;
+    std::map<std::string, std::vector<std::string>> features;
+};
+
+struct RegistryOrigin {
+    std::string registry;
+    std::string version;
+    std::string archive_sha256;
+    std::string checksum;
+};
+
+struct PackedArchive {
+    std::vector<uint8_t> bytes;
+    size_t uncompressed_bytes = 0;
+    std::string archive_sha256;
+    std::string tree_blake3;
+    std::vector<std::string> files;
+};
+
+struct PublishSummary {
+    std::string name;
+    std::string version;
+    std::string registry;
+    std::string archive_sha256;
+    std::string tree_blake3;
+    size_t uncompressed_bytes = 0;
+    size_t compressed_bytes = 0;
+    std::vector<std::string> files;
+    bool dry_run = false;
+};
+
+inline constexpr size_t max_registry_archive_bytes = size_t{10} * 1024 * 1024;
+inline constexpr size_t max_registry_unpacked_bytes = size_t{64} * 1024 * 1024;
+inline constexpr size_t max_registry_single_file_bytes = size_t{16} * 1024 * 1024;
+inline constexpr size_t max_registry_entries = 4096;
+inline constexpr size_t max_registry_manifest_bytes = size_t{256} * 1024;
+
+// Default public registry URL used when [registries] and CLYNX_REGISTRY_URL are unset.
+std::string_view default_registry_url();
+
+// Directory holding credentials.toml and user config.toml.
+fs::path registry_config_dir();
+// Directory holding cached registry indexes and extracted checkouts.
+fs::path registry_cache_root();
+
+// Strips trailing slashes and validates scheme/host safety.
+// Permits `https://...`, or `http://127.0.0.1:<port>`, `http://localhost:<port>`,
+// `http://[::1]:<port>` ONLY when CLYNX_ALLOW_INSECURE_REGISTRY=1.
+bool valid_registry_url(std::string_view url);
+std::string canonical_registry_url(std::string_view url);
+
+// Server & spec §4.2 rules: 1..=64 ASCII [a-z][a-z0-9_-]*, no trailing -/_ or --/__, not reserved.
+bool valid_registry_package_name(std::string_view name);
+std::string canonical_package_name(std::string_view name);
+std::string sparse_index_relpath(std::string_view pkg_name);
+
+// Resolves registry alias or URL using CLI/dep override -> CLYNX_REGISTRY_URL ->
+// <project>/.clynx/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
+// config.json (online or from cache if offline) unless endpoints were explicitly specified.
+RegistryConfig resolve_registry_config(const fs::path& project_root,
+                                       const std::string& name_or_url = {}, bool offline = false,
+                                       bool allow_remote_config = true);
+
+// Credential helpers (<config_dir>/credentials.toml, overridden on read by CLYNX_REGISTRY_TOKEN).
+std::optional<std::string> load_registry_token(const RegistryConfig& cfg);
+void save_registry_token(const RegistryConfig& cfg, const std::string& token);
+bool remove_registry_token(const RegistryConfig& cfg);
+
+// Sparse index fetch (ETag / 304 conditional cache) and cache-only read.
+std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
+                                                     const std::string& pkg_name, bool offline);
+std::vector<RegistryIndexVersion> read_cached_sparse_index(const RegistryConfig& cfg,
+                                                           const std::string& pkg_name);
+
+// Zero-trust archive download + SHA-256 + strict POSIX ustar/PAX extraction + tree_checksum check.
+fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
+                           const std::string& version, const std::string& expected_archive_sha256,
+                           const std::string& expected_tree_blake3, GitFetch fetch);
+const RegistryOrigin* registry_origin(const fs::path& root);
+
+// Deterministic .tar.gz builder & strict bounded extractor.
+PackedArchive pack_package_tar_gz(const fs::path& package_root);
+void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& staging_dir);
+
+// CLI auth / publish / yank / owner operations.
+std::string registry_whoami(const RegistryConfig& cfg, const std::string& token);
+std::string registry_login_browser(const RegistryConfig& cfg);
+std::string registry_login_device(const RegistryConfig& cfg);
+PublishSummary registry_publish(const fs::path& project_root, const std::string& registry_opt,
+                                bool dry_run, bool allow_dirty);
+void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
+                   const std::string& version, bool undo, const std::string& reason);
+std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryConfig& cfg,
+                                                                 const std::string& pkg_name);
+void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_name,
+                           const std::string& github_login, bool add);
+
+// Helpers exposed for testing or unit verification of archive/index helpers cleanly.
+} // namespace crux::project
