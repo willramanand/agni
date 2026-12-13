@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clynx-registry",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-15",
+  "vars": {
+    "STATIC_BASE_URL": "https://static.pkg.willram.dev",
+    "API_BASE_URL": "https://pkg.willram.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "clynx-pkg-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STATIC_BUCKET",
+      "bucket_name": "clynx-pkg-static"
+    }
+  ]
+}
