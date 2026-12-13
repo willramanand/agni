@@ -1229,6 +1229,7 @@ pub struct AsyncMySqlConn impl AsyncDriver, ColReader {
 }
 
 drop fn AsyncMySqlConn(self: &mut AsyncMySqlConn) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl.get().end_wire_call();
     self.transport.clear_watches();
     self.wake_slot.get().disarm();

@@ -571,6 +571,7 @@ drop fn OdbcConn(self: &mut OdbcConn) {
     // context cancel can never reach a handle freed below.
     if let c = &self.ctl {
         c.get().end_odbc_call();
+        QueryControl.clear_context(c);
     }
     self.clear_stmt_cache();
     unsafe {
@@ -2106,7 +2107,7 @@ fn OdbcConn.note_error(self: &mut Self, e: SqlError): SqlError {
     // read as a retryable timeout.
     if (out.cause == .timeout) {
         if let c = &self.ctl {
-            if (c.get().cancel_was_sent()) {
+            if (c.get().cancel_was_sent() && !c.get().is_deadline_interrupt()) {
                 out.cause = .cancelled;
             }
         }

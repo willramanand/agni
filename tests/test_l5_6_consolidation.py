@@ -117,6 +117,36 @@ class SourceHygieneTests(unittest.TestCase):
         self.assertRegex(fs_txt, r"pub\s+fn\s+File\.flush\b")
         self.assertTrue((REPO / "docs" / "architecture" / "std-consolidation-l5-6.md").is_file())
 
+    def test_sql_query_control_deadline_and_drop_cleanup(self):
+        ctl_txt = (STD_DIR / "sql" / "control.cx").read_text(encoding="utf-8")
+        self.assertIn("ctl.downgrade()", ctl_txt)
+        self.assertIn("weak.upgrade()", ctl_txt)
+        self.assertRegex(ctl_txt, r"fn\s+QueryControl\.is_bound_cancelled\b[\s\S]*?c\.reason\(\)\s*!=\s*null")
+        self.assertRegex(ctl_txt, r"r\s*==\s*\.deadline_exceeded[\s\S]*?self\.timed_out\.store\(1\)")
+
+        sqlite_txt = (STD_DIR / "sql" / "sqlite.cx").read_text(encoding="utf-8")
+        self.assertRegex(sqlite_txt, r"drop\s+fn\s+SqliteConn\([^)]*\)\s*\{[\s\S]*?self\.clear_context\(\)")
+
+        conn_files = [
+            STD_DIR / "sql" / "odbc.cx",
+            STD_DIR / "sql" / "testing.cx",
+            STD_DIR / "sql" / "pg" / "conn.cx",
+            STD_DIR / "sql" / "mysql" / "conn.cx",
+            STD_DIR / "sql" / "tds" / "conn.cx",
+            STD_DIR / "sql" / "async_sql" / "pg.cx",
+            STD_DIR / "sql" / "async_sql" / "mysql.cx",
+            STD_DIR / "sql" / "async_sql" / "tds.cx",
+        ]
+        for path in conn_files:
+            txt = path.read_text(encoding="utf-8")
+            self.assertRegex(
+                txt,
+                r"drop\s+fn\s+\w*Conn\w*\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\("
+                if "testing.cx" not in path.name
+                else r"drop\s+fn\s+FakeDriver\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\(",
+                f"{path.relative_to(REPO)} drop fn missing QueryControl.clear_context",
+            )
+
 
 class RuntimeConsolidationTests(unittest.TestCase):
     def test_end_to_end_consolidated_io_helpers_and_context_cancel(self):
@@ -421,6 +451,7 @@ fn main(): i32 {
 module main;
 
 import std::context::CancelSource;
+import std::context::Context;
 import std::net::async_tcp::AsyncTcpStream;
 import std::net::async_tls::TlsConnectOp;
 import std::sql;
@@ -435,6 +466,8 @@ fn check_api(srv: &FakeServer) fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     discard try conn.scalar<i64>("SELECT 1", &empty);
     conn.clear_context();
+    let dl_ctx = Context.timeout(Duration.from_millis(5));
+    conn.set_context(&dl_ctx);
     discard try conn.set_query_timeout(Duration.from_millis(10));
     return ok();
 }

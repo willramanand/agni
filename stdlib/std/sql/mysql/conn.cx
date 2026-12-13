@@ -987,6 +987,7 @@ pub struct MySqlConn impl WireDriver, ColReader {
 }
 
 drop fn MySqlConn(self: &mut MySqlConn) {
+    QueryControl.clear_context(&self.ctl);
     if (!self.broken && self.raw_socket != null) {
         var out = WriteBuf.new(16);
         var qseq: u8 = 0;

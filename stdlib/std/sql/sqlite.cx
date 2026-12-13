@@ -289,6 +289,7 @@ fn SqliteConn.clear_stmt_cache(self: &mut Self) {
 
 drop fn SqliteConn(self: &mut SqliteConn) {
     self.clear_stmt_cache();
+    self.clear_context();
     if let c = &self.ctl {
         // Outstanding context cancellations must stop reaching the handle before it closes.
         c.get().set_sqlite_db(0, interrupt_db);
@@ -453,7 +454,7 @@ unsafe fn timed_step(db: sys::sqlite3*?, stmt: sys::sqlite3_stmt*?): c_int {
     let ctl = arm_deadline(db);
     if let cp = ctl {
         unsafe {
-            if ((&*cp).is_bound_cancelled()) {
+            if ((&*cp).check_bound_interrupt()) {
                 disarm_deadline(ctl);
                 return sys::SQLITE_INTERRUPT;
             }
@@ -2203,7 +2204,7 @@ pub fn SqliteConn.exec_raw(self: &mut Self, csql: &CString) fails SqlError {
         var rc: c_int = 0;
         var cancelled_pre = false;
         if let cp = ctl {
-            if ((&*cp).is_bound_cancelled()) {
+            if ((&*cp).check_bound_interrupt()) {
                 cancelled_pre = true;
             }
         }

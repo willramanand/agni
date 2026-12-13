@@ -1673,6 +1673,7 @@ pub struct AsyncPgConn impl AsyncDriver {
 
 
 drop fn AsyncPgConn(self: &mut AsyncPgConn) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl.get().end_wire_call();
     self.wake_slot.get().disarm();
     self.timeout_sleep = null;

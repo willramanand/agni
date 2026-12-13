@@ -15,6 +15,7 @@ import std::context::DoneHook;
 import std::context::Reason;
 import std::memory::core as memory;
 import std::sync::arc::AtomicShared;
+import std::sync::arc::AtomicWeak;
 import std::sync::mutex::Mutex;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
@@ -166,10 +167,12 @@ pub(pkg) fn QueryControl.set_context(ctl: &AtomicShared<QueryControl>, ctx: &Con
         var bg = q.bound_ctx.lock();
         *bg.get_mut() = ctx.clone();
     }
-    let c = ctl.clone();
+    let weak = ctl.downgrade();
     let hook = ctx.on_done(
-        fn [move c](_r: Reason) {
-            c.get().cancel();
+        fn [move weak](r: Reason) {
+            if let c = weak.upgrade() {
+                c.get().cancel_for(r);
+            }
         }
     );
     var g = q.cancel_hook.lock();
@@ -191,12 +194,38 @@ pub(pkg) fn QueryControl.clear_context(ctl: &AtomicShared<QueryControl>) {
     discard move prev;
 }
 
-/// True if a bound `Context` has been cancelled.
+/// True if a bound `Context` has been cancelled or its deadline expired.
 pub(pkg) fn QueryControl.is_bound_cancelled(self: &Self): bool {
     var bg = self.bound_ctx.lock();
     if let c = bg.get() {
+        return c.reason() != null;
+    }
+    return false;
+}
+
+/// Returns true if a bound `Context` is done, flagging `timed_out` on `deadline_exceeded`.
+pub(pkg) fn QueryControl.check_bound_interrupt(self: &Self): bool {
+    var bg = self.bound_ctx.lock();
+    if let c = bg.get() {
         if let r = c.reason() {
-            return r == .cancelled;
+            if (r == .deadline_exceeded) {
+                self.timed_out.store(1);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True (consuming `timed_out`) when a deadline expiration rather than explicit cancel fired.
+pub(pkg) fn QueryControl.is_deadline_interrupt(self: &Self): bool {
+    if (self.take_timed_out()) {
+        return true;
+    }
+    var bg = self.bound_ctx.lock();
+    if let c = bg.get() {
+        if let r = c.reason() {
+            return r == .deadline_exceeded;
         }
     }
     return false;
@@ -247,11 +276,12 @@ pub(pkg) fn QueryControl.begin_odbc_call(
     {
         var g = self.target.lock();
         self.cancel_sent.store(0);
+        self.timed_out.store(0);
         unsafe {
             g.get_mut().odbc_stmt = memory::transmute<usize>(stmt);
             g.get_mut().odbc_cancel = memory::transmute<usize>(cancel_fn);
         }
-        if (self.is_bound_cancelled() && stmt != null) {
+        if (self.check_bound_interrupt() && stmt != null) {
             self.cancel_sent.store(1);
             fire_now = true;
         }
@@ -284,11 +314,12 @@ pub(pkg) fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWak
     {
         var g = self.target.lock();
         self.cancel_sent.store(0);
+        self.timed_out.store(0);
         g.get_mut().wire_wait = wait;
         unsafe {
             g.get_mut().wire_wake = memory::transmute<usize>(wake);
         }
-        if (self.is_bound_cancelled()) {
+        if (self.check_bound_interrupt()) {
             self.cancel_sent.store(1);
             fire_now = true;
         }
@@ -307,6 +338,14 @@ pub(pkg) fn QueryControl.end_wire_call(self: &Self) {
 /// SQLite: true (once) when the last `SQLITE_INTERRUPT` came from the deadline.
 pub(pkg) fn QueryControl.take_timed_out(self: &Self): bool {
     return self.timed_out.swap(0) == 1;
+}
+
+/// Interrupts for `Context` reason `r`, recording `timed_out` when `deadline_exceeded`.
+pub(pkg) fn QueryControl.cancel_for(self: &Self, r: Reason) {
+    if (r == .deadline_exceeded) {
+        self.timed_out.store(1);
+    }
+    self.cancel();
 }
 
 /// Interrupts whatever statement runs on the connection right now (no-op when none).
@@ -339,7 +378,7 @@ pub(pkg) extern C fn sqlite_progress_cb(ctx: void*?): c_int {
     unsafe {
         let cp = memory::transmute<const QueryControl*>(ctx);
         let ctl = &*cp;
-        if (ctl.is_bound_cancelled()) {
+        if (ctl.check_bound_interrupt()) {
             return 1;
         }
         let end = ctl.deadline_ns.load();

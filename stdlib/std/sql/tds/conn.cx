@@ -859,6 +859,10 @@ pub struct TdsConn impl WireDriver, ColReader {
     tx_params: TdsParamSink;
 }
 
+drop fn TdsConn(self: &mut TdsConn) {
+    QueryControl.clear_context(&self.ctl);
+}
+
 fn TdsConn.wake_addr(self: &Self): usize {
     unsafe {
         return memory::transmute<usize>(&self.wake_box.intr);

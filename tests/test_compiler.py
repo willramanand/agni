@@ -67534,6 +67534,21 @@ fn run_main(): i32 fails sql::SqlError {
         if (e.cause != .cancelled || e.kind != .server_error) { return ok(41); }
     } else { return ok(41); }
 
+    // 8b. Context.timeout(.deadline_exceeded) interrupts blocked call with .timeout; dropping conn
+    //     with a bound context cleans up without leaking.
+    let dl_ctx = ctx_mod::Context.timeout(time::Duration.from_millis(25));
+    db.set_context(&dl_ctx);
+    if let e = err_of(db.query_rows("SELECT pg_sleep(60)", &empty)) {
+        if (e.cause != .timeout || e.kind != .server_error) { return ok(41); }
+    } else { return ok(41); }
+    db.clear_context();
+    {
+        var leak_conn = srv.connect();
+        let stay_src = ctx_mod::CancelSource.new();
+        let stay_ctx = stay_src.context();
+        leak_conn.set_context(&stay_ctx);
+    }
+
     // 9. Query timeout.
     try db.set_query_timeout(time::Duration.from_millis(30));
     let t0 = time::Instant.now();

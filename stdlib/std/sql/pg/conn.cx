@@ -2081,6 +2081,7 @@ pub struct PgConn impl WireDriver {
 }
 
 drop fn PgConn(self: &mut PgConn) {
+    QueryControl.clear_context(&self.ctl);
     if (!self.broken) {
         self.write_buf.clear();
         match proto::write_terminate(&mut self.write_buf) {
@@ -2520,10 +2521,10 @@ fn PgConn.next_msg(self: &mut Self, deadline: Instant?, keep_data_row: bool): (u
 fn PgConn.adjust_error_cause(self: &Self, e: SqlError): SqlError {
     var out = move e;
     if (out.sqlstate_is("57014")) {
-        if (self.call_cancelled || self.cursor_cancelled || self.ctl.get().cancel_was_sent()) {
-            out.cause = .cancelled;
-        } else if (self.call_timed_out || self.cursor_timed_out) {
+        if (self.call_timed_out || self.cursor_timed_out || self.ctl.get().is_deadline_interrupt()) {
             out.cause = .timeout;
+        } else if (self.call_cancelled || self.cursor_cancelled || self.ctl.get().cancel_was_sent()) {
+            out.cause = .cancelled;
         }
     }
     return move out;
