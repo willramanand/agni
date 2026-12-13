@@ -47,6 +47,8 @@ struct FastObjTestResult {
     std::string pic_vis_elf;
     std::string debug_lines_coff;
     std::string debug_lines_elf;
+    std::string bigobj_coff;
+    std::string elf_xindex;
 };
 FastObjTestResult fast_x64_selftest_objects();
 

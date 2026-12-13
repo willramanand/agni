@@ -3025,7 +3025,7 @@ int fast_x64_tests(const fs::path&) {
             } else if (nm == ".strtab") {
                 str_off = rd64(elf, o + 24);
                 str_sz = rd64(elf, o + 32);
-            } else if (nm == ".rela.text") {
+            } else if (nm == ".rela.text" || nm == ".rela.text.pic_vis_fn") {
                 rela_off = rd64(elf, o + 24);
                 rela_sz = rd64(elf, o + 32);
             }
@@ -3087,7 +3087,8 @@ int fast_x64_tests(const fs::path&) {
     {
         const auto& coff = a.debug_lines_coff;
         const uint16_t nsec = rd16(coff, 2);
-        bool saw_debug_t = false, saw_debug_s = false;
+        bool saw_debug_t = false, saw_debug_s = false, saw_assoc_debug_s = false;
+        bool has_f1 = false, has_f2 = false, has_f3 = false, has_f4 = false;
         for (uint16_t s = 0; s < nsec; ++s) {
             const size_t sh = 20U + static_cast<size_t>(s) * 40U;
             const std::string_view nm(coff.data() + sh, 8);
@@ -3103,9 +3104,9 @@ int fast_x64_tests(const fs::path&) {
                 require(raw_sz >= 16 && raw_ptr + raw_sz <= coff.size(), "COFF .debug$S valid");
                 require(rd32(coff, raw_ptr) == 4U, "COFF .debug$S CV_SIGNATURE_C13 = 4");
                 require((flags & 0x02000000U) != 0, "COFF .debug$S is DISCARDABLE");
-                // Walk CodeView subsections: must contain Symbols (0xF1), Lines (0xF2),
-                // StringTable (0xF3), and FileChecksums (0xF4).
-                bool has_f1 = false, has_f2 = false, has_f3 = false, has_f4 = false;
+                // Walk CodeView subsections across primary + associative `.debug$S` sections:
+                // together they carry Symbols (0xF1), Lines (0xF2), StringTable (0xF3), and
+                // FileChecksums (0xF4).
                 uint32_t pos = 4;
                 while (pos + 8 <= raw_sz) {
                     const uint32_t stype = rd32(coff, raw_ptr + pos);
@@ -3123,12 +3124,16 @@ int fast_x64_tests(const fs::path&) {
                     }
                     pos = (pos + slen + 3U) & ~3U;
                 }
-                require(has_f1 && has_f2 && has_f3 && has_f4,
-                        "COFF .debug$S has Symbols, Lines, StringTable, FileChecksums");
+                if ((flags & 0x00001000U) != 0) {
+                    saw_assoc_debug_s = true;
+                }
                 saw_debug_s = true;
             }
         }
-        require(saw_debug_t && saw_debug_s, "COFF --debug=lines has .debug$T and .debug$S");
+        require(saw_debug_t && saw_debug_s && saw_assoc_debug_s,
+                "COFF --debug=lines has .debug$T, primary .debug$S, and associative COMDAT .debug$S");
+        require(has_f1 && has_f2 && has_f3 && has_f4,
+                "COFF .debug$S has Symbols, Lines, StringTable, FileChecksums");
     }
     {
         const auto& elf = a.debug_lines_elf;
@@ -3183,6 +3188,49 @@ int fast_x64_tests(const fs::path&) {
         require(
             saw_line && saw_rela_line && saw_info && saw_abbrev && saw_ranges,
             "ELF64 --debug=lines has DWARF v4 .debug_line/.debug_info/.debug_abbrev/.debug_ranges");
+    }
+
+    // Validate COFF BigObj (> 65279 sections) and ELF64 extended sections (>= 0xFF00 / SHN_XINDEX).
+    {
+        const auto& bo = a.bigobj_coff;
+        require(bo.size() >= 56 && rd16(bo, 0) == 0x0000U && rd16(bo, 2) == 0xFFFFU &&
+                    rd16(bo, 4) == 2U && rd16(bo, 6) == 0x8664U,
+                "BigObj header magic/version/machine valid");
+        const uint32_t nsec = rd32(bo, 44);
+        const uint32_t sym_off = rd32(bo, 48);
+        const uint32_t nsym = rd32(bo, 52);
+        require(nsec == 66000U && sym_off >= 56U + nsec * 40U && nsym >= nsec * 2U,
+                "BigObj 32-bit section & symbol table bounds valid");
+        const size_t last_assoc_aux = static_cast<size_t>(sym_off) + static_cast<size_t>(nsec * 2U - 1U) * 20U;
+        require(last_assoc_aux + 20U <= bo.size(), "BigObj last aux entry in bounds");
+        const uint16_t lo_assoc = rd16(bo, last_assoc_aux + 12U);
+        const uint16_t hi_assoc = rd16(bo, last_assoc_aux + 16U);
+        const uint32_t assoc_sec = (static_cast<uint32_t>(hi_assoc) << 16U) | lo_assoc;
+        require(assoc_sec == 65999U && static_cast<uint8_t>(bo[last_assoc_aux + 14U]) == 5U,
+                "BigObj associative section HighNumber preserved above 65535");
+        const size_t big_str_off = static_cast<size_t>(sym_off) + static_cast<size_t>(nsym) * 20U;
+        require(big_str_off + 4U <= bo.size() && big_str_off + rd32(bo, big_str_off) == bo.size(),
+                "BigObj string table exact end");
+    }
+    {
+        const auto& ex = a.elf_xindex;
+        require(ex.size() >= 64U && rd16(ex, 60) == 0U && rd16(ex, 62) == 0xFFFFU,
+                "ELF64 extended section header uses e_shnum=0 and e_shstrndx=SHN_XINDEX");
+        const uint64_t ex_shoff = rd64(ex, 40);
+        require(ex_shoff + 64U <= ex.size(), "ELF64 section 0 in bounds");
+        const uint64_t real_shnum = rd64(ex, static_cast<size_t>(ex_shoff) + 32U);
+        const uint32_t real_shstrndx = rd32(ex, static_cast<size_t>(ex_shoff) + 40U);
+        require(real_shnum >= 65400U && real_shstrndx == real_shnum - 1U &&
+                    ex_shoff + real_shnum * 64ULL == ex.size(),
+                "ELF64 section 0 sh_size/sh_link match full header table");
+        bool saw_shndx = false;
+        for (uint64_t i = 0; i < real_shnum; ++i) {
+            const uint32_t shtype = rd32(ex, static_cast<size_t>(ex_shoff + i * 64ULL + 4ULL));
+            if (shtype == 18U) { // SHT_SYMTAB_SHNDX
+                saw_shndx = true;
+            }
+        }
+        require(saw_shndx, "ELF64 >= 0xFF00 emits SHT_SYMTAB_SHNDX");
     }
 
     std::printf("ok fast_x64 objects (coff=%zu bytes, elf64=%zu bytes, phi_swap_coff=%zu, "

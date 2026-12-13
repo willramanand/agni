@@ -303,8 +303,9 @@ struct ObjSection {
     uint32_t align = 16;
     bool is_comdat = false;
     std::string comdat_symbol;
-    uint16_t associative_section =
+    uint32_t associative_section =
         0; // 1-based COFF section index for IMAGE_COMDAT_SELECT_ASSOCIATIVE
+    uint8_t coff_comdat_select = 0; // 0 = default (ANY if is_comdat), 1 = NODUPLICATES, 2 = ANY
     std::vector<uint8_t> data;
     uint32_t bss_size = 0;
     std::vector<ObjReloc> relocs;
@@ -317,7 +318,7 @@ struct ObjBuilder {
 
     uint32_t add_section(std::string name, ObjSectionKind kind, uint32_t align,
                          bool is_comdat = false, std::string comdat_sym = {},
-                         uint16_t assoc_sec_1based = 0) {
+                         uint32_t assoc_sec_1based = 0, uint8_t coff_comdat_sel = 0) {
         const auto idx = static_cast<uint32_t>(sections.size());
         sections.push_back(ObjSection{std::move(name),
                                       kind,
@@ -325,6 +326,7 @@ struct ObjBuilder {
                                       is_comdat,
                                       std::move(comdat_sym),
                                       assoc_sec_1based,
+                                      coff_comdat_sel,
                                       {},
                                       0,
                                       {}});
@@ -353,10 +355,10 @@ struct ObjBuilder {
         return (p + 1U) << 20U;
     }
 
-    std::string emit_coff() const {
-        if (sections.size() > 65000) {
-            unsupported("too many COFF sections");
-        }
+    std::string emit_coff(bool force_bigobj = false) const {
+        // Regular COFF supports 16-bit section numbers up to 65279 (0xFEFF); emit COFF BigObj
+        // (ANON_OBJECT_HEADER_BIGOBJ + 20-byte IMAGE_SYMBOL_EX) when exceeded.
+        const bool bigobj = force_bigobj || sections.size() > 65279U;
         // Collect unique external (undefined) symbols in deterministic order of first reference.
         std::vector<std::string> externs;
         std::unordered_map<std::string, uint32_t> extern_seen;
@@ -388,6 +390,8 @@ struct ObjBuilder {
             const std::string& nm = sections[i].name;
             if (nm.size() <= 8) {
                 std::memcpy(sec_short_names[i].data(), nm.data(), nm.size());
+            } else if (nm.starts_with(".text$") && strtab.size() + nm.size() + 1 > 9999999U) {
+                std::memcpy(sec_short_names[i].data(), ".text", 5);
             } else {
                 const uint32_t off = intern_str(nm);
                 const std::string ref = "/" + std::to_string(off);
@@ -398,7 +402,7 @@ struct ObjBuilder {
             }
         }
 
-        // Build COFF symbol table records (18 bytes each):
+        // Build COFF symbol table records (18 bytes regular, 20 bytes BigObj):
         //   1. Section symbols (1 entry + 1 aux entry per section)
         //   2. Defined symbols (1 entry each)
         //   3. Undefined external symbols (1 entry each)
@@ -406,7 +410,7 @@ struct ObjBuilder {
         std::unordered_map<std::string, uint32_t> sym_index;
         uint32_t sym_count = 0;
 
-        auto push_sym = [&](const std::string& name, uint32_t value, int16_t sec_num, uint16_t type,
+        auto push_sym = [&](const std::string& name, uint32_t value, int32_t sec_num, uint16_t type,
                             uint8_t sclass, uint8_t naux) -> uint32_t {
             const uint32_t idx = sym_count++;
             if (name.size() <= 8) {
@@ -418,7 +422,11 @@ struct ObjBuilder {
                 append_le32(symtab, intern_str(name));
             }
             append_le32(symtab, value);
-            append_le16(symtab, static_cast<uint16_t>(sec_num));
+            if (bigobj) {
+                append_le32(symtab, static_cast<uint32_t>(sec_num));
+            } else {
+                append_le16(symtab, static_cast<uint16_t>(sec_num));
+            }
             append_le16(symtab, type);
             symtab.push_back(sclass);
             symtab.push_back(naux);
@@ -430,22 +438,29 @@ struct ObjBuilder {
             const uint32_t raw_size = sec.kind == ObjSectionKind::Bss
                                           ? sec.bss_size
                                           : static_cast<uint32_t>(sec.data.size());
-            push_sym(sec.name, 0, static_cast<int16_t>(s + 1), 0, 3 /* STATIC */, 1);
-            // Aux section definition (18 bytes)
+            push_sym(sec.name, 0, static_cast<int32_t>(s + 1), 0, 3 /* STATIC */, 1);
+            // Aux section definition (18 bytes regular, 20 bytes BigObj)
             append_le32(symtab, raw_size);
             append_le16(symtab,
                         static_cast<uint16_t>(std::min<size_t>(sec.relocs.size(), 0xFFFFU)));
-            append_le16(symtab, 0);                       // NumberOfLinenumbers
-            append_le32(symtab, 0);                       // CheckSum
-            append_le16(symtab, sec.associative_section); // Number (1-based for ASSOCIATIVE)
+            append_le16(symtab, 0); // NumberOfLinenumbers
+            append_le32(symtab, 0); // CheckSum
+            append_le16(symtab, static_cast<uint16_t>(sec.associative_section & 0xFFFFU));
             const uint8_t sel = sec.associative_section != 0
-                                    ? 5U             /* IMAGE_COMDAT_SELECT_ASSOCIATIVE */
+                                    ? 5U /* IMAGE_COMDAT_SELECT_ASSOCIATIVE */
+                                : sec.coff_comdat_select != 0
+                                    ? sec.coff_comdat_select
                                 : sec.is_comdat ? 2U /* IMAGE_COMDAT_SELECT_ANY */
                                                 : 0U;
             symtab.push_back(sel);
-            symtab.push_back(0);
-            symtab.push_back(0);
-            symtab.push_back(0);
+            symtab.push_back(0); // bReserved
+            if (bigobj) {
+                append_le16(symtab, static_cast<uint16_t>(sec.associative_section >> 16U));
+                append_le16(symtab, 0); // rgbReserved[2]
+            } else {
+                symtab.push_back(0);
+                symtab.push_back(0);
+            }
             ++sym_count;
         }
 
@@ -453,7 +468,7 @@ struct ObjBuilder {
             const uint8_t sclass = def.linkage == ObjLinkage::Local ? 3 : 2;
             const uint16_t type = def.is_function ? 0x20U : 0U;
             const uint32_t idx = push_sym(def.name, def.offset,
-                                          static_cast<int16_t>(def.section + 1), type, sclass, 0);
+                                          static_cast<int32_t>(def.section + 1), type, sclass, 0);
             sym_index.emplace(def.name, idx);
         }
 
@@ -536,7 +551,8 @@ struct ObjBuilder {
         }
 
         // Compute file offsets deterministically.
-        const uint32_t header_size = 20U + static_cast<uint32_t>(sections.size()) * 40U;
+        const uint32_t header_size =
+            (bigobj ? 56U : 20U) + static_cast<uint32_t>(sections.size()) * 40U;
         uint32_t cursor = header_size;
         std::vector<uint32_t> raw_offsets(sections.size(), 0);
         std::vector<uint32_t> rel_offsets(sections.size(), 0);
@@ -558,14 +574,35 @@ struct ObjBuilder {
         std::vector<uint8_t> out;
         out.reserve(sym_offset + symtab.size() + strtab.size());
 
-        // COFF Header (20 bytes)
-        append_le16(out, 0x8664U); // IMAGE_FILE_MACHINE_AMD64
-        append_le16(out, static_cast<uint16_t>(sections.size()));
-        append_le32(out, 0); // TimeDateStamp = 0 (deterministic)
-        append_le32(out, sym_offset);
-        append_le32(out, sym_count);
-        append_le16(out, 0); // SizeOfOptionalHeader
-        append_le16(out, 0); // Characteristics
+        if (bigobj) {
+            // ANON_OBJECT_HEADER_BIGOBJ (56 bytes)
+            static constexpr uint8_t kBigObjClassId[16] = {
+                0xC7, 0xA1, 0xBA, 0xD1, 0xEE, 0xBA, 0xA9, 0x4B,
+                0xAF, 0x20, 0xFA, 0xF6, 0x6A, 0xA4, 0xDC, 0xB8,
+            };
+            append_le16(out, 0x0000U); // Sig1 = IMAGE_FILE_MACHINE_UNKNOWN
+            append_le16(out, 0xFFFFU); // Sig2 = 0xFFFF
+            append_le16(out, 2U);      // Version = 2
+            append_le16(out, 0x8664U); // Machine = IMAGE_FILE_MACHINE_AMD64
+            append_le32(out, 0U);      // TimeDateStamp = 0 (deterministic)
+            out.insert(out.end(), std::begin(kBigObjClassId), std::end(kBigObjClassId));
+            append_le32(out, 0U); // SizeOfData
+            append_le32(out, 0U); // Flags
+            append_le32(out, 0U); // MetaDataSize
+            append_le32(out, 0U); // MetaDataOffset
+            append_le32(out, static_cast<uint32_t>(sections.size()));
+            append_le32(out, sym_offset);
+            append_le32(out, sym_count);
+        } else {
+            // COFF Header (20 bytes)
+            append_le16(out, 0x8664U); // IMAGE_FILE_MACHINE_AMD64
+            append_le16(out, static_cast<uint16_t>(sections.size()));
+            append_le32(out, 0); // TimeDateStamp = 0 (deterministic)
+            append_le32(out, sym_offset);
+            append_le32(out, sym_count);
+            append_le16(out, 0); // SizeOfOptionalHeader
+            append_le16(out, 0); // Characteristics
+        }
 
         // Section Headers (40 bytes each)
         for (size_t s = 0; s < sections.size(); ++s) {
@@ -743,9 +780,6 @@ struct ObjBuilder {
             }
             elf_secs.push_back(std::move(es));
         }
-        if (elf_secs.size() >= 0xFF00U) {
-            unsupported("too many ELF64 sections");
-        }
 
         // .note.GNU-stack (non-executable stack)
         {
@@ -770,15 +804,25 @@ struct ObjBuilder {
         };
 
         std::vector<uint8_t> symtab;
+        std::vector<uint32_t> sym_shndx;
+        bool need_symtab_shndx = false;
         uint32_t sym_count = 0;
         auto push_elf_sym = [&](uint32_t st_name, uint8_t bind, uint8_t type, uint8_t vis,
-                                uint16_t shndx, uint64_t value, uint64_t size) -> uint32_t {
+                                uint32_t shndx, uint64_t value, uint64_t size) -> uint32_t {
             const uint32_t idx = sym_count++;
+            sym_shndx.push_back(shndx);
+            uint16_t short_shndx = 0;
+            if (shndx >= 0xFF00U) {
+                short_shndx = 0xFFFFU; // SHN_XINDEX
+                need_symtab_shndx = true;
+            } else {
+                short_shndx = static_cast<uint16_t>(shndx);
+            }
             append_le32(symtab, st_name);
             symtab.push_back(static_cast<uint8_t>((static_cast<unsigned>(bind) << 4U) |
                                                   (static_cast<unsigned>(type) & 0xFU)));
             symtab.push_back(vis);
-            append_le16(symtab, shndx);
+            append_le16(symtab, short_shndx);
             append_le64(symtab, value);
             append_le64(symtab, size);
             return idx;
@@ -792,7 +836,7 @@ struct ObjBuilder {
         // Local section symbols
         for (size_t s = 0; s < sections.size(); ++s) {
             sec_sym_idx[s] = push_elf_sym(0, 0 /* LOCAL */, 3 /* STT_SECTION */, 0,
-                                          static_cast<uint16_t>(obj_to_elf_sec[s]), 0, 0);
+                                          obj_to_elf_sec[s], 0, 0);
         }
         // Local defined symbols
         for (const auto& def : symbols) {
@@ -801,8 +845,7 @@ struct ObjBuilder {
             }
             const uint8_t stype = def.is_function ? 2U /* STT_FUNC */ : 1U /* STT_OBJECT */;
             const uint32_t idx = push_elf_sym(add_str(def.name), 0 /* LOCAL */, stype, 0,
-                                              static_cast<uint16_t>(obj_to_elf_sec[def.section]),
-                                              def.offset, def.size);
+                                              obj_to_elf_sec[def.section], def.offset, def.size);
             sym_index.emplace(def.name, idx);
         }
         const uint32_t first_non_local = sym_count;
@@ -819,8 +862,7 @@ struct ObjBuilder {
                     : 0U /* STV_DEFAULT */;
             const uint8_t stype = def.is_function ? 2U : 1U;
             const uint32_t idx = push_elf_sym(add_str(def.name), bind, stype, vis,
-                                              static_cast<uint16_t>(obj_to_elf_sec[def.section]),
-                                              def.offset, def.size);
+                                              obj_to_elf_sec[def.section], def.offset, def.size);
             sym_index.emplace(def.name, idx);
         }
         // Undefined external symbols
@@ -849,6 +891,18 @@ struct ObjBuilder {
             str.align = 1;
             str.data = std::move(strtab);
             elf_secs.push_back(std::move(str));
+        }
+        if (need_symtab_shndx) {
+            ElfSec shx;
+            shx.name = ".symtab_shndx";
+            shx.type = 18U; // SHT_SYMTAB_SHNDX
+            shx.link = symtab_idx;
+            shx.align = 4;
+            shx.entsize = 4;
+            for (const uint32_t sh : sym_shndx) {
+                append_le32(shx.data, sh);
+            }
+            elf_secs.push_back(std::move(shx));
         }
 
         // Fill SHT_GROUP data now that symtab_idx and sym_index are known.
@@ -1020,8 +1074,13 @@ struct ObjBuilder {
             shstr.push_back(0);
         }
         elf_secs[shstrtab_idx].data = std::move(shstr);
-        if (elf_secs.size() >= 0xFF00U) {
-            unsupported("too many ELF64 sections");
+        const bool ext_shnum = elf_secs.size() >= 0xFF00U;
+        const bool ext_shstrndx = shstrtab_idx >= 0xFF00U;
+        if (ext_shnum) {
+            elf_secs[0].nobits_size = elf_secs.size();
+        }
+        if (ext_shstrndx) {
+            elf_secs[0].link = shstrtab_idx;
         }
 
         // Layout file bytes: ELF64 header (64 bytes), then section payloads, then section headers.
@@ -1055,8 +1114,8 @@ struct ObjBuilder {
         append_le16(out, 0);  // e_phentsize
         append_le16(out, 0);  // e_phnum
         append_le16(out, 64); // e_shentsize
-        append_le16(out, static_cast<uint16_t>(elf_secs.size()));
-        append_le16(out, static_cast<uint16_t>(shstrtab_idx));
+        append_le16(out, ext_shnum ? uint16_t{0} : static_cast<uint16_t>(elf_secs.size()));
+        append_le16(out, ext_shstrndx ? uint16_t{0xFFFFU} : static_cast<uint16_t>(shstrtab_idx));
 
         // Section contents
         for (size_t i = 1; i < elf_secs.size(); ++i) {
@@ -1068,13 +1127,14 @@ struct ObjBuilder {
 
         // Section headers (64 bytes each)
         out.resize(static_cast<size_t>(shoff), 0);
-        for (const auto& es : elf_secs) {
+        for (size_t i = 0; i < elf_secs.size(); ++i) {
+            const auto& es = elf_secs[i];
             append_le32(out, es.name_off);
             append_le32(out, es.type);
             append_le64(out, es.flags);
             append_le64(out, 0); // sh_addr
             append_le64(out, es.file_off);
-            append_le64(out, es.type == 8U ? es.nobits_size : es.data.size());
+            append_le64(out, (es.type == 8U || i == 0) ? es.nobits_size : es.data.size());
             append_le32(out, es.link);
             append_le32(out, es.info);
             append_le64(out, es.align);
@@ -3376,7 +3436,7 @@ class FastX64Sink final : public Sink {
         uint32_t psec = 0;
         if (is_comdat) {
             psec = obj_.add_section(".pdata", ObjSectionKind::RData, 4, false, {},
-                                    static_cast<uint16_t>(comdat_text_sec + 1));
+                                    comdat_text_sec + 1U);
         } else {
             if (!pdata_sec_) {
                 pdata_sec_ = obj_.add_section(".pdata", ObjSectionKind::RData, 4);
@@ -3820,7 +3880,7 @@ class FastX64Sink final : public Sink {
             const uint32_t func_id_ti = 0x1002U + static_cast<uint32_t>(i);
             if (df.is_comdat) {
                 const uint32_t csec = obj_.add_section(".debug$S", ObjSectionKind::Debug, 4, false,
-                                                       {}, static_cast<uint16_t>(df.text_sec + 1U));
+                                                       {}, df.text_sec + 1U);
                 append_le32(obj_.sections[csec].data, 4U); // CV_SIGNATURE_C13
                 emit_func_cv(csec, df, func_id_ti);
             } else {
@@ -3888,20 +3948,13 @@ class FastX64Sink final : public Sink {
                 const uint32_t off = static_cast<uint32_t>(rg.data.size());
                 append_le64(rg.data, 0);
                 append_le64(rg.data, 0);
-                if (df.linkage == ObjLinkage::LinkOnceOdr) {
-                    const auto sec_tgt = static_cast<int32_t>(df.text_sec);
-                    rg.relocs.push_back(ObjReloc{off, {}, 0, ObjRelocKind::Addr64, sec_tgt});
-                    rg.relocs.push_back(ObjReloc{off + 8U,
-                                                 {},
-                                                 static_cast<int64_t>(df.code_size),
-                                                 ObjRelocKind::Addr64,
-                                                 sec_tgt});
-                } else {
-                    rg.relocs.push_back(ObjReloc{off, df.link_name, 0, ObjRelocKind::Addr64});
-                    rg.relocs.push_back(ObjReloc{off + 8U, df.link_name,
-                                                 static_cast<int64_t>(df.code_size),
-                                                 ObjRelocKind::Addr64});
-                }
+                const auto sec_tgt = static_cast<int32_t>(df.text_sec);
+                rg.relocs.push_back(ObjReloc{off, {}, 0, ObjRelocKind::Addr64, sec_tgt});
+                rg.relocs.push_back(ObjReloc{off + 8U,
+                                             {},
+                                             static_cast<int64_t>(df.code_size),
+                                             ObjRelocKind::Addr64,
+                                             sec_tgt});
             }
             append_le64(rg.data, 0);
             append_le64(rg.data, 0);
@@ -3974,12 +4027,8 @@ class FastX64Sink final : public Sink {
                 d.push_back(0x02U);
                 const uint32_t addr_off = static_cast<uint32_t>(d.size());
                 append_le64(d, 0);
-                if (df.linkage == ObjLinkage::LinkOnceOdr) {
-                    ln.relocs.push_back(ObjReloc{
-                        addr_off, {}, 0, ObjRelocKind::Addr64, static_cast<int32_t>(df.text_sec)});
-                } else {
-                    ln.relocs.push_back(ObjReloc{addr_off, df.link_name, 0, ObjRelocKind::Addr64});
-                }
+                ln.relocs.push_back(ObjReloc{
+                    addr_off, {}, 0, ObjRelocKind::Addr64, static_cast<int32_t>(df.text_sec)});
 
                 uint32_t cur_pc = 0;
                 int64_t cur_line = 1;
@@ -4057,12 +4106,8 @@ class FastX64Sink final : public Sink {
                 d.push_back(0U);
                 const uint32_t lo_off = static_cast<uint32_t>(d.size());
                 append_le64(d, 0ULL);
-                if (df.linkage == ObjLinkage::LinkOnceOdr) {
-                    info.relocs.push_back(ObjReloc{
-                        lo_off, {}, 0, ObjRelocKind::Addr64, static_cast<int32_t>(df.text_sec)});
-                } else {
-                    info.relocs.push_back(ObjReloc{lo_off, df.link_name, 0, ObjRelocKind::Addr64});
-                }
+                info.relocs.push_back(ObjReloc{
+                    lo_off, {}, 0, ObjRelocKind::Addr64, static_cast<int32_t>(df.text_sec)});
                 append_le32(d, df.code_size);
             }
             d.push_back(0U); // end of CU children
@@ -6259,43 +6304,21 @@ class FastX64Sink final : public Sink {
 
         a.finalize_labels();
 
-        // 5. Place function bytes and relocations into .text (or COMDAT .text$<name>)
-        uint32_t placed_sec = 0;
-        uint32_t placed_size = 0;
-        bool placed_comdat = false;
-        if (fn.linkage == ObjLinkage::LinkOnceOdr) {
-            const uint32_t sec =
-                obj_.add_section(".text$" + fn.name, ObjSectionKind::Text, 16, true, fn.name);
-            const auto fn_size = static_cast<uint32_t>(a.code.size());
-            obj_.sections[sec].data = std::move(a.code);
-            obj_.sections[sec].relocs = std::move(a.relocs);
-            obj_.add_symbol(fn.name, sec, 0, fn_size, ObjLinkage::LinkOnceOdr, true);
-            if (is_windows_) {
-                add_win64_pdata(fn.name, fn_size, sec, true);
-            }
-            placed_sec = sec;
-            placed_size = fn_size;
-            placed_comdat = true;
-        } else {
-            const uint32_t sec = ensure_text_section();
-            auto& text = obj_.sections[sec].data;
-            const uint32_t off = static_cast<uint32_t>(round_up_u64(text.size(), 16));
-            while (text.size() < off) {
-                text.push_back(0x90U); // deterministic NOP padding
-            }
-            const uint32_t fn_size = static_cast<uint32_t>(a.code.size());
-            for (auto& rel : a.relocs) {
-                rel.offset += off;
-                obj_.sections[sec].relocs.push_back(std::move(rel));
-            }
-            text.insert(text.end(), a.code.begin(), a.code.end());
-            obj_.add_symbol(fn.name, sec, off, fn_size, fn.linkage, true);
-            if (is_windows_) {
-                add_win64_pdata(fn.name, fn_size, sec, false);
-            }
-            placed_sec = sec;
-            placed_size = fn_size;
-            placed_comdat = false;
+        // 5. Place each function into its own `.text$<name>` section (COMDAT with SELECT_ANY for
+        //    LinkOnceOdr or SELECT_NODUPLICATES otherwise on Windows COFF; SHT_GROUP COMDAT for
+        //    LinkOnceOdr or standalone `.text.<name>` for `--gc-sections` on ELF64).
+        const bool is_linkonce = fn.linkage == ObjLinkage::LinkOnceOdr;
+        const bool placed_comdat = is_windows_ || is_linkonce;
+        const uint8_t coff_sel = is_linkonce ? 2U : 1U;
+        const uint32_t placed_sec = obj_.add_section(
+            ".text$" + fn.name, ObjSectionKind::Text, 16, placed_comdat,
+            placed_comdat ? fn.name : std::string{}, 0, is_windows_ ? coff_sel : 0U);
+        const auto placed_size = static_cast<uint32_t>(a.code.size());
+        obj_.sections[placed_sec].data = std::move(a.code);
+        obj_.sections[placed_sec].relocs = std::move(a.relocs);
+        obj_.add_symbol(fn.name, placed_sec, 0, placed_size, fn.linkage, true);
+        if (is_windows_) {
+            add_win64_pdata(fn.name, placed_size, placed_sec, true);
         }
         if (debug_lines_ && fn.has_debug && placed_size > 0) {
             dbg_funcs_.push_back(DbgFuncRecord{fn.name, fn.dbg_name, fn.linkage, placed_sec,
@@ -6515,6 +6538,27 @@ FastObjTestResult fast_x64_selftest_objects() {
         return sink.emit_object_bytes();
     };
 
+    auto build_large_sections = [](bool is_windows) {
+        ObjBuilder obj;
+        // 33000 functions * 2 sections (.text$fn + associative .pdata on Win, or 65400 .text$fn on ELF)
+        // crosses both COFF 65279 (BigObj) and ELF64 0xFF00 (e_shnum=0 / SHN_XINDEX) limits.
+        const uint32_t count = is_windows ? 33000U : 65400U;
+        for (uint32_t i = 0; i < count; ++i) {
+            const std::string sym = "f" + std::to_string(i);
+            const uint32_t tsec =
+                obj.add_section(".text$" + sym, ObjSectionKind::Text, 16, is_windows,
+                                is_windows ? sym : std::string{}, 0, is_windows ? 1U : 0U);
+            obj.sections[tsec].data.push_back(0xC3U); // ret
+            obj.add_symbol(sym, tsec, 0, 1, ObjLinkage::External, true);
+            if (is_windows) {
+                const uint32_t psec =
+                    obj.add_section(".pdata", ObjSectionKind::RData, 4, false, {}, tsec + 1U);
+                obj.sections[psec].data.resize(12U, 0U);
+            }
+        }
+        return is_windows ? obj.emit_coff() : obj.emit_elf64();
+    };
+
     bool staged_win = false, staged_elf = false;
     std::string phi_coff = build_phi_swap(true, staged_win);
     std::string phi_elf = build_phi_swap(false, staged_elf);
@@ -6525,7 +6569,9 @@ FastObjTestResult fast_x64_selftest_objects() {
                              std::move(phi_elf),
                              build_pic_vis_elf(),
                              build_debug_lines(true),
-                             build_debug_lines(false)};
+                             build_debug_lines(false),
+                             build_large_sections(true),
+                             build_large_sections(false)};
 }
 
 } // namespace crux

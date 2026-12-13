@@ -4172,6 +4172,9 @@ static int run_compiler(int argc, char** argv) {
 #endif
                 const auto tuned = release_link_arguments(opt_level);
                 link_extra.insert(link_extra.end(), tuned.begin(), tuned.end());
+                const auto gc_args = dead_strip_link_arguments(
+                    selected->os, debug_level != LoweringOptions::Debug::None);
+                link_extra.insert(link_extra.end(), gc_args.begin(), gc_args.end());
                 const auto thread_args = linker_thread_arguments(selected->os, final_link_threads);
                 link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
                 if (thin_lto) {

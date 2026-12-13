@@ -48,6 +48,9 @@ std::vector<std::string> sanitizer_link_arguments(std::string_view set);
 // disables ICF (/OPT:NOICF on Windows, --icf=none on Linux) when the base link line enables it,
 // keeping /OPT:REF / --gc-sections enabled; -O2/-O3 keep /OPT:REF,ICF / --icf=safe.
 std::vector<std::string> release_link_arguments(int opt_level);
+// Ensures dead-section garbage collection (/OPT:REF on Windows, --gc-sections on Linux) is enabled
+// even when /DEBUG overrides defaults or the captured link line omitted it.
+std::vector<std::string> dead_strip_link_arguments(std::string_view os, bool debug_enabled);
 // Phase 4B: cached pre-archived unchanged `shipped_std` CGU bundle for fast O0 dev linking.
 constexpr std::size_t std_bundle_min_objects = 4;
 constexpr std::uint64_t std_bundle_max_bytes = std::uint64_t{128} << 20; // 128 MiB
