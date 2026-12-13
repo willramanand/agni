@@ -560,6 +560,8 @@ pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor)
     while (executor.len() > 0) {
         if (executor.run_until_stalled_with(&mut *self) == 0) {
             try self.wait(null);
+        } else if (executor.len() > 0) {
+            try self.wait(Duration.from_nanos(0));
         }
     }
     return ok();

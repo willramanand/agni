@@ -58,6 +58,18 @@ pub import std::task::shield;
 pub import std::task::shield_for;
 /// Re-exported scoped `block_on` runner from `std::task`.
 pub import std::task::block_on_ctx;
+/// Re-exported structured `Group` and `Unobserved` from `std::task::group`.
+pub import std::task::group::Group;
+/// Re-exported `Unobserved` close report from `std::task::group`.
+pub import std::task::group::Unobserved;
+/// Re-exported type-erased operation handle `ErasedOp` from `std::task::erased`.
+pub import std::task::erased::ErasedOp;
+/// Re-exported operation vtable type `OpVtable` from `std::task::erased`.
+pub import std::task::erased::OpVtable;
+/// Re-exported heap-erased operation alias `BoxedOp` from `std::task::erased`.
+pub import std::task::erased::BoxedOp;
+/// Re-exported `boxed` constructor from `std::task::erased`.
+pub import std::task::erased::boxed;
 
 type DoneHookPtr = context::DoneHook*;
 

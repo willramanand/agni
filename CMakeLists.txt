@@ -1338,6 +1338,9 @@ if(BUILD_TESTING)
   add_test(NAME l10-7-cancellation COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_7_cancellation.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l10-7-cancellation PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-6c-group-local COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6c_group_local.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-6c-group-local PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-9-not-across-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_9_not_across_await.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l10-9-not-across-await PROPERTIES LABELS fast TIMEOUT 240)

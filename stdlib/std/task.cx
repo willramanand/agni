@@ -727,6 +727,51 @@ pub(pkg) fn WeakCanceller.cancel(self: &Self) {
     }
 }
 
+/// RAII registration of a spawned task slot with an executor `Spawner`; dropping it unlinks the task.
+pub struct SpawnToken {
+    owner: usize;
+    index: usize;
+    gen: u32;
+    unlink_fn: fn(usize, usize, u32);
+}
+
+/// Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active.
+///
+/// SAFETY: `unlink_fn` tolerates stale `gen` or a destroyed `owner` safely.
+pub unsafe fn SpawnToken.from_raw(
+    owner: usize,
+    index: usize,
+    gen: u32,
+    unlink_fn: fn(usize, usize, u32)
+): SpawnToken {
+    return SpawnToken { owner: owner, index: index, gen: gen, unlink_fn: unlink_fn };
+}
+
+/// Disarms this token so dropping it will no longer unlink from the executor.
+pub fn SpawnToken.detach(self: &mut Self) {
+    self.owner = 0;
+}
+
+drop fn SpawnToken(self: &mut SpawnToken) {
+    if (self.owner != 0) {
+        let f = self.unlink_fn;
+        let o = self.owner;
+        let idx = self.index;
+        let g = self.gen;
+        self.owner = 0;
+        /// SAFETY(handle): Invokes registered unlink callback once with valid owner/index/generation from `from_raw`.
+        unsafe {
+            f(o, idx, g);
+        }
+    }
+}
+
+/// Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently.
+pub interface Spawner {
+    /// Registers an unmoved operation slot `(task, poll, scope)` on the executor; returns null when full.
+    fn link(self: &mut Self, task: usize, poll: fn(usize, &mut Cx): bool, scope: usize): SpawnToken?;
+}
+
 /// What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and
 /// under a reactor executor, the reactor native wake sources register with (D1059: reached through
 /// `Cx`, never a global; leaves never name a backend; LD-015 / D1126; L10.7).
@@ -735,6 +780,7 @@ pub ref struct Cx {
     current: &Waker;
     hook: (&mut Reactor)?;
     timer: (&mut BlockTimer)?;
+    spawner: (&mut Spawner)?;
     /// Ambient cancellation scope and deadline for cooperative cancellation and shields.
     pub scope: Scope;
     shielded_active: bool;
@@ -742,30 +788,59 @@ pub ref struct Cx {
 
 /// A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`.
 pub fn Cx.from_waker(waker: &Waker): Cx from waker {
-    return Cx { current: waker, hook: null, timer: null, scope: Scope.none(), shielded_active: false };
+    return Cx { current: waker, hook: null, timer: null, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
 /// A poll context lending `waker` and `scope` for one poll, with no reactor.
 pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx from waker {
-    return Cx { current: waker, hook: null, timer: null, scope: move scope, shielded_active: false };
+    return Cx { current: waker, hook: null, timer: null, spawner: null, scope: move scope, shielded_active: false };
+}
+
+/// A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor.
+pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx from waker, spawner {
+    return Cx {
+        current: waker,
+        hook: null,
+        timer: null,
+        spawner: move spawner,
+        scope: move scope,
+        shielded_active: false,
+    };
 }
 
 /// A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`.
 pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor {
-    return Cx { current: waker, hook: move reactor, timer: null, scope: Scope.none(), shielded_active: false };
+    return Cx { current: waker, hook: move reactor, timer: null, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
 /// A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll.
 pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx from waker, reactor {
-    return Cx { current: waker, hook: move reactor, timer: null, scope: move scope, shielded_active: false };
+    return Cx { current: waker, hook: move reactor, timer: null, spawner: null, scope: move scope, shielded_active: false };
+}
+
+/// A poll context lending `waker`, `reactor`, cancellation `scope`, and `spawner` for one poll.
+pub fn Cx.with_reactor_scope_spawner(
+    waker: &Waker,
+    reactor: &mut Reactor,
+    scope: Scope,
+    spawner: &mut Spawner
+): Cx from waker, reactor, spawner {
+    return Cx {
+        current: waker,
+        hook: move reactor,
+        timer: null,
+        spawner: move spawner,
+        scope: move scope,
+        shielded_active: false,
+    };
 }
 
 fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx from waker, timer {
-    return Cx { current: waker, hook: null, timer: move timer, scope: Scope.none(), shielded_active: false };
+    return Cx { current: waker, hook: null, timer: move timer, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
 fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx from waker, timer {
-    return Cx { current: waker, hook: null, timer: move timer, scope: move scope, shielded_active: false };
+    return Cx { current: waker, hook: null, timer: move timer, spawner: null, scope: move scope, shielded_active: false };
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
@@ -819,6 +894,24 @@ pub const SOCKET_WRITABLE: u32 = 2;
 /// registration rather than null). A leaf that would otherwise block in place (a timer) checks it.
 pub(pkg) fn Cx.has_reactor(self: &Cx): bool {
     return self.hook != null;
+}
+
+/// Std-internal: whether this poll context carries an executor `Spawner` (`Group` child spawning).
+pub(pkg) fn Cx.has_spawner(self: &Cx): bool {
+    return self.spawner != null;
+}
+
+/// Std-internal: links an unmoved child operation slot onto the current executor `Spawner`, if present.
+pub(pkg) fn Cx.spawn_link(
+    self: &mut Cx,
+    task: usize,
+    poll: fn(usize, &mut Cx): bool,
+    scope: usize
+): SpawnToken? {
+    if let s = &mut self.spawner {
+        return (*s).link(task, poll, scope);
+    }
+    return null;
 }
 
 /// Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is
