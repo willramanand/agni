@@ -35,10 +35,10 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
 // Phase 2: after CGUs are partitioned from `plan.reach`, computes per-CGU instance roots,
 // providers, layout_types, and instance shards (or whole-program / copy placement).
 void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
-                                  const SummaryReachMap* summary_reach);
+                                  const SummaryReachMap* summary_reach,
+                                  uint64_t* borrow_work = nullptr);
 
 // L4.2b: partition/placement memo support.
-bool instance_recheck_active();
 bool instance_recheck_forced();
 bool capture_partition_memo(const Program& program, const Partition& result,
                             const ReachablePlan* plan, PartitionMemo& memo);

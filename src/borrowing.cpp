@@ -9790,7 +9790,7 @@ class BorrowChecker {
         }
     }
     void run(bool check_cancellation = false) {
-        // Include dense reruns, cancellation checks and opt-in instance checks.
+        // Include dense reruns, cancellation checks and default-on instance checks.
         if (active_work && current_unit < program.units.size()) {
             ++active_work->for_unit(program.units[current_unit]->shipped_std).borrow_runs;
         }
@@ -11230,15 +11230,19 @@ void check_frame_cancellation(Program& program, Source& source, Function& functi
 }
 
 static void recheck_instance_borrows(Program& program, size_t unit, Function& instance,
-                                     const ReceiverViewLookup& views) {
+                                     const ReceiverViewLookup& views, uint64_t* work = nullptr) {
     auto& source = *program.units[unit]->source;
     const size_t first = source.diagnostics.size();
     Replay replay;
     std::optional<Diagnostic> broken;
+    borrow_work() = 0;
     try {
         recover(source, [&] { check_body(source, instance, program, replay, &views, unit); });
     } catch (const Stop&) { // NOLINT(bugprone-empty-catch): Stop follows a recorded diagnostic,
                             // read just below and turned into the E9000 recheck report
+    }
+    if (work) {
+        *work = borrow_work() > UINT64_MAX - *work ? UINT64_MAX : *work + borrow_work();
     }
     if (source.diagnostics.size() > first) {
         broken = source.diagnostics[first];
@@ -11253,12 +11257,12 @@ static void recheck_instance_borrows(Program& program, size_t unit, Function& in
     }
 }
 
-std::function<void(size_t, Function&)> instance_borrow_checker(Program& program) {
+std::function<void(size_t, Function&)> instance_borrow_checker(Program& program, uint64_t* work) {
     // Receiver views apply even when the program has no Task effects. Index callees once,
     // as in check_borrow_functions, then use each instance's defining unit for visibility.
     const auto views = std::make_shared<const ReceiverViewLookup>(program);
-    return [&program, views](size_t unit, Function& instance) {
-        recheck_instance_borrows(program, unit, instance, *views);
+    return [&program, views, work](size_t unit, Function& instance) {
+        recheck_instance_borrows(program, unit, instance, *views, work);
     };
 }
 

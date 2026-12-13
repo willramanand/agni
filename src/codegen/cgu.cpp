@@ -111,7 +111,7 @@ Partition partition(const Program& program, int opt_level) {
 }
 
 Partition partition(const Program& program, int opt_level, const ReachabilityOptions& reach_opts,
-                    const SummaryReachMap* summary_reach) {
+                    const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
     namespace fs = std::filesystem;
     const bool optimize = opt_level > 0;
     const bool whole_program = optimize && o2_cgus() == O2Cgus::whole;
@@ -313,7 +313,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         }
         result.cgus.push_back(std::move(whole));
         if (plan) {
-            finalize_reachable_instances(program, result, *plan, summary_reach);
+            finalize_reachable_instances(program, result, *plan, summary_reach, borrow_work);
         } else {
             place_instances(program, result);
         }
@@ -447,7 +447,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         }
     }
     if (plan) {
-        finalize_reachable_instances(program, result, *plan, summary_reach);
+        finalize_reachable_instances(program, result, *plan, summary_reach, borrow_work);
     } else {
         place_instances(program, result);
     }

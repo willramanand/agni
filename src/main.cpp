@@ -3368,7 +3368,8 @@ static int run_compiler(int argc, char** argv) {
         // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
         const auto cgus = timings.measure("partition", [&] {
             return partition(program, opt_level, make_reach_options(),
-                             summary_reach ? &*summary_reach : nullptr);
+                             summary_reach ? &*summary_reach : nullptr,
+                             &timings.counters.borrow_work);
         });
         timings.counters.instances = cgus.instances.size();        // R4c c4 (D117)
         timings.counters.instances_placed = cgus.instances_placed; // P2 b7

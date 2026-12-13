@@ -3825,11 +3825,13 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 }
 
 void run_recheck_mode(const Program& program, const Partition& result,
-                      const std::vector<uint8_t>* need_recheck = nullptr) {
+                      const std::vector<uint8_t>* need_recheck = nullptr,
+                      uint64_t* borrow_work = nullptr) {
     if (recheck_disabled()) {
         return;
     }
-    const auto recheck_borrows = instance_borrow_checker(const_cast<Program&>(program));
+    const auto recheck_borrows =
+        instance_borrow_checker(const_cast<Program&>(program), borrow_work);
     for (size_t i = 0; i < result.instances.size(); ++i) {
         if (need_recheck && i < need_recheck->size() && !(*need_recheck)[i]) {
             continue;
@@ -4924,7 +4926,7 @@ void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats&
 }
 
 void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
-                             const Partition& result) {
+                             const Partition& result, uint64_t* borrow_work = nullptr) {
     std::vector<uint8_t> need_recheck;
     std::optional<Digest> slot_key;
     std::optional<InstanceVerdictCache> next_cache;
@@ -4932,7 +4934,7 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
     std::vector<std::string> labels;
     evaluate_instance_verdicts(program, inst, result, need_recheck, slot_key, next_cache, stats,
                                labels);
-    run_recheck_mode(program, result, need_recheck.empty() ? nullptr : &need_recheck);
+    run_recheck_mode(program, result, need_recheck.empty() ? nullptr : &need_recheck, borrow_work);
 
     const bool has_errors =
         std::any_of(program.units.begin(), program.units.end(), [](const auto& u) {
@@ -5317,7 +5319,7 @@ void collect_generic_destructors_for_fn(
 } // namespace
 
 void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
-                                  const SummaryReachMap* summary_reach) {
+                                  const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
     if (!plan.state || !plan.state->instantiator) {
         return;
     }
@@ -5326,7 +5328,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
         auto& instantiator = *plan.state->instantiator;
         const size_t n_inst = result.instances.size();
         if (n_inst == 0) {
-            run_recheck_mode(program, result);
+            run_recheck_mode(program, result, nullptr, borrow_work);
             return;
         }
         std::vector<size_t> owns;
@@ -5445,17 +5447,13 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
         for (const auto& f : result.instances) {
             result.functions.emplace(f->link_name, f.get());
         }
-        run_verdict_and_recheck(program, instantiator, result);
+        run_verdict_and_recheck(program, instantiator, result, borrow_work);
     };
     if (program.units.empty()) {
         finalize();
     } else {
         with_merged_diagnostics(*program.units[0]->source, program.units, finalize);
     }
-}
-
-bool instance_recheck_active() {
-    return !recheck_disabled();
 }
 
 bool instance_recheck_forced() {

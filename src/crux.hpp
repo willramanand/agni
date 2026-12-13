@@ -3659,7 +3659,8 @@ void async_transform_instance(Program& program, Source& source, Function& f);
 void remeasure_async_frames(Program& program, const std::vector<const Structure*>& extra);
 // D115 recheck (CRUX_INTERNAL_RECHECK_INSTANCES=1, codegen/instances.cpp): share the program's
 // receiver lookup across substituted bodies. An error absent in the generic becomes E9000.
-std::function<void(size_t, Function&)> instance_borrow_checker(Program& program);
+std::function<void(size_t, Function&)> instance_borrow_checker(Program& program,
+                                                               uint64_t* work = nullptr);
 // R4c c5 (D473): the concrete struct / enum instance for a parametric shape (`Pair<T, u8>`)
 // with its arguments mapped by `substitute` (codegen/instances.cpp); made on first need.
 Type substitute_instance_type(Program& program, const Type& parametric,

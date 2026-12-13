@@ -176,7 +176,8 @@ struct Partition {
 // non-generic functions/statics stably so module summaries and CGU keys stay caller-independent.
 Partition partition(const Program& program, int opt_level);
 Partition partition(const Program& program, int opt_level, const ReachabilityOptions& reach_opts,
-                    const SummaryReachMap* summary_reach = nullptr);
+                    const SummaryReachMap* summary_reach = nullptr,
+                    uint64_t* borrow_work = nullptr);
 // Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other CGUs may call it)
 // rather than `internal`.
 bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);
