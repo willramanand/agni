@@ -55,6 +55,8 @@ pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite 
     out_pos: usize;
     shutdown_err: tls::TlsError?;
     flushing_shutdown_err: bool;
+    close_notify_done: bool;
+    close_notify_err: tls::TlsError?;
 }
 
 /// Invariant: `sess` (`TlsSession`), output buffers, and shutdown error state are `Transfer`;
@@ -70,6 +72,8 @@ pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self {
         out_pos: 0,
         shutdown_err: null,
         flushing_shutdown_err: false,
+        close_notify_done: false,
+        close_notify_err: null,
     };
 }
 
@@ -867,14 +871,8 @@ pub async fn AsyncTlsStream.shutdown(self: &mut Self) fails tls::TlsError {
     return ok();
 }
 
-struct TlsCloseOutcome {
-    completed: bool;
-    err: tls::TlsError?;
-}
-
 ref struct TlsCloseNotifyOp<S: AsyncRead + AsyncWrite> impl task::Operation {
     stream: &mut AsyncTlsStream<S>;
-    outcome: &mut TlsCloseOutcome;
     pending: bool;
 }
 
@@ -890,8 +888,8 @@ drop fn TlsCloseNotifyOp(self: &mut TlsCloseNotifyOp<S>) {
 fn TlsCloseNotifyOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.stream.poll_shutdown_step(cx) {
         .ready { value } => {
-            self.outcome.err = move value;
-            self.outcome.completed = true;
+            self.stream.close_notify_err = move value;
+            self.stream.close_notify_done = true;
             self.pending = false;
             return task::Poll<bool>.ready { value: true };
         },
@@ -904,9 +902,8 @@ fn TlsCloseNotifyOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 
 fn make_tls_close_notify_op<S: AsyncRead + AsyncWrite>(
     stream: &mut AsyncTlsStream<S>,
-    outcome: &mut TlsCloseOutcome
-): TlsCloseNotifyOp<S> from stream, outcome {
-    return TlsCloseNotifyOp<S> { stream: move stream, outcome: move outcome, pending: false };
+): TlsCloseNotifyOp<S> from stream {
+    return TlsCloseNotifyOp<S> { stream: move stream, pending: false };
 }
 
 /// Sends TLS `close_notify` and flushes it to the underlying stream under a shielded `grace`
@@ -917,13 +914,14 @@ fn make_tls_close_notify_op<S: AsyncRead + AsyncWrite>(
 ///
 /// @fails Returns `tls::TlsError` (`io` with `.timed_out` on `grace` expiry, or TLS/I-O error).
 pub async fn AsyncTlsStream.close_notify_with_grace(self: &mut Self, grace: Duration) fails tls::TlsError {
-    var outcome = TlsCloseOutcome { completed: false, err: null };
-    discard await task::shield_for(grace, make_tls_close_notify_op<S>(self, &mut outcome));
-    if (!outcome.completed) {
+    self.close_notify_done = false;
+    self.close_notify_err = null;
+    discard await task::shield_for(grace, make_tls_close_notify_op<S>(self));
+    if (!self.close_notify_done) {
         self.clear_watches();
         return err(tls_err_from_io(io_error::IoError { kind: .timed_out, code: 0 }));
     }
-    if let te = memory_core::replace(&mut outcome.err, null) {
+    if let te = memory_core::replace(&mut self.close_notify_err, null) {
         return err(move te);
     }
     return ok();

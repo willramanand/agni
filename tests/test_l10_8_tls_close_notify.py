@@ -825,6 +825,8 @@ struct MockTlsStream<S: AsyncRead + AsyncWrite> {
     notify_sent: bool;
     yield_once_before_write: bool;
     out_step: u8;
+    close_done: bool;
+    close_err: io::IoError?;
 }
 
 fn MockTlsStream.new(inner: S, yield_once: bool): Self {
@@ -833,6 +835,8 @@ fn MockTlsStream.new(inner: S, yield_once: bool): Self {
         notify_sent: false,
         yield_once_before_write: yield_once,
         out_step: 0,
+        close_done: false,
+        close_err: null,
     };
 }
 
@@ -841,14 +845,8 @@ fn MockTlsStream.clear_watches(self: &mut Self) {
     self.inner.clear_write_watch();
 }
 
-struct CloseOutcome {
-    completed: bool;
-    err: io::IoError?;
-}
-
 ref struct MockCloseOp<S: AsyncRead + AsyncWrite> impl task::Operation {
     stream: &mut MockTlsStream<S>;
-    outcome: &mut CloseOutcome;
     pending: bool;
 }
 
@@ -879,8 +877,8 @@ fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 match value {
                     ok(_) => { self.stream.notify_sent = true; },
                     err(e) => {
-                        self.outcome.err = e;
-                        self.outcome.completed = true;
+                        self.stream.close_err = e;
+                        self.stream.close_done = true;
                         self.pending = false;
                         return task::Poll<bool>.ready { value: true };
                     },
@@ -894,8 +892,8 @@ fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             return task::Poll<bool>.pending;
         },
         .ready { value } => {
-            self.outcome.err = value;
-            self.outcome.completed = true;
+            self.stream.close_err = value;
+            self.stream.close_done = true;
             self.pending = false;
             return task::Poll<bool>.ready { value: true };
         },
@@ -904,19 +902,19 @@ fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 
 fn make_close_op<S: AsyncRead + AsyncWrite>(
     s: &mut MockTlsStream<S>,
-    outcome: &mut CloseOutcome
-): MockCloseOp<S> from s, outcome {
-    return MockCloseOp<S> { stream: move s, outcome: move outcome, pending: false };
+): MockCloseOp<S> from s {
+    return MockCloseOp<S> { stream: move s, pending: false };
 }
 
 async fn MockTlsStream.close_notify_with_grace(self: &mut Self, grace: Duration): void fails io::IoError {
-    var outcome = CloseOutcome { completed: false, err: null };
-    discard await task::shield_for(grace, make_close_op<S>(self, &mut outcome));
-    if (!outcome.completed) {
+    self.close_done = false;
+    self.close_err = null;
+    discard await task::shield_for(grace, make_close_op<S>(self));
+    if (!self.close_done) {
         self.clear_watches();
         return err(io::IoError { kind: .timed_out, code: 0 });
     }
-    if let e = outcome.err {
+    if let e = self.close_err {
         return err(e);
     }
     return ok();
@@ -1051,6 +1049,31 @@ fn main(): i32 {
     }
     let (n4, _) = core_c2s_len_and_last(&c4);
     if (n4 != 0) { return 31; }
+
+    // 5. Moving suspended close_notify future across frames after poll #1 stays memory-safe
+    let c5 = PipeCore.new();
+    var s5 = MockTlsStream<PipeStream>.new(PipeStream { core: c5.clone(), is_client: true }, true);
+    let w5 = task::Waker.noop();
+    var cx5 = task::Cx.from_waker(&w5);
+    {
+        var op5a = s5.close_notify_with_grace(Duration.from_millis(200));
+        match op5a.poll(&mut cx5) {
+            .pending => {},
+            .ready { value } => { discard value; return 32; },
+        }
+        var op5b = move op5a;
+        match op5b.poll(&mut cx5) {
+            .pending => { return 33; },
+            .ready { value } => {
+                match value {
+                    ok() => {},
+                    err(_) => { return 34; },
+                }
+            },
+        }
+    }
+    let (n5, last5) = core_c2s_len_and_last(&c5);
+    if (n5 != 1 || last5 != CLOSE_NOTIFY_TAG) { return 35; }
     return 0;
 }
 """
