@@ -810,7 +810,7 @@ struct ObjBuilder {
         auto push_elf_sym = [&](uint32_t st_name, uint8_t bind, uint8_t type, uint8_t vis,
                                 uint32_t shndx, uint64_t value, uint64_t size) -> uint32_t {
             const uint32_t idx = sym_count++;
-            sym_shndx.push_back(shndx);
+            sym_shndx.push_back(shndx >= 0xFF00U ? shndx : 0U);
             uint16_t short_shndx = 0;
             if (shndx >= 0xFF00U) {
                 short_shndx = 0xFFFFU; // SHN_XINDEX

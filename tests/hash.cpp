@@ -3224,13 +3224,38 @@ int fast_x64_tests(const fs::path&) {
                     ex_shoff + real_shnum * 64ULL == ex.size(),
                 "ELF64 section 0 sh_size/sh_link match full header table");
         bool saw_shndx = false;
+        uint64_t symtab_off_ex = 0, symtab_sz_ex = 0, shndx_off_ex = 0, shndx_sz_ex = 0;
         for (uint64_t i = 0; i < real_shnum; ++i) {
-            const uint32_t shtype = rd32(ex, static_cast<size_t>(ex_shoff + i * 64ULL + 4ULL));
-            if (shtype == 18U) { // SHT_SYMTAB_SHNDX
+            const size_t sh = static_cast<size_t>(ex_shoff + i * 64ULL);
+            const uint32_t shtype = rd32(ex, sh + 4ULL);
+            if (shtype == 2U) { // SHT_SYMTAB
+                symtab_off_ex = rd64(ex, sh + 24ULL);
+                symtab_sz_ex = rd64(ex, sh + 32ULL);
+            } else if (shtype == 18U) { // SHT_SYMTAB_SHNDX
                 saw_shndx = true;
+                shndx_off_ex = rd64(ex, sh + 24ULL);
+                shndx_sz_ex = rd64(ex, sh + 32ULL);
             }
         }
-        require(saw_shndx, "ELF64 >= 0xFF00 emits SHT_SYMTAB_SHNDX");
+        require(saw_shndx && symtab_sz_ex > 0 && shndx_sz_ex * 6ULL == symtab_sz_ex,
+                "ELF64 >= 0xFF00 emits matching SHT_SYMTAB_SHNDX");
+        const uint64_t n_ex_syms = symtab_sz_ex / 24ULL;
+        bool saw_zero_shndx = false, saw_high_shndx = false;
+        for (uint64_t s = 0; s < n_ex_syms; ++s) {
+            const uint16_t st_shndx = rd16(ex, static_cast<size_t>(symtab_off_ex + s * 24ULL + 6ULL));
+            const uint32_t ext_idx = rd32(ex, static_cast<size_t>(shndx_off_ex + s * 4ULL));
+            if (st_shndx == 0xFFFFU) {
+                require(ext_idx >= 0xFF00U && ext_idx < real_shnum,
+                        "ELF64 SHN_XINDEX symbol must carry valid >= 0xFF00 index");
+                saw_high_shndx = true;
+            } else {
+                require(ext_idx == 0U,
+                        "ELF64 SHT_SYMTAB_SHNDX must be 0 when st_shndx != SHN_XINDEX");
+                saw_zero_shndx = true;
+            }
+        }
+        require(saw_zero_shndx && saw_high_shndx,
+                "ELF64 SHT_SYMTAB_SHNDX covers both low (0) and extended (>= 0xFF00) symbols");
     }
 
     std::printf("ok fast_x64 objects (coff=%zu bytes, elf64=%zu bytes, phi_swap_coff=%zu, "
