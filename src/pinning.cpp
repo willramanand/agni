@@ -153,7 +153,8 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
                                 const Function* current_fn,
                                 const std::vector<GenericParam>* decl_generics,
                                 const std::unordered_map<std::string, Type>* subst,
-                                std::unordered_set<const void*>& visiting, size_t depth) {
+                                std::unordered_set<const void*>& visiting, size_t depth,
+                                bool operation_only = false) {
     if (depth > 128) {
         return false;
     }
@@ -169,7 +170,7 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
             if (const auto sit = subst->find(pname); sit != subst->end()) {
                 return is_fixed_type(program, index, sit->second) ||
                        contains_maybe_fixed_param(program, index, sit->second, current_fn, nullptr,
-                                                  nullptr, visiting, depth + 1);
+                                                  nullptr, visiting, depth + 1, operation_only);
             }
         }
         const GenericParam* param = nullptr;
@@ -187,18 +188,21 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
         if (param && (param->copy_bound || param->plain_bound)) {
             return false; // P5: Copy/Plain bound rules out any Fixed instantiation
         }
-        const Interface* op_iface = program.lang_interface(LangItem::Operation);
-        bool has_operation_bound = false;
-        if (param && op_iface) {
-            for (const auto& [u_ptr, iface] : param->interfaces) {
-                (void)u_ptr;
-                if (iface == op_iface) {
-                    has_operation_bound = true;
-                    break;
+        if (operation_only) {
+            const Interface* op_iface = program.lang_interface(LangItem::Operation);
+            bool has_op = false;
+            if (param && op_iface) {
+                for (const auto& [u_ptr, iface] : param->interfaces) {
+                    (void)u_ptr;
+                    if (iface == op_iface) {
+                        has_op = true;
+                        break;
+                    }
                 }
             }
+            return has_op;
         }
-        return has_operation_bound;
+        return true;
     }
     case Type::Named: {
         if (program.structures) {
@@ -224,7 +228,7 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
                 const bool hit = std::ranges::any_of(st->fields, [&](const Field& f) {
                     return contains_maybe_fixed_param(program, index, f.type, current_fn,
                                                       next_decl_generics, next_subst, visiting,
-                                                      depth + 1);
+                                                      depth + 1, operation_only);
                 });
                 visiting.erase(st);
                 return hit;
@@ -258,7 +262,7 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
                     if (std::ranges::any_of(v.fields, [&](const Field& f) {
                             return contains_maybe_fixed_param(program, index, f.type, current_fn,
                                                               next_decl_generics, next_subst,
-                                                              visiting, depth + 1);
+                                                              visiting, depth + 1, operation_only);
                         })) {
                         hit = true;
                         break;
@@ -272,26 +276,28 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
     }
     case Type::Optional:
         return t.element && contains_maybe_fixed_param(program, index, *t.element, current_fn,
-                                                       decl_generics, subst, visiting, depth + 1);
+                                                       decl_generics, subst, visiting, depth + 1,
+                                                       operation_only);
     case Type::Array:
         if (t.length == Type::unsized || !t.element) {
             return false;
         }
         return contains_maybe_fixed_param(program, index, *t.element, current_fn, decl_generics,
-                                          subst, visiting, depth + 1);
+                                          subst, visiting, depth + 1, operation_only);
     case Type::Result:
         return (t.element && contains_maybe_fixed_param(program, index, *t.element, current_fn,
                                                         decl_generics, subst, visiting,
-                                                        depth + 1)) ||
+                                                        depth + 1, operation_only)) ||
                (t.error && contains_maybe_fixed_param(program, index, *t.error, current_fn,
-                                                      decl_generics, subst, visiting, depth + 1));
+                                                      decl_generics, subst, visiting, depth + 1,
+                                                      operation_only));
     case Type::Tuple:
         if (!t.params) {
             return false;
         }
         return std::ranges::any_of(*t.params, [&](const Type& elem) {
             return contains_maybe_fixed_param(program, index, elem, current_fn, decl_generics,
-                                              subst, visiting, depth + 1);
+                                              subst, visiting, depth + 1, operation_only);
         });
     case Type::Owner:
     case Type::SharedReference:
@@ -369,6 +375,7 @@ struct FlowState {
     std::unordered_map<int, PinRefInfo> pin_refs;
     std::unordered_set<int> must_pin_refs;
     std::unordered_map<int, std::vector<TrackedPlace>> ref_origins;
+    int unsafe_depth = 0;
 
     static bool origin_less(const TrackedPlace& a, const TrackedPlace& b) {
         if (a.symbol != b.symbol) {
@@ -424,7 +431,8 @@ struct FlowState {
     }
 
     bool operator==(const FlowState& other) const {
-        if (pinned_places.size() != other.pinned_places.size() ||
+        if (unsafe_depth != other.unsafe_depth ||
+            pinned_places.size() != other.pinned_places.size() ||
             pin_refs.size() != other.pin_refs.size() ||
             must_pin_refs.size() != other.must_pin_refs.size() ||
             ref_origins.size() != other.ref_origins.size()) {
@@ -466,6 +474,7 @@ struct FlowState {
     }
 
     void join_from(const FlowState& incoming) {
+        unsafe_depth = std::min(unsafe_depth, incoming.unsafe_depth);
         for (const auto& p : incoming.pinned_places) {
             add_pinned(p);
         }
@@ -733,6 +742,7 @@ class FunctionPinChecker {
         if (!cfg.blocks.empty()) {
             block_in[0].pin_refs = entry_pin_refs;
             block_in[0].must_pin_refs = entry_must_pin_refs;
+            block_in[0].unsafe_depth = (fn.body && fn.body->unsafe_block) ? 1 : 0;
         }
 
         // Per-block outgoing match/if-let binding state propagated along outgoing edges.
@@ -752,6 +762,7 @@ class FunctionPinChecker {
                 if (b == 0) {
                     in_state.pin_refs = entry_pin_refs;
                     in_state.must_pin_refs = entry_must_pin_refs;
+                    in_state.unsafe_depth = (fn.body && fn.body->unsafe_block) ? 1 : 0;
                 } else {
                     bool have_pred = false;
                     for (const auto& edge : cfg.block_predecessors(b)) {
@@ -934,7 +945,7 @@ class FunctionPinChecker {
                     out.pinned_at = e.span;
                     return true;
                 }
-                if (allow_unpinned_raw_in_unsafe && in_unsafe_block &&
+                if (allow_unpinned_raw_in_unsafe && state.unsafe_depth > 0 &&
                     (ptr_type.form == Type::Pointer || ptr_type.form == Type::ConstPointer)) {
                     if (extract_tracked_place(ptr, state, out, allow_unpinned_raw_in_unsafe,
                                                allow_ref_origin)) {
@@ -1379,7 +1390,7 @@ class FunctionPinChecker {
                 // Base no-move: passing a pin-ref to a non-`pin` `&mut` parameter (`memory::replace`).
                 // Inside `unsafe` blocks, library primitives (e.g. `GroupSpawn.poll` moving
                 // unpolled `pending`) uphold the pinning invariant explicitly.
-                if (val.is_pin_ref && !in_unsafe_block &&
+                if (val.is_pin_ref && state.unsafe_depth == 0 &&
                     arg.type.form == Type::MutableReference && arg.type.element &&
                     is_pin_kind_unsafe_for_move(
                         classify_type(program, fixed, *arg.type.element, &fn))) {
@@ -1729,14 +1740,18 @@ class FunctionPinChecker {
             switch (step.kind) {
             case borrow_cfg::Step::Simple:
                 if (step.stmt) {
+                    const bool prev_u = in_unsafe_block;
+                    in_unsafe_block = state.unsafe_depth > 0;
                     walk_stmt(*step.stmt, state, emit_diags);
+                    in_unsafe_block = prev_u;
                 }
                 break;
             case borrow_cfg::Step::Enter:
                 if (step.stmt) {
                     if (step.stmt->kind == Stmt::Block && step.stmt->unsafe_block) {
-                        in_unsafe_block = true;
+                        ++state.unsafe_depth;
                     }
+                    in_unsafe_block = state.unsafe_depth > 0;
                     const Expr* scrutinee = nullptr;
                     if (step.stmt->kind == Stmt::Match && step.stmt->expr &&
                         step.stmt->expr->kind == Expr::Match && !step.stmt->expr->args.empty()) {
@@ -1763,6 +1778,7 @@ class FunctionPinChecker {
                 break;
             case borrow_cfg::Step::ArmGuard:
                 if (step.arm) {
+                    in_unsafe_block = state.unsafe_depth > 0;
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
                                       last_match_scrutinee_must_pin,
                                       last_match_scrutinee_places, state);
@@ -1773,6 +1789,7 @@ class FunctionPinChecker {
                 break;
             case borrow_cfg::Step::ArmExpr:
                 if (step.arm) {
+                    in_unsafe_block = state.unsafe_depth > 0;
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
                                       last_match_scrutinee_must_pin,
                                       last_match_scrutinee_places, state);
@@ -1791,13 +1808,20 @@ class FunctionPinChecker {
                 }
                 break;
             case borrow_cfg::Step::Return:
+            case borrow_cfg::Step::ReturnEval:
                 if (step.stmt && step.stmt->expr) {
+                    in_unsafe_block = state.unsafe_depth > 0;
                     eval_expr(*step.stmt->expr, state, emit_diags);
                 }
                 break;
             case borrow_cfg::Step::Prune:
-                in_unsafe_block = prev_unsafe;
+                if (step.stmt && step.stmt->kind == Stmt::Block && step.stmt->unsafe_block &&
+                    state.unsafe_depth > 0) {
+                    --state.unsafe_depth;
+                }
+                in_unsafe_block = state.unsafe_depth > 0;
                 break;
+            case borrow_cfg::Step::ReturnFinish:
             case borrow_cfg::Step::ClearHeld:
             case borrow_cfg::Step::End:
                 break;
@@ -1938,8 +1962,14 @@ std::vector<std::string> audit_fixed_mut_methods(const Program& program,
             if (is_pin_parameter(program, lookup, overrides, &f, 0)) {
                 continue;
             }
-            if (classify_type(program, index, *f.parameters[0].type.element, &f) !=
-                PinKind::NonFixed) {
+            const Type& recv = *f.parameters[0].type.element;
+            bool is_op_or_fixed = is_fixed_type(program, index, recv);
+            if (!is_op_or_fixed) {
+                std::unordered_set<const void*> visiting;
+                is_op_or_fixed = contains_maybe_fixed_param(program, index, recv, &f, nullptr,
+                                                            nullptr, visiting, 0, true);
+            }
+            if (is_op_or_fixed) {
                 out.push_back(u->module.name + "::" + f.name);
             }
         }

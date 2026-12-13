@@ -204,7 +204,7 @@ def _compile_pin_probe(work: Path) -> Path:
     cxx = cxx_m.group(1).strip() if cxx_m else ("clang++" if os.name != "nt" else "clang++.exe")
 
     m_obj = re.search(
-        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.obj:[^\n]*\n((?:  [^\n]*\n)+)",
+        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.o(?:bj)?:[^\n]*\n((?:  [^\n]*\n)+)",
         ninja_text,
     )
     assert m_obj, "could not locate crux-hash-tests compile flags in build.ninja"
@@ -1244,6 +1244,63 @@ fn main(): i32 {
         self.assert_pin_accept("c29_ok", accept_src)
         self.build_and_run_both("c29_ok_run", accept_src, 0)
         self.assert_pin_reject("c29_bad", reject_src, "E0211")
+
+
+    def test_case30_unconstrained_generic_t_rejects_base_p2_p3(self):
+        src_base = """module c30_base;
+import std::memory::core as memory;
+
+fn bad_replace<T>(pin x: &mut T, y: T) {
+    discard memory::replace(x, move y);
+}
+
+fn main(): i32 { return 0; }
+"""
+        src_p2_unbox = """module c30_p2;
+import std::task;
+
+@task::fixed
+struct FixedBox<T> { val: T; }
+
+fn bad_unbox_fixed(var b: own FixedBox<i32>): FixedBox<i32> {
+    return move *b;
+}
+
+fn main(): i32 { return 0; }
+"""
+        src_p2_move = """module c30_move;
+
+struct BoxWrap<T> { v: T; }
+
+fn pin_it<T>(pin _w: &mut BoxWrap<T>) {}
+
+fn bad_generic_move<T>(var b: BoxWrap<T>): BoxWrap<T> {
+    pin_it(&mut b);
+    return move b;
+}
+
+fn main(): i32 { return 0; }
+"""
+        src_p3 = """module c30_p3;
+import std::memory::core as memory;
+
+struct BoxWrap<T> { v: T; }
+
+fn get_inner<T>(pin w: &mut BoxWrap<T>): &mut T from w {
+    return &mut w.v;
+}
+
+fn bad_launder<T>(pin w: &mut BoxWrap<T>, y: T) {
+    let r = get_inner(w);
+    discard memory::replace(r, move y);
+}
+
+fn main(): i32 { return 0; }
+"""
+        self.assert_pin_reject("c30_base", src_base, "E0211", "non-pin parameter")
+        self.assert_pin_reject("c30_p2", src_p2_unbox, "E0211", "own")
+        self.assert_pin_reject("c30_move", src_p2_move, "E0211", "pinned")
+        self.assert_pin_reject("c30_p3", src_p3, "E0211", "non-pin parameter")
 
 
 if __name__ == "__main__":

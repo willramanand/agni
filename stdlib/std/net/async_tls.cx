@@ -444,33 +444,36 @@ drop fn TlsConnectOp(self: &mut TlsConnectOp<S>) {
 /// Polls the TLS handshake until ready or failed, moving the connected stream out on success.
 pub fn TlsConnectOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>> {
     var step = task::Poll<tls::TlsError?>.pending;
-    if let s = &mut self.stream {
-        step = poll_handshake_step<S>(s, &mut self.saved_err, &mut self.flushing_err, cx);
-    } else {
-        return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
-            value: err(tls::TlsError.of(.closed)),
-        };
-    }
-    match move step {
-        .pending => {
-            return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.pending;
-        },
-        .ready { value: err_opt } => {
-            let owned = memory_core::replace(&mut self.stream, null);
-            if let te = move err_opt {
-                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
-                    value: err(move te),
-                };
-            }
-            if let s = move owned {
-                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
-                    value: ok(move s),
-                };
-            }
+    /// SAFETY(confined): `self.stream` is an inner transport (not pinned on its own) driven until handshake finishes, then moved once into `Poll.ready`.
+    unsafe {
+        if let s = &mut self.stream {
+            step = poll_handshake_step<S>(s, &mut self.saved_err, &mut self.flushing_err, cx);
+        } else {
             return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
                 value: err(tls::TlsError.of(.closed)),
             };
-        },
+        }
+        match move step {
+            .pending => {
+                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.pending;
+            },
+            .ready { value: err_opt } => {
+                let owned = memory_core::replace(&mut self.stream, null);
+                if let te = move err_opt {
+                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
+                        value: err(move te),
+                    };
+                }
+                if let s = move owned {
+                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
+                        value: ok(move s),
+                    };
+                }
+                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
+                    value: err(tls::TlsError.of(.closed)),
+                };
+            },
+        }
     }
 }
 

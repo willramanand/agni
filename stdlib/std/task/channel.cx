@@ -320,13 +320,19 @@ pub fn SendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSe
             self.waiter_id = 0;
             self.done = true;
             was_closed = true;
-            closed_unsent = memory_core::replace(&mut self.value, null);
+            /// SAFETY(confined): `self.value` is an unpolled channel payload returned once to the caller on closed send.
+            unsafe {
+                closed_unsent = memory_core::replace(&mut self.value, null);
+            }
         } else if (st.capacity == 0 || st.queue.len() < st.capacity) {
             remove_send_waiter(st, self.waiter_id);
             self.waiter_id = 0;
             self.done = true;
-            if let val = memory_core::replace(&mut self.value, null) {
-                st.queue.push_back(move val);
+            /// SAFETY(confined): `self.value` is an unpolled channel payload moved once into `st.queue`.
+            unsafe {
+                if let val = memory_core::replace(&mut self.value, null) {
+                    st.queue.push_back(move val);
+                }
             }
             wake_recv = memory_core::replace(&mut st.recv_waker, null);
         } else {
