@@ -1,8 +1,8 @@
 # Borrowing and `from`
 
 A reference lets code use a value without owning it. Crux checks every reference
-at compile time. There are no lifetime parameters. A function can name one or
-more sources for a returned reference with `from`.
+at compile time. There are no lifetime parameters. A borrowed return borrows
+from `self` on methods or the borrowed inputs on free functions by default; `from` narrows it to explicit sources.
 
 ## Shared and exclusive references
 
@@ -149,6 +149,8 @@ fn main(): i32 {
   second `edit()` call is allowed.
 - `from second` is part of the signature: the body may only return something borrowed from `second`.
   Returning `first` is `E0204`.
+- Writing a redundant single-source `from self` on a method or `from p` on a function with one borrowed input emits
+  `W0933`; omit `from` when it matches the default.
 
 ```crux expect-error=E0204
 module borrowing::wrong_source;

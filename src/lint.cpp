@@ -1882,6 +1882,246 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         out.push_back(std::move(d));
     }
 }
+void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
+    if (!unit.source) {
+        return;
+    }
+    const auto& source = *unit.source;
+    const std::string& text = source.text;
+    auto is_ident_start = [](char c) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '_';
+    };
+    auto is_ident_cont = [&](char c) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        return is_ident_start(c) || (u >= '0' && u <= '9');
+    };
+    auto find_from_removal_span = [&](const Function& f) -> std::optional<Span> {
+        if (f.borrow_from.empty() || f.span.start >= f.span.end || f.span.end > text.size()) {
+            return std::nullopt;
+        }
+        size_t limit = f.span.end;
+        if (f.body && f.body->span.start > f.span.start && f.body->span.start <= f.span.end) {
+            limit = f.body->span.start;
+        }
+        size_t pos = f.span.start;
+        auto skip_ws_and_trivia = [&]() {
+            while (pos < limit) {
+                const char ch = text[pos];
+                if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                    ++pos;
+                    continue;
+                }
+                if (pos + 1 < limit && ch == '/' && text[pos + 1] == '/') {
+                    pos += 2;
+                    while (pos < limit && text[pos] != '\n') {
+                        ++pos;
+                    }
+                    continue;
+                }
+                if (pos + 1 < limit && ch == '/' && text[pos + 1] == '*') {
+                    pos += 2;
+                    while (pos + 1 < limit && !(text[pos] == '*' && text[pos + 1] == '/')) {
+                        ++pos;
+                    }
+                    pos = (pos + 1 < limit) ? (pos + 2) : limit;
+                    continue;
+                }
+                break;
+            }
+        };
+        auto skip_string_or_char = [&](char quote) {
+            ++pos;
+            while (pos < limit) {
+                if (text[pos] == '\\' && pos + 1 < limit) {
+                    pos += 2;
+                    continue;
+                }
+                if (text[pos] == quote) {
+                    ++pos;
+                    break;
+                }
+                ++pos;
+            }
+        };
+
+        // Locate `fn` at depth 0, then advance past its parameter list `(...)`.
+        size_t depth = 0;
+        bool seen_fn = false;
+        bool in_params = false;
+        bool after_params = false;
+        while (pos < limit) {
+            skip_ws_and_trivia();
+            if (pos >= limit) {
+                break;
+            }
+            const char c = text[pos];
+            if (c == '"' || c == '\'') {
+                skip_string_or_char(c);
+                continue;
+            }
+            if (c == '(' || c == '[' || c == '{') {
+                if (seen_fn && !in_params && !after_params && depth == 0 && c == '(') {
+                    in_params = true;
+                }
+                ++depth;
+                ++pos;
+                continue;
+            }
+            if (c == ')' || c == ']' || c == '}') {
+                if (depth > 0) {
+                    --depth;
+                    if (in_params && depth == 0 && c == ')') {
+                        in_params = false;
+                        after_params = true;
+                        ++pos;
+                        break;
+                    }
+                }
+                ++pos;
+                continue;
+            }
+            if (is_ident_start(c)) {
+                const size_t start = pos;
+                while (pos < limit && is_ident_cont(text[pos])) {
+                    ++pos;
+                }
+                if (!seen_fn && depth == 0 && text.compare(start, pos - start, "fn") == 0) {
+                    seen_fn = true;
+                }
+                continue;
+            }
+            ++pos;
+        }
+        if (!after_params) {
+            return std::nullopt;
+        }
+
+        // Between `)` and `{`/`;`, find the top-level `from <borrow_from>` clause.
+        depth = 0;
+        std::optional<Span> found;
+        while (pos < limit) {
+            skip_ws_and_trivia();
+            if (pos >= limit) {
+                break;
+            }
+            const char c = text[pos];
+            if (c == '"' || c == '\'') {
+                skip_string_or_char(c);
+                continue;
+            }
+            if (c == '(' || c == '[' || c == '{') {
+                ++depth;
+                ++pos;
+                continue;
+            }
+            if (c == ')' || c == ']' || c == '}') {
+                if (depth > 0) {
+                    --depth;
+                }
+                ++pos;
+                continue;
+            }
+            if (!is_ident_start(c)) {
+                ++pos;
+                continue;
+            }
+            const size_t kw_start = pos;
+            while (pos < limit && is_ident_cont(text[pos])) {
+                ++pos;
+            }
+            if (depth == 0 && text.compare(kw_start, pos - kw_start, "from") == 0) {
+                const size_t saved = pos;
+                skip_ws_and_trivia();
+                if (pos < limit && is_ident_start(text[pos])) {
+                    const size_t id_start = pos;
+                    while (pos < limit && is_ident_cont(text[pos])) {
+                        ++pos;
+                    }
+                    if (text.compare(id_start, pos - id_start, f.borrow_from) == 0) {
+                        size_t rm_start = kw_start;
+                        while (rm_start > f.span.start &&
+                               (text[rm_start - 1] == ' ' || text[rm_start - 1] == '\t')) {
+                            --rm_start;
+                        }
+                        found = Span{rm_start, pos};
+                        continue;
+                    }
+                }
+                pos = saved;
+            }
+        }
+        return found;
+    };
+
+    std::vector<std::pair<size_t, size_t>> seen_spans;
+    auto check_fn = [&](const Function& f) {
+        if (f.poisoned || f.placeholder || f.instance || f.async_body != nullptr ||
+            f.default_body_template || f.default_template != nullptr ||
+            f.dyn_interface != nullptr || !f.destructor_target.empty() ||
+            f.borrow_from.empty() || !f.borrow_from_fields.empty() ||
+            !f.borrow_from_more.empty() || !f.result.contains_borrow()) {
+            return;
+        }
+        bool redundant = false;
+        if (f.receiver) {
+            redundant = !f.parameters.empty() && f.parameters[0].name == "self" &&
+                        f.parameters[0].type.contains_borrow() && f.borrow_from == "self" &&
+                        (!f.borrow_source || *f.borrow_source == 0);
+        } else {
+            size_t borrowed_count = 0;
+            size_t only_borrowed = 0;
+            for (size_t idx = 0; idx < f.parameters.size(); ++idx) {
+                if (f.parameters[idx].type.contains_borrow()) {
+                    ++borrowed_count;
+                    only_borrowed = idx;
+                }
+            }
+            redundant = (borrowed_count == 1) &&
+                        f.parameters[only_borrowed].name == f.borrow_from &&
+                        (!f.borrow_source || *f.borrow_source == only_borrowed);
+        }
+        if (!redundant) {
+            return;
+        }
+        const auto rm = find_from_removal_span(f);
+        if (!rm || rm->start >= rm->end) {
+            return;
+        }
+        const auto key = std::pair<size_t, size_t>{rm->start, rm->end};
+        if (std::find(seen_spans.begin(), seen_spans.end(), key) != seen_spans.end()) {
+            return;
+        }
+        seen_spans.push_back(key);
+
+        Diagnostic d;
+        d.code = diagnostic_rules::borrow_redundant_from.code;
+        d.message = "redundant `from " + f.borrow_from + "` matches the default borrowed source";
+        d.span = *rm;
+        d.location = source.locate(d.span);
+        d.fix = std::string{};
+        auto& facts = d.facts.emplace();
+        facts.kind = diagnostic_rules::borrow_redundant_from.kind;
+        facts.rule = diagnostic_rules::borrow_redundant_from.name;
+        facts.operation = "declare-source";
+        facts.place = f.borrow_from;
+        facts.notes.push_back("Remove `from " + f.borrow_from +
+                              "`; this borrowed result already defaults to `" + f.borrow_from +
+                              "`.");
+        out.push_back(std::move(d));
+    };
+
+    for (const auto& f : unit.module.functions) {
+        check_fn(f);
+    }
+    for (const auto& iface : unit.module.interfaces) {
+        if (!iface.poisoned && !iface.placeholder) {
+            for (const auto& req : iface.requirements) {
+                check_fn(req);
+            }
+        }
+    }
+}
 } // namespace
 std::vector<Diagnostic> lint(const Program& program, const Source* only) {
     std::vector<Diagnostic> out;
@@ -1947,6 +2187,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         }
         dead_items(*unit, index, conformance_fns, out);
         redundant_marker_overrides(*unit, out);
+        check_redundant_from_unit(*unit, out);
         if (check_safety) {
             unsafe_marker_safety(*unit, index, merged_inactive, out);
         }

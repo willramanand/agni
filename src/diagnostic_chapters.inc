@@ -444,6 +444,9 @@ static constexpr DiagnosticChapter links_W0931[] = {
 static constexpr DiagnosticChapter links_W0932[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0933[] = {
+    {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

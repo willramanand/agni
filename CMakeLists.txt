@@ -1359,6 +1359,12 @@ if(BUILD_TESTING)
   add_test(NAME l7-8-l7-11-ldx4 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_8_l7_11_ldx4.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l7-8-l7-11-ldx4 PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l4-2b-partition-memo COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2b_partition_memo.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l4-2b-partition-memo PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-own-7-from-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_7_from_lint.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-own-7-from-lint PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
