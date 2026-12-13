@@ -523,6 +523,146 @@ fn main() {}
             "E0102",
         )
 
+        # 9. Generic Wrap<NoEq> rejected by `check` through spec_slot + edge traversal
+        self.reject(
+            "bad_generic_wrap_no_eq",
+            """
+module main;
+import std::ops;
+struct NoEq { x: i32; }
+struct Wrap<T> impl ops::Eq { val: T; }
+fn main(): bool {
+    let a = Wrap{val: NoEq{x: 1}};
+    let b = Wrap{val: NoEq{x: 1}};
+    return a == b;
+}
+""",
+            "E0806",
+            "NoEq",
+        )
+
+        # 10. Non-call `Rhs` vs `Self` binding rejected when inheriting default body
+        self.reject(
+            "bad_non_call_rhs_not_self",
+            """
+module main;
+import std::meta;
+import std::ops;
+interface Mix<Rhs = Self> {
+    fn mix(self: &Self, other: &Rhs): bool {
+        let p: &Self = other;
+        const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
+            discard (f.get(self) == f.get(p));
+        }
+        const for (v in meta::variants<Self>()) {
+            if (v.is(self)) {
+                return true;
+            }
+        }
+        return true;
+    }
+}
+struct Other { y: i32; }
+struct Bad impl Mix<Other> {
+    x: i32;
+}
+fn main() {}
+""",
+            "E0413",
+            "Rhs == Self",
+        )
+
+    def test_generic_wrap_and_same_named_interface_specs(self) -> None:
+        (self.root / "mod_a.cx").write_text(
+            """
+module mod_a;
+import std::meta;
+import std::ops;
+
+pub interface Codec {
+    fn tag_sum(self: &Self): i32 {
+        const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
+            if (f.get(self) != f.get(self)) {
+                return 1;
+            }
+        }
+        const for (v in meta::variants<Self>()) {
+            if (v.is(self)) {
+                return 110;
+            }
+        }
+        return 12;
+    }
+}
+""",
+            encoding="utf-8",
+        )
+        (self.root / "mod_b.cx").write_text(
+            """
+module mod_b;
+import std::meta;
+import std::ops;
+
+pub interface Codec {
+    fn tag_sum_b(self: &Self): i32 {
+        const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
+            if (f.get(self) != f.get(self)) {
+                return 2;
+            }
+        }
+        const for (v in meta::variants<Self>()) {
+            if (v.is(self)) {
+                return 220;
+            }
+        }
+        return 24;
+    }
+}
+""",
+            encoding="utf-8",
+        )
+        self.build_and_run(
+            "generic_and_same_iface",
+            """
+module main;
+import std::ops;
+import mod_a;
+import mod_b;
+
+struct Wrap<T> impl ops::Eq {
+    val: T;
+}
+
+struct Both impl mod_a::Codec, mod_b::Codec {
+    x: i32;
+    y: i32;
+}
+
+enum Kind impl mod_a::Codec, mod_b::Codec {
+    alpha,
+    beta { x: i32 },
+}
+
+fn main(): i32 {
+    let w1 = Wrap { val: 7 };
+    let w2 = Wrap { val: 7 };
+    let w3 = Wrap { val: 8 };
+    if (!(w1 == w2) || w1 == w3) {
+        return 1;
+    }
+    let b = Both { x: 1, y: 2 };
+    if (b.tag_sum() != 12 || b.tag_sum_b() != 24) {
+        return 2;
+    }
+    let k = Kind.beta { x: 3 };
+    if (k.tag_sum() != 110 || k.tag_sum_b() != 220) {
+        return 3;
+    }
+    return 0;
+}
+""",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

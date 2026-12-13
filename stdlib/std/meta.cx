@@ -1,7 +1,7 @@
 // Compile-time structural reflection over annotated records (`@m::A`) and variants.
 module std::meta;
 
-import std::string::StringView;
+import std::string::view::StringView;
 
 /// Marker interface implemented by every `struct` and `c struct`.
 /// Cannot be implemented manually; satisfied by user `struct` and `c struct` types.

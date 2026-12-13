@@ -9260,6 +9260,9 @@ class Checker {
             concrete_generic_calls.push_back({fn, std::move(args), use_unit, call_span});
         }
     }
+    const std::vector<std::pair<const Function*, std::string>>& default_self_hits() const {
+        return default_self_equated_hits;
+    }
 
   private:
     struct VoidCallback {
@@ -9289,6 +9292,7 @@ class Checker {
     std::vector<VoidCall> void_calls;
     ValueRequirements value_requirements;
     std::unordered_set<std::string> default_self_eq_params;
+    std::vector<std::pair<const Function*, std::string>> default_self_equated_hits;
     static std::unordered_set<std::string> default_interface_self_params(const Unit& u,
                                                                          const Function& fn) {
         std::unordered_set<std::string> names;
@@ -9307,7 +9311,8 @@ class Checker {
         return names;
     }
     static bool default_self_types_match(const Type& a, const Type& b,
-                                         const std::unordered_set<std::string>& self_eq_params) {
+                                         const std::unordered_set<std::string>& self_eq_params,
+                                         std::vector<std::string>* matched_params = nullptr) {
         if (self_eq_params.empty()) {
             return false;
         }
@@ -9315,8 +9320,19 @@ class Checker {
             return true;
         }
         if (a.form == Type::Parameter && b.form == Type::Parameter) {
-            return (a.name == "Self" && self_eq_params.contains(b.name.str())) ||
-                   (b.name == "Self" && self_eq_params.contains(a.name.str()));
+            if (a.name == "Self" && self_eq_params.contains(b.name.str())) {
+                if (matched_params) {
+                    matched_params->push_back(b.name.str());
+                }
+                return true;
+            }
+            if (b.name == "Self" && self_eq_params.contains(a.name.str())) {
+                if (matched_params) {
+                    matched_params->push_back(a.name.str());
+                }
+                return true;
+            }
+            return false;
         }
         if (a.form != b.form || a.length != b.length) {
             return false;
@@ -9325,11 +9341,13 @@ class Checker {
             return false;
         }
         if ((a.element != nullptr) != (b.element != nullptr) ||
-            (a.element && !default_self_types_match(*a.element, *b.element, self_eq_params))) {
+            (a.element &&
+             !default_self_types_match(*a.element, *b.element, self_eq_params, matched_params))) {
             return false;
         }
         if ((a.error != nullptr) != (b.error != nullptr) ||
-            (a.error && !default_self_types_match(*a.error, *b.error, self_eq_params))) {
+            (a.error &&
+             !default_self_types_match(*a.error, *b.error, self_eq_params, matched_params))) {
             return false;
         }
         if ((a.args != nullptr) != (b.args != nullptr)) {
@@ -9341,7 +9359,7 @@ class Checker {
             }
             for (size_t i = 0; i < a.args->size(); ++i) {
                 if (!default_self_types_match((*a.args)[i].type, (*b.args)[i].type,
-                                              self_eq_params)) {
+                                              self_eq_params, matched_params)) {
                     return false;
                 }
             }
@@ -9354,9 +9372,25 @@ class Checker {
                 return false;
             }
             for (size_t i = 0; i < a.params->size(); ++i) {
-                if (!default_self_types_match((*a.params)[i], (*b.params)[i], self_eq_params)) {
+                if (!default_self_types_match((*a.params)[i], (*b.params)[i], self_eq_params,
+                                              matched_params)) {
                     return false;
                 }
+            }
+        }
+        return true;
+    }
+    bool match_default_self_types(const Type& a, const Type& b) {
+        if (default_self_eq_params.empty()) {
+            return false;
+        }
+        std::vector<std::string> matched;
+        if (!default_self_types_match(a, b, default_self_eq_params, &matched)) {
+            return false;
+        }
+        if (current_function) {
+            for (auto& pname : matched) {
+                default_self_equated_hits.emplace_back(current_function, std::move(pname));
             }
         }
         return true;
@@ -13467,7 +13501,7 @@ class Checker {
                 return true;
             }
             return *bound[*index] == actual ||
-                   default_self_types_match(*bound[*index], actual, default_self_eq_params);
+                   match_default_self_types(*bound[*index], actual);
         }
         if (!mentions_parameter(pattern)) {
             return true; // checked against the argument by the ordinary rules
@@ -17062,7 +17096,7 @@ class Checker {
             (e->args[0]->type == target || widens(e->args[0]->type, target))) {
             e->redundant_cast = true;
         }
-        if (e->type == target || default_self_types_match(e->type, target, default_self_eq_params)) {
+        if (e->type == target || match_default_self_types(e->type, target)) {
             return;
         }
         if (widens(e->type, target)) {
@@ -29617,6 +29651,151 @@ void preview_capability_promises(Program& program) {
 
 } // namespace
 
+static void check_const_for_req_target(Program& program, const Checker::ConstForReq& req,
+                                       const Type& target, Source& source, Span span,
+                                       const std::string& context_prefix,
+                                       const std::string& site_mod_override = {}) {
+    if (req.is_enum) {
+        const auto found = program.enumerations->find(target.name);
+        if (found == program.enumerations->end()) {
+            return;
+        }
+        for (const auto& variant : found->second->variants) {
+            if (variant.inactive) {
+                continue;
+            }
+            for (const auto& field : variant.fields) {
+                const Type ft = (!found->second->generics.empty() && target.params &&
+                                 !target.params->empty())
+                                    ? substitute_type_params(program, found->second->generics,
+                                                             *target.params, field.type)
+                                    : field.type;
+                if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
+                    source.fail("E0806",
+                                context_prefix + ": variant '" + variant.name + "' field '" +
+                                    field.name + "' of " + display_type(target) +
+                                    " does not satisfy `const for` bound '" + req.bound.name +
+                                    "': " + why,
+                                span);
+                }
+            }
+        }
+        return;
+    }
+    const auto found = program.structures->find(target.name);
+    if (found == program.structures->end()) {
+        return;
+    }
+    const std::string& site_mod = site_mod_override.empty() ? req.site_module : site_mod_override;
+    for (const auto& field : found->second->fields) {
+        if (!meta_field_visible(*found->second, field, site_mod)) {
+            continue;
+        }
+        const Type ft = (!found->second->generics.empty() && target.params &&
+                         !target.params->empty())
+                            ? substitute_type_params(program, found->second->generics,
+                                                     *target.params, field.type)
+                            : field.type;
+        if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
+            source.fail("E0806",
+                        context_prefix + ": field '" + field.name + "' of " +
+                            display_type(target) + " does not satisfy `const for` bound '" +
+                            req.bound.name + "': " + why,
+                        span);
+        }
+    }
+}
+
+template <typename EachChecker>
+static void check_concrete_calls_const_for(
+    Program& program,
+    const std::unordered_map<const Function*, std::vector<Checker::ConstForReq>>& reqs_by_fn,
+    const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn,
+    EachChecker&& for_each_checker) {
+    if (reqs_by_fn.empty()) {
+        return;
+    }
+    std::unordered_set<const Function*> reaches_req;
+    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+    for (const auto& [fn, _] : reqs_by_fn) {
+        reaches_req.insert(fn);
+    }
+    for (bool grew = true; grew;) {
+        grew = false;
+        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+        for (const auto& [caller, edges] : edges_by_fn) {
+            if (reaches_req.contains(caller)) {
+                continue;
+            }
+            for (const auto& edge : edges) {
+                if (reaches_req.contains(edge.callee)) {
+                    reaches_req.insert(caller);
+                    grew = true;
+                    break;
+                }
+            }
+        }
+    }
+    for_each_checker([&](const Checker* ch) {
+        if (!ch) {
+            return;
+        }
+        for (const auto& call : ch->concrete_calls()) {
+            if (!reaches_req.contains(call.fn)) {
+                continue;
+            }
+            recover(*call.unit->source, [&] {
+                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
+                    {call.fn, call.args}};
+                std::set<std::pair<const Function*, std::string>> visited;
+                for (size_t pos = 0; pos < worklist.size(); ++pos) {
+                    const auto [fn, cur_args] = worklist[pos];
+                    std::string args_key;
+                    for (const auto& a : cur_args) {
+                        args_key += display_type(a) + ',';
+                    }
+                    if (!visited.emplace(fn, args_key).second) {
+                        continue;
+                    }
+                    std::vector<std::optional<Type>> bound;
+                    bound.reserve(cur_args.size());
+                    for (const auto& a : cur_args) {
+                        bound.push_back(a);
+                    }
+                    if (const auto found_reqs = reqs_by_fn.find(fn);
+                        found_reqs != reqs_by_fn.end()) {
+                        for (const auto& req : found_reqs->second) {
+                            const Type target =
+                                substitute_generic(program, *fn, req.target, bound);
+                            if (type_mentions_parameter(target)) {
+                                continue;
+                            }
+                            check_const_for_req_target(program, req, target, *call.unit->source,
+                                                       call.call_span,
+                                                       "in call to '" + call.fn->name + "'");
+                        }
+                    }
+                    if (const auto found_edges = edges_by_fn.find(fn);
+                        found_edges != edges_by_fn.end()) {
+                        for (const auto& edge : found_edges->second) {
+                            if (!reaches_req.contains(edge.callee)) {
+                                continue;
+                            }
+                            std::vector<Type> next_args;
+                            next_args.reserve(edge.args.size());
+                            for (const auto& a : edge.args) {
+                                next_args.push_back(
+                                    substitute_generic(program, *fn, a, bound));
+                            }
+                            worklist.emplace_back(edge.callee, std::move(next_args));
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
@@ -36582,6 +36761,68 @@ class Phases {
                 });
             }
         }
+        // UA.2 & UA.4: eager E0806 / meta::Record check for concrete generic calls and
+        // derived interface default bodies (errors reported at call / conformance site).
+        std::unordered_map<const Function*, std::vector<Checker::ConstForReq>> reqs_by_fn;
+        std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>> edges_by_fn;
+        std::unordered_map<const Function*, std::vector<const Checker::StaticAssertReq*>>
+            asserts_by_fn;
+        std::vector<std::unique_ptr<Checker::StaticAssertReq>> spec_static_asserts;
+        std::shared_ptr<NonRootBodyChecksData> saved_non_root;
+        if (!root_only) {
+            saved_non_root = std::make_shared<NonRootBodyChecksData>();
+            if (has_hydrated && program.non_root_body_checks) {
+                *saved_non_root = *program.non_root_body_checks;
+                for (const auto& req : saved_non_root->const_for_reqs) {
+                    reqs_by_fn[req.fn].push_back(req);
+                }
+                for (const auto& edge : saved_non_root->generic_edges) {
+                    edges_by_fn[edge.caller].push_back(edge);
+                }
+            }
+        } else if (program.non_root_body_checks) {
+            saved_non_root = program.non_root_body_checks;
+            for (const auto& req : saved_non_root->const_for_reqs) {
+                reqs_by_fn[req.fn].push_back(req);
+            }
+            for (const auto& edge : saved_non_root->generic_edges) {
+                edges_by_fn[edge.caller].push_back(edge);
+            }
+            for (const auto& req : saved_non_root->static_assert_reqs) {
+                asserts_by_fn[req.fn].push_back(&req);
+            }
+        }
+        for (size_t index : units_in_order()) {
+            if (!checkers[index]) {
+                continue;
+            }
+            for (const auto& req : checkers[index]->const_for_reqs()) {
+                reqs_by_fn[req.fn].push_back(req);
+                if (!root_only && index != 0 && saved_non_root) {
+                    saved_non_root->const_for_reqs.push_back(req);
+                }
+            }
+            for (const auto& edge : checkers[index]->generic_edges()) {
+                edges_by_fn[edge.caller].push_back(edge);
+                if (!root_only && index != 0 && saved_non_root) {
+                    saved_non_root->generic_edges.push_back(edge);
+                }
+            }
+            for (const auto& req : checkers[index]->static_assert_reqs()) {
+                if (!root_only && index != 0 && saved_non_root) {
+                    saved_non_root->static_assert_reqs.push_back(req);
+                } else {
+                    asserts_by_fn[req.fn].push_back(&req);
+                }
+            }
+        }
+        if (!root_only && saved_non_root) {
+            // Populate `asserts_by_fn` from `saved_non_root->static_assert_reqs` ONLY after the
+            // append loop completes so vector reallocation never invalidates pointers.
+            for (const auto& req : saved_non_root->static_assert_reqs) {
+                asserts_by_fn[req.fn].push_back(&req);
+            }
+        }
         // Specialize any dual-kind (`Record` + `Enum`) default body per conformance unit into
         // single-kind helper templates so instantiation sees only matching `const for` arms and
         // private struct fields of `Self` remain visible to `T`'s own module.
@@ -36858,125 +37099,131 @@ class Phases {
             };
             std::unordered_map<SpecKey, Function*, SpecKeyHash> specialized;
             for (const auto& use : default_conformance_uses) {
+                if (!use.synthesized || !use.unit) {
+                    continue;
+                }
                 Function* tmpl = use.default_template;
-                if (!tmpl || !tmpl->body || !tmpl->default_needs_record ||
-                    !tmpl->default_needs_enum || !use.synthesized || !use.unit) {
-                    continue;
+                if (tmpl && tmpl->body && tmpl->default_needs_record && tmpl->default_needs_enum) {
+                    const bool rec = is_meta_record(program, use.target);
+                    const bool en = is_meta_enum(program, use.target);
+                    if (rec || en) {
+                        const bool keep_record = rec;
+                        auto& spec_slot = specialized[{use.unit, tmpl, keep_record}];
+                        if (!spec_slot) {
+                            AstArenaScope arena_scope(ensure_arena(use.unit->module).get());
+                            auto spec = std::make_unique<Function>();
+                            spec->name = tmpl->name + (keep_record ? "$rec" : "$enum");
+                            spec->link_name = "crux_fn_" + use.unit->module.name + "$$spec$" +
+                                              (use.interface ? use.interface->module_name
+                                                             : std::string{}) +
+                                              '$' +
+                                              (use.interface ? use.interface->name : std::string{}) +
+                                              '.' + use.method + (keep_record ? "$rec" : "$enum");
+                            spec->public_symbol = true;
+                            spec->unsafe_function = tmpl->unsafe_function;
+                            spec->receiver = tmpl->receiver;
+                            spec->default_needs_record = keep_record;
+                            spec->default_needs_enum = !keep_record;
+                            spec->generics = tmpl->generics;
+                            spec->parameters = tmpl->parameters;
+                            spec->result = tmpl->result;
+                            spec->never_result = tmpl->never_result;
+                            spec->borrow_from = tmpl->borrow_from;
+                            spec->borrow_from_more = tmpl->borrow_from_more;
+                            spec->borrow_from_fields = tmpl->borrow_from_fields;
+                            spec->borrow_source = tmpl->borrow_source;
+                            spec->borrow_sources_more = tmpl->borrow_sources_more;
+                            spec->borrow_field = tmpl->borrow_field;
+                            spec->borrow_carried = tmpl->borrow_carried;
+                            spec->store_into = tmpl->store_into;
+                            spec->body = clone_stmt(*tmpl->body, keep_record);
+                            fix_stmt_matches(*spec->body, *tmpl->body, keep_record);
+                            spec->span = {};
+                            spec->body->span = {};
+                            spec_slot = spec.get();
+                            use.unit->module.synthesized_methods.push_back(std::move(spec));
+                            const bool save_nr =
+                                !root_only && use.unit != program.units[0].get() && saved_non_root;
+                            if (const auto it = reqs_by_fn.find(tmpl); it != reqs_by_fn.end()) {
+                                auto orig_reqs = it->second;
+                                for (const auto& req : orig_reqs) {
+                                    if (req.target.form == Type::Parameter &&
+                                        req.target.name == "Self" &&
+                                        req.is_enum != !keep_record) {
+                                        continue;
+                                    }
+                                    Checker::ConstForReq sreq = req;
+                                    sreq.fn = spec_slot;
+                                    if (req.target.form == Type::Parameter &&
+                                        req.target.name == "Self") {
+                                        sreq.site_module = use.unit->module.name;
+                                    }
+                                    reqs_by_fn[spec_slot].push_back(sreq);
+                                    if (save_nr) {
+                                        saved_non_root->const_for_reqs.push_back(std::move(sreq));
+                                    }
+                                }
+                            }
+                            if (const auto it = edges_by_fn.find(tmpl); it != edges_by_fn.end()) {
+                                auto orig_edges = it->second;
+                                for (const auto& edge : orig_edges) {
+                                    Checker::GenericCallEdge sedge = edge;
+                                    sedge.caller = spec_slot;
+                                    edges_by_fn[spec_slot].push_back(sedge);
+                                    if (save_nr) {
+                                        saved_non_root->generic_edges.push_back(std::move(sedge));
+                                    }
+                                }
+                            }
+                            if (const auto it = asserts_by_fn.find(tmpl);
+                                it != asserts_by_fn.end()) {
+                                auto orig_asserts = it->second;
+                                for (const Checker::StaticAssertReq* sa : orig_asserts) {
+                                    Checker::StaticAssertReq ssa = *sa;
+                                    ssa.fn = spec_slot;
+                                    spec_static_asserts.push_back(
+                                        std::make_unique<Checker::StaticAssertReq>(ssa));
+                                    asserts_by_fn[spec_slot].push_back(
+                                        spec_static_asserts.back().get());
+                                    if (save_nr) {
+                                        saved_non_root->static_assert_reqs.push_back(
+                                            std::move(ssa));
+                                    }
+                                }
+                            }
+                        }
+                        if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
+                            use.synthesized->body->statements[0]->expr) {
+                            Expr& call = *use.synthesized->body->statements[0]->expr;
+                            call.text = spec_slot->name;
+                            if (call.instance_call) {
+                                auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
+                                next_ic->generic = spec_slot;
+                                if (!type_mentions_parameter(use.target)) {
+                                    call.link_name =
+                                        instance_link_name(spec_slot->link_name, next_ic->args);
+                                }
+                                call.instance_call = std::move(next_ic);
+                            }
+                        }
+                    }
                 }
-                const bool rec = is_meta_record(program, use.target);
-                const bool en = is_meta_enum(program, use.target);
-                if (!rec && !en) {
-                    continue;
-                }
-                const bool keep_record = rec;
-                auto& spec_slot = specialized[{use.unit, tmpl, keep_record}];
-                if (!spec_slot) {
-                    AstArenaScope arena_scope(ensure_arena(use.unit->module).get());
-                    auto spec = std::make_unique<Function>();
-                    spec->name = tmpl->name + (keep_record ? "$rec" : "$enum");
-                    spec->link_name = "crux_fn_" + use.unit->module.name + "$$default$" +
-                                      use.interface->name + '.' + use.method +
-                                      (keep_record ? "$rec" : "$enum");
-                    spec->public_symbol = true;
-                    spec->unsafe_function = tmpl->unsafe_function;
-                    spec->receiver = tmpl->receiver;
-                    spec->default_needs_record = keep_record;
-                    spec->default_needs_enum = !keep_record;
-                    spec->generics = tmpl->generics;
-                    spec->parameters = tmpl->parameters;
-                    spec->result = tmpl->result;
-                    spec->never_result = tmpl->never_result;
-                    spec->borrow_from = tmpl->borrow_from;
-                    spec->borrow_from_more = tmpl->borrow_from_more;
-                    spec->borrow_from_fields = tmpl->borrow_from_fields;
-                    spec->borrow_source = tmpl->borrow_source;
-                    spec->borrow_sources_more = tmpl->borrow_sources_more;
-                    spec->borrow_field = tmpl->borrow_field;
-                    spec->borrow_carried = tmpl->borrow_carried;
-                    spec->store_into = tmpl->store_into;
-                    spec->body = clone_stmt(*tmpl->body, keep_record);
-                    fix_stmt_matches(*spec->body, *tmpl->body, keep_record);
-                    spec->span = {};
-                    spec->body->span = {};
-                    spec_slot = spec.get();
-                    use.unit->module.synthesized_methods.push_back(std::move(spec));
-                }
-                if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
+                if (!use.synthesized->generics.empty() && use.synthesized->body &&
+                    !use.synthesized->body->statements.empty() &&
                     use.synthesized->body->statements[0]->expr) {
                     Expr& call = *use.synthesized->body->statements[0]->expr;
-                    call.text = spec_slot->name;
-                    if (call.instance_call) {
-                        auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
-                        next_ic->generic = spec_slot;
-                        if (!type_mentions_parameter(use.target)) {
-                            call.link_name =
-                                instance_link_name(spec_slot->link_name, next_ic->args);
+                    if (call.instance_call && call.instance_call->generic) {
+                        Checker::GenericCallEdge edge{
+                            use.synthesized, call.instance_call->generic, call.instance_call->args};
+                        edges_by_fn[use.synthesized].push_back(edge);
+                        if (!root_only && use.unit != program.units[0].get() && saved_non_root) {
+                            saved_non_root->generic_edges.push_back(std::move(edge));
                         }
-                        call.instance_call = std::move(next_ic);
                     }
                 }
             }
         }
-        // UA.2 & UA.4: eager E0806 / meta::Record check for concrete generic calls and
-        // derived interface default bodies (errors reported at call / conformance site).
-        std::unordered_map<const Function*, std::vector<Checker::ConstForReq>> reqs_by_fn;
-        std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>> edges_by_fn;
-        std::unordered_map<const Function*, std::vector<const Checker::StaticAssertReq*>>
-            asserts_by_fn;
-        std::shared_ptr<NonRootBodyChecksData> saved_non_root;
-        if (!root_only) {
-            saved_non_root = std::make_shared<NonRootBodyChecksData>();
-            if (has_hydrated && program.non_root_body_checks) {
-                *saved_non_root = *program.non_root_body_checks;
-                for (const auto& req : saved_non_root->const_for_reqs) {
-                    reqs_by_fn[req.fn].push_back(req);
-                }
-                for (const auto& edge : saved_non_root->generic_edges) {
-                    edges_by_fn[edge.caller].push_back(edge);
-                }
-            }
-        } else if (program.non_root_body_checks) {
-            saved_non_root = program.non_root_body_checks;
-            for (const auto& req : saved_non_root->const_for_reqs) {
-                reqs_by_fn[req.fn].push_back(req);
-            }
-            for (const auto& edge : saved_non_root->generic_edges) {
-                edges_by_fn[edge.caller].push_back(edge);
-            }
-            for (const auto& req : saved_non_root->static_assert_reqs) {
-                asserts_by_fn[req.fn].push_back(&req);
-            }
-        }
-        for (size_t index : units_in_order()) {
-            if (!checkers[index]) {
-                continue;
-            }
-            for (const auto& req : checkers[index]->const_for_reqs()) {
-                reqs_by_fn[req.fn].push_back(req);
-                if (!root_only && index != 0 && saved_non_root) {
-                    saved_non_root->const_for_reqs.push_back(req);
-                }
-            }
-            for (const auto& edge : checkers[index]->generic_edges()) {
-                edges_by_fn[edge.caller].push_back(edge);
-                if (!root_only && index != 0 && saved_non_root) {
-                    saved_non_root->generic_edges.push_back(edge);
-                }
-            }
-            for (const auto& req : checkers[index]->static_assert_reqs()) {
-                if (!root_only && index != 0 && saved_non_root) {
-                    saved_non_root->static_assert_reqs.push_back(req);
-                } else {
-                    asserts_by_fn[req.fn].push_back(&req);
-                }
-            }
-        }
         if (!root_only && saved_non_root) {
-            // Populate `asserts_by_fn` from `saved_non_root->static_assert_reqs` ONLY after the
-            // append loop completes so vector reallocation can never invalidate element pointers.
-            for (const auto& req : saved_non_root->static_assert_reqs) {
-                asserts_by_fn[req.fn].push_back(&req);
-            }
             program.non_root_body_checks = saved_non_root;
         }
         // UA2: a deferred `static_assert` of `fn`, evaluated as its instance for `args`; the
@@ -37045,27 +37292,82 @@ class Phases {
             }
             return false;
         };
+        std::set<std::pair<const Function*, std::string>> recorded_self_hits;
+        for (size_t index : units_in_order()) {
+            if (!checkers[index]) {
+                continue;
+            }
+            for (const auto& hit : checkers[index]->default_self_hits()) {
+                recorded_self_hits.insert(hit);
+            }
+        }
+        std::unordered_map<std::string_view, const Function*> fn_by_link_name;
+        bool fn_by_link_name_built = false;
+        auto find_fn_by_link = [&](std::string_view link) -> const Function* {
+            if (link.empty()) {
+                return nullptr;
+            }
+            if (!fn_by_link_name_built) {
+                fn_by_link_name_built = true;
+                for (const auto& uptr : program.units) {
+                    if (!uptr) {
+                        continue;
+                    }
+                    for (const auto& f : uptr->module.functions) {
+                        if (!f.link_name.empty()) {
+                            fn_by_link_name.emplace(f.link_name, &f);
+                        }
+                    }
+                    for (const auto& f : uptr->module.synthesized_methods) {
+                        if (f && !f->link_name.empty()) {
+                            fn_by_link_name.emplace(f->link_name, f.get());
+                        }
+                    }
+                }
+            }
+            const auto it = fn_by_link_name.find(link);
+            return it == fn_by_link_name.end() ? nullptr : it->second;
+        };
         auto default_param_equates_self = [&](const Function& tmpl,
                                               std::string_view pname) -> bool {
+            if (recorded_self_hits.contains({&tmpl, std::string(pname)})) {
+                return true;
+            }
             if (!tmpl.body) {
                 return false;
             }
+            auto is_pure_pname = [&](const Type& t) {
+                return expr_mentions_param(expr_mentions_param, t, pname) &&
+                       !expr_mentions_param(expr_mentions_param, t, "Self");
+            };
+            auto is_self_type = [&](const Type& t) {
+                return expr_mentions_param(expr_mentions_param, t, "Self");
+            };
+            auto types_equate = [&](const Type& a, const Type& b) {
+                return (is_self_type(a) && is_pure_pname(b)) ||
+                       (is_pure_pname(a) && is_self_type(b));
+            };
             bool found = false;
             std::function<void(const Expr&)> visit_ex = [&](const Expr& e) {
                 if (found) {
                     return;
                 }
-                if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
+                if ((e.kind == Expr::Call || e.kind == Expr::MethodCall) && e.instance_call &&
+                    e.instance_call->generic) {
                     const Function& callee = *e.instance_call->generic;
-                    for (size_t i = 0; i < e.args.size() && i < callee.parameters.size(); ++i) {
-                        if (!e.args[i]) {
+                    const size_t offset =
+                        (e.kind == Expr::MethodCall &&
+                         e.args.size() == callee.parameters.size() + 1)
+                            ? 1
+                            : 0;
+                    for (size_t i = 0;
+                         i + offset < e.args.size() && i < callee.parameters.size(); ++i) {
+                        if (!e.args[i + offset]) {
                             continue;
                         }
-                        if (expr_mentions_param(expr_mentions_param, e.args[i]->type, pname) &&
-                            !expr_mentions_param(expr_mentions_param, e.args[i]->type, "Self")) {
+                        if (is_pure_pname(e.args[i + offset]->type)) {
                             const Type expected = substitute_generic(
-                                program, callee, callee.parameters[i].type,
-                                [&] {
+                                program, callee, callee.parameters[i].type, [&] {
                                     std::vector<std::optional<Type>> b;
                                     b.reserve(e.instance_call->args.size());
                                     for (const auto& a : e.instance_call->args) {
@@ -37073,10 +37375,49 @@ class Phases {
                                     }
                                     return b;
                                 }());
-                            if (expr_mentions_param(expr_mentions_param, expected, "Self")) {
+                            if (is_self_type(expected)) {
                                 found = true;
                                 return;
                             }
+                        }
+                    }
+                } else if (e.kind == Expr::Call || e.kind == Expr::MethodCall) {
+                    if (const Function* callee = find_fn_by_link(e.link_name.str())) {
+                        const size_t offset =
+                            (e.kind == Expr::MethodCall &&
+                             e.args.size() == callee->parameters.size() + 1)
+                                ? 1
+                                : 0;
+                        for (size_t i = 0;
+                             i + offset < e.args.size() && i < callee->parameters.size(); ++i) {
+                            if (e.args[i + offset] &&
+                                types_equate(e.args[i + offset]->type,
+                                             callee->parameters[i].type)) {
+                                found = true;
+                                return;
+                            }
+                        }
+                    }
+                }
+                if (e.kind == Expr::Binary && e.args.size() == 2 && e.args[0] && e.args[1] &&
+                    types_equate(e.args[0]->type, e.args[1]->type)) {
+                    found = true;
+                    return;
+                }
+                if (e.kind == Expr::ArrayLiteral || e.kind == Expr::ArrayRepeat) {
+                    const Type elem = e.type.element ? *e.type.element : e.type;
+                    for (const auto& a : e.args) {
+                        if (a && types_equate(elem, a->type)) {
+                            found = true;
+                            return;
+                        }
+                    }
+                }
+                if (e.kind == Expr::Match) {
+                    for (const auto& arm : e.arms) {
+                        if (arm && arm->expr && types_equate(e.type, arm->expr->type)) {
+                            found = true;
+                            return;
                         }
                     }
                 }
@@ -37096,6 +37437,20 @@ class Phases {
             };
             std::function<void(const Stmt&)> visit_st = [&](const Stmt& st) {
                 if (found) {
+                    return;
+                }
+                if (st.kind == Stmt::Binding && st.expr && types_equate(st.type, st.expr->type)) {
+                    found = true;
+                    return;
+                }
+                if (st.kind == Stmt::Assign && st.place && st.expr &&
+                    types_equate(st.place->type, st.expr->type)) {
+                    found = true;
+                    return;
+                }
+                if (st.kind == Stmt::Return && st.expr &&
+                    types_equate(tmpl.result, st.expr->type)) {
+                    found = true;
                     return;
                 }
                 for (const E* ep : {&st.expr, &st.condition, &st.place}) {
@@ -37256,31 +37611,10 @@ class Phases {
                                                 "`enum`)",
                                             use.span);
                                     }
-                                    const auto en = program.enumerations->find(sub_target.name);
-                                    if (en == program.enumerations->end()) {
-                                        continue;
-                                    }
-                                    for (const auto& variant : en->second->variants) {
-                                        if (variant.inactive) {
-                                            continue;
-                                        }
-                                        for (const auto& field : variant.fields) {
-                                            if (const auto why = const_for_bound_miss(
-                                                    program, req.bound, field.type);
-                                                !why.empty()) {
-                                                use.unit->source->fail(
-                                                    "E0806",
-                                                    "in conformance " + display_type(use.target) +
-                                                        " impl " + use.interface->name +
-                                                        ": variant '" + variant.name + "' field '" +
-                                                        field.name + "' of " +
-                                                        display_type(sub_target) +
-                                                        " does not satisfy `const for` bound '" +
-                                                        req.bound.name + "': " + why,
-                                                    use.span);
-                                            }
-                                        }
-                                    }
+                                    check_const_for_req_target(
+                                        program, req, sub_target, *use.unit->source, use.span,
+                                        "in conformance " + display_type(use.target) + " impl " +
+                                            use.interface->name);
                                     continue;
                                 }
                                 if (!is_meta_record(program, sub_target)) {
@@ -37293,31 +37627,15 @@ class Phases {
                                             "or `c struct`)",
                                         use.span);
                                 }
-                                const auto st = program.structures->find(sub_target.name);
-                                if (st == program.structures->end()) {
-                                    continue;
-                                }
                                 const std::string& site_mod =
                                     (fn->default_body_template && both_kinds && use.unit)
                                         ? use.unit->module.name
                                         : req.site_module;
-                                for (const auto& field : st->second->fields) {
-                                    if (!meta_field_visible(*st->second, field, site_mod)) {
-                                        continue;
-                                    }
-                                    if (const auto why =
-                                            const_for_bound_miss(program, req.bound, field.type);
-                                        !why.empty()) {
-                                        use.unit->source->fail(
-                                            "E0806",
-                                            "in conformance " + display_type(use.target) +
-                                                " impl " + use.interface->name + ": field '" +
-                                                field.name + "' of " + display_type(sub_target) +
-                                                " does not satisfy `const for` bound '" +
-                                                req.bound.name + "': " + why,
-                                            use.span);
-                                    }
-                                }
+                                check_const_for_req_target(
+                                    program, req, sub_target, *use.unit->source, use.span,
+                                    "in conformance " + display_type(use.target) + " impl " +
+                                        use.interface->name,
+                                    site_mod);
                             }
                         }
                         check_asserts(*fn, cur_args, *use.unit->source, use.span,
@@ -37440,81 +37758,12 @@ class Phases {
                 }
             }
         }
-        if (!reqs_by_fn.empty()) {
-            for (size_t index : units_in_order()) {
-                if (!checkers[index]) {
-                    continue;
+        check_concrete_calls_const_for(
+            program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+                for (size_t index : units_in_order()) {
+                    emit(checkers[index].get());
                 }
-                for (const auto& call : checkers[index]->concrete_calls()) {
-                    const auto found_reqs = reqs_by_fn.find(call.fn);
-                    if (found_reqs == reqs_by_fn.end()) {
-                        continue;
-                    }
-                    std::vector<std::optional<Type>> bound;
-                    bound.reserve(call.args.size());
-                    for (const auto& a : call.args) {
-                        bound.push_back(a);
-                    }
-                    for (const auto& req : found_reqs->second) {
-                        const Type target =
-                            substitute_generic(program, *call.fn, req.target, bound);
-                        if (type_mentions_parameter(target)) {
-                            continue;
-                        }
-                        if (req.is_enum) {
-                            const auto found = program.enumerations->find(target.name);
-                            if (found == program.enumerations->end()) {
-                                continue;
-                            }
-                            recover(*call.unit->source, [&] {
-                                for (const auto& variant : found->second->variants) {
-                                    if (variant.inactive) {
-                                        continue;
-                                    }
-                                    for (const auto& field : variant.fields) {
-                                        if (const auto why = const_for_bound_miss(
-                                                program, req.bound, field.type);
-                                            !why.empty()) {
-                                            call.unit->source->fail(
-                                                "E0806",
-                                                "in call to '" + call.fn->name + "': variant '" +
-                                                    variant.name + "' field '" + field.name +
-                                                    "' of " + display_type(target) +
-                                                    " does not satisfy `const for` bound '" +
-                                                    req.bound.name + "': " + why,
-                                                call.call_span);
-                                        }
-                                    }
-                                }
-                            });
-                            continue;
-                        }
-                        const auto found = program.structures->find(target.name);
-                        if (found == program.structures->end()) {
-                            continue;
-                        }
-                        recover(*call.unit->source, [&] {
-                            for (const auto& field : found->second->fields) {
-                                if (!meta_field_visible(*found->second, field, req.site_module)) {
-                                    continue;
-                                }
-                                if (const auto why =
-                                        const_for_bound_miss(program, req.bound, field.type);
-                                    !why.empty()) {
-                                    call.unit->source->fail(
-                                        "E0806",
-                                        "in call to '" + call.fn->name + "': field '" + field.name +
-                                            "' of " + display_type(target) +
-                                            " does not satisfy `const for` bound '" +
-                                            req.bound.name + "': " + why,
-                                        call.call_span);
-                                }
-                            }
-                        });
-                    }
-                }
-            }
-        }
+            });
     }
 };
 } // namespace
@@ -38959,78 +39208,12 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                         }
                     }
                 }
-                if (!reqs_by_fn.empty()) {
-                    for (const auto& ch : dirty_checkers) {
-                        for (const auto& call : ch->concrete_calls()) {
-                            const auto found_reqs = reqs_by_fn.find(call.fn);
-                            if (found_reqs == reqs_by_fn.end()) {
-                                continue;
-                            }
-                            std::vector<std::optional<Type>> bound(call.args.begin(),
-                                                                   call.args.end());
-                            for (const auto& req : found_reqs->second) {
-                                const Type target =
-                                    substitute_generic(program, *call.fn, req.target, bound);
-                                if (type_mentions_parameter(target)) {
-                                    continue;
-                                }
-                                if (req.is_enum) {
-                                    const auto found = program.enumerations->find(target.name);
-                                    if (found == program.enumerations->end()) {
-                                        continue;
-                                    }
-                                    recover(*call.unit->source, [&] {
-                                        for (const auto& variant : found->second->variants) {
-                                            if (variant.inactive) {
-                                                continue;
-                                            }
-                                            for (const auto& field : variant.fields) {
-                                                if (const auto why = const_for_bound_miss(
-                                                        program, req.bound, field.type);
-                                                    !why.empty()) {
-                                                    call.unit->source->fail(
-                                                        "E0806",
-                                                        "in call to '" + call.fn->name +
-                                                            "': variant '" + variant.name +
-                                                            "' field '" + field.name + "' of " +
-                                                            display_type(target) +
-                                                            " does not satisfy `const for` bound "
-                                                            "'" +
-                                                            req.bound.name + "': " + why,
-                                                        call.call_span);
-                                                }
-                                            }
-                                        }
-                                    });
-                                    continue;
-                                }
-                                const auto found = program.structures->find(target.name);
-                                if (found == program.structures->end()) {
-                                    continue;
-                                }
-                                recover(*call.unit->source, [&] {
-                                    for (const auto& field : found->second->fields) {
-                                        if (!meta_field_visible(*found->second, field,
-                                                                req.site_module)) {
-                                            continue;
-                                        }
-                                        if (const auto why = const_for_bound_miss(
-                                                program, req.bound, field.type);
-                                            !why.empty()) {
-                                            call.unit->source->fail(
-                                                "E0806",
-                                                "in call to '" + call.fn->name + "': field '" +
-                                                    field.name + "' of " + display_type(target) +
-                                                    " does not satisfy `const for` bound '" +
-                                                    req.bound.name + "': " + why,
-                                                call.call_span);
-                                        }
-                                    }
-                                });
-                            }
+                check_concrete_calls_const_for(
+                    program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+                        for (const auto& ch : dirty_checkers) {
+                            emit(ch.get());
                         }
-                    }
-                }
+                    });
             }
         } catch (const Stop&) {
             check_stopped = true;
