@@ -778,6 +778,216 @@ pub fn main(): i32 {
         require(!hydrate_package_snapshot_units(*snap_zero_align, pkg_canon, p_zero_align, {}, false,
                                                 std_snapshot_now_ns() + 10000000000LL),
                 "snapshot with align=0 nominal_layout MUST fail completeness");
+
+        // Regression #1: Multi-package hydration preserves and merges prior snapshot_hydration->export_routes.
+        auto make_checked_stub = [&]() {
+            auto stub_src = std::make_unique<Source>(
+                Source{(work / "stub2.cx").string(),
+                       "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
+            write_text(work / "stub2.cx", stub_src->text);
+            auto toks = lex(*stub_src);
+            auto m = parse(*stub_src, toks);
+            Program p = load_program(*stub_src, std::move(m), work, nullptr, target);
+            check(p, true);
+            uint64_t bw = 0;
+            check_borrows(p, bw);
+            async_transform(p);
+            return p;
+        };
+
+        const StdSnapshotExportRoute prior_route{
+            "prior.pkg", "PriorSym", "prior.target", "PriorTargetSym", {{"prior.hop", "HopSym"}}};
+        {
+            Program multi_p = make_checked_stub();
+            multi_p.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
+            multi_p.snapshot_hydration->export_routes.push_back(prior_route);
+
+            PackageSnapshot pkg_with_route = *parsed;
+            pkg_with_route.bundle.export_routes.push_back(StdSnapshotExportRoute{
+                "types", "PkgExport", "types", "Vec2", {{"types", "Alias"}}});
+            require(hydrate_package_snapshot_units(pkg_with_route, pkg_canon, multi_p, {}, false,
+                                                   std_snapshot_now_ns() + 10000000000LL),
+                    "multi-package hydration must succeed with pre-existing snapshot_hydration");
+            require(multi_p.snapshot_hydration != nullptr, "snapshot_hydration missing after hydrate");
+            bool saw_prior = false;
+            bool saw_pkg = false;
+            for (const auto& r : multi_p.snapshot_hydration->export_routes) {
+                if (r.from_module == "prior.pkg" && r.symbol_name == "PriorSym") {
+                    saw_prior = true;
+                }
+                if (r.from_module == "types" && r.symbol_name == "PkgExport") {
+                    saw_pkg = true;
+                }
+            }
+            require(saw_prior && saw_pkg,
+                    "multi-package hydration must preserve prior export_routes and merge new routes");
+        }
+
+        // Regression #2: Failed hydration rolls back ALL mutated Program tables and prior export_routes
+        // without leaving dangling pointers in any Program map/set.
+        {
+            Program rb_p = make_checked_stub();
+            rb_p.snapshot_hydration = std::make_shared<StdSnapshotHydration>();
+            rb_p.snapshot_hydration->export_routes.push_back(prior_route);
+
+            const size_t orig_units = rb_p.units.size();
+            const auto orig_order = rb_p.order;
+            const size_t orig_structures = rb_p.structures ? rb_p.structures->size() : 0;
+            const size_t orig_enums = rb_p.enumerations ? rb_p.enumerations->size() : 0;
+            const size_t orig_layouts = rb_p.nominal_layouts ? rb_p.nominal_layouts->size() : 0;
+            const size_t orig_depths = rb_p.nominal_depths ? rb_p.nominal_depths->size() : 0;
+            const size_t orig_confs = rb_p.conformances.size();
+            const size_t orig_assoc_types = rb_p.associated_types.size();
+            const size_t orig_assoc_consts = rb_p.associated_consts.size();
+            const size_t orig_conf_homes = rb_p.conformance_homes.size();
+            const size_t orig_conf_methods = rb_p.conformance_methods.size();
+            const size_t orig_closures = rb_p.closure_environments.size();
+            const size_t orig_s_insts = rb_p.structure_instances.size();
+            const size_t orig_e_insts = rb_p.enumeration_instances.size();
+            const size_t orig_tuples = rb_p.tuple_structures.size();
+            const size_t orig_results = rb_p.result_shapes.size();
+            const size_t orig_polls = rb_p.async_polls.size();
+            const size_t orig_const_fns = rb_p.const_functions.size();
+
+            // Completeness check fails inside hydrate_package_snapshot_program AFTER mutating Program tables.
+            require(!hydrate_package_snapshot_units(*snap_no_conf, pkg_canon, rb_p, {}, false,
+                                                    std_snapshot_now_ns() + 10000000000LL),
+                    "snap_no_conf must fail hydration against populated Program");
+
+            require(rb_p.units.size() == orig_units, "rollback left stale units");
+            require(rb_p.order == orig_order, "rollback left stale order");
+            require((rb_p.structures ? rb_p.structures->size() : 0) == orig_structures,
+                    "rollback leaked structures");
+            require((rb_p.enumerations ? rb_p.enumerations->size() : 0) == orig_enums,
+                    "rollback leaked enumerations");
+            require((rb_p.nominal_layouts ? rb_p.nominal_layouts->size() : 0) == orig_layouts,
+                    "rollback leaked nominal_layouts");
+            require((rb_p.nominal_depths ? rb_p.nominal_depths->size() : 0) == orig_depths,
+                    "rollback leaked nominal_depths");
+            require(rb_p.conformances.size() == orig_confs, "rollback leaked conformances");
+            require(rb_p.associated_types.size() == orig_assoc_types, "rollback leaked associated_types");
+            require(rb_p.associated_consts.size() == orig_assoc_consts, "rollback leaked associated_consts");
+            require(rb_p.conformance_homes.size() == orig_conf_homes, "rollback leaked conformance_homes");
+            require(rb_p.conformance_methods.size() == orig_conf_methods,
+                    "rollback leaked conformance_methods");
+            require(rb_p.closure_environments.size() == orig_closures,
+                    "rollback leaked closure_environments");
+            require(rb_p.structure_instances.size() == orig_s_insts,
+                    "rollback leaked structure_instances");
+            require(rb_p.enumeration_instances.size() == orig_e_insts,
+                    "rollback leaked enumeration_instances");
+            require(rb_p.tuple_structures.size() == orig_tuples,
+                    "rollback leaked tuple_structures");
+            require(rb_p.result_shapes.size() == orig_results,
+                    "rollback leaked result_shapes");
+            require(rb_p.async_polls.size() == orig_polls, "rollback leaked async_polls");
+            require(rb_p.const_functions.size() == orig_const_fns, "rollback leaked const_functions");
+            require(rb_p.snapshot_hydration != nullptr &&
+                        rb_p.snapshot_hydration->export_routes.size() == 1 &&
+                        rb_p.snapshot_hydration->export_routes[0].symbol_name == "PriorSym",
+                    "rollback clobbered prior export_routes");
+
+            // Collect all live pointers owned by surviving units/instances and verify no table points outside.
+            std::unordered_set<const void*> live_ptrs;
+            for (const auto& u : rb_p.units) {
+                if (!u) {
+                    continue;
+                }
+                for (const auto& st : u->module.structures) {
+                    live_ptrs.insert(&st);
+                }
+                for (const auto& en : u->module.enumerations) {
+                    live_ptrs.insert(&en);
+                }
+                for (const auto& fn : u->module.functions) {
+                    live_ptrs.insert(&fn);
+                }
+                for (const auto& iface : u->module.interfaces) {
+                    live_ptrs.insert(&iface);
+                }
+            }
+            for (const auto& c : rb_p.closure_environments) {
+                if (c) {
+                    live_ptrs.insert(c.get());
+                }
+            }
+            for (const auto& si : rb_p.structure_instances) {
+                if (si) {
+                    live_ptrs.insert(si.get());
+                }
+            }
+            for (const auto& ei : rb_p.enumeration_instances) {
+                if (ei) {
+                    live_ptrs.insert(ei.get());
+                }
+            }
+            for (const auto& ts : rb_p.tuple_structures) {
+                if (ts) {
+                    live_ptrs.insert(ts.get());
+                }
+            }
+            for (const auto& rs : rb_p.result_shapes) {
+                if (rs) {
+                    live_ptrs.insert(rs.get());
+                }
+            }
+            for (const auto& ap : rb_p.async_polls) {
+                if (ap) {
+                    live_ptrs.insert(ap.get());
+                }
+            }
+            if (rb_p.structures) {
+                for (const auto& [k, st] : *rb_p.structures) {
+                    (void)k;
+                    require(live_ptrs.contains(st),
+                            "dangling Struct* in Program::structures after rollback");
+                }
+            }
+            if (rb_p.enumerations) {
+                for (const auto& [k, en] : *rb_p.enumerations) {
+                    (void)k;
+                    require(live_ptrs.contains(en),
+                            "dangling Enum* in Program::enumerations after rollback");
+                }
+            }
+            for (const auto& [k, fn] : rb_p.const_functions) {
+                (void)k;
+                require(live_ptrs.contains(fn), "dangling Function* in Program::const_functions after rollback");
+            }
+            for (const auto& [iface, tgt] : rb_p.conformances) {
+                (void)tgt;
+                require(live_ptrs.contains(iface), "dangling Interface* in Program::conformances after rollback");
+            }
+            for (const auto& [key, val] : rb_p.conformance_methods) {
+                const auto& [iface, tgt, args_s, req] = key;
+                (void)tgt;
+                (void)args_s;
+                (void)req;
+                require(live_ptrs.contains(iface) &&
+                            (!val.first || live_ptrs.contains(val.first)),
+                        "dangling pointer in Program::conformance_methods after rollback");
+            }
+
+            // Confirm rolled-back Program still hydrates cleanly with a valid package snapshot.
+            require(hydrate_package_snapshot_units(*parsed, pkg_canon, rb_p, {}, false,
+                                                   std_snapshot_now_ns() + 10000000000LL),
+                    "valid package hydration after prior rollback must succeed");
+        }
+
+        // Regression #3: Reject .. / absolute / backslash / empty-segment rel_path before joining package_root.
+        write_text(work / "escape.cx", "module escape;\n");
+        for (const std::string& bad_rel : {"../escape.cx", "/abs/types.cx", "C:/abs/types.cx",
+                                           "sub\\types.cx", "a//types.cx", "./types.cx"}) {
+            PackageSnapshot bad_rel_snap = *parsed;
+            require(!bad_rel_snap.bundle.units.empty(), "expected units in parsed snapshot");
+            bad_rel_snap.bundle.units[0].rel_path = bad_rel;
+            Program p_bad_rel;
+            require(!hydrate_package_snapshot_units(bad_rel_snap, pkg_canon, p_bad_rel, {}, false,
+                                                    std_snapshot_now_ns() + 10000000000LL),
+                    "unsafe rel_path must reject hydration: " + bad_rel);
+            require(p_bad_rel.units.empty() && !p_bad_rel.has_snapshot_hydrated,
+                    "unsafe rel_path rejection must leave Program clean: " + bad_rel);
+        }
     }
 
     // Junction/symlink test target path written for caller-side link check.
