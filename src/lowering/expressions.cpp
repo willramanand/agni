@@ -105,8 +105,31 @@ Value Backend::interface_reference(const Expr& coercion) {
     std::vector<std::string> slot_names = coercion.field_names;
     const bool static_fn = table_name == static_fn_vtable;
     const bool owned_fnptr = table_name == owned_fn_pointer_vtable;
-    const Value data = static_fn ? fn.null_pointer() : expression(*coercion.args[0]);
-    if (table_name == fn_pointer_vtable) {
+    const bool ref_once = table_name == ref_once_vtable;
+    Value data = static_fn ? fn.null_pointer() : expression(*coercion.args[0]);
+    if (ref_once) {
+        // L7.4: `&mut FnOnce(..)` pairs { data_ptr, flag_ptr } on caller frame; `call_once` clears
+        // the caller's live flag if called, else the caller drops on scope exit.
+        const Expr* target_expr = coercion.args[0]->args[0].get();
+        const int target_sym = target_expr->symbol;
+        const bool owns_cleanup = target_sym >= 0 && target_expr->type.needs_cleanup();
+        const Value flag_ptr =
+            owns_cleanup ? local_resource(target_sym, target_expr->type).flag.value(types)
+                         : fn.null_pointer();
+        const IrType wrapper_type = types.literal({types.ptr(), types.ptr()}, false);
+        const Addr wrapper = fn.stack_slot(
+            "%refonce$" + std::to_string(reinterpret_cast<uintptr_t>(&coercion)), wrapper_type);
+        fn.store(data, fn.field(wrapper, 0));
+        fn.store(flag_ptr, fn.field(wrapper, 1));
+        data = wrapper.value(types);
+        if (coercion.args[0]->type.element->owned_closure()) {
+            slot_names = {once_thunk(*coercion.type.element,
+                                     slot_names[0] == "1" ? "$refonce_own1" : "$refonce_own0")};
+        } else {
+            slot_names = {once_thunk(*coercion.args[0]->type.element, "$refonce$" + slot_names[0])};
+        }
+        table_name = "crux_vt$" + slot_names[0];
+    } else if (table_name == fn_pointer_vtable) {
         // d3 slice 6 (D754): `&p` of a `fn(A): R` -> one thunk slot per IR signature.
         slot_names = {fn_pointer_thunk(*coercion.args[0]->type.element)};
         table_name = "crux_vt$" + slot_names[0];
@@ -135,7 +158,7 @@ Value Backend::interface_reference(const Expr& coercion) {
         // d1b (D828): trailing release slots after the requirements: T's drop glue (null when
         // T needs no cleanup), then T's size and align, so an erased owner can release T.
         std::vector<uint64_t> words;
-        if (static_fn || owned_fnptr) {
+        if (static_fn || owned_fnptr || ref_once) {
             slots.push_back(Callee{});
             words = {0, 1};
         } else {
@@ -149,7 +172,7 @@ Value Backend::interface_reference(const Expr& coercion) {
                 .first;
     }
     const auto table = found->second.value(types);
-    if (!static_fn && !owned_fnptr) {
+    if (!static_fn && !owned_fnptr && !ref_once) {
         consume(*coercion.args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
     }
     auto fat = fn.insert(fn.poison(ir(coercion.type)), data, 0);
@@ -1308,8 +1331,8 @@ Value Backend::expression_value(const Expr& e) {
     case Expr::Call:
         return call_value(e, {});
     case Expr::Cast:
-        if (e.type.interface_reference() && e.args[0]->type.reference() &&
-            e.args[0]->type.element->owned_closure()) {
+        if (e.type.interface_reference() && e.link_name != ref_once_vtable &&
+            e.args[0]->type.reference() && e.args[0]->type.element->owned_closure()) {
             // d4 slice 3 (D753): `&f` of an `own Fn(..)` viewed as `&Fn(..)`: the same fat pair.
             return fn.load(referent(*e.args[0], *e.args[0]->type.element));
         }

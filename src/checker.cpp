@@ -2343,6 +2343,10 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
         if (kind == MarkerKind::ReloadSafe) {
             return fail([&] { return shown() + " is a borrowed reference"; });
         }
+        if (t.form == Type::MutableReference && kind == MarkerKind::Transfer &&
+            t.element->fn_interface_transfer()) {
+            return true;
+        }
         if (t.element->form == Type::Interface) {
             return fail([&] { return shown() + " is an interface reference"; });
         }
@@ -2355,6 +2359,9 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
         return fail([&] { return "its referent " + inner; });
     }
     case Type::Owner:
+        if (kind == MarkerKind::Transfer && t.element->fn_interface_transfer()) {
+            return true;
+        }
         if (t.element->form == Type::Interface) {
             return fail([&] { return shown() + " owns an interface value"; });
         }
@@ -6536,21 +6543,30 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         // d4 slice 3 (D753): `own Fn(..)` / `own FnMut(..)` / `own FnOnce(..)` own the env.
         const std::string& spelled = type.element->name.str();
         const std::string kind = spelled.substr(0, spelled.find('('));
-        if (kind == "FnOnce" && type.reference()) {
+        if (kind == "FnOnce" && type.form == Type::SharedReference) {
             unit.source->fail("E0901",
                               "`&FnOnce(..)` is not implemented (FnOnce consumes its closure: "
-                              "take `own FnOnce(..)` or a bound `<F: FnOnce(..)>`)",
+                              "take `&mut FnOnce(..)` or `own FnOnce(..)`)",
                               span);
+        }
+        const bool transfer = type.element->fn_interface_transfer();
+        std::string tail = spelled.substr(kind.size());
+        if (transfer) {
+            constexpr std::string_view suffix = "+Transfer";
+            if (tail.ends_with(suffix)) {
+                tail.resize(tail.size() - suffix.size());
+            }
         }
         Type pointer = *type.element;
         pointer.form = Type::FnPointer;
-        pointer.name = "fn" + spelled.substr(kind.size());
+        pointer.name = "fn" + tail;
         auto resolved = resolve_type(program, unit, pointer, span, locals);
         if (!resolved.fn_pointer()) {
             return resolved;
         }
-        return Type::compose(type.form,
-                             Type::fn_interface_type(kind, *resolved.params, *resolved.element));
+        return Type::compose(
+            type.form,
+            Type::fn_interface_type(kind, *resolved.params, *resolved.element, transfer));
     }
     if (type.reference()) {
         // R4d d1 (spec 11 Object safety): `&I` / `&mut I` naming an interface is a fat
@@ -9262,6 +9278,9 @@ class Checker {
     size_t scope_floor = 1;
     // Nesting of `unsafe { }` blocks around the statement being checked (D556).
     size_t unsafe_depth = 0;
+    // L7.7: nesting of `defer` bodies and the loop stack depth on entry to the innermost `defer`.
+    size_t defer_depth = 0;
+    size_t defer_loop_floor = 0;
     // H7.4 (spec 15 SIMD rule 7): the literal names of each enclosing
     // `if (arch::has_feature("x") && ..)` then-block.
     std::vector<std::vector<std::string>> feature_guards;
@@ -12853,20 +12872,47 @@ class Checker {
                        e->span);
             }
         };
+        const auto check_transfer = [&](const Type& checked) {
+            if (sig.fn_interface_transfer() &&
+                !marker_type(program, checked, MarkerKind::Transfer)) {
+                const std::string tail =
+                    marker_failure_tail(program, checked, MarkerKind::Transfer);
+                s.fail("E0423",
+                       mismatch + ": closure captures do not implement `Transfer`" +
+                           (tail.empty() ? std::string{} : " (" + tail + ")"),
+                       e->span);
+            }
+        };
         // Borrow an already erased owner just like a direct call (D753). The Cast keeps
         // the loan on the owner and loads its {env, vtable} pair without moving the box.
         if (concrete.owned_closure() && target.reference()) {
             const auto& owned = *concrete.element;
-            if (owned.fn_interface_once()) {
+            if (owned.fn_interface_once() && !sig.fn_interface_once()) {
                 s.fail("E0423", mismatch + ": FnOnce consumes its closure; pass it by value",
                        e->span);
             }
-            if (owned.fn_interface_mutable() && !sig.fn_interface_mutable()) {
+            if (owned.fn_interface_mutable() && !sig.fn_interface_mutable() &&
+                !sig.fn_interface_once()) {
                 s.fail("E0423", mismatch + ": FnMut needs exclusive access; use `&mut FnMut(..)`",
                        e->span);
             }
             exclusive();
             same_signature(*owned.params, *owned.element);
+            if (sig.fn_interface_transfer() && !owned.fn_interface_transfer()) {
+                s.fail("E0423", mismatch + ": the closure does not implement `Transfer`", e->span);
+            }
+            if (sig.fn_interface_once()) {
+                if (e->kind != Expr::Borrow || e->args.empty() ||
+                    (e->args[0]->kind != Expr::Name && e->args[0]->kind != Expr::Temporary) ||
+                    e->args[0]->symbol < 0) {
+                    s.fail("E0423",
+                           mismatch + ": coerce directly from a closure binding (`&mut f`)",
+                           e->span);
+                }
+                erased_cast(ref_once_vtable);
+                e->field_names = {owned.fn_interface_once() ? "1" : "0"};
+                return;
+            }
             erased_cast({});
             return;
         }
@@ -12886,6 +12932,10 @@ class Checker {
             }
             exclusive();
             same_signature(*bound.fn_signature->params, *bound.fn_signature->element);
+            if (sig.fn_interface_transfer() && !bound.transfer_bound) {
+                s.fail("E0423", mismatch + ": parameter `" + concrete.name.str() + "` lacks `+ Transfer`",
+                       e->span);
+            }
             erased_cast({});
             return;
         }
@@ -12925,6 +12975,7 @@ class Checker {
                    e->span);
         }
         exclusive();
+        check_transfer(concrete);
         const Function& closure = *found->second->closure;
         // d4 slice 4 (D756): a body-FnOnce env meets `own FnOnce(..)` (lowering's once_thunk
         // loads the env from the box as slot 0); every other target needs repeat calls.
@@ -12953,6 +13004,23 @@ class Checker {
         cast->type = target;
         cast->cast_type = target;
         cast->span = e->span;
+        if (target.form == Type::MutableReference && sig.fn_interface_once()) {
+            if (!closure.generics.empty()) {
+                s.fail("E0901", "`&mut FnOnce(..)` from a generic closure is not implemented",
+                       e->span);
+            }
+            if (e->kind != Expr::Borrow || e->args.empty() ||
+                (e->args[0]->kind != Expr::Name && e->args[0]->kind != Expr::Temporary) ||
+                e->args[0]->symbol < 0) {
+                s.fail("E0423", mismatch + ": coerce directly from a closure binding (`&mut f`)",
+                       e->span);
+            }
+            cast->link_name = ref_once_vtable;
+            cast->field_names = {closure.link_name};
+            cast->args.push_back(std::move(e));
+            e = std::move(cast);
+            return;
+        }
         if (!closure.generics.empty()) {
             // d3 slice 7 (D755): a generic closure's vtable names its instance: the Cast stays
             // open and each instance fills it (Instantiator::fn_vtable); d4 slice 4 (D756):
@@ -15114,12 +15182,26 @@ class Checker {
         // slot 0 with the env pointer (Backend::dynamic_call, like a d1 `&I` method).
         if (pointer.interface_reference() && pointer.element->fn_interface()) {
             const Type& sig = *pointer.element;
-            if (sig.fn_interface_mutable() && pointer.form != Type::MutableReference) {
+            if ((sig.fn_interface_mutable() || sig.fn_interface_once()) &&
+                pointer.form != Type::MutableReference) {
                 s.fail("E0423",
                        "a " + display(sig) +
-                           " closure mutates its captures: call it through `&mut " + display(sig) +
-                           "`",
+                           (sig.fn_interface_once()
+                                ? " closure can be called only once: call it through `&mut "
+                                : " closure mutates its captures: call it through `&mut ") +
+                           display(sig) + "`",
                        e->args[0]->span);
+            }
+            if (sig.fn_interface_once() && e->args[0]->is_place &&
+                e->args[0]->kind != Expr::Move) {
+                auto view = make_expr();
+                view->kind = Expr::Move;
+                view->text = "move";
+                view->type = pointer;
+                view->span = e->args[0]->span;
+                record_partial_move(*e->args[0]);
+                view->args.push_back(std::move(e->args[0]));
+                e->args[0] = std::move(view);
             }
             if (!sig.params->empty() &&
                 program.is_lang_item(LangItem::Caller, sig.params->back()) &&
@@ -15784,6 +15866,8 @@ class Checker {
             swap(checker.inferred_return, saved->inferred_return);
             swap(checker.scope_floor, saved->scope_floor);
             swap(checker.unsafe_depth, saved->unsafe_depth);
+            swap(checker.defer_depth, saved->defer_depth);
+            swap(checker.defer_loop_floor, saved->defer_loop_floor);
             swap(checker.loop_breaks, saved->loop_breaks);
             swap(checker.feature_guards, saved->feature_guards);
             swap(checker.exit_guard, saved->exit_guard);
@@ -16140,8 +16224,10 @@ class Checker {
             // An `own FnOnce` capture called in the body is moved out: an owned one makes the
             // closure FnOnce, a borrowed one is inferred moved by L7.8 M1 below.
             const auto* once_bound = fn_bounded(b.type);
+            const bool ref_once_capture =
+                b.type.interface_reference() && b.type.element->fn_interface_once();
             if (c.called && ((b.type.owned_closure() && b.type.element->fn_interface_once()) ||
-                             (once_bound && once_bound->fn_bound_once))) {
+                             ref_once_capture || (once_bound && once_bound->fn_bound_once))) {
                 c.consumed = true;
             }
             const bool opaque = b.type.borrow_parameter() && !b.type.copyable();
@@ -16152,8 +16238,8 @@ class Checker {
             }
             // L7.8 (M1): a capture moved/consumed in the body is inferred moved; M2: a copyable
             // unmutated capture in an owning closure context (`new fn`) is inferred copied.
-            if (!c.moved && c.consumed && !b.type.reference() &&
-                (!b.type.contains_borrow() || opaque)) {
+            if (!c.moved && c.consumed && (!b.type.reference() || ref_once_capture) &&
+                (!b.type.contains_borrow() || opaque || ref_once_capture)) {
                 c.moved = true;
                 inferred_moves[ci] = true;
             } else if (!c.moved && owning_closure_context && b.type.copyable() &&
@@ -16773,6 +16859,20 @@ class Checker {
             *e->type.element == *target.element) {
             e->type = target;
             return;
+        }
+        if (e->type.form == target.form && e->type.element && target.element &&
+            e->type.element->fn_interface() && target.element->fn_interface() &&
+            e->type.element->fn_interface_transfer() && !target.element->fn_interface_transfer()) {
+            const auto& from = *e->type.element;
+            const auto& to = *target.element;
+            const auto kind_of = [](const Type& t) {
+                return t.name.str().substr(0, t.name.str().find('('));
+            };
+            if (kind_of(from) == kind_of(to) && from.params && to.params &&
+                *from.params == *to.params && *from.element == *to.element) {
+                e->type = target;
+                return;
+            }
         }
         if (target.owned_closure() && e->type.form == Type::Owner && !e->type.owned_closure()) {
             owned_closure_coercion(e, target);
@@ -22498,6 +22598,9 @@ class Checker {
             break;
         }
         case Expr::Try: {
+            if (defer_depth > 0) {
+                s.fail("E0303", "`try` cannot leave a `defer`", e->span);
+            }
             if (result.form != Type::Result) {
                 reject_try(diagnostic_rules::try_contract, *e,
                            "try requires an enclosing fallible function with the same error type",
@@ -24917,15 +25020,30 @@ class Checker {
                                 st.span, st.expr.get(), "ignore-match");
             }
             return st.expr->terminates;
-        case Stmt::Defer:
-            expression(st.expr);
-            if (st.expr->type.contains_result()) {
-                s.fail("E0303", "a deferred call cannot be fallible", st.span);
+        case Stmt::Defer: {
+            if (!st.body) {
+                return false;
             }
-            if (st.expr->kind != Expr::Call) {
-                s.fail("E0106", "defer requires one call expression", st.span);
+            const size_t saved_depth = defer_depth;
+            const size_t saved_loop_floor = defer_loop_floor;
+            defer_depth = saved_depth + 1;
+            defer_loop_floor = loop_breaks.size();
+            const size_t form_mark = statement_forms.size();
+            statement(*st.body);
+            if (statement_forms.size() > form_mark) {
+                if (st.body->kind != Stmt::Block) {
+                    auto wrapper = make_stmt();
+                    wrapper->kind = Stmt::Block;
+                    wrapper->span = st.body->span;
+                    wrapper->statements.push_back(std::move(st.body));
+                    st.body = std::move(wrapper);
+                }
+                if_statement_form(*st.body, 0, form_mark);
             }
+            defer_depth = saved_depth;
+            defer_loop_floor = saved_loop_floor;
             break;
+        }
         case Stmt::Assign: {
             {
                 PlaceMark target{place_operands, st.place.get()};
@@ -24994,6 +25112,9 @@ class Checker {
             break;
         }
         case Stmt::Return:
+            if (defer_depth > 0) {
+                s.fail("E0106", "`return` cannot leave a `defer`", st.span);
+            }
             if (current_function && current_function->never_result) {
                 s.fail("E0815", "a `never` function cannot return", st.span);
             }
@@ -25588,6 +25709,9 @@ class Checker {
                 s.fail("E0105", "break/continue requires an enclosing loop", st.span);
             }
             if (st.label.empty()) {
+                if (defer_depth > 0 && loop_breaks.size() <= defer_loop_floor) {
+                    s.fail("E0106", "break/continue cannot leave a `defer`", st.span);
+                }
                 st.loop_depth = -1;
                 if (st.kind == Stmt::Break) {
                     loop_breaks.back().broke = true;
@@ -25601,6 +25725,9 @@ class Checker {
                 }
                 if (target == 0) {
                     s.fail("E0910", "no enclosing loop is labeled '" + st.label + "'", st.span);
+                }
+                if (defer_depth > 0 && target - 1 < defer_loop_floor) {
+                    s.fail("E0106", "break/continue cannot leave a `defer`", st.span);
                 }
                 auto& frame = loop_breaks[target - 1];
                 frame.label_used = true;

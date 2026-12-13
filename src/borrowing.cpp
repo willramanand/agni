@@ -1699,9 +1699,12 @@ class StaticDefs {
                     expression(classes, *step.arm->guard, row, skip_m);
                     break;
                 case Step::Return:
+                case Step::ReturnEval:
                     if (step.stmt->expr) {
                         expression(classes, *step.stmt->expr, row, skip_m);
                     }
+                    break;
+                case Step::ReturnFinish:
                     break;
                 default: // Enter / Prune / ClearHeld / End: deaths only
                     break;
@@ -5376,6 +5379,9 @@ class BorrowChecker {
     }
     void prune(State& state, uint32_t point) {
         SiteScope site_scope(Site::version);
+        if (point == borrow_ssa::none) {
+            return; // L7.7: `defer` statements prune at the enclosing exit's Step::Prune
+        }
         if (state.borrowers().empty()) {
             state.clear_touched();
             return;
@@ -7353,7 +7359,8 @@ class BorrowChecker {
                 // `&mut` local, not moved out (a partial move).
                 const Expr* reborrow_root = nullptr;
                 bool through_deref = false;
-                if (arg->type.form == Type::MutableReference) {
+                if (arg->type.form == Type::MutableReference &&
+                    !(arg->type.interface_reference() && arg->type.element->fn_interface_once())) {
                     if (arg->kind == Expr::Name) {
                         reborrow_root = arg.get();
                     } else if (arg->kind == Expr::Dereference && arg->is_place &&
@@ -7587,6 +7594,21 @@ class BorrowChecker {
                     retain(state, narrowed);
                     argument = std::move(narrowed);
                     source_local = ignore_sym;
+                } else if (arg->type.interface_reference() && arg->type.element->fn_interface_once() &&
+                           arg->kind == Expr::Name && arg->link_name.empty()) {
+                    // L7.4: passing `&mut FnOnce` moves its single-call right into the callee.
+                    argument = expression(*arg, state, true);
+                    if (state.reachable()) {
+                        const int id = arg->symbol;
+                        for (const auto& place : places(*arg, state)) {
+                            access(place, true, state, arg->span);
+                        }
+                        state.local_mut(id).status = Local::Moved;
+                        state.local_mut(id).move_site = {arg->span, false};
+                        record_move(source, arg->span, arg->span);
+                        state.local_mut(id).value.references.clear();
+                        argument.moves.insert(id);
+                    }
                 } else {
                     argument = expression(*arg, state);
                 }
@@ -8187,7 +8209,31 @@ class BorrowChecker {
             // R4d d1: `&T` -> `&I` keeps the operand's loans (the fat ref is the same borrow).
             // d4 slice 3 (D753): `own Env` -> `own Fn(..)` moves its operand in the same way.
             if (e.kind == Expr::Cast && (e.type.interface_reference() || e.type.owned_closure())) {
-                return expression(*e.args[0], state);
+                auto result = expression(*e.args[0], state);
+                if (state.reachable() && e.type.form == Type::MutableReference &&
+                    e.type.interface_reference() && e.type.element->fn_interface_once() &&
+                    e.args[0]->kind == Expr::Borrow && !e.args[0]->args.empty() &&
+                    (e.args[0]->args[0]->kind == Expr::Name ||
+                     e.args[0]->args[0]->kind == Expr::Temporary) &&
+                    e.args[0]->args[0]->symbol >= 0) {
+                    // L7.4: coercing `&mut f` to `&mut FnOnce(..)` consumes `f` statically while
+                    // transferring `f`'s carried loans onto the fat reference until called/dropped.
+                    const int id = e.args[0]->args[0]->symbol;
+                    if (const auto* local = state.local(id)) {
+                        for (auto reference : local->value.references.check()) {
+                            if (reference.at.empty() || reference.at[0] != carried_loans) {
+                                reference.at.insert(reference.at.begin(), carried_loans);
+                            }
+                            result.references.add(reference);
+                        }
+                        state.local_mut(id).status = Local::Moved;
+                        state.local_mut(id).move_site = {e.span, false};
+                        record_move(source, e.span, e.args[0]->args[0]->span);
+                        state.local_mut(id).value.references.clear();
+                        result.moves.insert(id);
+                    }
+                }
+                return result;
             }
             Value result = unknown(e.type);
             // An operand-less intrinsic with a borrowed result (`reflect::type_name<T>()`,
@@ -8735,9 +8781,7 @@ class BorrowChecker {
             }
             break;
         case Stmt::Defer:
-            registering_defer = &st;
-            abandon_paths(st.expr->type, expression(*st.expr, state).results);
-            registering_defer = nullptr;
+            // L7.7: registration executes nothing eagerly; body runs at exit edges in ForwardBuilder.
             break;
         default:
             throw std::logic_error("internal error: control flow reached a simple statement");
@@ -8865,6 +8909,30 @@ class BorrowChecker {
                 }
                 state.set_held_results({});
                 // DF.4a: `return err(..)` is an error exit (linear values clean up).
+                check_results(state, st.span,
+                              st.expr && st.expr->result_constructor && st.expr->text == ".err");
+                defs_check();
+                return;
+            }
+            case Step::ReturnEval: {
+                const auto& st = *step.stmt;
+                if (st.expr) {
+                    FullExprScope full_expr(*this);
+                    auto value = expression(*st.expr, state);
+                    if (!state.reachable()) {
+                        defs_check();
+                        return;
+                    }
+                    check_holes(state, st.span);
+                    verify_return(value, st.span);
+                    state.defer({&st, -1, {std::move(value)}});
+                }
+                state.set_held_results({});
+                break;
+            }
+            case Step::ReturnFinish: {
+                const auto& st = *step.stmt;
+                state.drop_deferred_if([](const Deferred& action) { return action.scope == -1; });
                 check_results(state, st.span,
                               st.expr && st.expr->result_constructor && st.expr->text == ".err");
                 defs_check();

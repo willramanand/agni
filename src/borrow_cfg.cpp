@@ -79,6 +79,9 @@ class Builder {
     // and call temporaries whose destructor may read their loans. Levels mirror ForwardBuilder's
     // scopes, so each use sits where the value is dropped.
     std::vector<std::vector<int>> drops;
+    std::vector<std::vector<Stmt*>> defers;
+    size_t defer_eval_depth = 0;
+    size_t defer_drops_floor = 0;
     // The level a call temporary (Expr::Temporary) of the current statement drops with: the
     // statement's own level, or a `match` statement arm's (D764).
     size_t temp_level = 0;
@@ -219,6 +222,7 @@ class Builder {
     template <class Code>
     void drop_level(const std::vector<int>& symbols, const std::vector<Type>& types, Code&& code) {
         drops.emplace_back();
+        defers.emplace_back();
         for (size_t i = 0; i < symbols.size() && i < types.size(); ++i) {
             if (symbols[i] >= 0 && drop_reads_loans(types[i])) {
                 drops.back().push_back(symbols[i]);
@@ -227,6 +231,7 @@ class Builder {
         code();
         drop_uses(drops.size() - 1);
         drops.pop_back();
+        defers.pop_back();
     }
 
     // DF.3b K20 (D763): a value that holds loans and whose drop may read them (an own destructor,
@@ -240,6 +245,25 @@ class Builder {
         for (size_t level = drops.size(); level-- > from;) {
             for (auto it = drops[level].rbegin(); it != drops[level].rend(); ++it) {
                 emit({Instruction::Evaluate, *it});
+            }
+            if (level < defers.size()) {
+                for (auto it = defers[level].rbegin(); it != defers[level].rend(); ++it) {
+                    if ((*it)->body) {
+                        ++defer_eval_depth;
+                        const size_t saved_floor = defer_drops_floor;
+                        defer_drops_floor = drops.size();
+                        if ((*it)->body->kind != Stmt::Block) {
+                            drop_level({}, {}, [&] {
+                                temp_level = drops.size() - 1;
+                                statement(*(*it)->body);
+                            });
+                        } else {
+                            statement(*(*it)->body);
+                        }
+                        defer_drops_floor = saved_floor;
+                        --defer_eval_depth;
+                    }
+                }
             }
         }
     }
@@ -331,7 +355,9 @@ class Builder {
         for (size_t i = 0; i < all.size(); ++i) {
             auto& arm = all[i];
             current = entries[i];
-            emit({Instruction::Arm, -1, nullptr, nullptr, arm.get()});
+            if (defer_eval_depth == 0) {
+                emit({Instruction::Arm, -1, nullptr, nullptr, arm.get()});
+            }
             drop_level(arm->symbols, arm->types, [&] {
                 if (statement_arm) {
                     temp_level = drops.size() - 1;
@@ -388,11 +414,15 @@ class Builder {
                     }
                 }
             });
-            emit({Instruction::Evaluate, -1, &e});
+            if (defer_eval_depth == 0) {
+                emit({Instruction::Evaluate, -1, &e});
+            }
             return;
         }
         if (e.kind == Expr::Integer) {
-            emit({Instruction::Evaluate, -1, &e});
+            if (defer_eval_depth == 0) {
+                emit({Instruction::Evaluate, -1, &e});
+            }
             return;
         }
         // A place under `&` (and the base of a member path under it) is addressed, not read.
@@ -430,8 +460,12 @@ class Builder {
                 emit({Instruction::Evaluate, symbol});
             }
         }
-        emit({Instruction::Evaluate, reads ? e.symbol : -1, &e});
-        if (e.kind == Expr::Try) { // the failure edge returns; nothing is live at the exit
+        if (reads || defer_eval_depth == 0) {
+            emit({Instruction::Evaluate, reads ? e.symbol : -1,
+                  defer_eval_depth > 0 ? nullptr : &e});
+        }
+        if (e.kind == Expr::Try) { // the failure edge returns; run active defer uses on exit
+            drop_uses(0);
             const uint32_t next = block();
             edge(current, exit_block);
             edge(current, next);
@@ -458,15 +492,19 @@ class Builder {
         temp_level = outer_temp_level;
     }
     void statement_body(Stmt& st) {
-        emit({Instruction::Before, -1, nullptr, &st});
+        if (defer_eval_depth == 0) {
+            emit({Instruction::Before, -1, nullptr, &st});
+        }
         switch (st.kind) {
         case Stmt::Block:
             drops.emplace_back();
+            defers.emplace_back();
             for (auto& inner : st.statements) {
                 statement(*inner);
             }
             drop_uses(drops.size() - 1);
             drops.pop_back();
+            defers.pop_back();
             break;
         case Stmt::Binding:
             value(st.expr);
@@ -491,10 +529,13 @@ class Builder {
                 emit({Instruction::Kill, st.place->symbol});
             }
             break;
-        // `defer` evaluates its arguments where it is written; the loans it keeps are held by the
-        // forward pass's deferred list, so its exit action reads no local and adds no edge here.
-        case Stmt::Expression:
+        // L7.7: lazy `defer` has no eager argument evaluation; its body runs on exit edges.
         case Stmt::Defer:
+            if (!defers.empty()) {
+                defers.back().push_back(&st);
+            }
+            break;
+        case Stmt::Expression:
         case Stmt::Discard:
             value(st.expr);
             // H2.1d: a statement call to a `never` fn leaves like `return` (nothing live after).
@@ -525,11 +566,11 @@ class Builder {
         // Conservative (D763): every open level's drops, not only the loop's own levels (an
         // outer binding is used at its scope end anyway, which the loop exit reaches).
         case Stmt::Break:
-            drop_uses(0);
+            drop_uses(defer_eval_depth > 0 ? defer_drops_floor : 0);
             jump(target_loop(loops, st).exit);
             break;
         case Stmt::Continue:
-            drop_uses(0);
+            drop_uses(defer_eval_depth > 0 ? defer_drops_floor : 0);
             jump(target_loop(loops, st).next);
             break;
         case Stmt::If:
@@ -564,6 +605,7 @@ class Builder {
         case Stmt::For: {
             // D764: the init binding and condition temporaries drop at the loop exit (one level).
             drops.emplace_back();
+            defers.emplace_back();
             temp_level = drops.size() - 1;
             if (st.init) {
                 statement(*st.init);
@@ -591,11 +633,13 @@ class Builder {
             current = exit;
             drop_uses(drops.size() - 1);
             drops.pop_back();
+            defers.pop_back();
             break;
         }
         case Stmt::ConstFor: {
             if (st.body) {
                 drops.emplace_back();
+                defers.emplace_back();
                 temp_level = drops.size() - 1;
                 const uint32_t head = block();
                 graph.blocks[head].loop_head = true;
@@ -613,9 +657,11 @@ class Builder {
                 current = exit;
                 drop_uses(drops.size() - 1);
                 drops.pop_back();
+                defers.pop_back();
                 break;
             }
             drops.emplace_back();
+            defers.emplace_back();
             temp_level = drops.size() - 1;
             const uint32_t exit = block();
             for (size_t i = 0; i < st.statements.size(); ++i) {
@@ -635,10 +681,13 @@ class Builder {
             current = exit;
             drop_uses(drops.size() - 1);
             drops.pop_back();
+            defers.pop_back();
             break;
         }
         }
-        emit({Instruction::After, -1, nullptr, &st});
+        if (defer_eval_depth == 0) {
+            emit({Instruction::After, -1, nullptr, &st});
+        }
     }
 };
 
@@ -669,6 +718,9 @@ class ForwardBuilder {
         for (const auto& inner : st.statements) {
             statement(*inner);
         }
+        if (has_active_defers()) {
+            close_to(-1);
+        }
         emit({Step::End});
         finalize();
     }
@@ -681,15 +733,35 @@ class ForwardBuilder {
     struct StagedEdge {
         uint32_t from, to, index;
     };
+    struct DeferItem {
+        bool is_defer = false;
+        uint32_t scope_seg = 0;
+        const Stmt* defer_st = nullptr;
+    };
     Forward& graph;
     uint32_t current = 0;
     int level = -1;
-    std::vector<uint32_t> open_scopes; // scope index per level
+    std::vector<std::vector<DeferItem>> scope_items; // interleaved scope segments & defers per level
     std::vector<uint32_t> scope_counts;
     std::vector<std::pair<uint32_t, int>> staged_scopes;
     std::vector<std::pair<uint32_t, Step>> staged_steps;
     std::vector<StagedEdge> staged_edges;
     std::vector<Loop> loops;
+
+    uint32_t new_scope() {
+        scope_counts.push_back(0);
+        return static_cast<uint32_t>(scope_counts.size() - 1);
+    }
+    bool has_active_defers() const {
+        for (int i = 0; i <= level; ++i) {
+            for (const auto& item : scope_items[static_cast<size_t>(i)]) {
+                if (item.is_defer) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     uint32_t block() {
         graph.blocks.emplace_back();
@@ -707,12 +779,14 @@ class ForwardBuilder {
     }
     void open() {
         ++level;
-        scope_counts.push_back(0);
-        open_scopes.push_back(static_cast<uint32_t>(scope_counts.size() - 1));
+        scope_items.push_back({DeferItem{false, new_scope(), nullptr}});
     }
     void declare(int symbol) {
         if (symbol >= 0) {
-            const uint32_t scope = open_scopes.back();
+            if (scope_items.back().back().is_defer) {
+                scope_items.back().push_back(DeferItem{false, new_scope(), nullptr});
+            }
+            const uint32_t scope = scope_items.back().back().scope_seg;
             scope_counts[scope]++;
             staged_scopes.emplace_back(scope, symbol);
         }
@@ -762,13 +836,30 @@ class ForwardBuilder {
     }
     void close_to(int target) { // closes levels (target, level], innermost first
         for (int at = level; at > target; --at) {
-            const uint32_t scope = open_scopes[static_cast<size_t>(at)];
-            Step step{Step::Close};
-            step.scope = scope;
-            step.count = scope_counts[scope];
-            step.level = at;
-            graph.blocks[current].step_count++;
-            staged_steps.emplace_back(current, step);
+            const size_t n_items = scope_items[static_cast<size_t>(at)].size();
+            for (size_t idx = n_items; idx-- > 0;) {
+                const DeferItem item = scope_items[static_cast<size_t>(at)][idx];
+                if (!item.is_defer) {
+                    if (scope_counts[item.scope_seg] > 0) {
+                        Step step{Step::Close};
+                        step.scope = item.scope_seg;
+                        step.count = scope_counts[item.scope_seg];
+                        step.level = at;
+                        graph.blocks[current].step_count++;
+                        staged_steps.emplace_back(current, step);
+                    }
+                } else if (item.defer_st && item.defer_st->body) {
+                    emit({Step::ClearHeld});
+                    if (item.defer_st->body->kind == Stmt::Block) {
+                        statement(*item.defer_st->body);
+                    } else {
+                        open();
+                        statement(*item.defer_st->body);
+                        close();
+                    }
+                    emit({Step::ClearHeld});
+                }
+            }
         }
     }
     void finalize() {
@@ -819,7 +910,7 @@ class ForwardBuilder {
     }
     void close() {
         close_to(level - 1);
-        open_scopes.pop_back();
+        scope_items.pop_back();
         --level;
     }
     void branch(ForwardBlock::Branch kind, const Stmt& st) {
@@ -842,20 +933,30 @@ class ForwardBuilder {
     void statement(const Stmt& st) {
         emit({Step::Enter, 0, &st});
         switch (st.kind) {
-        case Stmt::Block:
+        case Stmt::Block: {
             open();
             statements(st);
+            const bool had_defer = std::any_of(
+                scope_items.back().begin(), scope_items.back().end(),
+                [](const DeferItem& item) { return item.is_defer; });
             close();
+            if (had_defer) {
+                emit({Step::Prune, 0, &st});
+            }
             return;
+        }
         case Stmt::Binding:
             emit({Step::Simple, 0, &st});
             temporaries(st.expr);
             declare(st.symbol);
             return;
+        case Stmt::Defer:
+            emit({Step::Simple, 0, &st});
+            scope_items.back().push_back(DeferItem{true, 0, &st});
+            return;
         case Stmt::Assign:
         case Stmt::Expression:
         case Stmt::Discard:
-        case Stmt::Defer:
             emit({Step::Simple, 0, &st});
             temporaries(st.place);
             temporaries(st.expr);
@@ -866,7 +967,14 @@ class ForwardBuilder {
             }
             return;
         case Stmt::Return:
-            emit({Step::Return, 0, &st});
+            if (has_active_defers()) {
+                emit({Step::ReturnEval, 0, &st});
+                emit({Step::ClearHeld});
+                close_to(-1);
+                emit({Step::ReturnFinish, 0, &st});
+            } else {
+                emit({Step::Return, 0, &st});
+            }
             current = block();
             return;
         case Stmt::Break:

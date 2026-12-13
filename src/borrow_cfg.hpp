@@ -105,8 +105,10 @@ struct Step {
         ClearHeld, // a jump or back edge drops the temporaries' loans
         ArmExpr,   // a `match` statement arm without a block: evaluate arm->expr
         ArmGuard,  // L8 (D649): a `match` statement arm's guard, after its bindings
-        Return,    // `stmt` returns: no successor
-        End        // the body falls off its end: results must be handled
+        Return,     // `stmt` returns: no successor
+        ReturnEval, // L7.7: evaluate return value before running active `defer`s
+        ReturnFinish, // L7.7: finish return after closing scopes and `defer`s
+        End         // the body falls off its end: results must be handled
     } kind;
     int level = 0; // scope level the step runs at
     const Stmt* stmt = nullptr;

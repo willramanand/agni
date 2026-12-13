@@ -381,15 +381,22 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         run = self.build_and_run("p15_closures", src, expect_exit=0)
         lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
         self.assertEqual(sorted(lines), ["drop 51", "drop 52"])
-        self.check_reject(
+        p16_run = self.build_and_run(
             "p16_defer_loan",
             "module tests::l76_p16;\n"
             "struct Buf { n: i32; }\n"
             "fn Buf.flush(self: &mut Buf) { self.n += 1; }\n"
             "fn Buf.push(self: &mut Buf, x: i32) { self.n += x; }\n"
-            "fn main() { var b = Buf { n: 0 }; defer b.flush(); b.push(4); }\n",
-            "E0202",
+            "fn work(): i32 { var b = Buf { n: 0 }; defer b.flush(); b.push(4); return b.n; }\n"
+            "fn main(): i32 {\n"
+            "    var b = Buf { n: 0 };\n"
+            "    { defer b.flush(); b.push(4); }\n"
+            "    discard work();\n"
+            "    return if (b.n == 5) { 0 } else { 1 };\n"
+            "}\n",
+            expect_exit=0,
         )
+        _ = p16_run
         self.check_reject(
             "forget_linear",
             "module tests::l76_forget_lin;\n"

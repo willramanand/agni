@@ -130,6 +130,17 @@ void Backend::emit_fn_pointer_thunk(const std::string& name, const Callee& targe
     close_function();
 }
 std::string Backend::once_thunk(const Type& env, const std::string& closure) {
+    if (closure == "$refonce_own0" || closure == "$refonce_own1") {
+        const Callee target = signature(fn_pointer_shape(env, "refonce_own"));
+        const std::string name = mangle_fn_thunk(
+            target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$",
+            types, [&](const Attributes& a) { return attributes_text(a); });
+        if (once_thunks.insert(name).second) {
+            module.declare(make_env_thunk_callee(target, name, types));
+            once_thunk_queue.push_back({name, closure, env});
+        }
+        return name;
+    }
     if (env.fn_pointer()) {
         const Callee target =
             closure.empty() ? signature(fn_pointer_shape(env, "fnptr")) : module.callee(closure);
@@ -144,11 +155,13 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
         }
         return name;
     }
-    std::string name = "crux_oncethunk$" + closure;
+    const bool ref_once = closure.starts_with("$refonce$");
+    const std::string& real_closure = ref_once ? closure.substr(9) : closure;
+    std::string name = (ref_once ? "crux_refoncethunk$" : "crux_oncethunk$") + real_closure;
     if (once_thunks.insert(name).second) {
         // The env leads the closure fn's IR parameters: a pointer (Fn / FnMut), or the env
         // by value (body-FnOnce: one Scalar / Indirect parameter or its Direct leaves).
-        Callee thunk = module.callee(closure);
+        Callee thunk = module.callee(real_closure);
         size_t lead = 1;
         const auto found = program.structures->find(env.name.str());
         if (found != program.structures->end() && found->second->closure_once &&
@@ -177,6 +190,57 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
     return name;
 }
 void Backend::emit_once_thunk(const OnceThunk& thunk) {
+    if (thunk.closure == "$refonce_own0" || thunk.closure == "$refonce_own1") {
+        const bool once_owned = thunk.closure == "$refonce_own1";
+        const Callee target = signature(fn_pointer_shape(thunk.env, "refonce_own"));
+        const Callee indirect = make_env_thunk_callee(target, thunk.name, types);
+        std::vector<Parameter> parameters{{{}, "%env"}};
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            parameters.push_back({{}, "%a" + std::to_string(i)});
+        }
+        fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", indirect, parameters, {});
+        if (debug()) {
+            sink.debug_artificial(thunk.name);
+        }
+        const IrType wrapper_type = types.literal({types.ptr(), types.ptr()}, false);
+        const Addr wrapper = fn.parameter("%env", wrapper_type);
+        const Value box_slot = fn.load(fn.field(wrapper, 0));
+        const Value flag_ptr = fn.load(fn.field(wrapper, 1));
+        auto clear_flag = label(), call_block = label();
+        fn.br(fn.icmp(Pred::Ne, flag_ptr, fn.null_pointer()), clear_flag, call_block);
+        begin(clear_flag);
+        fn.store(fn.boolean(false), Addr{flag_ptr.ref, types.i1(), flag_ptr.ref});
+        jump(call_block);
+        begin(call_block);
+        const Value box_fat = fn.load(Addr{box_slot.ref, types.fat_ptr_type(), box_slot.ref});
+        const Value box_data = fn.extract(box_fat, 0);
+        const Value box_vtable = fn.extract(box_fat, 1);
+        const Value slot0 = vtable_slot(box_vtable, 4, 0);
+        std::vector<Arg> arguments{Arg(box_data)};
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            const auto arg_name = "%a" + std::to_string(i);
+            if (target.pointees[i]) {
+                arguments.emplace_back(fn.parameter(arg_name, target.pointees[i]), types);
+            } else {
+                arguments.emplace_back(fn.argument(arg_name));
+            }
+        }
+        std::optional<Value> result;
+        if (target.sret) {
+            const auto dest = fn.parameter("%ret", target.sret);
+            fn.call_indirect(indirect, slot0, arguments, &dest);
+        } else {
+            result = fn.call_indirect(indirect, slot0, arguments);
+        }
+        release_owned_closure(box_fat, !once_owned);
+        if (result) {
+            fn.ret(*result);
+        } else {
+            fn.ret();
+        }
+        close_function();
+        return;
+    }
     if (thunk.env.fn_pointer()) {
         const Callee target = thunk.closure.empty()
                                   ? signature(fn_pointer_shape(thunk.env, "fnptr"))
@@ -225,7 +289,9 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
         close_function();
         return;
     }
-    const Callee target = module.callee(thunk.closure);
+    const bool ref_once = thunk.closure.starts_with("$refonce$");
+    const std::string& real_closure = ref_once ? thunk.closure.substr(9) : thunk.closure;
+    const Callee target = module.callee(real_closure);
     const Callee& own = module.callee(thunk.name);
     std::vector<Parameter> parameters{{{}, "%env"}};
     for (size_t i = 1; i < own.params.size(); ++i) {
@@ -235,8 +301,20 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
     if (debug()) {
         sink.debug_artificial(thunk.name);
     }
-    const auto pointer = fn.argument("%env");
-    const auto env = fn.parameter("%env", ir(thunk.env)); // the box holding the env
+    Value pointer = fn.argument("%env");
+    if (ref_once) {
+        const IrType wrapper_type = types.literal({types.ptr(), types.ptr()}, false);
+        const Addr wrapper{pointer.ref, wrapper_type, pointer.ref};
+        pointer = fn.load(fn.field(wrapper, 0));
+        const Value flag_ptr = fn.load(fn.field(wrapper, 1));
+        auto clear_flag = label(), call_block = label();
+        fn.br(fn.icmp(Pred::Ne, flag_ptr, fn.null_pointer()), clear_flag, call_block);
+        begin(clear_flag);
+        fn.store(fn.boolean(false), Addr{flag_ptr.ref, types.i1(), flag_ptr.ref});
+        jump(call_block);
+        begin(call_block);
+    }
+    const Addr env{pointer.ref, ir(thunk.env), pointer.ref}; // the box or caller slot holding the env
     const auto found = program.structures->find(thunk.env.name.str());
     const bool once = found != program.structures->end() && found->second->closure_once;
     std::vector<Arg> arguments;
@@ -267,7 +345,7 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
     } else {
         result = fn.call(target, arguments);
     }
-    if (!once) {
+    if (!once && thunk.env.needs_cleanup()) {
         drop_at(thunk.env, env);
     }
     if (result) {

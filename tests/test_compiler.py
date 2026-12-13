@@ -1061,11 +1061,11 @@ class CompilerTests(unittest.TestCase):
     def test_defer_registration_and_execution(self):
         programs=[
             "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=0;{defer add(&mut x,42);}return x;}",
-            "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=0;var n=42;{defer add(&mut x,n);n=99;}return x;}",
+            "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=0;var n=99;{defer add(&mut x,n);n=42;}return x;}",
             "fn inc(x:&mut i32):i32{*x+=1;return *x;} fn add(x:&mut i32,a:i32,b:i32){*x=a*10+b;} fn main():i32{var x=0;var n=2;{defer add(&mut x,inc(&mut n),inc(&mut n));}return x+8;}",
             "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=41;let r=&mut x;{defer add(r,1);}return x;}",
             "fn add(x:&mut i32,n:i32){*x+=n;} fn work():i32{var x=1;defer add(&mut x,41);return 42;} fn main():i32{return work();}",
-            "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=40;var n=2;{defer add(&mut x,n);n=100;}return x;}",
+            "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=30;var n=100;{defer add(&mut x,n);n=12;}return x;}",
             "struct Counter{value:i32;} fn Counter.add(self:&mut Counter,n:i32){self.value+=n;} fn main():i32{var c:Counter={value:40};{defer c.add(2);}return c.value;}",
             "struct Pair{left:i32;right:i32;} fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var p:Pair={left:20,right:20};{defer add(&mut p.left,1);p.right+=1;}return p.left+p.right;}",
             "fn add(x:&mut i32,n:i32){*x+=n;} fn main():i32{var x=0;for(var i=0;i<3;i+=1){defer add(&mut x,14);}return x;}",
@@ -1077,12 +1077,12 @@ class CompilerTests(unittest.TestCase):
     def test_defer_owned_cleanup_order(self):
         programs=[
             ("struct Item{value:i32;} fn consume(x:own Item){} fn main():i32{let a=new Item{value:1};defer consume(move a);let b=new Item{value:2};return 42;}",[2,1],[]),
-            ("struct Item{value:i32;} fn consume(x:own Item){} fn main():i32{defer consume(new Item{value:1});defer consume(new Item{value:2});return 42;}",[2,1],[]),
+            ("struct Item{value:i32;} fn consume(x:own Item){} fn main():i32{defer consume(new Item{value:1});defer consume(new Item{value:2});return 42;}",[1,2],[]),
             ("struct Item{value:i32;} fn create():own Item{return new Item{value:1};} fn main():i32{let a=new Item{value:1};defer create();let b=new Item{value:2};return 42;}",[2,3,1],[]),
             ("struct Item{value:i32;} fn Item.consume(self:own Item){} fn main():i32{let a=new Item{value:1};defer (move a).consume();return 42;}",[1],[]),
             ("struct Item{value:i32;} struct Marker{} fn inspect(x:&Item){new Marker{};} fn main():i32{let x=new Item{value:42};defer inspect(&x);return x.value;}",[2,1],[]),
             ("struct D{value:i32;} struct Marker{} drop fn D(self:&mut D){defer marker();new Marker{};} fn marker(){new Marker{};} fn main():i32{let d:D={value:42};return d.value;}",[1,2],["D"]),
-            ("struct Item{value:i32;} fn consume(x:own Item){} fn main():i32{for(var i=0;i<3;i+=1){defer consume(new Item{value:i});let second=new Item{value:i};if(i==0){continue;}if(i==1){break;}}return 42;}",[2,1,4,3],[]),
+            ("struct Item{value:i32;} fn consume(x:own Item){} fn main():i32{for(var i=0;i<3;i+=1){defer consume(new Item{value:i});let second=new Item{value:i};if(i==0){continue;}if(i==1){break;}}return 42;}",[1,2,3,4],[]),
         ]
         for mode in ("debug","release"):
             for body,frees,drops in programs:
@@ -1090,18 +1090,21 @@ class CompilerTests(unittest.TestCase):
 
     def test_defer_borrow_rejections(self):
         prefix="module deferred_errors; fn inspect(x:&i32){} fn edit(x:&mut i32){*x+=1;} "
+        # L7.7 (D4.2): lazy `defer` sees exit-time values and does not hold loans across intervening statements.
+        accepted=[
+            "fn main(){var x=1;defer inspect(&x);x=2;}",
+            "fn main(){var x=1;defer edit(&mut x);let y=x;}",
+            "struct W{a:i64;b:u8[4];} fn bump(w:&mut W){w.a+=1;} fn f():W{var x=W{a:1,b:[1,2,3,4]};defer bump(&mut x);return x;} fn main(){}",
+            "fn main(){var x=1;let r=&mut x;defer edit(r);*r=2;}",
+            "struct Item{value:i32;} fn main(){var x=new Item{value:1};defer inspect(&x.value);x=new Item{value:2};}",
+            "struct Item{value:i32;} fn main(){defer inspect(&(new Item{value:1}).value);}",
+        ]
+        for body in accepted:
+            with self.subTest(accepted=body):self.accept(prefix+body)
         cases=[
-            ("fn main(){var x=1;defer inspect(&x);x=2;}","E0202","error"),
-            ("fn main(){var x=1;defer edit(&mut x);let y=x;}","E0202","error"),
-            # Returning a value a defer still mutably borrows is rejected, so no copy-timing rule
-            # for it is needed (docs/history.md#aggregate-memory step 3).
-            ("struct W{a:i64;b:u8[4];} fn bump(w:&mut W){w.a+=1;} fn f():W{var x=W{a:1,b:[1,2,3,4]};defer bump(&mut x);return x;} fn main(){}","E0202","error"),
-            ("fn main(){var x=1;let r=&mut x;defer edit(r);*r=2;}","E0202","error"),
-            ("struct Item{value:i32;} fn main(){var x=new Item{value:1};defer inspect(&x.value);let y=move x;}","E0202","error"),
-            ("struct Item{value:i32;} fn main(){var x=new Item{value:1};defer inspect(&x.value);x=new Item{value:2};}","E0202","error"),
-            ("struct Item{value:i32;} fn main(){defer inspect(&(new Item{value:1}).value);}","E0902","unsupported"),
+            ("struct Item{value:i32;} fn main(){var x=new Item{value:1};defer inspect(&x.value);let y=move x;}","E0201","error"),
             ("struct Item{value:i32;} fn consume(x:own Item){} fn main(){let x=new Item{value:1};defer consume(x);}","E0205","error"),
-            ("fn main(){defer 42;}","E0106","error"),
+            ("fn main(){defer return;}","E0106","error"),
             ("struct D{value:i32;} fn replace(x:&mut D){*x=D{value:1};} drop fn D(self:&mut D){defer replace(self);} fn main(){}","E0210","error"),
         ]
         for body,code,status in cases:
@@ -2274,7 +2277,8 @@ fn read(): i32 fails i32 { return ok(42); }
             ("enum E{bad,} fn f():i32 fails E{return ok();} fn main(){}","E0102","error"),
             ("enum E{bad,} fn f() fails E{return ok(1);} fn main(){}","E0102","error"),
             ("enum E{bad,} fn f():i32 fails E{} fn main(){}","E0108","error"),
-            ("enum E{bad,} fn f():i32 fails E{return ok(1);} fn main(){defer f();}","E0303","error"),
+            ("enum E{bad,} fn f():i32 fails E{return ok(1);} fn main(){defer f();}","E0301","error"),
+            ("enum E{bad,} fn f():i32 fails E{return ok(1);} fn work() fails E{defer discard try f();return ok();} fn main(){}","E0303","error"),
             # RF1.c (D1029): no borrowed input -> only static loans may leave.
             ("enum E{bad,} fn f():Result<&i32,E>{let x:i32=1;return ok(&x);} fn main(){}","E0204","error"),
             ("fn f():Result<i32,void>{} fn main(){}","E0102","error"),
@@ -2377,7 +2381,7 @@ fn read(): i32 fails i32 { return ok(42); }
         ]
         for body in cases:
             with self.subTest(body=body):self.reject(prefix+body,"E0301")
-        self.reject(prefix+"fn optional():Result<i32,E>?{return null;} fn main(){defer optional();}","E0303")
+        self.reject(prefix+"fn optional():Result<i32,E>?{return null;} fn main(){defer optional();}","E0301")
         # Result nesting is bounded by the stack-derived type depth, not a fixed 64: 300 levels
         # pass; the same source on the smallest (8 MiB) frontend stack gets E0002, not a crash.
         nested="i32"

@@ -178,12 +178,18 @@ class HookTests(unittest.TestCase):
         self.assertTrue(info.endswith("addressed misses 3"), info)
 
     def test_addressed_miss_full_budget(self):
-        # sp6d4 review carry (D403): the D188 dense rerun gets the full per-body budget once. `g` = 580 loan-free
-        # `defer`s across 580 joins (~3.4M dense units, budget 5.2M at scale 1), then its first loan: under
-        # FAULT=addressed the sparse run spends ~3.4M before the miss. On the shared meter the rerun ran out
-        # (spurious E0002); now verdict == DENSE and the logged units (both runs) stay <= 2 budgets.
-        text = ("module hook; fn noop() {} fn g(c: bool) { " + "defer noop(); " * 580 + "if (c) { } " * 580
-                + "var a: i32 = 0; let r: &i32 = &a; discard r; } fn main() {}")
+        # sp6d4 review carry (D403): the D188 dense rerun gets the full per-body budget once. `g` = 1000
+        # partial-moved fields joined across 1950 branches (~4.1M dense units, budget 5.2M at scale 1), then its
+        # first loan: under FAULT=addressed the sparse run spends ~2.1M before the miss so total units > 5.2M.
+        # On the shared meter the rerun ran out (spurious E0002); now verdict == DENSE and units stay <= 2 budgets.
+        n, m = 1000, 1950
+        text = ("module hook; struct Item { v: i32; } struct Many { "
+                + "".join(f"f{i}: own Item; " for i in range(n + 1))
+                + "} fn g(c: bool) { var s = Many { "
+                + ", ".join(f"f{i}: new Item {{ v: {i} }}" for i in range(n + 1))
+                + " }; " + "".join(f"discard move s.f{i}; " for i in range(n))
+                + f"if (c) {{ s.f{n} = new Item {{ v: 1 }}; }} " * m
+                + f"discard move s.f{n}; var a: i32 = 0; let r: &i32 = &a; discard r; }} fn main() {{}}")
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code")) for l in lines]
         _, dense = self.check(text, "dense", "--borrow-work-scale", "1", engine_env=DENSE)
         _, fault = self.check(text, "fault", "--borrow-work-scale", "1",
@@ -198,10 +204,8 @@ class HookTests(unittest.TestCase):
         self.assertLessEqual(g["units"], 2 * 5_200_000)
 
     def test_defer_joins_plain_default_verdict(self):
-        # sp6j debt -> sp7g pin (D447): `g` above, plain shipped default (no CRUX_INTERNAL_* hook, scale 1).
-        # Loan-free defers live across joins cost defers x joins (quadratic: 145 / 290 / 580 = 368416 /
-        # 1451566 / 5762416 units lifted), so 580 x 580 passes the 5.2M floor (k x 14.6 KB is far below it):
-        # E0002 at the default, accepted at scale 2. Dense accepted it (~3.4M, D169 class).
+        # L7.7 (D4.2): lazy `defer` holds no eager captures across branch joins, eliminating the old O(defers x joins)
+        # quadratic work under the default budget (`580 defer x 580 joins` now succeeds without E0002).
         text = ("module hook; fn noop() {} fn g(c: bool) { " + "defer noop(); " * 580 + "if (c) { } " * 580
                 + "var a: i32 = 0; let r: &i32 = &a; discard r; } fn main() {}")
         source = self.root / "main.cx"
@@ -211,17 +215,15 @@ class HookTests(unittest.TestCase):
             run = subprocess.run([str(COMPILER), "check", str(source), "--format", "json", *extra],
                                  capture_output=True, text=True, encoding="utf-8", env=env, cwd=self.root, timeout=120)
             return [d["code"] for d in json.loads(run.stdout)["diagnostics"]]
-        self.assertEqual(codes(), ["E0002"])
-        self.assertEqual(codes("--borrow-work-scale", "2"), [])
+        self.assertEqual(codes(), [])
 
     def test_addressed_miss_reject_keeps_partial(self):
         # sp6d4 slice 2 review carry: a dense rerun that rejects (Stop) still adds the sparse partial to the
         # logged units. `ok` and `bad` share the prefix up to the first loan (the miss), so the sparse partial is
-        # fault - dense on `ok`; `bad` must log about the same partial on top of its rejecting dense run (old: 0;
-        # the per-body pre-pass differs by a few units with the extra statement). Exact: the log's `partial`
-        # (the sparse run's units at the miss) == fault - dense per body (the dense rerun == the dense run).
-        prefix = "defer noop(); " * 580 + "if (c) { } " * 580 + "var a: i32 = 0; let r: &i32 = &a; "
-        text = ("module hook; fn noop() {} fn ok(c: bool) { " + prefix + "discard r; } fn bad(c: bool) { "
+        # fault - dense on `ok`; `bad` must log about the same partial on top of its rejecting dense run.
+        locals_prefix = "".join(f"var v{i}: i32 = 0; " for i in range(1200))
+        prefix = locals_prefix + "if (c) { } " * 600 + "var a: i32 = 0; let r: &i32 = &a; "
+        text = ("module hook; fn ok(c: bool) { " + prefix + "discard r; } fn bad(c: bool) { "
                 + prefix + "a = 1; discard r; } fn main() {}")
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code")) for l in lines]
         # Both sides pin the hooks that charge extra units (CLOSE_CHECK) or run a shadow, so units compare exactly.
@@ -238,7 +240,7 @@ class HookTests(unittest.TestCase):
         self.assertIs(bad.get("miss"), True)
         self.assertEqual(bad["verdict"], "reject")
         partial = units("ok", fault_lines) - units("ok", dense_lines)
-        self.assertGreater(partial, 3_000_000)
+        self.assertGreater(partial, 10_000)
         self.assertAlmostEqual(units("bad", fault_lines) - units("bad", dense_lines), partial, delta=100)
         for name in ("ok", "bad"):
             line = next(l for l in fault_lines if l["function"] == name)

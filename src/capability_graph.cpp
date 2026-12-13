@@ -1674,8 +1674,13 @@ void build_template_formulas(
                 return CapFormulaGraph::kTrue;
             }
             if (prop == CapProp::Share || prop == CapProp::Transfer) {
-                if (!type.element || type.element->form == Type::Interface) {
+                if (!type.element) {
                     return CapFormulaGraph::kFalse;
+                }
+                if (type.element->form == Type::Interface) {
+                    return (prop == CapProp::Transfer && type.element->fn_interface_transfer())
+                               ? CapFormulaGraph::kTrue
+                               : CapFormulaGraph::kFalse;
                 }
                 return self(self, enclosing_item, *type.element, prop, scc_overrides);
             }
@@ -1697,7 +1702,9 @@ void build_template_formulas(
             if (type.element->form == Type::Interface &&
                 (prop == CapProp::Share || prop == CapProp::Transfer ||
                  prop == CapProp::ReloadSafe)) {
-                return CapFormulaGraph::kFalse;
+                return (prop == CapProp::Transfer && type.element->fn_interface_transfer())
+                           ? CapFormulaGraph::kTrue
+                           : CapFormulaGraph::kFalse;
             }
             return self(self, enclosing_item, *type.element, prop, scc_overrides);
         case CapLeafRule::Optional:
@@ -2305,8 +2312,13 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
             stack.push_back({t->element.get(), CapProp::Share});
             break;
         case CapLeafRule::MutRef:
-            if (cur_prop == CapProp::ReloadSafe || !t->element ||
-                t->element->form == Type::Interface) {
+            if (cur_prop == CapProp::ReloadSafe || !t->element) {
+                return false;
+            }
+            if (t->element->form == Type::Interface) {
+                if (cur_prop == CapProp::Transfer && t->element->fn_interface_transfer()) {
+                    return true;
+                }
                 return false;
             }
             stack.push_back({t->element.get(), cur_prop});
@@ -2315,7 +2327,8 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
             if (!t->element || (t->element->form == Type::Interface &&
                                 (cur_prop == CapProp::Share || cur_prop == CapProp::Transfer ||
                                  cur_prop == CapProp::ReloadSafe))) {
-                return false;
+                return t->element && cur_prop == CapProp::Transfer &&
+                       t->element->fn_interface_transfer();
             }
             stack.push_back({t->element.get(), cur_prop});
             break;

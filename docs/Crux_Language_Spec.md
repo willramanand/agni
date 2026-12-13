@@ -615,15 +615,13 @@ defer restore_cursor();
 try run_interaction();
 ```
 
-`defer call_expression;` registers one call at the end of the current lexical block. The receiver and arguments are evaluated at registration, left to right. Owned arguments must be transferred explicitly and remain owned by the deferred action. Borrowed arguments retain their loans until execution, potentially restricting intervening mutation or movement. A deferred call cannot be fallible or async. v0 does not include arbitrary defer blocks or control transfer from deferred code.
+`defer stmt;` / `defer { ... }` registers deferred code to run on every exit of the current lexical block (`return`, `break`, `continue`, failing `try`, or normal block end), evaluated lazily at each exit ("paste this at every exit") with variables seeing their values current at exit. No arguments or borrows are captured at registration, so intervening code between `defer` and exit may mutate or reborrow targets freely unless they move out or violate exit-time validity. Deferred code is checked on every exit edge: it may not `return`, `break`, `continue`, or `try` out of the enclosing scope, nor contain `await`; unhandled `Result` values inside `defer` are rejected (`E0301`, `discard` or match to handle).
 
-Cleanup uses one reverse-registration sequence for initialized locals and deferred actions: an initialized local registers destruction; a defer registers its call. A move disarms the old local's cleanup. This ordering ensures later deferred actions run before earlier-owned locals they borrow. The compiler checks captures rather than relying only on ordering.
+Cleanup uses one reverse-registration sequence for initialized locals and deferred actions: an initialized local registers destruction; a `defer` registers its exit body. A move disarms an initialized local's cleanup. This reverse ordering ensures later deferred actions run before earlier-owned locals they access.
 
 Do not manually close a resource with `defer` when its owner already guarantees the same close. Use explicit `finish`, `flush`, or `commit` calls returning `fails` when successful completion matters, leaving destruction to release resources.
 
-There is no error-only `defer` (SA.8): cleanup on an error exit comes from owners (`drop`), a `defer` whose call checks a success flag the function sets last, or a `linear` guard that only the success path consumes. Zig's `errdefer f();` is `E0003` with a note naming these forms (D-C307).
-
-A deferred action may not own a linear value unless the deferred call consumes it by value (D-C213).
+There is no error-only `defer` (SA.8): cleanup on an error exit comes from owners (`drop`), a `defer` whose body checks a success flag the function sets last, or a `linear` guard that only the success path consumes. Zig's `errdefer f();` is `E0003` with a note naming these forms (D-C307).
 
 ### Linear types (must finish)
 

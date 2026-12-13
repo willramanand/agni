@@ -1535,15 +1535,16 @@ Type Type::map_signature(const std::function<Type(const Type&)>& map) const {
     if (form == Interface) {
         const std::string spelled = name.str();
         return fn_interface_type(spelled.substr(0, spelled.find('(')), std::move(mapped),
-                                 std::move(result));
+                                 std::move(result), fn_interface_transfer());
     }
     return function_pointer(std::move(mapped), std::move(result), c_fn_pointer(), c_variadic(),
                             fn_abi());
 }
-Type Type::fn_interface_type(const std::string& kind, std::vector<Type> params, Type result) {
+Type Type::fn_interface_type(const std::string& kind, std::vector<Type> params, Type result,
+                             bool transfer) {
     Type made = function_pointer(std::move(params), std::move(result));
     made.form = Interface;
-    made.name = kind + made.name.str().substr(2); // `fn(..)` -> `Fn(..)`
+    made.name = kind + made.name.str().substr(2) + (transfer ? "+Transfer" : ""); // `fn(..)` -> `Fn(..)`
     return made;
 }
 Type Type::tuple(std::vector<Type> elements) {

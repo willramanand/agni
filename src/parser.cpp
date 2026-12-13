@@ -2394,7 +2394,17 @@ class Parser {
                 } while (eat(",") && !at(")"));
             }
             need(")");
-            return Type::fn_interface_type(kind, std::move(params), callable_result(owner));
+            Type res = callable_result(owner);
+            bool transfer = false;
+            if (eat("+")) {
+                const Span plus_span = ts[pos - 1].span;
+                const std::string marker = path();
+                if (marker != "Transfer") {
+                    s.fail("E0102", "expected 'Transfer' after '+' in callable type", plus_span);
+                }
+                transfer = true;
+            }
+            return Type::fn_interface_type(kind, std::move(params), std::move(res), transfer);
         }
         auto name = path();
         if (layout) {
@@ -4392,8 +4402,7 @@ class Parser {
             need(";");
         } else if (eat("defer")) {
             st->kind = Stmt::Defer;
-            st->expr = expr();
-            need(";");
+            st->body = stmt();
         } else if (generator_body && at("yield")) {
             // R9 step 8 (D652): in a `gen fn` body a statement starting with `yield` yields.
             const auto word = take();

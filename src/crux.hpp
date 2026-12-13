@@ -895,7 +895,8 @@ struct Type {
         return (form == Named || form == Tuple) && params != nullptr;
     }
     // R4d d3 slice 3: the `Fn(params): result` interface leaf (`kind` = Fn / FnMut / FnOnce).
-    static Type fn_interface_type(const std::string& kind, std::vector<Type> params, Type result);
+    static Type fn_interface_type(const std::string& kind, std::vector<Type> params, Type result,
+                                  bool transfer = false);
     // RF2.d.2 (F-035): a `fn(..)` pointer or `Fn(..)` interface leaf with each parameter and
     // the result mapped by `map` (the name re-spelled); any other type unchanged.
     Type map_signature(const std::function<Type(const Type&)>& map) const;
@@ -976,6 +977,9 @@ struct Type {
     }
     bool fn_interface_once() const {
         return fn_interface() && name.str().starts_with("FnOnce(");
+    }
+    bool fn_interface_transfer() const {
+        return fn_interface() && name.str().ends_with("+Transfer");
     }
     // R4d d4 slice 3 (D753): `own Fn(A): R` (FnMut / FnOnce), an owned fat {env, vtable}; the
     // only Owner that is not one thin pointer.
@@ -1229,7 +1233,8 @@ inline Caps Caps::combine(const Type& type, const Caps* element_caps, const Caps
         c.borrows = true;
         c.mutable_borrows = true;
         c.share = !iface && elem.share;
-        c.transfer = !iface && elem.transfer;
+        c.transfer =
+            (!iface && elem.transfer) || (type.element && type.element->fn_interface_transfer());
         c.reload_safe = false;
         return c;
     }
@@ -1246,7 +1251,8 @@ inline Caps Caps::combine(const Type& type, const Caps* element_caps, const Caps
         c.mutable_borrows = elem.mutable_borrows;
         c.loan_drop = elem.loan_drop;
         c.share = !iface && elem.share;
-        c.transfer = !iface && elem.transfer;
+        c.transfer =
+            (!iface && elem.transfer) || (type.element && type.element->fn_interface_transfer());
         c.reload_safe = !iface && elem.reload_safe;
         return c;
     }
@@ -1805,6 +1811,7 @@ inline constexpr std::string_view closure_bound_call = "crux_closure_bound$";
 inline constexpr std::string_view fn_pointer_vtable = "crux_vt$fnptr";
 inline constexpr std::string_view static_fn_vtable = "crux_vt$staticfn";
 inline constexpr std::string_view owned_fn_pointer_vtable = "crux_vt$owned_fnptr";
+inline constexpr std::string_view ref_once_vtable = "crux_vt$refonce";
 // D116: link name of a generic fn's instance = base + `$g` + 32 hex of BLAKE3(canonical args).
 std::string instance_link_name(const std::string& base, const std::vector<Type>& args);
 // SA.12 (history.md#sa12-store-loans, D-C314): a `d: &mut T` parameter (`T` a `ref` type parameter)

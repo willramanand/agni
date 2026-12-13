@@ -155,66 +155,34 @@ void Backend::destructured_drop(int symbol, const Type& type) {
 }
 void Backend::cleanup_from(size_t depth) {
     for (size_t i = scopes.size(); i > depth; --i) {
-        for (auto action = scopes[i - 1].rbegin(); action != scopes[i - 1].rend(); ++action) {
-            if (action->deferred) {
-                cleanup_deferred(*action->deferred);
+        for (size_t j = scopes[i - 1].size(); j-- > 0;) {
+            const auto action = scopes[i - 1][j];
+            if (action.deferred) {
+                cleanup_deferred(*action.deferred);
             } else {
-                guarded_drop(action->resource);
+                guarded_drop(action.resource);
             }
         }
     }
 }
 void Backend::cleanup_deferred(const Stmt& st) {
     const auto& deferred = deferred_calls.at(&st);
-    const auto& call = *st.expr;
     auto active = fn.load(deferred.flag);
     auto yes = label(), end = label();
     fn.br(active, yes, end);
     begin(yes);
     fn.store(fn.boolean(false), deferred.flag);
-    // The captured argument slots are fresh copies: Indirect ones are handed over as is.
-    std::vector<Arg> captured;
-    captured.reserve(call.args.size());
-    const auto* c = c_callee(call);
-    for (size_t i = 0; i < call.args.size(); ++i) {
-        const auto& slot = deferred.arguments[i];
-        const auto how = passing(call.args[i]->type);
-        if (c) {
-            c_arguments(c->c_params[i], slot, captured); // R6a.6
-        } else if (how == Passing::Indirect) {
-            captured.emplace_back(slot, types);
-        } else if (how == Passing::Direct) {
-            for (auto& leaf : fn.load_leaves(slot)) {
-                captured.emplace_back(leaf.type == types.i1() ? widen_bool(leaf) : leaf);
-            }
-        } else if (call.args[i]->type.slice()) {
-            captured.emplace_back(fn.load(fn.field(slot, 0)));
-            captured.emplace_back(fn.load(fn.field(slot, 1)));
-        } else {
-            auto value = fn.load(slot);
-            if (value.type == types.i1()) {
-                value = widen_bool(value);
-            }
-            captured.emplace_back(value);
-        }
+    if (st.body) {
+        const auto saved_temps = std::move(owned_temporaries);
+        owned_temporaries.clear();
+        statement(*st.body);
+        owned_temporaries = std::move(saved_temps);
     }
-    // The result is discarded; one that needs cleanup is dropped at once.
-    const bool owned = call.type.needs_cleanup();
-    Addr dest;
-    if (c ? c->c_result.kind == CPass::Kind::Indirect : returning(call.type) == Passing::Indirect) {
-        dest = owned ? owned_temporary(call, false).pointer : deferred.result;
+    if (!fn.ended()) {
+        jump(end);
+    } else {
+        fn.set_ended(false);
     }
-    auto result = invoke(call, captured, dest);
-    if (owned) {
-        const auto& resource = owned_temporary(call, false);
-        if (returning(call.type) == Passing::Direct) {
-            fn.store_leaves(result, resource.pointer);
-        } else if (!dest) {
-            fn.store(result, resource.pointer);
-        }
-        drop_at(call.type, resource.pointer);
-    }
-    jump(end);
     begin(end);
 }
 void Backend::flush_temporaries() {
@@ -263,7 +231,7 @@ void Backend::statement_local(int symbol, const Type& type) {
         return;
     }
     if (locals.count(symbol) != 0) {
-        throw std::logic_error("internal error: statement local lowered twice");
+        return; // may be re-emitted on another `defer` exit path
     }
     auto& local = locals[symbol];
     local.slot = statement_slot(type);
@@ -375,9 +343,10 @@ void Backend::lower_statement(const Stmt& st) {
             await_binding(st); // R9 step 4: one suspension point
             break;
         }
+        const bool first_emit = locals.count(st.symbol) == 0;
         local_slot(st.symbol, st.type);
         const auto& local = locals.at(st.symbol);
-        if (debug()) {
+        if (debug() && first_emit) {
             debug_variable(st.name, st.span.start, st.type, local.slot.ptr, 0);
         }
         if (!st.expr) {
@@ -506,29 +475,14 @@ void Backend::lower_statement(const Stmt& st) {
         }
         break;
     case Stmt::Defer: {
-        auto name = "%defer" + std::to_string(deferred_calls.size());
-        DeferredSlot slots{fn.flag(name + ".live"), {}, {}};
-        for (size_t i = 0; i < st.expr->args.size(); ++i) {
-            slots.arguments.push_back(
-                fn.stack_slot(name + ".arg" + std::to_string(i), ir(st.expr->args[i]->type)));
+        auto found = deferred_calls.find(&st);
+        if (found == deferred_calls.end()) {
+            auto name = "%defer" + std::to_string(deferred_calls.size());
+            DeferredSlot slots{fn.flag(name + ".live"), {}, {}};
+            found = deferred_calls.emplace(&st, std::move(slots)).first;
         }
-        const auto& result = st.expr->type;
-        const auto* c = c_callee(*st.expr);
-        if ((c ? c->c_result.kind == CPass::Kind::Indirect
-               : returning(result) == Passing::Indirect) &&
-            !result.needs_cleanup()) {
-            slots.result = fn.stack_slot(name + ".result", ir(result));
-        }
-        const auto& deferred = deferred_calls.emplace(&st, std::move(slots)).first->second;
-        for (size_t i = 0; i < st.expr->args.size(); ++i) {
-            into(*st.expr->args[i], deferred.arguments[i]);
-        }
-        for (const auto& argument : st.expr->args) {
-            consume(*argument);
-        }
-        fn.store(fn.boolean(true), deferred.flag);
+        fn.store(fn.boolean(true), found->second.flag);
         scopes.back().emplace_back(&st);
-        flush_temporaries();
         break;
     }
     case Stmt::Return: {
