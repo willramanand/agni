@@ -16145,9 +16145,10 @@ class Checker {
                 c.consumed = true;
             }
             const bool opaque = b.type.borrow_parameter() && !b.type.copyable();
-            bool mut_body = c.assigned || c.written_through || mutating_call || c.receiver;
+            bool mut_body =
+                c.assigned || c.written_through || mutating_call || (c.receiver && b.mut);
             for (const auto& m : c.methods) {
-                mut_body = mut_body || mutating_method(b.type, m);
+                mut_body = mut_body || (b.mut && mutating_method(b.type, m));
             }
             // L7.8 (M1): a capture moved/consumed in the body is inferred moved; M2: a copyable
             // unmutated capture in an owning closure context (`new fn`) is inferred copied.
@@ -16187,9 +16188,10 @@ class Checker {
                                c.name + "](..)`",
                            e->span);
                 }
-                bool mut = c.assigned || c.written_through || c.receiver || mutating_call;
+                bool mut = c.assigned || c.written_through || mutating_call ||
+                           (inferred_moves[ci] ? (c.receiver && b.mut) : c.receiver);
                 for (const auto& m : c.methods) {
-                    mut = mut || mutating_method(b.type, m);
+                    mut = mut || ((!inferred_moves[ci] || b.mut) && mutating_method(b.type, m));
                 }
                 c.by_copy = true;
                 if (c.consumed && !b.type.copyable()) {
@@ -24864,6 +24866,12 @@ class Checker {
         case Stmt::Discard:
             expression(st.expr);
             if (st.consume_self) {
+                if (current_function &&
+                    (current_function->async_function || current_function->generator)) {
+                    s.fail("E0901",
+                           "'consume self;' is not supported inside an async or generator function",
+                           st.span);
+                }
                 if (!current_function || !current_function->receiver ||
                     st.expr->kind != Expr::Name || st.expr->text != "self") {
                     s.fail("E0102", "'consume self;' requires a by-value 'self' receiver", st.span);

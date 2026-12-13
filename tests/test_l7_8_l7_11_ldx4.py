@@ -53,6 +53,16 @@ class Phase4CallablesCleanupTests(unittest.TestCase):
         source = """module main;
 import std::string::String;
 
+struct InnerCopy {
+    x: i32;
+}
+
+fn InnerCopy.get(self: &Self): i32 => self.x;
+
+struct OuterCopy {
+    inner: InnerCopy;
+}
+
 struct Payload {
     tag: i32;
 }
@@ -90,6 +100,10 @@ fn main(): i32 {
     let cb: own Fn(i32): i32 = new fn(x) => (x + k) * m;
     assert(cb(5) == 60, "M2 inferred copy capture in new fn");
     assert(k == 10 && m == 4, "outer copies remain usable");
+
+    let nested = OuterCopy { inner: InnerCopy { x: 7 } };
+    let nested_cb: own Fn(): i32 = new fn(): i32 => nested.inner.get();
+    assert(nested_cb() == 7, "M2 immutable nested read in new fn");
     discard run_once(fn() => 1);
     return 0;
 }
@@ -199,7 +213,7 @@ fn main(): i32 {
 """
         self.build_and_run("l7_11_valid", source)
 
-        # Reject: non-value receiver.
+        # Reject: borrowed receiver.
         self.check_reject(
             "l7_11_borrowed_receiver",
             """module main;
@@ -208,6 +222,20 @@ fn Tx.finish(self: &mut Self) { consume self; }
 fn main() {}
 """,
             {"E0102"},
+        )
+
+        # Reject: consume self; in async fn (coroutine frame receiver).
+        self.check_reject(
+            "l7_11_async_fn_reject",
+            """module main;
+struct Tx { x: i32; }
+drop fn Tx(self: &mut Tx) {}
+async fn Tx.finish(self: Tx) {
+    consume self;
+}
+fn main() {}
+""",
+            {"E0901"},
         )
 
         # Reject: later use of consumed self.
