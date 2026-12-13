@@ -266,14 +266,9 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
         }
         var i: usize = 0;
         while (i < digits.len()) {
-            let b = digits[i];
             var d: u32 = 0;
-            if (b.is_ascii_digit()) {
-                d = (b - b'0') as u32;
-            } else if (b >= b'a' && b <= b'f') {
-                d = (b - b'a' + 10) as u32;
-            } else if (b >= b'A' && b <= b'F') {
-                d = (b - b'A' + 10) as u32;
+            if let hv = digits[i].hex_value() {
+                d = hv as u32;
             } else {
                 return err(EscapeError.invalid_codepoint);
             }
@@ -440,4 +435,119 @@ fn unescape_view(src: StringView): String fails EscapeError {
 /// @fails invalid_codepoint on `0`, surrogates, or values above `U+10FFFF`.
 pub fn unescape<ref T: Text>(src: T): String fails EscapeError {
     return unescape_view(src.view());
+}
+
+fn js_escape_next(bytes: Slice<u8>, i: usize, rep: SliceMut<u8>): (usize, usize)? {
+    let ch = bytes[i];
+    if (ch == b'\\') {
+        slice::copy_from(rep[0..2], "\\\\".bytes());
+        return (1, 2);
+    }
+    if (ch == b'"') {
+        slice::copy_from(rep[0..6], "\\u0022".bytes());
+        return (1, 6);
+    }
+    if (ch == b'\'') {
+        slice::copy_from(rep[0..6], "\\u0027".bytes());
+        return (1, 6);
+    }
+    if (ch == b'<') {
+        slice::copy_from(rep[0..6], "\\u003C".bytes());
+        return (1, 6);
+    }
+    if (ch == b'>') {
+        slice::copy_from(rep[0..6], "\\u003E".bytes());
+        return (1, 6);
+    }
+    if (ch == b'&') {
+        slice::copy_from(rep[0..6], "\\u0026".bytes());
+        return (1, 6);
+    }
+    if (ch < 0x20 || ch == 0x7F) {
+        rep[0] = b'\\';
+        rep[1] = b'u';
+        rep[2] = b'0';
+        rep[3] = b'0';
+        rep[4] = (ch >> 4).to_hex_upper();
+        rep[5] = ch.to_hex_upper();
+        return (1, 6);
+    }
+    if (ch == 0xE2 && i + 2 < bytes.len() && bytes[i + 1] == 0x80) {
+        if (bytes[i + 2] == 0xA8) {
+            slice::copy_from(rep[0..6], "\\u2028".bytes());
+            return (3, 6);
+        }
+        if (bytes[i + 2] == 0xA9) {
+            slice::copy_from(rep[0..6], "\\u2029".bytes());
+            return (3, 6);
+        }
+    }
+    return null;
+}
+
+/// Escapes `src` for safe embedding inside an inline HTML `<script>` JavaScript string literal.
+/// Escapes `\`, `'`, `"`, `<`, `>`, `&`, ASCII control bytes (`0x00..=0x1F`), DEL (`0x7F`), and `U+2028`/`U+2029`; all other UTF-8 sequences are preserved.
+pub fn escape_js_string<ref T: Text>(src: T): String {
+    let view = src.view();
+    let bytes = view.bytes();
+    let len = bytes.len();
+    if (len == 0) {
+        return String.new();
+    }
+    var out = ArrayList<u8>.with_capacity(len + 8);
+    var run_start: usize = 0;
+    var i: usize = 0;
+    var rep_buf: u8[6] = [0; 6];
+    while (i < len) {
+        if let hit = js_escape_next(bytes, i, &mut rep_buf[..]) {
+            if (i > run_start) {
+                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
+            }
+            collection_array_list::extend_from_slice(&mut out, (&rep_buf)[0..hit.1]);
+            i += hit.0;
+            run_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if (run_start < len) {
+        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
+    }
+    match String.from_utf8(move out) {
+        ok(s) => {
+            return move s;
+        },
+        // ignore: escaping well-formed UTF-8 produces valid UTF-8
+        err(_) => {
+            assert(false, "unreachable: escape_js_string preserves valid UTF-8");
+            return String.new();
+        },
+    }
+}
+
+/// Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`.
+pub fn write_escaped_js_string<ref T: Text>(w: &mut Write, src: T) fails IoError {
+    let view = src.view();
+    let bytes = view.bytes();
+    let len = bytes.len();
+    var wr = WriteRef.new(move w);
+    var run_start: usize = 0;
+    var i: usize = 0;
+    var rep_buf: u8[6] = [0; 6];
+    while (i < len) {
+        if let hit = js_escape_next(bytes, i, &mut rep_buf[..]) {
+            if (i > run_start) {
+                try write_all(&mut wr, bytes[run_start..i]);
+            }
+            try write_all(&mut wr, (&rep_buf)[0..hit.1]);
+            i += hit.0;
+            run_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if (run_start < len) {
+        try write_all(&mut wr, bytes[run_start..len]);
+    }
+    return ok();
 }

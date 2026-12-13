@@ -901,6 +901,11 @@ pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
     return true;
 }
 
+/// True when `self` contains an element equal to `value` (`ops::Eq`).
+pub fn ArrayList<T: ops::Eq>.contains(self: &Self, value: &T): bool {
+    return self.as_slice().contains(value);
+}
+
 // `hash` on lists of a `hash::Hash` element (conditional conformance, D-C294).
 ArrayList<T: hash::Hash> impl hash::Hash;
 

@@ -303,6 +303,38 @@ pub fn StringView.trim_ascii(self: Self): StringView {
     return self.trim_ascii_start().trim_ascii_end();
 }
 
+/// Returns a subview with leading optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`) removed.
+pub fn StringView.trim_ows_start(self: Self): StringView {
+    let bytes = self.bytes();
+    let len = bytes.len();
+    var at: usize = 0;
+    while (at < len && ascii::is_ows(bytes[at])) {
+        at += 1;
+    }
+    /// SAFETY(pun): Leading trim advances past 1-byte ASCII `SP`/`HTAB` so `at` stays on a scalar boundary.
+    unsafe {
+        return StringView.from_utf8_unchecked(bytes[at..len]);
+    }
+}
+
+/// Returns a subview with trailing optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`) removed.
+pub fn StringView.trim_ows_end(self: Self): StringView {
+    let bytes = self.bytes();
+    var end = bytes.len();
+    while (end > 0 && ascii::is_ows(bytes[end - 1])) {
+        end -= 1;
+    }
+    /// SAFETY(pun): Trailing trim retreats past 1-byte ASCII `SP`/`HTAB` so `end` stays on a scalar boundary.
+    unsafe {
+        return StringView.from_utf8_unchecked(bytes[0..end]);
+    }
+}
+
+/// Returns a subview with leading and trailing optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`, RFC 9110 §5.6.3) removed.
+pub fn StringView.trim_ows(self: Self): StringView {
+    return self.trim_ows_start().trim_ows_end();
+}
+
 /// Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`.
 pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? {
     if (!self.starts_with(prefix)) {

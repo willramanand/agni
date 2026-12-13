@@ -418,6 +418,69 @@ pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool {
     return ends_with<T>(self, suffix);
 }
 
+fn ascii_lower_byte(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+/// Marker interface implemented only by `u8` so `Slice<u8>` supports ASCII case-insensitive methods.
+pub interface AsciiCaseByte {
+    fn as_ascii_byte(self: &Self): u8;
+}
+
+u8 impl AsciiCaseByte;
+
+/// Returns `*self` as a raw `u8` byte for `AsciiCaseByte`.
+pub fn u8.as_ascii_byte(self: &Self): u8 {
+    return *self;
+}
+
+/// Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`).
+pub fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(self: Self, other: Slice<T>): bool {
+    if (self.len() != other.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.len()) {
+        if (ascii_lower_byte(self[i].as_ascii_byte()) != ascii_lower_byte(other[i].as_ascii_byte())) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
+pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Slice<T>): bool {
+    if (needle.len() == 0) {
+        return true;
+    }
+    if (needle.len() > self.len()) {
+        return false;
+    }
+    let limit = self.len() - needle.len();
+    var i: usize = 0;
+    while (i <= limit) {
+        if (self[i..i + needle.len()].eq_ignore_ascii_case(needle)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`).
+pub fn eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool {
+    return a.eq_ignore_ascii_case(b);
+}
+
+/// True when `haystack` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
+pub fn contains_ignore_ascii_case(haystack: Slice<u8>, needle: Slice<u8>): bool {
+    return haystack.contains_ignore_ascii_case(needle);
+}
+
 /// The index of the first element equal to `value`, or `null` (Rust
 /// `iter().position(|x| x == value)`).
 pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize? {

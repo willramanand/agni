@@ -8,6 +8,16 @@ pub fn is_alpha(b: u8): bool {
     return (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
 }
 
+/// `A`..=`Z` (Rust `is_ascii_uppercase`).
+pub fn is_upper(b: u8): bool {
+    return b >= b'A' && b <= b'Z';
+}
+
+/// `a`..=`z` (Rust `is_ascii_lowercase`).
+pub fn is_lower(b: u8): bool {
+    return b >= b'a' && b <= b'z';
+}
+
 /// `0`..=`9` (Rust `is_ascii_digit`).
 pub fn is_digit(b: u8): bool {
     return b >= b'0' && b <= b'9';
@@ -73,6 +83,26 @@ pub fn u8.is_ascii_whitespace(self: Self): bool {
     return is_whitespace(self);
 }
 
+/// `A`..=`Z`.
+pub fn u8.is_ascii_upper(self: Self): bool {
+    return is_upper(self);
+}
+
+/// `a`..=`z`.
+pub fn u8.is_ascii_lower(self: Self): bool {
+    return is_lower(self);
+}
+
+/// `A`..=`Z` (Rust `is_ascii_uppercase`).
+pub fn u8.is_ascii_uppercase(self: Self): bool {
+    return is_upper(self);
+}
+
+/// `a`..=`z` (Rust `is_ascii_lowercase`).
+pub fn u8.is_ascii_lowercase(self: Self): bool {
+    return is_lower(self);
+}
+
 /// `A`..=`Z` mapped to `a`..=`z`; every other byte unchanged.
 pub fn u8.to_ascii_lowercase(self: Self): u8 {
     return to_lower(self);
@@ -128,17 +158,22 @@ pub fn bytes_eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool {
 }
 
 /// Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`.
-pub fn u8.hex_value(self: Self): u8? {
-    if (self >= b'0' && self <= b'9') {
-        return self - b'0';
+pub fn hex_value(b: u8): u8? {
+    if (b >= b'0' && b <= b'9') {
+        return b - b'0';
     }
-    if (self >= b'a' && self <= b'f') {
-        return self - b'a' + 10;
+    if (b >= b'a' && b <= b'f') {
+        return b - b'a' + 10;
     }
-    if (self >= b'A' && self <= b'F') {
-        return self - b'A' + 10;
+    if (b >= b'A' && b <= b'F') {
+        return b - b'A' + 10;
     }
     return null;
+}
+
+/// Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`.
+pub fn u8.hex_value(self: Self): u8? {
+    return hex_value(self);
 }
 
 /// Lowercase hexadecimal digit character (`0-9`, `a-f`) for the low 4 bits of `self`.

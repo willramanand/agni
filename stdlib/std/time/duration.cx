@@ -163,6 +163,82 @@ pub fn Duration.saturating_sub(self: Duration, rhs: Duration): Duration {
     return Duration.from_secs(0);
 }
 
+/// Returns `self + rhs`, saturating at `Duration { secs: u64::MAX, nanos: 999_999_999 }` on overflow.
+pub fn Duration.saturating_add(self: Duration, rhs: Duration): Duration {
+    if let d = self.checked_add(rhs) {
+        return d;
+    }
+    return Duration { secs: U64_MAX, nanos: 999999999 };
+}
+
+/// Returns the smaller of `self` and `other`.
+pub fn Duration.min(self: Self, other: Self): Self {
+    if (self.compare(&other) != .greater) {
+        return self;
+    }
+    return other;
+}
+
+/// Returns the larger of `self` and `other`.
+pub fn Duration.max(self: Self, other: Self): Self {
+    if (self.compare(&other) != .less) {
+        return self;
+    }
+    return other;
+}
+
+/// Multiplies `self` by integer `rhs`, or returns `null` if whole seconds overflow `u64`.
+pub fn Duration.checked_mul(self: Duration, rhs: u64): Duration? {
+    let ns_per_sec = NANOS_PER_SEC as u128;
+    let total_nanos = (self.nanos as u128) * (rhs as u128);
+    let carry_secs = total_nanos / ns_per_sec;
+    let rem_nanos = (total_nanos % ns_per_sec) as u32;
+    let total_secs = (self.secs as u128) * (rhs as u128) + carry_secs;
+    if (total_secs > (U64_MAX as u128)) {
+        return null;
+    }
+    return Duration { secs: total_secs as u64, nanos: rem_nanos };
+}
+
+/// Multiplies `self` by integer `rhs`, saturating at the maximum `Duration` on overflow.
+pub fn Duration.saturating_mul(self: Duration, rhs: u64): Duration {
+    if let d = self.checked_mul(rhs) {
+        return d;
+    }
+    return Duration { secs: U64_MAX, nanos: 999999999 };
+}
+
+/// Multiplies `self` by integer `rhs`, panicking on `u64` second overflow.
+pub fn Duration.mul(self: Duration, rhs: u64): Duration {
+    if let d = self.checked_mul(rhs) {
+        return d;
+    }
+    assert(false, "overflow when multiplying duration");
+    return Duration.from_secs(0);
+}
+
+/// Divides `self` by integer `rhs`, or returns `null` when `rhs == 0`.
+pub fn Duration.checked_div(self: Duration, rhs: u64): Duration? {
+    if (rhs == 0) {
+        return null;
+    }
+    let r = rhs as u128;
+    let secs = (self.secs as u128) / r;
+    let rem_secs = (self.secs as u128) % r;
+    let total_nanos = rem_secs * (NANOS_PER_SEC as u128) + (self.nanos as u128);
+    let div_nanos = (total_nanos / r) as u32;
+    return Duration { secs: secs as u64, nanos: div_nanos };
+}
+
+/// Divides `self` by integer `rhs`, panicking when `rhs == 0`.
+pub fn Duration.div(self: Duration, rhs: u64): Duration {
+    if let d = self.checked_div(rhs) {
+        return d;
+    }
+    assert(false, "attempt to divide duration by zero");
+    return Duration.from_secs(0);
+}
+
 /// Equality check between two durations.
 pub fn Duration.eq(self: &Self, other: &Duration): bool {
     return self.secs == other.secs && self.nanos == other.nanos;

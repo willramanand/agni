@@ -244,6 +244,18 @@ pub fn String.push(self: &mut Self, c: char) {
     );
 }
 
+/// Appends a single ASCII byte (`< 0x80`); panics if `byte >= 0x80` to preserve the UTF-8 invariant.
+pub fn String.try_push_byte(self: &mut Self, byte: u8) fails AllocError {
+    assert(byte < 0x80, "String.try_push_byte: byte must be ASCII (< 0x80)");
+    return self.bytes.try_push(byte);
+}
+
+/// `try_push_byte`; stops the program when the allocator fails or `byte >= 0x80`.
+pub fn String.push_byte(self: &mut Self, byte: u8) {
+    assert(byte < 0x80, "String.push_byte: byte must be ASCII (< 0x80)");
+    self.bytes.push(byte);
+}
+
 /// Appends `text` (any `Text`, D938). On failure the string is unchanged.
 pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocError {
     return self.try_push_view(text.view());
