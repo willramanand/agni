@@ -188,13 +188,13 @@ fn repoll_sleep(): bool fails io::Error {
     var op = timer::sleep(span);
     let start = Instant.now();
     {
-        var cx = task::Context.with_reactor(&first, &mut reactor);
+        var cx = task::Cx.with_reactor(&first, &mut reactor);
         if (op.poll(&mut cx).is_ready()) {
             return ok(false);
         }
     }
     {
-        var cx = task::Context.with_reactor(&second, &mut reactor);
+        var cx = task::Cx.with_reactor(&second, &mut reactor);
         if (op.poll(&mut cx).is_ready()) {
             return ok(false);
         }
@@ -208,7 +208,7 @@ fn repoll_sleep(): bool fails io::Error {
     if (start.elapsed() < span || WAKES.load() != 1 || !REARMED.load()) {
         return ok(false);
     }
-    var cx = task::Context.with_reactor(&second, &mut reactor);
+    var cx = task::Cx.with_reactor(&second, &mut reactor);
     return ok(op.poll(&mut cx).is_ready());
 }
 
@@ -243,7 +243,7 @@ struct Sleeper impl task::Operation {
 }
 type Sleeper.Output = bool;
 
-fn Sleeper.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn Sleeper.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.op.poll(cx) {
         .pending => {
             return task::Poll<bool>.pending;

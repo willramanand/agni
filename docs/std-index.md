@@ -277,11 +277,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zlib` (25 items, `stdlib/std/sys/vendor/zlib.cx`)
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (38 items, `stdlib/std/task.cx`)
+- `std::task` (33 items, `stdlib/std/task.cx`)
 - `std::task::local` (14 items, `stdlib/std/task/local.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (10 items, `stdlib/std/task/reactor.cx`)
 - `std::task::timer` (3 items, `stdlib/std/task/timer.cx`)
+- `std::task::waker` (7 items, `stdlib/std/task/waker.cx`)
 - `std::term` (39 items, `stdlib/std/term.cx`)
 - `std::term::ansi` (22 items, `stdlib/std/term/ansi.cx`)
 - `std::term::style` (30 items, `stdlib/std/term/style.cx`)
@@ -1368,7 +1369,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Canceller.cancel` | fn | `pub fn Canceller.cancel(self: &Self)` | Cancels the scope (as `CancelSource.cancel`). |
 | `Canceller.clone` | fn | `pub fn Canceller.clone(self: &Self): Canceller` | Another trigger for the same scope. |
 | `Done` | struct | `pub struct Done impl task::Operation` | Async wait for a context. |
-| `Done.poll` | fn | `pub fn Done.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Reason>` | Ready with the reason once the context is done, else pending. |
+| `Done.poll` | fn | `pub fn Done.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Reason>` | Ready with the reason once the context is done, else pending. |
 
 ## `std::crash`
 
@@ -2955,7 +2956,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Watcher.next` | fn | `pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io_error::Error` | Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely). |
 | `WatchOutcome` | enum | `pub enum WatchOutcome` | Outcome of `Watcher.changed()`. |
 | `WatchNext` | ref struct | `pub ref struct WatchNext impl task::Operation` | Async wait operation returned by `Watcher.changed()`. |
-| `WatchNext.poll` | fn | `pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<WatchOutcome>` | Polls until a filesystem event is ready or registers with the reactor. |
+| `WatchNext.poll` | fn | `pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<WatchOutcome>` | Polls until a filesystem event is ready or registers with the reactor. |
 | `Watcher.changed` | fn | `pub fn Watcher.changed(self: &mut Self): WatchNext from self` | Returns an async `task::Operation` resolving to the next watch event. |
 
 ## `std::hash`
@@ -5684,16 +5685,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `AsyncIoResult` | enum | `pub enum AsyncIoResult<T>` | Outcome of one non-blocking async I/O poll (`ok` with value or `err` with `io::Error`). |
-| `AsyncRead` | interface | `pub interface AsyncRead` | An asynchronous byte source driven by `task::Context` / `task::Poll`. |
-| `AsyncWrite` | interface | `pub interface AsyncWrite` | An asynchronous byte sink driven by `task::Context` / `task::Poll`. |
+| `AsyncRead` | interface | `pub interface AsyncRead` | An asynchronous byte source driven by `task::Cx` / `task::Poll`. |
+| `AsyncWrite` | interface | `pub interface AsyncWrite` | An asynchronous byte sink driven by `task::Cx` / `task::Poll`. |
 | `AsyncReadOp` | ref struct | `pub ref struct AsyncReadOp<R: AsyncRead> impl task::Operation` | Generic `Operation` leaf driving `AsyncRead.poll_read`. |
-| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncRead` once. |
+| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncRead` once. |
 | `AsyncWriteOp` | ref struct | `pub ref struct AsyncWriteOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_write`. |
-| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncWrite` once. |
+| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncWrite` once. |
 | `AsyncFlushOp` | ref struct | `pub ref struct AsyncFlushOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_flush`. |
-| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_flush` once. |
+| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_flush` once. |
 | `AsyncShutdownOp` | ref struct | `pub ref struct AsyncShutdownOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_shutdown`. |
-| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_shutdown` once. |
+| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_shutdown` once. |
 | `AsyncTcpStream` | struct | `pub struct AsyncTcpStream impl AsyncRead, AsyncWrite` | An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor` socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`). |
 | `AsyncTcpStream.from_std` | fn | `pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io_error::Error` | Wraps an existing `tcp::TcpStream` and switches it to non-blocking mode. |
 | `AsyncTcpStream.raw_socket` | fn | `pub fn AsyncTcpStream.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
@@ -5702,21 +5703,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.set_nodelay` | fn | `pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
 | `AsyncTcpStream.get_ref` | fn | `pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream from self` | Returns a shared reference to the underlying `tcp::TcpStream`. |
 | `AsyncTcpStream.get_mut` | fn | `pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream from self` | Returns a mutable reference to the underlying `tcp::TcpStream`. |
-| `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
+| `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self)` | Drops any pending read reactor registration on this stream. |
-| `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
-| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?>` | Flushes kernel TCP socket (immediate no-op). |
-| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?>` | Shuts down the write half of the TCP stream. |
+| `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
+| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?>` | Flushes kernel TCP socket (immediate no-op). |
+| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?>` | Shuts down the write half of the TCP stream. |
 | `AsyncTcpStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTcpStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Drops any pending write reactor registration on this stream. |
 | `TcpConnectOp` | struct | `pub struct TcpConnectOp impl task::Operation` | Operation leaf for a non-blocking TCP connect to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.new` | fn | `pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self` | Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`. |
-| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<AsyncTcpStream>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
+| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<AsyncTcpStream>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
 | `AsyncConnectOp` | struct | `pub struct AsyncConnectOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect(&ctx, addr)`. |
-| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the single-address async TCP connect to completion. |
+| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the single-address async TCP connect to completion. |
 | `AsyncConnectAddrsOp` | struct | `pub struct AsyncConnectAddrsOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_addrs(&ctx, addrs)`. |
-| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
+| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
 | `AsyncConnectHostOp` | struct | `pub struct AsyncConnectHostOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)`. |
-| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
+| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
 | `AsyncTcpStream.connect` | fn | `pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp` | Opens an async TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `AsyncTcpStream.connect_addrs` | fn | `pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp` | Connects asynchronously to the first address in `addrs` that accepts, all under `ctx`. |
 | `AsyncTcpStream.connect_host` | fn | `pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp` | Resolves `host` and connects asynchronously like `connect_addrs` on `port` under `ctx`. |
@@ -5727,7 +5728,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpListener.raw_socket` | fn | `pub fn AsyncTcpListener.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
 | `AsyncTcpListener.local_addr` | fn | `pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local bound `SocketAddr` of this listener. |
 | `AsyncTcpListener.get_ref` | fn | `pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener from self` | Returns a shared reference to the underlying `tcp::TcpListener`. |
-| `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
+| `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 
 ## `std::net::async_tls`
 
@@ -5737,17 +5738,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTlsStream.unstarted` | fn | `pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self` | Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it). |
 | `AsyncTlsResult` | enum | `pub enum AsyncTlsResult<T>` | Outcome of an owning async TLS connect / accept operation. |
 | `TlsHandshakeOp` | ref struct | `pub ref struct TlsHandshakeOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf driving `AsyncTlsStream.handshake` to completion without busy-spinning. |
-| `TlsHandshakeOp.poll` | fn | `pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<tls::TlsError?>` | Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`. |
+| `TlsHandshakeOp.poll` | fn | `pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`. |
 | `TlsConnectOp` | struct | `pub struct TlsConnectOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Owning operation leaf driving a TLS handshake and returning the ready `AsyncTlsStream<S>`. |
 | `TlsConnectOp.new` | fn | `pub fn TlsConnectOp.new(stream: AsyncTlsStream<S>): Self` | Creates an owning `TlsConnectOp<S>` over an unstarted `AsyncTlsStream<S>`. |
-| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncTlsResult<AsyncTlsStream<S>>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
+| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncTlsResult<AsyncTlsStream<S>>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
 | `TlsShutdownOp` | ref struct | `pub ref struct TlsShutdownOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf sending and flushing TLS `close_notify`. |
-| `TlsShutdownOp.poll` | fn | `pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<tls::TlsError?>` | Polls TLS `close_notify` generation and flushes outgoing alert bytes. |
-| `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
+| `TlsShutdownOp.poll` | fn | `pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls TLS `close_notify` generation and flushes outgoing alert bytes. |
+| `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
 | `AsyncTlsStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled read. |
-| `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
-| `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Flushes any queued encrypted TLS records and the underlying stream. |
-| `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Flushes any queued encrypted TLS records and the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown. |
 | `AsyncTlsStream.session` | fn | `pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession from self` | Returns the sans-IO `tls::TlsSession` under this stream. |
 | `AsyncTlsStream.peer_cert_der` | fn | `pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? from self` | Returns the DER of the peer's leaf X.509 certificate, if available. |
@@ -5949,7 +5950,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Endpoint.pump_with` | fn | `pub fn Endpoint.pump_with(self: &mut Self, poller: &mut poll::Poller, events: &mut ArrayList<poll::PollEvent>, max_wait: Duration ): bool fails Error` | Like `pump_once`, but sleeps in `poller.wait` (where `raw_socket` is registered READABLE), so a `PollWaker` (e.g. |
 | `NextOutcome` | enum | `pub enum NextOutcome impl Copy` | Outcome returned when `NextEvent` finishes (`event` or fatal I/O/engine `error`). |
 | `NextEvent` | ref struct | `pub ref struct NextEvent impl task::Operation` | Async operation leaf awaiting the next QUIC connection or stream `Event` on `Endpoint`. |
-| `NextEvent.poll` | fn | `pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Context): task::Poll<NextOutcome>` | Polls socket readability and engine timers until a QUIC `Event` or `Error` is ready. |
+| `NextEvent.poll` | fn | `pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<NextOutcome>` | Polls socket readability and engine timers until a QUIC `Event` or `Error` is ready. |
 | `Endpoint.next` | fn | `pub fn Endpoint.next(self: &mut Self): NextEvent from self` | Returns a `NextEvent` operation awaiting the next QUIC connection or stream `Event`. |
 
 ## `std::net::quic::engine`
@@ -6232,7 +6233,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpListenerReadable` | ref struct | `pub ref struct TcpListenerReadable impl task::Operation` | Async operation leaf waiting for `TcpListener` to become ready to accept a connection. |
 | `TcpListener.readable` | fn | `pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self` | Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`. |
 | `TcpListener.wait_readable` | fn | `pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error` | Blocks until an incoming connection or socket error is ready to accept, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
-| `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
 | `TcpStream` | struct | `pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
 | `TcpStream` | struct | `pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
 | `TcpStream.connect` | fn | `pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io_error::Error` | Opens a TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
@@ -6253,9 +6254,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpStream.read` | fn | `pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer. |
 | `TcpStream.write` | fn | `pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
 | `TcpStream.flush` | fn | `pub fn TcpStream.flush(self: &mut Self) fails io_error::Error` | Flushes buffered outgoing data (no-op for unbuffered kernel TCP sockets). |
-| `TcpReadable` | ref struct | `pub ref struct TcpReadable impl task::Operation` | Async operation leaf waiting for `TcpStream` to become readable on `task::Context.reactor`. |
+| `TcpReadable` | ref struct | `pub ref struct TcpReadable impl task::Operation` | Async operation leaf waiting for `TcpStream` to become readable on `task::Cx`'s reactor. |
 | `TcpStream.readable` | fn | `pub fn TcpStream.readable(self: &Self): TcpReadable from self` | Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`. |
-| `TcpReadable.poll` | fn | `pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `TcpReadable.poll` | fn | `pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending. |
 
 ## `std::net::tls`
 
@@ -6367,10 +6368,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UdpSocket.send_to_ecn` | fn | `pub fn UdpSocket.send_to_ecn(self: &Self, payload: Slice<u8>, target: SocketAddr, ecn: Ecn ): usize fails io_error::Error` | Sends `payload` as a single UDP datagram to `target` marked with `ecn`. |
 | `UdpSocket.send_batch` | fn | `pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io_error::Error` | Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop when the kernel or adapter refuses the offload cmsg. |
 | `UdpSocket.recv_from` | fn | `pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io_error::Error` | Receives a datagram (or coalesced GRO/URO super-packet) into `buf`, returning byte length, peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented). |
-| `Readable` | ref struct | `pub ref struct Readable impl task::Operation` | Async operation leaf waiting for `socket` to become readable on `task::Context.reactor`. |
+| `Readable` | ref struct | `pub ref struct Readable impl task::Operation` | Async operation leaf waiting for `socket` to become readable on `task::Cx`'s reactor. |
 | `UdpSocket.readable` | fn | `pub fn UdpSocket.readable(self: &Self): Readable from self` | Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`. |
 | `UdpSocket.wait_readable` | fn | `pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error` | Blocks until a datagram or socket error is ready to read, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
-| `Readable.poll` | fn | `pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `Readable.poll` | fn | `pub fn Readable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending. |
 
 ## `std::net::unix`
 
@@ -6544,7 +6545,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SignalListener.wait` | fn | `pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::Error` | Blocks until the next signal arrives. |
 | `SignalOutcome` | enum | `pub enum SignalOutcome impl Copy` | Outcome of async `SignalListener.next()`. |
 | `SignalNext` | ref struct | `pub ref struct SignalNext impl task::Operation` | Async wait operation returned by `SignalListener.next()`. |
-| `SignalNext.poll` | fn | `pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SignalOutcome>` | Polls until a signal arrives or registers with the reactor. |
+| `SignalNext.poll` | fn | `pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOutcome>` | Polls until a signal arrives or registers with the reactor. |
 | `SignalListener.next` | fn | `pub fn SignalListener.next(self: &mut Self): SignalNext from self` | Returns an async `task::Operation` resolving to the next signal. |
 | `SignalCancel` | struct | `pub struct SignalCancel` | Cancels a `context` scope when a signal from a set arrives (`cancel_on`). |
 | `cancel_on` | fn | `pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::Error` | Cancels `canceller`'s scope when a signal in `signals` arrives; the other signals keep their behaviour. |
@@ -6794,7 +6795,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle from self` | Waitable OS handle for this child (process handle on Windows). |
 | `ChildOutcome` | enum | `pub enum ChildOutcome impl Copy` | Completion outcome of `Child.exited()`. |
 | `ChildExit` | ref struct | `pub ref struct ChildExit impl task::Operation` | Async wait operation returned by `Child.exited()`. |
-| `ChildExit.poll` | fn | `pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<ChildOutcome>` | Polls until the child exits, registering its `WaitHandle` with the reactor when pending. |
+| `ChildExit.poll` | fn | `pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutcome>` | Polls until the child exits, registering its `WaitHandle` with the reactor when pending. |
 | `Child.exited` | fn | `pub fn Child.exited(self: &mut Self): ChildExit from self` | Returns an async `task::Operation` waiting for this child to exit. |
 
 ## `std::process::command`
@@ -7237,9 +7238,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `AsyncOp` | struct | `pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`. |
-| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
+| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
 | `AsyncResultOp` | struct | `pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`. |
-| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
+| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
 | `AsyncConnection` | struct | `pub struct AsyncConnection impl not Share` | Asynchronous SQL database connection (`PostgreSQL` and `MySQL`). |
 | `AsyncConnection.connect` | fn | `pub fn AsyncConnection.connect(url: StringView): AsyncResultOp<AsyncConnection>` | Connects asynchronously using `url` (`postgres://` / `postgresql://` / `mysql://` / `sqlserver://`, or ADO SQL Server `Server=...;...`). |
 | `AsyncConnection.connect_pg` | fn | `pub fn AsyncConnection.connect_pg(cfg: &PgConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to PostgreSQL using `cfg`. |
@@ -7393,24 +7394,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncMySqlConn.AsyncDriver.stmt_cache_len` | fn | `pub fn AsyncMySqlConn.AsyncDriver.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements. |
 | `AsyncMySqlConn.AsyncDriver.last_insert_id` | fn | `pub fn AsyncMySqlConn.AsyncDriver.last_insert_id(self: &Self): u64?` | Returns the generated ID from the last insert status, if available. |
 | `AsyncMySqlConn.AsyncDriver.start_prepare` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView) fails SqlError` | Starts preparing the statement for `poll_prepare`. |
-| `AsyncMySqlConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
+| `AsyncMySqlConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
 | `AsyncMySqlConn.AsyncDriver.close_stmt` | fn | `pub fn AsyncMySqlConn.AsyncDriver.close_stmt(self: &mut Self, id: u32)` | Releases the prepared statement identified by `id`. |
 | `AsyncMySqlConn.AsyncDriver.start_execute` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_execute(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Starts executing a prepared statement with bound arguments. |
-| `AsyncMySqlConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
+| `AsyncMySqlConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
 | `AsyncMySqlConn.AsyncDriver.start_open_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_open_cursor(self: &mut Self, id: u32, args: &WireArgs ) fails SqlError` | Starts a prepared query and requests a result cursor. |
-| `AsyncMySqlConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances cursor setup. |
+| `AsyncMySqlConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances cursor setup. |
 | `AsyncMySqlConn.AsyncDriver.header` | fn | `pub fn AsyncMySqlConn.AsyncDriver.header(self: &Self): &RowHeader from self` | Borrows the column names of the open cursor. |
 | `AsyncMySqlConn.AsyncDriver.start_fetch` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_fetch(self: &mut Self) fails SqlError` | Starts fetching the next row of the open cursor. |
-| `AsyncMySqlConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
+| `AsyncMySqlConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
 | `AsyncMySqlConn.AsyncDriver.row` | fn | `pub fn AsyncMySqlConn.AsyncDriver.row(self: &Self): &ColReader from self` | Borrows the current row until the cursor advances or closes. |
 | `AsyncMySqlConn.AsyncDriver.try_close_cursor_nowait` | fn | `pub fn AsyncMySqlConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool` | Attempts to close the cursor without waiting for further I/O. |
 | `AsyncMySqlConn.AsyncDriver.start_close_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_close_cursor(self: &mut Self)` | Initiates cursor cleanup for subsequent calls to `poll_close_cursor`. |
-| `AsyncMySqlConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool>` | Advances cursor cleanup and reports whether the connection remains usable. |
+| `AsyncMySqlConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Advances cursor cleanup and reports whether the connection remains usable. |
 | `AsyncMySqlConn.AsyncDriver.has_open_cursor` | fn | `pub fn AsyncMySqlConn.AsyncDriver.has_open_cursor(self: &Self): bool` | Reports whether a result cursor is open. |
 | `AsyncMySqlConn.AsyncDriver.start_begin` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_begin(self: &mut Self, opts: &TxOptions) fails SqlError` | Starts a transaction with the supplied options. |
 | `AsyncMySqlConn.AsyncDriver.start_commit` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_commit(self: &mut Self) fails SqlError` | Initiates a commit of the open transaction. |
 | `AsyncMySqlConn.AsyncDriver.start_rollback` | fn | `pub fn AsyncMySqlConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError` | Initiates a rollback of the open transaction. |
-| `AsyncMySqlConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances a transaction command. |
+| `AsyncMySqlConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncMySqlConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances a transaction command. |
 | `AsyncMySqlConn.AsyncDriver.in_transaction` | fn | `pub fn AsyncMySqlConn.AsyncDriver.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `AsyncMySqlConn.AsyncDriver.is_broken` | fn | `pub fn AsyncMySqlConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncMySqlConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncMySqlConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
@@ -7435,24 +7436,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPgConn.AsyncDriver.stmt_cache_len` | fn | `pub fn AsyncPgConn.AsyncDriver.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements. |
 | `AsyncPgConn.AsyncDriver.last_insert_id` | fn | `pub fn AsyncPgConn.AsyncDriver.last_insert_id(self: &Self): u64?` | Returns `null` because the driver does not track an insert ID. |
 | `AsyncPgConn.AsyncDriver.start_prepare` | fn | `pub fn AsyncPgConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView) fails SqlError` | Starts preparing the statement for `poll_prepare`. |
-| `AsyncPgConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
+| `AsyncPgConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
 | `AsyncPgConn.AsyncDriver.close_stmt` | fn | `pub fn AsyncPgConn.AsyncDriver.close_stmt(self: &mut Self, id: u32)` | Releases the prepared statement identified by `id`. |
 | `AsyncPgConn.AsyncDriver.start_execute` | fn | `pub fn AsyncPgConn.AsyncDriver.start_execute(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Starts executing a prepared statement with bound arguments. |
 | `AsyncPgConn.AsyncDriver.start_open_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.start_open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Starts a prepared query and requests a result cursor. |
-| `AsyncPgConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
-| `AsyncPgConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances cursor setup. |
+| `AsyncPgConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
+| `AsyncPgConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances cursor setup. |
 | `AsyncPgConn.AsyncDriver.header` | fn | `pub fn AsyncPgConn.AsyncDriver.header(self: &Self): &RowHeader from self` | Borrows the column names of the open cursor. |
 | `AsyncPgConn.AsyncDriver.start_fetch` | fn | `pub fn AsyncPgConn.AsyncDriver.start_fetch(self: &mut Self) fails SqlError` | Starts fetching the next row of the open cursor. |
-| `AsyncPgConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
+| `AsyncPgConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
 | `AsyncPgConn.AsyncDriver.row` | fn | `pub fn AsyncPgConn.AsyncDriver.row(self: &Self): &ColReader from self` | Borrows the current row until the cursor advances or closes. |
 | `AsyncPgConn.AsyncDriver.has_open_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.has_open_cursor(self: &Self): bool` | Reports whether a result cursor is open. |
 | `AsyncPgConn.AsyncDriver.try_close_cursor_nowait` | fn | `pub fn AsyncPgConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool` | Attempts to close the cursor without waiting for further I/O. |
 | `AsyncPgConn.AsyncDriver.start_close_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.start_close_cursor(self: &mut Self)` | Initiates cursor cleanup for subsequent calls to `poll_close_cursor`. |
-| `AsyncPgConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool>` | Drains cursor results until cleanup completes. |
+| `AsyncPgConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Drains cursor results until cleanup completes. |
 | `AsyncPgConn.AsyncDriver.start_begin` | fn | `pub fn AsyncPgConn.AsyncDriver.start_begin(self: &mut Self, opts: &TxOptions) fails SqlError` | Starts a transaction with the supplied options. |
 | `AsyncPgConn.AsyncDriver.start_commit` | fn | `pub fn AsyncPgConn.AsyncDriver.start_commit(self: &mut Self) fails SqlError` | Initiates a commit of the open transaction. |
 | `AsyncPgConn.AsyncDriver.start_rollback` | fn | `pub fn AsyncPgConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError` | Initiates a rollback of the open transaction. |
-| `AsyncPgConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances a transaction command. |
+| `AsyncPgConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncPgConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances a transaction command. |
 | `AsyncPgConn.AsyncDriver.in_transaction` | fn | `pub fn AsyncPgConn.AsyncDriver.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `AsyncPgConn.AsyncDriver.is_broken` | fn | `pub fn AsyncPgConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncPgConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncPgConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
@@ -7488,24 +7489,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTdsConn.AsyncDriver.stmt_cache_len` | fn | `pub fn AsyncTdsConn.AsyncDriver.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements. |
 | `AsyncTdsConn.AsyncDriver.last_insert_id` | fn | `pub fn AsyncTdsConn.AsyncDriver.last_insert_id(self: &Self): u64?` | Returns `null` because the driver does not track an insert ID. |
 | `AsyncTdsConn.AsyncDriver.start_prepare` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView) fails SqlError` | Starts preparing the statement for `poll_prepare`. |
-| `AsyncTdsConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_prepare(self: &mut Self, _cx: &mut task::Context): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
+| `AsyncTdsConn.AsyncDriver.poll_prepare` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_prepare(self: &mut Self, _cx: &mut task::Cx): task::Poll<Result<u32, SqlError>>` | Advances preparation until the statement ID or a SQL error is ready. |
 | `AsyncTdsConn.AsyncDriver.close_stmt` | fn | `pub fn AsyncTdsConn.AsyncDriver.close_stmt(self: &mut Self, id: u32)` | Releases the prepared statement identified by `id`. |
 | `AsyncTdsConn.AsyncDriver.start_execute` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_execute(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Starts executing a prepared statement with bound arguments. |
-| `AsyncTdsConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
+| `AsyncTdsConn.AsyncDriver.poll_execute` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>>` | Advances execution until the affected row count or a SQL error is ready. |
 | `AsyncTdsConn.AsyncDriver.start_open_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Starts a prepared query and requests a result cursor. |
-| `AsyncTdsConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances cursor setup. |
+| `AsyncTdsConn.AsyncDriver.poll_open_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances cursor setup. |
 | `AsyncTdsConn.AsyncDriver.header` | fn | `pub fn AsyncTdsConn.AsyncDriver.header(self: &Self): &RowHeader from self` | Borrows the column names of the open cursor. |
 | `AsyncTdsConn.AsyncDriver.start_fetch` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_fetch(self: &mut Self) fails SqlError` | Starts fetching the next row of the open cursor. |
-| `AsyncTdsConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
+| `AsyncTdsConn.AsyncDriver.poll_fetch` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>>` | Advances the cursor. |
 | `AsyncTdsConn.AsyncDriver.row` | fn | `pub fn AsyncTdsConn.AsyncDriver.row(self: &Self): &ColReader from self` | Borrows the current row until the cursor advances or closes. |
 | `AsyncTdsConn.AsyncDriver.try_close_cursor_nowait` | fn | `pub fn AsyncTdsConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool` | Attempts to close the cursor without waiting for further I/O. |
 | `AsyncTdsConn.AsyncDriver.start_close_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_close_cursor(self: &mut Self)` | Initiates cursor cleanup for subsequent calls to `poll_close_cursor`. |
-| `AsyncTdsConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool>` | Advances cursor cleanup and reports whether the connection remains usable. |
+| `AsyncTdsConn.AsyncDriver.poll_close_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Advances cursor cleanup and reports whether the connection remains usable. |
 | `AsyncTdsConn.AsyncDriver.has_open_cursor` | fn | `pub fn AsyncTdsConn.AsyncDriver.has_open_cursor(self: &Self): bool` | Reports whether a result cursor is open. |
 | `AsyncTdsConn.AsyncDriver.start_begin` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_begin(self: &mut Self, opts: &TxOptions) fails SqlError` | Starts a transaction with the supplied options. |
 | `AsyncTdsConn.AsyncDriver.start_commit` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_commit(self: &mut Self) fails SqlError` | Initiates a commit of the open transaction. |
 | `AsyncTdsConn.AsyncDriver.start_rollback` | fn | `pub fn AsyncTdsConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError` | Initiates a rollback of the open transaction. |
-| `AsyncTdsConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?>` | Advances a transaction command. |
+| `AsyncTdsConn.AsyncDriver.poll_unit` | fn | `pub fn AsyncTdsConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>` | Advances a transaction command. |
 | `AsyncTdsConn.AsyncDriver.in_transaction` | fn | `pub fn AsyncTdsConn.AsyncDriver.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `AsyncTdsConn.AsyncDriver.is_broken` | fn | `pub fn AsyncTdsConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncTdsConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncTdsConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
@@ -10039,43 +10040,38 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Waker` | re-export | `pub import std::task::waker::Waker` | Re-exported waker handle from `std::task::waker`. |
+| `WakerVtable` | re-export | `pub import std::task::waker::WakerVtable` | Re-exported waker vtable type from `std::task::waker`. |
 | `Poll` | enum | `pub enum Poll<T>` | One poll's outcome. |
 | `Poll.is_ready` | fn | `pub fn Poll.is_ready(self: &Poll<T>): bool` | True when the operation finished. |
-| `WakerVtable` | struct | `pub struct WakerVtable impl Copy` | The three entry points behind a `Waker`, all taking the waker's data word. |
-| `Waker` | struct | `pub struct Waker` | A handle that schedules one task for another poll: a data word plus its vtable, held by value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no vtable pointer). |
-| `Waker.from_raw` | fn | `pub unsafe fn Waker.from_raw(data: usize, vtable: WakerVtable): Waker` | A waker over `data` driven by `vtable`. |
-| `Waker.noop` | fn | `pub fn Waker.noop(): Waker` | A waker whose wake does nothing (busy-polling executors, tests). |
-| `Waker.wake` | fn | `pub fn Waker.wake(self: &Self)` | Schedules the task for another poll. |
-| `Waker.clone` | fn | `pub fn Waker.clone(self: &Self): Waker` | A second waker for the same task. |
-| `Waker.will_wake` | fn | `pub fn Waker.will_wake(self: &Self, other: &Waker): bool` | True when both wakers wake the same task the same way (a leaf keeps its registered waker when the next poll brings an equal one). |
 | `Park` | interface | `pub interface Park` | Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests). |
-| `Context` | ref struct | `pub ref struct Context` | What one `poll` sees: the waker of the task being polled and, under a reactor executor, the reactor native wake sources register with (D1059: reached through the context, never a global; leaves nev... |
-| `Context.from_waker` | fn | `pub fn Context.from_waker(waker: &Waker): Context from waker` | A context lending `waker` for one poll, with no reactor. |
-| `Context.with_reactor` | fn | `pub fn Context.with_reactor(waker: &Waker, reactor: &mut Reactor): Context from waker, reactor` | A context lending `waker` and `reactor` for one poll. |
-| `Context.waker` | fn | `pub fn Context.waker(self: &Context): &Waker from self` | The waker of the task being polled; a pending leaf clones it into its wake source. |
+| `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled and, under a reactor executor, the reactor native wake sources register with (D1059: reached through `Cx`, never a global; leaves never name... |
+| `Cx.from_waker` | fn | `pub fn Cx.from_waker(waker: &Waker): Cx from waker` | A poll context lending `waker` for one poll, with no reactor. |
+| `Cx.with_reactor` | fn | `pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor` | A poll context lending `waker` and `reactor` for one poll. |
+| `Cx.waker` | fn | `pub fn Cx.waker(self: &Cx): &Waker from self` | The waker of the task being polled; a pending leaf clones it into its wake source. |
 | `SOCKET_READABLE:` | const | `pub const SOCKET_READABLE: u32 = 1` | Socket readiness interest bit: readable (incoming data, connection, or peer close). |
 | `SOCKET_WRITABLE:` | const | `pub const SOCKET_WRITABLE: u32 = 2` | Socket readiness interest bit: writable (send buffer space or finished non-blocking connect). |
-| `Context.register` | fn | `pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io_error::Error` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
-| `Context.register_socket` | fn | `pub fn Context.register_socket(self: &mut Context, socket: usize, interest: u32 ): Registration? fails io_error::Error` | Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once ready: the regis... |
-| `Context.register_timer` | fn | `pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io_error::Error` | Registers a one-shot wake at the absolute monotonic deadline. |
+| `Cx.register` | fn | `pub fn Cx.register(self: &mut Cx, source: &wait::WaitHandle): Registration? fails io_error::Error` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
+| `Cx.register_socket` | fn | `pub fn Cx.register_socket(self: &mut Cx, socket: usize, interest: u32 ): Registration? fails io_error::Error` | Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once ready: the regis... |
+| `Cx.register_timer` | fn | `pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::Error` | Registers a one-shot wake at the absolute monotonic deadline. |
 | `Reactor` | interface | `pub interface Reactor` | Native wake sources for leaves (docs/history.md#async 2.3): a backend watches each registered handle / descriptor and wakes its waker once when it is signalled. |
 | `Registration` | struct | `pub struct Registration` | One reactor watch; dropping it deregisters (a no-op once it fired). |
 | `Registration.from_raw` | fn | `pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u64)): Registration` | A registration that runs `release(owner, id)` when dropped. |
 | `Operation` | interface | `pub interface Operation` | A value that finishes by being polled (a hand-written leaf, or the state machine of an `async fn` call). |
-| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_sp... |
+| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`). |
 | `block_on_spin` | fn | `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking. |
 | `block_on_with` | fn | `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output` | Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending. |
 | `Either` | enum | `pub enum Either<A, B>` | Result of `select(a, b)`: holds the winning branch's output. |
 | `Either.is_left` | fn | `pub fn Either.is_left(self: &Self): bool` | True when `self` holds the `left` variant. |
 | `Either.is_right` | fn | `pub fn Either.is_right(self: &Self): bool` | True when `self` holds the `right` variant. |
 | `Join` | ref struct | `pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that polls `a` and `b` concurrently on the caller's task until both complete. |
-| `Join.poll` | fn | `pub fn Join.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
+| `Join.poll` | fn | `pub fn Join.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
 | `join` | fn | `pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b` | Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`. |
 | `Join3` | ref struct | `pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation` | Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete. |
-| `Join3.poll` | fn | `pub fn Join3.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
+| `Join3.poll` | fn | `pub fn Join3.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
 | `join3` | fn | `pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c` | Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`. |
 | `Select` | ref struct | `pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that races two owned operations and cancels (drops) the losing branch on completion. |
-| `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Context): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
+| `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
 | `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
 
 ## `std::task::local`
@@ -10106,7 +10102,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PollEvent` | struct | `pub struct PollEvent impl Copy` | One readiness report from `Poller.wait`. |
 | `PollWaker` | struct | `pub struct PollWaker` | Interrupts a `Poller.wait` from any thread (cheap to clone; keeps the wake source alive). |
 | `PollWaker.wake` | fn | `pub fn PollWaker.wake(self: &Self)` | Wakes the poller's current or next `wait` (any thread; several wakes may merge into one). |
-| `PollWaker.to_waker` | fn | `pub fn PollWaker.to_waker(self: &Self): task::Waker` | A `task::Waker` for the same poller: waking it ends the poller's current or next `wait` (several wakes merge). |
+| `PollWaker.to_waker` | fn | `pub fn PollWaker.to_waker(self: &Self): waker::Waker` | A `task::Waker` for the same poller: waking it ends the poller's current or next `wait` (several wakes merge). |
 | `PollWaker.clone` | fn | `pub fn PollWaker.clone(self: &Self): PollWaker` | Another waker for the same poller. |
 | `Poller` | struct | `pub struct Poller` | A readiness poller (see module doc). |
 | `Poller.new` | fn | `pub fn Poller.new(): Poller fails io_error::Error` | A poller with no registrations. |
@@ -10139,7 +10135,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Sleep` | struct | `pub struct Sleep impl task::Operation` | A one-shot timer armed on the first poll. |
 | `sleep` | fn | `pub fn sleep(span: Duration): Sleep` | An operation that finishes `span` after its first poll. |
-| `Sleep.poll` | fn | `pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | A new poll replaces the registered waker and preserves the original deadline. |
+| `Sleep.poll` | fn | `pub fn Sleep.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | A new poll replaces the registered waker and preserves the original deadline. |
+
+## `std::task::waker`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `WakerVtable` | struct | `pub struct WakerVtable impl Copy` | The three entry points behind a `Waker`, all taking the waker's data word. |
+| `Waker` | struct | `pub struct Waker` | A handle that schedules one task for another poll: a data word plus its vtable, held by value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no vtable pointer). |
+| `Waker.from_raw` | fn | `pub unsafe fn Waker.from_raw(data: usize, vtable: WakerVtable): Waker` | A waker over `data` driven by `vtable`. |
+| `Waker.noop` | fn | `pub fn Waker.noop(): Waker` | A waker whose wake does nothing (busy-polling executors, tests). |
+| `Waker.wake` | fn | `pub fn Waker.wake(self: &Self)` | Schedules the task for another poll. |
+| `Waker.clone` | fn | `pub fn Waker.clone(self: &Self): Waker` | A second waker for the same task. |
+| `Waker.will_wake` | fn | `pub fn Waker.will_wake(self: &Self, other: &Waker): bool` | True when both wakers wake the same task the same way (a leaf keeps its registered waker when the next poll brings an equal one). |
 
 ## `std::term`
 

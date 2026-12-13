@@ -507,7 +507,7 @@ pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::Error
 pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::Error {
     let waker = self.waker();
     while (true) {
-        var cx = task::Context.with_reactor(&waker, &mut *self);
+        var cx = task::Cx.with_reactor(&waker, &mut *self);
         match op.poll(&mut cx) {
             .ready { value } => {
                 return ok(move value);

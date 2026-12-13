@@ -729,7 +729,7 @@ struct TxExecAndFailOp impl task::Operation, unsafe Transfer {
 
 type TxExecAndFailOp.Output = Result<u64, SqlError>;
 
-fn TxExecAndFailOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>> {
+fn TxExecAndFailOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     if (self.done) {
         return task::Poll<Result<u64, SqlError>>.ready { value: ok(0) };
     }
@@ -1057,7 +1057,7 @@ struct DelayedCancelOp impl task::Operation, unsafe Transfer {
 
 type DelayedCancelOp.Output = bool;
 
-fn DelayedCancelOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn DelayedCancelOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
         return task::Poll<bool>.ready { value: true };
     }
@@ -1085,7 +1085,7 @@ struct ExpectCancelOp impl task::Operation, unsafe Transfer {
 
 type ExpectCancelOp.Output = bool;
 
-fn ExpectCancelOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn ExpectCancelOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.op.poll(cx) {
         .pending => {
             return task::Poll<bool>.pending;
@@ -1107,7 +1107,7 @@ struct ExpectScalarOp impl task::Operation, unsafe Transfer {
 
 type ExpectScalarOp.Output = i64?;
 
-fn ExpectScalarOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i64?> {
+fn ExpectScalarOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i64?> {
     match self.op.poll(cx) {
         .pending => {
             return task::Poll<i64?>.pending;
@@ -1210,7 +1210,7 @@ struct PoolHoldTaskOp impl task::Operation, unsafe Transfer {
 
 type PoolHoldTaskOp.Output = bool;
 
-fn PoolHoldTaskOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn PoolHoldTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
             if (self.acq_op == null) {
@@ -1333,7 +1333,7 @@ struct ExpectPoolTimeoutOp impl task::Operation, unsafe Transfer {
 
 type ExpectPoolTimeoutOp.Output = bool;
 
-fn ExpectPoolTimeoutOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn ExpectPoolTimeoutOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
         return task::Poll<bool>.ready { value: false };
     }
@@ -1439,7 +1439,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     {
         var cancelled_op = pool_to.acquire_async();
         let w = task::Waker.noop();
-        var cx = task::Context.with_reactor(&w, &mut *rx);
+        var cx = task::Cx.with_reactor(&w, &mut *rx);
         match cancelled_op.poll(&mut cx) {
             .pending => ck.check(true, "PoolCancel", "cancelled acquire polled pending"),
             .ready { value } => {
@@ -1520,7 +1520,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
                 }
                 var rel_op2 = lr2.release();
                 let w = task::Waker.noop();
-                var cx = task::Context.with_reactor(&w, &mut *rx);
+                var cx = task::Cx.with_reactor(&w, &mut *rx);
                 discard rel_op2.poll(&mut cx);
                 discard move rel_op2;
             }
@@ -1894,7 +1894,7 @@ fn test_wave5_regressions(
             empty_p.as_slice()
         );
         let w = task::Waker.noop();
-        var cx = task::Context.with_reactor(&w, &mut *rx);
+        var cx = task::Cx.with_reactor(&w, &mut *rx);
         match qop.poll(&mut cx) {
             .pending => ck.check(true, "QueryOneDrop", "slow query_one polled pending"),
             .ready { value } => {

@@ -778,7 +778,7 @@ pub ref struct WatchNext impl task::Operation {
 type WatchNext.Output = WatchOutcome;
 
 /// Polls until a filesystem event is ready or registers with the reactor.
-pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<WatchOutcome> {
+pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<WatchOutcome> {
     match (*self.watcher).next(Duration.from_millis(0)) {
         ok(maybe) => {
             if let ev = move maybe {

@@ -156,7 +156,7 @@ struct AsyncMySqlTlsStream impl AsyncStream {
 
 fn AsyncMySqlTlsStream.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_read(cx, buf);
@@ -164,17 +164,17 @@ fn AsyncMySqlTlsStream.poll_read(
 
 fn AsyncMySqlTlsStream.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_write(cx, buf);
 }
 
-fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -1288,7 +1288,7 @@ pub(pkg) fn AsyncMySqlConn.start_ping(self: &mut Self) fails SqlError {
 }
 
 /// Polls an in-flight `COM_PING` started by `start_ping`.
-pub(pkg) fn AsyncMySqlConn.poll_ping(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub(pkg) fn AsyncMySqlConn.poll_ping(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     return self.poll_unit(cx);
 }
 
@@ -1296,7 +1296,7 @@ pub(pkg) fn AsyncMySqlConn.poll_ping(self: &mut Self, cx: &mut task::Context): t
 // Non-blocking I/O & Protocol Helpers
 // ---------------------------------------------------------------------------------------------
 
-fn AsyncMySqlConn.flush_write_step(self: &mut Self, cx: &mut task::Context): i32 {
+fn AsyncMySqlConn.flush_write_step(self: &mut Self, cx: &mut task::Cx): i32 {
     while (self.write_pos < self.write_buf.len()) {
         let s = self.write_buf.as_slice()[self.write_pos..self.write_buf.len()];
         match self.transport.poll_write(cx, s) {
@@ -1344,7 +1344,7 @@ fn AsyncMySqlConn.flush_write_step(self: &mut Self, cx: &mut task::Context): i32
     }
 }
 
-fn AsyncMySqlConn.poll_next_pkt_step(self: &mut Self, cx: &mut task::Context): i32 {
+fn AsyncMySqlConn.poll_next_pkt_step(self: &mut Self, cx: &mut task::Cx): i32 {
     while (true) {
         match self.pkt.next_packet(&mut self.recv) {
             ok(ready) => {
@@ -1622,7 +1622,7 @@ fn AsyncMySqlConn.begin_call_controls(self: &mut Self) {
     }
 }
 
-fn AsyncMySqlConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Context): bool {
+fn AsyncMySqlConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Cx): bool {
     let pre_cancel = self.ctl.get().cancel_was_sent() || self.wake_slot.get().was_cancelled();
     self.begin_call_controls();
     if (pre_cancel) {
@@ -1650,7 +1650,7 @@ fn AsyncMySqlConn.end_call_controls(self: &mut Self) {
 /// Returns `true` if the drain grace period expired (caller should abort the connection).
 fn AsyncMySqlConn.poll_cancel_step(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     is_cursor: bool
 ): bool {
     self.wake_slot.get().arm(cx.waker());
@@ -1771,7 +1771,7 @@ fn AsyncMySqlConn.handle_reprepare_retry(self: &mut Self): bool {
 // Core protocol step state machine
 // ---------------------------------------------------------------------------------------------
 
-fn AsyncMySqlConn.step_io(self: &mut Self, cx: &mut task::Context): i32 {
+fn AsyncMySqlConn.step_io(self: &mut Self, cx: &mut task::Cx): i32 {
     while (true) {
         if (self.phase == PH_READY_IMMEDIATE) {
             return STEP_DONE;
@@ -2544,7 +2544,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView
 }
 
 /// Advances preparation until the statement ID or a SQL error is ready.
-pub fn AsyncMySqlConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u32, SqlError>> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u32, SqlError>> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<Result<u32, SqlError>>.ready { value: ok(self.op_ready_handle) };
@@ -2700,7 +2700,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_execute(self: &mut Self, id: u32, args: 
 }
 
 /// Advances execution until the affected row count or a SQL error is ready.
-pub fn AsyncMySqlConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     while (true) {
         if (self.poll_cancel_step(cx, false)) {
             self.mark_broken();
@@ -2742,7 +2742,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_open_cursor(
 }
 
 /// Advances cursor setup. A ready value of `null` indicates success.
-pub fn AsyncMySqlConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     while (true) {
         if (self.poll_cancel_step(cx, false)) {
             self.mark_broken();
@@ -2813,7 +2813,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_fetch(self: &mut Self) fails SqlError {
 }
 
 /// Advances the cursor. A successful result of false marks the end of the rows.
-pub fn AsyncMySqlConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<Result<bool, SqlError>>.ready { value: ok(self.first_row_ready) };
@@ -2966,7 +2966,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_close_cursor(self: &mut Self) {
 }
 
 /// Advances cursor cleanup and reports whether the connection remains usable.
-pub fn AsyncMySqlConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<bool>.ready { value: !self.broken };
@@ -3063,7 +3063,7 @@ pub fn AsyncMySqlConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError
 }
 
 /// Advances a transaction command. A ready value of `null` indicates success.
-pub fn AsyncMySqlConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncMySqlConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     while (true) {
         if (self.poll_cancel_step(cx, false)) {
             self.mark_broken();

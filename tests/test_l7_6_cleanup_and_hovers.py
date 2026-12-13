@@ -134,7 +134,7 @@ class LspClient:
 PENDING_ONCE = (
     "struct PendingOnce impl task::Operation { done: bool; }\n"
     "type PendingOnce.Output = i32;\n"
-    "fn PendingOnce.poll(self: &mut PendingOnce, _cx: &mut task::Context): task::Poll<i32> {\n"
+    "fn PendingOnce.poll(self: &mut PendingOnce, _cx: &mut task::Cx): task::Poll<i32> {\n"
     "    if (self.done) { return task::Poll<i32>.ready { value: 1 }; }\n"
     "    self.done = true;\n"
     "    return task::Poll<i32>.pending;\n"
@@ -420,7 +420,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "fn main(): i32 {\n"
             "    var op = work();\n"
             "    var w = task::Waker.noop();\n"
-            "    var cx = task::Context.from_waker(&w);\n"
+            "    var cx = task::Cx.from_waker(&w);\n"
             "    discard op.poll(&mut cx);\n"
             "    return 0;\n"
             "}\n"

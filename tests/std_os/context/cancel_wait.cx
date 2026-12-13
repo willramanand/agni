@@ -485,7 +485,7 @@ fn check_done_wakes(): bool {
     let ctx = src.context();
     {
         var d = ctx.done();
-        var cx = task::Context.from_waker(&w);
+        var cx = task::Cx.from_waker(&w);
         if (poll_reason(d.poll(&mut cx)) != null || poll_reason(d.poll(&mut cx)) != null) {
             good = false;
         }
@@ -505,7 +505,7 @@ fn check_done_wakes(): bool {
     let ctx2 = src2.context();
     {
         var d = ctx2.done();
-        var cx = task::Context.from_waker(&w);
+        var cx = task::Cx.from_waker(&w);
         if (poll_reason(d.poll(&mut cx)) != null) {
             good = false;
         }

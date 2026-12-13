@@ -136,7 +136,7 @@ fn AsyncTlsStream.has_pending_output(self: &Self): bool {
 
 // Flushes staged `out_buf` bytes and queued `sess` ciphertext to `self.inner` without losing
 // unwritten bytes across `Poll.pending` or short writes.
-fn AsyncTlsStream.poll_flush_output(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+fn AsyncTlsStream.poll_flush_output(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     while (true) {
         while (self.out_pos < self.out_buf.len()) {
             let rem = self.out_buf.len() - self.out_pos;
@@ -206,7 +206,7 @@ fn AsyncTlsStream.try_flush_output_nowait(self: &mut Self) {
         return;
     }
     let nw = task::Waker.noop();
-    var ncx = task::Context.from_waker(&nw);
+    var ncx = task::Cx.from_waker(&nw);
     match self.poll_flush_output(&mut ncx) {
         .pending => {
             self.inner.clear_write_watch();
@@ -217,7 +217,7 @@ fn AsyncTlsStream.try_flush_output_nowait(self: &mut Self) {
 
 // Reads ciphertext from `self.inner` bounded by `sess.input_room()` (`MAX_SESSION_INPUT_BYTES`)
 // and feeds it into `self.sess`. Returns `false` at clean transport EOF.
-fn AsyncTlsStream.poll_fill_input(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<bool>> {
+fn AsyncTlsStream.poll_fill_input(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<bool>> {
     let room = self.sess.input_room();
     if (room == 0) {
         return task::Poll<AsyncIoResult<bool>>.ready {
@@ -293,7 +293,7 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
     stream: &mut AsyncTlsStream<S>,
     saved_err: &mut (tls::TlsError?),
     flushing_err: &mut bool,
-    cx: &mut task::Context
+    cx: &mut task::Cx
 ): task::Poll<tls::TlsError?> {
     if (*flushing_err) {
         match stream.poll_flush_output(cx) {
@@ -411,7 +411,7 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
 }
 
 /// Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`.
-pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<tls::TlsError?> {
+pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
     match poll_handshake_step<S>(
         self.stream,
         &mut self.saved_err,
@@ -451,7 +451,7 @@ drop fn TlsConnectOp(self: &mut TlsConnectOp<S>) {
 }
 
 /// Polls the TLS handshake until ready or failed, moving the connected stream out on success.
-pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncTlsResult<AsyncTlsStream<S>>> {
+pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncTlsResult<AsyncTlsStream<S>>> {
     var step = task::Poll<tls::TlsError?>.pending;
     if let s = &mut self.stream {
         step = poll_handshake_step<S>(s, &mut self.saved_err, &mut self.flushing_err, cx);
@@ -483,7 +483,7 @@ pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<As
     }
 }
 
-fn AsyncTlsStream.poll_shutdown_step(self: &mut Self, cx: &mut task::Context): task::Poll<tls::TlsError?> {
+fn AsyncTlsStream.poll_shutdown_step(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
     if (self.flushing_shutdown_err) {
         match self.poll_flush_output(cx) {
             .pending => {
@@ -594,7 +594,7 @@ drop fn TlsShutdownOp(self: &mut TlsShutdownOp<S>) {
 }
 
 /// Polls TLS `close_notify` generation and flushes outgoing alert bytes.
-pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<tls::TlsError?> {
+pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
     match self.stream.poll_shutdown_step(cx) {
         .ready { value } => {
             self.pending = false;
@@ -610,7 +610,7 @@ pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<t
 /// Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF).
 pub fn AsyncTlsStream.AsyncRead.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (buf.len() == 0) {
@@ -695,7 +695,7 @@ pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self) {
 /// Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream.
 pub fn AsyncTlsStream.AsyncWrite.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (bytes.len() == 0) {
@@ -783,7 +783,7 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
 }
 
 /// Flushes any queued encrypted TLS records and the underlying stream.
-pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match self.poll_flush_output(cx) {
         .pending => {
             return task::Poll<io_error::Error?>.pending;
@@ -798,7 +798,7 @@ pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cont
 }
 
 /// Sends TLS `close_notify` and flushes it to the underlying stream.
-pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match self.poll_shutdown_step(cx) {
         .pending => {
             return task::Poll<io_error::Error?>.pending;

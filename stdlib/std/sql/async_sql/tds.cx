@@ -157,7 +157,7 @@ struct AsyncTdsTlsStream impl AsyncStream {
 
 fn AsyncTdsTlsStream.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_read(cx, move buf);
@@ -165,17 +165,17 @@ fn AsyncTdsTlsStream.poll_read(
 
 fn AsyncTdsTlsStream.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_write(cx, bytes);
 }
 
-fn AsyncTdsTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncTdsTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncTdsTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncTdsTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -329,7 +329,7 @@ drop fn DeadlineTimer(self: &mut DeadlineTimer) {
     self.sleep = null;
 }
 
-fn DeadlineTimer.is_expired(self: &mut Self, cx: &mut task::Context): bool {
+fn DeadlineTimer.is_expired(self: &mut Self, cx: &mut task::Cx): bool {
     if let dl = self.deadline {
         let now = Instant.now();
         if (now >= dl) {
@@ -365,7 +365,7 @@ struct TimedIoSendOp impl task::Operation {
 
 type TimedIoSendOp.Output = TimedSendOutcome;
 
-fn TimedIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TimedSendOutcome> {
+fn TimedIoSendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TimedSendOutcome> {
     match self.op.poll(cx) {
         .ready { value } => {
             self.timer.sleep = null;
@@ -394,7 +394,7 @@ struct TimedIoRecvOp impl task::Operation {
 
 type TimedIoRecvOp.Output = TimedRecvOutcome;
 
-fn TimedIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TimedRecvOutcome> {
+fn TimedIoRecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TimedRecvOutcome> {
     match self.op.poll(cx) {
         .ready { value } => {
             self.timer.sleep = null;
@@ -457,7 +457,7 @@ fn TdsSecretSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>, deadline: Instant?
     };
 }
 
-fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TdsSecretSendReply> {
+fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsSecretSendReply> {
     var err_out: io_error_::Error? = null;
     var done = false;
     if let p = &mut self.io {
@@ -622,7 +622,7 @@ fn TdsTls8HandshakeOp.new(tcp: AsyncTcpStream, sess: TlsSession, deadline: Insta
     };
 }
 
-fn TdsTls8HandshakeOp.flush_out_step(self: &mut Self, cx: &mut task::Context): i32 {
+fn TdsTls8HandshakeOp.flush_out_step(self: &mut Self, cx: &mut task::Cx): i32 {
     if let tcp = &mut self.tcp {
         while (true) {
             while (self.out_pos < self.out_buf.len()) {
@@ -711,7 +711,7 @@ fn TdsTls8HandshakeOp.finish_reply(self: &mut Self): task::Poll<TdsTls8Handshake
     while (true) {}
 }
 
-fn TdsTls8HandshakeOp.poll_deadline(self: &mut Self, cx: &mut task::Context): bool {
+fn TdsTls8HandshakeOp.poll_deadline(self: &mut Self, cx: &mut task::Cx): bool {
     if let dl = self.deadline {
         let now = Instant.now();
         if (now >= dl) {
@@ -734,7 +734,7 @@ fn TdsTls8HandshakeOp.poll_deadline(self: &mut Self, cx: &mut task::Context): bo
     return false;
 }
 
-fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TdsTls8HandshakeReply> {
+fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsTls8HandshakeReply> {
     if (self.poll_deadline(cx)) {
         return self.finish_reply();
     }
@@ -2237,7 +2237,7 @@ fn AsyncTdsConn.begin_call_controls(self: &mut Self) {
     }
 }
 
-fn AsyncTdsConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Context): bool {
+fn AsyncTdsConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Cx): bool {
     let pre_cancel = self.ctl.get().cancel_was_sent() || self.wake_slot.get().was_cancelled();
     self.begin_call_controls();
     if (pre_cancel) {
@@ -2358,7 +2358,7 @@ fn AsyncTdsConn.queue_attention_packet(self: &mut Self) {
 
 fn AsyncTdsConn.flush_write_step(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     reset_stream: bool
 ): i32 {
     while (self.write_pos < self.write_buf.len()) {
@@ -2424,7 +2424,7 @@ fn AsyncTdsConn.flush_write_step(
 /// - `-1` on I/O or protocol error (setting `self.op_err` and `self.broken`).
 fn AsyncTdsConn.poll_next_token_step(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     tok_out: &mut (TdsToken?)
 ): i32 {
     *tok_out = null;
@@ -2867,7 +2867,7 @@ fn AsyncTdsConn.set_timeout_error(self: &mut Self, is_cursor: bool) {
 /// Polls wake/timeout state, dispatches `PKT_ATTENTION` if a response is in flight, and checks
 /// drain expiration. Returns `true` when the caller should abort immediately (either pre-send
 /// cancel without breaking connection, or broken partial-write / drain timeout).
-fn AsyncTdsConn.poll_cancel_step(self: &mut Self, cx: &mut task::Context, is_cursor: bool): bool {
+fn AsyncTdsConn.poll_cancel_step(self: &mut Self, cx: &mut task::Cx, is_cursor: bool): bool {
     self.wake_slot.get().arm(cx.waker());
     if (self.phase == PH_ATTENTION_WRITE || self.phase == PH_ATTENTION_DRAIN) {
         if let ds = &mut self.drain_sleep {
@@ -2954,7 +2954,7 @@ fn AsyncTdsConn.poll_cancel_step(self: &mut Self, cx: &mut task::Context, is_cur
 // Core protocol step state machine
 // ---------------------------------------------------------------------------------------------
 
-fn AsyncTdsConn.step_io(self: &mut Self, cx: &mut task::Context): i32 {
+fn AsyncTdsConn.step_io(self: &mut Self, cx: &mut task::Cx): i32 {
     while (true) {
         if (self.phase == PH_READY_IMMEDIATE) {
             return STEP_DONE;
@@ -3770,7 +3770,7 @@ pub fn AsyncTdsConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView) 
 }
 
 /// Advances preparation until the statement ID or a SQL error is ready.
-pub fn AsyncTdsConn.AsyncDriver.poll_prepare(self: &mut Self, _cx: &mut task::Context): task::Poll<Result<u32, SqlError>> {
+pub fn AsyncTdsConn.AsyncDriver.poll_prepare(self: &mut Self, _cx: &mut task::Cx): task::Poll<Result<u32, SqlError>> {
     self.op_kind = OP_NONE;
     return task::Poll<Result<u32, SqlError>>.ready { value: ok(self.op_ready_handle) };
 }
@@ -3852,7 +3852,7 @@ pub fn AsyncTdsConn.AsyncDriver.start_execute(self: &mut Self, id: u32, args: &W
 }
 
 /// Advances execution until the affected row count or a SQL error is ready.
-pub fn AsyncTdsConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>> {
+pub fn AsyncTdsConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     while (true) {
         if (self.poll_cancel_step(cx, false)) {
             let err_out = self.take_op_error(false);
@@ -3888,7 +3888,7 @@ pub fn AsyncTdsConn.AsyncDriver.start_open_cursor(self: &mut Self, id: u32, args
 }
 
 /// Advances cursor setup. A ready value of `null` indicates success.
-pub fn AsyncTdsConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncTdsConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     while (true) {
         if (self.poll_cancel_step(cx, false)) {
             if (self.cursor_open) {
@@ -3971,7 +3971,7 @@ fn AsyncTdsConn.check_ready_for_cmd_fetch(self: &Self) fails SqlError {
 }
 
 /// Advances the cursor. A successful result of false marks the end of the rows.
-pub fn AsyncTdsConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>> {
+pub fn AsyncTdsConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<Result<bool, SqlError>>.ready { value: ok(self.fetch_has_row) };
@@ -4189,7 +4189,7 @@ pub fn AsyncTdsConn.AsyncDriver.start_close_cursor(self: &mut Self) {
 }
 
 /// Advances cursor cleanup and reports whether the connection remains usable.
-pub fn AsyncTdsConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+pub fn AsyncTdsConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<bool>.ready { value: !self.broken };
@@ -4319,7 +4319,7 @@ pub fn AsyncTdsConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError {
 }
 
 /// Advances a transaction command. A ready value of `null` indicates success.
-pub fn AsyncTdsConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncTdsConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     if (self.phase == PH_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<SqlError?>.ready { value: null };

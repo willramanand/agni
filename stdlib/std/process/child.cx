@@ -353,7 +353,7 @@ pub ref struct ChildExit impl task::Operation {
 type ChildExit.Output = ChildOutcome;
 
 /// Polls until the child exits, registering its `WaitHandle` with the reactor when pending.
-pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<ChildOutcome> {
+pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutcome> {
     match (*self.child).try_wait() {
         ok(maybe) => {
             if let st = maybe {

@@ -1582,7 +1582,7 @@ pub(pkg) fn WakeSlot.new(): WakeSlot {
     return WakeSlot { reg: null };
 }
 
-/// Async operation leaf waiting for `socket` to become readable on `task::Context.reactor`.
+/// Async operation leaf waiting for `socket` to become readable on `task::Cx`'s reactor.
 /// Dropping `Readable` immediately deregisters its reactor watch.
 pub ref struct Readable impl task::Operation {
     socket: &UdpSocket;
@@ -1637,7 +1637,7 @@ fn socket_is_readable(sock: &UdpSocket): bool fails io_error::Error {
 fn win_poll_readable(
     socket: &UdpSocket,
     registration: &mut WakeSlot,
-    cx: &mut task::Context
+    cx: &mut task::Cx
 ): task::Poll<io_error::Error?> {
     unsafe {
         discard wsa_reset_event(socket.wait_event.as_raw());
@@ -1676,7 +1676,7 @@ fn win_poll_readable(
 fn posix_poll_readable(
     socket: &UdpSocket,
     registration: &mut WakeSlot,
-    cx: &mut task::Context
+    cx: &mut task::Cx
 ): task::Poll<io_error::Error?> {
     registration.reg = null;
     match cx.register(&socket.fd_handle) {
@@ -1699,7 +1699,7 @@ fn posix_poll_readable(
 pub(pkg) fn UdpSocket.poll_readable(
     self: &Self,
     registration: &mut WakeSlot,
-    cx: &mut task::Context
+    cx: &mut task::Cx
 ): task::Poll<io_error::Error?> {
     match socket_is_readable(self) {
         ok(ready_now) => {
@@ -1722,6 +1722,6 @@ pub(pkg) fn UdpSocket.poll_readable(
 }
 
 /// Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn Readable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     return self.socket.poll_readable(&mut self.registration, cx);
 }

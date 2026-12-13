@@ -133,7 +133,7 @@ struct ForwardOp<O: task::Operation + Transfer> impl task::Operation, unsafe Tra
 
 type ForwardOp.Output = O.Output;
 
-fn ForwardOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<O.Output> {
+fn ForwardOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
     return self.op.poll(cx);
 }
 
@@ -141,7 +141,7 @@ fn ForwardOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<O.Output>
 pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer {
     ptr: u8*;
     has_ptr: bool;
-    poll_fn: fn(u8*, &mut task::Context): task::Poll<T>;
+    poll_fn: fn(u8*, &mut task::Cx): task::Poll<T>;
     drop_fn: fn(u8*);
 }
 
@@ -156,11 +156,11 @@ drop fn AsyncOp(self: &mut Self) {
 }
 
 /// Advances the erased operation until its output is ready or it needs a wakeup.
-pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<T> {
+pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
     return (self.poll_fn)(self.ptr, cx);
 }
 
-fn async_op_poll_impl<O: task::Operation>(raw: u8*, cx: &mut task::Context): task::Poll<O.Output> {
+fn async_op_poll_impl<O: task::Operation>(raw: u8*, cx: &mut task::Cx): task::Poll<O.Output> {
     unsafe {
         let typed = memory::transmute<BoxPtr<O>>(raw);
         return (*typed).poll(cx);
@@ -174,7 +174,7 @@ fn async_op_drop_impl<O: task::Operation>(raw: u8*) {
 /// Boxes a transferable operation while preserving its output type.
 pub(pkg) fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
     let raw = box_value<O>(move op);
-    let pf: fn(u8*, &mut task::Context): task::Poll<O.Output> = async_op_poll_impl<O>;
+    let pf: fn(u8*, &mut task::Cx): task::Poll<O.Output> = async_op_poll_impl<O>;
     let df: fn(u8*) = async_op_drop_impl<O>;
     return AsyncOp { ptr: raw, has_ptr: true, poll_fn: pf, drop_fn: df, };
 }
@@ -183,7 +183,7 @@ pub(pkg) fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
 pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer {
     ptr: u8*;
     has_ptr: bool;
-    poll_fn: fn(u8*, &mut task::Context): task::Poll<Result<T, SqlError>>;
+    poll_fn: fn(u8*, &mut task::Cx): task::Poll<Result<T, SqlError>>;
     drop_fn: fn(u8*);
 }
 
@@ -198,7 +198,7 @@ drop fn AsyncResultOp(self: &mut Self) {
 }
 
 /// Polls for completion with either the result value or a SQL error.
-pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<T, SqlError>> {
+pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
     return (self.poll_fn)(self.ptr, cx);
 }
 
@@ -262,7 +262,7 @@ drop fn ConnPrepareOp(self: &mut ConnPrepareOp) {
     }
 }
 
-fn ConnPrepareOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u32, SqlError>> {
+fn ConnPrepareOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u32, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -304,7 +304,7 @@ drop fn ConnExecOp(self: &mut ConnExecOp) {
     }
 }
 
-fn ConnExecOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>> {
+fn ConnExecOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -346,7 +346,7 @@ drop fn ConnOpenCursorOp(self: &mut ConnOpenCursorOp) {
     }
 }
 
-fn ConnOpenCursorOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+fn ConnOpenCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -388,7 +388,7 @@ drop fn ConnFetchOp(self: &mut ConnFetchOp) {
     }
 }
 
-fn ConnFetchOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>> {
+fn ConnFetchOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -431,7 +431,7 @@ drop fn ConnCloseCursorOp(self: &mut ConnCloseCursorOp) {
     }
 }
 
-fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -481,7 +481,7 @@ drop fn ConnUnitOp(self: &mut ConnUnitOp) {
     }
 }
 
-fn ConnUnitOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+fn ConnUnitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -1773,7 +1773,7 @@ fn QueryOneOp.finish_err(
     return task::Poll<Result<T, SqlError>>.ready { value: err(move e) };
 }
 
-fn QueryOneOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<T, SqlError>> {
+fn QueryOneOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
     if (self.done) {
         return task::Poll<Result<T, SqlError>>.ready { value: err(conn_err_busy()), };
     }
@@ -4251,7 +4251,7 @@ drop fn PoolReleaseOp(self: &mut PoolReleaseOp) {
     }
 }
 
-fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
         return task::Poll<bool>.ready { value: true };
     }
@@ -4297,7 +4297,7 @@ struct ReadyBoolOp impl task::Operation {
 
 type ReadyBoolOp.Output = bool;
 
-fn ReadyBoolOp.poll(self: &mut Self, _cx: &mut task::Context): task::Poll<bool> {
+fn ReadyBoolOp.poll(self: &mut Self, _cx: &mut task::Cx): task::Poll<bool> {
     return task::Poll<bool>.ready { value: self.val };
 }
 

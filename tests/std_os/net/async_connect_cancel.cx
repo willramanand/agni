@@ -448,7 +448,7 @@ fn check_async_live_and_drop(bh: &Blackhole, reactor: &mut OsReactor): bool {
     {
         var op = TcpConnectOp.new(&ctx, bh.at);
         let rw = reactor.waker();
-        var cx = task::Context.with_reactor(&rw, &mut *reactor);
+        var cx = task::Cx.with_reactor(&rw, &mut *reactor);
         match op.poll(&mut cx) {
             .pending => {},
             .ready { value: _ } => {

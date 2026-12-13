@@ -91,7 +91,7 @@ inline constexpr std::array<LangItemSpec, static_cast<size_t>(LangItem::Count)> 
     {LangItem::Atomic, "std.atomic.Atomic", LangItemKind::Struct, 1},
     {LangItem::Caller, "std.source.Caller", LangItemKind::Struct, 0},
     {LangItem::PanicInfo, "std.panic.PanicInfo", LangItemKind::RefStruct, 0},
-    {LangItem::Context, "std.task.Context", LangItemKind::RefStruct, 0},
+    {LangItem::Context, "std.task.Cx", LangItemKind::RefStruct, 0},
     {LangItem::MemoryOrder, "std.atomic.MemoryOrder", LangItemKind::Enum, 0},
     {LangItem::AllocError, "std.memory.core.AllocError", LangItemKind::Enum, 0},
     {LangItem::Poll, "std.task.Poll", LangItemKind::Enum, 1},

@@ -336,7 +336,7 @@ pub ref struct SignalNext impl task::Operation {
 type SignalNext.Output = SignalOutcome;
 
 /// Polls until a signal arrives or registers with the reactor.
-pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SignalOutcome> {
+pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOutcome> {
     if let sig = (*self.listener).try_next() {
         self.reg = null;
         return task::Poll<SignalOutcome>.ready { value: .signal { signal: sig } };

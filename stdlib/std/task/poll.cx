@@ -13,7 +13,7 @@ import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
 import std::memory::core as memory_core;
 import std::sync::arc::AtomicShared;
-import std::task;
+import std::task::waker;
 import std::time::duration::Duration;
 
 /// Interest bit: report when the socket can be read (data, an incoming connection, EOF / reset).
@@ -224,14 +224,14 @@ fn signal_source(h: usize) {
 /// (several wakes merge). Keeps the wake source alive, like the `PollWaker` it came from; cheap
 /// to clone, any thread. Register it once per loop (an executor's `wait` loop, a server shard),
 /// not per connection.
-pub fn PollWaker.to_waker(self: &Self): task::Waker {
+pub fn PollWaker.to_waker(self: &Self): waker::Waker {
     // SAFETY: `source_into_raw` moves one strong `AtomicShared` ref into the data word, balanced
     // by `clone_source_wake` (one more ref per clone) and `release_source_wake` (one per drop);
     // `signal_source_wake` only reads it. The entry points are thread-safe (see `WakeSource`).
     unsafe {
-        return task::Waker.from_raw(
+        return waker::Waker.from_raw(
             source_into_raw(self.source.clone()),
-            task::WakerVtable {
+            waker::WakerVtable {
                 wake: signal_source_wake,
                 clone: clone_source_wake,
                 release: release_source_wake,

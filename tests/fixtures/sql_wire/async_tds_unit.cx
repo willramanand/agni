@@ -1614,7 +1614,7 @@ struct DelayedCancelOp impl task::Operation, unsafe Transfer {
     done: bool;
 }
 type DelayedCancelOp.Output = bool;
-fn DelayedCancelOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn DelayedCancelOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.sleep == null) {
         self.sleep = timer::sleep(Duration.from_millis(self.delay_ms));
     }
@@ -1643,7 +1643,7 @@ struct QueryUnitTaskOp impl task::Operation, unsafe Transfer {
     op: AsyncResultOp<u64>;
 }
 type QueryUnitTaskOp.Output = QueryUnitOut;
-fn QueryUnitTaskOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<QueryUnitOut> {
+fn QueryUnitTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryUnitOut> {
     match self.op.poll(cx) {
         .pending => {
             return task::Poll<QueryUnitOut>.pending;
@@ -2049,7 +2049,7 @@ fn check_close_cursor_and_midstream_drop(t: &mut T, rx: &mut OsReactor) {
     {
         var op = conn2.exec_sv("SELECT mid_drop");
         let w = task::Waker.noop();
-        var cx = task::Context.with_reactor(&w, &mut *rx);
+        var cx = task::Cx.with_reactor(&w, &mut *rx);
         discard op.poll(&mut cx);
         discard move op;
     }
@@ -2501,7 +2501,7 @@ struct TdsPollUnitOp impl task::Operation {
 
 type TdsPollUnitOp.Output = TdsPollUnitOut;
 
-fn TdsPollUnitOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TdsPollUnitOut> {
+fn TdsPollUnitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsPollUnitOut> {
     var poll_res: task::Poll<SqlError?> = task::Poll<SqlError?>.pending;
     if let c = &mut self.conn {
         poll_res = c.poll_unit(cx);

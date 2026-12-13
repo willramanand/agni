@@ -142,7 +142,7 @@ struct AsyncPgTlsStream impl AsyncStream {
 
 fn AsyncPgTlsStream.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_read(cx, move buf);
@@ -150,17 +150,17 @@ fn AsyncPgTlsStream.poll_read(
 
 fn AsyncPgTlsStream.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     return self.inner.poll_write(cx, bytes);
 }
 
-fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
+fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -2152,7 +2152,7 @@ fn AsyncPgConn.begin_call_controls(self: &mut Self) {
     }
 }
 
-fn AsyncPgConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Context) {
+fn AsyncPgConn.begin_fetch_controls(self: &mut Self, cx: &mut task::Cx) {
     let pre_cancel = self.ctl.get().cancel_was_sent() || self.wake_slot.get().was_cancelled();
     self.begin_call_controls();
     if (pre_cancel) {
@@ -2215,7 +2215,7 @@ fn AsyncPgConn.start_async_cancel(self: &mut Self) {
     self.io_phase = IO_CANCEL_CONNECT;
 }
 
-fn AsyncPgConn.check_cancel_and_timeout(self: &mut Self, cx: &mut task::Context) {
+fn AsyncPgConn.check_cancel_and_timeout(self: &mut Self, cx: &mut task::Cx) {
     self.wake_slot.get().arm(cx.waker());
     if (!self.cancel_dispatched) {
         if (self.ctl.get().cancel_was_sent() || self.wake_slot.get().was_cancelled()) {
@@ -2240,7 +2240,7 @@ fn AsyncPgConn.check_cancel_and_timeout(self: &mut Self, cx: &mut task::Context)
     }
 }
 
-fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.io_phase == IO_CANCEL_CONNECT) {
             var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
@@ -2518,7 +2518,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Context): task::Po
     }
 }
 
-fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     let bytes = self.write_buf.as_slice();
     while (self.write_pos < bytes.len()) {
         self.check_cancel_and_timeout(cx);
@@ -2572,7 +2572,7 @@ fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Context): task::Po
     }
 }
 
-fn AsyncPgConn.poll_next_msg(self: &mut Self, cx: &mut task::Context, keep_data_row: bool): task::Poll<Result<(u8, usize, BackendMsg), SqlError>> {
+fn AsyncPgConn.poll_next_msg(self: &mut Self, cx: &mut task::Cx, keep_data_row: bool): task::Poll<Result<(u8, usize, BackendMsg), SqlError>> {
     while (true) {
         let st = match proto::next_frame(&mut self.row_reader.recv) {
             ok(s) => s,
@@ -3056,7 +3056,7 @@ pub fn AsyncPgConn.AsyncDriver.start_prepare(self: &mut Self, sql: StringView) f
 }
 
 /// Advances preparation until the statement ID or a SQL error is ready.
-pub fn AsyncPgConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u32, SqlError>> {
+pub fn AsyncPgConn.AsyncDriver.poll_prepare(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u32, SqlError>> {
     if (self.io_phase == IO_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<Result<u32, SqlError>>.ready { value: ok(self.op_ready_handle) };
@@ -3404,7 +3404,7 @@ fn AsyncPgConn.handle_prepare_step_msg(self: &mut Self, msg: BackendMsg): bool f
 }
 
 /// Advances execution until the affected row count or a SQL error is ready.
-pub fn AsyncPgConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u64, SqlError>> {
+pub fn AsyncPgConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     while (true) {
         if (self.io_phase >= IO_CANCEL_CONNECT && self.io_phase <= IO_CANCEL_FLUSH) {
             match self.step_cancel_io(cx) {
@@ -3540,7 +3540,7 @@ pub fn AsyncPgConn.AsyncDriver.poll_execute(self: &mut Self, cx: &mut task::Cont
 }
 
 /// Advances cursor setup. A ready value of `null` indicates success.
-pub fn AsyncPgConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncPgConn.AsyncDriver.poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     while (true) {
         if (self.io_phase >= IO_CANCEL_CONNECT && self.io_phase <= IO_CANCEL_FLUSH) {
             match self.step_cancel_io(cx) {
@@ -3788,7 +3788,7 @@ pub fn AsyncPgConn.AsyncDriver.start_fetch(self: &mut Self) fails SqlError {
 }
 
 /// Advances the cursor. A successful result of false marks the end of the rows.
-pub fn AsyncPgConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Context): task::Poll<Result<bool, SqlError>> {
+pub fn AsyncPgConn.AsyncDriver.poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>> {
     if (self.io_phase == IO_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<Result<bool, SqlError>>.ready {
@@ -3920,7 +3920,7 @@ pub fn AsyncPgConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool {
         return true;
     }
     let nw = task::Waker.noop();
-    var ncx = task::Context.from_waker(&nw);
+    var ncx = task::Cx.from_waker(&nw);
     self.start_close_cursor();
     match self.poll_close_cursor(&mut ncx) {
         .ready { value: _ } => {
@@ -3958,7 +3958,7 @@ pub fn AsyncPgConn.AsyncDriver.start_close_cursor(self: &mut Self) {
 }
 
 /// Drains cursor results until cleanup completes. Check `is_broken` before reusing the connection.
-pub fn AsyncPgConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+pub fn AsyncPgConn.AsyncDriver.poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.io_phase == IO_READY_IMMEDIATE) {
         self.op_kind = OP_NONE;
         return task::Poll<bool>.ready { value: true };
@@ -4088,7 +4088,7 @@ pub fn AsyncPgConn.AsyncDriver.start_rollback(self: &mut Self) fails SqlError {
 }
 
 /// Advances a transaction command. A ready value of `null` indicates success.
-pub fn AsyncPgConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub fn AsyncPgConn.AsyncDriver.poll_unit(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
     while (true) {
         if (self.io_phase >= IO_CANCEL_CONNECT && self.io_phase <= IO_CANCEL_FLUSH) {
             match self.step_cancel_io(cx) {

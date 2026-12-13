@@ -63,7 +63,7 @@ fn make_pattern(len: usize): ArrayList<u8> {
     return move out;
 }
 
-fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
@@ -297,7 +297,7 @@ struct TlsTcpServerOp impl task::Operation {
 
 type TlsTcpServerOp.Output = i32;
 
-fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
             match self.listener.poll_accept(cx) {
@@ -638,7 +638,7 @@ fn compact_if_empty(buf: &mut ArrayList<u8>, pos: &mut usize) {
 
 pub fn FragPipeStream.AsyncRead.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (buf.len() == 0) {
@@ -713,7 +713,7 @@ pub fn FragPipeStream.AsyncRead.clear_read_watch(self: &mut Self) {
 
 pub fn FragPipeStream.AsyncWrite.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (bytes.len() == 0) {
@@ -775,11 +775,11 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
     }
 }
 
-pub fn FragPipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Context): task::Poll<io::Error?> {
+pub fn FragPipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::Error?> {
     return task::Poll<io::Error?>.ready { value: null };
 }
 
-pub fn FragPipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Context): task::Poll<io::Error?> {
+pub fn FragPipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::Error?> {
     self.closed_local = true;
     unsafe {
         let c = self.core.get().get_ptr();
@@ -823,7 +823,7 @@ struct FragClientOp impl task::Operation {
 
 type FragClientOp.Output = FragClientOut;
 
-fn FragClientOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<FragClientOut> {
+fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientOut> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
@@ -1052,7 +1052,7 @@ struct FragServerOp impl task::Operation {
 
 type FragServerOp.Output = i32;
 
-fn FragServerOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
@@ -1298,7 +1298,7 @@ struct RawEofClientOp impl task::Operation {
 
 type RawEofClientOp.Output = i32;
 
-fn RawEofClientOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn RawEofClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
@@ -1364,7 +1364,7 @@ struct RawEofServerOp impl task::Operation {
 
 type RawEofServerOp.Output = i32;
 
-fn RawEofServerOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn RawEofServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
@@ -1437,7 +1437,7 @@ struct CloseMidHandshakeOp impl task::Operation {
 
 type CloseMidHandshakeOp.Output = i32;
 
-fn CloseMidHandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn CloseMidHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     var tmp: u8[32] = [0; 32];
     match self.pipe.poll_read(cx, (&mut tmp)[0..32]) {
         .pending => {
@@ -1701,7 +1701,7 @@ struct ServerAcceptTlsOp impl task::Operation {
 
 type ServerAcceptTlsOp.Output = AsyncTlsStream<AsyncTcpStream>?;
 
-fn ServerAcceptTlsOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncTlsStream<AsyncTcpStream>?> {
+fn ServerAcceptTlsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncTlsStream<AsyncTcpStream>?> {
     while (true) {
         if let cop = &mut self.conn_op {
             match cop.poll(cx) {
@@ -2079,7 +2079,7 @@ struct DuplexPeerOp impl task::Operation {
 
 type DuplexPeerOp.Output = i32;
 
-fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     if (self.tls == null) {
         var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
         if let cop = &mut self.conn_op {
@@ -2465,7 +2465,7 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
         let sample: u8[8] = [1, 2, 3, 4, 5, 6, 7, 8];
         {
             let rw = reactor.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match cli_tls.poll_write(&mut rcx, (&sample)[0..8]) {
                 .ready { value: _ } => {},
                 .pending => {
@@ -2500,7 +2500,7 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
             }
             var rop = async_tcp::read(&mut srv_tls, (&mut rbuf)[0..32]);
             let rw = reactor.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match rop.poll(&mut rcx) {
                 .pending => {},
                 .ready { value: res } => {
@@ -2613,7 +2613,7 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
         var tries: usize = 0;
         while (tries < 512) {
             let rw = temp_rx.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut temp_rx);
+            var rcx = task::Cx.with_reactor(&rw, &mut temp_rx);
             match cli_tls.poll_write(&mut rcx, chunk.as_slice()) {
                 .pending => {
                     armed = true;

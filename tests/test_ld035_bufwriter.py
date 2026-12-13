@@ -232,7 +232,7 @@ import std::slice;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -295,7 +295,7 @@ struct PendingNever impl Operation {
 }
 type PendingNever.Output = u8;
 
-fn PendingNever.poll(self: &mut Self, cx: &mut Context): Poll<u8> {
+fn PendingNever.poll(self: &mut Self, cx: &mut Cx): Poll<u8> {
     self.armed.get().store_explicit(true, .release);
     return Poll<u8>.pending;
 }

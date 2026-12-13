@@ -53,7 +53,7 @@ import std::string::String;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -116,7 +116,7 @@ struct P11Op impl Operation {
 }
 type P11Op.Output = u32;
 
-fn P11Op.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn P11Op.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     let count = self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
     let inner = self.st.get();
     if (inner.ready.load_explicit(.acquire)) {
@@ -239,7 +239,7 @@ import std::memory;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Park;
 import std::task::Poll;
@@ -253,7 +253,7 @@ struct PreWakeOp impl Operation {
     polls: u32;
 }
 type PreWakeOp.Output = u32;
-fn PreWakeOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn PreWakeOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.polls >= 2) {
         return Poll<u32>.ready { value: self.polls };
@@ -267,7 +267,7 @@ struct CaptureWakerOp impl Operation {
     slot: AtomicShared<Mutex<Waker?>>;
 }
 type CaptureWakerOp.Output = i32;
-fn CaptureWakerOp.poll(self: &mut Self, cx: &mut Context): Poll<i32> {
+fn CaptureWakerOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
     let mut_g = self.slot.get();
     var g = mut_g.lock();
     *g.get_mut() = cx.waker().clone();
@@ -279,7 +279,7 @@ struct SpinOp impl Operation {
     polls: u32;
 }
 type SpinOp.Output = u32;
-fn SpinOp.poll(self: &mut Self, _cx: &mut Context): Poll<u32> {
+fn SpinOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.polls >= 5) {
         return Poll<u32>.ready { value: self.polls };
@@ -324,7 +324,7 @@ struct ParkChildOp impl Operation {
     polls: u32;
 }
 type ParkChildOp.Output = u32;
-fn ParkChildOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn ParkChildOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.ready.get().load_explicit(.acquire)) {
         return Poll<u32>.ready { value: self.polls };
@@ -526,13 +526,13 @@ fn main(): i32 {{
         exe = self.root / ("spin_only.exe" if os.name == "nt" else "spin_only")
         source = """module main;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
 struct ReadyOp impl Operation { n: u32; }
 type ReadyOp.Output = u32;
-fn ReadyOp.poll(self: &mut Self, _cx: &mut Context): Poll<u32> {
+fn ReadyOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u32> {
     self.n += 1;
     if (self.n >= 3) { return Poll<u32>.ready { value: self.n }; }
     return Poll<u32>.pending;
@@ -571,7 +571,7 @@ import std::memory;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -590,7 +590,7 @@ struct OverflowOp impl Operation {
 }
 type OverflowOp.Output = u32;
 
-fn OverflowOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn OverflowOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     let s = self.st.get();
     if (s.ready.load_explicit(.acquire)) {
         return Poll<u32>.ready { value: 1 };

@@ -1377,7 +1377,7 @@ fn listener_is_ready(l: &TcpListener): bool fails io_error::Error {
 }
 
 /// Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match listener_is_ready(self.listener) {
         ok(ready_now) => {
             if (ready_now) {
@@ -2377,7 +2377,7 @@ pub fn TcpStream.flush(self: &mut Self) fails io_error::Error {
     return ok();
 }
 
-/// Async operation leaf waiting for `TcpStream` to become readable on `task::Context.reactor`.
+/// Async operation leaf waiting for `TcpStream` to become readable on `task::Cx`'s reactor.
 pub ref struct TcpReadable impl task::Operation {
     stream: &TcpStream;
     registration: WakeSlot;
@@ -2419,7 +2419,7 @@ fn stream_is_readable(s: &TcpStream): bool fails io_error::Error {
 }
 
 /// Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match stream_is_readable(self.stream) {
         ok(ready_now) => {
             if (ready_now) {

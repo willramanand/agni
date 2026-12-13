@@ -1016,7 +1016,7 @@ drop fn PoolAcquireWaitOp(self: &mut PoolAcquireWaitOp) {
     }
 }
 
-fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncAcquireStep, SqlError>> {
+fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncAcquireStep, SqlError>> {
     if (self.done) {
         return task::Poll<Result<AsyncAcquireStep, SqlError>>.ready {
             value: err(

@@ -112,7 +112,7 @@ fn poll_reason(p: task::Poll<Reason>): Reason? {
 
 // One poll of `d` with `w` as the task waker and `reactor` in the context.
 fn poll_once(d: &mut Done, w: &task::Waker, reactor: &mut OsReactor): Reason? {
-    var cx = task::Context.with_reactor(w, &mut *reactor);
+    var cx = task::Cx.with_reactor(w, &mut *reactor);
     return poll_reason(d.poll(&mut cx));
 }
 

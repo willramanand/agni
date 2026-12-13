@@ -9,9 +9,10 @@ imports it.
 
 ## Leaves: `task::Operation`
 
-A leaf implements `task::Operation` by hand. A native wake source registers through the
-context (`cx.register(&handle)`); dropping the returned registration deregisters it, so
-cancelling an operation is dropping it. `timer::sleep(d)` is such a leaf:
+A leaf implements `task::Operation` by hand, polling with `cx: &mut task::Cx` (re-exporting
+`Waker` from `std::task::waker`; distinct from cancellation's `std::context::Context`). A native
+wake source registers through `cx.register(&handle)`; dropping the returned registration deregisters
+it, so cancelling an operation is dropping it. `timer::sleep(d)` is such a leaf:
 
 ```crux run expect-exit=0
 module manual::async_leaf;
@@ -255,7 +256,7 @@ struct Yield impl task::Operation {
 
 type Yield.Output = u32;
 
-fn Yield.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Yield.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     if (self.left == 0) {
         return task::Poll<u32>.ready { value: 1 };
     }

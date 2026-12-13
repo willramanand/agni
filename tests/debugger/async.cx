@@ -4,7 +4,7 @@ import std::task;
 
 struct Later impl task::Operation { value: u32; polls: u32; }
 type Later.Output = u32;
-fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     self.polls = self.polls + 1;
     if (self.polls < 2) { return task::Poll<u32>.pending; }
     return task::Poll<u32>.ready { value: self.value };

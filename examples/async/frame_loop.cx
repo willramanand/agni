@@ -137,7 +137,7 @@ ref struct CounterWait {
     registration: task::Registration?;
 }
 
-fn CounterWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
     if (self.counter.load() >= self.target) {
         self.registration = null;
         return task::Poll<io::Error?>.ready { value: null };
@@ -170,7 +170,7 @@ ref struct FenceWait impl task::Operation {
     wait: CounterWait;
 }
 type FenceWait.Output = io::Error?;
-fn FenceWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn FenceWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
     return self.wait.poll(cx);
 }
 
@@ -191,7 +191,7 @@ ref struct PresentWait impl task::Operation {
     wait: CounterWait;
 }
 type PresentWait.Output = io::Error?;
-fn PresentWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn PresentWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
     return self.wait.poll(cx);
 }
 

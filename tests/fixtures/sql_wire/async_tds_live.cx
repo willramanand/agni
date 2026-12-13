@@ -156,7 +156,7 @@ struct PoolQueryTaskOp impl task::Operation, unsafe Transfer {
 
 type PoolQueryTaskOp.Output = QueryChecksumOut;
 
-fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<QueryChecksumOut> {
+fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChecksumOut> {
     while (true) {
         if (self.phase == 0) {
             if (self.acq_op == null) {

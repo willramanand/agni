@@ -26274,7 +26274,7 @@ fn main(): i32 {
         self.native('''module main;
 import std::atomic::Atomic;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -26301,7 +26301,7 @@ struct Counter impl Operation {
     held: Waker?;
 }
 type Counter.Output = u32;
-fn Counter.poll(self: &mut Counter, cx: &mut Context): Poll<u32> {
+fn Counter.poll(self: &mut Counter, cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.polls == 3) {
         self.held = null;
@@ -26325,7 +26325,7 @@ fn main(): i32 {
                 1, WakerVtable { wake: count_wake, clone: count_clone, release: count_release });
         }
         var op = Counter { polls: 0, held: null };
-        var cx = Context.from_waker(&w);
+        var cx = Cx.from_waker(&w);
         var polls: u32 = 0;
         while (!op.poll(&mut cx).is_ready()) {
             polls += 1;
@@ -26393,7 +26393,7 @@ struct Twice impl task::Operation {
     done: u32;
 }
 type Twice.Output = u32;
-fn Twice.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Twice.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     match self.sleep.poll(cx) {
         .ready { value } => {
             if (value != null || !self.pending || self.start.elapsed() < Duration.from_millis(10)) {
@@ -26438,7 +26438,7 @@ fn run(): i32 fails io::Error {
     {
         var sleep = timer::sleep(Duration.from_secs(60));
         let waker = reactor.waker();
-        var cx = task::Context.with_reactor(&waker, &mut reactor);
+        var cx = task::Cx.with_reactor(&waker, &mut reactor);
         if (sleep.poll(&mut cx).is_ready()) {
             return ok(3);
         }
@@ -26496,7 +26496,7 @@ async fn size(n: u32): u32 fails LoadError {
 }
 struct Ready impl task::Operation { value: u32; }
 type Ready.Output = u32;
-fn Ready.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Ready.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     return task::Poll<u32>.ready { value: self.value };
 }
 async fn total(): u32 fails LoadError {
@@ -26611,7 +26611,7 @@ async fn one(): u32 { return 1; }
         child = self.CANCEL_LINEAR + """
 linear struct Manual impl task::Operation {}
 type Manual.Output = u32;
-fn Manual.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Manual.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     return task::Poll<u32>.pending;
 }
 async fn wait() { discard await Manual {}; }
@@ -26836,7 +26836,7 @@ import std::memory;""")
         source = head + """
 struct Pending impl task::Operation {}
 type Pending.Output = u32;
-fn Pending.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Pending.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     return task::Poll<u32>.pending;
 }
 async fn held(): u32 {
@@ -26858,7 +26858,7 @@ fn pack<T>(x: T): ArrayList<T> {
 fn slot<T>(x: &T): memory::Uninit<T> { return memory::Uninit<T>.new(); }
 fn main() {
     let waker = task::Waker.noop();
-    var cx = task::Context.from_waker(&waker);
+    var cx = task::Cx.from_waker(&waker);
     var op = held();
     discard op.poll(&mut cx);
 """
@@ -26907,7 +26907,7 @@ fn wrap<T>(x: T): Box<T> { return Box<T> { item: move x }; }
 fn slot<T>(x: &T): memory::Uninit<T> { return memory::Uninit<T>.new(); }
 struct Pending impl task::Operation {}
 type Pending.Output = u32;
-fn Pending.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Pending.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     return task::Poll<u32>.pending;
 }
 async fn held() {
@@ -26925,7 +26925,7 @@ gen fn tickets(): u32 {
 }
 fn main() {
     let waker = task::Waker.noop();
-    var cx = task::Context.from_waker(&waker);
+    var cx = task::Cx.from_waker(&waker);
 """
         for setup in ["var op = held(); discard op.poll(&mut cx);",
                       "var op = tickets(); discard op.next();",
@@ -26982,7 +26982,7 @@ fn commit(t: Txn) {
 }
 struct Once impl task::Operation { polled: bool; }
 type Once.Output = u32;
-fn Once.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
+fn Once.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     if (self.polled) { return task::Poll<u32>.ready { value: 1 }; }
     self.polled = true;
     return task::Poll<u32>.pending;
@@ -26999,7 +26999,7 @@ async fn outer(t: Txn): u32 { return await inner(move t); }
 gen fn numbers(t: Txn): u32 { yield t.id; commit(move t); }
 fn main(): i32 {
     let waker = task::Waker.noop();
-    var cx = task::Context.from_waker(&waker);
+    var cx = task::Cx.from_waker(&waker);
     discard io::println("unpolled");
     { let op = outer(Txn { id: 1 }); }
     discard io::println("first");
@@ -27183,7 +27183,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                   "fn Tag.score(self: &Tag): i32 { return self.n * 10; }\n"
                   "pub ref struct GenOp<T: Score> impl task::Operation { tag: &T; polls: i32; }\n"
                   "type GenOp.Output = i32;\n"
-                  "pub fn GenOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {\n"
+                  "pub fn GenOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {\n"
                   "    self.polls = self.polls + 1;\n    if (self.polls < 3) {\n"
                   "        cx.waker().wake();\n        return task::Poll<i32>.pending;\n    }\n"
                   "    return task::Poll<i32>.ready { value: self.tag.score() + self.polls };\n}\n"
@@ -27208,7 +27208,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                  "fn Big.score(self: &Big): i32 { return (self.a + self.b) as i32; }\n"
                  "pub ref struct GenOp<T: Score> impl task::Operation { tag: &T; polls: i32; }\n"
                  "type GenOp.Output = i32;\n"
-                 "pub fn GenOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {\n"
+                 "pub fn GenOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {\n"
                  "    self.polls = self.polls + 1;\n    if (self.polls < 3) {\n"
                  "        cx.waker().wake();\n        return task::Poll<i32>.pending;\n    }\n"
                  "    return task::Poll<i32>.ready { value: self.tag.score() + self.polls };\n}\n"
@@ -27229,7 +27229,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         frames = ("module main;\nimport std::task;\nimport std::io;\n"
                   "struct Later impl task::Operation { value: u32; polls: u32; }\n"
                   "type Later.Output = u32;\n"
-                  "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+                  "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
                   "    self.polls = self.polls + 1;\n"
                   "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
                   "    return task::Poll<u32>.ready { value: self.value };\n}\n"
@@ -27271,7 +27271,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                   "    {\n"
                   "        var op = hold(Noisy { id: 1 }, Noisy { id: 3 });\n"
                   "        let waker = task::Waker.noop();\n"
-                  "        var cx = task::Context.from_waker(&waker);\n"
+                  "        var cx = task::Cx.from_waker(&waker);\n"
                   "        if (op.poll(&mut cx).is_ready()) { return 4; }\n"
                   "    }\n"
                   "    discard io::println(\"unpolled\");\n"
@@ -27314,7 +27314,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "pub ref struct FenceWait<B: Backend> impl task::Operation { fence: &B.Fence; "
             "spins: u32; }\n"
             "type FenceWait.Output = u64;\n"
-            "pub fn FenceWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u64> {\n"
+            "pub fn FenceWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64> {\n"
             "    self.spins = self.spins + 1;\n"
             "    if (self.spins < 3) { cx.waker().wake(); return task::Poll<u64>.pending; }\n"
             "    return task::Poll<u64>.ready { value: B.value(self.fence) };\n}\n"
@@ -27359,7 +27359,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         later = (
             "struct Later impl task::Operation { value: u32; polls: u32; }\n"
             "type Later.Output = u32;\n"
-            "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+            "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
             "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
@@ -27426,7 +27426,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                   "    {\n"
                   "        var op = hold(Noisy { id: 1 });\n"
                   "        let waker = task::Waker.noop();\n"
-                  "        var cx = task::Context.from_waker(&waker);\n"
+                  "        var cx = task::Cx.from_waker(&waker);\n"
                   "        if (op.poll(&mut cx).is_ready()) { return 1; }\n"
                   "    }\n"
                   "    discard io::println(\"unpolled\");\n"
@@ -27444,7 +27444,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         self.native("module main;\nimport std::task;\nasync fn one(): u32 { return 1; }\n"
                     "fn main(): i32 {\n    var op = one();\n"
                     "    let waker = task::Waker.noop();\n"
-                    "    var cx = task::Context.from_waker(&waker);\n"
+                    "    var cx = task::Cx.from_waker(&waker);\n"
                     "    discard op.poll(&mut cx);\n    discard op.poll(&mut cx);\n    return 0;\n}\n",
                     panic="P0012")
         head = "module main;\nimport std::task;\nasync fn one(): u32 { return 1; }\n"
@@ -27472,7 +27472,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         later = (
             "struct Later impl task::Operation { value: u32; polls: u32; }\n"
             "type Later.Output = u32;\n"
-            "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+            "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
             "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
@@ -27505,7 +27505,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "    if (task::block_on(arm(6)) != 11) { return 4; }\n"
             "    discard io::println(\"cancel\");\n"
             "    {\n        var op = arm(6);\n        let waker = task::Waker.noop();\n"
-            "        var cx = task::Context.from_waker(&waker);\n"
+            "        var cx = task::Cx.from_waker(&waker);\n"
             "        if (op.poll(&mut cx).is_ready()) { return 5; }\n    }\n"
             "    discard io::println(\"end\");\n"
             "    if (task::block_on(flow(4, 3)) != 7 || task::block_on(flow(null, 1)) != 6) {\n"
@@ -27555,7 +27555,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         later = (
             "struct Later impl task::Operation { value: u32; polls: u32; }\n"
             "type Later.Output = u32;\n"
-            "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+            "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
             "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
@@ -27614,7 +27614,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         later = (
             "struct Later impl task::Operation { value: u32; polls: u32; }\n"
             "type Later.Output = u32;\n"
-            "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+            "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
             "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
@@ -27666,7 +27666,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         head = ("module main;\nimport std::task;\n"
                 "struct Later impl task::Operation { value: u32; polls: u32; }\n"
                 "type Later.Output = u32;\n"
-                "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+                "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
                 "    self.polls = self.polls + 1;\n"
                 "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
                 "    return task::Poll<u32>.ready { value: self.value };\n"
@@ -27817,7 +27817,7 @@ fn main(): i32 {
         self.reject(self.TASK_RESULT + """
 struct Saved impl task::Operation { prior: Result<i32, E>; }
 type Saved.Output = i32;
-fn Saved.poll(self: &mut Self, cx: &mut task::Context): task::Poll<i32> {
+fn Saved.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     return task::Poll<i32>.pending;
 }
 fn main() { let t = Task.new(Saved { prior: ok(1) }); }
@@ -27854,7 +27854,7 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "// A leaf that yields `left` times (waking itself) before finishing with `value`.\n"
                 "struct Yield impl task::Operation { left: u32; value: u32; }\n"
                 "type Yield.Output = u32;\n"
-                "fn Yield.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+                "fn Yield.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
                 "    if (self.left == 0) { return task::Poll<u32>.ready { value: self.value }; }\n"
                 "    self.left = self.left - 1;\n"
                 "    cx.waker().wake();\n"
@@ -27864,7 +27864,7 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "// A leaf that keeps its waker and is ready on its second poll (it never wakes itself).\n"
                 "struct Park impl task::Operation { saved: task::Waker; polls: u32; }\n"
                 "type Park.Output = u32;\n"
-                "fn Park.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+                "fn Park.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
                 "    self.saved = cx.waker().clone();\n"
                 "    self.polls = self.polls + 1;\n"
                 "    if (self.polls < 2) { return task::Poll<u32>.pending; }\n"
@@ -27935,7 +27935,7 @@ fn main() { var t = Task.new(); discard t.take(); }
             "// Ready once another thread woke it `goal` times; never wakes itself.\n"
             "struct Remote impl task::Operation { saved: task::Waker; polls: u32; goal: u32; }\n"
             "type Remote.Output = u32;\n"
-            "fn Remote.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
+            "fn Remote.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.saved = cx.waker().clone();\n"
             "    self.polls = self.polls + 1;\n"
             "    if (self.polls > self.goal) { return task::Poll<u32>.ready { value: self.polls }; }\n"
@@ -36582,7 +36582,7 @@ fn main(): i32 {
         'Atomic': 'pub struct Atomic<T> { value: T; }',
         'Caller': 'pub struct Caller { record: const u8*; }',
         'PanicInfo': 'pub ref struct PanicInfo { message: Slice<u8>; }',
-        'Context': 'pub ref struct Context { current: &u32; }',
+        'Cx': 'pub ref struct Cx { current: &u32; }',
         'MemoryOrder': 'pub enum MemoryOrder { relaxed, acquire, release, acq_rel, seq_cst }',
         'AllocError': 'pub enum AllocError { out_of_memory, invalid_layout }',
         'Poll': 'pub enum Poll<T> { ready { pub value: T }, pending }',
@@ -36604,8 +36604,8 @@ fn main(): i32 {
         'Index': 'pub interface Index<Idx = usize> { type Output; fn index(self: &Self, idx: Idx): &Self.Output; }',
         'IndexMut': 'pub interface IndexMut<Idx = usize> { type Output; fn index_mut(self: &mut Self, idx: Idx): &mut Self.Output; }',
         'Iterator': 'pub interface Iterator { ref type Item; fn next(self: &mut Self): Self.Item?; }',
-        'Operation': 'pub interface Operation { type Output; fn poll(self: &mut Self, cx: &mut Context): Poll<Self.Output>; }'
-                      ' pub struct Context {} pub enum Poll<T> { ready { pub value: T }, pending }',
+        'Operation': 'pub interface Operation { type Output; fn poll(self: &mut Self, cx: &mut Cx): Poll<Self.Output>; }'
+                      ' pub struct Cx {} pub enum Poll<T> { ready { pub value: T }, pending }',
         'Hash': 'pub interface Hash { fn hash(self: &Self, state: &mut SipHash13); } pub struct SipHash13 {}',
         'Task': 'pub struct Task<O> { op: O; }',
         'LocalExecutor': 'pub struct LocalExecutor { live: usize; }',
@@ -54286,7 +54286,7 @@ fn test_reactor_wake_and_cancel(rx: &mut OsReactor): i32 {
     let waker = rx.waker();
     {
         var op = srv.readable();
-        var cx = task::Context.with_reactor(&waker, &mut *rx);
+        var cx = task::Cx.with_reactor(&waker, &mut *rx);
         let p = op.poll(&mut cx);
         if (p.is_ready()) { return 62; }
         if (rx.len() != base_len + 1) { return 63; }
@@ -68886,7 +68886,7 @@ fn main(): i32 {
             "    let waker = rx.waker();\n"
             "    {\n"
             "        var op = l2.readable();\n"
-            "        var cx = task::Context.with_reactor(&waker, &mut rx);\n"
+            "        var cx = task::Cx.with_reactor(&waker, &mut rx);\n"
             "        let p = op.poll(&mut cx);\n"
             "        if (p.is_ready()) { return 36; }\n"
             "        if (rx.len() != base_len + 1) { return 37; }\n"
@@ -82018,7 +82018,7 @@ fn main(): i32 {
             "import std::net::async_tcp::AsyncIoResult;\n"
             "import std::net::async_tcp::AsyncRead; import std::net::async_tcp::AsyncWrite;\n"
             "struct Mem impl AsyncRead, AsyncWrite { data: u8[8]; len: usize; pos: usize; }\n"
-            "fn Mem.poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8>):"
+            "fn Mem.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8>):"
             " task::Poll<AsyncIoResult<usize>> {\n"
             "    var n: usize = 0;\n"
             "    while (n < buf.len() && self.pos < self.len) {"
@@ -82026,16 +82026,16 @@ fn main(): i32 {
             "    return task::Poll<AsyncIoResult<usize>>.ready"
             " { value: AsyncIoResult<usize>.ok { value: n } }; }\n"
             "fn Mem.clear_read_watch(self: &mut Self) {}\n"
-            "fn Mem.poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8>):"
+            "fn Mem.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8>):"
             " task::Poll<AsyncIoResult<usize>> {\n"
             "    if (bytes.len() == 0 || self.len >= 8) { return task::Poll<AsyncIoResult<usize>>"
             ".ready { value: AsyncIoResult<usize>.ok { value: 0 } }; }\n"
             "    self.data[self.len] = bytes[0]; self.len += 1;\n"
             "    return task::Poll<AsyncIoResult<usize>>.ready"
             " { value: AsyncIoResult<usize>.ok { value: 1 } }; }\n"
-            "fn Mem.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {"
+            "fn Mem.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"
             " return task::Poll<io::Error?>.ready { value: null }; }\n"
-            "fn Mem.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {"
+            "fn Mem.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"
             " return task::Poll<io::Error?>.ready { value: null }; }\n"
             "fn Mem.clear_write_watch(self: &mut Self) {}\n"
             "fn main(): i32 {\n"

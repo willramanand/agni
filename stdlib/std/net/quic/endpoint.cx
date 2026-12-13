@@ -738,7 +738,7 @@ pub ref struct NextEvent impl task::Operation {
 type NextEvent.Output = NextOutcome;
 
 /// Polls socket readability and engine timers until a QUIC `Event` or `Error` is ready.
-pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Context): task::Poll<NextOutcome> {
+pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<NextOutcome> {
     // A split endpoint has no reactor path: a shard's packets come from its inbox and the
     // demux's go to the shards, so waiting on the socket here would never wake.
     if (self.ep.inbox != null || !self.ep.outs.is_empty()) {

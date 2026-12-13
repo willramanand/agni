@@ -29,6 +29,7 @@ import std::sync::arc::AtomicShared;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
 import std::task;
+import std::task::waker;
 import std::thread;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
@@ -67,7 +68,7 @@ pub fn Reason.to_io_error(self: Reason): io_error::Error {
 /// What a registration runs once its state is cancelled.
 enum Hook {
     /// Async: wake the task (`Done`, step 1.3).
-    waker { w: task::Waker, reactor: task::Waker? },
+    waker { w: waker::Waker, reactor: waker::Waker? },
     /// Std-internal: `f(data)` (wake objects, poller wakers, stream aborts).
     raw { f: fn(usize), data: usize },
     /// `on_done(f)`: the boxed user callback.
@@ -495,7 +496,7 @@ pub(pkg) unsafe fn Context.hook_raw(self: &Self, f: fn(usize), data: usize): Don
 }
 
 /// Std-internal seam (no alloc): wakes `w` once on cancel (right now when already cancelled).
-pub(pkg) fn Context.hook_waker(self: &Self, w: task::Waker): DoneHook {
+pub(pkg) fn Context.hook_waker(self: &Self, w: waker::Waker): DoneHook {
     return self.hook(Hook.waker { w: move w, reactor: null });
 }
 
@@ -738,15 +739,15 @@ pub struct Done impl task::Operation {
     ctx: Context;
     timer: task::Registration?;
     hook: DoneHook?;
-    waker: task::Waker?;
-    reactor: task::Waker?;
+    waker: waker::Waker?;
+    reactor: waker::Waker?;
 }
 
 /// The reason the context is done.
 type Done.Output = Reason;
 
 /// Ready with the reason once the context is done, else pending.
-pub fn Done.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Reason> {
+pub fn Done.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Reason> {
     self.timer = null;
     if let r = self.ctx.reason() {
         self.hook = null;
@@ -780,7 +781,7 @@ pub fn Done.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Reason> {
 
 // Install both wake targets in one hook before dropping the old one. Registration
 // runs the hook inline if cancellation already won the race with the reason check.
-fn Done.watch_cancel(self: &mut Self, cx: &mut task::Context) {
+fn Done.watch_cancel(self: &mut Self, cx: &mut task::Cx) {
     var reactor = cx.reactor_waker();
     if let r = &reactor {
         if (r.will_wake(cx.waker())) {
@@ -788,7 +789,7 @@ fn Done.watch_cancel(self: &mut Self, cx: &mut task::Context) {
         }
     }
     var same = reactor == null && self.reactor == null;
-    var interrupt: task::Waker? = null;
+    var interrupt: waker::Waker? = null;
     if let r = &reactor {
         if let old = &self.reactor {
             same = r.will_wake(old);

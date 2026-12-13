@@ -39,7 +39,7 @@ struct Link {
 struct Entry {
     task: usize;
     link: usize;
-    poll: fn(usize, &mut task::Context): bool;
+    poll: fn(usize, &mut task::Cx): bool;
     generation: Atomic<u32>;
     woken: Atomic<u32>;
 }
@@ -186,10 +186,10 @@ fn LocalExecutor.poll_woken(self: &mut Self, var reactor: (&mut task::Reactor)?)
                     task::WakerVtable { wake: wake, clone: same, release: nothing }
                 );
                 if let r = &mut reactor {
-                    var cx = task::Context.with_reactor(&waker, *r);
+                    var cx = task::Cx.with_reactor(&waker, *r);
                     done = poll(task_address, &mut cx);
                 } else {
-                    var cx = task::Context.from_waker(&waker);
+                    var cx = task::Cx.from_waker(&waker);
                     done = poll(task_address, &mut cx);
                 }
             }
@@ -246,7 +246,7 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
 }
 
 // The poll thunk for `Task<O>`: true once the operation finished (its output stored).
-fn poll_task<O: task::Operation>(address: usize, cx: &mut task::Context): bool {
+fn poll_task<O: task::Operation>(address: usize, cx: &mut task::Cx): bool {
     // SAFETY: `address` is a spawned, unmoved `Task<O>` (spawn_in contract).
     unsafe {
         let slot = memory_core::with_exposed_provenance<Task<O>>(address);
@@ -262,7 +262,7 @@ fn poll_task<O: task::Operation>(address: usize, cx: &mut task::Context): bool {
     }
 }
 
-fn poll_none(_address: usize, _cx: &mut task::Context): bool {
+fn poll_none(_address: usize, _cx: &mut task::Cx): bool {
     return true;
 }
 

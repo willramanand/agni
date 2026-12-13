@@ -33,24 +33,24 @@ pub enum AsyncIoResult<T> {
 
 AsyncIoResult<T: Copy> impl Copy;
 
-/// An asynchronous byte source driven by `task::Context` / `task::Poll`.
+/// An asynchronous byte source driven by `task::Cx` / `task::Poll`.
 pub interface AsyncRead {
     /// Attempts to read bytes into `buf`; returns `Poll.pending` after registering with `cx`
     /// when no bytes are ready yet, or `Poll.ready` with bytes read (`0` = EOF) or an error.
-    fn poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8>): task::Poll<AsyncIoResult<usize>>;
+    fn poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8>): task::Poll<AsyncIoResult<usize>>;
     /// Clears any reactor watch left armed by a prior `Poll.pending` read on cancellation.
     fn clear_read_watch(self: &mut Self);
 }
 
-/// An asynchronous byte sink driven by `task::Context` / `task::Poll`.
+/// An asynchronous byte sink driven by `task::Cx` / `task::Poll`.
 pub interface AsyncWrite {
     /// Attempts to write a prefix of `bytes`; returns `Poll.pending` after registering with
     /// `cx` when the sink would block, or `Poll.ready` with bytes written or an error.
-    fn poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8>): task::Poll<AsyncIoResult<usize>>;
+    fn poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8>): task::Poll<AsyncIoResult<usize>>;
     /// Attempts to flush any buffered outgoing bytes to the underlying destination.
-    fn poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>;
+    fn poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>;
     /// Attempts to shut down the write half cleanly.
-    fn poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>;
+    fn poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>;
     /// Clears any reactor watch left armed by a prior `Poll.pending` write/flush/shutdown on cancel.
     fn clear_write_watch(self: &mut Self);
 }
@@ -72,7 +72,7 @@ drop fn AsyncReadOp(self: &mut AsyncReadOp<R>) {
 }
 
 /// Polls the underlying `AsyncRead` once.
-pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
+pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>> {
     let b = self.buf[0..self.buf.len()];
     match self.stream.poll_read(cx, b) {
         .ready { value } => {
@@ -103,7 +103,7 @@ drop fn AsyncWriteOp(self: &mut AsyncWriteOp<W>) {
 }
 
 /// Polls the underlying `AsyncWrite` once.
-pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
+pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>> {
     match self.stream.poll_write(cx, self.bytes) {
         .ready { value } => {
             self.pending = false;
@@ -132,7 +132,7 @@ drop fn AsyncFlushOp(self: &mut AsyncFlushOp<W>) {
 }
 
 /// Polls `AsyncWrite.poll_flush` once.
-pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match self.stream.poll_flush(cx) {
         .ready { value } => {
             self.pending = false;
@@ -161,7 +161,7 @@ drop fn AsyncShutdownOp(self: &mut AsyncShutdownOp<W>) {
 }
 
 /// Polls `AsyncWrite.poll_shutdown` once.
-pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?> {
     match self.stream.poll_shutdown(cx) {
         .ready { value } => {
             self.pending = false;
@@ -365,7 +365,7 @@ fn AsyncTcpStream.clear_write_reg(self: &mut Self) {
 /// Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`.
 pub fn AsyncTcpStream.AsyncRead.poll_read(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (buf.len() == 0) {
@@ -415,7 +415,7 @@ pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self) {
 /// Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`.
 pub fn AsyncTcpStream.AsyncWrite.poll_write(
     self: &mut Self,
-    cx: &mut task::Context,
+    cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<AsyncIoResult<usize>> {
     if (bytes.len() == 0) {
@@ -458,7 +458,7 @@ pub fn AsyncTcpStream.AsyncWrite.poll_write(
 }
 
 /// Flushes kernel TCP socket (immediate no-op).
-pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?> {
     self.write_reg = null;
     match self.inner.flush() {
         ok() => {
@@ -471,7 +471,7 @@ pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Con
 }
 
 /// Shuts down the write half of the TCP stream.
-pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?> {
+pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?> {
     self.write_reg = null;
     match self.inner.shutdown(.write) {
         ok() => {
@@ -504,7 +504,7 @@ drop fn TcpReadOp(self: &mut TcpReadOp) {
     }
 }
 
-fn TcpReadOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
+fn TcpReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>> {
     match self.stream.poll_read(cx, self.buf) {
         .ready { value } => {
             self.pending = false;
@@ -532,7 +532,7 @@ drop fn TcpWriteOp(self: &mut TcpWriteOp) {
     }
 }
 
-fn TcpWriteOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
+fn TcpWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>> {
     match self.stream.poll_write(cx, self.bytes) {
         .ready { value } => {
             self.pending = false;
@@ -611,7 +611,7 @@ fn TcpConnectOp.finish_stream(self: &mut Self): task::Poll<AsyncIoResult<AsyncTc
 
 /// Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE`
 /// alongside `ctx.done()` when pending.
-pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<AsyncTcpStream>> {
+pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<AsyncTcpStream>> {
     if let r = self.ctx.reason() {
         return self.fail(r.to_io_error());
     }
@@ -684,7 +684,7 @@ pub struct AsyncConnectOp impl task::Operation {
 type AsyncConnectOp.Output = Result<AsyncTcpStream, io_error::Error>;
 
 /// Polls the single-address async TCP connect to completion.
-pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
+pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
     match self.op.poll(cx) {
         .pending => {
             return task::Poll<Result<AsyncTcpStream, io_error::Error>>.pending;
@@ -719,7 +719,7 @@ type AsyncConnectAddrsOp.Output = Result<AsyncTcpStream, io_error::Error>;
 
 /// Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate
 /// stop on context cancellation.
-pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
+pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
     if (self.addrs.len() == 0) {
         return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
             value: err(io_error::Error { kind: .invalid_input, code: 0 }),
@@ -783,7 +783,7 @@ pub struct AsyncConnectHostOp impl task::Operation {
 type AsyncConnectHostOp.Output = Result<AsyncTcpStream, io_error::Error>;
 
 /// Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`.
-pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
+pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
     if (!self.resolved) {
         if let r = self.inner.ctx.reason() {
             return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
@@ -1025,7 +1025,7 @@ fn AsyncTcpListener.clear_accept_reg(self: &mut Self) {
 }
 
 /// Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`.
-pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>> {
+pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>> {
     while (true) {
         match self.inner.accept_nonblocking() {
             ok((stream, peer)) => {
@@ -1081,7 +1081,7 @@ drop fn TcpAcceptOp(self: &mut TcpAcceptOp) {
     }
 }
 
-fn TcpAcceptOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>> {
+fn TcpAcceptOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>> {
     match self.listener.poll_accept(cx) {
         .ready { value } => {
             self.pending = false;

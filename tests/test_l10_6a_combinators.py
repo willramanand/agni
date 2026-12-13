@@ -59,7 +59,7 @@ import std::memory;
 import std::string::String;
 import std::sync::AtomicShared;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -86,7 +86,7 @@ struct CountdownOp impl Operation {
 }
 type CountdownOp.Output = u32;
 
-fn CountdownOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn CountdownOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     assert(!self.completed, "completed child polled again");
     let t = self.tr.get();
     discard t.polls.fetch_add_wrapping_explicit(1, .acq_rel);
@@ -112,7 +112,7 @@ struct StringOp impl Operation {
 }
 type StringOp.Output = String;
 
-fn StringOp.poll(self: &mut Self, cx: &mut Context): Poll<String> {
+fn StringOp.poll(self: &mut Self, cx: &mut Cx): Poll<String> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
     if (self.rem == 0) {
         return Poll<String>.ready { value: memory::replace(&mut self.text, String.from("")) };
@@ -194,7 +194,7 @@ fn main(): void {
     );
     let w = Waker.noop();
     {
-        var cx = Context.from_waker(&w);
+        var cx = Cx.from_waker(&w);
         match (joined.poll(&mut cx)) {
             .ready { value: _ } => { assert(false, "should still pend"); }
             .pending => {}
@@ -217,7 +217,7 @@ fn main(): void {
 import std::atomic::Atomic;
 import std::sync::AtomicShared;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -243,7 +243,7 @@ struct TimedBranch impl Operation {
 }
 type TimedBranch.Output = u32;
 
-fn TimedBranch.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn TimedBranch.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     let s = self.st.get();
     discard s.polls.fetch_add_wrapping_explicit(1, .acq_rel);
     let left = s.rem.load_explicit(.acquire);
@@ -301,7 +301,7 @@ fn main(): void {
     );
     let w = Waker.noop();
     {
-        var cx1 = Context.from_waker(&w);
+        var cx1 = Cx.from_waker(&w);
         match (sel.poll(&mut cx1)) {
             .ready { value: _ } => { assert(false, "expected pending on poll 0"); }
             .pending => {}
@@ -310,7 +310,7 @@ fn main(): void {
     assert(la3.get().drops.load_explicit(.acquire) == 0 && rb3.get().drops.load_explicit(.acquire) == 0, "both live");
     // Poll 1 rotates start to branch B -> B returns ready immediately, both A and B dropped inside poll!
     {
-        var cx2 = Context.from_waker(&w);
+        var cx2 = Cx.from_waker(&w);
         match (sel.poll(&mut cx2)) {
             .ready { value } => {
                 match (value) {
@@ -335,7 +335,7 @@ fn main(): void {
         TimedBranch { st: rb4.clone() },
     );
     {
-        var cx3 = Context.from_waker(&w);
+        var cx3 = Cx.from_waker(&w);
         match (sel_mid.poll(&mut cx3)) {
             .ready { value: _ } => { assert(false, "expected pending"); }
             .pending => {}
@@ -355,7 +355,7 @@ import std::collection::ArrayList;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
@@ -368,7 +368,7 @@ struct LogOp impl Operation {
 }
 type LogOp.Output = u32;
 
-fn LogOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn LogOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     {
         var g = self.log.get().lock();
         g.get_mut().push(self.id);
@@ -473,7 +473,7 @@ fn main(): void {
                 src.write_text(
                     f"""module main;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
@@ -482,7 +482,7 @@ struct Ready impl Operation {{
     v: u32;
 }}
 type Ready.Output = u32;
-fn Ready.poll(self: &mut Self, cx: &mut Context): Poll<u32> {{
+fn Ready.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {{
     return Poll<u32>.ready {{ value: self.v }};
 }}
 
@@ -490,14 +490,14 @@ fn main(): void {{
     var op = {expr};
     let w = Waker.noop();
     {{
-        var cx1 = Context.from_waker(&w);
+        var cx1 = Cx.from_waker(&w);
         match (op.poll(&mut cx1)) {{
             .ready {{ value: _ }} => {{}}
             .pending => {{ assert(false, "expected ready"); }}
         }}
     }}
     {{
-        var cx2 = Context.from_waker(&w);
+        var cx2 = Cx.from_waker(&w);
         discard op.poll(&mut cx2);
     }}
 }}
@@ -515,7 +515,7 @@ fn main(): void {{
         self.check_fail(
             """module main;
 import std::task;
-import std::task::Context;
+import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
@@ -523,7 +523,7 @@ struct Ready impl Operation {
     v: u32;
 }
 type Ready.Output = u32;
-fn Ready.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+fn Ready.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
     return Poll<u32>.ready { value: self.v };
 }
 

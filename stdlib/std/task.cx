@@ -18,6 +18,11 @@ import std::memory::core::InteriorMut;
 import std::os::wait;
 import std::time::instant::Instant;
 
+/// Re-exported waker handle from `std::task::waker`.
+pub import std::task::waker::Waker;
+/// Re-exported waker vtable type from `std::task::waker`.
+pub import std::task::waker::WakerVtable;
+
 /// One poll's outcome.
 @runtime::lang_item("Poll")
 pub enum Poll<T> {
@@ -41,84 +46,6 @@ pub fn Poll.is_ready(self: &Poll<T>): bool {
     }
 }
 
-/// The three entry points behind a `Waker`, all taking the waker's data word. `wake` must be
-/// callable from any thread (D1062) and must tolerate a stale data word (a no-op then).
-pub struct WakerVtable impl Copy {
-    /// Schedules the task the data word names for another poll.
-    pub wake: fn(usize);
-    /// Returns the data word of a second waker for the same task (taking a reference if the
-    /// data word counts them).
-    pub clone: fn(usize): usize;
-    /// Lets go of one waker's data word.
-    pub release: fn(usize);
-}
-
-/// A handle that schedules one task for another poll: a data word plus its vtable, held by
-/// value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no
-/// vtable pointer). Cloning and dropping run the vtable's `clone` / `release`.
-///
-/// D1062: `Share + Transfer`, a waker is woken from any thread (an OS completion, a dialog
-/// thread); the `from_raw` contract makes its vtable entry points thread-safe.
-pub struct Waker {
-    data: usize;
-    vtable: WakerVtable;
-}
-
-/// A waker over `data` driven by `vtable`.
-///
-/// SAFETY: the data word stays valid for every waker cloned from this one, the entry
-/// points are thread-safe, and `release` balances each `clone` plus this waker.
-pub unsafe fn Waker.from_raw(data: usize, vtable: WakerVtable): Waker {
-    return Waker { data: data, vtable: vtable };
-}
-
-/// A waker whose wake does nothing (busy-polling executors, tests).
-pub fn Waker.noop(): Waker {
-    return Waker {
-        data: 0,
-        vtable: WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release },
-    };
-}
-
-/// Schedules the task for another poll.
-pub fn Waker.wake(self: &Self) {
-    unsafe {
-        (self.vtable.wake)(self.data);
-    }
-}
-
-/// A second waker for the same task.
-pub fn Waker.clone(self: &Self): Waker {
-    unsafe {
-        return Waker { data: (self.vtable.clone)(self.data), vtable: self.vtable };
-    }
-}
-
-/// True when both wakers wake the same task the same way (a leaf keeps its registered waker
-/// when the next poll brings an equal one).
-pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
-    unsafe {
-        // SAFETY: a fn pointer is one code address word; only compared, never called.
-        return self.data == other.data && memory_core::transmute<usize>(self.vtable.wake) == memory_core::transmute<usize>(
-            other.vtable.wake
-        );
-    }
-}
-
-drop fn Waker(self: &mut Waker) {
-    unsafe {
-        (self.vtable.release)(self.data);
-    }
-}
-
-fn noop_wake(_data: usize) {}
-
-fn noop_clone(data: usize): usize {
-    return data;
-}
-
-fn noop_release(_data: usize) {}
-
 /// Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests).
 pub interface Park {
     /// Returns a `Waker` that unparks `self`.
@@ -128,31 +55,31 @@ pub interface Park {
 }
 
 /// What one `poll` sees: the waker of the task being polled and, under a reactor executor, the
-/// reactor native wake sources register with (D1059: reached through the context, never a
-/// global; leaves never name a backend).
-@runtime::lang_item("Context")
-pub ref struct Context {
+/// reactor native wake sources register with (D1059: reached through `Cx`, never a global; leaves
+/// never name a backend; LD-015 / D1126).
+@runtime::lang_item("Cx")
+pub ref struct Cx {
     current: &Waker;
     hook: (&mut Reactor)?;
     timer: (&mut BlockTimer)?;
 }
 
-/// A context lending `waker` for one poll, with no reactor.
-pub fn Context.from_waker(waker: &Waker): Context from waker {
-    return Context { current: waker, hook: null, timer: null };
+/// A poll context lending `waker` for one poll, with no reactor.
+pub fn Cx.from_waker(waker: &Waker): Cx from waker {
+    return Cx { current: waker, hook: null, timer: null };
 }
 
-/// A context lending `waker` and `reactor` for one poll.
-pub fn Context.with_reactor(waker: &Waker, reactor: &mut Reactor): Context from waker, reactor {
-    return Context { current: waker, hook: move reactor, timer: null };
+/// A poll context lending `waker` and `reactor` for one poll.
+pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor {
+    return Cx { current: waker, hook: move reactor, timer: null };
 }
 
-fn Context.with_timer(waker: &Waker, timer: &mut BlockTimer): Context from waker, timer {
-    return Context { current: waker, hook: null, timer: move timer };
+fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx from waker, timer {
+    return Cx { current: waker, hook: null, timer: move timer };
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
-pub fn Context.waker(self: &Context): &Waker from self {
+pub fn Cx.waker(self: &Cx): &Waker from self {
     return self.current;
 }
 
@@ -163,14 +90,14 @@ pub const SOCKET_WRITABLE: u32 = 2;
 
 /// Std-internal: whether this poll runs under a reactor executor (`register*` then return a
 /// registration rather than null). A leaf that would otherwise block in place (a timer) checks it.
-pub(pkg) fn Context.has_reactor(self: &Context): bool {
+pub(pkg) fn Cx.has_reactor(self: &Cx): bool {
     return self.hook != null;
 }
 
 /// Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
-pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io_error::Error {
+pub fn Cx.register(self: &mut Cx, source: &wait::WaitHandle): Registration? fails io_error::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register(source, self.current.clone());
         return ok(move registration);
@@ -181,8 +108,8 @@ pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registra
 /// Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's
 /// reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once
 /// ready: the registration (dropping it deregisters), or null when the executor has no reactor.
-pub fn Context.register_socket(
-    self: &mut Context,
+pub fn Cx.register_socket(
+    self: &mut Cx,
     socket: usize,
     interest: u32
 ): Registration? fails io_error::Error {
@@ -194,7 +121,7 @@ pub fn Context.register_socket(
 }
 
 /// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
-pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io_error::Error {
+pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
         return ok(move registration);
@@ -207,7 +134,7 @@ pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fa
 }
 
 /// A cancellation hook may need to interrupt the reactor as well as schedule the task.
-pub(pkg) fn Context.reactor_waker(self: &mut Context): Waker? {
+pub(pkg) fn Cx.reactor_waker(self: &mut Cx): Waker? {
     if let reactor = &mut self.hook {
         let waker = reactor.waker();
         return move waker;
@@ -260,7 +187,7 @@ pub interface Operation {
     type Output;
     /// Advances the operation: `ready` with the output, or `pending` after arranging for
     /// `cx.waker()` to fire. Polling again after `ready` is a contract violation.
-    fn poll(self: &mut Self, cx: &mut Context): Poll<Self.Output>;
+    fn poll(self: &mut Self, cx: &mut Cx): Poll<Self.Output>;
 }
 
 const PARK_SLOT_COUNT: usize = 128;
@@ -607,7 +534,7 @@ fn acquire_park_slot(): (usize, u32) {
 }
 
 /// Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending
-/// and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_spin`).
+/// and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`).
 pub fn block_on<ref O: Operation>(var op: O): O.Output {
     let (handle, slot_gen) = acquire_park_slot();
     let guard = ParkSlotGuard { handle: handle, slot_gen: slot_gen };
@@ -637,7 +564,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
                 (*sp).word.store_explicit(base, .seq_cst);
             }
             atomic::fence(.seq_cst);
-            var cx = Context.with_timer(&waker, &mut timer);
+            var cx = Cx.with_timer(&waker, &mut timer);
             match held_op.poll(&mut cx) {
                 .ready { value } => {
                     return move value;
@@ -663,7 +590,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
 /// Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking.
 pub fn block_on_spin<ref O: Operation>(var op: O): O.Output {
     let waker = Waker.noop();
-    var cx = Context.from_waker(&waker);
+    var cx = Cx.from_waker(&waker);
     while (true) {
         match op.poll(&mut cx) {
             .ready { value } => {
@@ -678,7 +605,7 @@ pub fn block_on_spin<ref O: Operation>(var op: O): O.Output {
 pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output {
     let waker = parker.waker();
     while (true) {
-        var cx = Context.from_waker(&waker);
+        var cx = Cx.from_waker(&waker);
         match op.poll(&mut cx) {
             .ready { value } => {
                 return move value;
@@ -725,7 +652,7 @@ pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation {
 type Join.Output = (A.Output, B.Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`.
-pub fn Join.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output)> {
+pub fn Join.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
     assert(!self.done, "task::Join polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;
@@ -792,7 +719,7 @@ pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl 
 type Join3.Output = (A.Output, B.Output, C.Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`.
-pub fn Join3.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output, C.Output)> {
+pub fn Join3.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)> {
     assert(!self.done, "task::Join3 polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 3;
@@ -869,7 +796,7 @@ pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation {
 type Select.Output = Either<A.Output, B.Output>;
 
 /// Polls branches in alternating order, returning the first ready result and immediately dropping both branches.
-pub fn Select.poll(self: &mut Self, cx: &mut Context): Poll<Either<A.Output, B.Output>> {
+pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>> {
     assert(!self.done, "task::Select polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;

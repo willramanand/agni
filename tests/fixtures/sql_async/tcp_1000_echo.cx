@@ -50,7 +50,7 @@ struct ServerEchoOp impl task::Operation {
 
 type ServerEchoOp.Output = bool;
 
-fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
             if (self.read_pos >= 8) {
@@ -160,7 +160,7 @@ fn ClientEchoOp.new(addr: SocketAddr, idx: usize): Self {
     return move op;
 }
 
-fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
@@ -262,7 +262,7 @@ struct AcceptLoopOp impl task::Operation {
 
 type AcceptLoopOp.Output = bool;
 
-fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (self.accepted < self.target) {
         match self.listener.poll_accept(cx) {
             .pending => {
@@ -415,7 +415,7 @@ struct WaitReadOp impl task::Operation {
 
 type WaitReadOp.Output = bool;
 
-fn WaitReadOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool> {
+fn WaitReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.stream.poll_read(cx, (&mut self.buf)[0..4]) {
         .pending => {
             return task::Poll<bool>.pending;
@@ -737,7 +737,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
     // 1. No-reactor fallback returns .would_block immediately without blocking.
     {
         let nw = task::Waker.noop();
-        var ncx = task::Context.from_waker(&nw);
+        var ncx = task::Cx.from_waker(&nw);
         match listener.poll_accept(&mut ncx) {
             .ready { value } => {
                 match move value {
@@ -771,7 +771,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         var cli = move pair.0;
         let _srv = move pair.1;
         let nw = task::Waker.noop();
-        var ncx = task::Context.from_waker(&nw);
+        var ncx = task::Cx.from_waker(&nw);
         var buf: u8[8] = [0; 8];
         match cli.poll_read(&mut ncx, (&mut buf)[0..8]) {
             .ready { value } => {
@@ -796,7 +796,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         {
             var rop = async_tcp::read(&mut cli, (&mut buf)[0..8]);
             let rw = reactor.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match rop.poll(&mut rcx) {
                 .pending => {},
                 .ready { value: res } => {
@@ -832,7 +832,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         {
             var buf: u8[8] = [0; 8];
             let rw = temp_rx.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut temp_rx);
+            var rcx = task::Cx.with_reactor(&rw, &mut temp_rx);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
                 .ready { value: _ } => {
@@ -865,7 +865,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         var buf: u8[8] = [0; 8];
         {
             let rw = reactor.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
                 .ready { value: _ } => {
@@ -912,7 +912,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         var fills: usize = 0;
         while (fills < 1024) {
             let rw = reactor.waker();
-            var rcx = task::Context.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match cli.poll_write(&mut rcx, (&chunk)[0..16384]) {
                 .pending => {
                     blocked = true;
