@@ -513,7 +513,7 @@ struct FnLookup {
     std::unordered_map<std::string_view, const Function*> by_name;
     const Interface* op_iface = nullptr;
     std::unordered_set<const Function*> op_poll_fns;
-    std::unordered_map<const Function*, const Function*> conformance_impl_to_req;
+    std::unordered_map<const Function*, std::vector<const Function*>> conformance_impl_to_req;
     std::unordered_set<std::string> copy_or_plain_nominals;
 };
 
@@ -542,7 +542,10 @@ FnLookup build_fn_lookup(const Program& program) {
             out.op_poll_fns.insert(val.first);
         }
         if (const Function* req = find_iface_requirement(iface, req_name)) {
-            out.conformance_impl_to_req.try_emplace(val.first, req);
+            auto& reqs = out.conformance_impl_to_req[val.first];
+            if (std::ranges::find(reqs, req) == reqs.end()) {
+                reqs.push_back(req);
+            }
         }
     }
     for (const auto& u : program.units) {
@@ -629,9 +632,12 @@ bool is_pin_parameter(const Program& program, const FnLookup& lookup, const PinP
     }
     if (callee) {
         if (const auto it = lookup.conformance_impl_to_req.find(callee);
-            it != lookup.conformance_impl_to_req.end() && it->second &&
-            idx < it->second->parameters.size() && it->second->parameters[idx].pinning) {
-            return true;
+            it != lookup.conformance_impl_to_req.end()) {
+            for (const Function* req : it->second) {
+                if (req && idx < req->parameters.size() && req->parameters[idx].pinning) {
+                    return true;
+                }
+            }
         }
     }
     if (overrides && callee) {
@@ -1913,22 +1919,27 @@ void check_fn_pin_signature(Source& src, const FnLookup& lookup, const Function&
         }
     }
     if (const auto it = lookup.conformance_impl_to_req.find(&fn);
-        it != lookup.conformance_impl_to_req.end() && it->second) {
-        const Function& req = *it->second;
-        const size_t n = std::min(fn.parameters.size(), req.parameters.size());
-        for (size_t i = 0; i < n; ++i) {
-            if (fn.parameters[i].pinning && !req.parameters[i].pinning) {
-                const Parameter& p = fn.parameters[i];
-                auto d = diagnostic_rules::error(
-                    src, diagnostic_rules::pin_non_pin_mut,
-                    p.span.start < p.span.end ? p.span : fn.span,
-                    "conformance method parameter '" + p.name +
-                        "' cannot add 'pin' when interface requirement '" + req.name +
-                        "' does not mark it 'pin'",
-                    "pin.signature",
-                    "Interface conformance methods inherit 'pin' from their requirement and "
-                    "cannot add extra 'pin' constraints.");
-                src.diagnostics.push_back(std::move(d));
+        it != lookup.conformance_impl_to_req.end()) {
+        for (const Function* req_ptr : it->second) {
+            if (!req_ptr) {
+                continue;
+            }
+            const Function& req = *req_ptr;
+            const size_t n = std::min(fn.parameters.size(), req.parameters.size());
+            for (size_t i = 0; i < n; ++i) {
+                if (fn.parameters[i].pinning && !req.parameters[i].pinning) {
+                    const Parameter& p = fn.parameters[i];
+                    auto d = diagnostic_rules::error(
+                        src, diagnostic_rules::pin_non_pin_mut,
+                        p.span.start < p.span.end ? p.span : fn.span,
+                        "conformance method parameter '" + p.name +
+                            "' cannot add 'pin' when interface requirement '" + req.name +
+                            "' does not mark it 'pin'",
+                        "pin.signature",
+                        "Interface conformance methods inherit 'pin' from their requirement and "
+                        "cannot add extra 'pin' constraints.");
+                    src.diagnostics.push_back(std::move(d));
+                }
             }
         }
     }

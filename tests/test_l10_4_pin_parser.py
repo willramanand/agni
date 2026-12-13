@@ -313,6 +313,45 @@ pub fn pin(pin: i32): i32 {
         self.assertIn("(pin slot: &mut Op, pin: i32)", sigs["pin_doc::drive"])
         self.assertEqual(sigs["pin_doc::pin"], "pub fn pin(pin: i32): i32")
 
+    def test_dual_interface_one_pin_one_non_pin(self):
+        # Single impl method satisfying two interface requirements where one requires `pin`
+        # and the other does not (both declaration/impl orders).
+        src = """module dual_pin_ifaces;
+
+pub interface WithPin {
+    fn step(pin self: &mut Self): i32;
+}
+
+pub interface NoPin {
+    fn step(self: &mut Self): i32;
+}
+
+pub struct DualA impl WithPin, NoPin {
+    v: i32;
+}
+
+pub fn DualA.step(self: &mut Self): i32 {
+    self.v += 1;
+    return self.v;
+}
+
+pub struct DualB impl NoPin, WithPin {
+    v: i32;
+}
+
+pub fn DualB.step(self: &mut Self): i32 {
+    self.v += 2;
+    return self.v;
+}
+
+fn main(): i32 {
+    var a = DualA { v: 1 };
+    var b = DualB { v: 2 };
+    return a.step() + b.step();
+}
+"""
+        self.check_ok("dual_pin_ifaces", src)
+
 
 if __name__ == "__main__":
     unittest.main()
