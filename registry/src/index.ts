@@ -20,6 +20,7 @@ import {
 } from "./publish.js";
 import type { Env } from "./types.js";
 import { HttpError, jsonResponse } from "./types.js";
+import { handleAppJs, handleLogoPng, handleWebHome, handleWebPackage } from "./web.js";
 
 function decodeSegment(raw: string): string {
   try {
@@ -33,6 +34,20 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method.toUpperCase();
+
+  if (method === "GET" && path === "/") {
+    return handleWebHome(request, env);
+  }
+  if (method === "GET" && (path === "/logo.png" || path === "/favicon.ico")) {
+    return handleLogoPng();
+  }
+  if (method === "GET" && path === "/app.js") {
+    return handleAppJs();
+  }
+  const webPkgMatch = /^\/packages\/([^/]+)$/.exec(path);
+  if (webPkgMatch && method === "GET") {
+    return handleWebPackage(env, decodeSegment(webPkgMatch[1]!));
+  }
 
   if (method === "GET" && path === "/healthz") {
     await env.DB.prepare("SELECT 1").first();

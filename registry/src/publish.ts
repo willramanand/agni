@@ -375,45 +375,82 @@ export async function handleRemoveOwner(
   return jsonResponse({ name, removed: targetUser.github_login });
 }
 
+export interface PackageSummary {
+  name: string;
+  description: string;
+  license: string;
+  repository: string;
+  homepage: string;
+  updated_at: string;
+}
+
+export interface PackageDetail {
+  package: {
+    name: string;
+    canonical_name: string;
+    description: string;
+    repository: string;
+    license: string;
+    homepage: string;
+    created_at: string;
+    updated_at: string;
+  };
+  owners: string[];
+  versions: Array<{
+    version: string;
+    archive_sha256: string;
+    tree_blake3: string;
+    size_bytes: number;
+    yanked: boolean;
+    yanked_reason: string;
+    published_at: string;
+  }>;
+}
+
+export async function queryPackages(
+  env: Env,
+  rawQuery: string,
+  limit: number,
+  offset: number,
+  recentFirst = false,
+): Promise<PackageSummary[]> {
+  const q = rawQuery.trim().slice(0, 64);
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const orderBy = recentFirst ? "updated_at DESC, name ASC" : "name ASC";
+  const res = await env.DB.prepare(
+    `SELECT name, description, license, repository, homepage, updated_at
+     FROM packages
+     WHERE name LIKE ?1 ESCAPE '\\' OR description LIKE ?1 ESCAPE '\\'
+     ORDER BY ${orderBy}
+     LIMIT ?2 OFFSET ?3`,
+  )
+    .bind(pattern, limit, offset)
+    .all<PackageSummary>();
+  return res.results;
+}
+
 export async function handleSearchPackages(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const q = (url.searchParams.get("q") ?? "").trim().slice(0, 64);
+  const q = url.searchParams.get("q") ?? "";
   const limitRaw = Number(url.searchParams.get("limit") ?? "20");
   const offsetRaw = Number(url.searchParams.get("offset") ?? "0");
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20;
   const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
 
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const res = await env.DB.prepare(
-    `SELECT name, description, license, repository, homepage, updated_at
-     FROM packages
-     WHERE name LIKE ?1 ESCAPE '\\' OR description LIKE ?1 ESCAPE '\\'
-     ORDER BY name ASC
-     LIMIT ?2 OFFSET ?3`,
-  )
-    .bind(pattern, limit, offset)
-    .all<{
-      name: string;
-      description: string;
-      license: string;
-      repository: string;
-      homepage: string;
-      updated_at: string;
-    }>();
-
-  return jsonResponse({ packages: res.results, limit, offset });
+  const packages = await queryPackages(env, q, limit, offset);
+  return jsonResponse({ packages, limit, offset });
 }
 
-export async function handlePackageInfo(env: Env, rawName: string): Promise<Response> {
+export async function queryPackageDetail(env: Env, rawName: string): Promise<PackageDetail | null> {
   const { name } = validatePackageName(rawName);
   const pkg = await env.DB.prepare(
     `SELECT name, canonical_name, description, repository, license, homepage, created_at, updated_at
      FROM packages WHERE name = ?1`,
   )
     .bind(name)
-    .first<Record<string, unknown>>();
+    .first<PackageDetail["package"]>();
   if (!pkg) {
-    throw new HttpError(404, "not_found", `Package '${name}' not found`);
+    return null;
   }
 
   const verRes = await env.DB.prepare(
@@ -454,9 +491,17 @@ export async function handlePackageInfo(env: Env, rawName: string): Promise<Resp
     .bind(name)
     .all<{ github_login: string }>();
 
-  return jsonResponse({
+  return {
     package: pkg,
     owners: ownerRes.results.map((r) => r.github_login),
     versions: sortedVersions,
-  });
+  };
+}
+
+export async function handlePackageInfo(env: Env, rawName: string): Promise<Response> {
+  const detail = await queryPackageDetail(env, rawName);
+  if (!detail) {
+    throw new HttpError(404, "not_found", `Package '${rawName}' not found`);
+  }
+  return jsonResponse(detail);
 }
