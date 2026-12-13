@@ -240,7 +240,9 @@ std::string doc_json(const Program& program, const SourcePlan* plan) {
     const bool entry_is_std = program.units[0]->shipped_std;
     for (size_t i = 0; i < program.units.size(); ++i) {
         const Unit& unit = *program.units[i];
-        if (unit.package_id != package || (unit.shipped_std && !entry_is_std)) {
+        // Package sites document the package's own units; single-file `--std-root` doc builds
+        // (such as `doc-examples-std`, where `plan == nullptr`) still emit imported `std` units.
+        if (unit.package_id != package || (plan != nullptr && unit.shipped_std && !entry_is_std)) {
             continue;
         }
         Writer writer{program, i, unit, spell_module(unit.module.name), contracts, {}};

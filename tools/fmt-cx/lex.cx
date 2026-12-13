@@ -12,7 +12,7 @@ import std::string::StringView;
 
 /// Piece kinds: tokens numbered as the C++ `Token::Kind` (0..6), `invalid` = lex error, then
 /// trivia numbered 8 + the C++ `Trivia::Kind`.
-pub enum Kind {
+pub enum Kind impl Copy {
     word,
     number,
     float_number,
@@ -29,7 +29,7 @@ pub enum Kind {
 
 /// One piece: its kind and byte span [start, end) in the source. For `.invalid`, `error` is the
 /// C++ diagnostic code number (E0007 -> 7) and the span is the C++ diagnostic span; else 0.
-pub struct Token {
+pub struct Token impl Copy {
     pub kind: Kind;
     pub start: usize;
     pub end: usize;

@@ -37,13 +37,13 @@ pub const if_arm_role: u32 = 12;
 pub const max_depth: usize = 256;
 
 /// One role mark: token start byte + role number.
-pub struct Mark {
+pub struct Mark impl Copy {
     pub at: usize;
     pub role: u32;
 }
 
 /// One open `<` candidate of a D560 scan: its byte, angle height and paren depth at the `<`.
-pub struct Open {
+pub struct Open impl Copy {
     pub at: usize;
     pub height: i64;
     pub parens: i64;

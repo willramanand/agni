@@ -1266,6 +1266,9 @@ if(BUILD_TESTING)
   add_test(NAME l4-5-manifest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_5_manifest.py"
     "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-5-manifest-work")
   set_tests_properties(l4-5-manifest PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l4-6-sqluuid-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_6_sqluuid_snapshot.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-6-sqluuid-snapshot-work")
+  set_tests_properties(l4-6-sqluuid-snapshot PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
     "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
   set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)
