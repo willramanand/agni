@@ -31,6 +31,7 @@ import std::json::typed::Encode;
 import std::json::typed::encode;
 import std::json::writer::Format;
 import std::json::writer::Writer;
+import std::ops::Eq;
 import std::sync::mutex::Mutex;
 import std::sync::once::Once;
 import std::thread;
@@ -85,8 +86,39 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     }
 }
 
+/// Validated URL / transport scheme of an HTTP request (G3.6).
+pub enum Scheme: u8 impl Copy, Eq {
+    http = 0,
+    https,
+    ws,
+    wss,
+}
+
+/// Canonical lowercase scheme text (`"http"`, `"https"`, `"ws"`, `"wss"`).
+pub fn Scheme.as_str(self: Self): StringView {
+    return match self {
+        .http => "http",
+        .https => "https",
+        .ws => "ws",
+        .wss => "wss",
+    };
+}
+
+/// True when the scheme mandates TLS / QUIC transport (`https` or `wss`).
+pub fn Scheme.is_secure(self: Self): bool {
+    return match self {
+        .https => true,
+        .wss => true,
+        _ => false,
+    };
+}
+
 /// Incoming HTTP/1.1 request message (head, URI, headers, path params, remote peer, and body buffer).
 pub struct Request {
+    /// Validated transport scheme (`http`, `https`, `ws`, `wss`); defaults to `.http`.
+    pub scheme: Scheme = .http;
+    /// True iff underlying transport is TLS or QUIC; defaults to `false`.
+    pub is_secure: bool = false;
     /// Parsed HTTP method enum.
     pub method: Method;
     /// Original uppercase HTTP method string (useful for `Method.other`).
@@ -118,6 +150,8 @@ pub fn Request.new(method: Method, target: StringView): Self fails HttpError {
     let parsed_uri = try Uri.parse(target);
     return ok(
         Request {
+            scheme: .http,
+            is_secure: false,
             method: method,
             raw_method: String.from(method.as_str()),
             uri: move parsed_uri,
@@ -140,6 +174,21 @@ pub fn Request.with_header(self: Self, name: StringView, value: StringView): Sel
     var next = move self;
     try next.headers.append(name, value);
     return ok(move next);
+}
+
+/// Sets `scheme` and synchronizes `is_secure` via `scheme.is_secure()` (for tests and dispatch).
+pub fn Request.with_scheme(self: Self, scheme: Scheme): Self {
+    var next = move self;
+    next.scheme = scheme;
+    next.is_secure = scheme.is_secure();
+    return move next;
+}
+
+/// Explicitly sets `is_secure` (for trusted transport/test setup).
+pub fn Request.with_secure(self: Self, is_secure: bool): Self {
+    var next = move self;
+    next.is_secure = is_secure;
+    return move next;
 }
 
 /// Attaches raw bytes as the request body (marks `body_loaded = true`).

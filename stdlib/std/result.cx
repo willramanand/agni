@@ -105,3 +105,45 @@ pub fn Result.or_err<E2>(self: Self, error: E2): T fails E2 {
         }
     }
 }
+
+/// Maps `T fails E` to `U fails E` by applying `f` to a contained `ok` value, leaving `err`
+/// untouched (Rust `Result::map`).
+/// @fails Preserves `err(error)` when `self` fails.
+pub fn Result.map<U, F: FnOnce(T): U>(self: Self, f: F): U fails E {
+    match (move self) {
+        ok(value) => {
+            return ok(f(move value));
+        }
+        err(error) => {
+            return err(move error);
+        }
+    }
+}
+
+/// Calls `f` with a contained `ok` value and returns its `U fails E` result, or propagates
+/// `err` untouched (Rust `Result::and_then`).
+/// @fails Preserves `err(error)` or returns `f`'s failure.
+pub fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(self: Self, f: F): U fails E {
+    match (move self) {
+        ok(value) => {
+            return f(move value);
+        }
+        err(error) => {
+            return err(move error);
+        }
+    }
+}
+
+/// Calls `f` with a contained `err` value and returns its `T fails E2` result, leaving `ok`
+/// untouched (Rust `Result::or_else`).
+/// @fails Returns `f`'s failure when `self` holds `err(error)`.
+pub fn Result.or_else<E2, F: FnOnce(E): Result<T, E2>>(self: Self, f: F): T fails E2 {
+    match (move self) {
+        ok(value) => {
+            return ok(move value);
+        }
+        err(error) => {
+            return f(move error);
+        }
+    }
+}

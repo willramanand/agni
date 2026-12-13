@@ -9,6 +9,8 @@ import std::sys::posix as sys;
 import std::atomic::Atomic;
 import std::memory::core::InteriorMut;
 import std::memory::core::Uninit;
+import std::ops::Deref;
+import std::ops::DerefMut;
 import std::sync::mutex::key;
 
 // State bits in `RwLock.state`.
@@ -329,6 +331,14 @@ pub ref struct RwLockReadGuard<linear T: Owned> {
     marker: InteriorMut<GuardMarker>;
 }
 
+RwLockReadGuard<linear T: Owned> impl Deref;
+type RwLockReadGuard.Deref.Target = T;
+
+/// Shared dereference to the locked `T` (`Deref`).
+pub fn RwLockReadGuard.deref(self: &Self): &T {
+    return self.get();
+}
+
 /// The locked `T`, shared.
 pub fn RwLockReadGuard.get(self: &Self): &T {
     /// SAFETY(sync): Live `RwLockReadGuard` holds shared read state, excluding writers while `&T` lives.
@@ -348,6 +358,20 @@ drop fn RwLockReadGuard(self: &mut Self) {
 pub ref struct RwLockWriteGuard<linear T: Owned> {
     lock: &RwLock<T>;
     marker: InteriorMut<GuardMarker>;
+}
+
+RwLockWriteGuard<linear T: Owned> impl Deref, DerefMut;
+type RwLockWriteGuard.Deref.Target = T;
+type RwLockWriteGuard.DerefMut.Target = T;
+
+/// Shared dereference to the locked `T` (`Deref`).
+pub fn RwLockWriteGuard.deref(self: &Self): &T {
+    return self.get();
+}
+
+/// Mutable dereference to the locked `T` (`DerefMut`).
+pub fn RwLockWriteGuard.deref_mut(self: &mut Self): &mut T {
+    return self.get_mut();
 }
 
 /// The locked `T`, shared.

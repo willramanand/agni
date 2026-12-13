@@ -39,6 +39,7 @@ import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
+import std::string;
 import std::string::view::StringView;
 import std::string::view::Text;
 
@@ -854,6 +855,82 @@ pub fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(self: &mut Self, key: Q): K
         return self.take_slot(i);
     }
     return null;
+}
+
+/// Key types constructible from a borrowed `StringView` (`std::string::String`).
+pub interface FromStrKey {
+    fn from_str_key(key: StringView): Self fails AllocError;
+}
+
+std::string::String impl FromStrKey;
+/// Allocates an owned `String` from borrowed `key` (`FromStrKey`).
+pub fn std::string::String.from_str_key(key: StringView): std::string::String fails AllocError {
+    return std::string::String.try_from(key);
+}
+
+/// Fallible `get_or_insert_str`: probes once with `key` (zero allocation on hit) and inserts
+/// `(K.from_str_key(key), value)` on miss; returns `AllocError` if allocation fails.
+pub fn Map<K: Text + FromStrKey, V>.try_get_or_insert_str(
+    self: &mut Self,
+    key: StringView,
+    value: V
+): &mut V fails AllocError {
+    let h = hash::hash_one<StringView>(self.k0, self.k1, &key);
+    if let i = self.find_str(h, key) {
+        return ok(&mut self.slot_mut(i).value);
+    }
+    var owned_key = try K.from_str_key(key);
+    let at = try self.try_add(h, move owned_key, move value);
+    return ok(&mut self.slot_mut(at).value);
+}
+
+/// Fallible `get_or_insert_str_with`: allocates the key and evaluates `make()` only on a miss.
+pub fn Map<K: Text + FromStrKey, V>.try_get_or_insert_str_with<F: FnOnce(): V>(
+    self: &mut Self,
+    key: StringView,
+    make: F
+): &mut V fails AllocError {
+    let h = hash::hash_one<StringView>(self.k0, self.k1, &key);
+    if let i = self.find_str(h, key) {
+        return ok(&mut self.slot_mut(i).value);
+    }
+    var owned_key = try K.from_str_key(key);
+    var value = make();
+    let at = try self.try_add(h, move owned_key, move value);
+    return ok(&mut self.slot_mut(at).value);
+}
+
+/// The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without
+/// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit).
+/// Stops the program when the allocator fails (D830).
+pub fn Map<K: Text + FromStrKey, V>.get_or_insert_str(self: &mut Self, key: StringView, value: V): &mut V {
+    match self.try_get_or_insert_str(key, move value) {
+        ok(v) => {
+            return v;
+        },
+        err(_e) => {
+            assert(false, "Map: allocation failed");
+            while (true) {}
+        },
+    }
+}
+
+/// The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs
+/// and `key` allocates only on a miss). Stops the program when the allocator fails (D830).
+pub fn Map<K: Text + FromStrKey, V>.get_or_insert_str_with<F: FnOnce(): V>(
+    self: &mut Self,
+    key: StringView,
+    make: F
+): &mut V {
+    match self.try_get_or_insert_str_with<F>(key, move make) {
+        ok(v) => {
+            return v;
+        },
+        err(_e) => {
+            assert(false, "Map: allocation failed");
+            while (true) {}
+        },
+    }
 }
 
 /// Drops every entry (slot order); the capacity is kept.

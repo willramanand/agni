@@ -17,6 +17,7 @@ import std::sql::async_sql::driver::AsyncConnector;
 import std::sql::async_sql::driver::AsyncWireConn;
 import std::sql::conn::Connection;
 import std::sql::conn::SqlExecutor;
+import std::sql::conn::Statement;
 import std::sql::conn::Tx;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
@@ -1300,6 +1301,12 @@ pub fn PooledConn.exec_args(
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
     return self.conn().exec_args(sql, args);
+}
+
+/// Compiles `sql` into a reusable `Statement` borrowing this checked-out connection (`SqlExecutor`).
+/// @fails SqlError if preparing the SQL fails on the active backend.
+pub fn PooledConn.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
+    return self.conn().prepare(sql);
 }
 
 /// Queries raw `Row` objects on the checked-out connection.

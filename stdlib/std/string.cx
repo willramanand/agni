@@ -33,7 +33,7 @@ import std::string::utf8;
 import std::string::utf8::Utf8Error;
 
 /// Owned, growable, always well-formed UTF-8 text. Invariant: `bytes` holds well-formed UTF-8.
-pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text {
+pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler {
     bytes: ArrayList<u8>;
 }
 
@@ -268,6 +268,218 @@ fn String.try_push_view(self: &mut Self, text: StringView) fails AllocError {
 /// `try_push_str`; stops the program when the allocator fails.
 pub fn String.push_str<ref T: Text>(self: &mut Self, text: T) {
     self.push_view(text.view());
+}
+
+/// Appends `text` directly (`String.try_write($"...")` lowers via `fmt::Handler` without a
+/// stack buffer or UTF-8 revalidation). On failure returns `AllocError`.
+pub fn String.try_write(self: &mut Self, text: StringView) fails AllocError {
+    return self.try_push_view(text);
+}
+
+/// Appends `text`; stops the program when allocation fails.
+pub fn String.write(self: &mut Self, text: StringView) {
+    self.push_view(text);
+}
+
+/// Builds an owned `String` from formatted `text` (constant `$"..."` or `StringView`).
+pub fn String.format(text: StringView): String {
+    return String.from(text);
+}
+
+// ---- Interpolation handler protocol (`std::fmt::Handler`, D610). ----
+
+fn String.try_push_repeated(self: &mut Self, byte: u8, count: u64) fails AllocError {
+    if (count == 0) {
+        return ok();
+    }
+    let n = count as usize;
+    if ((n as u64) != count) {
+        return err(AllocError.invalid_layout);
+    }
+    try self.try_reserve(n);
+    var left = count;
+    while (left > 0) {
+        try self.bytes.try_push(byte);
+        left -= 1;
+    }
+    return ok();
+}
+
+fn String.try_append_padded(
+    self: &mut Self,
+    text: Slice<u8>,
+    zeros: u64,
+    align: i64,
+    scalar_width: u64
+) fails AllocError {
+    let lead = fmt::lead_spaces(align, scalar_width);
+    let trail = fmt::trail_spaces(align, scalar_width);
+    try self.try_push_repeated(0x20, lead);
+    try collection_array_list::try_extend_from_slice(&mut self.bytes, text);
+    try self.try_push_repeated(0x30, zeros);
+    return self.try_push_repeated(0x20, trail);
+}
+
+/// Starts one `try_write($"...")` formatting sequence on `self`.
+pub fn String.fmt_begin(self: &mut Self): bool {
+    discard self.bytes.len();
+    return true;
+}
+
+/// Completes one `try_write($"...")` sequence, returning `AllocError` if any step failed to allocate.
+pub fn String.fmt_finish(self: &mut Self, steps: Slice<bool>) fails AllocError {
+    discard self.bytes.len();
+    for (step in steps) {
+        if (!(*step)) {
+            return err(AllocError.out_of_memory);
+        }
+    }
+    return ok();
+}
+
+/// Appends a literal `$"..."` segment directly (already valid UTF-8, no revalidation).
+pub fn String.fmt_literal(self: &mut Self, text: StringView): bool {
+    return match self.try_push_view(text) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+/// Appends a `StringView` or `fmt::Describe` hole directly into `self.bytes`.
+pub fn String.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
+    var width: u64 = 0;
+    if (align != 0) {
+        if let n = utf8::scalar_count(text.bytes()) {
+            width = n as u64;
+        }
+    }
+    return match self.try_append_padded(text.bytes(), 0, align, width) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+/// Appends a `bool` hole (`true` / `false`).
+pub fn String.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
+    if (value) {
+        return self.fmt_text("true", align);
+    }
+    return self.fmt_text("false", align);
+}
+
+/// Appends a `char` hole as UTF-8 directly into `self.bytes`.
+pub fn String.fmt_char(self: &mut Self, value: char, align: i64): bool {
+    var encoded: u8[4] = [0; 4];
+    let n = utf8::encode(value, &mut encoded);
+    return match self.try_append_padded((&encoded)[0..n], 0, align, 1) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+fn String.fmt_digits(
+    self: &mut Self,
+    magnitude: u64,
+    sign: u8,
+    radix: u64,
+    upper: bool,
+    digits: u64,
+    align: i64
+): bool {
+    var scratch: u8[64] = [0; 64];
+    let at = fmt::write_uint_digits(magnitude, radix, upper, &mut scratch[..]);
+    let count = (64 - at) as u64;
+    var zeros: u64 = 0;
+    if (digits > count) {
+        zeros = digits - count;
+    }
+    var width = count + zeros;
+    if (sign != 0) {
+        width += 1;
+    }
+    let lead = fmt::lead_spaces(align, width);
+    let trail = fmt::trail_spaces(align, width);
+    let ok_write = match self.try_push_repeated(0x20, lead) {
+        ok() => true,
+        err(_) => false,
+    };
+    if (!ok_write) {
+        return false;
+    }
+    if (sign != 0) {
+        match self.bytes.try_push(sign) {
+            ok() => {},
+            err(_) => { return false; },
+        }
+    }
+    match self.try_push_repeated(0x30, zeros) {
+        ok() => {},
+        err(_) => { return false; },
+    }
+    match collection_array_list::try_extend_from_slice(&mut self.bytes, (&scratch)[at..64]) {
+        ok() => {},
+        err(_) => { return false; },
+    }
+    return match self.try_push_repeated(0x20, trail) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+/// Appends an unsigned integer hole (`D` / `X` / `x` / `B`).
+pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, digits: u64): bool {
+    if (spec == 0x58) {
+        return self.fmt_digits(value, 0, 16, true, digits, align);
+    }
+    if (spec == 0x78) {
+        return self.fmt_digits(value, 0, 16, false, digits, align);
+    }
+    if (spec == 0x42) {
+        return self.fmt_digits(value, 0, 2, true, digits, align);
+    }
+    return self.fmt_digits(value, 0, 10, true, digits, align);
+}
+
+/// Appends a signed integer hole (`D` / `X` / `x` / `B`).
+pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+    if (value >= 0) {
+        return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
+    }
+    let magnitude = ((0 - (value + 1)) as u64) + 1;
+    if (spec == 0x44) {
+        return self.fmt_digits(magnitude, 0x2D, 10, true, digits, align);
+    }
+    if (bits == 64) {
+        return self.fmt_unsigned((18446744073709551615 - magnitude) + 1, align, spec, digits);
+    }
+    return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
+}
+
+/// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
+pub fn String.fmt_float(self: &mut Self, value: f64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+    var special: u8[16] = [0; 16];
+    let sp = fmt::special_text(value, &mut special[..]);
+    if (sp != 0) {
+        return match self.try_append_padded((&special)[0..sp], 0, align, sp as u64) {
+            ok() => true,
+            err(_) => false,
+        };
+    }
+    if (spec == 0x46) {
+        var text: u8[1392] = [0; 1392];
+        let (n, zeros) = fmt::fixed_text(value, digits, &mut text[..]);
+        let width = (n as u64) + zeros;
+        return match self.try_append_padded((&text)[0..n], zeros, align, width) {
+            ok() => true,
+            err(_) => false,
+        };
+    }
+    var text: u8[32] = [0; 32];
+    let n = fmt::shortest_text(value, bits, &mut text[..]);
+    return match self.try_append_padded((&text)[0..n], 0, align, n as u64) {
+        ok() => true,
+        err(_) => false,
+    };
 }
 
 fn String.push_view(self: &mut Self, text: StringView) {

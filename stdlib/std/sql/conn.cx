@@ -50,6 +50,8 @@ pub interface SqlExecutor {
     fn exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError;
     /// Executes a SQL string view with bound parameters and returns raw `Row` values.
     fn query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError;
+    /// Compiles `sql` into a reusable `Statement` borrowing `self`.
+    fn prepare(self: &mut Self, sql: StringView): Statement fails SqlError;
 }
 
 /// Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`).

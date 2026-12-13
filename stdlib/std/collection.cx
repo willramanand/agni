@@ -23,6 +23,7 @@ pub import std::collection::frozen::FrozenMapIter;
 pub import std::collection::frozen::FrozenSet;
 pub import std::collection::frozen::FrozenSetIter;
 pub import std::collection::frozen::FrozenMapValues;
+pub import std::collection::hash_map::FromStrKey;
 pub import std::collection::hash_map::Map;
 pub import std::collection::hash_map::KeyValue;
 pub import std::collection::hash_map::KeyValueMut;

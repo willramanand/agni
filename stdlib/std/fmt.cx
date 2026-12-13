@@ -167,14 +167,15 @@ fn Buffer.pad(self: &mut Self, count: u64) {
 }
 
 // Spaces before a value of `width` scalars for alignment `align` (+n right, -n left).
-fn lead(align: i64, width: u64): u64 {
+pub fn lead_spaces(align: i64, width: u64): u64 {
     if (align > 0 && (align as u64) > width) { // bounded: value range validated by invariant
         return (align as u64) - width; // bounded: value range validated by invariant
     }
     return 0;
 }
 
-fn trail(align: i64, width: u64): u64 {
+/// Trailing spaces after a value of `width` scalars for alignment `align` (+n right, -n left).
+pub fn trail_spaces(align: i64, width: u64): u64 {
     if (align < 0) {
         let n = (0 - (align + 1)) as u64 + 1; // wrap: two's-complement bit or magnitude conversion
         if (n > width) {
@@ -182,6 +183,29 @@ fn trail(align: i64, width: u64): u64 {
         }
     }
     return 0;
+}
+
+/// Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`)
+/// and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits).
+pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize {
+    var at: usize = out.len();
+    var rest = magnitude;
+    while (true) {
+        let d = (rest % radix) as u8; // bounded: value range validated by invariant
+        if (d < 10) {
+            out[at - 1] = 0x30 + d;
+        } else if (upper) {
+            out[at - 1] = 0x37 + d;
+        } else {
+            out[at - 1] = 0x57 + d;
+        }
+        at -= 1;
+        rest = rest / radix;
+        if (rest == 0) {
+            break;
+        }
+    }
+    return at;
 }
 
 // Appends `b` whole, or marks the write full.
@@ -208,9 +232,9 @@ pub fn Buffer.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
             width = n as u64;
         }
     }
-    self.pad(lead(align, width));
+    self.pad(lead_spaces(align, width));
     self.append(text.bytes());
-    self.pad(trail(align, width));
+    self.pad(trail_spaces(align, width));
     return true;
 }
 
@@ -226,13 +250,13 @@ pub fn Buffer.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
 pub fn Buffer.fmt_char(self: &mut Self, value: char, align: i64): bool {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(value, &mut encoded);
-    self.pad(lead(align, 1));
+    self.pad(lead_spaces(align, 1));
     var i: usize = 0;
     while (i < n) {
         self.put(encoded[i]);
         i += 1;
     }
-    self.pad(trail(align, 1));
+    self.pad(trail_spaces(align, 1));
     return true;
 }
 
@@ -248,23 +272,7 @@ fn Buffer.digits(
 ) {
     // Digits backwards into a stack scratch (64 = u64 in binary).
     var scratch: u8[64] = [0; 64];
-    var at: usize = 64;
-    var rest = magnitude;
-    while (true) {
-        let d = (rest % radix) as u8; // bounded: value range validated by invariant
-        if (d < 10) {
-            scratch[at - 1] = 0x30 + d;
-        } else if (upper) {
-            scratch[at - 1] = 0x37 + d;
-        } else {
-            scratch[at - 1] = 0x57 + d;
-        }
-        at -= 1;
-        rest = rest / radix;
-        if (rest == 0) {
-            break;
-        }
-    }
+    var at = write_uint_digits(magnitude, radix, upper, &mut scratch[..]);
     let count = (64 - at) as u64;
     var zeros: u64 = 0;
     if (digits > count) {
@@ -274,7 +282,7 @@ fn Buffer.digits(
     if (sign != 0) {
         width += 1;
     }
-    self.pad(lead(align, width));
+    self.pad(lead_spaces(align, width));
     if (sign != 0) {
         self.put(sign);
     }
@@ -286,7 +294,7 @@ fn Buffer.digits(
         self.put(scratch[at]);
         at += 1;
     }
-    self.pad(trail(align, width));
+    self.pad(trail_spaces(align, width));
 }
 
 /// An unsigned integer hole. `spec` = `D` / `X` / `x` / `B` (checked by the compiler, D614);
@@ -360,14 +368,14 @@ pub fn Buffer.fmt_float(
 // `text` then `zeros` ASCII zeros, aligned as one value.
 fn Buffer.padded(self: &mut Self, text: Slice<u8>, zeros: u64, align: i64) {
     let width = (text.len() as u64) + zeros;
-    self.pad(lead(align, width));
+    self.pad(lead_spaces(align, width));
     self.append(text);
     var left = zeros;
     while (left > 0 && !self.full) {
         self.put(0x30);
         left -= 1;
     }
-    self.pad(trail(align, width));
+    self.pad(trail_spaces(align, width));
 }
 
 /// Appends `value` as its shortest round-trip text (the `{v}` hole): `0.1` -> `"0.1"`,

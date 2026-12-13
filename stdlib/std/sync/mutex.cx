@@ -9,6 +9,8 @@ import std::sys::posix as sys;
 import std::atomic::Atomic;
 import std::memory::core::InteriorMut;
 import std::memory::core::Uninit;
+import std::ops::Deref;
+import std::ops::DerefMut;
 import std::time::duration::Duration;
 
 // Mutex states.
@@ -169,6 +171,20 @@ pub ref struct MutexGuard<linear T: Owned> {
 
 /// SAFETY(sync): `&MutexGuard<T>` exposes only shared `&T` (`T: Share`), preventing data races when a guard reference is shared.
 MutexGuard<T: Share> impl unsafe Share;
+
+MutexGuard<linear T: Owned> impl Deref, DerefMut;
+type MutexGuard.Deref.Target = T;
+type MutexGuard.DerefMut.Target = T;
+
+/// Shared dereference to the locked `T` (`Deref`).
+pub fn MutexGuard.deref(self: &Self): &T {
+    return self.get();
+}
+
+/// Mutable dereference to the locked `T` (`DerefMut`).
+pub fn MutexGuard.deref_mut(self: &mut Self): &mut T {
+    return self.get_mut();
+}
 
 /// The locked `T`.
 pub fn MutexGuard.get(self: &Self): &T {

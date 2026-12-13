@@ -92,3 +92,12 @@ pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
     }
     return err(move error);
 }
+
+/// `ok(value)` when `self` holds one, else `err(f())` (`f` runs only when `self` is `null`,
+/// Rust `Option::ok_or_else`).
+pub fn Option.ok_or_else<E, F: FnOnce(): E>(self: Self, f: F): T fails E {
+    if let value = move self {
+        return ok(move value);
+    }
+    return err(f());
+}

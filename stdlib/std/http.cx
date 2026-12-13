@@ -23,6 +23,7 @@ pub import std::http::events::ServerEvent;
 pub import std::http::events::ServerEventFn;
 pub import std::http::events::ServerEventKind;
 pub import std::http::message::ChunkPoll;
+pub import std::http::message::Scheme;
 pub import std::http::message::TransferChunkProducer;
 pub import std::http::message::TransferUpgradeCallback;
 pub import std::http::message::UpgradeCallback;
