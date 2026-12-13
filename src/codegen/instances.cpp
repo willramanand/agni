@@ -58,6 +58,8 @@ static_assert(sizeof(Function) == 1496,
               "check or lowering reads it on instances");
 #endif
 
+bool can_query_storage_layout(const Program& program, const Type& t, int depth = 0);
+
 static std::optional<bool> eval_meta_const_bool(const Expr& e) {
     if (e.kind == Expr::Boolean && e.constant) {
         return *e.constant != 0;
@@ -1953,18 +1955,43 @@ class Instantiator {
         n->type = opt_type;
         return n;
     }
-    // UA2: a block `static_assert` the checker deferred (its condition asks `meta::has_hidden`
-    // about a type parameter) holds per instance: the cloned condition folds here, for every
-    // instance, however it was reached (a generic conformance, a generic caller forwarding its
-    // parameter, an interface call through a bound). A failure is reported at the concrete call
-    // that started the chain.
+    // UA2 / P1: a block `static_assert` the checker deferred (its condition asks
+    // `meta::has_hidden`, a `meta::Type` query, or a generic `const fn` call over a type
+    // parameter) holds per instance: the cloned condition folds here with a real callee
+    // resolver and generic hooks, however the instance was reached (a generic conformance, a
+    // generic caller forwarding its parameter, an interface call through a bound). A failure is
+    // reported at the concrete call that started the chain.
     void check_deferred_assert(const Expr& e) {
         if (memo_bail_on_write) {
             throw MemoNeedsSerial{};
         }
+        struct ConcreteGuard {
+            bool& flag;
+            bool saved;
+            ~ConcreteGuard() {
+                flag = saved;
+            }
+        } concrete_guard{expanding_concrete, expanding_concrete};
+        expanding_concrete = true;
         const E condition = clone(*e.args[0]);
+        const const_eval::Generics hooks{
+            [this](const Function& f, const std::vector<Type>& args, const Type& t) {
+                return substitute_type_params(const_cast<Program&>(program), f.generics, args, t);
+            },
+            [this](const std::string& query, const Type& t) -> std::optional<Wide> {
+                if (t.name == "void" || (t.form == Type::Array && t.length == Type::unsized) ||
+                    !can_query_storage_layout(program, t)) {
+                    return std::nullopt;
+                }
+                const StorageLayout lay = storage_layout(program, t);
+                return Wide(query == "size_of" ? lay.size : lay.align);
+            },
+            &program,
+            current_unit < program.units.size() ? program.units[current_unit]->module.name
+                                                : std::string{}};
         const auto outcome = const_eval::expression(
-            *condition, [](const Expr&) -> const Function* { return nullptr; });
+            *condition,
+            [this](const Expr& call) { return const_callee_of(program, call, false); }, &hooks);
         std::string where = "in instance '";
         if (generic) {
             where += generic->name;
@@ -4206,7 +4233,7 @@ void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& 
     }
 }
 
-bool can_query_storage_layout(const Program& program, const Type& t, int depth = 0) {
+bool can_query_storage_layout(const Program& program, const Type& t, int depth) {
     if (depth > 32 || const_argument(t) || type_mentions_any_parameter(t)) {
         return false;
     }

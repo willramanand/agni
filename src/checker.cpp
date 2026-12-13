@@ -3369,6 +3369,7 @@ Type substitute_generic_params(Program& program, const std::vector<GenericParam>
     }
     return Type::compose(t.form, std::move(element));
 }
+} // namespace
 Type substitute_type_params(Program& program, const std::vector<GenericParam>& generics,
                             const std::vector<Type>& args, const Type& t) {
     Bindings bound(generics.size());
@@ -3376,9 +3377,6 @@ Type substitute_type_params(Program& program, const std::vector<GenericParam>& g
         bound[i] = args[i];
     }
     return substitute_generic_params(program, generics, t, bound);
-}
-Type substitute_generic(Program& program, const Function& f, const Type& t, const Bindings& bound) {
-    return substitute_generic_params(program, f.generics, t, bound);
 }
 // The const_eval resolvers: `any` = every const fn (the v1 subset check of a body), else only
 // one whose checked body passed it (evaluation).
@@ -3396,6 +3394,10 @@ const Function* const_callee_of(const Program& program, const Expr& call, bool a
         return nullptr;
     }
     return found->second;
+}
+namespace {
+Type substitute_generic(Program& program, const Function& f, const Type& t, const Bindings& bound) {
+    return substitute_generic_params(program, f.generics, t, bound);
 }
 // L-7 slice 6: the Machine's hooks for generic const fns (substitution, layouts); `types`
 // caches the layouts and must outlive the hooks.
@@ -21110,16 +21112,34 @@ class Checker {
         return std::any_of(e.args.begin(), e.args.end(),
                            [](const E& arg) { return arg && reads_literal_part(*arg); });
     }
-    // UA2: `e` asks `meta::has_hidden` about a type that mentions a type parameter (left
-    // unfolded as a PointerMethod), so it folds only per instance. A generic layout query
-    // stays E0835 (test_static_assert pins it).
-    static bool asks_generic_query(const Expr& e) {
+    // UA2 / P1: `e` asks `meta::has_hidden`, a `meta::Type` query, or a generic `const fn`
+    // call about a type that mentions a type parameter, so it folds only per instance. A bare
+    // generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
+    bool asks_generic_query(const Expr& e) const {
         if (e.kind == Expr::PointerMethod && e.text == "meta_has_hidden" &&
             type_mentions_parameter(e.cast_type)) {
             return true;
         }
+        if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
+            const Function* g = e.instance_call->generic;
+            const bool meta_type_query =
+                g->builtin && program.builtin_family(*g) == BuiltinFamily::Meta &&
+                g->name.starts_with("Type.");
+            const bool parametric_arg =
+                std::ranges::any_of(e.instance_call->args,
+                                    [](const Type& t) { return type_mentions_parameter(t); }) ||
+                (!e.args.empty() && e.args[0] && type_mentions_parameter(e.args[0]->type));
+            if (meta_type_query && parametric_arg) {
+                return true;
+            }
+            if (const_callee(e, true) != nullptr &&
+                std::ranges::any_of(e.instance_call->args,
+                                    [](const Type& t) { return type_mentions_parameter(t); })) {
+                return true;
+            }
+        }
         return std::any_of(e.args.begin(), e.args.end(),
-                           [](const auto& a) { return a && asks_generic_query(*a); });
+                           [this](const auto& a) { return a && asks_generic_query(*a); });
     }
     void static_assertion(E& e, bool keep_operands = false) {
         const bool wrong_count = e->args.size() != 2;
@@ -21130,19 +21150,23 @@ class Checker {
         }
         expression(e->args[0], Type{"bool"});
         const std::string& message = e->args[1]->text;
-        run_const_calls(e->args[0], "static_assert"); // L-7 slice 3: const fn calls
-        if (!e->args[0]->constant && reads_literal_part(*e->args[0])) {
-            // RF2.d.6 (D1099): a field / element of a composite constant (`P.x == 1`, its use a
-            // copied literal tree) folds through the interpreter; anything else stays E0835.
-            const auto hooks = const_generics();
-            const auto outcome = const_eval::expression(
-                *e->args[0], [&](const Expr& call) { return const_callee(call, false); }, &hooks);
-            if (outcome.error.empty() && outcome.value) {
-                e->args[0]->constant = *outcome.value;
+        const bool defer_generic =
+            keep_operands && current_function && asks_generic_query(*e->args[0]);
+        if (!defer_generic) {
+            run_const_calls(e->args[0], "static_assert"); // L-7 slice 3: const fn calls
+            if (!e->args[0]->constant && reads_literal_part(*e->args[0])) {
+                // RF2.d.6 (D1099): a field / element of a composite constant (`P.x == 1`, its use a
+                // copied literal tree) folds through the interpreter; anything else stays E0835.
+                const auto hooks = const_generics();
+                const auto outcome = const_eval::expression(
+                    *e->args[0], [&](const Expr& call) { return const_callee(call, false); },
+                    &hooks);
+                if (outcome.error.empty() && outcome.value) {
+                    e->args[0]->constant = *outcome.value;
+                }
             }
         }
-        if (!e->args[0]->constant && keep_operands && current_function &&
-            asks_generic_query(*e->args[0])) {
+        if (!e->args[0]->constant && defer_generic) {
             // UA2: the condition holds per instance (`!meta::has_hidden<Self>()` in a default
             // interface body); the program pass checks it at each conformance / concrete call.
             fn_static_assert_reqs.push_back(

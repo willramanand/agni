@@ -3540,6 +3540,9 @@ Type rebuild_array_type(Type element, const Type& template_array);
 Type substitute_array_length(const Program& program, Type element, const Type& array_type,
                              const std::function<const Type*(std::string_view)>& lookup,
                              Source* source, Span span);
+Type substitute_type_params(Program& program, const std::vector<GenericParam>& generics,
+                            const std::vector<Type>& args, const Type& t);
+const Function* const_callee_of(const Program& program, const Expr& call, bool any = false);
 bool const_argument(const Type& t);
 Wide const_argument_value(const Type& t);
 std::string const_argument_text(Wide value);
