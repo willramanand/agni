@@ -930,6 +930,50 @@ class ForwardBuilder {
         }
     }
 
+    static bool has_try(const Expr& e) {
+        if (e.kind == Expr::Try) {
+            return true;
+        }
+        for (const auto& arg : e.args) {
+            if (arg && has_try(*arg)) {
+                return true;
+            }
+        }
+        for (const auto& arm : e.arms) {
+            if (arm->guard && has_try(*arm->guard)) {
+                return true;
+            }
+            if (arm->body) {
+                for (const auto& inner : arm->body->statements) {
+                    if (inner && (has_try(inner->place) || has_try(inner->expr))) {
+                        return true;
+                    }
+                }
+            }
+            if (arm->expr && has_try(*arm->expr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    static bool has_try(const E& e) {
+        return e && has_try(*e);
+    }
+    void try_failure_branch() {
+        if (!has_active_defers()) {
+            return;
+        }
+        const uint32_t ok = block();
+        const uint32_t err = block();
+        edge(current, ok);
+        edge(current, err);
+        current = err;
+        emit({Step::ClearHeld});
+        close_to(-1);
+        emit({Step::ReturnFinish});
+        current = ok;
+    }
+
     void statement(const Stmt& st) {
         emit({Step::Enter, 0, &st});
         switch (st.kind) {
@@ -948,6 +992,9 @@ class ForwardBuilder {
         case Stmt::Binding:
             emit({Step::Simple, 0, &st});
             temporaries(st.expr);
+            if (has_try(st.expr)) {
+                try_failure_branch();
+            }
             declare(st.symbol);
             return;
         case Stmt::Defer:
@@ -960,6 +1007,9 @@ class ForwardBuilder {
             emit({Step::Simple, 0, &st});
             temporaries(st.place);
             temporaries(st.expr);
+            if (has_try(st.place) || has_try(st.expr)) {
+                try_failure_branch();
+            }
             // H2.1d: a `never` call ends the path; no return-time obligation checks run, the
             // following code starts in a block without predecessors (unreachable).
             if (st.kind == Stmt::Expression && st.expr->kind == Expr::Call && st.expr->terminates) {
@@ -990,6 +1040,9 @@ class ForwardBuilder {
             const uint32_t from = current, yes = block(), join = block();
             edge(from, yes);
             current = yes;
+            if (has_try(st.condition)) {
+                try_failure_branch();
+            }
             if (st.kind == Stmt::IfLet) {
                 open();
                 declare(st.symbol);
@@ -1015,9 +1068,16 @@ class ForwardBuilder {
             branch(ForwardBlock::Match, st);
             temporaries(*st.expr->args[0]);
             const uint32_t from = current, join = block();
+            bool checked_scrutinee_try = false;
             for (const auto& arm : st.expr->arms) {
                 current = block();
                 edge(from, current);
+                if (!checked_scrutinee_try) {
+                    checked_scrutinee_try = true;
+                    if (has_try(*st.expr->args[0])) {
+                        try_failure_branch();
+                    }
+                }
                 open();
                 for (int symbol : arm->symbols) {
                     declare(symbol);
@@ -1027,6 +1087,9 @@ class ForwardBuilder {
                     guard.arm = arm.get();
                     emit(guard);
                     temporaries(*arm->guard);
+                    if (has_try(*arm->guard)) {
+                        try_failure_branch();
+                    }
                 }
                 if (arm->body) {
                     statements(*arm->body);
@@ -1035,6 +1098,9 @@ class ForwardBuilder {
                     step.arm = arm.get();
                     emit(step);
                     temporaries(*arm->expr);
+                    if (has_try(*arm->expr)) {
+                        try_failure_branch();
+                    }
                 }
                 close();
                 edge(current, join);
@@ -1064,6 +1130,9 @@ class ForwardBuilder {
             }
             loops.push_back({exit, next, level});
             current = body;
+            if (has_try(st.condition)) {
+                try_failure_branch();
+            }
             statement(*st.body);
             emit({Step::ClearHeld});
             edge(current, next);

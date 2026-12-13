@@ -355,6 +355,20 @@ fn main(): i32 {
     }
     if (acc != 42) { return 5; }
 
+    // 4. Non-block defer wraps its own scope (drops/nested defers don't leak into outer scope)
+    var log_nb = 0;
+    {
+        var b = Buf { val: 7, flushed: 0, log: &raw mut log_nb };
+        defer unsafe { log_nb = log_nb * 10 + 9; }
+        defer if (true) {
+            let h = Holder { buf: &b, log: &raw mut log_nb };
+            defer unsafe { log_nb = log_nb * 10 + 4; }
+        }
+        defer var d = Holder { buf: &b, log: &raw mut log_nb };
+        b.push(1);
+    }
+    if (log_nb != 2429) { return 6; }
+
     return 42;
 }
 """
@@ -404,6 +418,33 @@ fn main(): i32 {
         self.check_reject(
             "defer_exit_moved_value",
             "module t; struct Item { v: i32; } fn see(x: &Item) {} fn main() { var a = new Item { v: 1 }; defer see(&a); let b = move a; discard move b; }\n",
+            ["E0201", "E0203"],
+        )
+        self.check_reject(
+            "defer_try_failure_edge_moved_value",
+            "module t; struct Item { v: i32; } enum E { bad, }\n"
+            "fn see(x: &Item) {}\n"
+            "fn take_and_fail(item: own Item): i32 fails E { discard move item; return err(.bad); }\n"
+            "fn f(): i32 fails E {\n"
+            "  var x = new Item { v: 1 };\n"
+            "  defer see(&x);\n"
+            "  let y = try take_and_fail(move x);\n"
+            "  x = new Item { v: 2 };\n"
+            "  return ok(y + x.v);\n"
+            "}\nfn main() {}\n",
+            ["E0201", "E0203"],
+        )
+        self.check_reject(
+            "defer_try_if_cond_failure_edge_moved_value",
+            "module t; struct Item { v: i32; } enum E { bad, }\n"
+            "fn see(x: &Item) {}\n"
+            "fn take_cond(item: own Item): bool fails E { discard move item; return err(.bad); }\n"
+            "fn f(): i32 fails E {\n"
+            "  var x = new Item { v: 1 };\n"
+            "  defer see(&x);\n"
+            "  if (try take_cond(move x)) { x = new Item { v: 2 }; } else { x = new Item { v: 3 }; }\n"
+            "  return ok(x.v);\n"
+            "}\nfn main() {}\n",
             ["E0201", "E0203"],
         )
 

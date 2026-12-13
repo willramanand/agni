@@ -8931,10 +8931,11 @@ class BorrowChecker {
                 break;
             }
             case Step::ReturnFinish: {
-                const auto& st = *step.stmt;
                 state.drop_deferred_if([](const Deferred& action) { return action.scope == -1; });
-                check_results(state, st.span,
-                              st.expr && st.expr->result_constructor && st.expr->text == ".err");
+                const bool error_exit =
+                    !step.stmt || (step.stmt->expr && step.stmt->expr->result_constructor &&
+                                   step.stmt->expr->text == ".err");
+                check_results(state, step.stmt ? step.stmt->span : function.span, error_exit);
                 defs_check();
                 return;
             }

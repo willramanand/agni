@@ -174,11 +174,21 @@ void Backend::cleanup_deferred(const Stmt& st) {
     fn.store(fn.boolean(false), deferred.flag);
     if (st.body) {
         const auto saved_temps = std::move(owned_temporaries);
+        const auto saved_pending = std::move(pending_temporaries);
         owned_temporaries.clear();
+        pending_temporaries.clear();
+        scopes.emplace_back();
         statement(*st.body);
+        if (!fn.ended()) {
+            cleanup_from(scopes.size() - 1);
+            jump(end);
+        } else {
+            fn.set_ended(false);
+        }
+        scopes.pop_back();
         owned_temporaries = std::move(saved_temps);
-    }
-    if (!fn.ended()) {
+        pending_temporaries = std::move(saved_pending);
+    } else if (!fn.ended()) {
         jump(end);
     } else {
         fn.set_ended(false);
