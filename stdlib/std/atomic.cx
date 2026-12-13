@@ -36,7 +36,7 @@ pub struct Atomic<T> impl unsafe Share, unsafe Transfer {
 }
 
 /// An atomic holding `value`.
-pub fn Atomic.new(value: T): Self {
+pub const fn Atomic.new(value: T): Self {
     return Atomic<T> { value: InteriorMut<T>.new(move value) };
 }
 

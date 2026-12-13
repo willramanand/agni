@@ -142,7 +142,7 @@ pub struct Uninit<linear T> {
 }
 
 /// A fresh slot; nothing is stored.
-pub fn Uninit.new(): Self {
+pub const fn Uninit.new(): Self {
     return uninit_value<Uninit<T>>();
 }
 
@@ -183,7 +183,7 @@ pub struct InteriorMut<linear T> {
 }
 
 /// Wraps `value`.
-pub fn InteriorMut.new(value: T): Self {
+pub const fn InteriorMut.new(value: T): Self {
     return InteriorMut<T> { value: move value };
 }
 

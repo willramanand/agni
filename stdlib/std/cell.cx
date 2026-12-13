@@ -14,7 +14,7 @@ pub struct Cell<T> {
 }
 
 /// A cell holding `value`.
-pub fn Cell.new(value: T): Self {
+pub const fn Cell.new(value: T): Self {
     return Cell<T> { inner: InteriorMut<T>.new(move value) };
 }
 

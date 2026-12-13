@@ -31,7 +31,7 @@ pub struct Once<T> {
 Once<T: Share + Transfer> impl unsafe Share;
 
 /// An empty once cell.
-pub fn Once.new(): Once<T> {
+pub const fn Once.new(): Once<T> {
     return Once<T> {
         state: Atomic<u32>.new(INCOMPLETE),
         value: InteriorMut<Uninit<T>>.new(Uninit<T>.new())

@@ -48,12 +48,15 @@ bool floating(const Type& t) {
 // and named (struct) types. A struct's fields are not checked here: any value built in a body comes
 // from the constructs the Subset admits, so a field the Machine cannot fill fails evaluation
 // (E0835 at the constant), not the run-time fn.
-bool runnable(const Type& t) {
+bool runnable(const Type& t, bool allow_type_param = false) {
+    if (allow_type_param && t.form == Type::Parameter) {
+        return true;
+    }
     if (t.form == Type::Array) {
-        return t.length != Type::unsized && t.element && runnable(*t.element);
+        return t.length != Type::unsized && t.element && runnable(*t.element, allow_type_param);
     }
     if (t.form == Type::Optional) {
-        return t.element && runnable(*t.element);
+        return t.element && runnable(*t.element, allow_type_param);
     }
     return t.form == Type::Named && t.name != "void" &&
            (scalar(t) || t.string_view() || (!t.integer() && !t.floating()));
@@ -196,6 +199,62 @@ struct Machine {
             charge(cells(v), at);
         }
         return v;
+    }
+    Value zero_value(const Type& t, Span at) {
+        tick(at);
+        if (t.form == Type::Array && t.element && t.length != Type::unsized) {
+            Value out;
+            if (t.length > 0) {
+                Value elem = zero_value(*t.element, at);
+                const uint64_t each = cells(elem);
+                if (each > step_budget / t.length) {
+                    charge(step_budget + 1, at);
+                }
+                charge(each * t.length, at);
+                out.parts.assign(static_cast<size_t>(t.length), std::move(elem));
+            }
+            return out;
+        }
+        if (t.form == Type::Optional) {
+            return Value{0};
+        }
+        if (t.form == Type::Named) {
+            if (t.integer() || t.floating() || t.name == "bool" || t.character()) {
+                return Value{0};
+            }
+            if (t.string_view()) {
+                Value out;
+                out.text = "";
+                return out;
+            }
+            if (generics && generics->program) {
+                const Program& prog = *generics->program;
+                if (prog.structures) {
+                    if (const auto it = prog.structures->find(t.name);
+                        it != prog.structures->end() && !it->second->c_union) {
+                        Value out;
+                        out.parts.reserve(it->second->fields.size());
+                        for (const auto& fld : it->second->fields) {
+                            out.parts.push_back(zero_value(fld.type, at));
+                        }
+                        return out;
+                    }
+                }
+                if (prog.enumerations) {
+                    if (const auto it = prog.enumerations->find(t.name);
+                        it != prog.enumerations->end() && !it->second->variants.empty()) {
+                        Value out{0};
+                        const Variant& v0 = it->second->variants[0];
+                        out.parts.reserve(v0.fields.size());
+                        for (const auto& fld : v0.fields) {
+                            out.parts.push_back(zero_value(fld.type, at));
+                        }
+                        return out;
+                    }
+                }
+            }
+        }
+        fail("uninit_value<" + display_type(t) + ">() cannot run in const fn evaluation", at);
     }
     Wide checked(Wide v, const Type& t, const std::string& op, Span at) {
         if (v < low_of(t) || v > high_of(t)) {
@@ -496,6 +555,10 @@ struct Machine {
                 if (const auto laid = generics->layout(e.text, concrete(e.cast_type))) {
                     return *laid;
                 }
+            }
+            if (e.text == "uninit_value") {
+                const Type target = generics ? concrete(e.cast_type) : e.cast_type.get();
+                return zero_value(target, e.span);
             }
             if (e.text == "type_id") {
                 const Type target = generics ? concrete(e.cast_type) : e.cast_type.get();
@@ -1033,6 +1096,7 @@ struct Machine {
 struct Subset {
     const Resolve& resolve;
     const Program* program = nullptr;
+    bool allow_type_param = false;
     std::optional<std::pair<Span, std::string>> found = std::nullopt;
     // Parameter and `let` / `var` symbols seen so far (bindings precede their uses).
     std::unordered_set<int> locals = {};
@@ -1055,7 +1119,7 @@ struct Subset {
         case Expr::Name:
             break;
         case Expr::Present:
-            if (e.args.size() != 1 || !e.args[0] || !runnable(e.type)) {
+            if (e.args.size() != 1 || !e.args[0] || !runnable(e.type, allow_type_param)) {
                 refuse(e.span, "this optional value");
                 return;
             }
@@ -1082,7 +1146,7 @@ struct Subset {
             break;
         case Expr::Member:
             if (e.field_indices.empty() || e.args.empty() || !e.args[0] ||
-                !runnable(e.args[0]->type)) {
+                !runnable(e.args[0]->type, allow_type_param)) {
                 refuse(e.span, "this field access");
                 return;
             }
@@ -1117,7 +1181,7 @@ struct Subset {
         case Expr::Initializer:
         case Expr::ArrayLiteral:
         case Expr::ArrayRepeat:
-            if (!runnable(e.type)) {
+            if (!runnable(e.type, allow_type_param)) {
                 refuse(e.span, "a literal of a type const fn v1 cannot hold");
                 return;
             }
@@ -1127,7 +1191,8 @@ struct Subset {
             // (a concrete one folded above).
             if (e.text == "type_id" || e.text == "meta_has_hidden" ||
                 e.text == "meta_fn_annotation" || e.text == "meta_fn_has_annotation" ||
-                e.text == "distinct_repr" || e.text == "enum_from_raw") {
+                e.text == "distinct_repr" || e.text == "enum_from_raw" ||
+                (e.text == "uninit_value" && runnable(e.cast_type.get(), allow_type_param))) {
                 return;
             }
             if (e.layout_query && (e.text == "size_of" || e.text == "align_of")) {
@@ -1145,13 +1210,13 @@ struct Subset {
             refuse(e.span, "a heap allocation");
             return;
         case Expr::Variant: // RF2.d.6 (D1098): payload fields walk below
-            if (!runnable(e.type)) {
+            if (!runnable(e.type, allow_type_param)) {
                 refuse(e.span, "this enum value");
                 return;
             }
             break;
         case Expr::Match:
-            if (e.args.empty() || !e.args[0] || !runnable(e.args[0]->type)) {
+            if (e.args.empty() || !e.args[0] || !runnable(e.args[0]->type, allow_type_param)) {
                 refuse(e.span, "a match over a value const fn v1 cannot hold (it matches enums "
                                "and integers)");
                 return;
@@ -1178,7 +1243,7 @@ struct Subset {
             refuse(e.span, "this expression");
             return;
         }
-        if (e.kind == Expr::Name && !runnable(e.type)) {
+        if (e.kind == Expr::Name && !runnable(e.type, allow_type_param)) {
             refuse(e.span, "a value of a type const fn v1 cannot hold (it runs integers, floats, "
                            "bools and structs / arrays of them)");
             return;
@@ -1210,7 +1275,8 @@ struct Subset {
             locals.insert(st.symbol);
             break;
         case Stmt::IfLet:
-            if (!runnable(st.type) || !st.condition || st.condition->type.reference()) {
+            if (!runnable(st.type, allow_type_param) || !st.condition ||
+                st.condition->type.reference()) {
                 refuse(st.span, "a borrowed or non-constant `if let`");
                 return;
             }
@@ -1317,13 +1383,14 @@ Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& re
 
 std::optional<std::pair<Span, std::string>>
 refused_construct(const Function& f, const Resolve& resolve, const Program* program) {
-    Subset subset{resolve, program};
-    if (!runnable(f.result)) {
+    const bool allow_owner_param = f.owner_generics > 0;
+    Subset subset{resolve, program, allow_owner_param};
+    if (!runnable(f.result, allow_owner_param)) {
         subset.refuse(f.span, "a result type const fn v1 cannot hold (it returns integers, "
                               "floats, bools and structs / arrays of them)");
     }
     for (const auto& p : f.parameters) {
-        if (!runnable(p.type)) {
+        if (!runnable(p.type, allow_owner_param)) {
             subset.refuse(f.span, "a parameter type const fn v1 cannot hold (it takes integers, "
                                   "floats, bools and structs / arrays of them)");
         }

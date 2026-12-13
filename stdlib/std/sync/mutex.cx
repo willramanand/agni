@@ -47,7 +47,7 @@ pub struct Mutex<linear T> {
 Mutex<T: Transfer> impl unsafe Share;
 
 /// An unlocked mutex holding `value`.
-pub fn Mutex.new(value: T): Self {
+pub const fn Mutex.new(value: T): Self {
     return Mutex<T> {
         state: Atomic<u32>.new(UNLOCKED),
         value: InteriorMut<T>.new(move value)
@@ -199,7 +199,7 @@ pub struct Condvar {
 }
 
 /// A condvar nobody waits on.
-pub fn Condvar.new(): Condvar {
+pub const fn Condvar.new(): Condvar {
     return Condvar { seq: Atomic<u32>.new(0) };
 }
 

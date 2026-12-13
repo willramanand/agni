@@ -583,7 +583,7 @@ MainThread<T> impl unsafe Share;
 MainThread<T> impl not Transfer;
 
 /// A main-thread cell holding `value` (const: fits a `static`).
-pub fn MainThread.new(value: T): Self {
+pub const fn MainThread.new(value: T): Self {
     return MainThread<T> {
         busy: Atomic<u32>.new(0),
         value: InteriorMut<T>.new(move value)
