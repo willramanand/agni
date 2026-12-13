@@ -640,8 +640,11 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
                     while (tail > i && (f.items[tail].info & is_comment) != 0) {
                         tail -= 1;
                     }
-                    if (tail > i && is(src, f.items[tail], ",") == false &&
-                        repeat_literal(src, f, i, last) == false) {
+                    if (tail > i && is(src, f.items[tail], ",") == false && is(
+                        src,
+                        f.items[tail],
+                        "..."
+                    ) == false && repeat_literal(src, f, i, last) == false) {
                         f.items[tail].info = f.items[tail].info | is_extra_comma;
                     }
                 }

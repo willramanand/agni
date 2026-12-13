@@ -671,6 +671,15 @@ RENDER_SNIPPETS = {
                                  b"    let b = size_of<u8*>() + size_of<const u8*>() + size_of<u8**>();\n"
                                  b"    let c = g<i32*?, u8*[2]>(1); let d = h<(u8*)>(2);\n"
                                  b"    let e = (a < b * c) == (d > 1); let k = a < b * c;\n}\n"),
+    # L8.3: pointer & associated-type pointer type arguments round-trip identically in fmt-cx/C++
+    # and reformat cleanly under all wrapping / trailing_commas modes.
+    "render-pointer-type-args-assoc": (b"module m;\ninterface Io { type Out; }\n"
+                                       b"fn f<T: Io>() {\n"
+                                       b"    let a = g<T.Out*, const T.Out*, (const T.Out*)?>(x);\n"
+                                       b"    let b = p.cast<u8*>().cast<const u8*>().cast<(const u8*)?>();\n"
+                                       b"    let c = size_of<Box<Box<u8*>*>>();\n"
+                                       b"}\n"
+                                       b"fn Io.m(self: &Self) { let d = g<Self.Out*, extern C fn(const u8*, ...): u8*?>(1); }\n"),
     "reject-extern-abi": b"module m;\nstruct S { a: extern Rust fn(); }\n",
     "reject-extern-no-fn": b"module m;\nstruct S { a: extern C i32; }\n",
     # S1.8b gap sweep: C++ E0004 chained comparisons (`a < b * c > (d)` is one), E0003
@@ -682,7 +691,7 @@ RENDER_SNIPPETS = {
     # S1.8b slice 2: built-in directives (C++ `annotations::table`): attach kinds, argument
     # forms (power of two, `0x1_0`, const names, texts), stacks with `@target`, field stacks,
     # `@build::embed` expressions; refusals mirror C++ E0801 / E0802 / E0803 / E0901 / E0122.
-    "render-directives": (b"module m;\n@link::name(\"type\")\npub extern C fn type_(x: c_int): c_int;\n"
+    "render-directives": (b"module m;\n@link::name(\"type\")\n@link::library(\"m\", \"dl\")\npub extern C fn type_(x: c_int): c_int;\n"
                           b"@link::name(\"g\") extern C let g: c_int;\n@link::name(\"h\") export C fn h() {}\n"
                           b"@target::os(\"windows\") @link::dllimport @link::name(\"w\") pub extern C let w: c_int;\n"
                           b"@layout::align(16) struct S { @layout::align(8) a: u8; b: u32; }\n"

@@ -958,7 +958,7 @@ const arg_tag_list: u32 = 12;
 // Registry row number (1-based) of `@space::name`, 0 when unknown (C++ E0801). Row n is the
 // n-th name here; `directive_row` holds its columns.
 fn directive(src: StringView, space: lex::Token, name: lex::Token): u32 {
-    let rows = " layout::align layout::packed layout::bits layout::gpu layout::vec layout::cb_element link::dllimport link::name build::embed build::embed_text runtime::lang_item runtime::builtin runtime::print codegen::target_feature runtime::panic meta::annotation meta::fields test::tag test::serial build::embed_dir ".bytes();
+    let rows = " layout::align layout::packed layout::bits layout::gpu layout::vec layout::cb_element link::dllimport link::name build::embed build::embed_text runtime::lang_item runtime::builtin runtime::print codegen::target_feature runtime::panic meta::annotation meta::fields test::tag test::serial build::embed_dir link::library ".bytes();
     let s = space.end - space.start;
     let n = name.end - name.start;
     var row: u32 = 0;
@@ -1012,6 +1012,7 @@ fn directive_row(row: u32): u32 {
         17 => (to_struct | to_c_struct) | (to_struct | to_c_struct) << 12 | arg_meta_fields << 24,
         18 => to_test | to_test << 12 | arg_tag_list << 24,
         19 => to_test | to_test << 12 | arg_none << 24,
+        21 => (to_c_function | to_static) | (to_c_function | to_static) << 12 | arg_feature_list << 24,
         _ => to_expression | to_expression << 12 | arg_embed_path << 24,
     };
 }
@@ -3901,6 +3902,12 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
             "("
         ))) {
             // H9.2: a C variadic pointer type's `...` (`extern C fn(A, ...)`).
+        } else if (is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 && (is(
+            src,
+            before,
+            "Self"
+        ) || type_parameter(src, p, before))) {
+            // RF2.d.6 (F-045): `B.Cl` an associated type of `Self` or a type parameter.
         } else if (kind != 1 && kind != 6 && is(src, t, "::") == false && (scan_result_colon(
             src,
             t,

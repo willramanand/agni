@@ -499,7 +499,8 @@ class Formatter {
                         while (tail > i && items[tail].comment) {
                             --tail;
                         }
-                        if (tail > i && items[tail].text != "," && !repeat_literal(i, last)) {
+                        if (tail > i && items[tail].text != "," && items[tail].text != "..." &&
+                            !repeat_literal(i, last)) {
                             extra_commas.insert(tail);
                         }
                     }

@@ -496,8 +496,8 @@ static int run_compiler(int argc, char** argv) {
     bool json = false, release = false, trace_resources = false, emit_llvm = false,
          emit_obj = false, doc_check = false, lint_check = false, deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
-    fs::path input, output, timings_path, module_root, source_plan_path, doc_out, std_root,
-        layout_path;
+    fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
+        std_root, layout_path;
     bool human_format = false, html_format = false, doc_command = false;
     fs::path cache_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx") / "compiler";
     Source source{"<command>", "", {}};
@@ -824,6 +824,13 @@ static int run_compiler(int argc, char** argv) {
                 output = value();
             } else if (arg == "--timings") {
                 timings_path = value();
+            } else if (arg == "--emit-deps") {
+                emit_deps_path = value();
+            } else if (arg.starts_with("--emit-deps=")) {
+                emit_deps_path = arg.substr(12);
+                if (emit_deps_path.empty()) {
+                    source.fail("E0005", "missing value after --emit-deps=", {0, 0});
+                }
             } else if (arg == "--emit-layout") {
                 layout_path = value(); // H3.1b3 (D703): layout oracle input (D-C54)
             } else if (arg == "--module-root") {
@@ -1331,6 +1338,7 @@ static int run_compiler(int argc, char** argv) {
             output.empty() ? fs::path{} : fs::absolute(output).lexically_normal();
         request.cache_root = cache_root;
         request.timings_path = timings_path;
+        request.emit_deps_path = emit_deps_path;
         request.source_plan_path = source_plan_path;
         request.source_plan = source_plan.get();
         request.target = selected;
@@ -1393,12 +1401,22 @@ static int run_compiler(int argc, char** argv) {
                               : "[cache] noop skipped: fast path disabled by build options or "
                                 "environment\n");
         }
+        auto write_depfile = [&](std::string_view dep_target, const std::vector<std::string>& deps) {
+            if (emit_deps_path.empty()) {
+                return;
+            }
+            if (!emit_deps_path.parent_path().empty()) {
+                fs::create_directories(emit_deps_path.parent_path());
+            }
+            write_file(emit_deps_path, format_depfile(dep_target, deps));
+        };
         if (input_hit) {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }
+            write_depfile(input_hit->output.string(), input_hit->dep_inputs);
             if (const auto record = environment_value("CRUX_INTERNAL_BUILD_RECORD");
                 record && !record->empty()) {
                 write_file(*record, build_record_header(fs::absolute(input_hit->output), true));
@@ -2182,6 +2200,39 @@ static int run_compiler(int argc, char** argv) {
         if (!timings_path.empty() && protects_input(timings_path)) {
             source.fail("E0005", "timings must not overwrite an input source", {0, 0});
         }
+        if (!emit_deps_path.empty() && protects_input(emit_deps_path)) {
+            source.fail("E0005", "depfile must not overwrite an input source", {0, 0});
+        }
+        auto collect_program_deps = [&](const std::vector<InputFile>& extra_files = {},
+                                        const fs::path& extra_runtime = {}) {
+            std::vector<std::string> deps;
+            deps.reserve(program.units.size() + extra_files.size() + link_archives.size() + 3);
+            for (const auto& unit : program.units) {
+                deps.push_back(unit->source->path);
+                for (const auto& file : unit->embedded) {
+                    deps.push_back(file.path);
+                }
+            }
+            const auto notices_path = third_party_notices_path(output);
+            for (const auto& file : extra_files) {
+                if (file.path != notices_path) {
+                    deps.push_back(file.path);
+                }
+            }
+            if (!extra_runtime.empty()) {
+                deps.push_back(extra_runtime.string());
+            }
+            if (!source_plan_path.empty()) {
+                deps.push_back(fs::absolute(source_plan_path).lexically_normal().string());
+            }
+            if (!test_modules_path.empty()) {
+                deps.push_back(fs::absolute(test_modules_path).lexically_normal().string());
+            }
+            for (const auto& archive : link_archives) {
+                deps.push_back(archive);
+            }
+            return deps;
+        };
         if (!layout_path.empty() && protects_input(layout_path)) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
@@ -2389,6 +2440,9 @@ static int run_compiler(int argc, char** argv) {
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }
+            if (!emit_deps_path.empty()) {
+                write_depfile(emit_deps_path.string(), collect_program_deps());
+            }
             // Phase 4A: cache the checked Program for warm daemon `check` root-rechecks too
             // (happens before `partition()`, so zero post-partition mutations!).
             auto program_has_async = [&]() {
@@ -2495,6 +2549,9 @@ static int run_compiler(int argc, char** argv) {
         if (!timings_path.empty() && same_path(output, timings_path)) {
             source.fail("E0005", "executable and timings destinations must differ", {0, 0});
         }
+        if (!emit_deps_path.empty() && same_path(output, emit_deps_path)) {
+            source.fail("E0005", "executable and depfile destinations must differ", {0, 0});
+        }
         if (!output.parent_path().empty()) {
             fs::create_directories(output.parent_path());
         }
@@ -2594,6 +2651,9 @@ static int run_compiler(int argc, char** argv) {
             checks["code_generation"] = "passed";
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
+            }
+            if (!emit_deps_path.empty()) {
+                write_depfile(output.string(), collect_program_deps());
             }
             source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
             if (!json) {
@@ -4720,6 +4780,7 @@ static int run_compiler(int argc, char** argv) {
         std::vector<Digest> saved_source_digests;
         // P1c 15 (D42): the input manifest, written last: it vouches for the CGU manifest and
         // the executable now on disk. Builds that bypass the store leave none behind.
+        std::vector<InputFile> vendor_files;
         {
             if (request_slot != slot) {
                 check_cache_links(cache_root, request_slot);
@@ -4733,7 +4794,6 @@ static int run_compiler(int argc, char** argv) {
             // D-C38 (D-C36 follow-up): a vendored build records the vendored install files, the
             // archives it linked and its notices file as inputs, so an unchanged vendored build
             // takes the no-op too; any of them unreadable -> no manifest (CGU-hit path).
-            std::vector<InputFile> vendor_files;
             bool vendor_recorded = true;
             if (use_store && !vendor_needed.empty()) {
                 const auto vendor_dir = vendor_root();
@@ -4839,6 +4899,10 @@ static int run_compiler(int argc, char** argv) {
         output_lock.reset();
         if (!timings_path.empty()) {
             write_file(timings_path, timings.json(llvm_loaded()));
+        }
+        if (!emit_deps_path.empty()) {
+            write_depfile(output.string(),
+                          collect_program_deps(vendor_files, placed_dev_deps_runtime));
         }
         source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
         if (command == "run") {

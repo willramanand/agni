@@ -769,9 +769,8 @@ fn run_stdin(
         try io::eprintln($"needs formatting: {n}");
         return ok(1);
     }
-    var out = io::BufWriter.new(io::stdout());
+    var out = io::stdout();
     try io::write_all(&mut out, formatted);
-    try out.flush();
     return ok(0);
 }
 

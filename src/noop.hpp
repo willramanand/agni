@@ -182,6 +182,7 @@ struct NoopRequest {
     std::filesystem::path requested_output;  // absolute, lexically normal; empty = default
     std::filesystem::path cache_root;        // as passed
     std::filesystem::path timings_path;      // empty = none
+    std::filesystem::path emit_deps_path;    // L1.4: empty = none
     std::filesystem::path source_plan_path;  // empty = none
     const SourcePlan* source_plan = nullptr; // the plan as cruxc resolves it
     const TargetDescription* target = nullptr;
@@ -268,7 +269,12 @@ bool noop_allowed(const NoopRequest& request);
 struct NoopHit {
     std::filesystem::path output;
     uint64_t cgus = 0;
+    std::vector<std::string> dep_inputs;
 };
+
+// L1.4: formats a Makefile / Ninja `.d` depfile (`target: \\\n  dep1 ...`) escaping spaces,
+// tabs, `#`, `$`, and non-drive `:` in the target, deduplicating `deps` in first-seen order.
+std::string format_depfile(std::string_view target, const std::vector<std::string>& deps);
 // The hit check, measured as stage `input_manifest`: context, recorded sources (size + keyed
 // digest), replayed probes, then the executable and CGU manifest under the output lock. Any
 // difference or exception is a miss (nullopt). `secret` and `entry_read` keep what was read for

@@ -945,42 +945,50 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // The destinations this build would refuse (the slow path reports them). A recorded source
     // is unchanged (checked above), so it can be the timings file only when their sizes match:
     // same_path (several file-system calls) runs for those alone, not per recorded file.
-    if (!request.timings_path.empty()) {
-        const auto& timings_path = request.timings_path;
-        if (!request.source_plan_path.empty() &&
-            same_path(timings_path, request.source_plan_path)) {
-            note("timings path conflicts with build input or output: " + timings_path.string());
-            return std::nullopt;
+    auto check_side_path = [&](const fs::path& dest, std::string_view label) -> bool {
+        if (dest.empty()) {
+            return true;
+        }
+        if (!request.source_plan_path.empty() && same_path(dest, request.source_plan_path)) {
+            note(std::string(label) + " path conflicts with build input or output: " +
+                 dest.string());
+            return false;
         }
         if (request.source_plan) {
             for (const auto& [id, package] : request.source_plan->packages) {
                 (void)id;
-                if (!package.entry.empty() && same_path(timings_path, package.entry)) {
-                    note("timings path conflicts with build input or output: " +
-                         timings_path.string());
-                    return std::nullopt;
+                if (!package.entry.empty() && same_path(dest, package.entry)) {
+                    note(std::string(label) + " path conflicts with build input or output: " +
+                         dest.string());
+                    return false;
                 }
             }
         }
         std::error_code absent;
-        const auto timings_size = fs::file_size(timings_path, absent);
+        const auto dest_size = fs::file_size(dest, absent);
         if (!absent) {
             for (const auto& file : recorded->files) {
-                if (file.size == timings_size && same_path(timings_path, file.path)) {
-                    note("timings path conflicts with build input or output: " +
-                         timings_path.string());
-                    return std::nullopt;
+                if (file.size == dest_size && same_path(dest, file.path)) {
+                    note(std::string(label) + " path conflicts with build input or output: " +
+                         dest.string());
+                    return false;
                 }
             }
-        } else if (fs::exists(timings_path)) {
+        } else if (fs::exists(dest)) {
             // Not a regular file (a directory, a broken link): let the slow path decide.
-            note("timings path is not a regular file: " + timings_path.string());
-            return std::nullopt;
+            note(std::string(label) + " path is not a regular file: " + dest.string());
+            return false;
         }
-        if (same_path(recorded_output, timings_path)) {
-            note("timings path conflicts with build input or output: " + timings_path.string());
-            return std::nullopt;
+        if (same_path(recorded_output, dest)) {
+            note(std::string(label) + " path conflicts with build input or output: " +
+                 dest.string());
+            return false;
         }
+        return true;
+    };
+    if (!check_side_path(request.timings_path, "timings") ||
+        !check_side_path(request.emit_deps_path, "emit-deps")) {
+        return std::nullopt;
     }
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
@@ -1022,9 +1030,89 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (explain) {
         *explain += timings.counters.explain_objects();
     }
-    return NoopHit{recorded_output, recorded->cgu_count};
+    std::vector<std::string> dep_inputs;
+    dep_inputs.reserve(recorded->files.size() + request.link_archives.size() + 2);
+    const std::string notices_file =
+        (recorded_output.parent_path() / (recorded_output.filename().string() + ".THIRD_PARTY_NOTICES.txt"))
+            .string();
+    for (const auto& file : recorded->files) {
+        if (file.path != notices_file) {
+            dep_inputs.push_back(file.path);
+        }
+    }
+    if (!request.source_plan_path.empty()) {
+        dep_inputs.push_back(fs::absolute(request.source_plan_path).lexically_normal().string());
+    }
+    for (const auto& archive : request.link_archives) {
+        dep_inputs.push_back(archive);
+    }
+    return NoopHit{recorded_output, recorded->cgu_count, std::move(dep_inputs)};
 }
 } // namespace
+
+namespace {
+std::string escape_depfile_path(std::string_view path, bool is_target) {
+    std::string out;
+    out.reserve(path.size() + 8);
+    size_t backslashes = 0;
+    auto flush_bs = [&](size_t mult) {
+        for (size_t k = 0; k < backslashes * mult; ++k) {
+            out.push_back('\\');
+        }
+        backslashes = 0;
+    };
+    for (size_t i = 0; i < path.size(); ++i) {
+        const char c = path[i];
+        if (c == '\\') {
+            ++backslashes;
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '#') {
+            flush_bs(2);
+            out.push_back('\\');
+            out.push_back(c);
+        } else if (c == ':' && is_target) {
+            const bool win_drive =
+                (i == 1 && backslashes == 0 &&
+                 ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) &&
+                 i + 1 < path.size() && (path[i + 1] == '/' || path[i + 1] == '\\'));
+            if (win_drive) {
+                flush_bs(1);
+                out.push_back(':');
+            } else {
+                flush_bs(2);
+                out.push_back('\\');
+                out.push_back(':');
+            }
+        } else if (c == '$') {
+            flush_bs(1);
+            out.append("$$");
+        } else {
+            flush_bs(1);
+            out.push_back(c);
+        }
+    }
+    flush_bs(2);
+    return out;
+}
+} // namespace
+
+std::string format_depfile(std::string_view target, const std::vector<std::string>& deps) {
+    std::string out = escape_depfile_path(target, true);
+    out.push_back(':');
+    std::vector<std::string_view> seen;
+    seen.reserve(deps.size());
+    for (const auto& dep : deps) {
+        if (dep.empty() || std::find(seen.begin(), seen.end(), dep) != seen.end()) {
+            continue;
+        }
+        seen.push_back(dep);
+        out.append(" \\\n  ");
+        out.append(escape_depfile_path(dep, false));
+    }
+    out.push_back('\n');
+    return out;
+}
 
 std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
                                   std::optional<Digest>& secret,
