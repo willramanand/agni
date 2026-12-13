@@ -26,13 +26,14 @@ cairn/registry/                 # Cloudflare Worker project (TypeScript + Wrangl
     0001_init.sql               # D1 schema (users, tokens, packages, versions, owners, rate_limits, audit_log)
   src/
     index.ts                    # Worker entry + routing
-    auth.ts                     # GitHub OAuth flow + Bearer SHA-256 token verification & scope checks
-    tar_validate.ts             # Bounded .tar.gz decompress + header security validation + BLAKE3/SHA-256
-    sparse_index.ts             # D1 -> deterministic sparse index NDJSON generator + R2 CAS write
+    auth.ts                     # GitHub OAuth + Device Flow + PKCE code exchange + Bearer SHA-256 verification
+    tar_validate.ts             # Bounded .tar.gz decompress + path/Windows/symlink checks + BLAKE3/SHA-256
+    sparse_index.ts             # D1 -> TS SemVer 2.0.0 sort + R2 head()/etagMatches CAS write
     routes/
+      auth.ts                   # /auth/github/{start,callback}, /api/v1/auth/{exchange,device/*}
       packages.ts               # PUT publish, POST yank/unyank, GET metadata
       owners.ts                 # GET/POST/DELETE package owners
-      tokens.ts                 # POST/GET/DELETE API tokens
+      tokens.ts                 # OAuth-session-only POST/GET/DELETE API tokens + bearer self-revoke
   test/
     publish.test.ts             # @cloudflare/vitest-pool-workers Miniflare suite
 ```
@@ -96,11 +97,11 @@ CREATE INDEX idx_tokens_user ON tokens(user_id);
 
 CREATE TABLE packages (
     name TEXT PRIMARY KEY,
+    canonical_name TEXT NOT NULL UNIQUE,  -- e.g. '-' normalized to '_' (`foo-bar` == `foo_bar`)
     description TEXT NOT NULL DEFAULT '',
     repository TEXT NOT NULL DEFAULT '',
     license TEXT NOT NULL DEFAULT '',
     homepage TEXT NOT NULL DEFAULT '',
-    index_generation INTEGER NOT NULL DEFAULT 0, -- monotonic CAS counter for R2 index writes
     created_by INTEGER NOT NULL REFERENCES users(id),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -109,10 +110,6 @@ CREATE TABLE packages (
 CREATE TABLE versions (
     package_name TEXT NOT NULL REFERENCES packages(name) ON DELETE RESTRICT,
     version TEXT NOT NULL,                -- canonical SemVer 2.0.0 string
-    semver_major INTEGER NOT NULL,
-    semver_minor INTEGER NOT NULL,
-    semver_patch INTEGER NOT NULL,
-    semver_pre TEXT NOT NULL DEFAULT '',
     archive_sha256 TEXT NOT NULL,         -- 64-hex SHA-256 of exact .tar.gz bytes in R2
     tree_blake3 TEXT NOT NULL,            -- 64-hex BLAKE3 tree_checksum() of unpacked tree
     size_bytes INTEGER NOT NULL,
@@ -126,7 +123,7 @@ CREATE TABLE versions (
     published_at TEXT NOT NULL,
     PRIMARY KEY (package_name, version)
 );
-CREATE INDEX idx_versions_pkg ON versions(package_name, semver_major, semver_minor, semver_patch);
+CREATE INDEX idx_versions_pkg ON versions(package_name, published_at);
 
 CREATE TABLE owners (
     package_name TEXT NOT NULL REFERENCES packages(name) ON DELETE CASCADE,
@@ -140,9 +137,18 @@ CREATE INDEX idx_owners_user ON owners(user_id);
 
 CREATE TABLE oauth_states (
     state_hash TEXT PRIMARY KEY,          -- SHA-256(256-bit state)
-    pkce_challenge TEXT NOT NULL,         -- S256 code challenge sent to GitHub or loopback verifier binding
+    pkce_challenge TEXT NOT NULL,         -- S256 code challenge sent to CLI PKCE verifier binding
     loopback_port INTEGER,                -- non-null for `clynx login` localhost callback (1024..65535)
     expires_at INTEGER NOT NULL,          -- Unix seconds (TTL = 600s)
+    consumed_at INTEGER
+);
+
+CREATE TABLE oauth_codes (
+    code_hash TEXT PRIMARY KEY,           -- SHA-256(single-use 256-bit CLI exchange code)
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pkce_challenge TEXT NOT NULL,         -- S256 challenge copied from oauth_states
+    loopback_port INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,          -- short TTL = 60s
     consumed_at INTEGER
 );
 
@@ -174,14 +180,17 @@ CREATE INDEX idx_audit_pkg_time ON audit_log(package_name, created_at);
    - Worker registers one GitHub OAuth App (`https://pkg.willram.dev/auth/github/callback`) requesting **only `read:user`** (no email, org, or repo write permissions).
    - `GET /auth/github/start`: generates 256-bit random `state` + PKCE `S256` challenge, stores `SHA-256(state)` and optional loopback port (`127.0.0.1:<port>`) in `oauth_states` (`TTL = 600s`), redirects to `https://github.com/login/oauth/authorize`.
    - `GET /auth/github/callback`: atomically marks `oauth_states` consumed (`consumed_at IS NULL AND expires_at > now`), rejects reused/expired states with `400`, exchanges code with GitHub, fetches `https://api.github.com/user` (keyed off immutable numeric `id`, refreshing `github_login`), upserts `users`.
-   - For browser token minting, displays a single-view HTML page using strict CSP + `escape_js_string`-equivalent HTML escaping; for `clynx login` CLI, redirects once to `http://127.0.0.1:<port>/callback?token=...&state=...` bound to the local session `state`!
-2. **Bearer Token Format & Storage**:
+   - **Browser vs CLI Login (No Bearer Tokens in URLs)**:
+     - **Browser session**: sets a short-lived HMAC-signed `HttpOnly; Secure; SameSite=Lax` OAuth session cookie plus CSRF double-submit token so users can manage/mint tokens in browser UI with strict CSP + `escape_js_string`-equivalent escaping.
+     - **`clynx login` (loopback PKCE)**: NEVER puts `?token=` in any redirect URL (preventing exposure in browser history, proxy logs, and localhost capture). Instead, `/auth/github/callback` inserts a single-use 60-second exchange code into `oauth_codes` bound to `(pkce_challenge, loopback_port)` and redirects to `http://127.0.0.1:<port>/callback?code=<opaque>&state=<state>`. CLI verifies `state` and calls **`POST /api/v1/auth/exchange`** over HTTPS TLS with `{ code, code_verifier, loopback_port, token_name, scopes }`; the Worker atomically consumes `oauth_codes`, verifies `SHA-256(code_verifier) == pkce_challenge`, mints the scoped bearer token, and returns it once in the `no-store` JSON body.
+     - **Headless / SSH (`clynx login --device`)**: supports **GitHub Device Flow** (`POST /api/v1/auth/device/start` -> user completes GitHub user-code verification -> `POST /api/v1/auth/device/poll` returns scoped token once over TLS) as well as `clynx login --token` reading a pre-minted token from stdin/prompt.
+2. **Bearer Token Format, Privilege Boundaries & Storage**:
    - Raw token: `clynx_` + `Base64URL-nopad(32 OS-random bytes)` (total length 49 chars).
    - Worker receives `Authorization: Bearer <token>`, verifies length/prefix, hashes via WebCrypto `SHA-256`, queries `tokens` (`token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now)`), updates `last_used_at` (throttled), and authorizes required scopes:
      - `publish`: upload new `(name, version)` via `PUT /api/v1/packages/<name>/<version>`.
      - `yank`: toggle yank state via `POST /api/v1/packages/<name>/<version>/{yank,unyank}`.
      - `owner`: add/remove package co-owners (`POST/DELETE /api/v1/packages/<name>/owners`).
-     - Token mint/list/revoke endpoints (`POST/GET/DELETE /api/v1/tokens`) require interactive OAuth session or `owner`-scoped token management check.
+     - **No bearer-token mint escalation**: `POST /api/v1/tokens` and `GET /api/v1/tokens` require an active **CSRF-protected interactive OAuth session cookie** (or completing `POST /api/v1/auth/exchange` / Device Flow) — **bearer API tokens (`clynx_...`) are strictly forbidden (`403`) from minting or listing tokens**, preventing scope/TTL escalation if a scoped token leaks. (`DELETE /api/v1/tokens/:id` permits an OAuth session OR self-revocation of the caller's own presented token hash.)
 3. **Client Credential Storage**:
    - Stored in `<config_dir>/credentials.toml` (`%APPDATA%\clynx\credentials.toml` on Windows; `$XDG_CONFIG_HOME/clynx/credentials.toml` or `~/.config/clynx/credentials.toml` on POSIX; overridden by `$CLYNX_HOME/credentials.toml`).
    - File permissions enforced strictly (`0600` on POSIX, owner-only ACL via `SetNamedSecurityInfoW` / explicit DACL on Windows; refusal with `PKG0003` if existing file is group/world-readable on POSIX).
@@ -201,10 +210,12 @@ token = "clynx_..."
 
 | Method & Path | Scope / Auth | Behavior |
 |---|---|---|
+| `POST /api/v1/auth/exchange` | Single-use PKCE `code` + `code_verifier` | Exchanges CLI loopback code for one scoped bearer token (`Cache-Control: no-store`). |
+| `POST /api/v1/auth/device/start` & `poll` | GitHub Device Flow | Headless/SSH CLI login returning one scoped bearer token upon user approval. |
 | `GET /api/v1/whoami` | Any valid bearer token | Returns `{ "github_login", "scopes", "expires_at" }`. |
-| `POST /api/v1/tokens` | Active OAuth session or management auth | Mints new scoped token (`name`, `scopes`, optional `ttl_days`); returns raw token once. |
-| `GET /api/v1/tokens` | Active OAuth session | Lists `id`, `name`, `token_prefix`, `scopes`, `expires_at`, `last_used_at`, `revoked_at`. |
-| `DELETE /api/v1/tokens/:id` | Token owner | Sets `revoked_at = now` and writes `audit_log`. |
+| `POST /api/v1/tokens` | CSRF-protected OAuth session ONLY | Mints new scoped token (`name`, `scopes`, optional `ttl_days`); bearer tokens `403`; returns raw token once. |
+| `GET /api/v1/tokens` | CSRF-protected OAuth session ONLY | Lists `id`, `name`, `token_prefix`, `scopes`, `expires_at`, `last_used_at`, `revoked_at`. |
+| `DELETE /api/v1/tokens/:id` | OAuth session OR caller's own token | Sets `revoked_at = now` and writes `audit_log`. |
 | `PUT /api/v1/packages/:name/:version` | `publish` scope + (`new package` OR existing `owner`) | Validates tarball + manifest, stores immutable R2 archive, inserts D1 version, updates R2 sparse index, writes `audit_log`. |
 | `POST /api/v1/packages/:name/:version/yank` | `yank` scope + package `owner` | Sets `yanked = 1` (optional `reason`), regenerates R2 sparse index. `404` if unknown. |
 | `POST /api/v1/packages/:name/:version/unyank` | `yank` scope + package `owner` | Sets `yanked = 0`, clears `yanked_reason`, regenerates R2 sparse index. |
@@ -217,24 +228,24 @@ token = "clynx_..."
 All uploaded payloads are untrusted:
 
 1. **Package Name & Version**:
-   - Name: `1..=64` ASCII bytes matching `^[a-z][a-z0-9_-]*$`, cannot end with `-` or `_`, cannot contain `--` or `__`, and cannot equal reserved identifiers (`std`, `core`, `c`, `main`, `test`, `clynx`, `crux`). Reject `PKG`-style squatting tricks by canonicalizing lookup names against lowercase `[a-z0-9_]` (`-` and `_` normalized only for collision warning/squat check, exact ASCII lowercase required).
+   - Name: `1..=64` ASCII bytes matching `^[a-z][a-z0-9_-]*$`, cannot end with `-` or `_`, cannot contain `--` or `__`, and cannot equal reserved identifiers (`std`, `core`, `c`, `main`, `test`, `clynx`, `crux`). Rejects `foo-bar` / `foo_bar` typosquatting cleanly at the database level via `canonical_name TEXT NOT NULL UNIQUE` (`canonical_name = name.replace('-', '_')`) on `packages` (`409` if canonical collision with a package owned by a different user).
    - Version: strict SemVer 2.0.0 (`X.Y.Z` or `X.Y.Z-pre`, no `+build` metadata disambiguation ambiguity). Existing `(name, version)` returns `409 Conflict` unconditionally — **versions are strictly immutable, even after yank**.
 2. **Body & Decompression Bounds**:
    - Reject `Content-Length` or streamed body `> 10 MiB` (`10 * 1024 * 1024`) with `413 Payload Too Large`.
    - Stream gunzip with bounded output `<= 64 MiB` (`64 * 1024 * 1024`), max entries `<= 4096`, max single regular file `<= 16 MiB` (prevents gzip decompression bombs inside the Worker isolate).
 3. **Tar Entry Security Rules**:
    - Accept **only** POSIX ustar regular files (`'0'` / `'\0'`) and directories (`'5'`); optionally allow PAX extended headers (`'x'`) strictly bounded to `<= 8 KiB` for UTF-8 path/size overrides and reject PAX global headers (`'g'`), symlinks (`'2'`), hardlinks (`'1'`), device nodes, FIFOs, and sparse extensions.
-   - Normalize and validate every entry path: relative non-empty POSIX path, no leading `/` or `./` prefix escape, no `\`, no `:`, no `..` segment, no control bytes, no NUL, case-insensitive duplicate path check (prevents Windows/macOS case-collision attacks on extraction).
+   - Normalize and validate every entry path: relative non-empty POSIX path, no leading `/` or `./` prefix escape, no `\`, no `:`, no `..` segment, no control bytes, no NUL, no trailing dot `.` or trailing space `' '` on any segment, **reject Windows reserved device names** across every segment stem (case-insensitive, stripping optional extension: `CON`, `PRN`, `AUX`, `NUL`, `COM1`..`COM9`, `LPT1`..`LPT9`), and case-insensitive duplicate path check (prevents cross-platform extraction collisions).
    - Reject forbidden paths inside published tarballs (`.git/`, `.clynx/`, `.crux/`, `.env*`).
 4. **Manifest Verification**:
    - Archive MUST contain root `clynx.toml` (`<= 256 KiB`).
    - Parsed `[package].name` and `[package].version` MUST match `:name` and `:version` route params.
    - All dependencies in `[dependencies]` MUST reference registry dependencies (`foo = "^1.2"` or `{ version = "...", registry = ... }`) — **reject local `path = ...` or `git = ...` dependencies** in published registry packages (`400 Bad Request`, keeping published transitive graphs self-contained and auditable, matching Cargo/crates.io rules).
 5. **Cryptographic Digests & Atomic Commit Sequence**:
-   - Compute `archive_sha256` over raw uploaded `.tar.gz` bytes (verify against optional `X-Archive-Sha256` client header) and deterministic `tree_blake3` over sorted `(relative_path, size, bytes)` of regular files (identical algorithm to `tree_checksum()` in `src/git_source.cpp`).
-   - Conditional R2 put to `archives/<name>/<version>/<sha256>.tar.gz` (`onlyIf: { etagDoesNotMatch: '*' }`).
-   - D1 transaction inserts `packages` (if new, `index_generation = 0`), `owners` (if new), `versions`, `audit_log`, and bumps `packages.index_generation`.
-   - Rebuild full NDJSON body for `<name>` from D1 `versions` ordered by `(semver_major, semver_minor, semver_patch, semver_pre)`, put to `index/<prefix>/<name>` using R2 `customMetadata: { generation }` / serialized retry loop so concurrent publishes/yanks never drop an earlier line, then call Cloudflare Cache Purge API on `https://static.pkg.willram.dev/index/<prefix>/<name>`.
+   - Compute `archive_sha256` over raw uploaded `.tar.gz` bytes (verify against optional `X-Archive-Sha256` client header) and deterministic `tree_blake3` using **exact `tree_checksum()` framing matching `src/git_source.cpp:508`** (`"crux-git-tree-1\n"` prefix, followed in sorted UTF-8 `name` order by `name + "\0" + decimal_size + "\0" + file_bytes` hashed with BLAKE3).
+   - Store content-addressed archive at `archives/<name>/<version>/<sha256>.tar.gz` **without failing on idempotent same-SHA256 re-puts** (`onlyIf` unnecessary because identical `(name, version, sha256)` bytes are identical; true immutability is enforced atomically in D1!).
+   - D1 batch transaction inserts `packages` (if new, checking `canonical_name`), `owners` (if new), `versions` (`PRIMARY KEY (package_name, version)` returning `409 Conflict` on duplicate version), and `audit_log`. If D1 fails with a non-conflict error after uploading a fresh archive object that no committed row references, delete the orphaned R2 archive object cleanly so retries never leak or deadlock.
+   - Fetch all `versions` rows for `<name>`, **sort ascending in TypeScript using full SemVer 2.0.0 comparator** (matching `SemVer::operator<` in `src/git_source.hpp` so `1.0.0-alpha.1 < 1.0.0`, unlike naive SQL text sort), render the NDJSON index, and write `index/<prefix>/<name>` to R2 using a **`head()` + `onlyIf: { etagMatches }` (or `etagDoesNotMatch: '*'` on first creation) CAS retry loop** (re-reading D1 on `412` conflict so concurrent publishes/yanks never drop lines), then call Cloudflare Cache Purge API on `https://static.pkg.willram.dev/index/<prefix>/<name>`.
    - Rate limits enforced in D1 (`rate_limits` fixed window): e.g. `10 publishes / hour` per user, `3 new package creations / day` per user, `60 yanks / hour`, `20 auth exchanges / 10 min` per IP hash -> `429 Too Many Requests` with `Retry-After`.
 
 ---
@@ -280,11 +291,26 @@ internal_auth = { version = "~1.4.2", registry = "corp" }
 
 `clynx.lock` (`format_version = 4`; format-3 lockfiles without registry entries upgrade cleanly or prompt `clynx fetch` cleanly):
 
+- **Top-level lock root** (`src/project.cpp` `locked_graph`): keeps `root = "p_<64-hex>"` for single-package projects (or `members = [ "p_...", ... ]` for multi-package workspaces).
+- **Package identity (`id`)**: matches `src/project.cpp`:
+  - Registry package: `"p_" + lock_fingerprint(name + "\n" + version + "\n" + "registry+" + canonical_registry_url + "#" + archive_sha256)` (`64`-hex BLAKE3 digest).
+  - Existing `git` (`"git+" + url + "#" + rev + subdir`) and local `path` formulas stay unchanged.
+
 ```toml
 format_version = 4
+root = "p_1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
 
 [[packages]]
-id = "p_<64-hex>"
+id = "p_1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+name = "my_app"
+version = "0.1.0"
+source = "path"
+path = "."
+declaration = "<64-hex>"
+dependencies = { knot = "p_9f8e7d6c5b4a392817263544536271809f8e7d6c5b4a39281726354453627180" }
+
+[[packages]]
+id = "p_9f8e7d6c5b4a392817263544536271809f8e7d6c5b4a39281726354453627180"
 name = "knot"
 version = "0.1.0"
 source = "registry"
@@ -305,7 +331,7 @@ dependencies = { }
 ### 5.4 New CLI Commands (`src/project_main.cpp`)
 
 ```text
-clynx login [--registry R] [--token]
+clynx login [--registry R] [--device | --token]
 clynx logout [--registry R]
 clynx add <ALIAS> [<VERSION_REQ>] [--registry R]
 clynx publish [--dry-run] [--allow-dirty] [--registry R]
