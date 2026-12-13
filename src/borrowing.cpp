@@ -3148,11 +3148,13 @@ class BorrowChecker {
                                   target.path.fields.end() -
                                       static_cast<std::ptrdiff_t>(extra.size()));
             std::optional<std::vector<Reference>> carried;
+            std::optional<Span> destination_loan;
             for (const int id : target.permits) {
                 const auto& loan = loans.at(static_cast<size_t>(id));
                 if (loan.path.root != target.path.root || loan.path.fields != base) {
                     continue;
                 }
+                destination_loan = loan.span;
                 if (auto found = borrowed_carried.find(id); found != borrowed_carried.end()) {
                     carried.emplace();
                     for (auto inner : found->second) {
@@ -3177,6 +3179,13 @@ class BorrowChecker {
                 continue;
             }
             if (!carried) {
+                if (destination_loan) {
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::borrow_same_loan_store, span, rule,
+                        "store-through-reference",
+                        "Keep the original borrow in this field or update the owner directly.",
+                        {}, {{"loan", *destination_loan, "the destination is borrowed here"}});
+                }
                 diagnostic_rules::fail(
                     source, diagnostic_rules::borrow_same_loan_store, span, rule,
                     "store-through-reference",
@@ -6487,15 +6496,12 @@ class BorrowChecker {
             state.touch(symbol);
         }
     }
-    // An explicit move changes ownership. Only suggest it for a source-written
-    // consuming argument with a ready local root. Keep all checks on the error
-    // path, without simulating a move or mutating the borrow state.
+    // An explicit move changes ownership. Report argument facts for any
+    // noncopyable local or direct field passed by value, and only suggest an
+    // edit when the caller can safely insert `move` at this site. Keep all
+    // checks on the error path without mutating the borrow state.
     void suggest_argument_move(const Expr& e, const State& state, const char* message) const {
-        if (!receiver_views || checking_guard || !current_call || current_call->dyn_slot != -1 ||
-            current_call->operands_first || registering_defer || !state.reachable() ||
-            e.span.start <= current_call->span.start || e.span.end > current_call->span.end ||
-            e.span.start >= e.span.end || e.span.end > source.text.size() ||
-            e.type.contains_borrow()) {
+        if (!current_call || !state.reachable()) {
             return;
         }
         const auto& args = current_call->args;
@@ -6505,30 +6511,27 @@ class BorrowChecker {
             return;
         }
         const Expr* root = &e;
-        if (e.kind == Expr::Member && e.is_place && e.args.size() == 1) {
+        bool deref_root = false;
+        const bool direct_field = e.kind == Expr::Member && e.is_place && e.args.size() == 1;
+        if (direct_field) {
             root = e.args.front().get();
-            if (root->type.reference() || root->type.form == Type::Owner ||
-                !valid_identifier(e.text)) {
-                return;
-            }
-            const auto owner = program.structures->find(root->type.name);
-            if (owner == program.structures->end() || owner->second->has_destructor()) {
-                return;
+            if (root->kind == Expr::Dereference && root->is_place && root->args.size() == 1 &&
+                (root->args.front()->type.reference() ||
+                 root->args.front()->type.form == Type::Owner)) {
+                root = root->args.front().get();
+                deref_root = true;
             }
         }
         if (root->kind != Expr::Name || !root->link_name.empty() || root->symbol < 0 ||
-            !valid_identifier(root->text)) {
+            !valid_identifier(root->text) || (direct_field && !valid_identifier(e.text))) {
             return;
         }
-        const auto place = root == &e ? root->text : root->text + "." + e.text;
-        const auto written =
-            std::string_view(source.text).substr(e.span.start, e.span.end - e.span.start);
-        const auto* local = state.local(root->symbol);
-        if (written != place || !local || local->status != Local::Ready ||
-            !local->moved_fields.empty() || place_index.loaned(local_root(root->symbol))) {
-            return;
-        }
-        if (!isolated_move(e, *root, current_call->span.start)) {
+        const auto place = direct_field ? root->text + "." + e.text : root->text;
+        const bool valid_span = e.span.start < e.span.end && e.span.end <= source.text.size();
+        const std::string_view written =
+            valid_span ? std::string_view(source.text).substr(e.span.start, e.span.end - e.span.start)
+                       : std::string_view{};
+        if (deref_root && written != place) {
             return;
         }
         auto diagnostic = diagnostic_rules::error(
@@ -6536,17 +6539,38 @@ class BorrowChecker {
             "Use `move` only if the caller can give up this value.");
         auto& facts = *diagnostic.facts;
         facts.place = place;
-        const auto [unit, callee] = receiver_views->callee(*current_call);
-        const auto index = static_cast<size_t>(argument - args.begin());
-        if (callee && unit < program.units.size() && index < callee->parameters.size()) {
-            const auto* declaration = program.units[unit]->source;
-            const auto span = callee->parameters[index].span;
-            if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
-                facts.origin.push_back({"contract", declaration->locate(span),
-                                        "this parameter takes its argument by value"});
+        if (receiver_views && current_call->dyn_slot == -1) {
+            const auto [unit, callee] = receiver_views->callee(*current_call);
+            const auto index = static_cast<size_t>(argument - args.begin());
+            if (callee && unit < program.units.size() && index < callee->parameters.size()) {
+                const auto* declaration = program.units[unit]->source;
+                const auto span = callee->parameters[index].span;
+                if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
+                    facts.origin.push_back({"contract", declaration->locate(span),
+                                            "this parameter takes its argument by value"});
+                }
             }
         }
-        facts.reviews.push_back(move_edit(e));
+        bool can_suggest = receiver_views && !checking_guard && current_call->dyn_slot == -1 &&
+                           !current_call->operands_first && !registering_defer &&
+                           e.span.start > current_call->span.start &&
+                           e.span.end <= current_call->span.end && valid_span &&
+                           !e.type.contains_borrow() && !deref_root;
+        if (can_suggest && direct_field) {
+            const auto owner = program.structures->find(root->type.name);
+            can_suggest = !root->type.reference() && root->type.form != Type::Owner &&
+                          owner != program.structures->end() && !owner->second->has_destructor();
+        }
+        if (can_suggest) {
+            const auto* local = state.local(root->symbol);
+            can_suggest = written == place && local && local->status == Local::Ready &&
+                          local->moved_fields.empty() &&
+                          !place_index.loaned(local_root(root->symbol)) &&
+                          isolated_move(e, *root, current_call->span.start);
+        }
+        if (can_suggest) {
+            facts.reviews.push_back(move_edit(e));
+        }
         source.fail(std::move(diagnostic));
     }
     ReviewedFix move_edit(const Expr& e) const {

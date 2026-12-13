@@ -5958,6 +5958,18 @@ fn main(): i32 {
         self.accept("module main; enum E{bad,} fn set(out:&mut Result<i32,E>){*out=ok(1);} "
                     "fn main(){var r:Result<i32,E>=ok(1);discard r;set(&mut r);discard r;}")
 
+    def test_same_loan_store_destination_origin(self):
+        text = ("module main; ref enum E{some{v:&i32},none,} "
+                "fn f(){let a=1;let b=2;var e=E.some{v:&a};match &mut e{.some{v}=>{*v=&b;},.none=>{},}} fn main(){}")
+        data = self.structured_report("check", self.fixture(text))
+        d, = data["diagnostics"]
+        self.assertEqual((d["code"], d["kind"], d["rule"]),
+                         ("E0204", "proven", "borrow.same-loan-store"))
+        origin, = d["origin"]
+        self.assertEqual(origin["role"], "loan")
+        where = origin["span"]
+        self.assertEqual(text[where["start_byte"]:where["end_byte"]], "&mut e")
+
     def test_structured_borrow_origins(self):
         source = self.module_fixture({
             "main.cx": "module main; import w; fn main(){var x=w::World{events:0,data:1};"

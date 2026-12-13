@@ -10,19 +10,14 @@ An editor should still offer the same repair after a message is reworded.
 
 The first slice implements the optional [1.2 report](../diagnostics-1.2.schema.json)
 for `check` and `build`. It covers E0202 conflicts and E0902 provenance failures.
-The [manual](../manual/13-diagnostics.md) describes version selection. The second
-slice adds a reviewed E0205 insertion for consuming arguments. The editor uses the
-compiler's edit after checking it against the open document. Single-edit lint
-fixes retain their existing format.
-
-**Open E0205 regression.** At `a4cf6816a` the checker loses the parameter
-origin when it withholds a move suggestion for a later use, a live loan
-or a repeating path. For a noncopyable local or direct field passed by
-value, report the place and the resolved parameter declaration even when
-there is no edit. Never invent a declaration for an indirect call. Keep
-the existing restrictions on suggesting `move` and preserve ownership
-state. The compiler and editor regression tests currently fail. Use the
-parity runner with `--code E0205` to compare the command paths.
+The [manual](../manual/13-diagnostics.md) describes version selection. The second slice adds a reviewed E0205 insertion for consuming arguments.
+For a noncopyable local or direct field passed by value, the checker
+reports the place and resolved parameter declaration even when no move
+edit is safe (later use, live loan, repeating path, reference/owner/drop
+parent, or `defer`), while omitting any declaration for indirect calls
+and retaining all move-edit safety restrictions. The editor uses the
+compiler's edit after checking it against the open document. Single-edit
+lint fixes retain their existing format.
 
 The third slice covers both E0203 move checks and the E0204 and E0207 failures
 in the parser, checker and borrow analysis. Clients that advertise
@@ -404,3 +399,14 @@ checks these four earlier rejections separately with accepted controls.
   Borrowing `&(x+1)` creates a temporary with a tracked place. Retaining it
   fails with E0204, `borrow.temporary-receiver`. We have no example that
   passes a place of an unrecognized kind to the borrow analysis.
+
+Audit of those four earlier-rejected paths confirms each is defensive behind
+earlier checks: `checker.cpp` enforces `mutable_place` (E0104) before
+`borrow()`, `parser.cpp` selects `c_layout` and `ref_struct` in mutually
+exclusive branches, `move_field` and `restorable_value` enforce store-target
+matching and single-use E0201 before `move_restore` can see `restore_moved`,
+and `checker.cpp` builds only tracked place expressions (`Name`, `Member`,
+`Dereference`, `Index`, `Temporary`) before borrow analysis. Auditing all 13
+multi-producer rules also confirmed consistent facts across sites after
+retaining the destination `loan` origin in `same_loan_store` (`src/borrowing.cpp`)
+when `!carried`.
