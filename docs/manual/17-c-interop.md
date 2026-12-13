@@ -1,18 +1,64 @@
 # C interop
 
-Crux calls C and C calls Crux through plain C functions. This chapter covers what the compiler
-accepts today: C function declarations and definitions with C scalars, raw pointers, 128-bit
-integers, `c struct` / `c union` (by value too), C callbacks, `c enum` / `c opaque`
-and imported C globals; system libraries and your own prebuilt libraries on the link line;
-libraries built from Crux for a C host; libraries loaded at run time (`std::dylib`); and the
-`clynx bind-c` header importer with its `[c-import]` manifest tables. Exported C storage follows
-(spec section 14 is the full surface). A prebuilt library inside your package (a static library
-or a DLL's import library) links by name from `library-dirs`; C / C++ sources under
-`[c-source.*]` are compiled and linked into the program.
+Crux calls C and C calls Crux cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `clynx.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Crux bindings under `.clynx/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
 
-## Calling C: `extern C fn`
+When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Crux also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `clynx bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
 
-`extern C fn` declares a function another object or library defines. It has no body, its name is
+## Recommended: Declarative header interop (`import c` and `[c-interop]`)
+
+Declare C include paths, preprocessor defines, libraries, and external packages in `clynx.toml`:
+
+```toml
+[c-interop]
+include_dirs = ["include"]
+defines = ["SQLITE_THREADSAFE=1"]
+libs = ["sqlite3", "z"]
+library_dirs = ["vendor/lib"]
+pkg_config = ["sqlite3 >= 3.40", "zlib"]
+clang_builtins = true
+```
+
+In `.cx` sources, import a C header directly (`import c "<header>" as <alias>;` or `@import_c("<header>")`). Every imported C call, `c union` field access, and raw pointer dereference stays inside `unsafe { ... }`:
+
+```crux ignore
+module app::compress;
+
+import c "zlib.h" as zlib;
+
+pub fn bound(len: usize): usize {
+    // SAFETY: compressBound is a pure C size calculation.
+    unsafe { return zlib::compressBound(len as c_ulong) as usize; }
+}
+```
+
+```crux ignore
+module app::db;
+
+import c "sqlite3.h" as sql;
+
+pub fn probe_memory(): i32 {
+    var db: sql::sqlite3*? = null;
+    // SAFETY: c":memory:" is static NUL-terminated; sqlite3_close handles the opened handle.
+    unsafe {
+        let rc = sql::sqlite3_open_v2(
+            c":memory:".ptr(), &raw mut db, sql::SQLITE_OPEN_READWRITE | sql::SQLITE_OPEN_CREATE, null,
+        );
+        if (db != null) { discard sql::sqlite3_close(db); }
+        return rc as i32;
+    }
+}
+```
+
+Key properties of `[c-interop]` and `.clynx/cimport/`:
+
+- **Deterministic cache:** Generated bindings and manifests live under `.clynx/cimport/<target>-<req_hash>.{cx,manifest.toml}`; unchanged headers skip `libclang` on rebuilds (`clynx check`, `clynx build`, `clynx run`, `clynx test`, `--offline`, `--locked`).
+- **Per-target overrides:** `[c-interop.target.<triple>]` (or platform aliases like `windows-x64`, `linux-x64`) overrides or extends `include_dirs`, `defines`, `libs`, `library_dirs`, and `pkg_config`.
+- **Confinement & security:** Header specifiers and `#include` graphs are strictly confined to declared include roots; `${ENV}` expansions and `pkg_config` invocations are restricted to the root manifest (`PKG0001` in dependencies).
+- **Safe facades:** Keep `unsafe { ... }` tightly scoped around raw `c_*` calls and expose safe Crux wrappers (`StringView`, `Slice`, `fails Error`, RAII `drop`) to callers.
+
+## Escape hatch: manual `extern C fn`
+
+When a binding needs custom hand-written signatures, variadic C functions, non-C calling conventions, or zero `libclang` dependency, declare `extern C fn` directly. `extern C fn` declares a function another object or library defines. It has no body, its name is
 the linker symbol (no module prefix), and every call sits inside an `unsafe { }` block: the
 compiler cannot see what the C side does, so the caller vouches for it (`E0830` otherwise).
 
@@ -1170,9 +1216,9 @@ unnamed record type (`struct { .. } inner;`) a record `Outer_inner`; a record bi
 byte (a hidden aligned member, a packed union) is skipped, never bound with a wrong layout. Each binding module owns its copy of a
 shared C type: `vk::HWND__` and `win::HWND__` are different Crux types.
 
-### From `clynx.toml`: `[c-import.<name>]`
+### Escape hatch in `clynx.toml`: `[c-import.<name>]`
 
-A project can name its headers in `clynx.toml` instead of committing bind-c output:
+For explicit bind-c tables and vendoring (`vendor/c-import/`), a project can also declare named `[c-import.<name>]` entries instead of `[c-interop]`:
 
 ```toml
 [c-import.vk]

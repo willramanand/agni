@@ -647,7 +647,53 @@ fails `FormatOverflow` (D842). A hole is `{expr[,alignment][:format]}`:
 format is checked at compile time (`E0125`: unknown specifier, bad digits or alignment, a specifier on
 a hole of the wrong type). Integer output is .NET invariant-culture compatible
 (`tests/vectors/fmt_int.json`); float holes are covered in [Formatting](29-formatting.md).
-`String.format` and writing into a `String` come in later R5.9 steps.
+`std::string::String` also implements `fmt::Handler`, so `s.try_write($"...")` formats holes directly into a growable `String` (`fails AllocError`, with no fixed stack buffer ceiling or UTF-8 revalidation). User types opt into zero-allocation writer formatting via `fmt::Display` (`fn fmt(self: &Self, out: &mut Formatter): bool`), streaming directly into a `fmt::Buffer` (`buf.try_display(&v)`) or a `String` (`fmt::display_to(&v, &mut sink)`).
+
+```crux run expect-exit=42
+module types::string_and_display;
+
+import std::fmt;
+import std::fmt::Buffer;
+import std::fmt::Display;
+import std::fmt::Formatter;
+import std::string::String;
+import std::string::StringView;
+
+struct Port impl Display {
+    host: String;
+    port: u16;
+}
+
+fn Port.fmt(self: &Self, out: &mut Formatter): bool {
+    return match out.try_write($"{self.host}:{self.port,1}") {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+fn main(): i32 {
+    let ep = Port { host: String.from("db"), port: 5432 };
+
+    // 1. Direct interpolation into String (`String impl fmt::Handler`).
+    var s = String.new();
+    match s.try_write($"target={ep.host}:{ep.port,1}") {
+        ok() => {},
+        err(_) => { return 1; },
+    }
+    if (s != "target=db:5432") { return 2; }
+
+    // 2. Writer-based `Display` into `String` (zero intermediate buffer) and `fmt::Buffer`.
+    var rendered = String.new();
+    var sink = fn(text: StringView): bool { return rendered.fmt_literal(text); };
+    if (!fmt::display_to(&ep, &mut sink) || rendered != "db:5432") { return 3; }
+
+    var raw: u8[16] = [0; 16];
+    var buf = Buffer.over(&mut raw);
+    match buf.try_display(&ep) { ok() => {}, err(_) => { return 4; } }
+    if (buf.len() != 7) { return 5; }
+    return 42;
+}
+```
 
 ```crux run expect-exit=42
 module types::buffer_format;

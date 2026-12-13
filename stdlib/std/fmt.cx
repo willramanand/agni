@@ -32,13 +32,18 @@ pub interface Describe {
 }
 
 /// A write did not fit in a `Buffer`.
-pub enum FormatOverflow impl Describe, Copy {
+pub enum FormatOverflow impl Describe, Copy, Display {
     full,
 }
 
 /// Human-readable description of a buffer overflow (`Describe`).
 pub fn FormatOverflow.description(self: &Self): StringView {
     return "formatting buffer overflow";
+}
+
+/// Formats `self` into `out` (`Display`).
+pub fn FormatOverflow.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_str(self.description());
 }
 
 memory::AllocError impl Describe;
@@ -462,3 +467,356 @@ pub fn fixed_text(value: f64, digits: u64, out: SliceMut<u8>): (usize, u64) {
     let n = float::format_f64_fixed(value, exact as usize, out);
     return (n, digits - exact);
 }
+
+// ---- Zero-allocation writer-based formatting (`Formatter` + `Display`, P0-5). ----
+
+const PAD_SPACES: StringView = "                ";
+
+/// Non-allocating streaming formatting sink (`Formatter.over`, `Buffer.try_display`).
+/// Borrows a writer closure (`&mut FnMut(StringView): bool`) and implements `Handler` so
+/// `out.try_write($"...")` works inside `Display.fmt` implementations.
+pub ref struct Formatter impl Handler {
+    write_cb: &mut FnMut(StringView): bool;
+    failed: bool;
+}
+
+/// User-facing text formatting contract (`Rust fmt::Display`): formats `self` into `out` without
+/// intermediate heap allocation.
+pub interface Display {
+    fn fmt(self: &Self, out: &mut Formatter): bool;
+}
+
+/// Wraps a borrowed streaming write closure as a `Formatter`.
+pub fn Formatter.over(write_cb: &mut FnMut(StringView): bool): Self {
+    return Formatter { write_cb: move write_cb, failed: false };
+}
+
+/// Returns `true` if all writes so far succeeded.
+pub fn Formatter.ok(self: &Self): bool {
+    return !self.failed;
+}
+
+/// Writes UTF-8 text `text` directly to the sink, returning `false` on overflow or write failure.
+pub fn Formatter.write_str(self: &mut Self, text: StringView): bool {
+    if (self.failed) {
+        return false;
+    }
+    if (!(self.write_cb)(text)) {
+        self.failed = true;
+        return false;
+    }
+    return true;
+}
+
+fn Formatter.write_spaces(self: &mut Self, count: u64): bool {
+    var left = count;
+    while (left > 0) {
+        var chunk = left;
+        if (chunk > 16) {
+            chunk = 16;
+        }
+        /// SAFETY(pun): `PAD_SPACES` is ASCII spaces, so `0..chunk` is valid UTF-8 for `StringView`.
+        unsafe {
+            let piece = StringView.from_utf8_unchecked(PAD_SPACES.bytes()[0..(chunk as usize)]);
+            if (!self.write_str(piece)) {
+                return false;
+            }
+        }
+        left -= chunk;
+    }
+    return true;
+}
+
+fn Formatter.write_zeros(self: &mut Self, count: u64): bool {
+    var rem = count;
+    while (rem > 0) {
+        var z_buf: u8[16] = [0x30; 16];
+        var chunk = rem;
+        if (chunk > 16) {
+            chunk = 16;
+        }
+        /// SAFETY(pun): `z_buf` contains only ASCII `'0'` bytes (`0x30`), valid UTF-8 for `StringView`.
+        unsafe {
+            if (!self.write_str(StringView.from_utf8_unchecked((&z_buf)[0..(chunk as usize)]))) {
+                return false;
+            }
+        }
+        rem -= chunk;
+    }
+    return true;
+}
+
+fn Formatter.write_ascii_padded(
+    self: &mut Self,
+    text: Slice<u8>,
+    zeros: u64,
+    align: i64
+): bool {
+    let width = (text.len() as u64) + zeros;
+    if (!self.write_spaces(lead_spaces(align, width))) {
+        return false;
+    }
+    /// SAFETY(pun): `text` comes from ASCII numeric/float formatters, valid UTF-8 for `StringView`.
+    unsafe {
+        if (!self.write_str(StringView.from_utf8_unchecked(text))) {
+            return false;
+        }
+    }
+    if (!self.write_zeros(zeros)) {
+        return false;
+    }
+    return self.write_spaces(trail_spaces(align, width));
+}
+
+fn Formatter.write_digits(
+    self: &mut Self,
+    magnitude: u64,
+    sign: u8,
+    radix: u64,
+    upper: bool,
+    digits: u64,
+    align: i64
+): bool {
+    var scratch: u8[64] = [0; 64];
+    let at = write_uint_digits(magnitude, radix, upper, &mut scratch[..]);
+    let count = (64 - at) as u64;
+    var zeros: u64 = 0;
+    if (digits > count) {
+        zeros = digits - count;
+    }
+    var width = count + zeros;
+    if (sign != 0) {
+        width += 1;
+    }
+    if (!self.write_spaces(lead_spaces(align, width))) {
+        return false;
+    }
+    if (sign != 0) {
+        var sb: u8[1] = [sign];
+        /// SAFETY(pun): `sign` is ASCII `'-'` (`0x2D`), valid UTF-8 for `StringView`.
+        unsafe {
+            if (!self.write_str(StringView.from_utf8_unchecked(&sb[..]))) {
+                return false;
+            }
+        }
+    }
+    if (!self.write_zeros(zeros)) {
+        return false;
+    }
+    /// SAFETY(pun): `write_uint_digits` emits ASCII hex/decimal/binary bytes only, valid UTF-8 for `StringView`.
+    unsafe {
+        if (!self.write_str(StringView.from_utf8_unchecked((&scratch)[at..64]))) {
+            return false;
+        }
+    }
+    return self.write_spaces(trail_spaces(align, width));
+}
+
+/// Starts one `try_write($"...")` formatting sequence on `self`.
+pub fn Formatter.fmt_begin(self: &mut Self): bool {
+    return !self.failed;
+}
+
+/// Completes one `try_write($"...")` formatting sequence on `self`.
+pub fn Formatter.fmt_finish(self: &mut Self, steps: Slice<bool>) fails FormatOverflow {
+    for (step in steps) {
+        if (!(*step)) {
+            self.failed = true;
+            return err(FormatOverflow.full);
+        }
+    }
+    if (self.failed) {
+        return err(FormatOverflow.full);
+    }
+    return ok();
+}
+
+/// Literal segment (`fmt::Handler`).
+pub fn Formatter.fmt_literal(self: &mut Self, text: StringView): bool {
+    return self.write_str(text);
+}
+
+/// Text hole (`fmt::Handler`).
+pub fn Formatter.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
+    var width: u64 = 0;
+    if (align != 0) {
+        if let n = utf8::scalar_count(text.bytes()) {
+            width = n as u64;
+        }
+    }
+    if (!self.write_spaces(lead_spaces(align, width))) {
+        return false;
+    }
+    if (!self.write_str(text)) {
+        return false;
+    }
+    return self.write_spaces(trail_spaces(align, width));
+}
+
+/// Bool hole (`fmt::Handler`).
+pub fn Formatter.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
+    if (value) {
+        return self.fmt_text("true", align);
+    }
+    return self.fmt_text("false", align);
+}
+
+/// Char hole (`fmt::Handler`).
+pub fn Formatter.fmt_char(self: &mut Self, value: char, align: i64): bool {
+    var encoded: u8[4] = [0; 4];
+    let n = utf8::encode(value, &mut encoded);
+    if (!self.write_spaces(lead_spaces(align, 1))) {
+        return false;
+    }
+    /// SAFETY(pun): `utf8::encode` wrote a valid `n`-byte scalar sequence into `encoded[0..n]`.
+    unsafe {
+        if (!self.write_str(StringView.from_utf8_unchecked((&encoded)[0..n]))) {
+            return false;
+        }
+    }
+    return self.write_spaces(trail_spaces(align, 1));
+}
+
+/// Unsigned integer hole (`fmt::Handler`).
+pub fn Formatter.fmt_unsigned(
+    self: &mut Self,
+    value: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
+    if (spec == 0x58) {
+        return self.write_digits(value, 0, 16, true, digits, align);
+    }
+    if (spec == 0x78) {
+        return self.write_digits(value, 0, 16, false, digits, align);
+    }
+    if (spec == 0x42) {
+        return self.write_digits(value, 0, 2, true, digits, align);
+    }
+    return self.write_digits(value, 0, 10, true, digits, align);
+}
+
+/// Signed integer hole (`fmt::Handler`).
+pub fn Formatter.fmt_signed(
+    self: &mut Self,
+    value: i64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
+    if (value >= 0) {
+        return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
+    }
+    let magnitude = ((0 - (value + 1)) as u64) + 1;
+    if (spec == 0x44) {
+        return self.write_digits(magnitude, 0x2D, 10, true, digits, align);
+    }
+    if (bits == 64) {
+        return self.fmt_unsigned((18446744073709551615 - magnitude) + 1, align, spec, digits);
+    }
+    return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
+}
+
+/// Floating-point hole (`fmt::Handler`).
+pub fn Formatter.fmt_float(
+    self: &mut Self,
+    value: f64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
+    if (spec == 0x46 && !non_finite(value)) {
+        var text: u8[1392] = [0; 1392];
+        let (n, zeros) = fixed_text(value, digits, &mut text[..]);
+        return self.write_ascii_padded(text[0..n], zeros, align);
+    }
+    var text: u8[32] = [0; 32];
+    let n = shortest_text(value, bits, &mut text[..]);
+    return self.write_ascii_padded(text[0..n], 0, align);
+}
+
+/// Writes `value` using `Display` into `self` atomically (rolls back on overflow).
+pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails FormatOverflow {
+    discard self.fmt_begin();
+    var ok_fmt = false;
+    {
+        var sink = fn(text: StringView): bool {
+            return self.fmt_literal(text);
+        };
+        var out = Formatter.over(&mut sink);
+        ok_fmt = value.fmt(&mut out);
+    }
+    if (!ok_fmt) {
+        self.full = true;
+    }
+    return self.settle();
+}
+
+/// Writes `value` using `Display` directly through `write_cb` without heap allocation.
+pub fn display_to<ref T: Display>(
+    value: &T,
+    write_cb: &mut FnMut(StringView): bool
+): bool {
+    var out = Formatter.over(write_cb);
+    return value.fmt(&mut out);
+}
+
+/// Appends decimal `value` directly to `self`.
+pub fn Formatter.write_u64(self: &mut Self, value: u64): bool {
+    return self.fmt_unsigned(value, 0, 0x44, 0);
+}
+
+/// Appends decimal `value` directly to `self`.
+pub fn Formatter.write_i64(self: &mut Self, value: i64): bool {
+    return self.fmt_signed(value, 64, 0, 0x44, 0);
+}
+
+/// Appends shortest round-trip `value` directly to `self`.
+pub fn Formatter.write_f64(self: &mut Self, value: f64): bool {
+    return self.fmt_float(value, 64, 0, 0, 0);
+}
+
+/// Appends `bool` text (`true` / `false`) directly to `self`.
+pub fn Formatter.write_bool(self: &mut Self, value: bool): bool {
+    return self.fmt_bool(value, 0);
+}
+
+/// Appends `char` UTF-8 bytes directly to `self`.
+pub fn Formatter.write_char(self: &mut Self, value: char): bool {
+    return self.fmt_char(value, 0);
+}
+
+bool impl Display;
+/// Formats `self` (`true` / `false`).
+pub fn bool.fmt(self: &Self, out: &mut Formatter): bool { return out.write_bool(*self); }
+
+char impl Display;
+/// Formats `self` as UTF-8.
+pub fn char.fmt(self: &Self, out: &mut Formatter): bool { return out.write_char(*self); }
+
+i32 impl Display;
+/// Formats `self` in decimal.
+pub fn i32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self as i64); }
+
+i64 impl Display;
+/// Formats `self` in decimal.
+pub fn i64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self); }
+
+u32 impl Display;
+/// Formats `self` in decimal.
+pub fn u32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self as u64); }
+
+u64 impl Display;
+/// Formats `self` in decimal.
+pub fn u64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self); }
+
+usize impl Display;
+/// Formats `self` in decimal.
+pub fn usize.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self as u64); }
+
+f64 impl Display;
+/// Formats `self` using shortest round-trip decimal.
+pub fn f64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_f64(*self); }
