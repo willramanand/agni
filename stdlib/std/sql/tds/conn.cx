@@ -20,11 +20,12 @@
 /// Layer: os.
 module std::sql::tds::conn;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto;
 import std::encoding::hex;
-import std::io;
+import std::io::error as io_error_;
+import std::io::stream as io_stream;
 import std::memory::core as memory;
 import std::net::tcp::TcpStream;
 import std::net::tls;
@@ -94,9 +95,9 @@ import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
 import std::string::utf8;
-import std::sync::AtomicShared;
-import std::time::Duration;
-import std::time::Instant;
+import std::sync::arc::AtomicShared;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Driver identity tag matching `WireDriver.driver_tag()` and `Connection.as_tds()`.
 pub(pkg) const TDS_DRIVER_TAG: u32 = 3;
@@ -109,7 +110,7 @@ const ATTENTION_DRAIN_SECS: u64 = 5;
 const STREAM_READ_CHUNK: usize = 65536;
 
 /// Adapter exposing `Transport` as `io::Read + io::Write` for `TlsStream`.
-struct TdsRawAdapter impl io::Read, io::Write {
+struct TdsRawAdapter impl io_stream::Read, io_stream::Write {
     t: Transport;
 }
 
@@ -117,11 +118,11 @@ fn TdsRawAdapter.inner_mut(self: &mut Self): &mut Transport from self {
     return &mut self.t;
 }
 
-fn TdsRawAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn TdsRawAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
     return self.t.read(buf);
 }
 
-fn TdsRawAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+fn TdsRawAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
     return self.t.write_some(bytes);
 }
 
@@ -130,15 +131,15 @@ struct TdsTlsWireStream impl WireStream {
     tls: TlsStream<TdsRawAdapter>;
 }
 
-fn TdsTlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn TdsTlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
     return self.tls.read(buf);
 }
 
-fn TdsTlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+fn TdsTlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
     return self.tls.write(bytes);
 }
 
-fn TdsTlsWireStream.flush(self: &mut Self) fails io::Error {
+fn TdsTlsWireStream.flush(self: &mut Self) fails io_error_::Error {
     return self.tls.flush();
 }
 
@@ -207,7 +208,7 @@ fn io_lost_err(msg: StringView): SqlError {
     return move e;
 }
 
-fn io_err_from(e: io::Error, what: StringView): SqlError {
+fn io_err_from(e: io_error_::Error, what: StringView): SqlError {
     var msg = String.from(what);
     msg.push_str(": ");
     msg.push_str(e.description());
@@ -467,7 +468,7 @@ fn feed_session_all(sess: &mut TlsSession, bytes: Slice<u8>) fails SqlError {
     return ok();
 }
 
-fn write_blocking_io_all<S: io::Write>(
+fn write_blocking_io_all<S: io_stream::Write>(
     stream: &mut S,
     bytes: Slice<u8>,
     deadline: Instant?
@@ -492,7 +493,7 @@ fn write_blocking_io_all<S: io::Write>(
     return ok();
 }
 
-fn read_blocking_io_tds_message<S: io::Read>(
+fn read_blocking_io_tds_message<S: io_stream::Read>(
     stream: &mut S,
     recv: &mut RecvBuf,
     pr: &mut packet::PacketReader,
@@ -536,7 +537,7 @@ fn read_blocking_io_tds_message<S: io::Read>(
     return ok(0);
 }
 
-fn send_and_recv_prelogin_io<S: io::Read + io::Write>(
+fn send_and_recv_prelogin_io<S: io_stream::Read + io_stream::Write>(
     stream: &mut S,
     cfg: &TdsConfig,
     enc_byte: u8,

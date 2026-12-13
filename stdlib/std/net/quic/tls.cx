@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::net::quic::tls;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto;
 import std::crypto::sha2;
 import std::fmt;
@@ -19,7 +19,7 @@ import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::awslc as awslc;
 import std::sys::vendor::ngtcp2 as ngtcp2;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// TLS 1.3 protocol version constant (`0x0304`).
 pub const TLS1_3_VERSION: u16 = 0x0304;

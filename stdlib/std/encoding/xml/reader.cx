@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::encoding::xml::reader;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::encoding::xml::chars;
 import std::encoding::xml::error as err_mod;
 import std::encoding::xml::error::XmlError;
@@ -292,7 +292,7 @@ fn push_buf_slice(
     if (bytes.len() > limit - cur) {
         return err(err_mod::make_err(limit_kind, line, col, offset));
     }
-    match collection::try_extend_from_slice(buf, bytes) {
+    match collection_array_list::try_extend_from_slice(buf, bytes) {
         ok() => {
             return ok();
         },
@@ -820,7 +820,7 @@ fn push_stack_raw(
     if ((stack_ends.len() as u32) >= max_depth) {
         return err(err_mod::make_err(.too_deep, line, col, offset));
     }
-    match collection::try_extend_from_slice(stack_buf, name) {
+    match collection_array_list::try_extend_from_slice(stack_buf, name) {
         ok() => {},
         err(_) => {
             return err(err_mod::make_err(.out_of_memory, line, col, offset));
@@ -1711,7 +1711,7 @@ pub fn Reader.next_event(self: &mut Self): EventKind fails XmlError {
 
 fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): String fails XmlError {
     var buf = ArrayList<u8>.new();
-    match collection::try_extend_from_slice(&mut buf, bytes) {
+    match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
         ok() => {},
         err(_) => {
             return err(err_mod::make_err(.out_of_memory, line, col, offset));

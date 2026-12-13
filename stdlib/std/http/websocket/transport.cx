@@ -7,7 +7,7 @@
 /// Layer: os.
 module std::http::websocket::transport;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::encoding::base64;
 import std::http::message::UpgradeStream;
@@ -18,7 +18,7 @@ import std::http::websocket::error::WsErrorKind;
 import std::http::websocket::handshake::WsUrl;
 import std::http::websocket::handshake::validate_client_h1_response;
 import std::http::websocket::handshake::validate_client_h2_response;
-import std::io;
+import std::io::stream as io_stream;
 import std::io::error::Error as IoError;
 import std::memory::core as memory;
 import std::net::tcp::TcpStream;
@@ -27,7 +27,7 @@ import std::random::os as os_rand;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::nghttp2;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 const H2_WS_MAX_RX_BYTES: usize = 16777216;
 const H2_WS_CONSUME_THRESHOLD: usize = 32768;
@@ -679,12 +679,12 @@ fn h2_ws_flush_send(
             }
         }
         if (out.len() >= 16384) {
-            try io::write_all(tls_s, out.as_slice());
+            try io_stream::write_all(tls_s, out.as_slice());
             out.clear();
         }
     }
     if (!out.is_empty()) {
-        try io::write_all(tls_s, out.as_slice());
+        try io_stream::write_all(tls_s, out.as_slice());
     }
     return ok();
 }
@@ -1160,7 +1160,7 @@ fn parse_h1_response_head(
     return ok((status, move headers));
 }
 
-fn perform_h1_handshake<S: io::Read + io::Write>(
+fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
     stream: &mut S,
     ctx: &Context,
     parsed: &WsUrl,
@@ -1178,7 +1178,7 @@ fn perform_h1_handshake<S: io::Read + io::Write>(
         origin,
         extra_headers
     );
-    match io::write_all(stream, req_bytes.as_slice()) {
+    match io_stream::write_all(stream, req_bytes.as_slice()) {
         ok() => {},
         err(e) => {
             return err(WsError.from_io(e));

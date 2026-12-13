@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::http::client;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::context::Reason;
 import std::http::types::Headers;
@@ -17,8 +17,11 @@ import std::http::types::Status;
 import std::http::types::form_urlencode;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io;
-import std::json;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
+import std::json::error as json_error;
+import std::json::typed as json_typed;
+import std::json::writer as json_writer;
 import std::memory::core as memory;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
@@ -26,10 +29,10 @@ import std::net::tls;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
-import std::sync::Mutex;
+import std::sync::mutex::Mutex;
 import std::sys::vendor::llhttp;
 import std::sys::vendor::nghttp2;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 const READ_CHUNK_BYTES: usize = 8192;
 const EMPTY_SENTINEL: u8 = 0;
@@ -162,8 +165,8 @@ pub fn ClientRequest.body_text(self: Self, text: StringView): Self {
 }
 
 /// Encodes `val` as compact JSON and sets `Content-Type: application/json`.
-pub fn ClientRequest.body_json<T: json::Encode>(self: Self, val: &T): Self {
-    let encoded = json::encode<T>(val, json::Format.compact());
+pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self {
+    let encoded = json_typed::encode<T>(val, json_writer::Format.compact());
     var next = move self;
     next.body.clear();
     next.body.extend_from_slice(encoded.view().bytes());
@@ -213,9 +216,9 @@ pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self {
 /// Decodes the JSON response body into `T`.
 ///
 /// @fails Returns `std::json::Error` if the body is invalid UTF-8 or malformed/mismatched JSON.
-pub fn ClientResponse.json<T: json::Decode>(self: &Self): T fails json::Error {
-    let opts = json::Options.new();
-    return json::decode_bytes<T>(self.body.as_slice(), &opts);
+pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error {
+    let opts = json_error::Options.new();
+    return json_typed::decode_bytes<T>(self.body.as_slice(), &opts);
 }
 
 // ---------- URL parsing & redirect resolution ----------
@@ -780,7 +783,7 @@ fn min_timeout(step_limit: Duration, ctx: &Context): Duration fails HttpError {
     return ok(effective);
 }
 
-fn io_err_to_http(e: io::Error): HttpError {
+fn io_err_to_http(e: io_error::Error): HttpError {
     return match e.kind {
         .cancelled => HttpError.of(.cancelled),
         .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),
@@ -1204,7 +1207,7 @@ struct H1ExchangeResult {
     keep_alive: bool;
 }
 
-fn run_h1_exchange<ref S: io::Read + io::Write + io::Flush, F: Fn(&S, Duration): HttpError?>(
+fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush, F: Fn(&S, Duration): HttpError?>(
     stream: &mut S,
     set_timeout: F,
     wire_req: Slice<u8>,
@@ -1219,7 +1222,7 @@ fn run_h1_exchange<ref S: io::Read + io::Write + io::Flush, F: Fn(&S, Duration):
             return err(move te);
         }
     }
-    match io::write_all(stream, wire_req) {
+    match io_stream::write_all(stream, wire_req) {
         ok() => {},
         err(e) => {
             return err(io_err_to_http(e));
@@ -1903,7 +1906,7 @@ fn h2_flush_send(
                 let sl = Slice.from_raw_parts(&anchor, dp, ni as usize); // ffi: range checked for C ABI / wire boundary
                 if (sl.len() >= 16384) {
                     if (!buf.is_empty()) {
-                        match io::write_all(tls, buf.as_slice()) {
+                        match io_stream::write_all(tls, buf.as_slice()) {
                             ok() => {},
                             err(e) => {
                                 return err(io_err_to_http(e));
@@ -1911,7 +1914,7 @@ fn h2_flush_send(
                         }
                         buf.clear();
                     }
-                    match io::write_all(tls, sl) {
+                    match io_stream::write_all(tls, sl) {
                         ok() => {},
                         err(e) => {
                             return err(io_err_to_http(e));
@@ -1923,7 +1926,7 @@ fn h2_flush_send(
             }
         }
         if (buf.len() >= 16384) {
-            match io::write_all(tls, buf.as_slice()) {
+            match io_stream::write_all(tls, buf.as_slice()) {
                 ok() => {},
                 err(e) => {
                     return err(io_err_to_http(e));
@@ -1933,7 +1936,7 @@ fn h2_flush_send(
         }
     }
     if (!buf.is_empty()) {
-        match io::write_all(tls, buf.as_slice()) {
+        match io_stream::write_all(tls, buf.as_slice()) {
             ok() => {},
             err(e) => {
                 return err(io_err_to_http(e));
@@ -2752,7 +2755,7 @@ pub fn Client.post_bytes(
 /// Sends an HTTP `POST` request to `url` under `ctx` with JSON-encoded `val` and `Content-Type: application/json`.
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL, timeout, limit violation, protocol failure, or I/O error.
-pub fn Client.post_json<T: json::Encode>(
+pub fn Client.post_json<T: json_typed::Encode>(
     self: &Self,
     ctx: &Context,
     url: StringView,

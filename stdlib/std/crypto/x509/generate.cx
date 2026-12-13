@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::x509::generate;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::x509::cert::Certificate;
 import std::crypto::x509::csr::Csr;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
@@ -15,8 +15,8 @@ import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
 import std::sys::vendor::awslc as awslc;
-import std::time::Duration;
-import std::time::SystemTime;
+import std::time::duration::Duration;
+import std::time::system::SystemTime;
 
 const I64_MAX: i64 = 9223372036854775807;
 

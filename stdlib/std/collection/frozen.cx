@@ -12,12 +12,14 @@ module std::collection::frozen;
 import std::hash;
 import std::iter;
 import std::memory::core as memory;
-import std::memory::AllocError;
-import std::memory::AllocRef;
-import std::memory::Layout;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::Layout;
 import std::ops;
 import std::string::view::StringView;
 import std::string::view::Text;
+pub import std::collection::array_list::FrozenList;
+pub import std::collection::array_list::FrozenListIter;
 
 type BytePtr = u8*;
 type ElementPtr<T> = T*;
@@ -93,175 +95,6 @@ pub unsafe fn free_buffer<T>(alloc: &AllocRef, ptr: T*, count: usize) {
     free_typed<T>(alloc, ptr, count);
 }
 
-// ============================================================================
-// FrozenList<T>
-// ============================================================================
-
-/// An immutable heap-allocated contiguous list built from `ArrayList.freeze`.
-pub struct FrozenList<T> impl ops::Index {
-    ptr: T*;
-    count: usize;
-    alloc: AllocRef;
-}
-
-type FrozenList.Output = T;
-
-/// Share invariant: all elements are immutable once frozen and `T: Share`.
-FrozenList<T: Share> impl unsafe Share;
-/// Transfer invariant: uniquely owns its backing buffer and `T: Transfer`.
-FrozenList<T: Transfer> impl unsafe Transfer;
-/// ReloadSafe invariant: owns no code pointers when `T: ReloadSafe`.
-FrozenList<T: ReloadSafe> impl unsafe ReloadSafe;
-
-/// An empty frozen list on the global heap; allocates nothing.
-pub fn FrozenList.empty(): Self {
-    return FrozenList<T>.empty_in(AllocRef.heap());
-}
-
-/// An empty frozen list associated with `allocator`; allocates nothing.
-pub fn FrozenList.empty_in(allocator: AllocRef): Self {
-    return FrozenList<T> { ptr: dangling<T>(), count: 0, alloc: move allocator, };
-}
-
-/// Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`.
-/// Unsafe: `src` must point to `count` valid elements whose ownership transfers on `ok`;
-/// on `AllocError`, nothing is consumed and the buffer is unchanged.
-pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
-    if (count == 0 || memory::size_of<T>() == 0) {
-        return ok(
-            FrozenList<T> { ptr: dangling<T>(), count: count, alloc: move allocator, }
-        );
-    }
-    let dst = try alloc_typed_mut<T>(&allocator, count);
-    unsafe {
-        memory::copy_nonoverlapping(src, dst, count);
-    }
-    return ok(FrozenList<T> { ptr: dst, count: count, alloc: move allocator, });
-}
-
-/// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
-/// previously allocated from `allocator` with `Layout.array<T>(count)`.
-pub unsafe fn FrozenList.from_owned_buffer(ptr: T*, count: usize, allocator: AllocRef): Self {
-    return FrozenList<T> { ptr: ptr, count: count, alloc: move allocator, };
-}
-
-/// The number of stored elements.
-pub fn FrozenList.len(self: &Self): usize {
-    return self.count;
-}
-
-/// True when empty.
-pub fn FrozenList.is_empty(self: &Self): bool {
-    return self.count == 0;
-}
-
-/// The allocator owning the list's block.
-pub fn FrozenList.allocator(self: &Self): &AllocRef from self {
-    return &self.alloc;
-}
-
-/// Returns a read-only `Slice<T>` view over all elements.
-pub fn FrozenList.as_slice(self: &Self): Slice<T> from self {
-    unsafe {
-        return Slice.from_raw_parts(self, self.ptr.cast_const(), self.count);
-    }
-}
-
-/// Returns `&T` at `i`, or `null` when out of bounds.
-pub fn FrozenList.get(self: &Self, i: usize): &T? from self {
-    if (i >= self.count) {
-        return null;
-    }
-    unsafe {
-        return &*self.ptr.add(i).cast_const();
-    }
-}
-
-/// Returns the first element, or `null` when empty.
-pub fn FrozenList.first(self: &Self): &T? from self {
-    return self.get(0);
-}
-
-/// Returns the last element, or `null` when empty.
-pub fn FrozenList.last(self: &Self): &T? from self {
-    if (self.count == 0) {
-        return null;
-    }
-    return self.get(self.count - 1);
-}
-
-/// Indexing `list[i]`; panics when out of bounds.
-pub fn FrozenList.index(self: &Self, i: usize): &T from self {
-    assert(i < self.count, "FrozenList: index out of bounds");
-    unsafe {
-        return &*self.ptr.add(i).cast_const();
-    }
-}
-
-/// Forward / reverse iterator yielding `&T` across a `FrozenList<T>`.
-pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
-    list: &FrozenList<T>;
-    idx: usize;
-    end: usize;
-}
-
-type FrozenListIter.Item = &T;
-type FrozenListIter.BackItem = &T;
-
-/// Returns a double-ended iterator yielding `&T` across `self`.
-pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self {
-    return FrozenListIter<T> { list: self, idx: 0, end: self.count };
-}
-
-/// Returns the next `&T` from the front, or `null` at the end.
-pub fn FrozenListIter.next(self: &mut Self): &T? from self.list {
-    if (self.idx >= self.end) {
-        return null;
-    }
-    let i = self.idx;
-    self.idx = i + 1;
-    return self.list.get(i);
-}
-
-/// Returns the next `&T` from the back, or `null` at the end.
-pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list {
-    if (self.idx >= self.end) {
-        return null;
-    }
-    let e = self.end - 1;
-    self.end = e;
-    return self.list.get(e);
-}
-
-FrozenList<T: ops::Eq> impl ops::Eq;
-
-/// True when two frozen lists have equal length and element-wise equality.
-pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
-    if (self.count != other.count) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < self.count) {
-        if (!self[i].eq(&other[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-/// Drops all elements in order and frees the backing block.
-drop fn FrozenList(self: &mut Self) {
-    var i: usize = 0;
-    while (i < self.count) {
-        unsafe {
-            let elem = self.ptr.add(i).read();
-            discard move elem;
-        }
-        i += 1;
-    }
-    free_typed<T>(&self.alloc, self.ptr, self.count);
-}
 
 // ============================================================================
 // FrozenMap<K, V>

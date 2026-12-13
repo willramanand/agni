@@ -14,13 +14,13 @@
 /// Layer: os.
 module std::sql::pg::conn;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::encoding::hex;
 import std::fs;
-import std::io;
+import std::io::error as io_error_;
 import std::memory::core as memory;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::net::addr::IpAddr;
 import std::net::tcp::TcpStream;
 import std::net::unix::UnixAddr;
@@ -111,8 +111,8 @@ import std::string::StringView;
 import std::string::utf8;
 import std::string::view::Text;
 import std::sync::arc::AtomicShared;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const DEFAULT_RECV_CAP: usize = 1073741824 + 64;
 const DEFAULT_WRITE_CAP: usize = 1073741824 + 64;
@@ -578,15 +578,15 @@ struct PgTlsStream impl WireStream {
     inner: TlsStream<TcpStream>;
 }
 
-fn PgTlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn PgTlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
     return self.inner.read(buf);
 }
 
-fn PgTlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+fn PgTlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
     return self.inner.write(bytes);
 }
 
-fn PgTlsStream.flush(self: &mut Self) fails io::Error {
+fn PgTlsStream.flush(self: &mut Self) fails io_error_::Error {
     return self.inner.flush();
 }
 

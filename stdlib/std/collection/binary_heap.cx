@@ -9,9 +9,9 @@ module std::collection::binary_heap;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list::ArrayListDrain;
 import std::iter;
-import std::memory;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core as memory_core;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
@@ -110,7 +110,7 @@ pub fn BinaryHeap.reserve(self: &mut Self, additional: usize) {
 
 /// Hole-based sift up from `pos` towards `start` (Rust `BinaryHeap::sift_up`).
 fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
-    if (memory::size_of<T>() == 0 || pos <= start) {
+    if (memory_core::size_of<T>() == 0 || pos <= start) {
         return;
     }
     let ptr = self.data.as_mut_slice().as_mut_ptr();
@@ -121,7 +121,7 @@ fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
             if (!(&hole > &*ptr.add(parent).cast_const())) {
                 break;
             }
-            memory::copy_nonoverlapping(
+            memory_core::copy_nonoverlapping(
                 ptr.add(parent).cast_const(),
                 ptr.add(pos),
                 1
@@ -134,7 +134,7 @@ fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
 
 /// Hole-based sift down within `pos..end` (Rust `BinaryHeap::sift_down_range`).
 fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
-    if (memory::size_of<T>() == 0 || end <= 1) {
+    if (memory_core::size_of<T>() == 0 || end <= 1) {
         return;
     }
     let ptr = self.data.as_mut_slice().as_mut_ptr();
@@ -148,7 +148,7 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
             if (!(&hole < &*ptr.add(child).cast_const())) {
                 break;
             }
-            memory::copy_nonoverlapping(
+            memory_core::copy_nonoverlapping(
                 ptr.add(child).cast_const(),
                 ptr.add(pos),
                 1
@@ -195,7 +195,7 @@ pub fn BinaryHeap.replace_top(self: &mut Self, value: T): T? {
         self.push(move value);
         return null;
     }
-    let old = memory::replace(&mut self.data[0], move value);
+    let old = memory_core::replace(&mut self.data[0], move value);
     let n = self.data.len();
     if (n > 1) {
         self.sift_down_range(0, n);
@@ -214,7 +214,7 @@ pub fn BinaryHeap.push_pop(self: &mut Self, value: T): T {
     } else {
         return move value;
     }
-    let old = memory::replace(&mut self.data[0], move value);
+    let old = memory_core::replace(&mut self.data[0], move value);
     let n = self.data.len();
     if (n > 1) {
         self.sift_down_range(0, n);

@@ -16,10 +16,10 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::io;
-import std::memory;
-import std::memory::InteriorMut;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+import std::memory::core::InteriorMut;
 import std::ops::Eq;
 import std::string::String;
 
@@ -156,12 +156,12 @@ fn release<linear R>(packet: Packet<R>*) {
         }
         // The last reference owns the initialized optional. Move it out so
         // the packet is freed before the unclaimed result's destructor runs.
-        var left = memory::Uninit<R?>.new();
+        var left = memory_core::Uninit<R?>.new();
         left.write((&raw mut (*packet).result).read());
-        memory::free(
-            memory::transmute<BytePtr>(packet),
-            memory::size_of<Packet<R>>(),
-            memory::align_of<Packet<R>>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(packet),
+            memory_core::size_of<Packet<R>>(),
+            memory_core::align_of<Packet<R>>()
         );
         left.as_mut_ptr().drop_in_place();
     }
@@ -170,17 +170,17 @@ fn release<linear R>(packet: Packet<R>*) {
 /// Runs the job a new thread was given (the thread's whole life).
 fn run_job(parameter: void*) {
     unsafe {
-        let block = memory::transmute<JobPtr>(parameter);
+        let block = memory_core::transmute<JobPtr>(parameter);
         let job = block.read();
-        memory::free(
-            memory::transmute<BytePtr>(block),
-            memory::size_of<Job>(),
-            memory::align_of<Job>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(block),
+            memory_core::size_of<Job>(),
+            memory_core::align_of<Job>()
         );
         if let name = job.name {
             let text = name.cast_const();
             sys::thread_set_name(Slice.from_raw_parts(text, job.name_len));
-            memory::free(name, job.name_len, 1);
+            memory_core::free(name, job.name_len, 1);
         } else {
             // An unnamed thread reads back as unnamed (`current_name() == null`, `<unnamed>`
             // in a panic line): Linux threads inherit their creator's name, so this clears it
@@ -215,7 +215,7 @@ fn finish<linear R>(packet: Packet<R>*, value: R) {
 
 /// A fresh block (`size` bytes, `align`); stops the program when the heap is exhausted.
 fn block_of(size: usize, align: usize): u8* {
-    let found = memory::alloc(size, align);
+    let found = memory_core::alloc(size, align);
     if let block = found {
         return block;
     }
@@ -226,7 +226,7 @@ fn block_of(size: usize, align: usize): u8* {
 /// A packet with both references and no result, in `bytes` (a fresh block sized for it).
 fn new_packet<linear R>(bytes: u8*): Packet<R>* {
     unsafe {
-        let packet = memory::transmute<PacketPtr<R>>(bytes);
+        let packet = memory_core::transmute<PacketPtr<R>>(bytes);
         packet.write(Packet<R> { refs: Atomic<u32>.new(2), result: null });
         return packet;
     }
@@ -240,8 +240,8 @@ fn launch<linear R: Transfer, F: FnOnce(): R + Transfer>(
     stack: usize
 ): JoinHandle<R> fails i32 {
     let bytes = block_of(
-        memory::size_of<Packet<R>>(),
-        memory::align_of<Packet<R>>()
+        memory_core::size_of<Packet<R>>(),
+        memory_core::align_of<Packet<R>>()
     );
     let packet = new_packet<R>(bytes);
     let run: own FnOnce(): void = new fn [move f, move packet]() {
@@ -285,12 +285,12 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
             sys::current_thread_id()
         );
     }
-    let spot = block_of(memory::size_of<Job>(), memory::align_of<Job>());
+    let spot = block_of(memory_core::size_of<Job>(), memory_core::align_of<Job>());
     var started: usize = 0;
     var failed = false;
     var code: i32 = 0;
     unsafe {
-        let block = memory::transmute<JobPtr>(spot);
+        let block = memory_core::transmute<JobPtr>(spot);
         block.write(Job { run: move run, name: label, name_len: name.len() });
         match sys::thread_create(
             crux_rt_thread_start,
@@ -309,9 +309,9 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
             // The child never ran: take the job back (dropping the closure drops what it
             // owns; the caller lets go of its packet).
             let job = block.read();
-            memory::free(spot, memory::size_of<Job>(), memory::align_of<Job>());
+            memory_core::free(spot, memory_core::size_of<Job>(), memory_core::align_of<Job>());
             if let copy = job.name {
-                memory::free(copy, job.name_len, 1);
+                memory_core::free(copy, job.name_len, 1);
             }
         }
     }
@@ -339,7 +339,7 @@ pub fn JoinHandle.join(self: Self): R {
     let packet = self.packet;
     // The handle ends here without its drop (no detach, no second release). A linear R makes
     // the handle linear (D869), which `memory::forget` refuses; a never-dropped slot ends it.
-    var spent = memory::Uninit<JoinHandle<R>>.new();
+    var spent = memory_core::Uninit<JoinHandle<R>>.new();
     var taken: R? = null;
     unsafe {
         spent.write(move self);
@@ -439,12 +439,12 @@ pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
 }
 
 /// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io::Error {
+pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::Error {
     let label = self.label.as_slice();
     var i: usize = 0;
     while (i < label.len()) {
         if (label[i] == 0) {
-            return err(io::Error { kind: io::ErrorKind.invalid_input, code: 0 });
+            return err(io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 });
         }
         i += 1;
     }
@@ -453,7 +453,7 @@ pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, 
             return ok(move handle);
         },
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
 }
@@ -508,29 +508,29 @@ fn Scope.wait_all(self: &Self) {
 /// outside the scope body (see `scope`). Panics when the OS cannot start a thread.
 pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R> {
     let bytes = block_of(
-        memory::size_of<Packet<R>>(),
-        memory::align_of<Packet<R>>()
+        memory_core::size_of<Packet<R>>(),
+        memory_core::align_of<Packet<R>>()
     );
     let packet = new_packet<R>(bytes);
     // Type erasure (the one unsafe step, R8.8 reviews it): `f` may borrow, so it cannot be
     // boxed; its bytes move to a block the child takes back. Invariant: the compiler's S1-S2
     // rules keep every loan `f` holds alive and exclusive until `scope` has waited for this
     // child, and S3 (`Transfer`) lets them cross threads.
-    let cell = block_of(memory::size_of<F?>(), memory::align_of<F?>());
+    let cell = block_of(memory_core::size_of<F?>(), memory_core::align_of<F?>());
     let held: F? = move f;
     unsafe {
-        memory::transmute<SlotPtr<F>>(cell).write(move held);
+        memory_core::transmute<SlotPtr<F>>(cell).write(move held);
     }
     let counter: ScopePtr = &raw *self;
     let run: own FnOnce(): void = new fn [move cell, move packet, move counter]() {
         var taken: F? = null;
         unsafe {
-            memory::copy_nonoverlapping(
-                memory::transmute<ConstSlotPtr<F>>(cell),
+            memory_core::copy_nonoverlapping(
+                memory_core::transmute<ConstSlotPtr<F>>(cell),
                 &raw mut taken,
                 1
             );
-            memory::free(cell, memory::size_of<F?>(), memory::align_of<F?>());
+            memory_core::free(cell, memory_core::size_of<F?>(), memory_core::align_of<F?>());
         }
         if let g = move taken {
             finish(packet, g());

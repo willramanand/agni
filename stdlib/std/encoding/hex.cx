@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::encoding::hex;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::ops::Eq;
 import std::string::String;

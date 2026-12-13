@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::math::big::uint;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::hash;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;

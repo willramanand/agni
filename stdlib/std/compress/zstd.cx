@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::compress::zstd;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::compress::error::Error;
 import std::compress::error::Limits;
 import std::io::error::Error as IoError;

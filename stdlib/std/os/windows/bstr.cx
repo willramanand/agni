@@ -15,9 +15,9 @@
 /// ```
 module std::os::windows::bstr;
 
-import std::collection::ArrayList;
-import std::memory::AllocError;
-import std::memory;
+import std::collection::array_list::ArrayList;
+import std::memory::core::AllocError;
+import std::memory::core as memory_core;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf16::Utf16Error;
@@ -88,7 +88,7 @@ pub unsafe fn Bstr.from_raw(raw: u16*?): Bstr {
 /// Gives the string back as a raw `BSTR` (no free); the caller owns it.
 pub fn Bstr.into_raw(self: Self): u16*? {
     let raw = self.raw;
-    memory::forget(move self);
+    memory_core::forget(move self);
     return raw;
 }
 
@@ -127,7 +127,7 @@ pub fn Bstr.units(self: &Self): Slice<u16> from self {
     unsafe {
         return Slice.from_raw_parts(
             self,
-            memory::without_provenance<u16>(2).cast_const(),
+            memory_core::without_provenance<u16>(2).cast_const(),
             0
         );
     }
@@ -172,7 +172,7 @@ pub fn Bstr.to_string(self: &Self): String {
 pub unsafe fn out_slot(out: &mut (u16*?)): u16** {
     // SAFETY: `u16*?` and `u16*` share the pointer representation (null = None).
     unsafe {
-        return memory::transmute<U16PtrPtr>(&raw mut *out);
+        return memory_core::transmute<U16PtrPtr>(&raw mut *out);
     }
 }
 

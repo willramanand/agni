@@ -4,10 +4,10 @@
 /// Layer: core.
 module std::net::dns::error;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Reason;
 import std::fmt;
-import std::io;
+import std::io::error as io_error_;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
@@ -153,7 +153,7 @@ pub struct DnsError impl fmt::Describe {
     /// Raw wire or EDNS0 extended RCODE when failure came from a DNS response.
     pub rcode: u16?;
     /// Underlying `std::io::Error` cause when originated by socket or OS I/O.
-    pub io_error: io::Error?;
+    pub io_error: io_error_::Error?;
     /// Human-readable error context.
     pub detail: String;
 }
@@ -189,7 +189,7 @@ pub fn DnsError.with_rcode(kind: DnsErrorKind, rcode: u16, detail: StringView): 
 }
 
 /// Converts a `std::io::Error` into a `DnsError`, preserving cancel/timeout kinds and `io_error`.
-pub fn DnsError.from_io(e: io::Error): Self {
+pub fn DnsError.from_io(e: io_error_::Error): Self {
     let k = match e.kind {
         .cancelled => DnsErrorKind.cancelled,
         .timed_out => DnsErrorKind.timed_out,

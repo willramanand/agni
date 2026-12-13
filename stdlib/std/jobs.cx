@@ -16,11 +16,11 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::memory;
-import std::sync::Condvar;
-import std::sync::Mutex;
-import std::sync::Once;
+import std::collection::array_list::ArrayList;
+import std::memory::core as memory_core;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
+import std::sync::once::Once;
 import std::thread;
 
 /// The queued jobs (task block addresses, newest last) and the shutdown flag.
@@ -59,7 +59,7 @@ type ScopePtr = const Scope*;
 
 /// A fresh block (`size` bytes, `align`); stops the program when the heap is exhausted.
 fn block_of(size: usize, align: usize): u8* {
-    let found = memory::alloc(size, align);
+    let found = memory_core::alloc(size, align);
     if let block = found {
         return block;
     }
@@ -74,14 +74,14 @@ fn key(word: &Atomic<u32>): const u32* {
 
 /// Queues the boxed `run` on the pool at `state` and wakes one idle worker.
 fn submit(state: usize, run: own FnOnce(): void) {
-    let spot = block_of(memory::size_of<Task>(), memory::align_of<Task>());
+    let spot = block_of(memory_core::size_of<Task>(), memory_core::align_of<Task>());
     // SAFETY: `spot` is a fresh block sized for a Task; `state` is the live pool block (a
     // scope or handle only exists while its pool does, see `Pool.scope`).
     unsafe {
-        memory::transmute<TaskPtr>(spot).write(Task { run: move run });
-        let pool = memory::transmute<ConstStatePtr>(state);
+        memory_core::transmute<TaskPtr>(spot).write(Task { run: move run });
+        let pool = memory_core::transmute<ConstStatePtr>(state);
         var guard = (*pool).queue.lock();
-        guard.get_mut().pending.push(memory::transmute<usize>(spot));
+        guard.get_mut().pending.push(memory_core::transmute<usize>(spot));
         (*pool).ready.notify_one();
     }
 }
@@ -90,7 +90,7 @@ fn submit(state: usize, run: own FnOnce(): void) {
 fn try_take(state: usize): usize {
     // SAFETY: as in `submit`.
     unsafe {
-        let pool = memory::transmute<ConstStatePtr>(state);
+        let pool = memory_core::transmute<ConstStatePtr>(state);
         var guard = (*pool).queue.lock();
         if let task = guard.get_mut().pending.pop() {
             return task;
@@ -103,12 +103,12 @@ fn try_take(state: usize): usize {
 fn run_task(task: usize) {
     // SAFETY: `task` is a block `submit` wrote and one `try_take` / worker took off the queue.
     unsafe {
-        let block = memory::transmute<TaskPtr>(task);
+        let block = memory_core::transmute<TaskPtr>(task);
         let taken = block.read();
-        memory::free(
-            memory::transmute<BytePtr>(block),
-            memory::size_of<Task>(),
-            memory::align_of<Task>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(block),
+            memory_core::size_of<Task>(),
+            memory_core::align_of<Task>()
         );
         let run = move taken.run;
         run();
@@ -138,7 +138,7 @@ fn work(state: usize) {
         var task: usize = 0;
         // SAFETY: the pool joins its workers before it frees `state` (`Pool` drop).
         unsafe {
-            let pool = memory::transmute<ConstStatePtr>(state);
+            let pool = memory_core::transmute<ConstStatePtr>(state);
             var guard = (*pool).queue.lock();
             while (guard.get().pending.len() == 0 && !guard.get().stop) {
                 (*pool).ready.wait(&mut guard);
@@ -172,10 +172,10 @@ Pool impl unsafe Share;
 /// A pool with `workers` worker threads (0 is allowed: waiting threads then run every job).
 /// Panics when the OS cannot start a thread.
 pub fn Pool.new(workers: usize): Pool {
-    let spot = block_of(memory::size_of<PoolState>(), memory::align_of<PoolState>());
+    let spot = block_of(memory_core::size_of<PoolState>(), memory_core::align_of<PoolState>());
     // SAFETY: a fresh block sized for a PoolState.
     unsafe {
-        memory::transmute<StatePtr>(spot).write(
+        memory_core::transmute<StatePtr>(spot).write(
             PoolState {
                 queue: Mutex<Queue>.new(
                     Queue { pending: ArrayList<usize>.new(), stop: false }
@@ -187,7 +187,7 @@ pub fn Pool.new(workers: usize): Pool {
     var state: usize = 0;
     // SAFETY: an address as an integer (the pool keeps it as a plain key).
     unsafe {
-        state = memory::transmute<usize>(spot);
+        state = memory_core::transmute<usize>(spot);
     }
     var handles = ArrayList<thread::JoinHandle<u8>>.new();
     var i: usize = 0;
@@ -225,7 +225,7 @@ pub fn Pool.scope<linear R, F: FnOnce(&Scope): R>(self: &Self, f: F): R {
 drop fn Pool(self: &mut Pool) {
     // SAFETY: `state` is this pool's live block; after the joins no thread uses it.
     unsafe {
-        let pool = memory::transmute<ConstStatePtr>(self.state);
+        let pool = memory_core::transmute<ConstStatePtr>(self.state);
         var guard = (*pool).queue.lock();
         guard.get_mut().stop = true;
         (*pool).ready.notify_all();
@@ -238,12 +238,12 @@ drop fn Pool(self: &mut Pool) {
         }
     }
     unsafe {
-        let block = memory::transmute<StatePtr>(self.state);
+        let block = memory_core::transmute<StatePtr>(self.state);
         let _left = block.read();
-        memory::free(
-            memory::transmute<BytePtr>(block),
-            memory::size_of<PoolState>(),
-            memory::align_of<PoolState>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(block),
+            memory_core::size_of<PoolState>(),
+            memory_core::align_of<PoolState>()
         );
     }
 }
@@ -294,12 +294,12 @@ fn release<linear R>(packet: Packet<R>*) {
         }
         // The last reference owns the initialized optional. Move it out so
         // the packet is freed before the unclaimed result's destructor runs.
-        var left = memory::Uninit<R?>.new();
+        var left = memory_core::Uninit<R?>.new();
         left.write((&raw mut (*packet).result).read());
-        memory::free(
-            memory::transmute<BytePtr>(packet),
-            memory::size_of<Packet<R>>(),
-            memory::align_of<Packet<R>>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(packet),
+            memory_core::size_of<Packet<R>>(),
+            memory_core::align_of<Packet<R>>()
         );
         left.as_mut_ptr().drop_in_place();
     }
@@ -321,8 +321,8 @@ fn finish<linear R>(packet: Packet<R>*, value: R) {
 /// `scope`).
 pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): Handle<R> {
     let bytes = block_of(
-        memory::size_of<Packet<R>>(),
-        memory::align_of<Packet<R>>()
+        memory_core::size_of<Packet<R>>(),
+        memory_core::align_of<Packet<R>>()
     );
     var packet: Packet<R>* = bytes.cast<Packet<R>>();
     unsafe {
@@ -337,21 +337,21 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
     // Type erasure (as `thread::Scope.start`, R8.8 reviews it): `f` may borrow, so its bytes
     // move to a block the job takes back. Invariant: S1-S2 keep every loan `f` holds alive and
     // exclusive until the scope has waited for this job; S3 (`Transfer`) lets them cross.
-    let cell = block_of(memory::size_of<F?>(), memory::align_of<F?>());
+    let cell = block_of(memory_core::size_of<F?>(), memory_core::align_of<F?>());
     let held: F? = move f;
     unsafe {
-        memory::transmute<SlotPtr<F>>(cell).write(move held);
+        memory_core::transmute<SlotPtr<F>>(cell).write(move held);
     }
     let counter: ScopePtr = &raw *self;
     let run: own FnOnce(): void = new fn [move cell, move packet, move counter]() {
         var taken: F? = null;
         unsafe {
-            memory::copy_nonoverlapping(
-                memory::transmute<ConstSlotPtr<F>>(cell),
+            memory_core::copy_nonoverlapping(
+                memory_core::transmute<ConstSlotPtr<F>>(cell),
                 &raw mut taken,
                 1
             );
-            memory::free(cell, memory::size_of<F?>(), memory::align_of<F?>());
+            memory_core::free(cell, memory_core::size_of<F?>(), memory_core::align_of<F?>());
         }
         if let g = move taken {
             finish(packet, g());
@@ -381,7 +381,7 @@ pub fn Handle.join(self: Self): R {
         help_until(state, &(*packet).done, 1);
     }
     // The handle ends here without its drop (as `thread::JoinHandle.join`, D869).
-    var spent = memory::Uninit<Handle<R>>.new();
+    var spent = memory_core::Uninit<Handle<R>>.new();
     var taken: R? = null;
     unsafe {
         spent.write(move self);

@@ -12,18 +12,18 @@
 /// Layer: os.
 module std::sql::pg::auth;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto;
 import std::crypto::hmac;
-import std::crypto::kdf;
+import std::crypto::kdf::pbkdf2 as kdf_pbkdf2;
 import std::crypto::legacy as legacy_crypto;
 import std::crypto::saslprep;
 import std::crypto::sha2;
 import std::encoding::base64;
 import std::encoding::hex;
-import std::memory::AllocRef;
-import std::memory::Cleansing;
-import std::memory::Heap;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::cleansing::Cleansing;
+import std::memory::core::Heap;
 import std::random::os as os_rand;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
@@ -473,7 +473,7 @@ pub fn ScramClient.process_server_first(
 
     let prep_pw = try prepare_scram_password(password);
     var salted_pw: u8[32] = [0; 32];
-    match kdf::pbkdf2(hmac::Algorithm.sha256, prep_pw.expose(), salt.as_slice(), iters, &mut salted_pw) {
+    match kdf_pbkdf2::pbkdf2(hmac::Algorithm.sha256, prep_pw.expose(), salt.as_slice(), iters, &mut salted_pw) {
         ok() => {},
         err(_) => {
             crypto::cleanse(&mut salted_pw);

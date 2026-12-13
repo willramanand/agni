@@ -1502,6 +1502,65 @@ void unused_imports(const Program& program, const Unit& unit, std::vector<Diagno
     }
 }
 
+bool is_std_facade_unit(const Unit& unit) {
+    const auto& m = unit.module;
+    if (!m.functions.empty() || !m.synthesized_methods.empty() || !m.constants.empty() ||
+        !m.aliases.empty() || !m.structures.empty() || !m.enumerations.empty() ||
+        !m.globals.empty() || !m.interfaces.empty()) {
+        return false;
+    }
+    return std::ranges::any_of(m.imports, [](const Import& imp) { return imp.public_symbol; });
+}
+
+std::string dotted_to_scoped(std::string_view dotted) {
+    std::string out;
+    out.reserve(dotted.size() + 8);
+    for (const char c : dotted) {
+        if (c == '.') {
+            out += "::";
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+void std_facade_imports(const Unit& unit,
+                        const std::unordered_set<std::string_view>& facade_names,
+                        const std::unordered_set<std::string_view>& unit_names,
+                        std::vector<Diagnostic>& out) {
+    if (!unit.source) {
+        return;
+    }
+    for (const auto& imp : unit.module.imports) {
+        if (imp.alias.starts_with('$') || imp.span.start >= imp.span.end) {
+            continue;
+        }
+        const std::string_view path(imp.path);
+        std::string_view hit_facade;
+        if (facade_names.contains(path)) {
+            hit_facade = path;
+        } else if (!unit_names.contains(path)) {
+            if (const size_t dot = path.rfind('.'); dot != std::string_view::npos) {
+                const std::string_view parent = path.substr(0, dot);
+                if (facade_names.contains(parent)) {
+                    hit_facade = parent;
+                }
+            }
+        }
+        if (hit_facade.empty()) {
+            continue;
+        }
+        Diagnostic d;
+        d.code = "W0922";
+        d.message = "std module must import leaf modules directly instead of facade `" +
+                    dotted_to_scoped(hit_facade) + "`";
+        d.span = imp.span;
+        d.location = unit.source->locate(d.span);
+        out.push_back(std::move(d));
+    }
+}
+
 Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
     if (decl.statement && decl.statement_span.start < decl.statement_span.end &&
         decl.statement_span.end <= text.size()) {
@@ -1611,6 +1670,15 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
             conformance_fns.insert(entry.second.first);
         }
     }
+    std::unordered_set<std::string_view> unit_names;
+    std::unordered_set<std::string_view> facade_names;
+    for (const auto& u : program.units) {
+        unit_names.insert(u->module.name);
+        if ((u->shipped_std || u->module.name == "std" || u->module.name.starts_with("std.")) &&
+            is_std_facade_unit(*u)) {
+            facade_names.insert(u->module.name);
+        }
+    }
     for (const auto& unit : program.units) {
         if (unit->package_id != package || (only && unit->source != only) ||
             (unit->shipped_std && !program.units[0]->shipped_std)) {
@@ -1636,6 +1704,11 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         }
         // The shipped std is linted only when it is the package being checked.
         unused_imports(program, *unit, out);
+        if ((unit->shipped_std || unit->module.name == "std" ||
+             unit->module.name.starts_with("std.")) &&
+            !facade_names.contains(unit->module.name)) {
+            std_facade_imports(*unit, facade_names, unit_names, out);
+        }
         dead_items(*unit, index, conformance_fns, out);
         redundant_marker_overrides(*unit, out);
     }

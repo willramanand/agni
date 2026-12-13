@@ -7,8 +7,8 @@ module std::net::udp;
 
 import std::atomic::Atomic;
 import std::context::Context;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
@@ -16,9 +16,9 @@ import std::net::addr::SocketAddr;
 import std::net::wait as net_wait;
 import std::ops::Eq;
 import std::os::wait;
-import std::sync::Once;
+import std::sync::once::Once;
 import std::task;
-import std::time::Duration;
+import std::time::duration::Duration;
 @target::family("posix")
 import std::sys::posix;
 
@@ -115,7 +115,7 @@ c struct SockAddrRaw {
 }
 
 fn fill_sockaddr(addr: SocketAddr, is_v6_socket: bool, out: &mut SockAddrRaw): c_int {
-    *out = memory::c_zeroed<SockAddrRaw>();
+    *out = memory_core::c_zeroed<SockAddrRaw>();
     var v4_opt: Ipv4Addr? = null;
     var v6_addr = Ipv6Addr.unspecified();
     var use_v6 = is_v6_socket;
@@ -419,17 +419,17 @@ static WSA_ONCE: Once<i32> = Once.new();
 
 @target::os("windows")
 fn wsa_startup_once(): i32 {
-    var data = memory::c_zeroed<WsaData>();
+    var data = memory_core::c_zeroed<WsaData>();
     unsafe {
         return wsa_startup(0x0202, &raw mut data);
     }
 }
 
 @target::os("windows")
-fn ensure_wsa() fails io::Error {
+fn ensure_wsa() fails io_error::Error {
     let code = *WSA_ONCE.get_or_init(wsa_startup_once);
     if (code != 0) {
-        return err(io::Error.from_os(code));
+        return err(io_error::Error.from_os(code));
     }
     return ok();
 }
@@ -688,7 +688,7 @@ struct SockCap {
 }
 
 @target::os("windows")
-fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap fails io::Error {
+fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap fails io_error::Error {
     if (is_v6) {
         var v6only: i32 = 1;
         if (options.dual_stack) {
@@ -701,7 +701,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
     var ignored: u32 = 0;
     unsafe {
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
-            return err(io::Error.from_os(wsa_get_last_error()));
+            return err(io_error::Error.from_os(wsa_get_last_error()));
         }
         discard wsa_ioctl(
             sock,
@@ -789,7 +789,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
 @target::os("windows")
-pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Error {
+pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::Error {
     try ensure_wsa();
     let is_v6 = addr.ip.is_v6();
     var af = WIN_AF_INET;
@@ -812,7 +812,7 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Err
         }
     }
     if (err_code != 0) {
-        return err(io::Error.from_os(err_code));
+        return err(io_error::Error.from_os(err_code));
     }
     var wh = win_adopt(event);
     var caps = SockCap { ecn_ok: false, gro_ok: false };
@@ -827,18 +827,18 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Err
             return err(e);
         },
     }
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     unsafe {
         if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
             let code = wsa_get_last_error();
             discard wsa_closesocket(sock);
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         if (wsa_event_select(sock, event, 1) != 0) {
             let code = wsa_get_last_error();
             discard wsa_closesocket(sock);
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
     }
     let (sfn, rfn) = win_load_ext_fns(sock);
@@ -934,7 +934,7 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
 @target::family("posix")
-pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Error {
+pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::Error {
     let is_v6 = addr.ip.is_v6();
     var af = LINUX_AF_INET;
     if (is_v6) {
@@ -945,15 +945,15 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Err
         fd = sys_socket(af, LINUX_SOCK_DGRAM | LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC, 0);
     }
     if (fd < 0) {
-        return err(io::Error.from_os(posix_errno()));
+        return err(io_error::Error.from_os(posix_errno()));
     }
     var handle = posix_adopt(fd);
     let caps = posix_configure_socket(fd, is_v6, options);
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     unsafe {
         if (sys_bind(fd, &raw sa.data[0], salen as u32) != 0) { // ffi: range checked for C ABI / wire boundary
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
     }
     return ok(
@@ -980,13 +980,13 @@ pub fn UdpSocket.raw_socket(self: &Self): usize {
 }
 
 /// Returns the local bound `SocketAddr` (resolves ephemeral port `0` after bind).
-pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var len: c_int = 28;
         unsafe {
             if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
         return ok(read_sockaddr(&sa, len, self.dual_stack));
@@ -999,7 +999,7 @@ pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io::Error {
                 &raw mut sa.data[0],
                 &raw mut len
             ) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
@@ -1007,7 +1007,7 @@ pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io::Error {
 }
 
 /// Sends `payload` as a single UDP datagram to `target` without special ECN marking.
-pub fn UdpSocket.send_to(self: &Self, payload: Slice<u8>, target: SocketAddr): usize fails io::Error {
+pub fn UdpSocket.send_to(self: &Self, payload: Slice<u8>, target: SocketAddr): usize fails io_error::Error {
     return self.send_to_ecn(payload, target, Ecn.not_ect);
 }
 
@@ -1017,7 +1017,7 @@ pub fn UdpSocket.send_to_ecn(
     payload: Slice<u8>,
     target: SocketAddr,
     ecn: Ecn
-): usize fails io::Error {
+): usize fails io_error::Error {
     let b = Batch { target: target, payload: payload, segment_size: 0, ecn: ecn };
     return self.send_batch(&b);
 }
@@ -1042,7 +1042,7 @@ fn win_append_cmsg_i32(
 }
 
 @target::os("windows")
-fn win_sendto_raw(sock: usize, sa: &SockAddrRaw, salen: c_int, chunk: Slice<u8>): usize fails io::Error {
+fn win_sendto_raw(sock: usize, sa: &SockAddrRaw, salen: c_int, chunk: Slice<u8>): usize fails io_error::Error {
     var sr: c_int = -1;
     var sr_err: i32 = 0;
     unsafe {
@@ -1059,7 +1059,7 @@ fn win_sendto_raw(sock: usize, sa: &SockAddrRaw, salen: c_int, chunk: Slice<u8>)
         }
     }
     if (sr < 0) {
-        return err(io::Error.from_os(sr_err));
+        return err(io_error::Error.from_os(sr_err));
     }
     return ok(sr as usize); // ffi: range checked for C ABI / wire boundary
 }
@@ -1073,7 +1073,7 @@ fn win_sendmsg_raw(
     chunk: Slice<u8>,
     ctrl: &mut u8[64],
     coff: usize
-): usize fails io::Error {
+): usize fails io_error::Error {
     var sent: u32 = 0;
     var rc: c_int = 0;
     var err_code: i32 = 0;
@@ -1097,7 +1097,7 @@ fn win_sendmsg_raw(
         }
     }
     if (rc != 0) {
-        return err(io::Error.from_os(err_code));
+        return err(io_error::Error.from_os(err_code));
     }
     return ok(sent as usize);
 }
@@ -1112,7 +1112,7 @@ fn win_send_loop(
     cmsg_level: c_int,
     cmsg_type: c_int,
     ecn_val: i32
-): usize fails io::Error {
+): usize fails io_error::Error {
     var step = seg;
     if (seg == 0) {
         step = payload.len();
@@ -1200,7 +1200,7 @@ fn posix_sendmsg_raw(
     chunk: Slice<u8>,
     ctrl: &mut u8[64],
     coff: usize
-): usize fails io::Error {
+): usize fails io_error::Error {
     var sent: c_ptrdiff = -1;
     unsafe {
         var ctrl_ptr: u8*? = null;
@@ -1220,14 +1220,14 @@ fn posix_sendmsg_raw(
         sent = sys_sendmsg(fd, &raw msg, 0);
     }
     if (sent < 0) {
-        return err(io::Error.from_os(posix_errno()));
+        return err(io_error::Error.from_os(posix_errno()));
     }
     return ok(sent as usize); // ffi: range checked for C ABI / wire boundary
 }
 
 @target::os("windows")
-fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(batch.target, self.is_v6, &mut sa);
     let ecn_val = batch.ecn.as_u8() as i32;
     let target_v6 = batch.target.ip.is_v6();
@@ -1288,8 +1288,8 @@ fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io::Error {
 }
 
 @target::family("posix")
-fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(batch.target, self.is_v6, &mut sa);
     let ecn_val = batch.ecn.as_u8() as i32;
     let fd = self.fd_handle.as_raw();
@@ -1356,7 +1356,7 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io::Error
 
 /// Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop
 /// when the kernel or adapter refuses the offload cmsg. Returns total payload bytes accepted.
-pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io::Error {
+pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io_error::Error {
     @target::os("windows") {
         return win_send_batch_impl(self, batch);
     }
@@ -1404,8 +1404,8 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
 }
 
 @target::os("windows")
-fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     if let rfn = self.recv_msg_fn {
         var ctrl: u8[128] = [0; 128];
         var recvd: u32 = 0;
@@ -1431,7 +1431,7 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
             clen = msg.control.len as usize;
         }
         if (rc != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         let (ecn, seg_size) = win_parse_recv_cmsg(&ctrl, clen);
         return ok(
@@ -1460,7 +1460,7 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
         }
     }
     if (n < 0) {
-        return err(io::Error.from_os(err_code2));
+        return err(io_error::Error.from_os(err_code2));
     }
     return ok(
         RecvPacket {
@@ -1519,8 +1519,8 @@ fn posix_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
 }
 
 @target::family("posix")
-fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     var ctrl: u8[128] = [0; 128];
     var n: c_ptrdiff = -1;
     var msg_namelen: u32 = 0;
@@ -1541,7 +1541,7 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
         clen = msg.controllen as usize;
     }
     if (n < 0) {
-        return err(io::Error.from_os(posix_errno()));
+        return err(io_error::Error.from_os(posix_errno()));
     }
     let (ecn, seg_size) = posix_parse_recv_cmsg(&ctrl, clen);
     return ok(
@@ -1556,7 +1556,7 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
 
 /// Receives a datagram (or coalesced GRO/URO super-packet) into `buf`, returning byte length,
 /// peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented).
-pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io::Error {
+pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io_error::Error {
     var empty_dst: u8 = 0;
     var dst_ptr: u8* = &raw mut empty_dst;
     unsafe {
@@ -1589,7 +1589,7 @@ pub ref struct Readable impl task::Operation {
     registration: WakeSlot;
 }
 
-type Readable.Output = io::Error?;
+type Readable.Output = io_error::Error?;
 
 /// Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`.
 pub fn UdpSocket.readable(self: &Self): Readable from self {
@@ -1600,11 +1600,11 @@ pub fn UdpSocket.readable(self: &Self): Readable from self {
 /// (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::Error` if polling the UDP socket fails or the wake object cannot be created.
-pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io::Error {
+pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
-fn socket_is_readable(sock: &UdpSocket): bool fails io::Error {
+fn socket_is_readable(sock: &UdpSocket): bool fails io_error::Error {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: sock.sock, events: WIN_POLLRDNORM, revents: 0 };
         var rc: c_int = 0;
@@ -1616,7 +1616,7 @@ fn socket_is_readable(sock: &UdpSocket): bool fails io::Error {
             }
         }
         if (rc < 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         return ok(rc > 0 && (pfd.revents & (WIN_POLLRDNORM | 3)) != 0);
     }
@@ -1627,7 +1627,7 @@ fn socket_is_readable(sock: &UdpSocket): bool fails io::Error {
                 return ok(ready);
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
     }
@@ -1638,7 +1638,7 @@ fn win_poll_readable(
     socket: &UdpSocket,
     registration: &mut WakeSlot,
     cx: &mut task::Context
-): task::Poll<io::Error?> {
+): task::Poll<io_error::Error?> {
     unsafe {
         discard wsa_reset_event(socket.wait_event.as_raw());
     }
@@ -1647,29 +1647,29 @@ fn win_poll_readable(
         ok(ready_after) => {
             if (ready_after) {
                 registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: null };
+                return task::Poll<io_error::Error?>.ready { value: null };
             }
         },
         err(e) => {
             registration.reg = null;
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
     registration.reg = null;
     match cx.register(&socket.wait_event) {
         ok(reg) => {
             if (reg == null) {
-                return task::Poll<io::Error?>.ready {
-                    value: io::Error { kind: .unsupported, code: 0 },
+                return task::Poll<io_error::Error?>.ready {
+                    value: io_error::Error { kind: .unsupported, code: 0 },
                 };
             }
             registration.reg = move reg;
         },
         err(e) => {
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
-    return task::Poll<io::Error?>.pending;
+    return task::Poll<io_error::Error?>.pending;
 }
 
 @target::family("posix")
@@ -1677,22 +1677,22 @@ fn posix_poll_readable(
     socket: &UdpSocket,
     registration: &mut WakeSlot,
     cx: &mut task::Context
-): task::Poll<io::Error?> {
+): task::Poll<io_error::Error?> {
     registration.reg = null;
     match cx.register(&socket.fd_handle) {
         ok(reg) => {
             if (reg == null) {
-                return task::Poll<io::Error?>.ready {
-                    value: io::Error { kind: .unsupported, code: 0 },
+                return task::Poll<io_error::Error?>.ready {
+                    value: io_error::Error { kind: .unsupported, code: 0 },
                 };
             }
             registration.reg = move reg;
         },
         err(e) => {
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
-    return task::Poll<io::Error?>.pending;
+    return task::Poll<io_error::Error?>.pending;
 }
 
 /// Polls socket readability on an external wake slot (for composite leaves such as QUIC).
@@ -1700,17 +1700,17 @@ pub(pkg) fn UdpSocket.poll_readable(
     self: &Self,
     registration: &mut WakeSlot,
     cx: &mut task::Context
-): task::Poll<io::Error?> {
+): task::Poll<io_error::Error?> {
     match socket_is_readable(self) {
         ok(ready_now) => {
             if (ready_now) {
                 registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: null };
+                return task::Poll<io_error::Error?>.ready { value: null };
             }
         },
         err(e) => {
             registration.reg = null;
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
     @target::os("windows") {
@@ -1722,6 +1722,6 @@ pub(pkg) fn UdpSocket.poll_readable(
 }
 
 /// Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     return self.socket.poll_readable(&mut self.registration, cx);
 }

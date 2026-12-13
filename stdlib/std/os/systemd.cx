@@ -22,18 +22,18 @@
 module std::os::systemd;
 
 import std::env;
-import std::io;
+import std::io::error as io_error;
 import std::process;
 import std::string::StringView;
-import std::time::Duration;
+import std::time::duration::Duration;
 @target::os("linux")
 import std::sys::posix;
 
 /// Longest notification state sent (bytes): systemd reads one datagram of at most a page.
 pub const MAX_STATE_LEN: usize = 4096;
 
-fn invalid_input(): io::Error {
-    return io::Error { kind: io::ErrorKind.invalid_input, code: 0 };
+fn invalid_input(): io_error::Error {
+    return io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 };
 }
 
 /// Sends `state` (newline-separated `KEY=VALUE` assignments, e.g. `"READY=1"`,
@@ -42,7 +42,7 @@ fn invalid_input(): io::Error {
 /// @fails io::Error `invalid_input` for an empty or over-long `state` (`MAX_STATE_LEN`) or a
 /// `NOTIFY_SOCKET` that is neither an absolute path nor `@name` (e.g. `vsock:`, unsupported);
 /// `invalid_data` for a non-UTF-8 `NOTIFY_SOCKET`; the OS error when the send fails.
-pub fn notify(state: StringView): bool fails io::Error {
+pub fn notify(state: StringView): bool fails io_error::Error {
     if (state.byte_len() == 0 || state.byte_len() > MAX_STATE_LEN) {
         return err(invalid_input());
     }
@@ -55,7 +55,7 @@ pub fn notify(state: StringView): bool fails io::Error {
 }
 
 @target::os("linux")
-fn notify_to(target: StringView, state: StringView): bool fails io::Error {
+fn notify_to(target: StringView, state: StringView): bool fails io_error::Error {
     let bytes = target.bytes();
     if (bytes.len() == 0) {
         return ok(false);
@@ -73,26 +73,26 @@ fn notify_to(target: StringView, state: StringView): bool fails io::Error {
             return ok(true);
         },
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
 }
 
 /// `notify("READY=1")`: startup finished, the service is serving.
 /// @fails io::Error as `notify`.
-pub fn notify_ready(): bool fails io::Error {
+pub fn notify_ready(): bool fails io_error::Error {
     return notify("READY=1");
 }
 
 /// `notify("STOPPING=1")`: the service began its shutdown (drain).
 /// @fails io::Error as `notify`.
-pub fn notify_stopping(): bool fails io::Error {
+pub fn notify_stopping(): bool fails io_error::Error {
     return notify("STOPPING=1");
 }
 
 /// `notify("WATCHDOG=1")`: the watchdog keep-alive; send it every `watchdog_interval() / 2`.
 /// @fails io::Error as `notify`.
-pub fn notify_watchdog(): bool fails io::Error {
+pub fn notify_watchdog(): bool fails io_error::Error {
     return notify("WATCHDOG=1");
 }
 

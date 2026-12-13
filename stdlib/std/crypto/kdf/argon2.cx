@@ -1,0 +1,277 @@
+/// Argon2 key derivation (RFC 9106 via vendored libargon2) (`docs/history.md#vortex-net-crypto`).
+///
+/// Layer: os.
+module std::crypto::kdf::argon2;
+
+import std::atomic::Atomic;
+import std::crypto::error::Error;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::Layout;
+import std::memory::core;
+import std::ops::Eq;
+import std::sync::mutex::Mutex;
+import std::sync::once::Once;
+import std::sys::vendor::argon2 as a2;
+
+const MAX_LANES: u32 = 0xFFFFFF;
+
+const ARGON2_V13: u32 = 19;
+
+static ALLOC_LOCK: Once<Mutex<u8>> = Once.new();
+
+static ACTIVE_ALLOC: Atomic<usize> = Atomic<usize>.new(0);
+
+/// Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`).
+pub enum Argon2 impl Eq, Copy {
+    d,
+    i,
+    id,
+}
+
+fn argon2_id(v: Argon2): u32 {
+    return match v {
+        .d => 0,
+        .i => 1,
+        .id => 2,
+    };
+}
+
+/// Equality check for Argon2 variants.
+pub fn Argon2.Eq.eq(self: &Self, other: &Self): bool {
+    return argon2_id(*self) == argon2_id(*other);
+}
+
+fn to_sys_argon2_type(v: Argon2): a2::argon2_type {
+    return match v {
+        .d => a2::Argon2_type.Argon2_d,
+        .i => a2::Argon2_type.Argon2_i,
+        .id => a2::Argon2_type.Argon2_id,
+    };
+}
+
+/// Work parameters (or verification upper caps) for Argon2 and PHC password hashing.
+pub struct Params impl Eq, Copy {
+    /// Memory cost in KiB.
+    pub m_cost_kib: u32;
+    /// Time cost (number of passes over memory).
+    pub t_cost: u32;
+    /// Parallelism degree (number of lanes).
+    pub p: u32;
+    /// Whether lanes may run on multiple threads.
+    pub threads: bool;
+}
+
+/// Equality check for `Params`.
+pub fn Params.Eq.eq(self: &Self, other: &Self): bool {
+    return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost && self.p == other.p && self.threads == other.threads;
+}
+
+/// Creates Argon2 `Params` with multi-threaded lane execution enabled (`threads = true`).
+pub fn Params.new(m_cost_kib: u32, t_cost: u32, p: u32): Self {
+    return Params { m_cost_kib: m_cost_kib, t_cost: t_cost, p: p, threads: true };
+}
+
+/// Creates Argon2 `Params` with single-threaded lane execution (`threads = false`).
+pub fn Params.single_threaded(m_cost_kib: u32, t_cost: u32, p: u32): Self {
+    return Params { m_cost_kib: m_cost_kib, t_cost: t_cost, p: p, threads: false };
+}
+
+/// Default Argon2id hashing parameters (`m = 65536 KiB` = 64 MiB, `t = 3`, `p = 4`).
+pub fn Params.default(): Self {
+    return Params { m_cost_kib: 65536, t_cost: 3, p: 4, threads: true };
+}
+
+/// Default upper caps accepted by `password::verify` (`m <= 256 MiB`, `t <= 10`, `p <= 16`).
+pub fn Params.default_caps(): Self {
+    return Params { m_cost_kib: 262144, t_cost: 10, p: 16, threads: true };
+}
+
+/// Validates RFC 9106 / libargon2 invariants (`t >= 1`, `1 <= p <= 0xFFFFFF`, `m >= 8 * p`).
+pub fn Params.validate(self: &Self) fails Error {
+    if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
+        return err(Error.params_out_of_range);
+    }
+    let min_m = self.p * 8;
+    if (self.m_cost_kib < min_m) {
+        return err(Error.params_out_of_range);
+    }
+    return ok();
+}
+
+/// Checks whether `self` satisfies `validate()` and does not exceed any cost field of `caps`.
+pub fn Params.within(self: &Self, caps: Params): bool {
+    if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
+        return false;
+    }
+    let min_m = self.p * 8;
+    if (self.m_cost_kib < min_m) {
+        return false;
+    }
+    return self.m_cost_kib <= caps.m_cost_kib && self.t_cost <= caps.t_cost && self.p <= caps.p;
+}
+
+extern C fn argon2_alloc_cb(out_mem: u8**?, bytes: c_size): c_int {
+    let raw_ptr = ACTIVE_ALLOC.load_explicit(.acquire);
+    if (raw_ptr == 0) {
+        return -22;
+    }
+    let layout = match Layout.from_size_align(bytes, 64) {
+        ok(l) => l,
+        err(_) => { // fallback: error translated to domain error type
+            return -22;
+        },
+    };
+    if let mem_slot = out_mem {
+        unsafe {
+            let aref = core::with_exposed_provenance<AllocRef>(raw_ptr);
+            let blk = match (*aref).alloc(layout) {
+                ok(p) => p,
+                err(_) => { // fallback: error translated to domain error type
+                    return -22;
+                },
+            };
+            *mem_slot = blk;
+        }
+        return 0;
+    }
+    return -22;
+}
+
+extern C fn argon2_free_cb(block: u8*?, bytes: c_size) {
+    let raw_ptr = ACTIVE_ALLOC.load_explicit(.acquire);
+    if (raw_ptr == 0) {
+        return;
+    }
+    let layout = match Layout.from_size_align(bytes, 64) {
+        ok(l) => l,
+        err(_) => { // fallback: error translated to domain error type
+            return;
+        },
+    };
+    if let blk_ptr = block {
+        unsafe {
+            let aref = core::with_exposed_provenance<AllocRef>(raw_ptr);
+            (*aref).free(blk_ptr, layout);
+        }
+    }
+}
+
+fn slice_opt_mut_ptr(bytes: Slice<u8>): u8*? {
+    if (bytes.len() == 0) {
+        return null;
+    }
+    unsafe {
+        return (&raw bytes[0]).cast_mut();
+    }
+}
+
+fn argon2_impl(
+    variant: Argon2,
+    password: Slice<u8>,
+    salt: Slice<u8>,
+    secret: Slice<u8>,
+    data: Slice<u8>,
+    params: Params,
+    out: SliceMut<u8>,
+    alloc_cb: a2::allocate_fptr?,
+    free_cb: a2::deallocate_fptr?
+) fails Error {
+    if (out.len() < 4 || out.len() > 0xFFFFFFFF) {
+        return err(Error.invalid_length);
+    }
+    if (salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
+        return err(Error.invalid_length);
+    }
+    if (password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF) {
+        return err(Error.invalid_length);
+    }
+    try params.validate();
+    var threads: u32 = 1;
+    if (params.threads) {
+        threads = params.p;
+    }
+    var out_ptr: u8*? = null;
+    unsafe {
+        out_ptr = &raw mut out[0];
+    }
+    var ctx = a2::Argon2_Context {
+        out: out_ptr,
+        outlen: out.len() as u32, // bounded: value range validated by invariant
+        pwd: slice_opt_mut_ptr(password),
+        pwdlen: password.len() as u32, // bounded: value range validated by invariant
+        salt: slice_opt_mut_ptr(salt),
+        saltlen: salt.len() as u32, // bounded: value range validated by invariant
+        secret: slice_opt_mut_ptr(secret),
+        secretlen: secret.len() as u32, // bounded: value range validated by invariant
+        ad: slice_opt_mut_ptr(data),
+        adlen: data.len() as u32, // bounded: value range validated by invariant
+        t_cost: params.t_cost,
+        m_cost: params.m_cost_kib,
+        lanes: params.p,
+        threads: threads,
+        version: ARGON2_V13,
+        allocate_cbk: alloc_cb,
+        free_cbk: free_cb,
+        flags: 0,
+    };
+    var rc: c_int = 0;
+    unsafe {
+        rc = a2::argon2_ctx(&raw mut ctx, to_sys_argon2_type(variant));
+    }
+    if (rc != 0) {
+        return err(Error.params_out_of_range);
+    }
+    return ok();
+}
+
+/// Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret`
+/// key `K` and associated `data` `X`.
+pub fn argon2(
+    variant: Argon2,
+    password: Slice<u8>,
+    salt: Slice<u8>,
+    secret: Slice<u8>,
+    data: Slice<u8>,
+    params: Params,
+    out: SliceMut<u8>
+) fails Error {
+    return argon2_impl(variant, password, salt, secret, data, params, out, null, null);
+}
+
+/// Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized
+/// across custom-allocator callers because libargon2 callbacks carry no context pointer).
+pub fn argon2_using(
+    variant: Argon2,
+    password: Slice<u8>,
+    salt: Slice<u8>,
+    secret: Slice<u8>,
+    data: Slice<u8>,
+    params: Params,
+    out: SliceMut<u8>,
+    allocator: AllocRef
+) fails Error {
+    if (out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
+        return err(Error.invalid_length);
+    }
+    try params.validate();
+    let lock = ALLOC_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
+    var _guard = lock.lock();
+    var exposed: usize = 0;
+    unsafe {
+        exposed = (&raw allocator).expose_provenance();
+    }
+    ACTIVE_ALLOC.store_explicit(exposed, .release);
+    let res = argon2_impl(
+        variant,
+        password,
+        salt,
+        secret,
+        data,
+        params,
+        out,
+        argon2_alloc_cb,
+        argon2_free_cb
+    );
+    ACTIVE_ALLOC.store_explicit(0, .release);
+    return res;
+}

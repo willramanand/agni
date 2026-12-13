@@ -14,10 +14,10 @@ module std::os::signal;
 
 import std::atomic::Atomic;
 import std::context::Canceller;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 import std::os::wait::WaitHandle;
-import std::sync::AtomicShared;
+import std::sync::arc::AtomicShared;
 import std::task;
 import std::thread;
 import std::time::duration::Duration;
@@ -129,22 +129,22 @@ pub struct SignalListener {
 
 /// Installs the process-wide signal listener. Fails if not running in an executable or if another
 /// `SignalListener` is already active.
-pub fn SignalListener.listen(): Self fails io::Error {
+pub fn SignalListener.listen(): Self fails io_error::Error {
     return listen_mask(BIT_INTERRUPT | BIT_TERMINATE | BIT_HANGUP);
 }
 
 /// The listener for the signals in `mask` (BIT_* above, not 0 on POSIX); the others keep their
 /// disposition. Windows has no hangup.
-fn listen_mask(mask: u64): SignalListener fails io::Error {
+fn listen_mask(mask: u64): SignalListener fails io_error::Error {
     unsafe {
         if (crux_rt_is_executable() == 0) {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         }
     }
     match LISTENER_ACTIVE.compare_exchange(0 as u64, 1 as u64) {
         ok(_) => {},
         err(_) => { // fallback: error translated to domain error type
-            return err(io::Error { kind: .already_exists, code: 0 });
+            return err(io_error::Error { kind: .already_exists, code: 0 });
         },
     }
     @target::os("windows") {
@@ -155,14 +155,14 @@ fn listen_mask(mask: u64): SignalListener fails io::Error {
             if (ev == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             ack = CreateEventW(0, 1, 0, 0) as usize;
             if (ack == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 discard CloseHandle(ev);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             WIN_PENDING_MASK.store(0 as u64);
             WIN_ENABLED_MASK.store(mask);
@@ -176,7 +176,7 @@ fn listen_mask(mask: u64): SignalListener fails io::Error {
                 discard CloseHandle(ev);
                 discard CloseHandle(ack);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             return ok(
                 SignalListener { wait_obj: WaitHandle.from_raw(ev), close_ack: ack, }
@@ -191,7 +191,7 @@ fn listen_mask(mask: u64): SignalListener fails io::Error {
         }
         if (rc < 0) {
             LISTENER_ACTIVE.store(0 as u64);
-            return err(io::Error.from_os(-(rc as i32)));
+            return err(io_error::Error.from_os(-(rc as i32)));
         }
         unsafe {
             return ok(
@@ -259,7 +259,7 @@ pub fn SignalListener.try_next(self: &mut Self): Signal? {
 }
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
-pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io::Error {
+pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io_error::Error {
     let start = Instant.now();
     while (true) {
         if let sig = self.try_next() {
@@ -278,7 +278,7 @@ pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? 
 }
 
 /// Blocks until the next signal arrives.
-pub fn SignalListener.wait(self: &mut Self): Signal fails io::Error {
+pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::Error {
     while (true) {
         if let sig = self.try_next() {
             return ok(sig);
@@ -324,7 +324,7 @@ drop fn SignalListener(self: &mut SignalListener) {
 /// Outcome of async `SignalListener.next()`.
 pub enum SignalOutcome impl Copy {
     signal { pub signal: Signal, },
-    error { pub error: io::Error, },
+    error { pub error: io_error::Error, },
 }
 
 /// Async wait operation returned by `SignalListener.next()`.
@@ -346,7 +346,7 @@ pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Sign
         ok(r) => {
             if (r == null) {
                 return task::Poll<SignalOutcome>.ready {
-                    value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                    value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
                 };
             }
             self.reg = move r;
@@ -397,7 +397,7 @@ pub struct SignalCancel {
 /// @fails io::Error `.invalid_input` for an empty set, `.already_exists` while a
 /// `SignalListener` or another `SignalCancel` is active, `.other` outside an executable, the OS
 /// error when the handler or the watcher thread cannot start.
-pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io::Error {
+pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::Error {
     var mask: u64 = 0;
     var i: usize = 0;
     while (i < signals.len()) {
@@ -415,7 +415,7 @@ pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fai
         i += 1;
     }
     if (mask == 0) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     let stop = AtomicShared.new(Atomic<bool>.new(false));
     var wake_raw: usize = 0;
@@ -466,7 +466,7 @@ fn watch_signals(
 }
 
 drop fn SignalCancel(self: &mut SignalCancel) {
-    if let h = memory::replace(&mut self.watcher, null) {
+    if let h = memory_core::replace(&mut self.watcher, null) {
         self.stop.get().store_explicit(true, .release);
         @target::os("windows") {
             unsafe {

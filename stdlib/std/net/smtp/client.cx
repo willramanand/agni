@@ -5,10 +5,10 @@
 /// Layer: os.
 module std::net::smtp::client;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
-import std::io;
-import std::memory;
+import std::io::error as io_error_;
+import std::memory::core as memory_core;
 import std::memory::cleansing;
 import std::net::smtp::auth::AuthMechanism;
 import std::net::smtp::auth::Credentials;
@@ -46,7 +46,7 @@ import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 const RX_BUF_CAP: usize = 4096;
 const DATA_CHUNK_BYTES: usize = 16384;
@@ -247,7 +247,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .cancelled,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io::Error { kind: .cancelled, code: 0 },
+                    io_error: io_error_::Error { kind: .cancelled, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -256,7 +256,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .timed_out,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io::Error { kind: .timed_out, code: 0 },
+                    io_error: io_error_::Error { kind: .timed_out, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -265,7 +265,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .tls,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io::Error { kind: ik, code: 0 },
+                    io_error: io_error_::Error { kind: ik, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -298,21 +298,21 @@ fn stream_clear_context(st: &mut SmtpStream) {
     }
 }
 
-fn stream_read(st: &mut SmtpStream, buf: SliceMut<u8>): usize fails io::Error {
+fn stream_read(st: &mut SmtpStream, buf: SliceMut<u8>): usize fails io_error_::Error {
     return match st {
         .tcp { s } => (*s).read(buf),
         .tls { s } => (*s).read(buf),
     };
 }
 
-fn stream_write(st: &mut SmtpStream, data: Slice<u8>): usize fails io::Error {
+fn stream_write(st: &mut SmtpStream, data: Slice<u8>): usize fails io_error_::Error {
     return match st {
         .tcp { s } => (*s).write(data),
         .tls { s } => (*s).write(data),
     };
 }
 
-fn stream_flush(st: &mut SmtpStream) fails io::Error {
+fn stream_flush(st: &mut SmtpStream) fails io_error_::Error {
     match st {
         .tls { s } => { return (*s).flush(); },
         .tcp { s: _ } => { return ok(); },
@@ -441,7 +441,7 @@ fn SmtpConn.write_bytes_ctx(
 ) fails SmtpError {
     try self.ensure_open();
     try check_ctx(op_ctx);
-    var st_opt = memory::replace(&mut self.stream, null);
+    var st_opt = memory_core::replace(&mut self.stream, null);
     var st = if let s = move st_opt { move s } else {
         return err(SmtpError.of(.closed));
     };
@@ -509,7 +509,7 @@ fn SmtpConn.read_crlf_line(
 ): String fails SmtpError {
     try self.ensure_open();
     var line = ArrayList<u8>.with_capacity(128);
-    var st_opt = memory::replace(&mut self.stream, null);
+    var st_opt = memory_core::replace(&mut self.stream, null);
     var st = if let s = move st_opt { move s } else {
         return err(SmtpError.of(.closed));
     };
@@ -576,7 +576,7 @@ fn SmtpConn.read_crlf_line(
                     if let r = op_ctx.reason() {
                         return err(SmtpError.from_reason(r));
                     }
-                    return err(SmtpError.from_io(io::Error { kind: .unexpected_eof, code: 0 }));
+                    return err(SmtpError.from_io(io_error_::Error { kind: .unexpected_eof, code: 0 }));
                 }
                 self.rx_len = n;
             },
@@ -949,7 +949,7 @@ pub fn SmtpClient.connect<ref T: Text>(
         client.caps = ServerCapabilities.empty();
 
         var raw_tcp: TcpStream? = null;
-        if let st_val = memory::replace(&mut client.stream, null) {
+        if let st_val = memory_core::replace(&mut client.stream, null) {
             match move st_val {
                 .tcp { s } => {
                     // Also verify socket has no pipelined plaintext queued before ClientHello is sent.

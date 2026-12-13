@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::encoding::escape;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::io::error::Error as IoError;
 import std::io::stream::Write;
@@ -191,15 +191,15 @@ fn escape_string_mode(src: StringView, mode: u8): String {
         let b = bytes[i];
         if (needs_escape(b, mode)) {
             if (i > run_start) {
-                collection::extend_from_slice(&mut out, bytes[run_start..i]);
+                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
             }
-            collection::extend_from_slice(&mut out, entity_for(b, mode));
+            collection_array_list::extend_from_slice(&mut out, entity_for(b, mode));
             run_start = i + 1;
         }
         i += 1;
     }
     if (run_start < len) {
-        collection::extend_from_slice(&mut out, bytes[run_start..len]);
+        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
     }
     match String.from_utf8(move out) {
         ok(s) => {
@@ -408,11 +408,11 @@ fn unescape_view(src: StringView): String fails EscapeError {
     while (i < len) {
         if (bytes[i] == b'&') {
             if (i > run_start) {
-                collection::extend_from_slice(&mut out, bytes[run_start..i]);
+                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
             }
             if let semi = find_entity_end(bytes, i + 1) {
                 let n = try decode_entity_bytes(bytes[i + 1..semi], &mut ch_buf);
-                collection::extend_from_slice(&mut out, (&ch_buf)[0..n]);
+                collection_array_list::extend_from_slice(&mut out, (&ch_buf)[0..n]);
                 i = semi + 1;
                 run_start = i;
                 continue;
@@ -422,7 +422,7 @@ fn unescape_view(src: StringView): String fails EscapeError {
         i += 1;
     }
     if (run_start < len) {
-        collection::extend_from_slice(&mut out, bytes[run_start..len]);
+        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
     }
     match String.from_utf8(move out) {
         ok(s) => {

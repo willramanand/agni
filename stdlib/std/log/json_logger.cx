@@ -4,16 +4,18 @@
 /// Layer: os.
 module std::log::json_logger;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::fs;
-import std::io;
+import std::io::error as io_error;
+import std::io::stdio as io_stdio;
+import std::io::stream as io_stream;
 import std::ops::Eq;
 import std::path::Path;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
 @target::os("windows")
 import std::sys::windows as sys;
 @target::family("posix")
@@ -188,7 +190,7 @@ struct RotatingSink {
     bytes_written: u64;
 }
 
-fn open_append_file(path: StringView): fs::File fails io::Error {
+fn open_append_file(path: StringView): fs::File fails io_error::Error {
     var opts = fs::OpenOptions.new();
     opts.write = true;
     opts.create = true;
@@ -196,7 +198,7 @@ fn open_append_file(path: StringView): fs::File fails io::Error {
     return fs::File.open_with(Path.from<StringView>(path), &opts);
 }
 
-fn open_fresh_file(path: StringView): fs::File fails io::Error {
+fn open_fresh_file(path: StringView): fs::File fails io_error::Error {
     var opts = fs::OpenOptions.new();
     opts.write = true;
     opts.create = true;
@@ -249,8 +251,8 @@ fn rotate_sink(s: &mut RotatingSink) {
 }
 
 enum LoggerSink {
-    stderr { pub stream: io::Stderr },
-    stdout { pub stream: io::Stdout },
+    stderr { pub stream: io_stdio::Stderr },
+    stdout { pub stream: io_stdio::Stdout },
     file { pub sink: RotatingSink },
 }
 
@@ -274,7 +276,7 @@ pub fn JsonLogger.to_stderr(min_level: Level): Self {
         inner: AtomicShared.new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>.new(LoggerSink.stderr { stream: io::stderr() }),
+                mu: Mutex<LoggerSink>.new(LoggerSink.stderr { stream: io_stdio::stderr() }),
             }
         ),
     };
@@ -286,7 +288,7 @@ pub fn JsonLogger.to_stdout(min_level: Level): Self {
         inner: AtomicShared.new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>.new(LoggerSink.stdout { stream: io::stdout() }),
+                mu: Mutex<LoggerSink>.new(LoggerSink.stdout { stream: io_stdio::stdout() }),
             }
         ),
     };
@@ -301,7 +303,7 @@ pub fn JsonLogger.to_rotating_file(
     max_bytes: u64,
     max_backups: usize,
     min_level: Level
-): Self fails io::Error {
+): Self fails io_error::Error {
     let f = try open_append_file(path);
     var existing_size: u64 = 0;
     match fs::metadata(Path.from<StringView>(path)) {
@@ -348,17 +350,17 @@ pub fn JsonLogger.log(self: &Self, level: Level, msg: StringView, fields: Slice<
     var guard = st.mu.lock();
     match guard.get_mut() {
         .stderr { stream } => {
-            discard io::write_all(stream, bytes);
+            discard io_stream::write_all(stream, bytes);
         },
         .stdout { stream } => {
-            discard io::write_all(stream, bytes);
+            discard io_stream::write_all(stream, bytes);
         },
         .file { sink } => {
             if (sink.max_bytes > 0 && sink.bytes_written >= sink.max_bytes) {
                 rotate_sink(sink);
             }
             if let f = &mut sink.file {
-                match io::write_all(f, bytes) {
+                match io_stream::write_all(f, bytes) {
                     ok() => {
                         sink.bytes_written += bytes.len() as u64;
                     },

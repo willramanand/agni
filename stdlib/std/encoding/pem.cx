@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::encoding::pem;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::encoding::base64;
 import std::fmt;
 import std::io::buffered::ByteWriter;

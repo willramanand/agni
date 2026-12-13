@@ -8,8 +8,8 @@
 module std::sql::async_sql::driver;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::io;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error;
 import std::memory::core as memory;
 import std::net::async_tcp;
 import std::net::async_tcp::AsyncIoResult;
@@ -28,17 +28,17 @@ import std::sql::wire::boxed::ReleaseFn;
 import std::sql::wire::buf::RecvBuf;
 import std::sql::wire::driver::WireArgs;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
 import std::task;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// An asynchronous byte stream underlying `AsyncTransport.stream` (e.g. `AsyncTlsStream`).
 pub(pkg) interface AsyncStream {
     fn poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8>): task::Poll<AsyncIoResult<usize>>;
     fn poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8>): task::Poll<AsyncIoResult<usize>>;
-    fn poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>;
-    fn poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>;
+    fn poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>;
+    fn poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>;
     fn clear_read_watch(self: &mut Self);
     fn clear_write_watch(self: &mut Self);
     fn has_buffered_input(self: &Self): bool {
@@ -142,7 +142,7 @@ pub(pkg) fn AsyncTransport.poll_write(
 }
 
 /// Polls flushing buffered outgoing bytes.
-pub(pkg) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub(pkg) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     match self {
         .tcp { s } => {
             return s.poll_flush(cx);
@@ -154,7 +154,7 @@ pub(pkg) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): 
 }
 
 /// Polls shutting down the write half cleanly.
-pub(pkg) fn AsyncTransport.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub(pkg) fn AsyncTransport.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     match self {
         .tcp { s } => {
             return s.poll_shutdown(cx);
@@ -262,7 +262,7 @@ ref struct TransportFlushOp impl task::Operation {
     pending: bool;
 }
 
-type TransportFlushOp.Output = io::Error?;
+type TransportFlushOp.Output = io_error::Error?;
 
 drop fn TransportFlushOp(self: &mut TransportFlushOp) {
     if (self.pending) {
@@ -271,15 +271,15 @@ drop fn TransportFlushOp(self: &mut TransportFlushOp) {
     }
 }
 
-fn TransportFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn TransportFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     match self.tr.poll_flush(cx) {
         .ready { value } => {
             self.pending = false;
-            return task::Poll<io::Error?>.ready { value: value };
+            return task::Poll<io_error::Error?>.ready { value: value };
         },
         .pending => {
             self.pending = true;
-            return task::Poll<io::Error?>.pending;
+            return task::Poll<io_error::Error?>.pending;
         },
     }
 }
@@ -297,7 +297,7 @@ fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp from tr {
 }
 
 /// Reads asynchronously into `buf` (`0` = EOF).
-pub(pkg) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub(pkg) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     match await make_tr_read_op(move self, move buf) {
         .ok { value } => {
             return ok(value);
@@ -309,7 +309,7 @@ pub(pkg) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize
 }
 
 /// Writes all of `bytes` and flushes asynchronously.
-pub(pkg) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fails io::Error {
+pub(pkg) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fails io_error::Error {
     var done: usize = 0;
     while (done < bytes.len()) {
         let rem = bytes.len() - done;
@@ -321,10 +321,10 @@ pub(pkg) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fa
             },
         };
         if (n == 0) {
-            return err(io::Error { kind: .write_zero, code: 0 });
+            return err(io_error::Error { kind: .write_zero, code: 0 });
         }
         if (n > rem) {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         }
         done += n;
     }
@@ -568,7 +568,7 @@ pub(pkg) struct AsyncIoSendReply {
     /// Transport and receive buffer returned to the caller after the write.
     pub io: AsyncIoPair;
     /// Write error, or `null` on success.
-    pub err: io::Error?;
+    pub err: io_error::Error?;
 }
 
 /// Unwraps `io` out of `AsyncIoSendReply` cleanly outside `async fn`.
@@ -621,7 +621,7 @@ pub(pkg) fn AsyncIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::P
                                 },
                                 err(_) => {
                                     res_out = AsyncIoResult.err {
-                                        error: io::Error { kind: .invalid_data, code: 0 },
+                                        error: io_error::Error { kind: .invalid_data, code: 0 },
                                     };
                                 },
                             }
@@ -679,7 +679,7 @@ pub(pkg) fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSen
 
 /// Advances the write and returns the pair with any I/O error when ready.
 pub(pkg) fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoSendReply> {
-    var err_out: io::Error? = null;
+    var err_out: io_error::Error? = null;
     var done = false;
     if let p = &mut self.io {
         while (!done) {
@@ -698,10 +698,10 @@ pub(pkg) fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::P
                         match value {
                             .ok { value: n } => {
                                 if (n == 0) {
-                                    err_out = io::Error { kind: .write_zero, code: 0 };
+                                    err_out = io_error::Error { kind: .write_zero, code: 0 };
                                     done = true;
                                 } else if (n > rem) {
-                                    err_out = io::Error { kind: .other, code: 0 };
+                                    err_out = io_error::Error { kind: .other, code: 0 };
                                     done = true;
                                 } else {
                                     self.pos += n;
@@ -782,7 +782,7 @@ pub(pkg) fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSs
 
 /// Advances the request and reads the one-byte server response.
 pub(pkg) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TcpSslReply> {
-    var err_out: io::Error? = null;
+    var err_out: io_error::Error? = null;
     var byte_out: u8 = 0;
     var done = false;
     if let s = &mut self.tcp {
@@ -802,7 +802,7 @@ pub(pkg) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task
                             match value {
                                 .ok { value: n } => {
                                     if (n == 0) {
-                                        err_out = io::Error { kind: .write_zero, code: 0 };
+                                        err_out = io_error::Error { kind: .write_zero, code: 0 };
                                         done = true;
                                     } else {
                                         self.pos += n;
@@ -830,7 +830,7 @@ pub(pkg) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task
                         match value {
                             .ok { value: n } => {
                                 if (n == 0) {
-                                    err_out = io::Error { kind: .unexpected_eof, code: 0 };
+                                    err_out = io_error::Error { kind: .unexpected_eof, code: 0 };
                                 } else {
                                     byte_out = rep[0];
                                 }
@@ -910,7 +910,7 @@ pub(pkg) fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from t
 }
 
 /// Reads at least one chunk from `tr` into `recv` (`0` = EOF).
-pub(pkg) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): usize fails io::Error {
+pub(pkg) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): usize fails io_error::Error {
     match await make_read_chunk_op(move tr) {
         .ok { value: chunk } => {
             let n = chunk.len();
@@ -922,7 +922,7 @@ pub(pkg) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): 
                     return ok(n);
                 },
                 err(_) => {
-                    return err(io::Error { kind: .invalid_data, code: 0 });
+                    return err(io_error::Error { kind: .invalid_data, code: 0 });
                 },
             }
         },

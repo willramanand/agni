@@ -4,11 +4,11 @@
 /// Users import it through the facade: `import std::collection::SmallList;`.
 module std::collection::small_list;
 
-import std::memory;
-import std::memory::Layout;
-import std::memory::AllocError;
+import std::memory::core as memory_core;
+import std::memory::core::Layout;
+import std::memory::core::AllocError;
 
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
@@ -23,7 +23,7 @@ const MIN_CAPACITY: usize = 4;
 /// Never holds a self-referential pointer into `inline_data`, so moving `SmallList` by value
 /// is always safe.
 pub struct SmallList<linear T, const N: usize> impl ops::Index, ops::IndexMut {
-    inline_data: memory::Uninit<T[N]>;
+    inline_data: memory_core::Uninit<T[N]>;
     heap_ptr: T*;
     count: usize;
     room: usize;
@@ -43,16 +43,16 @@ type SmallList.Output = T;
 
 fn dangling<linear T>(): T* {
     unsafe {
-        return memory::without_provenance<T>(memory::align_of<T>());
+        return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
 }
 
 fn block_layout<linear T>(count: usize): Layout fails AllocError {
-    let element = memory::size_of<T>();
+    let element = memory_core::size_of<T>();
     if (element != 0 && count > UNBOUNDED / element) {
         return err(AllocError.invalid_layout);
     }
-    return Layout.from_size_align(count * element, memory::align_of<T>());
+    return Layout.from_size_align(count * element, memory_core::align_of<T>());
 }
 
 fn SmallList.active_ptr(self: &Self): const T* {
@@ -60,7 +60,7 @@ fn SmallList.active_ptr(self: &Self): const T* {
         return self.heap_ptr.cast_const();
     }
     unsafe {
-        return memory::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
+        return memory_core::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
     }
 }
 
@@ -69,7 +69,7 @@ fn SmallList.active_mut_ptr(self: &mut Self): T* {
         return self.heap_ptr;
     }
     unsafe {
-        return memory::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
+        return memory_core::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
     }
 }
 
@@ -81,11 +81,11 @@ pub fn SmallList.new(): Self {
 /// An empty list using `allocator` when spilled; zero allocations while `len() <= N`.
 pub fn SmallList.new_in(allocator: AllocRef): Self {
     var room: usize = N;
-    if (memory::size_of<T>() == 0) {
+    if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
     }
     return SmallList<T, N> {
-        inline_data: memory::Uninit<T[N]>.new(),
+        inline_data: memory_core::Uninit<T[N]>.new(),
         heap_ptr: dangling<T>(),
         count: 0,
         room: room,
@@ -140,7 +140,7 @@ pub fn SmallList.is_empty(self: &Self): bool {
 
 /// True when elements have spilled onto a heap-allocated buffer.
 pub fn SmallList.is_spilled(self: &Self): bool {
-    return memory::size_of<T>() != 0 && self.room > N;
+    return memory_core::size_of<T>() != 0 && self.room > N;
 }
 
 /// The allocator used for heap spills.
@@ -171,10 +171,10 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
     if (!self.is_spilled()) {
         let block = try self.alloc.alloc(layout);
         unsafe {
-            let new_ptr = memory::transmute<ElementPtr<T>>(block);
+            let new_ptr = memory_core::transmute<ElementPtr<T>>(block);
             if (self.count > 0) {
-                let src = memory::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
-                memory::copy_nonoverlapping(src, new_ptr, self.count);
+                let src = memory_core::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
+                memory_core::copy_nonoverlapping(src, new_ptr, self.count);
             }
             self.heap_ptr = new_ptr;
         }
@@ -184,11 +184,11 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
     let old = try block_layout<T>(self.room);
     unsafe {
         let block = try self.alloc.realloc(
-            memory::transmute<BytePtr>(self.heap_ptr),
+            memory_core::transmute<BytePtr>(self.heap_ptr),
             old,
             layout.size()
         );
-        self.heap_ptr = memory::transmute<ElementPtr<T>>(block);
+        self.heap_ptr = memory_core::transmute<ElementPtr<T>>(block);
     }
     self.room = wanted;
     return ok();
@@ -278,7 +278,7 @@ fn SmallList.place(self: &mut Self, index: usize, value: T) {
     unsafe {
         let at = base.add(index);
         if (index < self.count) {
-            memory::copy(at.cast_const(), at.add(1), self.count - index);
+            memory_core::copy(at.cast_const(), at.add(1), self.count - index);
         }
         at.write(move value);
     }
@@ -313,7 +313,7 @@ pub fn SmallList.remove(self: &mut Self, index: usize): T {
         let at = base.add(index);
         let value = at.read();
         if (index < self.count) {
-            memory::copy(at.add(1).cast_const(), at, self.count - index);
+            memory_core::copy(at.add(1).cast_const(), at, self.count - index);
         }
         return move value;
     }
@@ -328,7 +328,7 @@ pub fn SmallList.swap_remove(self: &mut Self, index: usize): T {
         let at = base.add(index);
         let value = at.read();
         if (index != self.count) {
-            memory::copy_nonoverlapping(base.add(self.count).cast_const(), at, 1);
+            memory_core::copy_nonoverlapping(base.add(self.count).cast_const(), at, 1);
         }
         return move value;
     }
@@ -371,10 +371,10 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
     if (self.count <= N) {
         unsafe {
             if (self.count > 0) {
-                let dst = memory::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
-                memory::copy_nonoverlapping(self.heap_ptr.cast_const(), dst, self.count);
+                let dst = memory_core::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
+                memory_core::copy_nonoverlapping(self.heap_ptr.cast_const(), dst, self.count);
             }
-            self.alloc.free(memory::transmute<BytePtr>(self.heap_ptr), old);
+            self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr), old);
         }
         self.heap_ptr = dangling<T>();
         self.room = N;
@@ -388,12 +388,12 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
     };
     unsafe {
         match self.alloc.realloc(
-            memory::transmute<BytePtr>(self.heap_ptr),
+            memory_core::transmute<BytePtr>(self.heap_ptr),
             old,
             wanted.size()
         ) {
             ok(block) => {
-                self.heap_ptr = memory::transmute<ElementPtr<T>>(block);
+                self.heap_ptr = memory_core::transmute<ElementPtr<T>>(block);
                 self.room = self.count;
             }
             err(_) => {} // fallback: error translated to domain error type
@@ -482,7 +482,7 @@ drop fn SmallList(self: &mut Self) {
     match block_layout<T>(self.room) {
         ok(layout) => {
             unsafe {
-                self.alloc.free(memory::transmute<BytePtr>(self.heap_ptr), layout);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr), layout);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type

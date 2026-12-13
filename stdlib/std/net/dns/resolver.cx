@@ -5,9 +5,8 @@
 /// Layer: os.
 module std::net::dns::resolver;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
-import std::io;
 import std::io::stream::read_exact;
 import std::io::stream::write_all;
 import std::net::addr::IpAddr;
@@ -54,7 +53,7 @@ import std::random::os as os_rng;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// Cancellable DNS stub resolver backed by OS/custom `DnsConfig`, UDP queries with
 /// `Context`-bounded readiness waits, TCP fallback on `TC=1`, CNAME following, and `hosts`.

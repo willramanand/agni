@@ -3,11 +3,10 @@
 /// Layer: os.
 module std::net::dns::hosts;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::env;
 import std::fs::File;
 import std::fs::OpenOptions;
-import std::io;
 import std::net::addr::IpAddr;
 import std::net::dns::error::DnsError;
 import std::net::dns::error::DnsErrorKind;

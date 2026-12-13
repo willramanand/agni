@@ -4,10 +4,9 @@
 /// Layer: os.
 module std::net::dns::config;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::dylib::Library;
-import std::io;
-import std::memory;
+import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
@@ -28,7 +27,7 @@ import std::string::String;
 import std::string::StringView;
 import std::string::utf16;
 import std::string::utf8;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// Default per-attempt UDP/TCP query timeout (`5s`).
 pub const DEFAULT_TIMEOUT_SECS: u64 = 5;
@@ -696,20 +695,20 @@ fn win_fallback_network_params(iphlpapi: &Library, cfg: &mut DnsConfig) {
             buf = win_zero_bytes(sz as usize);
             rc = get_np(buf.as_mut_slice().as_mut_ptr(), &raw mut sz);
         }
-        let min_fixed = memory::size_of<WinFixedInfo>();
+        let min_fixed = memory_core::size_of<WinFixedInfo>();
         let returned_len = sz as usize;
         if (rc != WIN_ERROR_SUCCESS || buf.len() < min_fixed || returned_len < min_fixed || returned_len > buf.len()) {
             return;
         }
-        let base = memory::transmute<usize>(buf.as_slice().as_ptr());
+        let base = memory_core::transmute<usize>(buf.as_slice().as_ptr());
         let info = buf.as_slice().as_ptr().cast<WinFixedInfo>();
         win_parse_delimited_search((*info).domain_name[..], &mut cfg.search);
         var cur: (const WinIpAddrString*)? = &raw (*info).dns_server_list;
         var hops: usize = 0;
-        let ip_node_size = memory::size_of<WinIpAddrString>();
+        let ip_node_size = memory_core::size_of<WinIpAddrString>();
         while (hops < 64 && cfg.nameservers.len() < MAX_NAMESERVERS) {
             if let p = cur {
-                let p_addr = memory::transmute<usize>(p.cast<u8>());
+                let p_addr = memory_core::transmute<usize>(p.cast<u8>());
                 if (!win_ptr_in_buf(p_addr, ip_node_size, base, returned_len)) {
                     break;
                 }
@@ -775,27 +774,27 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
         if (status == WIN_ERROR_BUFFER_OVERFLOW) {
             return err(DnsError.with_detail(.limit_exceeded, "GetAdaptersAddresses overflow retry limit exceeded"));
         }
-        let min_aa = memory::size_of<WinAdapterAddresses>();
-        let min_dns_sa = memory::size_of<WinAdapterDnsServerAddress>();
+        let min_aa = memory_core::size_of<WinAdapterAddresses>();
+        let min_dns_sa = memory_core::size_of<WinAdapterDnsServerAddress>();
         let valid_len = if ((buf_len as usize) > 0 && (buf_len as usize) < buf.len()) {
             buf_len as usize
         } else {
             buf.len()
         };
         if (status == WIN_ERROR_SUCCESS && buf.len() >= min_aa && valid_len >= min_aa) {
-            let base = memory::transmute<usize>(buf.as_slice().as_ptr());
+            let base = memory_core::transmute<usize>(buf.as_slice().as_ptr());
             var cur: (const WinAdapterAddresses*)? = buf.as_slice().as_ptr().cast<WinAdapterAddresses>();
             var adapter_hops: usize = 0;
             while (adapter_hops < 512) {
                 if let a = cur {
-                    let a_addr = memory::transmute<usize>(a.cast<u8>());
+                    let a_addr = memory_core::transmute<usize>(a.cast<u8>());
                     if (!win_ptr_in_buf(a_addr, min_aa, base, valid_len)) {
                         break;
                     }
                     if ((*a).oper_status == WIN_IF_OPER_STATUS_UP) {
                         let is_loop = (*a).if_type == WIN_IF_TYPE_SOFTWARE_LOOPBACK;
                         if let suffix_ptr = (*a).dns_suffix {
-                            let s_addr = memory::transmute<usize>(suffix_ptr.cast<u8>());
+                            let s_addr = memory_core::transmute<usize>(suffix_ptr.cast<u8>());
                             if (win_ptr_in_buf(s_addr, 2, base, valid_len)) {
                                 let rem_units = (valid_len - (s_addr - base)) / 2;
                                 let max_u = if (rem_units < 512) { rem_units } else { 512 };
@@ -807,14 +806,14 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
                         var dns_hops: usize = 0;
                         while (dns_hops < 64) {
                             if let d = dns_cur {
-                                let d_addr = memory::transmute<usize>(d.cast<u8>());
+                                let d_addr = memory_core::transmute<usize>(d.cast<u8>());
                                 if (!win_ptr_in_buf(d_addr, min_dns_sa, base, valid_len)) {
                                     break;
                                 }
                                 if let sa_ptr = (*d).address.lp_sockaddr {
                                     let sa_len = (*d).address.i_sockaddr_length;
                                     if (sa_len > 0) {
-                                        let sa_addr = memory::transmute<usize>(sa_ptr);
+                                        let sa_addr = memory_core::transmute<usize>(sa_ptr);
                                         if (win_ptr_in_buf(sa_addr, sa_len as usize, base, valid_len)) {
                                             if let sa = win_decode_sockaddr(sa_ptr, sa_len) {
                                                 if (win_is_deprecated_site_local_v6(sa.ip)) {

@@ -3,11 +3,10 @@
 /// Layer: os.
 module std::time::zone::tzdb;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::env;
 import std::ffi::OsString;
 import std::fs;
-import std::io;
 import std::ops;
 import std::path::Path;
 import std::path::PathLike;

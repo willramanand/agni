@@ -4,7 +4,7 @@
 /// Layer: coll.
 module std::net::dns::wire;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;

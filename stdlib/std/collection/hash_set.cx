@@ -23,8 +23,8 @@ import std::collection::hash_map::MapDrain;
 import std::hash;
 import std::iter;
 import std::memory::core as memory;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::string::view::Text;
 

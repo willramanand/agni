@@ -4,8 +4,8 @@
 /// retried here, so callers never see it.
 module std::sys::posix;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::ffi::OsString;
 
 extern C fn read(fd: c_int, buffer: u8*, count: c_size): c_ptrdiff;
@@ -219,7 +219,7 @@ pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
 /// `out`; false when it is unset. The value is copied at once (getenv's storage may change).
 pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     var cname = ArrayList<u8>.new();
-    var named = match collection::try_extend_from_slice(&mut cname, name) {
+    var named = match collection_array_list::try_extend_from_slice(&mut cname, name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -383,7 +383,7 @@ pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
     if (found && out.len() > start) {
         return ok();
     }
-    match collection::try_extend_from_slice(out, "/tmp".bytes()) {
+    match collection_array_list::try_extend_from_slice(out, "/tmp".bytes()) {
         ok() => {
             return ok();
         },
@@ -450,7 +450,7 @@ fn o_directory(): c_int {
 
 // `path` (no NUL inside: the caller checks) plus a NUL.
 fn c_path(path: Slice<u8>, out: &mut ArrayList<u8>): bool {
-    let copied = match collection::try_extend_from_slice(out, path) {
+    let copied = match collection_array_list::try_extend_from_slice(out, path) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -912,7 +912,7 @@ pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     if (p.len() == 0 || p[0] != 47 || !same_file(handle, p)) {
         return err(ENOENT);
     }
-    match collection::try_extend_from_slice(out, p) {
+    match collection_array_list::try_extend_from_slice(out, p) {
         ok() => {
             return ok();
         },
@@ -937,7 +937,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
         }
     }
     var name = ArrayList<u8>.new();
-    var fits = match collection::try_extend_from_slice(&mut name, "/proc/self/fd/".bytes()) {
+    var fits = match collection_array_list::try_extend_from_slice(&mut name, "/proc/self/fd/".bytes()) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -980,7 +980,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     while (n < v.len() && v[n] != 0) {
         n += 1;
     }
-    match collection::try_extend_from_slice(out, v[0..n]) {
+    match collection_array_list::try_extend_from_slice(out, v[0..n]) {
         ok() => {
             return ok();
         },
@@ -1347,7 +1347,7 @@ fn readlink_c(c_name: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
             return err(errno());
         }
         if ((n as usize) < size) { // ffi: range checked for C ABI / wire boundary
-            match collection::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
+            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
                 ok() => {
                     return ok();
                 },
@@ -1946,7 +1946,7 @@ pub(pkg) fn dylib_search_path_safe(): bool {
 /// errno contract).
 pub(pkg) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
     var cname = ArrayList<u8>.new();
-    var named = match collection::try_extend_from_slice(&mut cname, name) {
+    var named = match collection_array_list::try_extend_from_slice(&mut cname, name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -2025,7 +2025,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
             return err(errno());
         }
         if ((n as usize) < size) { // ffi: range checked for C ABI / wire boundary
-            match collection::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
+            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
                 ok() => {
                     return ok();
                 },
@@ -2067,7 +2067,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
             while (n < size as usize && buf[n] != 0) {
                 n += 1;
             }
-            match collection::try_extend_from_slice(out, buf.as_slice()[0..n]) {
+            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n]) {
                 ok() => {
                     return ok();
                 },
@@ -2407,50 +2407,6 @@ pub(pkg) fn process_id(): u32 {
     }
 }
 
-extern C fn crux_rt_localtime(secs: i64, out: i32*): c_int;
-
-/// Current Unix wall-clock time (`CLOCK_REALTIME`) as `(secs, nanos)`.
-pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
-    var ts: i64[2] = [0, 0];
-    var status: c_int = -1;
-    // SAFETY: `ts` is a live two-i64 timespec buffer; clock_id 0 is `CLOCK_REALTIME`.
-    unsafe {
-        status = clock_gettime(0, &raw mut ts[0]);
-    }
-    if (status != 0 || ts[1] < 0 || ts[1] >= 1000000000) {
-        *out_secs = 0;
-        *out_nanos = 0;
-        return;
-    }
-    *out_secs = ts[0];
-    *out_nanos = ts[1] as u32; // ffi: range checked for C ABI / wire boundary
-}
-
-/// Converts Unix seconds `secs` (with precomputed UTC fields unused here) into local calendar
-/// `[year, month, day, hour, minute, second]`. Returns `false` on error.
-pub(pkg) fn wall_local_calendar(
-    secs: i64,
-    utc_year: i32,
-    utc_month: u8,
-    utc_day: u8,
-    utc_hour: u8,
-    utc_minute: u8,
-    utc_second: u8,
-    out: &mut i32[6]
-): bool {
-    discard utc_year;
-    discard utc_month;
-    discard utc_day;
-    discard utc_hour;
-    discard utc_minute;
-    discard utc_second;
-    var ok_call: c_int = 0;
-    // SAFETY: `out` is a live 6-element `i32` array.
-    unsafe {
-        ok_call = crux_rt_localtime(secs, &raw mut out[0]);
-    }
-    return ok_call != 0;
-}
 
 // ---- Process spawn / wait / kill (RO.1, docs/history.md#vortex-mid-gaps) ----
 
@@ -2511,7 +2467,7 @@ fn same_bytes(a: Slice<u8>, b: Slice<u8>): bool {
 fn nul_terminated(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
     out.clear();
     if (
-        !match collection::try_extend_from_slice(out, bytes) {
+        !match collection_array_list::try_extend_from_slice(out, bytes) {
             ok() => true,
             err(_) => false, // fallback: error translated to domain error type
         }
@@ -2607,9 +2563,9 @@ pub(pkg) fn spawn_process(
         }
         if (last && env_set[i] != 0) {
             var kv = ArrayList<u8>.new();
-            discard collection::try_extend_from_slice(&mut kv, env_keys[i].as_bytes());
+            discard collection_array_list::try_extend_from_slice(&mut kv, env_keys[i].as_bytes());
             kv.push(b'=');
-            discard collection::try_extend_from_slice(&mut kv, env_vals[i].as_bytes());
+            discard collection_array_list::try_extend_from_slice(&mut kv, env_vals[i].as_bytes());
             kv.push(0);
             env_bufs.push(move kv);
         }
@@ -2777,7 +2733,7 @@ pub(pkg) fn drain_two_pipes(
                     if (n == 0) {
                         fd0 = -1;
                     } else if (
-                        !match collection::try_extend_from_slice(out_buf, (&chunk)[0..n]) {
+                        !match collection_array_list::try_extend_from_slice(out_buf, (&chunk)[0..n]) {
                             ok() => true,
                             err(_) => false, // fallback: error translated to domain error type
                         }
@@ -2796,7 +2752,7 @@ pub(pkg) fn drain_two_pipes(
                     if (n == 0) {
                         fd1 = -1;
                     } else if (
-                        !match collection::try_extend_from_slice(err_buf, (&chunk)[0..n]) {
+                        !match collection_array_list::try_extend_from_slice(err_buf, (&chunk)[0..n]) {
                             ok() => true,
                             err(_) => false, // fallback: error translated to domain error type
                         }

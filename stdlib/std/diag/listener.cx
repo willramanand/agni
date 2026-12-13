@@ -4,19 +4,18 @@
 /// Layer: os.
 module std::diag::listener;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::diag::metric;
 import std::diag::metric::InstrumentInfo;
 import std::diag::metric::MetricValue;
 import std::diag::trace;
 import std::diag::trace::SpanRecord;
 import std::diag::value::Tag;
-import std::memory;
 import std::memory::core as mem_core;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
-import std::sync::Once;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
+import std::sync::once::Once;
 import std::thread;
 
 const NO_SLOT: u32 = 4294967295;
@@ -180,7 +179,7 @@ fn registry_unregister<L: Share + Transfer>(
         if (idx >= inner.slots.len() || inner.slots[idx].gen != gen) {
             return;
         }
-        let had = memory::replace(&mut inner.slots[idx].listener, null);
+        let had = mem_core::replace(&mut inner.slots[idx].listener, null);
         if (had == null) {
             return;
         }

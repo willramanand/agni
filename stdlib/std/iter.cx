@@ -5,7 +5,7 @@
 /// container (`&T from self.<field>`), so mutating the container while one lives is E0202.
 module std::iter;
 
-import std::memory;
+import std::memory::core as memory_core;
 import std::ops;
 
 /// A source of items, one per `next` call until it returns `null`.
@@ -54,12 +54,12 @@ type Once.BackItem = T;
 
 /// Yields the stored element on the first call, then `null`.
 pub fn Once.next(self: &mut Self): T? {
-    return memory::replace(&mut self.value, null);
+    return memory_core::replace(&mut self.value, null);
 }
 
 /// Yields the stored element from the back on the first call, then `null`.
 pub fn Once.next_back(self: &mut Self): T? {
-    return memory::replace(&mut self.value, null);
+    return memory_core::replace(&mut self.value, null);
 }
 
 /// Creates an iterator that yields `value` exactly once.

@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::crypto::rsa;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::error::Error;
 import std::sys::vendor::awslc as sys;
 

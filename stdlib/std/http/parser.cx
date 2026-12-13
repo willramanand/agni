@@ -8,7 +8,7 @@
 /// Layer: os.
 module std::http::parser;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::http::message::Request;
 import std::http::types::Headers;
 import std::http::types::HttpError;
@@ -19,15 +19,16 @@ import std::http::types::ServerLimits;
 import std::http::types::Uri;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
 
 import std::memory::core as memory;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::llhttp;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const READ_CHUNK_BYTES: usize = 8192;
 const EMPTY_SENTINEL: u8 = 0;
@@ -538,7 +539,7 @@ pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
 }
 
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
-pub(pkg) fn HttpReader.read_more<ref S: io::Read>(self: &mut Self, stream: &mut S): usize fails io::Error {
+pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(self: &mut Self, stream: &mut S): usize fails io_error::Error {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;
@@ -636,7 +637,7 @@ fn HttpReader.exec_slice(self: &mut Self, start: usize, len: usize): (llhttp::ll
     }
 }
 
-fn HttpReader.fill_buffer<ref S: io::Read>(self: &mut Self, stream: &mut S): usize fails HttpError {
+fn HttpReader.fill_buffer<ref S: io_stream::Read>(self: &mut Self, stream: &mut S): usize fails HttpError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;
@@ -719,7 +720,7 @@ fn HttpReader.clear_body_out(self: &mut Self) {
 /// on clean EOF before a request starts.
 ///
 /// @fails Returns `HttpError` if headers exceed `limits`, violate RFC 9112 framing, or transport fails.
-pub fn HttpReader.read_head<ref S: io::Read>(
+pub fn HttpReader.read_head<ref S: io_stream::Read>(
     self: &mut Self,
     stream: &mut S,
     limits: ServerLimits,
@@ -866,7 +867,7 @@ pub fn HttpReader.read_head<ref S: io::Read>(
 /// entire payload in memory, and preserving any pipelined remainder in `HttpReader.buf`.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, `.timeout` -> 408, framing -> 400, or `.io`).
-pub fn HttpReader.read_body_chunk<ref S: io::Read>(
+pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
     self: &mut Self,
     stream: &mut S,
     out: SliceMut<u8>,
@@ -947,7 +948,7 @@ pub fn HttpReader.read_body_chunk<ref S: io::Read>(
 /// `max_body_bytes` and preserving any trailing pipelined bytes for subsequent keep-alive requests.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, framing error -> 400, or `.io`).
-pub fn HttpReader.read_body<ref S: io::Read>(
+pub fn HttpReader.read_body<ref S: io_stream::Read>(
     self: &mut Self,
     stream: &mut S,
     dst: &mut ArrayList<u8>,

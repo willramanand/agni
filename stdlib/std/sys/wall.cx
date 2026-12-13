@@ -1,0 +1,141 @@
+/// Minimal wall-clock and local-calendar primitives shared by `std::time::system` so importing
+/// `SystemTime` does not pull the full OS/process/path backends (`std::sys::windows` /
+/// `std::sys::posix`). Private to `std`.
+module std::sys::wall;
+
+@target::os("windows")
+extern C fn GetSystemTimePreciseAsFileTime(ft: u32*);
+@target::os("windows")
+extern C fn SystemTimeToTzSpecificLocalTime(tz: c_size, utc: const u16*, local: u16*): c_int;
+
+@target::os("windows")
+const WIN_TO_UNIX_EPOCH_TICKS: u64 = 116444736000000000;
+@target::os("windows")
+const WIN_TICKS_PER_SEC: u64 = 10000000;
+
+@target::family("posix")
+extern C fn clock_gettime(clock_id: c_int, tp: i64*): c_int;
+@target::family("posix")
+extern C fn crux_rt_localtime(secs: i64, out: i32*): c_int;
+
+/// Current Unix wall-clock time as `(secs, nanos)`.
+@target::os("windows")
+pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
+    var ft: u32[2] = [0, 0];
+    // SAFETY: `ft` holds two `u32` words matching Win32 `FILETIME`.
+    unsafe {
+        GetSystemTimePreciseAsFileTime(&raw mut ft[0]);
+    }
+    let ticks = ((ft[1] as u64) << 32) | (ft[0] as u64);
+    if (ticks >= WIN_TO_UNIX_EPOCH_TICKS) {
+        let diff = ticks - WIN_TO_UNIX_EPOCH_TICKS;
+        *out_secs = (diff / WIN_TICKS_PER_SEC) as i64; // ffi: range checked for C ABI / wire boundary
+        *out_nanos = ((diff % WIN_TICKS_PER_SEC) as u32) * 100;
+        return;
+    }
+    let back = WIN_TO_UNIX_EPOCH_TICKS - ticks;
+    let whole = back / WIN_TICKS_PER_SEC;
+    let rem = back % WIN_TICKS_PER_SEC;
+    if (rem == 0) {
+        *out_secs = -(whole as i64); // ffi: range checked for C ABI / wire boundary
+        *out_nanos = 0;
+        return;
+    }
+    *out_secs = -((whole + 1) as i64); // ffi: range checked for C ABI / wire boundary
+    *out_nanos = ((WIN_TICKS_PER_SEC - rem) as u32) * 100; // ffi: range checked for C ABI / wire boundary
+}
+
+/// Converts UTC calendar components into local `[year, month, day, hour, minute, second]`.
+/// Returns `false` if outside Win32 `SYSTEMTIME` year bounds (`1601..=30827`) or on OS failure.
+@target::os("windows")
+pub(pkg) fn wall_local_calendar(
+    secs: i64,
+    utc_year: i32,
+    utc_month: u8,
+    utc_day: u8,
+    utc_hour: u8,
+    utc_minute: u8,
+    utc_second: u8,
+    out: &mut i32[6]
+): bool {
+    discard secs;
+    if (utc_year < 1601 || utc_year > 30827) {
+        return false;
+    }
+    // Win32 SYSTEMTIME: [wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds].
+    var utc_st: u16[8] = [
+        utc_year as u16, // ffi: range checked for C ABI / wire boundary
+        utc_month as u16,
+        0,
+        utc_day as u16,
+        utc_hour as u16,
+        utc_minute as u16,
+        utc_second as u16,
+        0
+    ];
+    var local_st: u16[8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    var ok_call: c_int = 0;
+    // SAFETY: `utc_st` and `local_st` match the 8-word Win32 `SYSTEMTIME` layout.
+    unsafe {
+        ok_call = SystemTimeToTzSpecificLocalTime(
+            0,
+            &raw utc_st[0],
+            &raw mut local_st[0]
+        );
+    }
+    if (ok_call == 0) {
+        return false;
+    }
+    out[0] = local_st[0] as i32;
+    out[1] = local_st[1] as i32;
+    out[2] = local_st[3] as i32;
+    out[3] = local_st[4] as i32;
+    out[4] = local_st[5] as i32;
+    out[5] = local_st[6] as i32;
+    return true;
+}
+
+/// Current Unix wall-clock time (`CLOCK_REALTIME`) as `(secs, nanos)`.
+@target::family("posix")
+pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
+    var ts: i64[2] = [0, 0];
+    var status: c_int = -1;
+    // SAFETY: `ts` is a live two-i64 timespec buffer; clock_id 0 is `CLOCK_REALTIME`.
+    unsafe {
+        status = clock_gettime(0, &raw mut ts[0]);
+    }
+    if (status != 0 || ts[1] < 0 || ts[1] >= 1000000000) {
+        *out_secs = 0;
+        *out_nanos = 0;
+        return;
+    }
+    *out_secs = ts[0];
+    *out_nanos = ts[1] as u32; // ffi: range checked for C ABI / wire boundary
+}
+
+/// Converts Unix seconds `secs` (with precomputed UTC fields unused here) into local calendar
+/// `[year, month, day, hour, minute, second]`. Returns `false` on error.
+@target::family("posix")
+pub(pkg) fn wall_local_calendar(
+    secs: i64,
+    utc_year: i32,
+    utc_month: u8,
+    utc_day: u8,
+    utc_hour: u8,
+    utc_minute: u8,
+    utc_second: u8,
+    out: &mut i32[6]
+): bool {
+    discard utc_year;
+    discard utc_month;
+    discard utc_day;
+    discard utc_hour;
+    discard utc_minute;
+    discard utc_second;
+    var ok_call: c_int = 0;
+    // SAFETY: `out` is a live 6-element `i32` array.
+    unsafe {
+        ok_call = crux_rt_localtime(secs, &raw mut out[0]);
+    }
+    return ok_call != 0;
+}

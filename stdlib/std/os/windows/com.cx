@@ -34,8 +34,8 @@
 module std::os::windows::com;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::memory;
+import std::collection::array_list::ArrayList;
+import std::memory::core as memory_core;
 import std::string::String;
 @target::os("windows")
 import std::sys::windows as sys;
@@ -147,7 +147,7 @@ pub fn status(code: i32): HResult fails HResult {
 pub unsafe fn this_ptr<T>(r: &T): T* {
     // SAFETY: the caller's contract; only the pointer's constness changes.
     unsafe {
-        return memory::transmute<TPtr<T>>(&raw *r);
+        return memory_core::transmute<TPtr<T>>(&raw *r);
     }
 }
 
@@ -156,7 +156,7 @@ pub unsafe fn this_ptr<T>(r: &T): T* {
 pub unsafe fn void_slot(out: &mut (void*?)): void** {
     // SAFETY: `void*?` and `void*` share the pointer representation (null = None).
     unsafe {
-        return memory::transmute<VoidPtrPtr>(&raw mut *out);
+        return memory_core::transmute<VoidPtrPtr>(&raw mut *out);
     }
 }
 
@@ -165,7 +165,7 @@ pub unsafe fn void_slot(out: &mut (void*?)): void** {
 pub unsafe fn out_slot<T>(out: &mut (T*?)): T** {
     // SAFETY: `T*?` and `T*` share the pointer representation (null = None).
     unsafe {
-        return memory::transmute<TPtrPtr<T>>(&raw mut *out);
+        return memory_core::transmute<TPtrPtr<T>>(&raw mut *out);
     }
 }
 
@@ -252,7 +252,7 @@ Com<T: Share> impl unsafe Share;
 fn unknown<T>(raw: T*): IUnknown* {
     // SAFETY: COM interface pointers share the IUnknown layout prefix (spec §14 COM).
     unsafe {
-        return memory::transmute<UnknownPtr>(raw);
+        return memory_core::transmute<UnknownPtr>(raw);
     }
 }
 
@@ -265,7 +265,7 @@ pub unsafe fn Com.from_raw(raw: T*): Com<T> {
 /// Gives the reference back as a raw pointer (no Release); the caller owns it.
 pub fn Com.into_raw(self: Self): T* {
     let raw = self.raw;
-    memory::forget(move self);
+    memory_core::forget(move self);
     return raw;
 }
 
@@ -301,7 +301,7 @@ pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
     // SAFETY: a live object; QueryInterface writes one AddRef'd pointer or null into `out`.
     unsafe {
         let u = unknown(self.raw);
-        let slot: void** = memory::transmute<VoidPtrPtr>(&raw mut out);
+        let slot: void** = memory_core::transmute<VoidPtrPtr>(&raw mut out);
         hr = ((*(*u).lpVtbl).QueryInterface)(u, &raw iid, slot);
     }
     // SAFETY: QueryInterface wrote a `U` pointer for `U`'s IID, or failed.
@@ -321,7 +321,7 @@ pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
     if let p = out {
         // SAFETY: the caller's contract: `p` is a `T` pointer carrying one reference.
         unsafe {
-            return ok(Com<T>.from_raw(memory::transmute<TPtr<T>>(p)));
+            return ok(Com<T>.from_raw(memory_core::transmute<TPtr<T>>(p)));
         }
     }
     return err(HResult.from_repr(E_POINTER));
@@ -379,7 +379,7 @@ pub const MAX_OBJECT_REFS: u32 = 2147483647;
 unsafe fn object_of<V, T, P>(this: P*): Object<V, T>* {
     // SAFETY: the caller's contract (the interface pointer is the object's address).
     unsafe {
-        return memory::transmute<ObjectPtr<V, T>>(this);
+        return memory_core::transmute<ObjectPtr<V, T>>(this);
     }
 }
 
@@ -388,7 +388,7 @@ unsafe fn object_of<V, T, P>(this: P*): Object<V, T>* {
 unsafe fn object_refs<V, T>(o: Object<V, T>*): Atomic<u32>* {
     // SAFETY: the caller's contract; `refs` is aligned for a u32.
     unsafe {
-        return memory::transmute<RefsPtr>(&raw mut (*o).refs);
+        return memory_core::transmute<RefsPtr>(&raw mut (*o).refs);
     }
 }
 
@@ -402,21 +402,21 @@ fn drop_now<T>(_value: T) {}
 /// `T: Share`: COM may call slots from several threads at once (only `&T` is lent);
 /// `T: Transfer`: the last Release may run on any thread and drops the value there.
 pub unsafe fn new_object<I: Interface, V, T: Share + Transfer>(value: T, vtbl: V): Com<I> {
-    let size = memory::size_of<Object<V, T>>();
-    let align = memory::align_of<Object<V, T>>();
-    let found = memory::alloc(size, align);
+    let size = memory_core::size_of<Object<V, T>>();
+    let align = memory_core::align_of<Object<V, T>>();
+    let found = memory_core::alloc(size, align);
     assert(found != null, "allocation failed");
     // SAFETY: a fresh block sized and aligned for the object; written once, then its
     // `lpVtbl` points into itself (the address never moves).
     unsafe {
-        let o = memory::transmute<ObjectPtr<V, T>>(
-            found ?? memory::without_provenance<u8>(0)
+        let o = memory_core::transmute<ObjectPtr<V, T>>(
+            found ?? memory_core::without_provenance<u8>(0)
         );
         let own_vtbl = &raw (*o).vtbl;
         o.write(
             Object<V, T> { lpVtbl: own_vtbl, refs: 1, vtbl: move vtbl, value: move value }
         );
-        return Com<I>.from_raw(memory::transmute<TPtr<I>>(o));
+        return Com<I>.from_raw(memory_core::transmute<TPtr<I>>(o));
     }
 }
 
@@ -468,10 +468,10 @@ pub unsafe fn Object.release<P>(this: P*): u32 {
         discard (*refs).load_explicit(.acquire);
         // Count 0 while the value drops: a Release / AddRef from its destructor stops above.
         drop_now((&raw (*o).value).read());
-        memory::free(
-            memory::transmute<BytePtr>(o),
-            memory::size_of<Object<V, T>>(),
-            memory::align_of<Object<V, T>>()
+        memory_core::free(
+            memory_core::transmute<BytePtr>(o),
+            memory_core::size_of<Object<V, T>>(),
+            memory_core::align_of<Object<V, T>>()
         );
     }
     return 0;
@@ -493,7 +493,7 @@ pub unsafe fn Object.query<P>(
         // SAFETY: `void*?` and `void*` share the pointer representation (null = None); the
         // caller's contract makes `out` writable and a non-null `riid` a GUID.
         unsafe {
-            let slot = memory::transmute<OptVoidPtrPtr>(out);
+            let slot = memory_core::transmute<OptVoidPtrPtr>(out);
             slot.write(null);
             if let id = riid {
                 let unknown_iid = IUnknown.iid();
@@ -507,7 +507,7 @@ pub unsafe fn Object.query<P>(
                     return E_NOINTERFACE;
                 }
                 discard Object<V, T>.add_ref(this);
-                slot.write(memory::transmute<VoidPtr>(this));
+                slot.write(memory_core::transmute<VoidPtr>(this));
                 return S_OK;
             }
         }

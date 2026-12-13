@@ -33,10 +33,10 @@ import std::collection::frozen as frozen;
 import std::collection::frozen::FrozenMap;
 import std::hash;
 import std::iter;
-import std::memory;
-import std::memory::Layout;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core as memory_core;
+import std::memory::core::Layout;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 import std::string::view::StringView;
@@ -138,7 +138,7 @@ fn lowest(g: usize, bits: u64): usize {
 /// targets Crux ships (x86-64, AArch64); `from_le` is not implemented yet (same friction row).
 fn load_group(ctrl: u8*, g: usize): u64 {
     unsafe {
-        let words = memory::transmute<WordPtr>(ctrl);
+        let words = memory_core::transmute<WordPtr>(ctrl);
         return words.add(g).read();
     }
 }
@@ -208,17 +208,17 @@ fn ctrl_layout(room: usize): Layout fails AllocError {
 
 /// The slot block layout for `room` slots; past `isize::MAX` bytes is `invalid_layout`.
 fn slot_layout<K, V>(room: usize): Layout fails AllocError {
-    let size = memory::size_of<KeyValue<K, V>>();
+    let size = memory_core::size_of<KeyValue<K, V>>();
     if (size != 0 && room > MAX / size) {
         return err(AllocError.invalid_layout);
     }
-    return Layout.from_size_align(room * size, memory::align_of<KeyValue<K, V>>());
+    return Layout.from_size_align(room * size, memory_core::align_of<KeyValue<K, V>>());
 }
 
 /// A dangling pointer aligned for `T` (no block).
 fn dangling<T>(): T* {
     unsafe {
-        return memory::without_provenance<T>(memory::align_of<T>());
+        return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
 }
 
@@ -256,7 +256,7 @@ pub fn Map.seed(self: &Self): (u64, u64) {
 pub unsafe fn Map.clear_without_drop(self: &mut Self) {
     if (self.room > 0) {
         unsafe {
-            memory::set_bytes(self.ctrl, EMPTY, self.room);
+            memory_core::set_bytes(self.ctrl, EMPTY, self.room);
         }
     }
     self.count = 0;
@@ -289,15 +289,15 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
     while (i < m.room) {
         if (m.tag(i) < 0x80) {
             unsafe {
-                if (memory::size_of<K>() > 0) {
-                    memory::copy_nonoverlapping(
+                if (memory_core::size_of<K>() > 0) {
+                    memory_core::copy_nonoverlapping(
                         &raw m.slot(i).key,
                         keys_buf.add(w),
                         1
                     );
                 }
-                if (memory::size_of<V>() > 0) {
-                    memory::copy_nonoverlapping(
+                if (memory_core::size_of<V>() > 0) {
+                    memory_core::copy_nonoverlapping(
                         &raw m.slot(i).value,
                         vals_buf.add(w),
                         1
@@ -519,11 +519,11 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
     let slot_lay = try slot_layout<K, V>(room);
     let ctrl_new = try self.alloc.alloc(ctrl_lay);
     var slots_new = dangling<KeyValue<K, V>>();
-    if (memory::size_of<KeyValue<K, V>>() != 0) {
+    if (memory_core::size_of<KeyValue<K, V>>() != 0) {
         match self.alloc.alloc(slot_lay) {
             ok(block) => {
                 unsafe {
-                    slots_new = memory::transmute<SlotPtr<K, V>>(block);
+                    slots_new = memory_core::transmute<SlotPtr<K, V>>(block);
                 }
             },
             err(e) => {
@@ -535,7 +535,7 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
         }
     }
     unsafe {
-        memory::set_bytes(ctrl_new, EMPTY, room);
+        memory_core::set_bytes(ctrl_new, EMPTY, room);
     }
     var i: usize = 0;
     while (i < self.room) {
@@ -545,7 +545,7 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
             let j = free_in(ctrl_new, room, h);
             unsafe {
                 ctrl_new.add(j).write((h & 0x7f) as u8);
-                memory::copy_nonoverlapping(
+                memory_core::copy_nonoverlapping(
                     self.slots.add(i).cast_const(),
                     slots_new.add(j),
                     1
@@ -576,13 +576,13 @@ fn Map.free_blocks(self: &mut Self) {
         },
         err(_e) => {}, // fallback: error translated to domain error type
     }
-    if (memory::size_of<KeyValue<K, V>>() == 0) {
+    if (memory_core::size_of<KeyValue<K, V>>() == 0) {
         return;
     }
     match slot_layout<K, V>(self.room) {
         ok(layout) => {
             unsafe {
-                self.alloc.free(memory::transmute<BytePtr>(self.slots), layout);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.slots), layout);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type
@@ -683,7 +683,7 @@ pub fn Map.try_insert(self: &mut Self, key: K, value: V) fails AllocError {
 pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
-        return memory::replace(&mut self.slot_mut(i).value, move value);
+        return memory_core::replace(&mut self.slot_mut(i).value, move value);
     }
     if (self.count + self.tombs >= limit(self.room)) {
         self.reserve(1);
@@ -989,7 +989,7 @@ fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
     if (self.map.count + self.map.tombs >= limit(self.map.room)) {
         try self.map.try_reserve(1);
     }
-    if let key = memory::replace(&mut self.wanted, null) {
+    if let key = memory_core::replace(&mut self.wanted, null) {
         let h = self.hash;
         self.at = try self.map.try_add(h, move key, move value);
         self.occupied = true;
@@ -1044,7 +1044,7 @@ pub fn Entry.and_modify<F: Fn(&mut V)>(self: &mut Self, change: F) {
 /// `Map.insert`). Stops the program when the allocator fails (D830).
 pub fn Entry.insert(self: &mut Self, value: V): V? {
     if (self.occupied) {
-        return memory::replace(self.stored(), move value);
+        return memory_core::replace(self.stored(), move value);
     }
     let _r = self.or_insert(move value);
     return null;

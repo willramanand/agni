@@ -14,7 +14,7 @@
 /// Layer: os.
 module std::sql::tds::packet;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::ops::Eq;
 import std::sql::wire::buf;

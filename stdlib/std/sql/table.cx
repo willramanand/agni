@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::sql::table;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::meta;
 import std::sql::conn::Connection;

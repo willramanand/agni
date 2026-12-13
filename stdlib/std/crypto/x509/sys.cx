@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::x509::sys;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::x509::error::X509Error;
 import std::encoding::pem::PemError;
 import std::net::addr::IpAddr;

@@ -11,7 +11,7 @@
 /// Layer: os.
 module std::sql::wire::buf;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::math;
 import std::slice;

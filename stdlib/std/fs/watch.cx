@@ -3,11 +3,11 @@
 /// Layer: os.
 module std::fs::watch;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::ffi::OsString;
 
-import std::io;
-import std::os::WaitHandle;
+import std::io::error as io_error;
+import std::os::wait::WaitHandle;
 import std::path::Path;
 import std::path::PathLike;
 import std::path::PathView;
@@ -37,11 +37,11 @@ pub fn WatchOptions.new(): Self {
     return WatchOptions { recursive: true, max_queued_events: 4096 };
 }
 
-fn io_err(code: i32): io::Error {
+fn io_err(code: i32): io_error::Error {
     if (code == sys::NO_MEMORY) {
-        return io::Error { kind: .out_of_memory, code: 0 };
+        return io_error::Error { kind: .out_of_memory, code: 0 };
     }
-    return io::Error.from_os(code);
+    return io_error::Error.from_os(code);
 }
 
 struct PollEntry {
@@ -92,7 +92,7 @@ fn Watcher.push_event(self: &mut Self, ev: WatchEvent) {
     self.queue.push(move ev);
 }
 
-fn collect_snapshot(root: &Path, recursive: bool, out: &mut ArrayList<PollEntry>) fails io::Error {
+fn collect_snapshot(root: &Path, recursive: bool, out: &mut ArrayList<PollEntry>) fails io_error::Error {
     var stack = ArrayList<Path>.new();
     stack.push(Path.from_os(os_copy(root.as_bytes())));
     while (stack.len() > 0) {
@@ -218,11 +218,11 @@ fn sorted_order(list: &ArrayList<PollEntry>): ArrayList<usize> {
 }
 
 /// Opens a native filesystem watcher rooted at `root`.
-pub fn Watcher.new<ref P: PathLike>(root: P, options: WatchOptions): Self fails io::Error {
+pub fn Watcher.new<ref P: PathLike>(root: P, options: WatchOptions): Self fails io_error::Error {
     return watcher_new_view(root.as_path_view(), options);
 }
 
-fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io::Error {
+fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io_error::Error {
     var abs_buf = ArrayList<u8>.new();
     @target::os("windows") {
         match sys::full_path(root.as_bytes(), &mut abs_buf) {
@@ -243,14 +243,14 @@ fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io::Er
     match raw_buf.try_resize_zeroed(65536) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
-            return err(io::Error { kind: .out_of_memory, code: 0 });
+            return err(io_error::Error { kind: .out_of_memory, code: 0 });
         },
     }
     var ol_buf = ArrayList<u8>.new();
     match ol_buf.try_resize_zeroed(32) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
-            return err(io::Error { kind: .out_of_memory, code: 0 });
+            return err(io_error::Error { kind: .out_of_memory, code: 0 });
         },
     }
 
@@ -326,7 +326,7 @@ fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io::Er
 }
 
 @target::family("posix")
-fn posix_add_tree(w: &mut Watcher, dir: Path) fails io::Error {
+fn posix_add_tree(w: &mut Watcher, dir: Path) fails io_error::Error {
     var wd: i32 = 0;
     match sys::inotify_add(w.dir_handle, dir.as_bytes()) {
         ok(v) => {
@@ -375,7 +375,7 @@ fn posix_add_tree(w: &mut Watcher, dir: Path) fails io::Error {
 }
 
 @target::os("windows")
-fn watcher_arm_win(w: &mut Watcher) fails io::Error {
+fn watcher_arm_win(w: &mut Watcher) fails io_error::Error {
     var ev_h: usize = 0;
     if let wo = &w.wait_obj {
         ev_h = wo.as_raw();
@@ -398,11 +398,11 @@ fn watcher_arm_win(w: &mut Watcher) fails io::Error {
 }
 
 /// Opens a stat-scanning polling watcher for filesystems without kernel events (e.g., drvfs/NFS).
-pub fn Watcher.polling<ref P: PathLike>(root: P, interval: Duration): Self fails io::Error {
+pub fn Watcher.polling<ref P: PathLike>(root: P, interval: Duration): Self fails io_error::Error {
     return watcher_polling_view(root.as_path_view(), interval);
 }
 
-fn watcher_polling_view(root: PathView, interval: Duration): Watcher fails io::Error {
+fn watcher_polling_view(root: PathView, interval: Duration): Watcher fails io_error::Error {
     let root_path = Path.from_os(os_copy(root.as_bytes()));
     var snap = ArrayList<PollEntry>.new();
     try collect_snapshot(&root_path, true, &mut snap);
@@ -445,7 +445,7 @@ drop fn Watcher(self: &mut Watcher) {
     }
 }
 
-fn Watcher.poll_scan_once(self: &mut Self) fails io::Error {
+fn Watcher.poll_scan_once(self: &mut Self) fails io_error::Error {
     var next_snap = ArrayList<PollEntry>.new();
     try collect_snapshot(&self.root, self.opts.recursive, &mut next_snap);
     let next_order = sorted_order(&next_snap);
@@ -563,7 +563,7 @@ fn watcher_drain_win(w: &mut Watcher, got: usize) {
 }
 
 @target::family("posix")
-fn watcher_drain_posix(w: &mut Watcher) fails io::Error {
+fn watcher_drain_posix(w: &mut Watcher) fails io_error::Error {
     var got: usize = 0;
     match sys::inotify_read(w.dir_handle, w.raw_buf.as_mut_slice()) {
         ok(n) => {
@@ -657,7 +657,7 @@ fn watcher_drain_posix(w: &mut Watcher) fails io::Error {
 }
 
 /// Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely).
-pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io::Error {
+pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io_error::Error {
     if (self.queue.len() > 0) {
         self.has_overflowed = false;
         return ok(self.queue.remove(0));
@@ -766,7 +766,7 @@ pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io::
 /// Outcome of `Watcher.changed()`.
 pub enum WatchOutcome {
     event { pub event: WatchEvent, },
-    error { pub error: io::Error, },
+    error { pub error: io_error::Error, },
 }
 
 /// Async wait operation returned by `Watcher.changed()`.
@@ -797,7 +797,7 @@ pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Watch
             ok(r) => {
                 if (r == null) {
                     return task::Poll<WatchOutcome>.ready {
-                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                        value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
                     };
                 }
                 self.reg = move r;
@@ -809,7 +809,7 @@ pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Watch
         }
     }
     return task::Poll<WatchOutcome>.ready {
-        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+        value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
     };
 }
 

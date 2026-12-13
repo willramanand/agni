@@ -4,14 +4,14 @@
 module std::process::command;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
+import std::io::error as io_error;
 import std::env;
 import std::ffi::OsStr;
 import std::ffi::OsString;
 import std::fs;
-import std::io;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::path::Path;
 import std::path::PathLike;
 import std::path::PathView;
@@ -58,15 +58,15 @@ pub struct Command {
     err_mode: Stdio;
 }
 
-fn invalid_input(): io::Error {
-    return io::Error { kind: .invalid_input, code: 0 };
+fn invalid_input(): io_error::Error {
+    return io_error::Error { kind: .invalid_input, code: 0 };
 }
 
-fn io_err(code: i32): io::Error {
+fn io_err(code: i32): io_error::Error {
     if (code == sys::NO_MEMORY) {
-        return io::Error { kind: .out_of_memory, code: 0 };
+        return io_error::Error { kind: .out_of_memory, code: 0 };
     }
-    return io::Error.from_os(code);
+    return io_error::Error.from_os(code);
 }
 
 fn has_nul(bytes: Slice<u8>): bool {
@@ -80,7 +80,7 @@ fn has_nul(bytes: Slice<u8>): bool {
 
 fn bytes_to_os_string(bytes: Slice<u8>): OsString {
     var out = ArrayList<u8>.new();
-    collection::extend_from_slice(&mut out, bytes);
+    collection_array_list::extend_from_slice(&mut out, bytes);
     return OsString.from_bytes(move out);
 }
 
@@ -251,7 +251,7 @@ fn is_piped(s: Stdio): bool {
     };
 }
 
-fn make_pipe(child_writes: bool): sys::PipePair fails io::Error {
+fn make_pipe(child_writes: bool): sys::PipePair fails io_error::Error {
     let seq = PIPE_SEQ.fetch_add_wrapping_explicit(1, .relaxed);
     let rand_bits = os_rng::seed_u64();
     match sys::create_pipe_pair(child_writes, seq, rand_bits) {
@@ -265,11 +265,11 @@ fn make_pipe(child_writes: bool): sys::PipePair fails io::Error {
 }
 
 /// Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword).
-pub fn Command.start(self: &Self): Child fails io::Error {
+pub fn Command.start(self: &Self): Child fails io_error::Error {
     return self.start_with_modes(self.in_mode, self.out_mode, self.err_mode);
 }
 
-fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio): Child fails io::Error {
+fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio): Child fails io_error::Error {
     let prog_bytes = self.program.as_bytes();
     if (prog_bytes.len() == 0 || has_nul(prog_bytes) || !sys::os_bytes_ok(prog_bytes)) {
         return err(invalid_input());
@@ -509,7 +509,7 @@ fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio
 }
 
 /// Runs the command with null stdin and piped stdout/stderr, drains both without deadlock, and waits.
-pub fn Command.output(self: &Self, allocator: AllocRef): Output fails io::Error {
+pub fn Command.output(self: &Self, allocator: AllocRef): Output fails io_error::Error {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
     var out_buf = ArrayList<u8>.using(allocator.clone());
     var err_buf = ArrayList<u8>.using(move allocator);
@@ -545,11 +545,11 @@ fn check_candidate_file(candidate: &Path): bool {
 }
 
 /// Explicitly searches `PATH` entries (never cwd and skipping empty/`.` entries) for `name`.
-pub fn find_program<ref T: Text>(name: T): Path? fails io::Error {
+pub fn find_program<ref T: Text>(name: T): Path? fails io_error::Error {
     return find_program_view(name.view().bytes());
 }
 
-fn find_program_view(name_bytes: Slice<u8>): Path? fails io::Error {
+fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::Error {
     if (name_bytes.len() == 0 || has_nul(name_bytes) || !sys::os_bytes_ok(name_bytes)) {
         return err(invalid_input());
     }
@@ -589,7 +589,7 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io::Error {
         let is_dot = dir.len() == 1 && dir[0] == b'.';
         if (dir.len() > 0 && !is_dot) {
             var joined = ArrayList<u8>.new();
-            collection::extend_from_slice(&mut joined, dir);
+            collection_array_list::extend_from_slice(&mut joined, dir);
             let last = dir[dir.len() - 1];
             if (last != b'/' && last != b'\\') {
                 @target::os("windows") {
@@ -599,7 +599,7 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io::Error {
                     joined.push(b'/');
                 }
             }
-            collection::extend_from_slice(&mut joined, name_bytes);
+            collection_array_list::extend_from_slice(&mut joined, name_bytes);
             let cand1 = Path.from_os(OsString.from_bytes(move joined));
             if (check_candidate_file(&cand1)) {
                 return ok(move cand1);
@@ -615,12 +615,12 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io::Error {
                     let exts: Slice<u8>[2] = [".exe".bytes(), ".com".bytes()];
                     for (var ei: usize = 0; ei < 2; ei += 1) {
                         var j2 = ArrayList<u8>.new();
-                        collection::extend_from_slice(&mut j2, dir);
+                        collection_array_list::extend_from_slice(&mut j2, dir);
                         if (last != b'/' && last != b'\\') {
                             j2.push(b'\\');
                         }
-                        collection::extend_from_slice(&mut j2, name_bytes);
-                        collection::extend_from_slice(&mut j2, exts[ei]);
+                        collection_array_list::extend_from_slice(&mut j2, name_bytes);
+                        collection_array_list::extend_from_slice(&mut j2, exts[ei]);
                         let cand2 = Path.from_os(OsString.from_bytes(move j2));
                         if (check_candidate_file(&cand2)) {
                             return ok(move cand2);

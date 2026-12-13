@@ -2,7 +2,7 @@
 /// Layer: os.
 module std::time::system;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::hash as hash;
 import std::ops as ops;
 import std::string::String;
@@ -18,10 +18,7 @@ pub import std::time::civil::Weekday;
 pub import std::time::civil::days_in_month;
 pub import std::time::civil::is_leap_year;
 import std::time::duration::Duration;
-@target::os("windows")
-import std::sys::windows as sys;
-@target::family("posix")
-import std::sys::posix as sys;
+import std::sys::wall as sys;
 
 const NANOS_PER_SEC_U32: u32 = 1000000000;
 const NANOS_PER_MILLI_U32: u32 = 1000000;

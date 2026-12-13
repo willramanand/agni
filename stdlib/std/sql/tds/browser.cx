@@ -7,7 +7,7 @@
 /// Layer: os.
 module std::sql::tds::browser;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
@@ -22,8 +22,8 @@ import std::sql::error::SqlError;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Standard SQL Server Browser UDP port (`[MC-SQLR]` §1.9).
 pub const SQL_BROWSER_PORT: u16 = 1434;

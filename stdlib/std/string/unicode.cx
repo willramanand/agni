@@ -13,9 +13,9 @@
 /// import this module.
 module std::string::unicode;
 
-import std::collection::ArrayList;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::collection::array_list::ArrayList;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::slice;
 import std::string::String;
 import std::string::StringView;

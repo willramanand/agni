@@ -4,12 +4,13 @@
 /// Layer: os.
 module std::net::tls;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto;
 import std::crypto::sha2;
 import std::fmt;
-import std::io;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
 import std::ops::Eq;
@@ -17,7 +18,7 @@ import std::random::os as os_rand;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::awslc as awslc;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// TLS 1.3 protocol version constant (`0x0304`).
 pub const TLS1_3_VERSION: u16 = 0x0304;
@@ -143,7 +144,7 @@ pub struct TlsError impl fmt::Describe {
     /// Portable TLS error category.
     pub kind: TlsErrorKind;
     /// Underlying `std::io::ErrorKind` when `kind == .io`, otherwise `null`.
-    pub io_kind: io::ErrorKind?;
+    pub io_kind: io_error::ErrorKind?;
     /// Human-readable error message.
     pub detail: String;
 }
@@ -162,7 +163,7 @@ pub fn TlsError.with_detail(kind: TlsErrorKind, detail: StringView): Self {
     return TlsError { kind: kind, io_kind: null, detail: String.from(detail), };
 }
 
-fn tls_err_from_io(e: io::Error): TlsError {
+fn tls_err_from_io(e: io_error::Error): TlsError {
     return TlsError {
         kind: .io,
         io_kind: e.kind,
@@ -1252,7 +1253,7 @@ pub fn ServerContext.new(config: ServerConfig): Self fails TlsError {
 /// Accepts an inbound TLS handshake over `stream`, returning a ready `TlsStream<S>`.
 ///
 /// @fails Returns `TlsError` if the TLS handshake or ALPN negotiation fails.
-pub fn ServerContext.accept<S: io::Read + io::Write>(self: &Self, stream: S): TlsStream<S> fails TlsError {
+pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(self: &Self, stream: S): TlsStream<S> fails TlsError {
     let session = try self.new_session();
     return TlsStream<S>.from_session(move stream, move session);
 }
@@ -1616,7 +1617,7 @@ pub(pkg) fn ClientContext.new_sql(
 /// Wraps `stream` in TLS and performs a client handshake verifying `server_name` (hostname SNI or IP SAN).
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub fn ClientContext.connect<S: io::Read + io::Write>(
+pub fn ClientContext.connect<S: io_stream::Read + io_stream::Write>(
     self: &Self,
     server_name: StringView,
     stream: S
@@ -1628,7 +1629,7 @@ pub fn ClientContext.connect<S: io::Read + io::Write>(
 /// Wraps `stream` in TLS for `std::sql` drivers, optionally verifying `server_name`.
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub(pkg) fn ClientContext.connect_sql<S: io::Read + io::Write>(
+pub(pkg) fn ClientContext.connect_sql<S: io_stream::Read + io_stream::Write>(
     self: &Self,
     server_name: StringView,
     verify_hostname: bool,
@@ -1826,8 +1827,8 @@ drop fn TlsSession(self: &mut TlsSession) {
     }
 }
 
-fn session_would_block(): io::Error {
-    return io::Error { kind: .would_block, code: 0 };
+fn session_would_block(): io_error::Error {
+    return io_error::Error { kind: .would_block, code: 0 };
 }
 
 /// Returns whether this session runs the client side of the handshake.
@@ -1977,12 +1978,12 @@ pub fn TlsSession.handshake(self: &mut Self): bool fails TlsError {
 ///
 /// @fails Returns `io::Error`: `would_block` when it needs more input (take output, feed, retry),
 /// `invalid_input` before the handshake completed, `invalid_data` on a bad record or alert.
-pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     if (buf.len() == 0) {
         return ok(0);
     }
     if (!self.handshake_done || self.failed) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     var count = buf.len();
     if (count > 1073741824) {
@@ -2016,7 +2017,7 @@ pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Erro
     unsafe {
         awslc::ERR_clear_error();
     }
-    return err(io::Error { kind: .invalid_data, code: 0 });
+    return err(io_error::Error { kind: .invalid_data, code: 0 });
 }
 
 /// Encrypts a prefix of `bytes` into the output queue; returns how many plaintext bytes it took.
@@ -2025,12 +2026,12 @@ pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Erro
 /// @fails Returns `io::Error`: `would_block` when the output queue is full or the session needs
 /// input first, `invalid_input` before the handshake completed, `broken_pipe` once released,
 /// `other` when encryption fails.
-pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
     if (bytes.len() == 0) {
         return ok(0);
     }
     if (!self.handshake_done || self.failed) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     let queued = self.pending_output();
     if (queued >= MAX_SESSION_OUTPUT_BYTES) {
@@ -2053,7 +2054,7 @@ pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Erro
                 err_code = awslc::SSL_get_error(ssl.cast_const(), rc);
             }
         } else {
-            return err(io::Error { kind: .broken_pipe, code: 0 });
+            return err(io_error::Error { kind: .broken_pipe, code: 0 });
         }
     }
     if (rc > 0) {
@@ -2065,7 +2066,7 @@ pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Erro
     unsafe {
         awslc::ERR_clear_error();
     }
-    return err(io::Error { kind: .other, code: 0 });
+    return err(io_error::Error { kind: .other, code: 0 });
 }
 
 /// Queues the TLS `close_notify` alert (take output to send it). Returns `true` once queued,
@@ -2306,7 +2307,7 @@ pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError {
 
 /// Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a
 /// `TlsSession` plus the blocking loop that moves its ciphertext over `S`.
-pub struct TlsStream<S: io::Read + io::Write> impl io::Read, io::Write, io::Flush, unsafe Transfer {
+pub struct TlsStream<S: io_stream::Read + io_stream::Write> impl io_stream::Read, io_stream::Write, io_stream::Flush, unsafe Transfer {
     inner: S;
     sess: TlsSession;
 }
@@ -2328,7 +2329,7 @@ pub fn TlsStream.session(self: &Self): &TlsSession from self {
 
 // Writes queued ciphertext straight from the output queue and drops only what the transport
 // accepted, so a transport error loses nothing: a later flush resends the rest.
-fn flush_wbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>) fails io::Error {
+fn flush_wbio_impl<S: io_stream::Read + io_stream::Write>(self: &mut TlsStream<S>) fails io_error::Error {
     var tmp: u8[IO_CHUNK_BYTES] = [0; IO_CHUNK_BYTES];
     let anchor: u8 = 0;
     while (true) {
@@ -2341,7 +2342,7 @@ fn flush_wbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>) fails io::E
                     (&raw mut ptr).cast<(const u8*)>(),
                     &raw mut len
                 ) != 1) {
-                    return err(io::Error { kind: .other, code: 0 });
+                    return err(io_error::Error { kind: .other, code: 0 });
                 }
             }
         }
@@ -2359,7 +2360,7 @@ fn flush_wbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>) fails io::E
                 match self.inner.write(chunk) {
                     ok(w) => {
                         if (w == 0) {
-                            return err(io::Error { kind: .write_zero, code: 0 });
+                            return err(io_error::Error { kind: .write_zero, code: 0 });
                         }
                         n = w;
                     },
@@ -2374,21 +2375,21 @@ fn flush_wbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>) fails io::E
                 }
             }
         } else {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         }
         if (n > want) {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         }
         if (n == 0) {
             continue;
         }
         if (self.sess.take_output(&mut tmp[0..n]) != n) {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         }
     }
 }
 
-fn fill_rbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>): bool fails io::Error {
+fn fill_rbio_impl<S: io_stream::Read + io_stream::Write>(self: &mut TlsStream<S>): bool fails io_error::Error {
     var tmp: u8[IO_CHUNK_BYTES] = [0; IO_CHUNK_BYTES];
     let n = try self.inner.read(&mut tmp[..]);
     if (n == 0) {
@@ -2399,16 +2400,16 @@ fn fill_rbio_impl<S: io::Read + io::Write>(self: &mut TlsStream<S>): bool fails 
     let fed = match self.sess.feed(&tmp[0..n]) {
         ok(f) => f,
         err(_) => {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io_error::Error { kind: .other, code: 0 });
         },
     };
     if (fed != n) {
-        return err(io::Error { kind: .other, code: 0 });
+        return err(io_error::Error { kind: .other, code: 0 });
     }
     return ok(true);
 }
 
-fn is_would_block(e: &io::Error): bool {
+fn is_would_block(e: &io_error::Error): bool {
     return match e.kind {
         .would_block => true,
         _ => false,
@@ -2512,7 +2513,7 @@ pub fn TlsStream.has_buffered_input(self: &Self): bool {
 /// Reads decrypted plaintext into `buf`; returns `0` cleanly on TLS `close_notify`.
 ///
 /// @fails Returns `io::Error` if underlying stream I/O fails, decryption fails, or TCP closes without `close_notify`.
-pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     while (true) {
         match self.sess.read(buf) {
             ok(n) => {
@@ -2531,7 +2532,7 @@ pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error
         try flush_wbio_impl(self);
         let fed = try fill_rbio_impl(self);
         if (!fed) {
-            return err(io::Error { kind: .unexpected_eof, code: 0 });
+            return err(io_error::Error { kind: .unexpected_eof, code: 0 });
         }
     }
 }
@@ -2539,7 +2540,7 @@ pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error
 /// Encrypts and sends a prefix of `bytes`, flushing encrypted TLS records to the underlying stream.
 ///
 /// @fails Returns `io::Error` if encryption or underlying stream writes fail.
-pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
     while (true) {
         match self.sess.write(bytes) {
             ok(n) => {
@@ -2566,7 +2567,7 @@ pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error
         }
         let fed = try fill_rbio_impl(self);
         if (!fed) {
-            return err(io::Error { kind: .unexpected_eof, code: 0 });
+            return err(io_error::Error { kind: .unexpected_eof, code: 0 });
         }
     }
 }
@@ -2574,7 +2575,7 @@ pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error
 /// Flushes any pending encrypted TLS records and the underlying stream.
 ///
 /// @fails Returns `io::Error` if writing or flushing fails.
-pub fn TlsStream.flush(self: &mut Self) fails io::Error {
+pub fn TlsStream.flush(self: &mut Self) fails io_error::Error {
     return flush_wbio_impl(self);
 }
 

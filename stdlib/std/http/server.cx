@@ -15,7 +15,7 @@
 module std::http::server;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::DoneHook;
@@ -35,7 +35,7 @@ import std::http::types::Method;
 import std::http::types::QueryParam;
 import std::http::types::ServerLimits;
 import std::http::types::Uri;
-import std::io;
+import std::io::stream as io_stream;
 import std::io::error::Error as IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::memory::core as memory;
@@ -51,23 +51,23 @@ import std::os::wait::WaitOutcome;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 import std::task::poll;
 import std::thread;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 struct RawIfaceParts {
     data: u8*;
     table: usize*;
 }
 
-type DynIoRead = &mut io::Read;
-type DynIoWrite = &mut io::Write;
+type DynIoRead = &mut io_stream::Read;
+type DynIoWrite = &mut io_stream::Write;
 
-struct RawReadAdapter impl io::Read {
+struct RawReadAdapter impl io_stream::Read {
     data: u8*;
     table: usize*;
 }
@@ -92,7 +92,7 @@ fn RawReadAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError 
     return ok(got);
 }
 
-struct RawWriteAdapter impl io::Write {
+struct RawWriteAdapter impl io_stream::Write {
     data: u8*;
     table: usize*;
 }
@@ -124,7 +124,7 @@ struct H1ErasedUpgradeStream impl UpgradeStream {
     w: RawWriteAdapter;
 }
 
-fn H1ErasedUpgradeStream.new<ref S: io::Read + io::Write>(
+fn H1ErasedUpgradeStream.new<ref S: io_stream::Read + io_stream::Write>(
     pending: ArrayList<u8>,
     stream: &mut S
 ): Self {
@@ -364,7 +364,7 @@ struct BodyLink {
 }
 
 // Erases `stream` to the raw parts of its `io::Read` (and, with `expect_100`, `io::Write`) view.
-fn BodyLink.new<ref S: io::Read + io::Write>(
+fn BodyLink.new<ref S: io_stream::Read + io_stream::Write>(
     reader: &mut HttpReader,
     stream: &mut S,
     expect_100: bool
@@ -381,7 +381,7 @@ fn BodyLink.new<ref S: io::Read + io::Write>(
     return move link;
 }
 
-fn BodyLink.read_only<ref S: io::Read>(reader: &mut HttpReader, stream: &mut S): BodyLink {
+fn BodyLink.read_only<ref S: io_stream::Read>(reader: &mut HttpReader, stream: &mut S): BodyLink {
     var s_data: u8*? = null;
     var s_table: usize*? = null;
     unsafe {
@@ -448,7 +448,7 @@ fn BodySource.maybe_send_expect_continue(self: &mut Self) fails HttpError {
                 (*l).expect_data = null;
                 (*l).expect_table = null;
                 var adapter = RawWriteAdapter { data: wd, table: wt };
-                match io::write_all(&mut adapter, "HTTP/1.1 100 Continue\r\n\r\n".bytes()) {
+                match io_stream::write_all(&mut adapter, "HTTP/1.1 100 Continue\r\n\r\n".bytes()) {
                     ok() => {},
                     err(e) => {
                         return err(HttpError.from_io(e));
@@ -529,7 +529,7 @@ pub fn BodySource.stream(self: &mut Self, req: &mut Request, max_bytes: usize): 
 /// over HTTP/1.1 without buffering the entire payload. On HTTP/2 and synthetic in-memory
 /// dispatch, reads incrementally from `Request.body_buf` (note: HTTP/2 currently buffers incoming
 /// DATA frames up to `ServerLimits.max_body_bytes` before handler dispatch).
-pub ref struct BodyStream impl io::Read {
+pub ref struct BodyStream impl io_stream::Read {
     req: &mut Request;
     link: (&mut BodyLink)?;
     max_bytes: usize;
@@ -1006,7 +1006,7 @@ fn check_expect_header(req: &Request): ExpectHeaderState {
 // Runs the handler for `head` over a blocking/duplex transport; enforces `Expect` (417 on invalid,
 // lazy 100-continue on body read) and returns `(response, body_unread)`. Takes an interface view:
 // `serve_conn` calls it with a generic `ref S`.
-fn run_parsed_expect<ref S: io::Read + io::Write>(
+fn run_parsed_expect<ref S: io_stream::Read + io_stream::Write>(
     h: &ExchangeHandler,
     reader: &mut HttpReader,
     stream: &mut S,
@@ -1047,7 +1047,7 @@ fn run_parsed_expect<ref S: io::Read + io::Write>(
 ///
 /// `h` is an interface view (`&ExchangeHandler`, one indirect call per request): a generic
 /// handler beside a `ref S` stream would make every pass-through caller E0204 (SA.12).
-pub fn serve_conn<ref S: io::Read + io::Write>(
+pub fn serve_conn<ref S: io_stream::Read + io_stream::Write>(
     h: &ExchangeHandler,
     stream: &mut S,
     remote_addr: StringView,
@@ -1322,7 +1322,7 @@ fn serve_tcp_conn<H: ExchangeHandler + Share + Transfer>(
 /// A generic `S` has no readiness probe, so during a bulk send peer frames (RST_STREAM,
 /// WINDOW_UPDATE) are read only once the send stalls; the built-in TCP / TLS servers probe the
 /// socket and read them between bounded flushes.
-pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io::Read + io::Write>(
+pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io_stream::Read + io_stream::Write>(
     h: &H,
     stream: &mut S,
     remote_addr: StringView,
@@ -1590,7 +1590,7 @@ fn flush_sess_wbio(sess: &mut TlsSession, tcp: &mut TcpStream) fails IoError {
         if (n == 0) {
             return ok();
         }
-        try io::write_all(tcp, (&tmp)[0..n]);
+        try io_stream::write_all(tcp, (&tmp)[0..n]);
     }
 }
 
@@ -1966,7 +1966,7 @@ const SHARD_OUT_KEEP: usize = 65536;
 const SHARD_OUT_HIGH: usize = 262144;
 
 // In-memory response sink.
-struct OutBuf impl io::Write {
+struct OutBuf impl io_stream::Write {
     bytes: ArrayList<u8>;
 }
 
@@ -1976,7 +1976,7 @@ fn OutBuf.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
 }
 
 // Body source once a request's bytes are all buffered: never more bytes.
-struct NoMoreBytes impl io::Read {
+struct NoMoreBytes impl io_stream::Read {
     unused: u8;
 }
 
@@ -2005,7 +2005,7 @@ fn response_is_unbounded(resp: &Response): bool {
 
 // Runs the handler for `head`; `body_src` feeds `ex.read_body()` / `ex.body_stream()` past
 // the reader's buffered bytes. Returns the response and whether a request body was left unread.
-fn run_parsed<H: ExchangeHandler + Share + Transfer, ref S: io::Read>(
+fn run_parsed<H: ExchangeHandler + Share + Transfer, ref S: io_stream::Read>(
     h: &H,
     reader: &mut HttpReader,
     body_src: &mut S,
@@ -2115,7 +2115,7 @@ fn H1Conn.write_unbounded<H: ExchangeHandler + Share + Transfer>(
     var good = true;
     if (self.out_pos < self.out.bytes.len()) {
         let all = self.out.bytes.as_slice();
-        match io::write_all(&mut self.stream, all[self.out_pos..all.len()]) {
+        match io_stream::write_all(&mut self.stream, all[self.out_pos..all.len()]) {
             ok() => {},
             err(we) => {
                 emit_event(app, .write_error, self.peer.view(), we.description(), 0);
@@ -2221,7 +2221,7 @@ fn H1Conn.dispatch_blocking<H: ExchangeHandler + Share + Transfer>(
     discard self.stream.set_write_timeout(limits.write_timeout);
     if (self.out_pos < self.out.bytes.len()) {
         let all = self.out.bytes.as_slice();
-        match io::write_all(&mut self.stream, all[self.out_pos..all.len()]) {
+        match io_stream::write_all(&mut self.stream, all[self.out_pos..all.len()]) {
             ok() => {},
             err(_) => {
                 self.out.bytes.clear();
@@ -3117,7 +3117,7 @@ fn serve_h1_sharded<H: ExchangeHandler + Share + Transfer>(
                     );
                     discard conn_stream.set_nonblocking(false);
                     discard conn_stream.set_write_timeout(limits.write_timeout);
-                    discard io::write_all(
+                    discard io_stream::write_all(
                         &mut conn_stream,
                         "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".bytes()
                     );
@@ -3290,7 +3290,7 @@ fn serve_accept_loop<H: ExchangeHandler + Share + Transfer>(
                         503
                     );
                     if (is_plain) {
-                        discard io::write_all(
+                        discard io_stream::write_all(
                             &mut conn_stream,
                             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".bytes()
                         );
@@ -3455,7 +3455,7 @@ pub fn serve_tls_listener<H: ExchangeHandler + Share + Transfer>(
 
 /// Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to
 /// `limits.max_requests_per_conn`), stopping keep-alive transitions once `ctx` is done.
-pub fn Server.serve_conn<ref S: io::Read + io::Write>(
+pub fn Server.serve_conn<ref S: io_stream::Read + io_stream::Write>(
     self: &Self,
     stream: &mut S,
     remote_addr: StringView,
@@ -3466,7 +3466,7 @@ pub fn Server.serve_conn<ref S: io::Read + io::Write>(
 
 /// Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown
 /// when `ctx` is done.
-pub fn Server.serve_h2_conn<S: io::Read + io::Write>(
+pub fn Server.serve_h2_conn<S: io_stream::Read + io_stream::Write>(
     self: &Self,
     stream: &mut S,
     remote_addr: StringView,

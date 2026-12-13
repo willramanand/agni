@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::encoding::toml::writer;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::encoding::toml::error::TomlError;
 import std::encoding::toml::value::Date;
 import std::encoding::toml::value::DateTime;

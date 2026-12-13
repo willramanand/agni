@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::compress::gzip;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::compress::error::Error;
 import std::io::error::Error as IoError;
 import std::io::error::ErrorKind as IoErrorKind;

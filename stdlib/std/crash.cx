@@ -3,9 +3,9 @@
 /// Layer: os.
 module std::crash;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::ffi::OsString;
-import std::io;
+import std::io::error as io_error;
 import std::path::Path;
 import std::path::PathLike;
 import std::path::PathView;
@@ -72,17 +72,17 @@ drop fn CrashGuard(self: &mut CrashGuard) {
     }
 }
 
-fn map_crash_err(rc: i32): io::Error {
+fn map_crash_err(rc: i32): io_error::Error {
     if (rc == -2) {
-        return io::Error { kind: .already_exists, code: 0 };
+        return io_error::Error { kind: .already_exists, code: 0 };
     }
     if (rc == -3) {
-        return io::Error { kind: .invalid_input, code: 0 };
+        return io_error::Error { kind: .invalid_input, code: 0 };
     }
     if (rc < 0) {
-        return io::Error { kind: .other, code: 0 };
+        return io_error::Error { kind: .other, code: 0 };
     }
-    return io::Error.from_os(rc);
+    return io_error::Error.from_os(rc);
 }
 
 fn kind_code(kind: DumpKind): c_int {
@@ -97,7 +97,7 @@ fn kind_code(kind: DumpKind): c_int {
 }
 
 /// Installs the process-wide crash dump/report handler (executable-only).
-pub fn install(config: CrashConfig): CrashGuard fails io::Error {
+pub fn install(config: CrashConfig): CrashGuard fails io_error::Error {
     let bytes = config.dir.as_bytes();
     var rc: c_int = 0;
     unsafe {
@@ -115,11 +115,11 @@ pub fn install(config: CrashConfig): CrashGuard fails io::Error {
 }
 
 /// Writes an on-demand crash dump/report to `dir` and prunes older entries past `keep_last`.
-pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io::Error {
+pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io_error::Error {
     return dump_now_view(dir.as_path_view(), kind, keep_last);
 }
 
-fn dump_now_view(dir: PathView, kind: DumpKind, keep_last: u32) fails io::Error {
+fn dump_now_view(dir: PathView, kind: DumpKind, keep_last: u32) fails io_error::Error {
     let copy = path_copy(dir);
     let bytes = copy.as_bytes();
     var rc: c_int = 0;

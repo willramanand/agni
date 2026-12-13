@@ -3,9 +3,9 @@
 module std::io::stdio;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
-import std::memory::InteriorMut;
+import std::memory::core::InteriorMut;
 import std::slice;
 import std::string::String;
 import std::string::StringView;

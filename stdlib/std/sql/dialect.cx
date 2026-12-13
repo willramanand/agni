@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::sql::dialect;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::string::String;
 import std::string::StringView;
 

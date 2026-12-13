@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::fs::debounce;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::path::Path;
 import std::time::duration::Duration;
 import std::time::instant::Instant;

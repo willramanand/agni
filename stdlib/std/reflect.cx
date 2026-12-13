@@ -22,9 +22,9 @@
 /// scalar kind, so user code needs no `unsafe`; the loan is the caller's `&` / `&mut`.
 module std::reflect;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::hash as hash;
-import std::memory;
+import std::memory::core as memory_core;
 import std::ops;
 import std::string::StringView;
 
@@ -398,7 +398,7 @@ pub fn FieldInfo.link_name_c(self: &Self): Slice<u8> {
 // (A free fn: tools/fmt-cx refuses a generic method call, debt row R5.6b.)
 fn accepts<V>(code: u32, size: usize): bool {
     let want = reflect_kind<V>();
-    return want <= 10 && want == code && memory::size_of<V>() == size;
+    return want <= 10 && want == code && memory_core::size_of<V>() == size;
 }
 
 /// The field's value in `value` when `V` is its kind, else null (D1054).
@@ -409,8 +409,8 @@ pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
     // SAFETY: the descriptor of `T` places a field of exactly `V`'s kind and size at `offset`
     // inside `*value`, which the shared loan keeps alive.
     unsafe {
-        let base = memory::transmute<const u8*>(&raw *value);
-        return memory::transmute<const V*>(base.add(self.offset)).read();
+        let base = memory_core::transmute<const u8*>(&raw *value);
+        return memory_core::transmute<const V*>(base.add(self.offset)).read();
     }
 }
 
@@ -422,8 +422,8 @@ pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
     }
     // SAFETY: as `get`; the unique loan makes the write the only access to `*value`.
     unsafe {
-        let base = memory::transmute<u8*>(&raw mut *value);
-        memory::transmute<V*>(base.add(self.offset)).write(move v);
+        let base = memory_core::transmute<u8*>(&raw mut *value);
+        memory_core::transmute<V*>(base.add(self.offset)).write(move v);
     }
     return true;
 }
@@ -519,7 +519,7 @@ fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
     }
     let mask = new_cap - 1;
     var old_slots = ArrayList<TypeMapSlot<V>>.new();
-    memory::swap(&mut self.slots, &mut old_slots);
+    memory_core::swap(&mut self.slots, &mut old_slots);
     self.count = 0;
     self.filled = 0;
     let old_len = old_slots.len();
@@ -527,7 +527,7 @@ fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
     while (i < old_len) {
         if (old_slots[i].state == TM_OCCUPIED) {
             var moved_val: V? = null;
-            memory::swap(&mut old_slots[i].value, &mut moved_val);
+            memory_core::swap(&mut old_slots[i].value, &mut moved_val);
             let key = old_slots[i].key;
             var idx = (key.lo as usize) & mask;
             while (fresh[idx].state == TM_OCCUPIED) {
@@ -656,7 +656,7 @@ pub fn TypeMap.insert(self: &mut Self, id: TypeId, value: V): V? {
             first_tomb = idx;
         } else if (s_state == TM_OCCUPIED && self.slots[idx].key == id) {
             var prev: V? = move value;
-            memory::swap(&mut self.slots[idx].value, &mut prev);
+            memory_core::swap(&mut self.slots[idx].value, &mut prev);
             return move prev;
         }
         idx = (idx + 1) & mask;
@@ -690,7 +690,7 @@ pub fn TypeMap.remove(self: &mut Self, id: TypeId): V? {
         }
         if (s_state == TM_OCCUPIED && self.slots[idx].key == id) {
             var prev: V? = null;
-            memory::swap(&mut self.slots[idx].value, &mut prev);
+            memory_core::swap(&mut self.slots[idx].value, &mut prev);
             self.slots[idx].state = TM_TOMBSTONE;
             self.count = self.count - 1;
             return move prev;

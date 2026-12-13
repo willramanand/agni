@@ -7,13 +7,13 @@
 /// Layer: os.
 module std::sql::async_sql::mysql;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto;
 import std::fs;
-import std::io;
+import std::io::error as io_error_;
 import std::memory::core as memory;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
 import std::net::async_tcp::AsyncIoResult;
@@ -100,8 +100,8 @@ import std::string::utf8;
 import std::sync::arc::AtomicShared;
 import std::task;
 import std::task::timer;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Identifies a boxed asynchronous MySQL driver.
 pub(pkg) const ASYNC_MYSQL_DRIVER_TAG: u32 = 2;
@@ -170,11 +170,11 @@ fn AsyncMySqlTlsStream.poll_write(
     return self.inner.poll_write(cx, buf);
 }
 
-fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -732,7 +732,7 @@ async fn open_and_handshake_state(var cfg: MySqlConfig): MySqlConnectState fails
         return err(io_err("MySQL host resolved to no addresses", 0));
     }
     var tcp_opt: AsyncTcpStream? = null;
-    var last_err: io::Error? = null;
+    var last_err: io_error_::Error? = null;
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {

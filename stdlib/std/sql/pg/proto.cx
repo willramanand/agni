@@ -11,7 +11,7 @@
 /// Layer: os.
 module std::sql::pg::proto;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
 import std::sql::value::Dialect;

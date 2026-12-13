@@ -20,14 +20,14 @@
 module std::context;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::wake::Wake;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 import std::ops::Eq;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 import std::task;
 import std::thread;
 import std::time::duration::Duration;
@@ -55,10 +55,10 @@ pub fn Reason.Eq.eq(self: &Self, other: &Self): bool {
 
 /// The matching io error: `.cancelled` -> `io::ErrorKind.cancelled`, `.deadline_exceeded` ->
 /// `io::ErrorKind.timed_out` (code 0: std found it, not the OS).
-pub fn Reason.to_io_error(self: Reason): io::Error {
+pub fn Reason.to_io_error(self: Reason): io_error::Error {
     return match self {
-        .cancelled => io::Error { kind: .cancelled, code: 0 },
-        .deadline_exceeded => io::Error { kind: .timed_out, code: 0 },
+        .cancelled => io_error::Error { kind: .cancelled, code: 0 },
+        .deadline_exceeded => io_error::Error { kind: .timed_out, code: 0 },
     };
 }
 
@@ -183,7 +183,7 @@ fn Hooks.remove(self: &mut Self, slot: u32, gen: u32): Hook? {
     if (i >= self.slots.len() || self.slots[i].gen != gen) {
         return null;
     }
-    let taken = memory::replace(&mut self.slots[i].hook, null);
+    let taken = memory_core::replace(&mut self.slots[i].hook, null);
     if (taken == null) {
         return null;
     }
@@ -269,7 +269,7 @@ fn fire(st: &State, work: &mut ArrayList<AtomicShared<State>>) {
                 st.cv.notify_all();
             }
             while (cursor < hs.slots.len() && next == null) {
-                let taken = memory::replace(&mut hs.slots[cursor].hook, null);
+                let taken = memory_core::replace(&mut hs.slots[cursor].hook, null);
                 if let h = move taken {
                     if (h.is_child()) {
                         run_hook(move h, .cancelled, work);
@@ -386,7 +386,7 @@ pub fn Context.is_done(self: &Self): bool {
 }
 
 /// Fails with `io::ErrorKind.cancelled` / `.timed_out` once done; ok while live.
-pub fn Context.check(self: &Self): void fails io::Error {
+pub fn Context.check(self: &Self): void fails io_error::Error {
     if let r = self.reason() {
         return err(r.to_io_error());
     }
@@ -507,7 +507,7 @@ pub(pkg) fn Context.hook_waker(self: &Self, w: task::Waker): DoneHook {
 /// `drain_foreign_wake`).
 ///
 /// @fails Returns `io::Error` if the OS object cannot be created (later calls try again).
-pub(pkg) fn Context.wake_socket(self: &Self): usize? fails io::Error {
+pub(pkg) fn Context.wake_socket(self: &Self): usize? fails io_error::Error {
     if let s = &self.state {
         let st = s.get();
         var guard = st.mu.lock();
@@ -695,7 +695,7 @@ drop fn CancelSource(self: &mut CancelSource) {
     {
         var guard = st.mu.lock();
         let hs = guard.get_mut();
-        parent = memory::replace(&mut hs.parent, null);
+        parent = memory_core::replace(&mut hs.parent, null);
         slot = hs.parent_slot;
         gen = hs.parent_gen;
     }

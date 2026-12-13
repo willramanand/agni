@@ -20,11 +20,11 @@
 /// Layer: os.
 module std::sql::async_sql::tds;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto;
 import std::encoding::hex;
-import std::io;
+import std::io::error as io_error_;
 import std::memory::core as memory;
 import std::net::async_tcp;
 import std::net::async_tcp::AsyncIoResult;
@@ -102,8 +102,8 @@ import std::string::utf8;
 import std::sync::arc::AtomicShared;
 import std::task;
 import std::task::timer;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Identifies a boxed asynchronous SQL Server driver.
 pub(pkg) const ASYNC_TDS_DRIVER_TAG: u32 = 3;
@@ -171,11 +171,11 @@ fn AsyncTdsTlsStream.poll_write(
     return self.inner.poll_write(cx, bytes);
 }
 
-fn AsyncTdsTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncTdsTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncTdsTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncTdsTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -197,7 +197,7 @@ fn io_lost_err(msg: StringView): SqlError {
     return move e;
 }
 
-fn io_err_from(e: io::Error, what: StringView): SqlError {
+fn io_err_from(e: io_error_::Error, what: StringView): SqlError {
     var msg = String.from(what);
     msg.push_str(": ");
     msg.push_str(e.description());
@@ -412,7 +412,7 @@ fn TimedIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Timed
 
 struct TdsSecretSendReply {
     pub io: AsyncIoPair;
-    pub err: io::Error?;
+    pub err: io_error_::Error?;
     pub timed_out: bool;
 }
 
@@ -458,7 +458,7 @@ fn TdsSecretSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>, deadline: Instant?
 }
 
 fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TdsSecretSendReply> {
-    var err_out: io::Error? = null;
+    var err_out: io_error_::Error? = null;
     var done = false;
     if let p = &mut self.io {
         while (!done) {
@@ -482,10 +482,10 @@ fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Tds
                         match value {
                             .ok { value: n } => {
                                 if (n == 0) {
-                                    err_out = io::Error { kind: .write_zero, code: 0 };
+                                    err_out = io_error_::Error { kind: .write_zero, code: 0 };
                                     done = true;
                                 } else if (n > rem) {
-                                    err_out = io::Error { kind: .other, code: 0 };
+                                    err_out = io_error_::Error { kind: .other, code: 0 };
                                     done = true;
                                 } else {
                                     self.pos += n;
@@ -540,7 +540,7 @@ struct TdsTls8HandshakeReply {
     pub tcp: AsyncTcpStream?;
     pub sess: TlsSession?;
     pub tls_err: TlsError?;
-    pub io_err: io::Error?;
+    pub io_err: io_error_::Error?;
     pub timed_out: bool;
 }
 
@@ -587,7 +587,7 @@ struct TdsTls8HandshakeOp impl task::Operation {
     deadline: Instant?;
     sleep: timer::Sleep?;
     saved_tls_err: TlsError?;
-    saved_io_err: io::Error?;
+    saved_io_err: io_error_::Error?;
     flushing_err: bool;
     timed_out: bool;
     pending: bool;
@@ -638,11 +638,11 @@ fn TdsTls8HandshakeOp.flush_out_step(self: &mut Self, cx: &mut task::Context): i
                         match value {
                             .ok { value: n } => {
                                 if (n == 0) {
-                                    self.saved_io_err = io::Error { kind: .write_zero, code: 0 };
+                                    self.saved_io_err = io_error_::Error { kind: .write_zero, code: 0 };
                                     return -1;
                                 }
                                 if (n > rem) {
-                                    self.saved_io_err = io::Error { kind: .other, code: 0 };
+                                    self.saved_io_err = io_error_::Error { kind: .other, code: 0 };
                                     return -1;
                                 }
                                 self.out_pos += n;
@@ -810,7 +810,7 @@ fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<
         }
         let room = if let s = &self.sess { s.input_room() } else { 0 };
         if (room == 0) {
-            self.saved_io_err = io::Error { kind: .invalid_data, code: 0 };
+            self.saved_io_err = io_error_::Error { kind: .invalid_data, code: 0 };
             return self.finish_reply();
         }
         var want = STREAM_READ_CHUNK;
@@ -838,14 +838,14 @@ fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<
             match rr {
                 .ok { value: n } => {
                     if (n == 0) {
-                        self.saved_io_err = io::Error { kind: .unexpected_eof, code: 0 };
+                        self.saved_io_err = io_error_::Error { kind: .unexpected_eof, code: 0 };
                         return self.finish_reply();
                     }
                     if let s = &mut self.sess {
                         match s.feed((&scratch)[0..n]) {
                             ok(fed) => {
                                 if (fed != n) {
-                                    self.saved_io_err = io::Error { kind: .other, code: 0 };
+                                    self.saved_io_err = io_error_::Error { kind: .other, code: 0 };
                                     return self.finish_reply();
                                 }
                             },
@@ -1984,7 +1984,7 @@ async fn connect_tds_owned_async(var cfg: TdsConfig): AsyncTdsConn fails SqlErro
             conn_ctx = conn_ctx.with_deadline(d);
         }
         var tcp_opt: AsyncTcpStream? = null;
-        var last_err: io::Error? = null;
+        var last_err: io_error_::Error? = null;
         var ai: usize = 0;
         while (ai < addrs.len()) {
             match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {

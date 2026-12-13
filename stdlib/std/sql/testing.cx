@@ -13,8 +13,8 @@
 /// Layer: os.
 module std::sql::testing;
 
-import std::collection::ArrayList;
-import std::io;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error_;
 import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
@@ -55,11 +55,11 @@ import std::sql::wire::transport::Transport;
 import std::sql::wire::transport::WireStream;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
 import std::thread;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// One cell of a scripted result row: every kind a native driver yields.
 pub enum FakeCell {
@@ -697,7 +697,7 @@ struct FakePipe impl WireStream {
     at: usize;
 }
 
-fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
     var n: usize = 0;
     while (n < buf.len() && self.at < self.buf.len()) {
         buf[n] = self.buf[self.at];
@@ -711,7 +711,7 @@ fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
     return ok(n);
 }
 
-fn FakePipe.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+fn FakePipe.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
     self.buf.extend_from_slice(bytes);
     return ok(bytes.len());
 }

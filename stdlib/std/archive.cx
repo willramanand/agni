@@ -7,7 +7,7 @@
 /// Layer: os.
 module std::archive;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::compress::error::Error as CompressError;
 import std::compress::gzip;
 import std::io::stream::SliceReader;

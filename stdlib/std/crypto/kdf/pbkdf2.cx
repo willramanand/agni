@@ -1,0 +1,76 @@
+/// PBKDF2-HMAC key derivation (RFC 8018 via AWS-LC) (`docs/history.md#vortex-net-crypto`).
+///
+/// Layer: os.
+module std::crypto::kdf::pbkdf2;
+
+import std::crypto::error::Error;
+import std::crypto::hmac;
+import std::sys::vendor::awslc as sys;
+
+const EMPTY_BYTE: u8 = 0;
+
+fn evp_md(alg: hmac::Algorithm): (const sys::EVP_MD*)? {
+    unsafe {
+        return match alg {
+            .sha256 => sys::EVP_sha256(),
+            .sha384 => sys::EVP_sha384(),
+            .sha512 => sys::EVP_sha512(),
+        };
+    }
+}
+
+fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
+    if (bytes.len() == 0) {
+        unsafe {
+            return &raw EMPTY_BYTE;
+        }
+    }
+    unsafe {
+        return &raw bytes[0];
+    }
+}
+
+fn slice_cchar_ptr(bytes: Slice<u8>): (const c_char*)? {
+    if (bytes.len() == 0) {
+        unsafe {
+            return (&raw EMPTY_BYTE).cast<c_char>();
+        }
+    }
+    unsafe {
+        return (&raw bytes[0]).cast<c_char>();
+    }
+}
+
+/// Derives `out` via PBKDF2-HMAC (RFC 8018) using `algorithm` and `iterations`.
+pub fn pbkdf2(
+    algorithm: hmac::Algorithm,
+    password: Slice<u8>,
+    salt: Slice<u8>,
+    iterations: u32,
+    out: SliceMut<u8>
+) fails Error {
+    if (iterations == 0) {
+        return err(Error.params_out_of_range);
+    }
+    if (out.len() == 0) {
+        return err(Error.invalid_length);
+    }
+    var ok_kdf: c_int = 0;
+    unsafe {
+        sys::CRYPTO_library_init();
+        ok_kdf = sys::PKCS5_PBKDF2_HMAC(
+            slice_cchar_ptr(password),
+            password.len(),
+            slice_u8_ptr(salt),
+            salt.len(),
+            iterations,
+            evp_md(algorithm),
+            out.len(),
+            &raw mut out[0]
+        );
+    }
+    if (ok_kdf != 1) {
+        return err(Error.params_out_of_range);
+    }
+    return ok();
+}

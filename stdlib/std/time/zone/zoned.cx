@@ -3,10 +3,11 @@
 /// Layer: os.
 module std::time::zone::zoned;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fs;
 import std::hash;
-import std::io;
+import std::io::error as io_error_;
+import std::io::stream as io_stream;
 import std::ops;
 import std::path::PathLike;
 import std::string::Parse;
@@ -705,9 +706,9 @@ pub fn ZonedDateTime.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes canonical RFC 9557 text to an `io::Write` sink.
-pub fn ZonedDateTime.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error {
+pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error_::Error {
     let s = self.format_rfc9557();
-    return io::write_all(out, s.as_bytes());
+    return io_stream::write_all(out, s.as_bytes());
 }
 
 fn map_time_parse_err(e: TimeParseError): ZonedError {

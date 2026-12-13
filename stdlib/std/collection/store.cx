@@ -46,11 +46,11 @@ import std::atomic::Atomic;
 import std::hash;
 import std::hash::SipHash13;
 import std::iter;
-import std::memory;
-import std::memory::Layout;
-import std::memory::AllocError;
+import std::memory::core as memory_core;
+import std::memory::core::Layout;
+import std::memory::core::AllocError;
 
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
@@ -87,19 +87,19 @@ fn next_store_id(): u64 {
 /// Dangling pointer aligned for `Slot<T>` when no backing block is allocated.
 fn dangling<T>(): Slot<T>* {
     unsafe {
-        return memory::without_provenance<Slot<T>>(memory::align_of<Slot<T>>());
+        return memory_core::without_provenance<Slot<T>>(memory_core::align_of<Slot<T>>());
     }
 }
 
 /// `Layout.array<Slot<T>>(count)`, rejecting byte-size overflow.
 /// @fails invalid_layout when `count * size_of<Slot<T>>()` overflows `usize::MAX`.
 fn block_layout<T>(count: usize): Layout fails AllocError {
-    let elem = memory::size_of<Slot<T>>();
+    let elem = memory_core::size_of<Slot<T>>();
     let max_u: usize = 18446744073709551615;
     if (count > max_u / elem) {
         return err(AllocError.invalid_layout);
     }
-    return Layout.from_size_align(count * elem, memory::align_of<Slot<T>>());
+    return Layout.from_size_align(count * elem, memory_core::align_of<Slot<T>>());
 }
 
 /// A checked, copyable identifier for one item in a `Store<T>`.
@@ -142,7 +142,7 @@ pub fn Handle.hash(self: &Self, state: &mut SipHash13) {
 /// One backing slot in `Store<T>`. Metadata (`generation`, `next_free`, `state`) makes `Slot<T>`
 /// always non-zero-sized so ZST `T` requires no separate index math.
 struct Slot<T> {
-    value: memory::Uninit<T>;
+    value: memory_core::Uninit<T>;
     generation: u32;
     next_free: u32;
     state: u8;
@@ -278,7 +278,7 @@ fn Store.grown(self: &Self, layout: Layout): u8* fails AllocError {
     let old = try block_layout<T>(self.room);
     unsafe {
         return self.alloc.realloc(
-            memory::transmute<BytePtr>(self.slots),
+            memory_core::transmute<BytePtr>(self.slots),
             old,
             layout.size()
         );
@@ -310,7 +310,7 @@ pub fn Store.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     let layout = try block_layout<T>(wanted);
     let block = try self.grown(layout);
     unsafe {
-        self.slots = memory::transmute<SlotPtr<T>>(block);
+        self.slots = memory_core::transmute<SlotPtr<T>>(block);
     }
     self.room = wanted;
     return ok();
@@ -378,7 +378,7 @@ pub fn Store.try_insert(self: &mut Self, value: T): Handle<T> fails AllocError {
     let idx = self.used;
     let gen = self.first_gen;
     var fresh = Slot<T> {
-        value: memory::Uninit<T>.new(),
+        value: memory_core::Uninit<T>.new(),
         generation: gen,
         next_free: NO_FREE,
         state: SLOT_OCCUPIED,
@@ -473,7 +473,7 @@ pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::Tw
     }
     assert(false, "Store: invalid or stale handle in get_two_mut");
     unsafe {
-        let p = memory::without_provenance<T>(memory::align_of<T>());
+        let p = memory_core::without_provenance<T>(memory_core::align_of<T>());
         let sa = SliceMut.from_raw_parts_split(self, p, 1);
         let sb = SliceMut.from_raw_parts_split(self, p, 1);
         return slice::TwoMut<T> { first: &mut sa[0], second: &mut sb[0] };
@@ -710,7 +710,7 @@ drop fn Store(self: &mut Self) {
     match block_layout<T>(self.room) {
         ok(layout) => {
             unsafe {
-                self.alloc.free(memory::transmute<BytePtr>(self.slots), layout);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.slots), layout);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type

@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::sql::odbc;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::dylib::Library;
 import std::memory::core as memory;
 import std::meta;
@@ -28,9 +28,9 @@ import std::string::String;
 import std::string::StringView;
 import std::string::utf16;
 import std::string::view::Text;
-import std::sync::Once;
+import std::sync::once::Once;
 import std::sync::arc::AtomicShared;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 const SQL_SUCCESS: c_short = 0;
 const SQL_SUCCESS_WITH_INFO: c_short = 1;

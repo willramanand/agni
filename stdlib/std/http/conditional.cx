@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::http::conditional;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::types::Status;

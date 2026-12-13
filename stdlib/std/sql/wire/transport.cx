@@ -8,7 +8,7 @@
 /// Layer: os.
 module std::sql::wire::transport;
 
-import std::io;
+import std::io::error as io_error;
 import std::memory::core as memory;
 import std::net::tcp::TcpStream;
 import std::net::unix::UnixStream;
@@ -21,11 +21,11 @@ import std::sql::wire::boxed::ReleaseFn;
 /// A byte stream a driver reads and writes through `Transport.stream`.
 pub(pkg) interface WireStream {
     /// Reads at most `buf.len()` bytes; 0 = end of stream.
-    fn read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error;
+    fn read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error;
     /// Writes a prefix of `bytes`; returns its length.
-    fn write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error;
+    fn write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error;
     /// Flushes any buffered outgoing bytes (no-op by default).
-    fn flush(self: &mut Self) fails io::Error {
+    fn flush(self: &mut Self) fails io_error::Error {
         return ok();
     }
     /// True when the stream already holds buffered input that `read` can inspect without waiting
@@ -107,19 +107,19 @@ pub(pkg) struct UnixWireStream impl WireStream {
 
 /// Reads up to the buffer length and returns the byte count.
 /// @fails The underlying socket read failed.
-pub(pkg) fn UnixWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub(pkg) fn UnixWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     return self.inner.read(buf);
 }
 
 /// Writes a prefix of the bytes and returns the number accepted.
 /// @fails The underlying socket write failed.
-pub(pkg) fn UnixWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+pub(pkg) fn UnixWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
     return self.inner.write(bytes);
 }
 
 /// Flushes pending output on the Unix stream.
 /// @fails The underlying flush failed.
-pub(pkg) fn UnixWireStream.flush(self: &mut Self) fails io::Error {
+pub(pkg) fn UnixWireStream.flush(self: &mut Self) fails io_error::Error {
     return self.inner.flush();
 }
 
@@ -129,7 +129,7 @@ pub(pkg) fn Transport.of_unix(stream: UnixStream): Transport {
 }
 
 /// Reads at most `buf.len()` bytes; 0 = end of stream.
-pub(pkg) fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub(pkg) fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     match self {
         .tcp { s } => {
             return s.read(buf);
@@ -142,7 +142,7 @@ pub(pkg) fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::
 
 /// Writes to the active transport and returns the accepted prefix length.
 /// @fails The selected transport could not write the data.
-pub(pkg) fn Transport.write_some(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+pub(pkg) fn Transport.write_some(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
     match self {
         .tcp { s } => {
             return s.write(bytes);
@@ -154,7 +154,7 @@ pub(pkg) fn Transport.write_some(self: &mut Self, bytes: Slice<u8>): usize fails
 }
 
 /// Flushes any buffered outgoing bytes.
-pub(pkg) fn Transport.flush(self: &mut Self) fails io::Error {
+pub(pkg) fn Transport.flush(self: &mut Self) fails io_error::Error {
     match self {
         .tcp { s: _ } => {
             return ok();
@@ -179,12 +179,12 @@ pub(pkg) fn Transport.has_buffered_input(self: &Self): bool {
 
 /// Writes all of `bytes`.
 /// @fails io::Error from the stream, `write_zero` when it accepts nothing.
-pub(pkg) fn Transport.write_all(self: &mut Self, bytes: Slice<u8>) fails io::Error {
+pub(pkg) fn Transport.write_all(self: &mut Self, bytes: Slice<u8>) fails io_error::Error {
     var at: usize = 0;
     while (at < bytes.len()) {
         let n = try self.write_some(bytes[at..bytes.len()]);
         if (n == 0) {
-            return err(io::Error { kind: io::ErrorKind.write_zero, code: 0 });
+            return err(io_error::Error { kind: io_error::ErrorKind.write_zero, code: 0 });
         }
         at += n;
     }

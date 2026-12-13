@@ -2,7 +2,7 @@
 /// Users import it through the facade: `import std::collection::InlineList;`.
 module std::collection::inline_list;
 
-import std::memory;
+import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
 
@@ -22,7 +22,7 @@ pub fn Full.eq(self: &Self, other: &Self): bool {
 /// Never allocates heap memory. A linear `T` makes `InlineList<T, N>` linear too: its elements
 /// must be removed and consumed, then `destroy_empty()` ends the empty container.
 pub struct InlineList<linear T, const N: usize> impl ops::Index, ops::IndexMut {
-    data: memory::Uninit<T[N]>;
+    data: memory_core::Uninit<T[N]>;
     length: usize;
 }
 
@@ -39,19 +39,19 @@ type InlineList.Output = T;
 
 fn elem_ptr<linear T, const N: usize>(data: &InlineList<T, N>): const T* {
     unsafe {
-        return memory::transmute<ConstElemPtr<T>>(data.data.as_ptr());
+        return memory_core::transmute<ConstElemPtr<T>>(data.data.as_ptr());
     }
 }
 
 fn elem_mut_ptr<linear T, const N: usize>(data: &mut InlineList<T, N>): T* {
     unsafe {
-        return memory::transmute<ElemPtr<T>>(data.data.as_mut_ptr());
+        return memory_core::transmute<ElemPtr<T>>(data.data.as_mut_ptr());
     }
 }
 
 /// An empty fixed-capacity list with space for `N` elements inline.
 pub fn InlineList.new(): Self {
-    return InlineList<T, N> { data: memory::Uninit<T[N]>.new(), length: 0, };
+    return InlineList<T, N> { data: memory_core::Uninit<T[N]>.new(), length: 0, };
 }
 
 /// The number of elements currently stored.
@@ -150,7 +150,7 @@ fn InlineList.place(self: &mut Self, index: usize, value: T) {
     unsafe {
         let at = base.add(index);
         if (index < self.length) {
-            memory::copy(at.cast_const(), at.add(1), self.length - index);
+            memory_core::copy(at.cast_const(), at.add(1), self.length - index);
         }
         at.write(move value);
     }
@@ -183,7 +183,7 @@ pub fn InlineList.remove(self: &mut Self, index: usize): T {
         let at = base.add(index);
         let value = at.read();
         if (index < self.length) {
-            memory::copy(at.add(1).cast_const(), at, self.length - index);
+            memory_core::copy(at.add(1).cast_const(), at, self.length - index);
         }
         return move value;
     }
@@ -198,7 +198,7 @@ pub fn InlineList.swap_remove(self: &mut Self, index: usize): T {
         let at = base.add(index);
         let value = at.read();
         if (index != self.length) {
-            memory::copy_nonoverlapping(base.add(self.length).cast_const(), at, 1);
+            memory_core::copy_nonoverlapping(base.add(self.length).cast_const(), at, 1);
         }
         return move value;
     }

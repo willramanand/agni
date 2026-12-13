@@ -5,7 +5,7 @@
 /// Layer: coll.
 module std::validate;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::io::buffered::ByteWriter;
 import std::io::error::Error as IoError;

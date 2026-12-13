@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::x509::cert;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::x509::error::DEFAULT_MAX_BUNDLE_CERTS;
 import std::crypto::x509::error::DEFAULT_MAX_DER_BYTES;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
@@ -15,7 +15,7 @@ import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
 import std::sys::vendor::awslc as awslc;
-import std::time::SystemTime;
+import std::time::system::SystemTime;
 
 /// An immutable parsed X.509 certificate backed by AWS-LC `X509*`.
 ///

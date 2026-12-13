@@ -9,8 +9,8 @@ import std::collection::ordered_map::OrderedMapRevIter;
 import std::collection::ordered_map::OrderedMapRange;
 import std::collection::ordered_map::OrderedMapDrain;
 import std::iter;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 
 /// An ordered set implemented over `OrderedMap<T, u8>`.

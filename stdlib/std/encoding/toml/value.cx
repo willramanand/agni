@@ -3,8 +3,7 @@
 /// Layer: coll.
 module std::encoding::toml::value;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
 import std::encoding::toml::error::TomlError;
 import std::encoding::toml::error::TomlErrorKind;
 import std::hash;

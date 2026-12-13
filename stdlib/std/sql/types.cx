@@ -13,7 +13,7 @@
 /// Layer: core.
 module std::sql::types;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::ops::Eq;
 import std::sql::error::SqlError;
 import std::string::String;

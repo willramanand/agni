@@ -7,7 +7,7 @@
 /// Layer: os.
 module std::sql::mysql::codec;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::memory::core as memory;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;

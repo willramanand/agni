@@ -15,7 +15,7 @@
 /// Layer: os.
 module std::sql::wire::url;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::sql::wire::secret::Secret;
 import std::string::String;

@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::net::smtp::mime;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::net::smtp::error::MAX_ATTACHMENT_BYTES;
 import std::net::smtp::error::MAX_HEADER_BYTES;
 import std::net::smtp::error::MAX_MESSAGE_BYTES;
@@ -35,7 +35,7 @@ import std::random::os as os_rng;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
-import std::time::SystemTime;
+import std::time::system::SystemTime;
 
 const HEX_LOWER: StringView = "0123456789abcdef";
 

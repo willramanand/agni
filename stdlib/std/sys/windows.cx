@@ -5,8 +5,8 @@
 module std::sys::windows;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::ffi::OsString;
 import std::memory::core as memory;
 import std::path::PathView;
@@ -73,8 +73,6 @@ extern C fn DeleteFileW(name: const u16*): c_int;
 extern C fn MoveFileExW(from: const u16*, to: const u16*, flags: u32): c_int;
 extern C fn QueryPerformanceCounter(count: i64*): c_int;
 extern C fn QueryPerformanceFrequency(freq: i64*): c_int;
-extern C fn GetSystemTimePreciseAsFileTime(ft: u32*);
-extern C fn SystemTimeToTzSpecificLocalTime(tz: c_size, utc: const u16*, local: u16*): c_int;
 extern C fn GetDynamicTimeZoneInformation(dtzi: u32*): u32;
 extern C fn GetCurrentProcess(): c_size;
 extern C fn GetProcessTimes(
@@ -1078,7 +1076,7 @@ fn verbatim_of_full(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
 }
 
 fn put_units(units: Slice<u16>, out: &mut ArrayList<u16>): bool {
-    return match collection::try_extend_from_slice(out, units) {
+    return match collection_array_list::try_extend_from_slice(out, units) {
         ok() => true,
         err(_e) => false, // fallback: error mapped to sentinel return status
     };
@@ -1148,7 +1146,7 @@ pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 }
 
 fn put_bytes(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
-    return match collection::try_extend_from_slice(out, bytes) {
+    return match collection_array_list::try_extend_from_slice(out, bytes) {
         ok() => true,
         err(_e) => false, // fallback: error mapped to sentinel return status
     };
@@ -1247,7 +1245,7 @@ pub(pkg) fn read_dir(
 ) fails i32 {
     var pattern = ArrayList<u8>.new();
     if (
-        !match collection::try_extend_from_slice(&mut pattern, path) {
+        !match collection_array_list::try_extend_from_slice(&mut pattern, path) {
             ok() => true,
             err(_e) => false, // fallback: error mapped to sentinel return status
         }
@@ -2513,83 +2511,6 @@ pub(pkg) fn process_cpu_nanos(): u64 {
     return (k + u) * 100;
 }
 
-const WIN_TO_UNIX_EPOCH_TICKS: u64 = 116444736000000000;
-const WIN_TICKS_PER_SEC: u64 = 10000000;
-
-/// Current Unix wall-clock time via `GetSystemTimePreciseAsFileTime`.
-pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
-    var ft: u32[2] = [0, 0];
-    // SAFETY: `ft` holds two `u32` words matching Win32 `FILETIME`.
-    unsafe {
-        GetSystemTimePreciseAsFileTime(&raw mut ft[0]);
-    }
-    let ticks = ((ft[1] as u64) << 32) | (ft[0] as u64);
-    if (ticks >= WIN_TO_UNIX_EPOCH_TICKS) {
-        let diff = ticks - WIN_TO_UNIX_EPOCH_TICKS;
-        *out_secs = (diff / WIN_TICKS_PER_SEC) as i64; // ffi: range checked for C ABI / wire boundary
-        *out_nanos = ((diff % WIN_TICKS_PER_SEC) as u32) * 100;
-        return;
-    }
-    let back = WIN_TO_UNIX_EPOCH_TICKS - ticks;
-    let whole = back / WIN_TICKS_PER_SEC;
-    let rem = back % WIN_TICKS_PER_SEC;
-    if (rem == 0) {
-        *out_secs = -(whole as i64); // ffi: range checked for C ABI / wire boundary
-        *out_nanos = 0;
-        return;
-    }
-    *out_secs = -((whole + 1) as i64); // ffi: range checked for C ABI / wire boundary
-    *out_nanos = ((WIN_TICKS_PER_SEC - rem) as u32) * 100; // ffi: range checked for C ABI / wire boundary
-}
-
-/// Converts UTC calendar components into local `[year, month, day, hour, minute, second]`.
-/// Returns `false` if outside Win32 `SYSTEMTIME` year bounds (`1601..=30827`) or on OS failure.
-pub(pkg) fn wall_local_calendar(
-    secs: i64,
-    utc_year: i32,
-    utc_month: u8,
-    utc_day: u8,
-    utc_hour: u8,
-    utc_minute: u8,
-    utc_second: u8,
-    out: &mut i32[6]
-): bool {
-    discard secs;
-    if (utc_year < 1601 || utc_year > 30827) {
-        return false;
-    }
-    // Win32 SYSTEMTIME: [wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds].
-    var utc_st: u16[8] = [
-        utc_year as u16, // ffi: range checked for C ABI / wire boundary
-        utc_month as u16,
-        0,
-        utc_day as u16,
-        utc_hour as u16,
-        utc_minute as u16,
-        utc_second as u16,
-        0
-    ];
-    var local_st: u16[8] = [0, 0, 0, 0, 0, 0, 0, 0];
-    var ok_call: c_int = 0;
-    // SAFETY: `utc_st` and `local_st` match the 8-word Win32 `SYSTEMTIME` layout.
-    unsafe {
-        ok_call = SystemTimeToTzSpecificLocalTime(
-            0,
-            &raw utc_st[0],
-            &raw mut local_st[0]
-        );
-    }
-    if (ok_call == 0) {
-        return false;
-    }
-    out[0] = local_st[0] as i32;
-    out[1] = local_st[1] as i32;
-    out[2] = local_st[3] as i32;
-    out[3] = local_st[4] as i32;
-    out[4] = local_st[5] as i32;
-    out[5] = local_st[6] as i32;
-    return true;
-}
 
 /// Snapshot of Windows `DYNAMIC_TIME_ZONE_INFORMATION` for `TimeZone.local()`.
 pub(pkg) struct DynamicTzInfo impl Copy {
@@ -3001,9 +2922,9 @@ fn build_env_block(
     out.clear();
     for (i in 0..n) {
         let p_idx = order[i];
-        discard collection::try_extend_from_slice(out, pairs[p_idx].key.as_slice());
+        discard collection_array_list::try_extend_from_slice(out, pairs[p_idx].key.as_slice());
         out.push(61); // '='
-        discard collection::try_extend_from_slice(out, pairs[p_idx].val.as_slice());
+        discard collection_array_list::try_extend_from_slice(out, pairs[p_idx].val.as_slice());
         out.push(0);
     }
     if (out.len() == 0) {
@@ -3593,7 +3514,7 @@ fn issue_pipe_read(
             if (got == 0) {
                 *done_flag = true;
             } else if (
-                !match collection::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
+                !match collection_array_list::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
                     ok() => true,
                     err(_) => false, // fallback: error mapped to sentinel return status
                 }
@@ -3636,7 +3557,7 @@ fn check_pipe_overlapped(
         if (got == 0) {
             *done_flag = true;
         } else if (
-            !match collection::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
+            !match collection_array_list::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
                 ok() => true,
                 err(_) => false, // fallback: error mapped to sentinel return status
             }

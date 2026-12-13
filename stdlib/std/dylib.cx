@@ -35,9 +35,9 @@
 /// unloads it (`FreeLibrary` / `dlclose`, D-C70).
 module std::dylib;
 
-import std::collection::ArrayList;
-import std::collection;
-import std::memory;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
+import std::memory::core as memory_core;
 import std::reflect;
 import std::path::PathLike;
 import std::path::PathView;
@@ -204,8 +204,8 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 @target::os("macos")
 fn load_bare(bytes: Slice<u8>): Library fails DylibError {
     var lib = ArrayList<u8>.new();
-    collection::extend_from_slice(&mut lib, "/usr/lib/".bytes());
-    collection::extend_from_slice(&mut lib, bytes);
+    collection_array_list::extend_from_slice(&mut lib, "/usr/lib/".bytes());
+    collection_array_list::extend_from_slice(&mut lib, bytes);
     var message = ArrayList<u8>.new();
     match sys::dylib_open(lib.as_slice(), true, &mut message) {
         ok(handle) => {
@@ -215,10 +215,10 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
         err(_) => {},
     }
     var framework = ArrayList<u8>.new();
-    collection::extend_from_slice(&mut framework, "/System/Library/Frameworks/".bytes());
-    collection::extend_from_slice(&mut framework, bytes);
-    collection::extend_from_slice(&mut framework, ".framework/".bytes());
-    collection::extend_from_slice(&mut framework, bytes);
+    collection_array_list::extend_from_slice(&mut framework, "/System/Library/Frameworks/".bytes());
+    collection_array_list::extend_from_slice(&mut framework, bytes);
+    collection_array_list::extend_from_slice(&mut framework, ".framework/".bytes());
+    collection_array_list::extend_from_slice(&mut framework, bytes);
     return load(framework.as_slice(), true);
 }
 
@@ -275,8 +275,8 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
         cut -= 1;
     }
     var full = ArrayList<u8>.new();
-    collection::extend_from_slice(&mut full, exe.as_slice()[0..cut]);
-    collection::extend_from_slice(&mut full, bytes);
+    collection_array_list::extend_from_slice(&mut full, exe.as_slice()[0..cut]);
+    collection_array_list::extend_from_slice(&mut full, bytes);
     return load(full.as_slice(), true);
 }
 
@@ -288,7 +288,7 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
         return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
     }
     var cname = ArrayList<u8>.new();
-    var copied = match collection::try_extend_from_slice(&mut cname, bytes) {
+    var copied = match collection_array_list::try_extend_from_slice(&mut cname, bytes) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -349,7 +349,7 @@ pub struct Loaded<T> {
 /// missing required one fails with `missing` naming the symbol. Unsafe: nothing checks that a
 /// symbol has its field's type.
 pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
-    var slot = memory::Uninit<T>.new();
+    var slot = memory_core::Uninit<T>.new();
     let base = slot.as_mut_ptr().cast<u8>();
     var fields = reflect::fields<T>();
     while (true) {
@@ -392,7 +392,7 @@ pub fn Loaded.fns(self: &Self): &T from self {
 /// types, and keeping whatever owns the addresses (instance, device, context) alive while the
 /// table is used is the caller's obligation.
 pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fails DylibError {
-    var slot = memory::Uninit<T>.new();
+    var slot = memory_core::Uninit<T>.new();
     let base = slot.as_mut_ptr().cast<u8>();
     var fields = reflect::fields<T>();
     while (true) {

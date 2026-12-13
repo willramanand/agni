@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::sql::mysql::proto;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto;
 import std::fmt;
 import std::ops::Eq;

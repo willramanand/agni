@@ -3,9 +3,9 @@
 /// Layer: os.
 module std::process::child;
 
-import std::collection::ArrayList;
-import std::io;
-import std::os::WaitHandle;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error;
+import std::os::wait::WaitHandle;
 import std::process::pipe as pipe_mod;
 import std::process::pipe::ChildStderr;
 import std::process::pipe::ChildStdin;
@@ -16,11 +16,11 @@ import std::sys::posix as sys;
 import std::sys::windows as sys;
 import std::task;
 
-fn io_err(code: i32): io::Error {
+fn io_err(code: i32): io_error::Error {
     if (code == sys::NO_MEMORY) {
-        return io::Error { kind: .out_of_memory, code: 0 };
+        return io_error::Error { kind: .out_of_memory, code: 0 };
     }
-    return io::Error.from_os(code);
+    return io_error::Error.from_os(code);
 }
 
 /// Exit status of a completed child process.
@@ -194,9 +194,9 @@ pub(pkg) fn Child.drain_pipes(
     self: &mut Self,
     out_buf: &mut ArrayList<u8>,
     err_buf: &mut ArrayList<u8>
-) fails io::Error {
+) fails io_error::Error {
     if (!self.has_out || !self.has_err) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     let oh = self.out_h;
     let eh = self.err_h;
@@ -222,7 +222,7 @@ pub fn Child.id(self: &Self): u32 {
 }
 
 /// Blocks until the child finishes and returns its `ExitStatus`.
-pub fn Child.wait(self: &mut Self): ExitStatus fails io::Error {
+pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::Error {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
     }
@@ -257,7 +257,7 @@ pub fn Child.wait(self: &mut Self): ExitStatus fails io::Error {
 }
 
 /// Non-blocking check for whether the child has exited; returns `null` if still running.
-pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io::Error {
+pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::Error {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
     }
@@ -298,7 +298,7 @@ pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io::Error {
 }
 
 /// Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`).
-pub fn Child.kill(self: &mut Self) fails io::Error {
+pub fn Child.kill(self: &mut Self) fails io_error::Error {
     if (self.waited) {
         return ok();
     }
@@ -341,7 +341,7 @@ pub fn Child.wait_handle(self: &Self): &WaitHandle from self {
 /// Completion outcome of `Child.exited()`.
 pub enum ChildOutcome impl Copy {
     exited { pub status: ExitStatus, },
-    error { pub error: io::Error, },
+    error { pub error: io_error::Error, },
 }
 
 /// Async wait operation returned by `Child.exited()`.
@@ -372,7 +372,7 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
             ok(r) => {
                 if (r == null) {
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                        value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
                     };
                 }
                 self.reg = move r;
@@ -393,7 +393,7 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
                 },
                 err(_ec) => { // fallback: error translated to domain error type
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                        value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
                     };
                 },
             }
@@ -403,7 +403,7 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
                 ok(r) => {
                     if (r == null) {
                         return task::Poll<ChildOutcome>.ready {
-                            value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                            value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
                         };
                     }
                     self.reg = move r;
@@ -415,7 +415,7 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
             }
         }
         return task::Poll<ChildOutcome>.ready {
-            value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+            value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
         };
     }
 }

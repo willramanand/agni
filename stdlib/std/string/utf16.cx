@@ -11,9 +11,9 @@
 /// Nothing here allocates except the helpers that take an `ArrayList` or `AllocRef`.
 module std::string::utf16;
 
-import std::collection::ArrayList;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::collection::array_list::ArrayList;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::string::utf8;
 
 /// The replacement character U+FFFD, written for each invalid sequence by the lossy helpers.

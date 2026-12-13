@@ -19,12 +19,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::atomic` (9 items, `stdlib/std/atomic.cx`)
 - `std::cell` (7 items, `stdlib/std/cell.cx`)
 - `std::collection` (71 items, `stdlib/std/collection.cx`)
-- `std::collection::array_list` (66 items, `stdlib/std/collection/array_list.cx`)
+- `std::collection::array_list` (84 items, `stdlib/std/collection/array_list.cx`)
 - `std::collection::binary_heap` (29 items, `stdlib/std/collection/binary_heap.cx`)
 - `std::collection::bit_set` (39 items, `stdlib/std/collection/bit_set.cx`)
 - `std::collection::deque` (52 items, `stdlib/std/collection/deque.cx`)
 - `std::collection::fixed_bit_set` (29 items, `stdlib/std/collection/fixed_bit_set.cx`)
-- `std::collection::frozen` (57 items, `stdlib/std/collection/frozen.cx`)
+- `std::collection::frozen` (41 items, `stdlib/std/collection/frozen.cx`)
 - `std::collection::hash_map` (69 items, `stdlib/std/collection/hash_map.cx`)
 - `std::collection::hash_set` (50 items, `stdlib/std/collection/hash_set.cx`)
 - `std::collection::inline_list` (30 items, `stdlib/std/collection/inline_list.cx`)
@@ -48,7 +48,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::crypto::error` (2 items, `stdlib/std/crypto/error.cx`)
 - `std::crypto::hkdf` (3 items, `stdlib/std/crypto/hkdf.cx`)
 - `std::crypto::hmac` (11 items, `stdlib/std/crypto/hmac.cx`)
-- `std::crypto::kdf` (18 items, `stdlib/std/crypto/kdf.cx`)
+- `std::crypto::kdf` (7 items, `stdlib/std/crypto/kdf.cx`)
+- `std::crypto::kdf::argon2` (12 items, `stdlib/std/crypto/kdf/argon2.cx`)
+- `std::crypto::kdf::pbkdf2` (1 items, `stdlib/std/crypto/kdf/pbkdf2.cx`)
+- `std::crypto::kdf::scrypt` (5 items, `stdlib/std/crypto/kdf/scrypt.cx`)
 - `std::crypto::legacy` (21 items, `stdlib/std/crypto/legacy.cx`)
 - `std::crypto::password` (6 items, `stdlib/std/crypto/password.cx`)
 - `std::crypto::rsa` (14 items, `stdlib/std/crypto/rsa.cx`)
@@ -95,8 +98,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::fs` (52 items, `stdlib/std/fs.cx`)
 - `std::fs::debounce` (6 items, `stdlib/std/fs/debounce.cx`)
 - `std::fs::watch` (13 items, `stdlib/std/fs/watch.cx`)
-- `std::hash` (29 items, `stdlib/std/hash.cx`)
-- `std::hash::crc32` (9 items, `stdlib/std/hash/crc32.cx`)
+- `std::hash` (36 items, `stdlib/std/hash.cx`)
+- `std::hash::crc32` (2 items, `stdlib/std/hash/crc32.cx`)
 - `std::hint` (1 items, `stdlib/std/hint.cx`)
 - `std::http` (63 items, `stdlib/std/http.cx`)
 - `std::http::client` (25 items, `stdlib/std/http/client.cx`)
@@ -205,7 +208,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::reflect` (44 items, `stdlib/std/reflect.cx`)
 - `std::regex` (22 items, `stdlib/std/regex.cx`)
 - `std::shared` (12 items, `stdlib/std/shared.cx`)
-- `std::slice` (91 items, `stdlib/std/slice.cx`)
+- `std::slice` (100 items, `stdlib/std/slice.cx`)
 - `std::slice::sort` (9 items, `stdlib/std/slice/sort.cx`)
 - `std::source` (10 items, `stdlib/std/source.cx`)
 - `std::sql` (95 items, `stdlib/std/sql.cx`)
@@ -369,7 +372,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArchiveError.description` | fn | `pub fn ArchiveError.description(self: &Self): StringView` | Human-readable description of an `ArchiveError`. |
 | `make_error` | fn | `pub fn make_error(kind: ArchiveErrorKind): ArchiveError` | Creates an `ArchiveError` with `entry_index = 0` and `offset = 0`. |
 | `make_error_at` | fn | `pub fn make_error_at(kind: ArchiveErrorKind, entry_index: usize, offset: u64): ArchiveError` | Creates an `ArchiveError` at `entry_index` and `offset`. |
-| `from_io_error` | fn | `pub fn from_io_error(e: io::Error, entry_index: usize, offset: u64): ArchiveError` | Wraps an `io::Error` into an `ArchiveError` (mapping `unexpected_eof` and `out_of_memory` cleanly). |
+| `from_io_error` | fn | `pub fn from_io_error(e: io_error_::Error, entry_index: usize, offset: u64): ArchiveError` | Wraps an `io::Error` into an `ArchiveError` (mapping `unexpected_eof` and `out_of_memory` cleanly). |
 | `validate_limits` | fn | `pub fn validate_limits(limits: &ArchiveLimits) fails ArchiveError` | Validates `ArchiveLimits`, failing `ArchiveErrorKind.invalid_config` if any required bound is zero. |
 | `check_compression_ratio` | fn | `pub fn check_compression_ratio(uncompressed: u64, compressed: u64, max_ratio: u32, entry_index: usize, offset: u64 ) fails ArchiveError` | Checks compression ratio (`uncompressed <= compressed * ratio`) without integer overflow. |
 
@@ -490,8 +493,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DequeIterMut` | re-export | `pub import std::collection::deque::DequeIterMut` |  |
 | `DequeDrain` | re-export | `pub import std::collection::deque::DequeDrain` |  |
 | `FrozenKeys` | re-export | `pub import std::collection::frozen::FrozenKeys` |  |
-| `FrozenList` | re-export | `pub import std::collection::frozen::FrozenList` |  |
-| `FrozenListIter` | re-export | `pub import std::collection::frozen::FrozenListIter` |  |
+| `FrozenList` | re-export | `pub import std::collection::array_list::FrozenList` |  |
+| `FrozenListIter` | re-export | `pub import std::collection::array_list::FrozenListIter` |  |
 | `FrozenMap` | re-export | `pub import std::collection::frozen::FrozenMap` |  |
 | `FrozenMapIter` | re-export | `pub import std::collection::frozen::FrozenMapIter` |  |
 | `FrozenSet` | re-export | `pub import std::collection::frozen::FrozenSet` |  |
@@ -621,6 +624,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.try_get_two_mut` | fn | `pub fn ArrayList<T>.try_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
 | `ArrayList.index` | fn | `pub fn ArrayList.index(self: &Self, i: usize): &T from self` | `list[i]`: panics (index out of bounds) unless `i < len()`. |
 | `ArrayList.index_mut` | fn | `pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T from self` | `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. |
+| `FrozenList` | struct | `pub struct FrozenList<T> impl ops::Index` | An immutable heap-allocated contiguous list built from `ArrayList.freeze`. |
+| `FrozenList.empty` | fn | `pub fn FrozenList.empty(): Self` | An empty frozen list on the global heap; allocates nothing. |
+| `FrozenList.empty_in` | fn | `pub fn FrozenList.empty_in(allocator: AllocRef): Self` | An empty frozen list associated with `allocator`; allocates nothing. |
+| `FrozenList.try_from_ptr_copy` | fn | `pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError` | Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`. |
+| `FrozenList.from_owned_buffer` | fn | `pub unsafe fn FrozenList.from_owned_buffer(ptr: T*, count: usize, allocator: AllocRef): Self` | Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)` previously allocated from `allocator` with `Layout.array<T>(count)`. |
+| `FrozenList.len` | fn | `pub fn FrozenList.len(self: &Self): usize` | The number of stored elements. |
+| `FrozenList.is_empty` | fn | `pub fn FrozenList.is_empty(self: &Self): bool` | True when empty. |
+| `FrozenList.allocator` | fn | `pub fn FrozenList.allocator(self: &Self): &AllocRef from self` | The allocator owning the list's block. |
+| `FrozenList.as_slice` | fn | `pub fn FrozenList.as_slice(self: &Self): Slice<T> from self` | Returns a read-only `Slice<T>` view over all elements. |
+| `FrozenList.get` | fn | `pub fn FrozenList.get(self: &Self, i: usize): &T? from self` | Returns `&T` at `i`, or `null` when out of bounds. |
+| `FrozenList.first` | fn | `pub fn FrozenList.first(self: &Self): &T? from self` | Returns the first element, or `null` when empty. |
+| `FrozenList.last` | fn | `pub fn FrozenList.last(self: &Self): &T? from self` | Returns the last element, or `null` when empty. |
+| `FrozenList.index` | fn | `pub fn FrozenList.index(self: &Self, i: usize): &T from self` | Indexing `list[i]`; panics when out of bounds. |
+| `FrozenListIter` | ref struct | `pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Forward / reverse iterator yielding `&T` across a `FrozenList<T>`. |
+| `FrozenList.iter` | fn | `pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self` | Returns a double-ended iterator yielding `&T` across `self`. |
+| `FrozenListIter.next` | fn | `pub fn FrozenListIter.next(self: &mut Self): &T? from self.list` | Returns the next `&T` from the front, or `null` at the end. |
+| `FrozenListIter.next_back` | fn | `pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list` | Returns the next `&T` from the back, or `null` at the end. |
+| `FrozenList.eq` | fn | `pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | True when two frozen lists have equal length and element-wise equality. |
 
 ## `std::collection::binary_heap`
 
@@ -795,27 +816,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `FrozenList` | re-export | `pub import std::collection::array_list::FrozenList` |  |
+| `FrozenListIter` | re-export | `pub import std::collection::array_list::FrozenListIter` |  |
 | `FrozenUnit` | struct | `pub struct FrozenUnit impl Copy` | Zero-sized value used internally by `FrozenSet`. |
 | `alloc_buffer` | fn | `pub fn alloc_buffer<T>(alloc: &AllocRef, count: usize): T* fails AllocError` | Allocates a buffer of `count` elements of `T` (helper for container `.freeze()` methods). |
 | `free_buffer` | fn | `pub unsafe fn free_buffer<T>(alloc: &AllocRef, ptr: T*, count: usize)` | Frees a buffer allocated by `alloc_buffer` without dropping any elements. |
-| `FrozenList` | struct | `pub struct FrozenList<T> impl ops::Index` | An immutable heap-allocated contiguous list built from `ArrayList.freeze`. |
-| `FrozenList.empty` | fn | `pub fn FrozenList.empty(): Self` | An empty frozen list on the global heap; allocates nothing. |
-| `FrozenList.empty_in` | fn | `pub fn FrozenList.empty_in(allocator: AllocRef): Self` | An empty frozen list associated with `allocator`; allocates nothing. |
-| `FrozenList.try_from_ptr_copy` | fn | `pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError` | Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`. |
-| `FrozenList.from_owned_buffer` | fn | `pub unsafe fn FrozenList.from_owned_buffer(ptr: T*, count: usize, allocator: AllocRef): Self` | Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)` previously allocated from `allocator` with `Layout.array<T>(count)`. |
-| `FrozenList.len` | fn | `pub fn FrozenList.len(self: &Self): usize` | The number of stored elements. |
-| `FrozenList.is_empty` | fn | `pub fn FrozenList.is_empty(self: &Self): bool` | True when empty. |
-| `FrozenList.allocator` | fn | `pub fn FrozenList.allocator(self: &Self): &AllocRef from self` | The allocator owning the list's block. |
-| `FrozenList.as_slice` | fn | `pub fn FrozenList.as_slice(self: &Self): Slice<T> from self` | Returns a read-only `Slice<T>` view over all elements. |
-| `FrozenList.get` | fn | `pub fn FrozenList.get(self: &Self, i: usize): &T? from self` | Returns `&T` at `i`, or `null` when out of bounds. |
-| `FrozenList.first` | fn | `pub fn FrozenList.first(self: &Self): &T? from self` | Returns the first element, or `null` when empty. |
-| `FrozenList.last` | fn | `pub fn FrozenList.last(self: &Self): &T? from self` | Returns the last element, or `null` when empty. |
-| `FrozenList.index` | fn | `pub fn FrozenList.index(self: &Self, i: usize): &T from self` | Indexing `list[i]`; panics when out of bounds. |
-| `FrozenListIter` | ref struct | `pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Forward / reverse iterator yielding `&T` across a `FrozenList<T>`. |
-| `FrozenList.iter` | fn | `pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self` | Returns a double-ended iterator yielding `&T` across `self`. |
-| `FrozenListIter.next` | fn | `pub fn FrozenListIter.next(self: &mut Self): &T? from self.list` | Returns the next `&T` from the front, or `null` at the end. |
-| `FrozenListIter.next_back` | fn | `pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list` | Returns the next `&T` from the back, or `null` at the end. |
-| `FrozenList.eq` | fn | `pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | True when two frozen lists have equal length and element-wise equality. |
 | `FrozenMap` | struct | `pub struct FrozenMap<K: hash::Hash + ops::Eq, V>` | An immutable hash map built via `Map.freeze` using zero-alloc empty state, linear scan (`len <= 8`), seeded PtrHash-style pilot table (`len > 8`), or open-addressed fallback. |
 | `FrozenMap.empty` | fn | `pub fn FrozenMap.empty(): Self` | An empty frozen map on the global heap; allocates nothing. |
 | `FrozenMap.empty_in` | fn | `pub fn FrozenMap.empty_in(allocator: AllocRef): Self` | An empty frozen map associated with `allocator`; allocates nothing. |
@@ -1336,7 +1341,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Reason` | enum | `pub enum Reason impl Eq, Copy` | Why a context is done. |
 | `Reason.Eq.eq` | fn | `pub fn Reason.Eq.eq(self: &Self, other: &Self): bool` | `a == b`: the same reason. |
-| `Reason.to_io_error` | fn | `pub fn Reason.to_io_error(self: Reason): io::Error` | The matching io error: `.cancelled` -> `io::ErrorKind.cancelled`, `.deadline_exceeded` -> `io::ErrorKind.timed_out` (code 0: std found it, not the OS). |
+| `Reason.to_io_error` | fn | `pub fn Reason.to_io_error(self: Reason): io_error::Error` | The matching io error: `.cancelled` -> `io::ErrorKind.cancelled`, `.deadline_exceeded` -> `io::ErrorKind.timed_out` (code 0: std found it, not the OS). |
 | `Context` | struct | `pub struct Context` | Read side of a cancel scope: pass `&Context` to anything that blocks. |
 | `Context.none` | fn | `pub fn Context.none(): Context` | A context that is never done (no deadline, no cancel state); allocates nothing. |
 | `Context.timeout` | fn | `pub fn Context.timeout(span: Duration): Context` | A context that is done `span` from now (no cancel state; one clock read). |
@@ -1347,7 +1352,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Context.remaining` | fn | `pub fn Context.remaining(self: &Self): Duration?` | Time left until the deadline (zero once it passed), or null when there is none. |
 | `Context.reason` | fn | `pub fn Context.reason(self: &Self): Reason?` | Why the context is done, or null while it is not. |
 | `Context.is_done` | fn | `pub fn Context.is_done(self: &Self): bool` | True once cancelled or past the deadline. |
-| `Context.check` | fn | `pub fn Context.check(self: &Self): void fails io::Error` | Fails with `io::ErrorKind.cancelled` / `.timed_out` once done; ok while live. |
+| `Context.check` | fn | `pub fn Context.check(self: &Self): void fails io_error::Error` | Fails with `io::ErrorKind.cancelled` / `.timed_out` once done; ok while live. |
 | `Context.wait` | fn | `pub fn Context.wait(self: &Self, timeout: Duration?): Reason?` | Blocks the calling thread until the context is done or `timeout` (null = no limit) passed: the reason, or null on timeout. |
 | `Context.on_done` | fn | `pub fn Context.on_done<F: FnOnce(Reason): void + Transfer>(self: &Self, f: F): DoneHook` | Registers `f` to run once when the scope is cancelled (on the cancelling thread, outside every lock), or right now on this thread when the context is already done. |
 | `Context.done` | fn | `pub fn Context.done(self: &Self): Done` | An async wait for this context (`task::Operation`, output = the reason). |
@@ -1373,8 +1378,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `CrashConfig` | struct | `pub struct CrashConfig` | Configuration passed to `std::crash::install`. |
 | `CrashConfig.new` | fn | `pub fn CrashConfig.new<ref P: PathLike>(dir: P): Self` | Default configuration: `.mini` dumps in `dir`, keeping the 5 newest dumps. |
 | `CrashGuard` | struct | `pub struct CrashGuard` | Process-wide crash handler registration guard; dropping uninstalls the handler. |
-| `install` | fn | `pub fn install(config: CrashConfig): CrashGuard fails io::Error` | Installs the process-wide crash dump/report handler (executable-only). |
-| `dump_now` | fn | `pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io::Error` | Writes an on-demand crash dump/report to `dir` and prunes older entries past `keep_last`. |
+| `install` | fn | `pub fn install(config: CrashConfig): CrashGuard fails io_error::Error` | Installs the process-wide crash dump/report handler (executable-only). |
+| `dump_now` | fn | `pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io_error::Error` | Writes an on-demand crash dump/report to `dir` and prunes older entries past `keep_last`. |
 
 ## `std::crypto`
 
@@ -1509,6 +1514,18 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Argon2` | re-export | `pub import std::crypto::kdf::argon2::Argon2` |  |
+| `Params` | re-export | `pub import std::crypto::kdf::argon2::Params` |  |
+| `argon2` | re-export | `pub import std::crypto::kdf::argon2::argon2` |  |
+| `argon2_using` | re-export | `pub import std::crypto::kdf::argon2::argon2_using` |  |
+| `pbkdf2` | re-export | `pub import std::crypto::kdf::pbkdf2::pbkdf2` |  |
+| `ScryptParams` | re-export | `pub import std::crypto::kdf::scrypt::ScryptParams` |  |
+| `scrypt` | re-export | `pub import std::crypto::kdf::scrypt::scrypt` |  |
+
+## `std::crypto::kdf::argon2`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
 | `Argon2` | enum | `pub enum Argon2 impl Eq, Copy` | Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`). |
 | `Argon2.Eq.eq` | fn | `pub fn Argon2.Eq.eq(self: &Self, other: &Self): bool` | Equality check for Argon2 variants. |
 | `Params` | struct | `pub struct Params impl Eq, Copy` | Work parameters (or verification upper caps) for Argon2 and PHC password hashing. |
@@ -1521,7 +1538,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Params.within` | fn | `pub fn Params.within(self: &Self, caps: Params): bool` | Checks whether `self` satisfies `validate()` and does not exceed any cost field of `caps`. |
 | `argon2` | fn | `pub fn argon2(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8> ) fails Error` | Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret` key `K` and associated `data` `X`. |
 | `argon2_using` | fn | `pub fn argon2_using(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>, allocator: AllocRef ) fails Error` | Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized across custom-allocator callers because libargon2 callbacks carry no context pointer). |
+
+## `std::crypto::kdf::pbkdf2`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
 | `pbkdf2` | fn | `pub fn pbkdf2(algorithm: hmac::Algorithm, password: Slice<u8>, salt: Slice<u8>, iterations: u32, out: SliceMut<u8> ) fails Error` | Derives `out` via PBKDF2-HMAC (RFC 8018) using `algorithm` and `iterations`. |
+
+## `std::crypto::kdf::scrypt`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
 | `ScryptParams` | struct | `pub struct ScryptParams impl Eq, Copy` | Parameters and memory cap for scrypt (`RFC 7914`). |
 | `ScryptParams.Eq.eq` | fn | `pub fn ScryptParams.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ScryptParams`. |
 | `ScryptParams.new` | fn | `pub fn ScryptParams.new(log_n: u8, r: u32, p: u32): Self` | Creates scrypt parameters with AWS-LC's default 32 MiB (`33554432` byte) memory cap. |
@@ -1558,8 +1585,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Argon2` | re-export | `pub import std::crypto::kdf::Argon2` |  |
-| `Params` | re-export | `pub import std::crypto::kdf::Params` |  |
+| `Argon2` | re-export | `pub import std::crypto::kdf::argon2::Argon2` |  |
+| `Params` | re-export | `pub import std::crypto::kdf::argon2::Params` |  |
 | `hash` | fn | `pub fn hash(password: Slice<u8>, params: Params, out: &mut String) fails Error` | Hashes `password` with Argon2id using a fresh 16-byte CSPRNG salt and appends a PHC string (`$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`) to `out`. |
 | `hash_with_salt` | fn | `pub fn hash_with_salt(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, params: Params, out: &mut String ) fails Error` | Deterministic variant of `hash` accepting an explicit caller-supplied `salt` (8..=64 bytes). |
 | `verify` | fn | `pub fn verify<ref T: Text>(password: Slice<u8>, phc: T, caps: Params) fails Error` | Verifies `password` against a bounded PHC string `phc` (accepts any `Text`) without exceeding `caps`. |
@@ -1914,7 +1941,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TraceId.as_bytes` | fn | `pub fn TraceId.as_bytes(self: &Self): Slice<u8> from self` | Borrows the 16 raw bytes of this `TraceId`. |
 | `TraceId.from_hex` | fn | `pub fn TraceId.from_hex<ref S: Text>(hex: S): TraceId?` | Parses 32 hexadecimal characters into a valid (non-zero) `TraceId`, or `null`. |
 | `TraceId.to_hex` | fn | `pub fn TraceId.to_hex(self: &Self): String` | Formats this `TraceId` as 32 lowercase hexadecimal characters. |
-| `TraceId.write_hex` | fn | `pub fn TraceId.write_hex<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`. |
+| `TraceId.write_hex` | fn | `pub fn TraceId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error` | Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`. |
 | `TraceId.eq` | fn | `pub fn TraceId.eq(self: &Self, other: &Self): bool` | Structural equality for `TraceId`. |
 | `TraceId.hash` | fn | `pub fn TraceId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the 16 bytes of this `TraceId` into `state`. |
 | `SpanId` | struct | `pub struct SpanId impl Eq, hash::Hash, Copy, Plain` | 8-byte W3C Trace Context span identifier. |
@@ -1925,7 +1952,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpanId.as_bytes` | fn | `pub fn SpanId.as_bytes(self: &Self): Slice<u8> from self` | Borrows the 8 raw bytes of this `SpanId`. |
 | `SpanId.from_hex` | fn | `pub fn SpanId.from_hex<ref S: Text>(hex: S): SpanId?` | Parses 16 hexadecimal characters into a valid (non-zero) `SpanId`, or `null`. |
 | `SpanId.to_hex` | fn | `pub fn SpanId.to_hex(self: &Self): String` | Formats this `SpanId` as 16 lowercase hexadecimal characters. |
-| `SpanId.write_hex` | fn | `pub fn SpanId.write_hex<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`. |
+| `SpanId.write_hex` | fn | `pub fn SpanId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error` | Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`. |
 | `SpanId.eq` | fn | `pub fn SpanId.eq(self: &Self, other: &Self): bool` | Structural equality for `SpanId`. |
 | `SpanId.hash` | fn | `pub fn SpanId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the 8 bytes of this `SpanId` into `state`. |
 | `TraceContextError` | enum | `pub enum TraceContextError impl Eq, fmt::Describe, Copy` | Error returned when parsing a W3C `traceparent` header fails. |
@@ -1939,7 +1966,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpanContext.eq` | fn | `pub fn SpanContext.eq(self: &Self, other: &Self): bool` | Structural equality for `SpanContext`. |
 | `SpanContext.parse_traceparent` | fn | `pub fn SpanContext.parse_traceparent<ref S: Text>(header: S): SpanContext fails TraceContextError` | Parses a W3C Trace Context `traceparent` header (`00-<32hex>-<16hex>-<2hex>`). |
 | `SpanContext.format_traceparent` | fn | `pub fn SpanContext.format_traceparent(self: &Self): String` | Formats this `SpanContext` as a W3C `traceparent` header value (`00-<trace>-<span>-<flags>`). |
-| `SpanContext.write_traceparent` | fn | `pub fn SpanContext.write_traceparent<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `SpanContext` in W3C `traceparent` format into `w`. |
+| `SpanContext.write_traceparent` | fn | `pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error` | Writes this `SpanContext` in W3C `traceparent` format into `w`. |
 | `SpanKind:` | enum | `pub enum SpanKind: u8 impl Eq, fmt::Describe, Copy` | Relationship of a span to its caller and callee. |
 | `SpanKind.eq` | fn | `pub fn SpanKind.eq(self: &Self, other: &Self): bool` | Equality check for `SpanKind`. |
 | `SpanKind.description` | fn | `pub fn SpanKind.description(self: &Self): StringView` | Human-readable description of a `SpanKind`. |
@@ -2727,14 +2754,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `args` | fn | `pub fn args(): ArrayList<OsString>` | The process arguments, the program name first. |
-| `var_os` | fn | `pub fn var_os<ref T: Text>(name: T): OsString? fails io::Error` | The value of environment variable `name`, or `null` when it is unset (set but empty is an empty `OsString`). |
-| `var_str` | fn | `pub fn var_str<ref T: Text>(name: T): String? fails io::Error` | The UTF-8 value of environment variable `name`, or `null` when it is unset; fails `invalid_data` when the value is not valid UTF-8 (`var` is a keyword, hence `var_str`). |
+| `var_os` | fn | `pub fn var_os<ref T: Text>(name: T): OsString? fails io_error::Error` | The value of environment variable `name`, or `null` when it is unset (set but empty is an empty `OsString`). |
+| `var_str` | fn | `pub fn var_str<ref T: Text>(name: T): String? fails io_error::Error` | The UTF-8 value of environment variable `name`, or `null` when it is unset; fails `invalid_data` when the value is not valid UTF-8 (`var` is a keyword, hence `var_str`). |
 | `EnvVar` | struct | `pub struct EnvVar` | One environment variable name and value returned by `vars`. |
-| `vars` | fn | `pub fn vars(): ArrayList<EnvVar> fails io::Error` | All environment variables of the current process. |
-| `current_dir` | fn | `pub fn current_dir(): OsString fails io::Error` | The current working directory (absolute). |
-| `set_current_dir` | fn | `pub fn set_current_dir<ref P: PathLike>(path: P) fails io::Error` | Changes the current working directory of the process to `path`. |
-| `temp_dir` | fn | `pub fn temp_dir(): OsString fails io::Error` | The path of a temporary directory for the current process. |
-| `current_exe` | fn | `pub fn current_exe(): OsString fails io::Error` | The full filesystem path of the current running executable. |
+| `vars` | fn | `pub fn vars(): ArrayList<EnvVar> fails io_error::Error` | All environment variables of the current process. |
+| `current_dir` | fn | `pub fn current_dir(): OsString fails io_error::Error` | The current working directory (absolute). |
+| `set_current_dir` | fn | `pub fn set_current_dir<ref P: PathLike>(path: P) fails io_error::Error` | Changes the current working directory of the process to `path`. |
+| `temp_dir` | fn | `pub fn temp_dir(): OsString fails io_error::Error` | The path of a temporary directory for the current process. |
+| `current_exe` | fn | `pub fn current_exe(): OsString fails io_error::Error` | The full filesystem path of the current running executable. |
 
 ## `std::ffi`
 
@@ -2858,49 +2885,49 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Watcher` | re-export | `pub import std::fs::watch::Watcher` |  |
 | `OpenOptions` | struct | `pub struct OpenOptions impl Copy` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
 | `OpenOptions.new` | fn | `pub fn OpenOptions.new(): Self` | No access, no creation. |
-| `File` | struct | `pub struct File impl io::Read, io::Write, io::Seek` | An open file. |
-| `File.open` | fn | `pub fn File.open<ref P: PathLike>(path: P): File fails io::Error` | Opens an existing file for reading. |
-| `File.create` | fn | `pub fn File.create<ref P: PathLike>(path: P): File fails io::Error` | Creates a file for writing, or truncates the existing one. |
-| `File.open_with` | fn | `pub fn File.open_with<ref P: PathLike>(path: P, options: &OpenOptions): File fails io::Error` | Opens `path` as `options` say. |
-| `File.read` | fn | `pub fn File.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | One OS read (0 = end of file). |
-| `File.write` | fn | `pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | One OS write (may be short). |
-| `File.seek` | fn | `pub fn File.seek(self: &mut Self, pos: io::SeekFrom): u64 fails io::Error` | Moves the file cursor to `pos` and returns the new byte offset from the start. |
-| `File.stream_position` | fn | `pub fn File.stream_position(self: &mut Self): u64 fails io::Error` | Returns the current byte offset of the file cursor without moving it. |
-| `File.sync_all` | fn | `pub fn File.sync_all(self: &Self) fails io::Error` | Flushes all modified file data and metadata to the underlying storage device. |
-| `File.sync_data` | fn | `pub fn File.sync_data(self: &Self) fails io::Error` | Flushes modified file data to the underlying storage device (metadata may lag). |
-| `File.set_len` | fn | `pub fn File.set_len(self: &Self, size: u64) fails io::Error` | Truncates or extends the file to `size` bytes while preserving the current cursor position. |
-| `File.metadata` | fn | `pub fn File.metadata(self: &Self): Metadata fails io::Error` | Kind, size and modification time of the open file, read from the handle (POSIX fstat, Windows GetFileInformationByHandle), so it describes the very file that was opened even if the path now names a... |
-| `File.final_path` | fn | `pub fn File.final_path(self: &Self): Path fails io::Error` | The absolute, symlink-free path of the open file now, in the form `canonical` gives (Windows: the `\\?\` prefix dropped when the plain form names the same file). |
-| `read_file` | fn | `pub fn read_file<ref P: PathLike>(path: P, allocator: AllocRef): ArrayList<u8> fails io::Error` | The whole file, in a list made with `allocator`. |
-| `read_bytes` | fn | `pub fn read_bytes<ref P: PathLike>(path: P): ArrayList<u8> fails io::Error` | Reads the entire contents of `path` as bytes using the global heap allocator. |
-| `read_to_string` | fn | `pub fn read_to_string<ref P: PathLike>(path: P): String fails io::Error` | Reads the entire contents of `path` as a UTF-8 `String` (`invalid_data` on invalid UTF-8). |
-| `write_file` | fn | `pub fn write_file<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io::Error` | Writes `bytes` as the whole file (created, or truncated first). |
-| `rename` | fn | `pub fn rename<ref P: PathLike, ref Q: PathLike>(from: P, to: Q) fails io::Error` | Renames `from` to `to`, replacing an existing file at `to` when possible. |
-| `copy` | fn | `pub fn copy<ref P: PathLike, ref Q: PathLike>(from: P, to: Q): u64 fails io::Error` | Copies the contents of `from` to `to` (creating or truncating `to`), returning the number of bytes copied. |
-| `remove_file` | fn | `pub fn remove_file<ref P: PathLike>(path: P) fails io::Error` | Deletes the file at `path`. |
-| `sync_dir` | fn | `pub fn sync_dir<ref P: PathLike>(path: P) fails io::Error` | Flushes modified directory entries for `path` to the underlying storage device. |
-| `write_atomic` | fn | `pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io::Error` | Replaces the file at `path` with `bytes` so readers see the old or the new content, never a mix: writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW / O_EXCL, so an... |
-| `write_atomic_durable` | fn | `pub fn write_atomic_durable<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io::Error` | Replaces the file at `path` atomically and flushes the data and parent directory for crash durability: flushes the temporary file via `File.sync_all`, renames it over `path` (`MOVEFILE_WRITE_THROUG... |
+| `File` | struct | `pub struct File impl io_stream::Read, io_stream::Write, io_stream::Seek` | An open file. |
+| `File.open` | fn | `pub fn File.open<ref P: PathLike>(path: P): File fails io_error::Error` | Opens an existing file for reading. |
+| `File.create` | fn | `pub fn File.create<ref P: PathLike>(path: P): File fails io_error::Error` | Creates a file for writing, or truncates the existing one. |
+| `File.open_with` | fn | `pub fn File.open_with<ref P: PathLike>(path: P, options: &OpenOptions): File fails io_error::Error` | Opens `path` as `options` say. |
+| `File.read` | fn | `pub fn File.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | One OS read (0 = end of file). |
+| `File.write` | fn | `pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | One OS write (may be short). |
+| `File.seek` | fn | `pub fn File.seek(self: &mut Self, pos: io_stream::SeekFrom): u64 fails io_error::Error` | Moves the file cursor to `pos` and returns the new byte offset from the start. |
+| `File.stream_position` | fn | `pub fn File.stream_position(self: &mut Self): u64 fails io_error::Error` | Returns the current byte offset of the file cursor without moving it. |
+| `File.sync_all` | fn | `pub fn File.sync_all(self: &Self) fails io_error::Error` | Flushes all modified file data and metadata to the underlying storage device. |
+| `File.sync_data` | fn | `pub fn File.sync_data(self: &Self) fails io_error::Error` | Flushes modified file data to the underlying storage device (metadata may lag). |
+| `File.set_len` | fn | `pub fn File.set_len(self: &Self, size: u64) fails io_error::Error` | Truncates or extends the file to `size` bytes while preserving the current cursor position. |
+| `File.metadata` | fn | `pub fn File.metadata(self: &Self): Metadata fails io_error::Error` | Kind, size and modification time of the open file, read from the handle (POSIX fstat, Windows GetFileInformationByHandle), so it describes the very file that was opened even if the path now names a... |
+| `File.final_path` | fn | `pub fn File.final_path(self: &Self): Path fails io_error::Error` | The absolute, symlink-free path of the open file now, in the form `canonical` gives (Windows: the `\\?\` prefix dropped when the plain form names the same file). |
+| `read_file` | fn | `pub fn read_file<ref P: PathLike>(path: P, allocator: AllocRef): ArrayList<u8> fails io_error::Error` | The whole file, in a list made with `allocator`. |
+| `read_bytes` | fn | `pub fn read_bytes<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::Error` | Reads the entire contents of `path` as bytes using the global heap allocator. |
+| `read_to_string` | fn | `pub fn read_to_string<ref P: PathLike>(path: P): String fails io_error::Error` | Reads the entire contents of `path` as a UTF-8 `String` (`invalid_data` on invalid UTF-8). |
+| `write_file` | fn | `pub fn write_file<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::Error` | Writes `bytes` as the whole file (created, or truncated first). |
+| `rename` | fn | `pub fn rename<ref P: PathLike, ref Q: PathLike>(from: P, to: Q) fails io_error::Error` | Renames `from` to `to`, replacing an existing file at `to` when possible. |
+| `copy` | fn | `pub fn copy<ref P: PathLike, ref Q: PathLike>(from: P, to: Q): u64 fails io_error::Error` | Copies the contents of `from` to `to` (creating or truncating `to`), returning the number of bytes copied. |
+| `remove_file` | fn | `pub fn remove_file<ref P: PathLike>(path: P) fails io_error::Error` | Deletes the file at `path`. |
+| `sync_dir` | fn | `pub fn sync_dir<ref P: PathLike>(path: P) fails io_error::Error` | Flushes modified directory entries for `path` to the underlying storage device. |
+| `write_atomic` | fn | `pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::Error` | Replaces the file at `path` with `bytes` so readers see the old or the new content, never a mix: writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW / O_EXCL, so an... |
+| `write_atomic_durable` | fn | `pub fn write_atomic_durable<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::Error` | Replaces the file at `path` atomically and flushes the data and parent directory for crash durability: flushes the temporary file via `File.sync_all`, renames it over `path` (`MOVEFILE_WRITE_THROUG... |
 | `FileKind` | enum | `pub enum FileKind impl Copy` | What a path or directory entry names. |
 | `Metadata` | struct | `pub struct Metadata impl Copy` | What `metadata` / `symlink_metadata` found. |
 | `Metadata.modified` | fn | `pub fn Metadata.modified(self: &Self): SystemTime` | Last modification timestamp as a canonical `std::time::SystemTime`. |
 | `Metadata.is_file` | fn | `pub fn Metadata.is_file(self: &Self): bool` | True for a regular file. |
 | `Metadata.is_dir` | fn | `pub fn Metadata.is_dir(self: &Self): bool` | True for a directory. |
 | `Metadata.is_symlink` | fn | `pub fn Metadata.is_symlink(self: &Self): bool` | True for a symlink (only from `symlink_metadata`). |
-| `metadata` | fn | `pub fn metadata<ref P: PathLike>(path: P): Metadata fails io::Error` | Kind, size and modification time of what `path` names, following symlinks (a dangling link is `not_found`). |
-| `symlink_metadata` | fn | `pub fn symlink_metadata<ref P: PathLike>(path: P): Metadata fails io::Error` | Like `metadata`, but a symlink (Windows: junction too) describes the link itself. |
-| `exists` | fn | `pub fn exists<ref P: PathLike>(path: P): bool fails io::Error` | True when `path` names something (symlinks followed: a dangling link is false). |
-| `canonical` | fn | `pub fn canonical<ref P: PathLike>(path: P): Path fails io::Error` | The absolute path of `path` with every symlink / junction resolved and `.` / `..` gone (realpath(3) / GetFinalPathNameByHandleW). |
-| `absolute` | fn | `pub fn absolute<ref P: PathLike>(path: P): Path fails io::Error` | `path` made absolute without touching the file system beyond the current directory (symlinks are not resolved; `path` need not exist). |
-| `create_dir` | fn | `pub fn create_dir<ref P: PathLike>(path: P) fails io::Error` | Creates the directory `path`; its parent must exist (`not_found` otherwise) and nothing may be at `path` (`already_exists`). |
-| `create_dir_all` | fn | `pub fn create_dir_all<ref P: PathLike>(path: P) fails io::Error` | Creates `path` and every missing parent. |
-| `remove_dir` | fn | `pub fn remove_dir<ref P: PathLike>(path: P) fails io::Error` | Removes the empty directory `path` (`directory_not_empty` otherwise). |
-| `remove_dir_all` | fn | `pub fn remove_dir_all<ref P: PathLike>(path: P) fails io::Error` | Recursively removes `path` and all of its contents, without following symbolic links or junctions (`symlink_metadata` is inspected at every step). |
-| `read_link` | fn | `pub fn read_link<ref P: PathLike>(path: P): Path fails io::Error` | Reads the target of the symbolic link (or Windows junction) at `path`. |
-| `symlink_file` | fn | `pub fn symlink_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io::Error` | Creates a symbolic link at `link` pointing to `original` (intended for files). |
-| `symlink_dir` | fn | `pub fn symlink_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io::Error` | Creates a symbolic link at `link` pointing to `original` (intended for directories). |
+| `metadata` | fn | `pub fn metadata<ref P: PathLike>(path: P): Metadata fails io_error::Error` | Kind, size and modification time of what `path` names, following symlinks (a dangling link is `not_found`). |
+| `symlink_metadata` | fn | `pub fn symlink_metadata<ref P: PathLike>(path: P): Metadata fails io_error::Error` | Like `metadata`, but a symlink (Windows: junction too) describes the link itself. |
+| `exists` | fn | `pub fn exists<ref P: PathLike>(path: P): bool fails io_error::Error` | True when `path` names something (symlinks followed: a dangling link is false). |
+| `canonical` | fn | `pub fn canonical<ref P: PathLike>(path: P): Path fails io_error::Error` | The absolute path of `path` with every symlink / junction resolved and `.` / `..` gone (realpath(3) / GetFinalPathNameByHandleW). |
+| `absolute` | fn | `pub fn absolute<ref P: PathLike>(path: P): Path fails io_error::Error` | `path` made absolute without touching the file system beyond the current directory (symlinks are not resolved; `path` need not exist). |
+| `create_dir` | fn | `pub fn create_dir<ref P: PathLike>(path: P) fails io_error::Error` | Creates the directory `path`; its parent must exist (`not_found` otherwise) and nothing may be at `path` (`already_exists`). |
+| `create_dir_all` | fn | `pub fn create_dir_all<ref P: PathLike>(path: P) fails io_error::Error` | Creates `path` and every missing parent. |
+| `remove_dir` | fn | `pub fn remove_dir<ref P: PathLike>(path: P) fails io_error::Error` | Removes the empty directory `path` (`directory_not_empty` otherwise). |
+| `remove_dir_all` | fn | `pub fn remove_dir_all<ref P: PathLike>(path: P) fails io_error::Error` | Recursively removes `path` and all of its contents, without following symbolic links or junctions (`symlink_metadata` is inspected at every step). |
+| `read_link` | fn | `pub fn read_link<ref P: PathLike>(path: P): Path fails io_error::Error` | Reads the target of the symbolic link (or Windows junction) at `path`. |
+| `symlink_file` | fn | `pub fn symlink_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::Error` | Creates a symbolic link at `link` pointing to `original` (intended for files). |
+| `symlink_dir` | fn | `pub fn symlink_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::Error` | Creates a symbolic link at `link` pointing to `original` (intended for directories). |
 | `DirEntry` | struct | `pub struct DirEntry` | One entry of `read_dir`: its file name (no directory part) and kind (a symlink is `symlink`, not followed). |
-| `read_dir` | fn | `pub fn read_dir<ref P: PathLike>(path: P): ArrayList<DirEntry> fails io::Error` | The entries of directory `path`, `.` and `..` left out, in no set order (the OS's). |
+| `read_dir` | fn | `pub fn read_dir<ref P: PathLike>(path: P): ArrayList<DirEntry> fails io_error::Error` | The entries of directory `path`, `.` and `..` left out, in no set order (the OS's). |
 
 ## `std::fs::debounce`
 
@@ -2923,9 +2950,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WatchOptions` | struct | `pub struct WatchOptions impl Copy` | Options controlling `Watcher.new`. |
 | `WatchOptions.new` | fn | `pub fn WatchOptions.new(): Self` | Default watch options (`recursive = true`, `max_queued_events = 4096`). |
 | `Watcher` | struct | `pub struct Watcher` | Native or polling recursive filesystem watcher. |
-| `Watcher.new` | fn | `pub fn Watcher.new<ref P: PathLike>(root: P, options: WatchOptions): Self fails io::Error` | Opens a native filesystem watcher rooted at `root`. |
-| `Watcher.polling` | fn | `pub fn Watcher.polling<ref P: PathLike>(root: P, interval: Duration): Self fails io::Error` | Opens a stat-scanning polling watcher for filesystems without kernel events (e.g., drvfs/NFS). |
-| `Watcher.next` | fn | `pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io::Error` | Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely). |
+| `Watcher.new` | fn | `pub fn Watcher.new<ref P: PathLike>(root: P, options: WatchOptions): Self fails io_error::Error` | Opens a native filesystem watcher rooted at `root`. |
+| `Watcher.polling` | fn | `pub fn Watcher.polling<ref P: PathLike>(root: P, interval: Duration): Self fails io_error::Error` | Opens a stat-scanning polling watcher for filesystems without kernel events (e.g., drvfs/NFS). |
+| `Watcher.next` | fn | `pub fn Watcher.next(self: &mut Self, timeout: Duration?): WatchEvent? fails io_error::Error` | Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely). |
 | `WatchOutcome` | enum | `pub enum WatchOutcome` | Outcome of `Watcher.changed()`. |
 | `WatchNext` | ref struct | `pub ref struct WatchNext impl task::Operation` | Async wait operation returned by `Watcher.changed()`. |
 | `WatchNext.poll` | fn | `pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<WatchOutcome>` | Polls until a filesystem event is ready or registers with the reactor. |
@@ -2935,8 +2962,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Crc32` | re-export | `pub import std::hash::crc32::Crc32` |  |
-| `crc32` | re-export | `pub import std::hash::crc32::crc32` |  |
 | `Hash` | interface | `pub interface Hash` | A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal bytes. |
 | `Hasher` | interface | `pub interface Hasher` | A streaming 64-bit hash: `write` any number of times, then `finish` (which does not reset the state, so writing may continue). |
 | `SipHash13` | struct | `pub struct SipHash13 impl Hasher, Copy, Plain` | Keyed SipHash-1-3, 64-bit output (Rust `SipHasher13`). |
@@ -2964,11 +2989,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `isize.hash` | fn | `pub fn isize.hash(self: &isize, state: &mut SipHash13)` | Feeds 8 two's-complement little-endian bytes. |
 | `bool.hash` | fn | `pub fn bool.hash(self: &bool, state: &mut SipHash13)` | Feeds 1 byte: 1 for `true`, 0 for `false` (Rust parity). |
 | `char.hash` | fn | `pub fn char.hash(self: &char, state: &mut SipHash13)` | Feeds the scalar value as 4 little-endian bytes (Rust parity). |
-
-## `std::hash::crc32`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
 | `Crc32` | struct | `pub struct Crc32 impl Eq, Copy, Plain` | Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting). |
 | `Crc32.Eq.eq` | fn | `pub fn Crc32.Eq.eq(self: &Self, other: &Self): bool` | Equality check comparing the internal CRC-32 accumulator state. |
 | `Crc32.new` | fn | `pub fn Crc32.new(): Self` | Creates a new `Crc32` hasher initialized to the standard initial state. |
@@ -2978,6 +2998,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Crc32.update` | fn | `pub fn Crc32.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the CRC-32 state using slicing-by-8 over 8-byte blocks. |
 | `Crc32.finish` | fn | `pub fn Crc32.finish(self: &Self): u32` | Returns the finalized IEEE 802.3 CRC-32 checksum without mutating or resetting the state. |
 | `crc32` | fn | `pub fn crc32(bytes: Slice<u8>): u32` | Computes the IEEE 802.3 CRC-32 checksum of `bytes`. |
+
+## `std::hash::crc32`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Crc32` | re-export | `pub import std::hash::Crc32` |  |
+| `crc32` | fn | `pub fn crc32(bytes: Slice<u8>): u32` | Computes the IEEE 802.3 CRC-32 checksum of ytes. |
 
 ## `std::hint`
 
@@ -3068,12 +3095,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ClientRequest.bearer_auth` | fn | `pub fn ClientRequest.bearer_auth(self: Self, token: StringView): Self fails HttpError` | Sets `Authorization: Bearer <token>` on the request. |
 | `ClientRequest.body_bytes` | fn | `pub fn ClientRequest.body_bytes(self: Self, data: Slice<u8>): Self` | Replaces the request body with `data`. |
 | `ClientRequest.body_text` | fn | `pub fn ClientRequest.body_text(self: Self, text: StringView): Self` | Replaces the request body with UTF-8 `text`. |
-| `ClientRequest.body_json` | fn | `pub fn ClientRequest.body_json<T: json::Encode>(self: Self, val: &T): Self` | Encodes `val` as compact JSON and sets `Content-Type: application/json`. |
+| `ClientRequest.body_json` | fn | `pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self` | Encodes `val` as compact JSON and sets `Content-Type: application/json`. |
 | `ClientRequest.body_raw_form` | fn | `pub fn ClientRequest.body_raw_form(self: Self, form_body: StringView): Self` | Sets the request body to pre-encoded `form_body` and sets `Content-Type: application/x-www-form-urlencoded`. |
 | `ClientRequest.body_form` | fn | `pub fn ClientRequest.body_form(self: Self, pairs: Slice<QueryParam>): Self` | URL-encodes `pairs` as `application/x-www-form-urlencoded` and sets the request body and `Content-Type`. |
 | `ClientResponse` | struct | `pub struct ClientResponse` | HTTP response returned by `Client.send` and its convenience helpers. |
 | `ClientResponse.text` | fn | `pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self` | Borrows the response body as a validated UTF-8 `StringView`. |
-| `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json::Decode>(self: &Self): T fails json::Error` | Decodes the JSON response body into `T`. |
+| `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error` | Decodes the JSON response body into `T`. |
 | `Client` | struct | `pub struct Client` | Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support. |
 | `Client.new` | fn | `pub fn Client.new(): Self fails tls::TlsError` | Creates a `Client` using `ClientConfig.default()` and OS root certificates (`ALPN ["h2", "http/1.1"]`). |
 | `Client.with_config` | fn | `pub fn Client.with_config(cfg: ClientConfig): Self fails tls::TlsError` | Creates a `Client` with `cfg` and OS root certificates. |
@@ -3081,7 +3108,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Client.send` | fn | `pub fn Client.send(self: &Self, ctx: &Context, req: ClientRequest): ClientResponse fails HttpError` | Sends `req` under `ctx`, following redirects per `ClientConfig.redirect` and enforcing `min(ctx.deadline, total_timeout)` and limits. |
 | `Client.get` | fn | `pub fn Client.get(self: &Self, ctx: &Context, url: StringView): ClientResponse fails HttpError` | Sends an HTTP `GET` request to `url` under `ctx`. |
 | `Client.post_bytes` | fn | `pub fn Client.post_bytes(self: &Self, ctx: &Context, url: StringView, content_type: StringView, body: Slice<u8> ): ClientResponse fails HttpError` | Sends an HTTP `POST` request to `url` under `ctx` with `Content-Type: content_type` and raw `body` bytes. |
-| `Client.post_json` | fn | `pub fn Client.post_json<T: json::Encode>(self: &Self, ctx: &Context, url: StringView, val: &T ): ClientResponse fails HttpError` | Sends an HTTP `POST` request to `url` under `ctx` with JSON-encoded `val` and `Content-Type: application/json`. |
+| `Client.post_json` | fn | `pub fn Client.post_json<T: json_typed::Encode>(self: &Self, ctx: &Context, url: StringView, val: &T ): ClientResponse fails HttpError` | Sends an HTTP `POST` request to `url` under `ctx` with JSON-encoded `val` and `Content-Type: application/json`. |
 
 ## `std::http::compress`
 
@@ -3144,10 +3171,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `serve_h2_conn` | fn | `pub fn serve_h2_conn<S: io::Read + io::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S ): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F )` | Serves multiplexed HTTP/2 (`h2`) streams over an established transport `stream` using vendored `nghttp2` until EOF, protocol termination, or cooperative shutdown (`GOAWAY`). |
-| `serve_h2_conn_with_events` | fn | `pub fn serve_h2_conn_with_events<S: io::Read + io::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S ): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E )` | Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol observability events to `on_event`. |
-| `serve_h2_conn_shared` | fn | `pub fn serve_h2_conn_shared<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S ): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F )` | Serves multiplexed HTTP/2 (`h2`) streams with thread-safe `dispatch`, dispatching requests concurrently on a worker pool without blocking the connection I/O loop, so slow handlers on one stream nev... |
-| `serve_h2_conn_shared_with_events` | fn | `pub fn serve_h2_conn_shared_with_events<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S ): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E )` | Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`. |
+| `serve_h2_conn` | fn | `pub fn serve_h2_conn<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S ): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F )` | Serves multiplexed HTTP/2 (`h2`) streams over an established transport `stream` using vendored `nghttp2` until EOF, protocol termination, or cooperative shutdown (`GOAWAY`). |
+| `serve_h2_conn_with_events` | fn | `pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S ): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E )` | Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol observability events to `on_event`. |
+| `serve_h2_conn_shared` | fn | `pub fn serve_h2_conn_shared<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S ): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F )` | Serves multiplexed HTTP/2 (`h2`) streams with thread-safe `dispatch`, dispatching requests concurrently on a worker pool without blocking the connection I/O loop, so slow handlers on one stream nev... |
+| `serve_h2_conn_shared_with_events` | fn | `pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S ): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E )` | Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`. |
 
 ## `std::http::h3`
 
@@ -3173,25 +3200,25 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `H3_VERSION_FALLBACK:` | const | `pub const H3_VERSION_FALLBACK: u64 = 0x0110` | RFC 9114 §8.1 Client should retry over HTTP/1.1 (`H3_VERSION_FALLBACK`). |
 | `QPACK_DECOMPRESSION_FAILED:` | const | `pub const QPACK_DECOMPRESSION_FAILED: u64 = 0x0200` | RFC 9204 §8 QPACK decompression failure (`QPACK_DECOMPRESSION_FAILED`). |
 | `alt_svc_value` | fn | `pub fn alt_svc_value(port: u16, max_age_secs: u64): String` | Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. |
-| `server_config` | fn | `pub fn server_config(identity: quic::Identity): quic::ServerConfig fails quic::Error` | Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol. |
-| `client_config` | fn | `pub fn client_config(trust: quic::Trust): quic::ClientConfig fails quic::Error` | Builds a `quic::ClientConfig` advertising the `"h3"` ALPN protocol with `trust`. |
-| `serve_handler_endpoint_with_drain` | fn | `pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, endpoint: &mut quic::Endpoint, ctx: &Context, drain_timeout: Duration ): bool fails quic::Error` | Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint`, calling `handler` for every request (body = `req.body_buf`, buffered up to `limits.max_body_bytes`), until `ctx` is done; t... |
-| `serve_handler_endpoint` | fn | `pub fn serve_handler_endpoint<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, endpoint: &mut quic::Endpoint, ctx: &Context ) fails quic::Error` | Runs the HTTP/3 server loop over `endpoint` with `handler` until `ctx` is done, draining in-flight requests for up to 10 seconds. |
-| `serve_handler_with_drain` | fn | `pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, addr: net::SocketAddr, identity: quic::Identity, ctx: &Context, drain_timeout: Duration ): bool fails quic::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler` concurrently until `ctx` is done, draining up to `drain_timeout`. |
-| `serve_handler` | fn | `pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, addr: net::SocketAddr, identity: quic::Identity, ctx: &Context ) fails quic::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler` concurrently until `ctx` is done, draining up to 10 seconds. |
-| `serve_endpoint_with_drain` | fn | `pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(app: &AtomicShared<S>, endpoint: &mut quic::Endpoint, ctx: &Context, drain_timeout: Duration ): bool fails quic::Error` | Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint` for `app` (any `Service`: `std::http::Server`, ...) under `app.limits()`, until `ctx` is done; then sends HTTP/3 `GOAWAY` fr... |
-| `serve_endpoint` | fn | `pub fn serve_endpoint<S: Service + Share + Transfer>(app: &AtomicShared<S>, endpoint: &mut quic::Endpoint, ctx: &Context ) fails quic::Error` | Runs the HTTP/3 server loop over `endpoint` until `ctx` is done, draining in-flight requests for up to 10 seconds. |
-| `serve_with_drain` | fn | `pub fn serve_with_drain<S: Service + Share + Transfer>(app: &AtomicShared<S>, addr: net::SocketAddr, identity: quic::Identity, ctx: &Context, drain_timeout: Duration ): bool fails quic::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app` concurrently until `ctx` is done, draining up to `drain_timeout`. |
-| `serve` | fn | `pub fn serve<S: Service + Share + Transfer>(app: &AtomicShared<S>, addr: net::SocketAddr, identity: quic::Identity, ctx: &Context ) fails quic::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app` concurrently until `ctx` is done, draining up to 10 seconds. |
+| `server_config` | fn | `pub fn server_config(identity: quic_tls::Identity): quic_tls::ServerConfig fails quic_error::Error` | Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol. |
+| `client_config` | fn | `pub fn client_config(trust: quic_tls::Trust): quic_tls::ClientConfig fails quic_error::Error` | Builds a `quic::ClientConfig` advertising the `"h3"` ALPN protocol with `trust`. |
+| `serve_handler_endpoint_with_drain` | fn | `pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, endpoint: &mut quic_endpoint::Endpoint, ctx: &Context, drain_timeout: Duration ): bool fails quic_error::Error` | Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint`, calling `handler` for every request (body = `req.body_buf`, buffered up to `limits.max_body_bytes`), until `ctx` is done; t... |
+| `serve_handler_endpoint` | fn | `pub fn serve_handler_endpoint<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, endpoint: &mut quic_endpoint::Endpoint, ctx: &Context ) fails quic_error::Error` | Runs the HTTP/3 server loop over `endpoint` with `handler` until `ctx` is done, draining in-flight requests for up to 10 seconds. |
+| `serve_handler_with_drain` | fn | `pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, addr: net::SocketAddr, identity: quic_tls::Identity, ctx: &Context, drain_timeout: Duration ): bool fails quic_error::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler` concurrently until `ctx` is done, draining up to `drain_timeout`. |
+| `serve_handler` | fn | `pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, addr: net::SocketAddr, identity: quic_tls::Identity, ctx: &Context ) fails quic_error::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler` concurrently until `ctx` is done, draining up to 10 seconds. |
+| `serve_endpoint_with_drain` | fn | `pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(app: &AtomicShared<S>, endpoint: &mut quic_endpoint::Endpoint, ctx: &Context, drain_timeout: Duration ): bool fails quic_error::Error` | Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint` for `app` (any `Service`: `std::http::Server`, ...) under `app.limits()`, until `ctx` is done; then sends HTTP/3 `GOAWAY` fr... |
+| `serve_endpoint` | fn | `pub fn serve_endpoint<S: Service + Share + Transfer>(app: &AtomicShared<S>, endpoint: &mut quic_endpoint::Endpoint, ctx: &Context ) fails quic_error::Error` | Runs the HTTP/3 server loop over `endpoint` until `ctx` is done, draining in-flight requests for up to 10 seconds. |
+| `serve_with_drain` | fn | `pub fn serve_with_drain<S: Service + Share + Transfer>(app: &AtomicShared<S>, addr: net::SocketAddr, identity: quic_tls::Identity, ctx: &Context, drain_timeout: Duration ): bool fails quic_error::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app` concurrently until `ctx` is done, draining up to `drain_timeout`. |
+| `serve` | fn | `pub fn serve<S: Service + Share + Transfer>(app: &AtomicShared<S>, addr: net::SocketAddr, identity: quic_tls::Identity, ctx: &Context ) fails quic_error::Error` | Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app` concurrently until `ctx` is done, draining up to 10 seconds. |
 | `H3Client` | struct | `pub struct H3Client` | Multiplexed HTTP/3 client session backed by a single QUIC connection (`std::net::quic::Endpoint`). |
-| `H3Client.connect` | fn | `pub fn H3Client.connect(ctx: &Context, remote: net::SocketAddr, server_name: StringView, trust: quic::Trust ): Self fails quic::Error` | Connects an HTTP/3 client to `remote` under `ctx`, expecting TLS identity `server_name` and verifying via `trust`. |
-| `H3Client.endpoint` | fn | `pub fn H3Client.endpoint(self: &mut Self): &mut quic::Endpoint from self` | Borrows the underlying `quic::Endpoint` for low-level inspection or raw QUIC stream tests. |
-| `H3Client.conn_id` | fn | `pub fn H3Client.conn_id(self: &Self): quic::ConnId` | Returns the active QUIC connection handle `ConnId`. |
-| `H3Client.start_request` | fn | `pub fn H3Client.start_request(self: &mut Self, req: &Request): quic::StreamId fails quic::Error` | Starts sending HTTP/3 request `req` on a newly opened bidirectional stream without blocking for its response, enabling full stream multiplexing over `self`. |
-| `H3Client.track_stream` | fn | `pub fn H3Client.track_stream(self: &mut Self, stream: quic::StreamId)` | Ensures response state tracking exists for an externally opened raw bidirectional `stream` on `self.engine()`. |
-| `H3Client.await_response` | fn | `pub fn H3Client.await_response(self: &mut Self, ctx: &Context, stream: quic::StreamId, timeout: Duration ): Response fails quic::Error` | Waits under `ctx` (up to `timeout`) for the HTTP/3 response on `stream` to complete and returns `Response`. |
-| `H3Client.await_goaway` | fn | `pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic::Error` | Waits under `ctx` (up to `timeout`) for the server's GOAWAY and returns its stream id: requests on streams at or above it were not processed and may be retried on a new connection. |
-| `H3Client.send` | fn | `pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic::Error` | Sends HTTP/3 request `req` under `ctx` and waits up to `timeout` for its complete `Response`. |
+| `H3Client.connect` | fn | `pub fn H3Client.connect(ctx: &Context, remote: net::SocketAddr, server_name: StringView, trust: quic_tls::Trust ): Self fails quic_error::Error` | Connects an HTTP/3 client to `remote` under `ctx`, expecting TLS identity `server_name` and verifying via `trust`. |
+| `H3Client.endpoint` | fn | `pub fn H3Client.endpoint(self: &mut Self): &mut quic_endpoint::Endpoint from self` | Borrows the underlying `quic::Endpoint` for low-level inspection or raw QUIC stream tests. |
+| `H3Client.conn_id` | fn | `pub fn H3Client.conn_id(self: &Self): quic_error::ConnId` | Returns the active QUIC connection handle `ConnId`. |
+| `H3Client.start_request` | fn | `pub fn H3Client.start_request(self: &mut Self, req: &Request): quic_error::StreamId fails quic_error::Error` | Starts sending HTTP/3 request `req` on a newly opened bidirectional stream without blocking for its response, enabling full stream multiplexing over `self`. |
+| `H3Client.track_stream` | fn | `pub fn H3Client.track_stream(self: &mut Self, stream: quic_error::StreamId)` | Ensures response state tracking exists for an externally opened raw bidirectional `stream` on `self.engine()`. |
+| `H3Client.await_response` | fn | `pub fn H3Client.await_response(self: &mut Self, ctx: &Context, stream: quic_error::StreamId, timeout: Duration ): Response fails quic_error::Error` | Waits under `ctx` (up to `timeout`) for the HTTP/3 response on `stream` to complete and returns `Response`. |
+| `H3Client.await_goaway` | fn | `pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic_error::Error` | Waits under `ctx` (up to `timeout`) for the server's GOAWAY and returns its stream id: requests on streams at or above it were not processed and may be retried on a new connection. |
+| `H3Client.send` | fn | `pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic_error::Error` | Sends HTTP/3 request `req` under `ctx` and waits up to `timeout` for its complete `Response`. |
 | `H3Client.close` | fn | `pub fn H3Client.close(self: &mut Self)` | Closes the underlying QUIC HTTP/3 connection cleanly with `H3_NO_ERROR`. |
 
 ## `std::http::message`
@@ -3243,7 +3270,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.set_cookie` | fn | `pub fn Response.set_cookie(self: &mut Self, cookie: &SetCookie) fails HttpError` | Appends a validated `Set-Cookie` header to `self`. |
 | `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8> from self` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
 | `Response.content_length` | fn | `pub fn Response.content_length(self: &Self): u64` | Returns the content byte length declared by `self.body` (`0` for `.empty`, `.stream`, or `.upgrade`). |
-| `Response.write_to` | fn | `pub fn Response.write_to<ref W: io::Write>(self: &mut Self, w: &mut W, keep_alive: bool, is_head: bool ) fails IoError` | Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for `HEAD`) to `w`. |
+| `Response.write_to` | fn | `pub fn Response.write_to<ref W: io_stream::Write>(self: &mut Self, w: &mut W, keep_alive: bool, is_head: bool ) fails IoError` | Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for `HEAD`) to `w`. |
 
 ## `std::http::multipart`
 
@@ -3253,10 +3280,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `sanitize_filename` | fn | `pub fn sanitize_filename(raw: StringView): String` | Sanitizes an untrusted multipart `filename` for safe local storage across POSIX and Windows. |
 | `MultipartLimits` | struct | `pub struct MultipartLimits impl Copy` | Resource limits protecting the streaming `multipart/form-data` parser. |
 | `MultipartLimits.default` | fn | `pub fn MultipartLimits.default(): Self` | Default `MultipartLimits` (`64` parts, `16 KiB` part headers, `1 MiB` buffered field, `64 MiB` total). |
-| `MultipartReader` | ref struct | `pub ref struct MultipartReader<ref R: io::Read>` | Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window. |
+| `MultipartReader` | ref struct | `pub ref struct MultipartReader<ref R: io_stream::Read>` | Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window. |
 | `MultipartReader.new` | fn | `pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: MultipartLimits): Self from reader` | Creates a streaming `MultipartReader` over `reader` using `boundary` and `limits`. |
 | `MultipartReader.next_part` | fn | `pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError from self` | Advances to the next multipart part, draining any unread bytes of the previous part if needed, and returns `null` at the closing `--boundary--`. |
-| `MultipartPart` | ref struct | `pub ref struct MultipartPart impl io::Read` | A single streaming `multipart/form-data` part yielded by `MultipartReader.next_part()`. |
+| `MultipartPart` | ref struct | `pub ref struct MultipartPart impl io_stream::Read` | A single streaming `multipart/form-data` part yielded by `MultipartReader.next_part()`. |
 | `MultipartPart.name` | fn | `pub fn MultipartPart.name(self: &Self): StringView from self` | Returns the part's form field `name` from `Content-Disposition`. |
 | `MultipartPart.filename` | fn | `pub fn MultipartPart.filename(self: &Self): StringView? from self` | Returns the raw `filename` from `Content-Disposition`, or `null` if absent. |
 | `MultipartPart.sanitized_filename` | fn | `pub fn MultipartPart.sanitized_filename(self: &Self): StringView? from self` | Returns the sanitized filename (`sanitize_filename`) if `filename` was present, or `null`. |
@@ -3274,9 +3301,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ParsedHead` | struct | `pub struct ParsedHead` | Parsed HTTP/1.1 request head returned before reading any message body bytes. |
 | `HttpReader` | struct | `pub struct HttpReader` | Reusable incremental HTTP/1.1 connection reader supporting keep-alive pipelining and lazy bodies. |
 | `HttpReader.new` | fn | `pub fn HttpReader.new(limits: ServerLimits): Self` | Creates a fresh strict HTTP/1.1 `HttpReader` configured with `limits`. |
-| `HttpReader.read_head` | fn | `pub fn HttpReader.read_head<ref S: io::Read>(self: &mut Self, stream: &mut S, limits: ServerLimits, remote_addr: StringView ): ParsedHead? fails HttpError` | Reads and parses only the HTTP/1.1 request line and headers from `stream`, stopping right after `\r\n\r\n` so policy/content-type checks execute before reading any body bytes. |
-| `HttpReader.read_body_chunk` | fn | `pub fn HttpReader.read_body_chunk<ref S: io::Read>(self: &mut Self, stream: &mut S, out: SliceMut<u8>, max_total: usize ): usize fails HttpError` | Decodes the next chunk of the request body incrementally into `out` (`0` at end of body), enforcing `max_total`, `limits.read_timeout`, and `limits.body_min_rate` without buffering the entire paylo... |
-| `HttpReader.read_body` | fn | `pub fn HttpReader.read_body<ref S: io::Read>(self: &mut Self, stream: &mut S, dst: &mut ArrayList<u8>, max_body_bytes: usize ) fails HttpError` | Decodes the remaining request body (content-length or chunked) into `dst`, enforcing `max_body_bytes` and preserving any trailing pipelined bytes for subsequent keep-alive requests. |
+| `HttpReader.read_head` | fn | `pub fn HttpReader.read_head<ref S: io_stream::Read>(self: &mut Self, stream: &mut S, limits: ServerLimits, remote_addr: StringView ): ParsedHead? fails HttpError` | Reads and parses only the HTTP/1.1 request line and headers from `stream`, stopping right after `\r\n\r\n` so policy/content-type checks execute before reading any body bytes. |
+| `HttpReader.read_body_chunk` | fn | `pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(self: &mut Self, stream: &mut S, out: SliceMut<u8>, max_total: usize ): usize fails HttpError` | Decodes the next chunk of the request body incrementally into `out` (`0` at end of body), enforcing `max_total`, `limits.read_timeout`, and `limits.body_min_rate` without buffering the entire paylo... |
+| `HttpReader.read_body` | fn | `pub fn HttpReader.read_body<ref S: io_stream::Read>(self: &mut Self, stream: &mut S, dst: &mut ArrayList<u8>, max_body_bytes: usize ) fails HttpError` | Decodes the remaining request body (content-length or chunked) into `dst`, enforcing `max_body_bytes` and preserving any trailing pipelined bytes for subsequent keep-alive requests. |
 
 ## `std::http::qpack`
 
@@ -3309,7 +3336,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BodySource.body_was_read` | fn | `pub fn BodySource.body_was_read(self: &Self): bool` | True once `read_body` or `stream` succeeded. |
 | `BodySource.read_body` | fn | `pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails HttpError from req` | Lazily decodes the body of `req` into `req.body_buf` on first call and returns it, enforcing `max_body_bytes`; sends `100 Continue` first when the client asked for it. |
 | `BodySource.stream` | fn | `pub fn BodySource.stream(self: &mut Self, req: &mut Request, max_bytes: usize): BodyStream fails HttpError from self, req` | Returns a pull-based `BodyStream` over the body of `req` enforcing `max_bytes`; sends `100 Continue` first when the client asked for it. |
-| `BodyStream` | ref struct | `pub ref struct BodyStream impl io::Read` | Pull-based streaming request body reader borrowing the request and its connection. |
+| `BodyStream` | ref struct | `pub ref struct BodyStream impl io_stream::Read` | Pull-based streaming request body reader borrowing the request and its connection. |
 | `BodyStream.bytes_read` | fn | `pub fn BodyStream.bytes_read(self: &Self): usize` | Returns the total number of decoded body bytes read through this stream so far. |
 | `BodyStream.read_chunk` | fn | `pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError` | Reads the next chunk of decoded request body bytes into `buf` (`0` on EOF), enforcing `max_bytes`. |
 | `BodyStream.read` | fn | `pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, mapping `HttpError` to `std::io::Error`. |
@@ -3337,8 +3364,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Server.handle` | fn | `pub fn Server.handle(self: &Self, ex: Exchange): Response` | Runs the handler on `ex`. |
 | `Server.dispatch` | fn | `pub fn Server.dispatch(self: &Self, req: Request): Response` | Runs the handler on an in-memory `Request` without sockets (body = `req.body_buf`). |
 | `error_response_for_http` | fn | `pub fn error_response_for_http(e: &HttpError): Response` | Maps a request-parse `HttpError` to the problem response the server writes before closing: 431 (header too large), 413 (body too large), 408 (timeout), 415, else 400. |
-| `serve_conn` | fn | `pub fn serve_conn<ref S: io::Read + io::Write>(h: &ExchangeHandler, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), lazily reading request bodies only when the handler calls `ex.read_body()` / `ex.body_stream()`,... |
-| `serve_h2_conn` | fn | `pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io::Read + io::Write>(h: &H, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
+| `serve_conn` | fn | `pub fn serve_conn<ref S: io_stream::Read + io_stream::Write>(h: &ExchangeHandler, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), lazily reading request bodies only when the handler calls `ex.read_body()` / `ex.body_stream()`,... |
+| `serve_h2_conn` | fn | `pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io_stream::Read + io_stream::Write>(h: &H, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
 | `serve_one` | fn | `pub fn serve_one<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context ) fails IoError` | Accepts and serves one plaintext TCP connection (ideal for deterministic integration tests), bounded by `ctx`. |
 | `serve_one_tls` | fn | `pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS/HTTPS connection using `tls_ctx` and shuts down TLS cleanly, bounded by `ctx`. |
 | `ReloadableTls` | struct | `pub struct ReloadableTls` | Live-reloadable TLS server context holder shared across acceptors and worker threads. |
@@ -3353,8 +3380,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `serve_tls_reloadable` | fn | `pub fn serve_tls_reloadable<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent HTTPS accept loop reading the latest `ServerContext` from `tls_holder` on each accepted connection until `ctx` is done, draining up to `drain_timeout`. |
 | `serve_listener` | fn | `pub fn serve_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context )` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` is done or accept fails. |
 | `serve_tls_listener` | fn | `pub fn serve_tls_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context )` | Runs a sequential accept loop over TLS `listener` using `tls_ctx` until `ctx` is done or accept fails. |
-| `Server.serve_conn` | fn | `pub fn Server.serve_conn<ref S: io::Read + io::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), stopping keep-alive transitions once `ctx` is done. |
-| `Server.serve_h2_conn` | fn | `pub fn Server.serve_h2_conn<S: io::Read + io::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
+| `Server.serve_conn` | fn | `pub fn Server.serve_conn<ref S: io_stream::Read + io_stream::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), stopping keep-alive transitions once `ctx` is done. |
+| `Server.serve_h2_conn` | fn | `pub fn Server.serve_h2_conn<S: io_stream::Read + io_stream::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
 | `Server.serve_one` | fn | `pub fn Server.serve_one(self: &Self, listener: &TcpListener, ctx: &Context) fails IoError` | Accepts one plaintext TCP connection from `listener` and serves it to completion, bounded by `ctx`. |
 | `Server.serve_one_tls` | fn | `pub fn Server.serve_one_tls(self: &Self, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts one TLS connection from `listener`, negotiates ALPN (`h2` / `http/1.1`) and serves it, bounded by `ctx`. |
 | `Server.serve_listener` | fn | `pub fn Server.serve_listener(self: &Self, listener: &TcpListener, ctx: &Context)` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` is done. |
@@ -3396,7 +3423,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `HttpError` | struct | `pub struct HttpError impl fmt::Describe` | HTTP parsing, framing, or transport error. |
 | `HttpError.of` | fn | `pub fn HttpError.of(kind: HttpErrorKind): Self` | Constructs an `HttpError` with default text for `kind`. |
 | `HttpError.with_detail` | fn | `pub fn HttpError.with_detail(kind: HttpErrorKind, detail: StringView): Self` | Constructs an `HttpError` with a custom diagnostic `detail`. |
-| `HttpError.from_io` | fn | `pub fn HttpError.from_io(err_val: io::Error): Self` | Converts a transport `std::io::Error` into an `HttpError`. |
+| `HttpError.from_io` | fn | `pub fn HttpError.from_io(err_val: io_error::Error): Self` | Converts a transport `std::io::Error` into an `HttpError`. |
 | `HttpError.from_reason` | fn | `pub fn HttpError.from_reason(reason: Reason): Self` | Maps a `std::context::Reason` into the matching `HttpError`. |
 | `HttpError.description` | fn | `pub fn HttpError.description(self: &Self): StringView` | Human-readable description for `fmt::Describe`. |
 | `is_valid_header_name` | fn | `pub fn is_valid_header_name(name: StringView): bool` | Returns `true` if `name` is a valid non-empty RFC 9110 header token. |
@@ -4010,7 +4037,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `LoadError` | enum | `pub enum LoadError impl fmt::Describe, Copy` | Error returned when loading and parsing a JSON file from disk. |
 | `LoadError.description` | fn | `pub fn LoadError.description(self: &Self): StringView` | Readable description of a file load/parse error (`fmt::Describe`). |
-| `load_reader` | fn | `pub fn load_reader<ref R: io::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError` | Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`. |
+| `load_reader` | fn | `pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError` | Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`. |
 | `load_file` | fn | `pub fn load_file<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails LoadError` | Opens and reads `path` using `allocator` and parses it as JSON under `options`. |
 
 ## `std::json::reader`
@@ -4202,7 +4229,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `JsonLogger` | struct | `pub struct JsonLogger` | Thread-safe structured JSON-lines logger (`stderr`, `stdout`, or size-rotating file). |
 | `JsonLogger.to_stderr` | fn | `pub fn JsonLogger.to_stderr(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard error for records >= `min_level`. |
 | `JsonLogger.to_stdout` | fn | `pub fn JsonLogger.to_stdout(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard output for records >= `min_level`. |
-| `JsonLogger.to_rotating_file` | fn | `pub fn JsonLogger.to_rotating_file(path: StringView, max_bytes: u64, max_backups: usize, min_level: Level ): Self fails io::Error` | Creates a `JsonLogger` appending JSON lines to `path`, rotating `path -> path.1 .. |
+| `JsonLogger.to_rotating_file` | fn | `pub fn JsonLogger.to_rotating_file(path: StringView, max_bytes: u64, max_backups: usize, min_level: Level ): Self fails io_error::Error` | Creates a `JsonLogger` appending JSON lines to `path`, rotating `path -> path.1 .. |
 | `JsonLogger.clone` | fn | `pub fn JsonLogger.clone(self: &Self): Self` | Clones a handle sharing the same underlying logger state and mutex. |
 | `JsonLogger.log` | fn | `pub fn JsonLogger.log(self: &Self, level: Level, msg: StringView, fields: Slice<Field>)` | Logs one structured JSON line when `level >= min_level`. |
 | `JsonLogger.debug` | fn | `pub fn JsonLogger.debug(self: &Self, msg: StringView, fields: Slice<Field>)` | Logs a `Level.debug` record. |
@@ -5664,41 +5691,41 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncWriteOp` | ref struct | `pub ref struct AsyncWriteOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_write`. |
 | `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncWrite` once. |
 | `AsyncFlushOp` | ref struct | `pub ref struct AsyncFlushOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_flush`. |
-| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls `AsyncWrite.poll_flush` once. |
+| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_flush` once. |
 | `AsyncShutdownOp` | ref struct | `pub ref struct AsyncShutdownOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_shutdown`. |
-| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls `AsyncWrite.poll_shutdown` once. |
+| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_shutdown` once. |
 | `AsyncTcpStream` | struct | `pub struct AsyncTcpStream impl AsyncRead, AsyncWrite` | An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor` socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`). |
-| `AsyncTcpStream.from_std` | fn | `pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io::Error` | Wraps an existing `tcp::TcpStream` and switches it to non-blocking mode. |
+| `AsyncTcpStream.from_std` | fn | `pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io_error::Error` | Wraps an existing `tcp::TcpStream` and switches it to non-blocking mode. |
 | `AsyncTcpStream.raw_socket` | fn | `pub fn AsyncTcpStream.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
-| `AsyncTcpStream.local_addr` | fn | `pub fn AsyncTcpStream.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local socket address bound to this connection. |
-| `AsyncTcpStream.peer_addr` | fn | `pub fn AsyncTcpStream.peer_addr(self: &Self): SocketAddr fails io::Error` | Returns the remote peer's `SocketAddr`. |
-| `AsyncTcpStream.set_nodelay` | fn | `pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
+| `AsyncTcpStream.local_addr` | fn | `pub fn AsyncTcpStream.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local socket address bound to this connection. |
+| `AsyncTcpStream.peer_addr` | fn | `pub fn AsyncTcpStream.peer_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the remote peer's `SocketAddr`. |
+| `AsyncTcpStream.set_nodelay` | fn | `pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
 | `AsyncTcpStream.get_ref` | fn | `pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream from self` | Returns a shared reference to the underlying `tcp::TcpStream`. |
 | `AsyncTcpStream.get_mut` | fn | `pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream from self` | Returns a mutable reference to the underlying `tcp::TcpStream`. |
 | `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self)` | Drops any pending read reactor registration on this stream. |
 | `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
-| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Context): task::Poll<io::Error?>` | Flushes kernel TCP socket (immediate no-op). |
-| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Context): task::Poll<io::Error?>` | Shuts down the write half of the TCP stream. |
+| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?>` | Flushes kernel TCP socket (immediate no-op). |
+| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Context): task::Poll<io_error::Error?>` | Shuts down the write half of the TCP stream. |
 | `AsyncTcpStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTcpStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Drops any pending write reactor registration on this stream. |
 | `TcpConnectOp` | struct | `pub struct TcpConnectOp impl task::Operation` | Operation leaf for a non-blocking TCP connect to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.new` | fn | `pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self` | Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<AsyncTcpStream>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
 | `AsyncConnectOp` | struct | `pub struct AsyncConnectOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect(&ctx, addr)`. |
-| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io::Error>>` | Polls the single-address async TCP connect to completion. |
+| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the single-address async TCP connect to completion. |
 | `AsyncConnectAddrsOp` | struct | `pub struct AsyncConnectAddrsOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_addrs(&ctx, addrs)`. |
-| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io::Error>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
+| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
 | `AsyncConnectHostOp` | struct | `pub struct AsyncConnectHostOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)`. |
-| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io::Error>>` | Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
+| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
 | `AsyncTcpStream.connect` | fn | `pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp` | Opens an async TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `AsyncTcpStream.connect_addrs` | fn | `pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp` | Connects asynchronously to the first address in `addrs` that accepts, all under `ctx`. |
 | `AsyncTcpStream.connect_host` | fn | `pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp` | Resolves `host` and connects asynchronously like `connect_addrs` on `port` under `ctx`. |
 | `AsyncTcpListener` | struct | `pub struct AsyncTcpListener` | An asynchronous TCP listening socket accepting `AsyncTcpStream` connections via `OsReactor`. |
-| `AsyncTcpListener.bind` | fn | `pub fn AsyncTcpListener.bind(addr: SocketAddr): Self fails io::Error` | Binds a non-blocking async TCP listener to `addr` with `tcp::TcpOptions.default()`. |
-| `AsyncTcpListener.bind_with` | fn | `pub fn AsyncTcpListener.bind_with(addr: SocketAddr, options: tcp::TcpOptions): Self fails io::Error` | Binds a non-blocking async TCP listener to `addr` configured with `options`. |
-| `AsyncTcpListener.from_std` | fn | `pub fn AsyncTcpListener.from_std(listener: tcp::TcpListener): Self fails io::Error` | Wraps an existing `tcp::TcpListener` and switches it to non-blocking mode. |
+| `AsyncTcpListener.bind` | fn | `pub fn AsyncTcpListener.bind(addr: SocketAddr): Self fails io_error::Error` | Binds a non-blocking async TCP listener to `addr` with `tcp::TcpOptions.default()`. |
+| `AsyncTcpListener.bind_with` | fn | `pub fn AsyncTcpListener.bind_with(addr: SocketAddr, options: tcp::TcpOptions): Self fails io_error::Error` | Binds a non-blocking async TCP listener to `addr` configured with `options`. |
+| `AsyncTcpListener.from_std` | fn | `pub fn AsyncTcpListener.from_std(listener: tcp::TcpListener): Self fails io_error::Error` | Wraps an existing `tcp::TcpListener` and switches it to non-blocking mode. |
 | `AsyncTcpListener.raw_socket` | fn | `pub fn AsyncTcpListener.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
-| `AsyncTcpListener.local_addr` | fn | `pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local bound `SocketAddr` of this listener. |
+| `AsyncTcpListener.local_addr` | fn | `pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local bound `SocketAddr` of this listener. |
 | `AsyncTcpListener.get_ref` | fn | `pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener from self` | Returns a shared reference to the underlying `tcp::TcpListener`. |
 | `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 
@@ -5719,8 +5746,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
 | `AsyncTlsStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled read. |
 | `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
-| `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Flushes any queued encrypted TLS records and the underlying stream. |
-| `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Flushes any queued encrypted TLS records and the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown. |
 | `AsyncTlsStream.session` | fn | `pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession from self` | Returns the sans-IO `tls::TlsSession` under this stream. |
 | `AsyncTlsStream.peer_cert_der` | fn | `pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? from self` | Returns the DER of the peer's leaf X.509 certificate, if available. |
@@ -5819,7 +5846,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DnsError.of` | fn | `pub fn DnsError.of(kind: DnsErrorKind): Self` | Constructs a `DnsError` with default text for `kind`. |
 | `DnsError.with_detail` | fn | `pub fn DnsError.with_detail(kind: DnsErrorKind, detail: StringView): Self` | Constructs a `DnsError` with custom diagnostic text `detail`. |
 | `DnsError.with_rcode` | fn | `pub fn DnsError.with_rcode(kind: DnsErrorKind, rcode: u16, detail: StringView): Self` | Constructs a `DnsError` recording a wire/EDNS0 response `rcode`. |
-| `DnsError.from_io` | fn | `pub fn DnsError.from_io(e: io::Error): Self` | Converts a `std::io::Error` into a `DnsError`, preserving cancel/timeout kinds and `io_error`. |
+| `DnsError.from_io` | fn | `pub fn DnsError.from_io(e: io_error_::Error): Self` | Converts a `std::io::Error` into a `DnsError`, preserving cancel/timeout kinds and `io_error`. |
 | `DnsError.from_reason` | fn | `pub fn DnsError.from_reason(r: Reason): Self` | Maps a `std::context::Reason` into a `DnsError`. |
 | `DnsError.description` | fn | `pub fn DnsError.description(self: &Self): StringView` | Human-readable description for `DnsError`. |
 | `RecordType` | enum | `pub enum RecordType impl Eq, fmt::Describe, Copy` | DNS resource record / query type (`TYPE` / `QTYPE`). |
@@ -5983,7 +6010,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Error` | struct | `pub struct Error impl fmt::Describe, Copy` | Error returned by `std::net::quic` operations. |
 | `Error.new` | fn | `pub fn Error.new(kind: ErrorKind): Self` | Constructs an `Error` with zero numeric code. |
 | `Error.with_code` | fn | `pub fn Error.with_code(kind: ErrorKind, code: i64): Self` | Constructs an `Error` carrying a specific library or wire code. |
-| `Error.from_io` | fn | `pub fn Error.from_io(err: io::Error): Self` | Wraps a `std::io::Error` into a QUIC `.io` error. |
+| `Error.from_io` | fn | `pub fn Error.from_io(err: io_error::Error): Self` | Wraps a `std::io::Error` into a QUIC `.io` error. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a QUIC error. |
 | `CloseReason` | enum | `pub enum CloseReason impl Eq, Copy` | Reason a QUIC connection transitioned to closed. |
 | `CloseReason.Eq.eq` | fn | `pub fn CloseReason.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CloseReason`. |
@@ -6125,7 +6152,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SmtpError.of` | fn | `pub fn SmtpError.of(kind: SmtpErrorKind): Self` | Constructs an `SmtpError` with default summary text for `kind`. |
 | `SmtpError.with_detail` | fn | `pub fn SmtpError.with_detail(kind: SmtpErrorKind, detail: StringView): Self` | Constructs an `SmtpError` with a custom `detail` message. |
 | `SmtpError.reply` | fn | `pub fn SmtpError.reply(kind: SmtpErrorKind, code: u16, enhanced: String?, detail: StringView): Self` | Constructs an `SmtpError` originating from an SMTP server reply. |
-| `SmtpError.from_io` | fn | `pub fn SmtpError.from_io(e: io::Error): Self` | Translates a `std::io::Error` into an `SmtpError`, preserving `.cancelled`, `.timed_out`, and `io_error`. |
+| `SmtpError.from_io` | fn | `pub fn SmtpError.from_io(e: io_error_::Error): Self` | Translates a `std::io::Error` into an `SmtpError`, preserving `.cancelled`, `.timed_out`, and `io_error`. |
 | `SmtpError.from_reason` | fn | `pub fn SmtpError.from_reason(r: Reason): Self` | Translates a `std::context::Reason` into `.cancelled` or `.timed_out`. |
 | `SmtpError.description` | fn | `pub fn SmtpError.description(self: &Self): StringView from self` | Human-readable error summary for `$"{err}"`. |
 
@@ -6193,42 +6220,42 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Shutdown.Eq.eq` | fn | `pub fn Shutdown.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Shutdown`. |
 | `TcpOptions` | struct | `pub struct TcpOptions impl Copy` | Configuration options for binding a `TcpListener`. |
 | `TcpOptions.default` | fn | `pub fn TcpOptions.default(): Self` | Default TCP listener options (`nodelay: true`, `reuse_addr: true`, `dual_stack: true`, `backlog: 128`, `nonblocking: false`). |
-| `resolve_host` | fn | `pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io::Error` | Resolves a hostname or literal IP address and `port` into candidate TCP `SocketAddr` values. |
+| `resolve_host` | fn | `pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io_error::Error` | Resolves a hostname or literal IP address and `port` into candidate TCP `SocketAddr` values. |
 | `TcpListener` | struct | `pub struct TcpListener` | A listening TCP socket accepting incoming connections. |
 | `TcpListener` | struct | `pub struct TcpListener` | A listening TCP socket accepting incoming connections. |
-| `TcpListener.bind` | fn | `pub fn TcpListener.bind(addr: SocketAddr): Self fails io::Error` | Binds a TCP listener to `addr` with `TcpOptions.default()`. |
-| `TcpListener.bind_with` | fn | `pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io::Error` | Binds a TCP listener to `addr` configured with `options`. |
+| `TcpListener.bind` | fn | `pub fn TcpListener.bind(addr: SocketAddr): Self fails io_error::Error` | Binds a TCP listener to `addr` with `TcpOptions.default()`. |
+| `TcpListener.bind_with` | fn | `pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io_error::Error` | Binds a TCP listener to `addr` configured with `options`. |
 | `TcpListener.raw_socket` | fn | `pub fn TcpListener.raw_socket(self: &Self): usize` | The OS socket (Windows `SOCKET` / POSIX fd), e.g. |
-| `TcpListener.local_addr` | fn | `pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local bound `SocketAddr` of this listener. |
-| `TcpListener.set_nonblocking` | fn | `pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error` | Toggles non-blocking mode on this listener. |
-| `TcpListener.accept` | fn | `pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io::Error` | Accepts an incoming TCP connection and returns `(stream, peer_addr)`. |
+| `TcpListener.local_addr` | fn | `pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local bound `SocketAddr` of this listener. |
+| `TcpListener.set_nonblocking` | fn | `pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error` | Toggles non-blocking mode on this listener. |
+| `TcpListener.accept` | fn | `pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::Error` | Accepts an incoming TCP connection and returns `(stream, peer_addr)`. |
 | `TcpListenerReadable` | ref struct | `pub ref struct TcpListenerReadable impl task::Operation` | Async operation leaf waiting for `TcpListener` to become ready to accept a connection. |
 | `TcpListener.readable` | fn | `pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self` | Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`. |
-| `TcpListener.wait_readable` | fn | `pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io::Error` | Blocks until an incoming connection or socket error is ready to accept, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
-| `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
-| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
-| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
-| `TcpStream.connect` | fn | `pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io::Error` | Opens a TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
-| `TcpStream.connect_addrs` | fn | `pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io::Error` | Connects to the first address of `addrs` that accepts, in order, all under `ctx`. |
-| `TcpStream.connect_host` | fn | `pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io::Error` | Resolves `host` and connects like `connect_addrs` to the resolved addresses on `port`. |
+| `TcpListener.wait_readable` | fn | `pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error` | Blocks until an incoming connection or socket error is ready to accept, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
+| `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `TcpStream` | struct | `pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
+| `TcpStream` | struct | `pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
+| `TcpStream.connect` | fn | `pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io_error::Error` | Opens a TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
+| `TcpStream.connect_addrs` | fn | `pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io_error::Error` | Connects to the first address of `addrs` that accepts, in order, all under `ctx`. |
+| `TcpStream.connect_host` | fn | `pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io_error::Error` | Resolves `host` and connects like `connect_addrs` to the resolved addresses on `port`. |
 | `TcpStream.raw_socket` | fn | `pub fn TcpStream.raw_socket(self: &Self): usize` | The OS socket (Windows `SOCKET` / POSIX fd), e.g. |
-| `TcpStream.local_addr` | fn | `pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local socket address bound to this connection. |
-| `TcpStream.peer_addr` | fn | `pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io::Error` | Returns the remote peer's `SocketAddr`. |
-| `TcpStream.set_nodelay` | fn | `pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
-| `TcpStream.set_context` | fn | `pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io::Error` | Binds `ctx` to this stream for subsequent blocking I/O (`read`, `write`, `peek`). |
+| `TcpStream.local_addr` | fn | `pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local socket address bound to this connection. |
+| `TcpStream.peer_addr` | fn | `pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the remote peer's `SocketAddr`. |
+| `TcpStream.set_nodelay` | fn | `pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
+| `TcpStream.set_context` | fn | `pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io_error::Error` | Binds `ctx` to this stream for subsequent blocking I/O (`read`, `write`, `peek`). |
 | `TcpStream.clear_context` | fn | `pub fn TcpStream.clear_context(self: &mut Self)` | Detaches any bound `Context` from this stream and restores its configured socket timeouts. |
-| `TcpStream.set_read_timeout` | fn | `pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io::Error` | Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`. |
-| `TcpStream.set_write_timeout` | fn | `pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io::Error` | Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`. |
-| `TcpStream.set_nonblocking` | fn | `pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error` | Toggles non-blocking mode on this stream. |
-| `TcpStream.shutdown` | fn | `pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io::Error` | Shuts down the read, write, or both halves of the TCP connection. |
-| `TcpStream.read_ready` | fn | `pub fn TcpStream.read_ready(self: &Self): bool fails io::Error` | Returns whether a `read` would return now without waiting (bytes, end of stream or an error are pending). |
-| `TcpStream.peek` | fn | `pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io::Error` | Peeks incoming bytes into `buf` without removing them from the socket receive queue. |
-| `TcpStream.read` | fn | `pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer. |
-| `TcpStream.write` | fn | `pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
-| `TcpStream.flush` | fn | `pub fn TcpStream.flush(self: &mut Self) fails io::Error` | Flushes buffered outgoing data (no-op for unbuffered kernel TCP sockets). |
+| `TcpStream.set_read_timeout` | fn | `pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::Error` | Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`. |
+| `TcpStream.set_write_timeout` | fn | `pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::Error` | Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`. |
+| `TcpStream.set_nonblocking` | fn | `pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error` | Toggles non-blocking mode on this stream. |
+| `TcpStream.shutdown` | fn | `pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io_error::Error` | Shuts down the read, write, or both halves of the TCP connection. |
+| `TcpStream.read_ready` | fn | `pub fn TcpStream.read_ready(self: &Self): bool fails io_error::Error` | Returns whether a `read` would return now without waiting (bytes, end of stream or an error are pending). |
+| `TcpStream.peek` | fn | `pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::Error` | Peeks incoming bytes into `buf` without removing them from the socket receive queue. |
+| `TcpStream.read` | fn | `pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer. |
+| `TcpStream.write` | fn | `pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
+| `TcpStream.flush` | fn | `pub fn TcpStream.flush(self: &mut Self) fails io_error::Error` | Flushes buffered outgoing data (no-op for unbuffered kernel TCP sockets). |
 | `TcpReadable` | ref struct | `pub ref struct TcpReadable impl task::Operation` | Async operation leaf waiting for `TcpStream` to become readable on `task::Context.reactor`. |
 | `TcpStream.readable` | fn | `pub fn TcpStream.readable(self: &Self): TcpReadable from self` | Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`. |
-| `TcpReadable.poll` | fn | `pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `TcpReadable.poll` | fn | `pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending. |
 
 ## `std::net::tls`
 
@@ -6272,11 +6299,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ClientConfig.with_max_version` | fn | `pub fn ClientConfig.with_max_version(self: Self, version: ProtocolVersion): Self` | Sets the maximum allowed TLS protocol version. |
 | `ServerContext` | struct | `pub struct ServerContext impl unsafe Transfer, unsafe Share` | Reusable server-side TLS configuration context (`SSL_CTX`). |
 | `ServerContext.new` | fn | `pub fn ServerContext.new(config: ServerConfig): Self fails TlsError` | Builds a reusable `ServerContext` from `config`. |
-| `ServerContext.accept` | fn | `pub fn ServerContext.accept<S: io::Read + io::Write>(self: &Self, stream: S): TlsStream<S> fails TlsError` | Accepts an inbound TLS handshake over `stream`, returning a ready `TlsStream<S>`. |
+| `ServerContext.accept` | fn | `pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(self: &Self, stream: S): TlsStream<S> fails TlsError` | Accepts an inbound TLS handshake over `stream`, returning a ready `TlsStream<S>`. |
 | `ServerContext.new_session` | fn | `pub fn ServerContext.new_session(self: &Self): TlsSession fails TlsError` | Creates a sans-IO server `TlsSession`: the caller moves ciphertext in and out itself (`feed` / `take_output`) and drives `handshake` until it returns `true`. |
 | `ClientContext` | struct | `pub struct ClientContext impl unsafe Transfer, unsafe Share` | Reusable client-side TLS configuration context (`SSL_CTX` + trust policy). |
 | `ClientContext.new` | fn | `pub fn ClientContext.new(config: ClientConfig): Self fails TlsError` | Builds a reusable `ClientContext` from `config`. |
-| `ClientContext.connect` | fn | `pub fn ClientContext.connect<S: io::Read + io::Write>(self: &Self, server_name: StringView, stream: S ): TlsStream<S> fails TlsError` | Wraps `stream` in TLS and performs a client handshake verifying `server_name` (hostname SNI or IP SAN). |
+| `ClientContext.connect` | fn | `pub fn ClientContext.connect<S: io_stream::Read + io_stream::Write>(self: &Self, server_name: StringView, stream: S ): TlsStream<S> fails TlsError` | Wraps `stream` in TLS and performs a client handshake verifying `server_name` (hostname SNI or IP SAN). |
 | `ClientContext.new_session` | fn | `pub fn ClientContext.new_session(self: &Self, server_name: StringView): TlsSession fails TlsError` | Creates a sans-IO client `TlsSession` verifying `server_name` (hostname SNI or IP SAN): the caller moves ciphertext in and out itself (`feed` / `take_output`) and drives `handshake` until it return... |
 | `ClientContext.connect_tcp` | fn | `pub fn ClientContext.connect_tcp(self: &Self, host: StringView, port: u16): TlsStream<TcpStream> fails TlsError` | Connects via TCP to `host:port` and completes a TLS client handshake verifying `host`. |
 | `MAX_SESSION_INPUT_BYTES:` | const | `pub const MAX_SESSION_INPUT_BYTES: usize = 1048576` | Most ciphertext a `TlsSession` holds before `feed` stops accepting (about 60 full records). |
@@ -6289,8 +6316,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsSession.pending_output` | fn | `pub fn TlsSession.pending_output(self: &Self): usize` | Returns how many ciphertext bytes wait in the output queue for `take_output`. |
 | `TlsSession.take_output` | fn | `pub fn TlsSession.take_output(self: &mut Self, out: SliceMut<u8>): usize` | Moves up to `out.len()` queued ciphertext bytes into `out`; returns the count (`0` = none). |
 | `TlsSession.handshake` | fn | `pub fn TlsSession.handshake(self: &mut Self): bool fails TlsError` | Advances the handshake with the input fed so far. |
-| `TlsSession.read` | fn | `pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Decrypts plaintext into `buf`. |
-| `TlsSession.write` | fn | `pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | Encrypts a prefix of `bytes` into the output queue; returns how many plaintext bytes it took. |
+| `TlsSession.read` | fn | `pub fn TlsSession.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Decrypts plaintext into `buf`. |
+| `TlsSession.write` | fn | `pub fn TlsSession.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Encrypts a prefix of `bytes` into the output queue; returns how many plaintext bytes it took. |
 | `TlsSession.shutdown` | fn | `pub fn TlsSession.shutdown(self: &mut Self): bool fails TlsError` | Queues the TLS `close_notify` alert (take output to send it). |
 | `TlsSession.has_buffered_input` | fn | `pub fn TlsSession.has_buffered_input(self: &Self): bool` | Returns whether input is already buffered inside the session (decrypted plaintext or fed ciphertext not yet decrypted). |
 | `TlsSession.alpn_protocol` | fn | `pub fn TlsSession.alpn_protocol(self: &Self): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
@@ -6299,13 +6326,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsSession.peer_cert_sha256` | fn | `pub fn TlsSession.peer_cert_sha256(self: &Self): u8[32]?` | Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available. |
 | `TlsSession.tls_server_end_point` | fn | `pub fn TlsSession.tls_server_end_point(self: &Self): ArrayList<u8> fails TlsError` | RFC 5929 `tls-server-end-point` channel binding of the server certificate (SCRAM-PLUS): computed on a client session over the peer's leaf certificate. |
 | `tls_server_end_point` | fn | `pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError` | RFC 5929 section 4.1 `tls-server-end-point` of a DER X.509 certificate: its hash under the hash of the certificate's signature algorithm, with MD5 and SHA-1 upgraded to SHA-256. |
-| `TlsStream` | struct | `pub struct TlsStream<S: io::Read + io::Write> impl io::Read, io::Write, io::Flush, unsafe Transfer` | Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a `TlsSession` plus the blocking loop that moves its ciphertext over `S`. |
+| `TlsStream` | struct | `pub struct TlsStream<S: io_stream::Read + io_stream::Write> impl io_stream::Read, io_stream::Write, io_stream::Flush, unsafe Transfer` | Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a `TlsSession` plus the blocking loop that moves its ciphertext over `S`. |
 | `TlsStream.from_session` | fn | `pub fn TlsStream.from_session(stream: S, session: TlsSession): Self fails TlsError` | Wraps `stream` around `session` and completes the session's handshake over it (a no-op when the handshake already finished elsewhere, e.g. |
 | `TlsStream.session` | fn | `pub fn TlsStream.session(self: &Self): &TlsSession from self` | Returns the sans-IO session under this stream. |
 | `TlsStream.has_buffered_input` | fn | `pub fn TlsStream.has_buffered_input(self: &Self): bool` | Returns whether input is already buffered inside the TLS layer (decrypted plaintext or received ciphertext not yet decrypted), so a `read` can progress without new transport bytes. |
-| `TlsStream.read` | fn | `pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Reads decrypted plaintext into `buf`; returns `0` cleanly on TLS `close_notify`. |
-| `TlsStream.write` | fn | `pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | Encrypts and sends a prefix of `bytes`, flushing encrypted TLS records to the underlying stream. |
-| `TlsStream.flush` | fn | `pub fn TlsStream.flush(self: &mut Self) fails io::Error` | Flushes any pending encrypted TLS records and the underlying stream. |
+| `TlsStream.read` | fn | `pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads decrypted plaintext into `buf`; returns `0` cleanly on TLS `close_notify`. |
+| `TlsStream.write` | fn | `pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Encrypts and sends a prefix of `bytes`, flushing encrypted TLS records to the underlying stream. |
+| `TlsStream.flush` | fn | `pub fn TlsStream.flush(self: &mut Self) fails io_error::Error` | Flushes any pending encrypted TLS records and the underlying stream. |
 | `TlsStream.shutdown` | fn | `pub fn TlsStream.shutdown(self: &mut Self) fails TlsError` | Sends the TLS `close_notify` alert and flushes it to the underlying stream. |
 | `TlsStream.alpn_protocol` | fn | `pub fn TlsStream.alpn_protocol(self: &Self): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `TlsStream.protocol_version` | fn | `pub fn TlsStream.protocol_version(self: &Self): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
@@ -6332,18 +6359,18 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UdpSocket.gro_enabled` | fn | `pub fn UdpSocket.gro_enabled(self: &Self): bool` | True if kernel receive coalescing (GRO / URO) was successfully enabled on `self`. |
 | `UdpSocket.gso_enabled` | fn | `pub fn UdpSocket.gso_enabled(self: &Self): bool` | False once the kernel refused segmentation offload (GSO / USO) on `self`: `send_batch` then sends one datagram per segment. |
 | `UdpSocket.ecn_enabled` | fn | `pub fn UdpSocket.ecn_enabled(self: &Self): bool` | True if kernel ECN metadata reception was enabled on `self`. |
-| `UdpSocket.bind` | fn | `pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Error` | Binds a non-blocking UDP socket to `addr` configured according to `options`. |
-| `UdpSocket.bind` | fn | `pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io::Error` | Binds a non-blocking UDP socket to `addr` configured according to `options`. |
+| `UdpSocket.bind` | fn | `pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::Error` | Binds a non-blocking UDP socket to `addr` configured according to `options`. |
+| `UdpSocket.bind` | fn | `pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::Error` | Binds a non-blocking UDP socket to `addr` configured according to `options`. |
 | `UdpSocket.raw_socket` | fn | `pub fn UdpSocket.raw_socket(self: &Self): usize` | The OS socket (Windows `SOCKET` / POSIX fd), e.g. |
-| `UdpSocket.local_addr` | fn | `pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local bound `SocketAddr` (resolves ephemeral port `0` after bind). |
-| `UdpSocket.send_to` | fn | `pub fn UdpSocket.send_to(self: &Self, payload: Slice<u8>, target: SocketAddr): usize fails io::Error` | Sends `payload` as a single UDP datagram to `target` without special ECN marking. |
-| `UdpSocket.send_to_ecn` | fn | `pub fn UdpSocket.send_to_ecn(self: &Self, payload: Slice<u8>, target: SocketAddr, ecn: Ecn ): usize fails io::Error` | Sends `payload` as a single UDP datagram to `target` marked with `ecn`. |
-| `UdpSocket.send_batch` | fn | `pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io::Error` | Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop when the kernel or adapter refuses the offload cmsg. |
-| `UdpSocket.recv_from` | fn | `pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io::Error` | Receives a datagram (or coalesced GRO/URO super-packet) into `buf`, returning byte length, peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented). |
+| `UdpSocket.local_addr` | fn | `pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local bound `SocketAddr` (resolves ephemeral port `0` after bind). |
+| `UdpSocket.send_to` | fn | `pub fn UdpSocket.send_to(self: &Self, payload: Slice<u8>, target: SocketAddr): usize fails io_error::Error` | Sends `payload` as a single UDP datagram to `target` without special ECN marking. |
+| `UdpSocket.send_to_ecn` | fn | `pub fn UdpSocket.send_to_ecn(self: &Self, payload: Slice<u8>, target: SocketAddr, ecn: Ecn ): usize fails io_error::Error` | Sends `payload` as a single UDP datagram to `target` marked with `ecn`. |
+| `UdpSocket.send_batch` | fn | `pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io_error::Error` | Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop when the kernel or adapter refuses the offload cmsg. |
+| `UdpSocket.recv_from` | fn | `pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io_error::Error` | Receives a datagram (or coalesced GRO/URO super-packet) into `buf`, returning byte length, peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented). |
 | `Readable` | ref struct | `pub ref struct Readable impl task::Operation` | Async operation leaf waiting for `socket` to become readable on `task::Context.reactor`. |
 | `UdpSocket.readable` | fn | `pub fn UdpSocket.readable(self: &Self): Readable from self` | Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`. |
-| `UdpSocket.wait_readable` | fn | `pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io::Error` | Blocks until a datagram or socket error is ready to read, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
-| `Readable.poll` | fn | `pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending. |
+| `UdpSocket.wait_readable` | fn | `pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error` | Blocks until a datagram or socket error is ready to read, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
+| `Readable.poll` | fn | `pub fn Readable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending. |
 
 ## `std::net::unix`
 
@@ -6351,8 +6378,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `MAX_SUN_PATH_LEN:` | const | `pub const MAX_SUN_PATH_LEN: usize = 107` | Maximum filesystem path length in bytes for `sockaddr_un.sun_path` on Linux/Windows (`107`). |
 | `UnixAddr` | struct | `pub struct UnixAddr impl fmt::Describe, Eq` | Filesystem address for a Unix domain socket (`sun_path` bounded by `MAX_SUN_PATH_LEN`). |
-| `UnixAddr.from_path` | fn | `pub fn UnixAddr.from_path(path: StringView): Self fails io::Error` | Parses and validates a filesystem Unix domain socket path. |
-| `UnixAddr.new` | fn | `pub fn UnixAddr.new(path: StringView): Self fails io::Error` | Alias for `UnixAddr.from_path`. |
+| `UnixAddr.from_path` | fn | `pub fn UnixAddr.from_path(path: StringView): Self fails io_error::Error` | Parses and validates a filesystem Unix domain socket path. |
+| `UnixAddr.new` | fn | `pub fn UnixAddr.new(path: StringView): Self fails io_error::Error` | Alias for `UnixAddr.from_path`. |
 | `UnixAddr.path` | fn | `pub fn UnixAddr.path(self: &Self): StringView from self` | Returns the socket filesystem path (empty for unnamed client peers). |
 | `UnixAddr.clone` | fn | `pub fn UnixAddr.clone(self: &Self): Self` | Clones this `UnixAddr`. |
 | `UnixAddr.description` | fn | `pub fn UnixAddr.description(self: &Self): StringView from self` | Human-readable description of this address. |
@@ -6361,30 +6388,30 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UnixOptions.default` | fn | `pub fn UnixOptions.default(): Self` | Default Unix listener options (`backlog: 128`, `nonblocking: false`). |
 | `UnixListener` | struct | `pub struct UnixListener` | A listening Unix domain socket accepting incoming stream connections. |
 | `UnixListener` | struct | `pub struct UnixListener` | A listening Unix domain socket accepting incoming stream connections. |
-| `UnixListener.bind` | fn | `pub fn UnixListener.bind(path: StringView): Self fails io::Error` | Binds a Unix domain stream listener to filesystem `path` with `UnixOptions.default()`. |
-| `UnixListener.bind_addr` | fn | `pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io::Error` | Binds a Unix domain stream listener to `addr` with `UnixOptions.default()`. |
-| `UnixListener.bind_with` | fn | `pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails io::Error` | Binds a Unix domain stream listener to `addr` configured with `options`. |
-| `UnixListener.accept` | fn | `pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io::Error` | Accepts an incoming connection and returns `(stream, peer_addr)`. |
-| `UnixListener.local_addr` | fn | `pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io::Error` | Returns the local bound `UnixAddr` of this listener. |
-| `UnixListener.set_nonblocking` | fn | `pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error` | Toggles non-blocking mode on this listener. |
+| `UnixListener.bind` | fn | `pub fn UnixListener.bind(path: StringView): Self fails io_error::Error` | Binds a Unix domain stream listener to filesystem `path` with `UnixOptions.default()`. |
+| `UnixListener.bind_addr` | fn | `pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io_error::Error` | Binds a Unix domain stream listener to `addr` with `UnixOptions.default()`. |
+| `UnixListener.bind_with` | fn | `pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails io_error::Error` | Binds a Unix domain stream listener to `addr` configured with `options`. |
+| `UnixListener.accept` | fn | `pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::Error` | Accepts an incoming connection and returns `(stream, peer_addr)`. |
+| `UnixListener.local_addr` | fn | `pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::Error` | Returns the local bound `UnixAddr` of this listener. |
+| `UnixListener.set_nonblocking` | fn | `pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error` | Toggles non-blocking mode on this listener. |
 | `UnixListener.raw_socket` | fn | `pub fn UnixListener.raw_socket(self: &Self): usize` | Returns the underlying OS socket handle / fd. |
-| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
-| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
-| `UnixStream.connect` | fn | `pub fn UnixStream.connect(ctx: &Context, path: StringView): Self fails io::Error` | Connects to a Unix domain stream socket at `path`, bounded by `ctx` like `connect_addr`. |
-| `UnixStream.connect_addr` | fn | `pub fn UnixStream.connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io::Error` | Connects to a Unix domain stream socket at `addr`, bounded by `ctx`: a cancel from any thread ends the wait with `ErrorKind.cancelled`, the deadline with `.timed_out`; a full listener backlog is re... |
+| `UnixStream` | struct | `pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
+| `UnixStream` | struct | `pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
+| `UnixStream.connect` | fn | `pub fn UnixStream.connect(ctx: &Context, path: StringView): Self fails io_error::Error` | Connects to a Unix domain stream socket at `path`, bounded by `ctx` like `connect_addr`. |
+| `UnixStream.connect_addr` | fn | `pub fn UnixStream.connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io_error::Error` | Connects to a Unix domain stream socket at `addr`, bounded by `ctx`: a cancel from any thread ends the wait with `ErrorKind.cancelled`, the deadline with `.timed_out`; a full listener backlog is re... |
 | `UnixStream.raw_socket` | fn | `pub fn UnixStream.raw_socket(self: &Self): usize` | Returns the underlying OS socket handle / fd (valid while `self` lives). |
-| `UnixStream.local_addr` | fn | `pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io::Error` | Returns the local bound `UnixAddr` of this stream. |
-| `UnixStream.peer_addr` | fn | `pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io::Error` | Returns the remote peer's `UnixAddr`. |
-| `UnixStream.set_context` | fn | `pub fn UnixStream.set_context(self: &mut Self, ctx: &Context) fails io::Error` | Binds `ctx` to this stream for subsequent blocking I/O (`read`, `write`). |
+| `UnixStream.local_addr` | fn | `pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::Error` | Returns the local bound `UnixAddr` of this stream. |
+| `UnixStream.peer_addr` | fn | `pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::Error` | Returns the remote peer's `UnixAddr`. |
+| `UnixStream.set_context` | fn | `pub fn UnixStream.set_context(self: &mut Self, ctx: &Context) fails io_error::Error` | Binds `ctx` to this stream for subsequent blocking I/O (`read`, `write`). |
 | `UnixStream.clear_context` | fn | `pub fn UnixStream.clear_context(self: &mut Self)` | Detaches any bound `Context` from this stream and restores its configured socket timeouts. |
-| `UnixStream.set_read_timeout` | fn | `pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io::Error` | Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`. |
-| `UnixStream.set_write_timeout` | fn | `pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io::Error` | Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`. |
-| `UnixStream.set_nonblocking` | fn | `pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error` | Toggles non-blocking mode on this stream. |
-| `UnixStream.shutdown` | fn | `pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io::Error` | Shuts down the read, write, or both halves of the connection. |
-| `UnixStream.read_ready` | fn | `pub fn UnixStream.read_ready(self: &Self): bool fails io::Error` | Returns whether a `read` would return immediately without blocking. |
-| `UnixStream.read` | fn | `pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer. |
-| `UnixStream.write` | fn | `pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
-| `UnixStream.flush` | fn | `pub fn UnixStream.flush(self: &mut Self) fails io::Error` | Flushes buffered outgoing data (no-op for unbuffered kernel Unix sockets). |
+| `UnixStream.set_read_timeout` | fn | `pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::Error` | Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`. |
+| `UnixStream.set_write_timeout` | fn | `pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::Error` | Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`. |
+| `UnixStream.set_nonblocking` | fn | `pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error` | Toggles non-blocking mode on this stream. |
+| `UnixStream.shutdown` | fn | `pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::Error` | Shuts down the read, write, or both halves of the connection. |
+| `UnixStream.read_ready` | fn | `pub fn UnixStream.read_ready(self: &Self): bool fails io_error::Error` | Returns whether a `read` would return immediately without blocking. |
+| `UnixStream.read` | fn | `pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer. |
+| `UnixStream.write` | fn | `pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
+| `UnixStream.flush` | fn | `pub fn UnixStream.flush(self: &mut Self) fails io_error::Error` | Flushes buffered outgoing data (no-op for unbuffered kernel Unix sockets). |
 
 ## `std::net::url`
 
@@ -6422,16 +6449,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `WaitOutcome` | re-export | `pub import std::os::wait::WaitOutcome` |  |
 | `Interest` | enum | `pub enum Interest impl Copy` | What `wait` waits for on the socket. |
-| `wait` | fn | `pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io::Error` | Blocks until `sock` (a raw socket, e.g. |
+| `wait` | fn | `pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io_error::Error` | Blocks until `sock` (a raw socket, e.g. |
 | `diagnostic_wake_port` | fn | `pub fn diagnostic_wake_port(ctx: &Context): u16` | Diagnostics only, not a stable API (the wake mechanism may change): the loopback UDP port of `ctx`'s Windows wake socket, 0 when it was not created yet (no wait on that scope so far), `ctx` cannot... |
 | `diagnostic_has_wake` | fn | `pub fn diagnostic_has_wake(ctx: &Context): bool` | Diagnostics only, not a stable API: whether `ctx`'s scope holds its wake object yet (every OS; never creates it). |
-| `diagnostic_wake_signalled` | fn | `pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io::Error` | Diagnostics only, not a stable API: makes `ctx`'s wake object when missing (as a wait does) and reports whether it polls readable right now (timeout 0); false when `ctx` cannot be cancelled. |
+| `diagnostic_wake_signalled` | fn | `pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io_error::Error` | Diagnostics only, not a stable API: makes `ctx`'s wake object when missing (as a wait does) and reports whether it polls readable right now (timeout 0); false when `ctx` cannot be cancelled. |
 | `DiagnosticWaiter` | struct | `pub struct DiagnosticWaiter` | Diagnostics only, not a stable API (goes away with `Waiter`, std-context C11): forwards to the std-internal `Waiter` the sql drivers use, so tests outside std can prove its re-armable interrupt (pe... |
 | `DiagnosticInterrupter` | struct | `pub struct DiagnosticInterrupter` | Diagnostics only, not a stable API: forwards to the std-internal `Interrupter`. |
-| `DiagnosticWaiter.new` | fn | `pub fn DiagnosticWaiter.new(): DiagnosticWaiter fails io::Error` | Diagnostics only: `Waiter.new`. |
+| `DiagnosticWaiter.new` | fn | `pub fn DiagnosticWaiter.new(): DiagnosticWaiter fails io_error::Error` | Diagnostics only: `Waiter.new`. |
 | `DiagnosticWaiter.interrupter` | fn | `pub fn DiagnosticWaiter.interrupter(self: &Self): DiagnosticInterrupter` | Diagnostics only: `Waiter.interrupter`. |
-| `DiagnosticWaiter.take_interrupt` | fn | `pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io::Error` | Diagnostics only: `Waiter.take_interrupt`. |
-| `DiagnosticWaiter.wait` | fn | `pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io::Error` | Diagnostics only: `Waiter.wait`. |
+| `DiagnosticWaiter.take_interrupt` | fn | `pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io_error::Error` | Diagnostics only: `Waiter.take_interrupt`. |
+| `DiagnosticWaiter.wait` | fn | `pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::Error` | Diagnostics only: `Waiter.wait`. |
 | `DiagnosticInterrupter.interrupt` | fn | `pub fn DiagnosticInterrupter.interrupt(self: &Self)` | Diagnostics only: `Interrupter.interrupt`. |
 | `DiagnosticInterrupter.clone` | fn | `pub fn DiagnosticInterrupter.clone(self: &Self): DiagnosticInterrupter` | Diagnostics only: `Interrupter.clone`. |
 
@@ -6511,26 +6538,26 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Signal` | enum | `pub enum Signal impl Copy` | OS process/console signal delivered by `SignalListener`. |
 | `SignalListener` | struct | `pub struct SignalListener` | Process-wide signal listener (executable-only, single active instance). |
-| `SignalListener.listen` | fn | `pub fn SignalListener.listen(): Self fails io::Error` | Installs the process-wide signal listener. |
+| `SignalListener.listen` | fn | `pub fn SignalListener.listen(): Self fails io_error::Error` | Installs the process-wide signal listener. |
 | `SignalListener.try_next` | fn | `pub fn SignalListener.try_next(self: &mut Self): Signal?` | Pops one queued signal without blocking, returning `null` if none is pending. |
-| `SignalListener.next_timeout` | fn | `pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io::Error` | Waits up to `timeout` for the next signal (`null` on timeout). |
-| `SignalListener.wait` | fn | `pub fn SignalListener.wait(self: &mut Self): Signal fails io::Error` | Blocks until the next signal arrives. |
+| `SignalListener.next_timeout` | fn | `pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io_error::Error` | Waits up to `timeout` for the next signal (`null` on timeout). |
+| `SignalListener.wait` | fn | `pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::Error` | Blocks until the next signal arrives. |
 | `SignalOutcome` | enum | `pub enum SignalOutcome impl Copy` | Outcome of async `SignalListener.next()`. |
 | `SignalNext` | ref struct | `pub ref struct SignalNext impl task::Operation` | Async wait operation returned by `SignalListener.next()`. |
 | `SignalNext.poll` | fn | `pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SignalOutcome>` | Polls until a signal arrives or registers with the reactor. |
 | `SignalListener.next` | fn | `pub fn SignalListener.next(self: &mut Self): SignalNext from self` | Returns an async `task::Operation` resolving to the next signal. |
 | `SignalCancel` | struct | `pub struct SignalCancel` | Cancels a `context` scope when a signal from a set arrives (`cancel_on`). |
-| `cancel_on` | fn | `pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io::Error` | Cancels `canceller`'s scope when a signal in `signals` arrives; the other signals keep their behaviour. |
+| `cancel_on` | fn | `pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::Error` | Cancels `canceller`'s scope when a signal in `signals` arrives; the other signals keep their behaviour. |
 
 ## `std::os::systemd`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `MAX_STATE_LEN:` | const | `pub const MAX_STATE_LEN: usize = 4096` | Longest notification state sent (bytes): systemd reads one datagram of at most a page. |
-| `notify` | fn | `pub fn notify(state: StringView): bool fails io::Error` | Sends `state` (newline-separated `KEY=VALUE` assignments, e.g. |
-| `notify_ready` | fn | `pub fn notify_ready(): bool fails io::Error` | `notify("READY=1")`: startup finished, the service is serving. |
-| `notify_stopping` | fn | `pub fn notify_stopping(): bool fails io::Error` | `notify("STOPPING=1")`: the service began its shutdown (drain). |
-| `notify_watchdog` | fn | `pub fn notify_watchdog(): bool fails io::Error` | `notify("WATCHDOG=1")`: the watchdog keep-alive; send it every `watchdog_interval() / 2`. |
+| `notify` | fn | `pub fn notify(state: StringView): bool fails io_error::Error` | Sends `state` (newline-separated `KEY=VALUE` assignments, e.g. |
+| `notify_ready` | fn | `pub fn notify_ready(): bool fails io_error::Error` | `notify("READY=1")`: startup finished, the service is serving. |
+| `notify_stopping` | fn | `pub fn notify_stopping(): bool fails io_error::Error` | `notify("STOPPING=1")`: the service began its shutdown (drain). |
+| `notify_watchdog` | fn | `pub fn notify_watchdog(): bool fails io_error::Error` | `notify("WATCHDOG=1")`: the watchdog keep-alive; send it every `watchdog_interval() / 2`. |
 | `watchdog_interval` | fn | `pub fn watchdog_interval(): Duration?` | The watchdog period systemd expects keep-alives within (`WATCHDOG_USEC`), or null when the watchdog is off: unset, zero, unreadable, not Linux, or `WATCHDOG_PID` names another process (a child that... |
 
 ## `std::os::wait`
@@ -6547,8 +6574,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WaitHandle.from_raw` | fn | `pub unsafe fn WaitHandle.from_raw(raw: i32): WaitHandle` | Takes ownership of file descriptor `raw`. |
 | `WaitHandle.as_raw` | fn | `pub fn WaitHandle.as_raw(self: &Self): usize` | The Win32 handle, still owned by this `WaitHandle` (do not close it). |
 | `WaitHandle.as_raw` | fn | `pub fn WaitHandle.as_raw(self: &Self): i32` | The file descriptor, still owned by this `WaitHandle` (do not close it). |
-| `WaitHandle.wait` | fn | `pub fn WaitHandle.wait(self: &Self, timeout: Duration): WaitResult fails io::Error` | Blocks until the object is signalled or `timeout` runs out (rounded up to whole milliseconds; a zero timeout polls). |
-| `WaitHandle.wait_forever` | fn | `pub fn WaitHandle.wait_forever(self: &Self) fails io::Error` | Blocks until the object is signalled (no timeout). |
+| `WaitHandle.wait` | fn | `pub fn WaitHandle.wait(self: &Self, timeout: Duration): WaitResult fails io_error::Error` | Blocks until the object is signalled or `timeout` runs out (rounded up to whole milliseconds; a zero timeout polls). |
+| `WaitHandle.wait_forever` | fn | `pub fn WaitHandle.wait_forever(self: &Self) fails io_error::Error` | Blocks until the object is signalled (no timeout). |
 
 ## `std::os::windows::bstr`
 
@@ -6624,8 +6651,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `EventType.eq` | fn | `pub fn EventType.eq(self: &Self, other: &Self): bool` | Returns `true` when both event types are equal. |
 | `EventType.description` | fn | `pub fn EventType.description(self: &Self): StringView` | Human-readable name for `EventType`. |
 | `EventLog` | struct | `pub struct EventLog` | Owned handle to a registered Windows Event Log source (`DeregisterEventSource` on drop). |
-| `EventLog.open` | fn | `pub fn EventLog.open(source_name: StringView): Self fails io::Error` | Registers an event source handle for `source_name` on the local machine via `RegisterEventSourceW`. |
-| `EventLog.report` | fn | `pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io::Error` | Writes an event entry with `kind`, `event_id`, and `message` to the Windows Event Log via `ReportEventW`. |
+| `EventLog.open` | fn | `pub fn EventLog.open(source_name: StringView): Self fails io_error::Error` | Registers an event source handle for `source_name` on the local machine via `RegisterEventSourceW`. |
+| `EventLog.report` | fn | `pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io_error::Error` | Writes an event entry with `kind`, `event_id`, and `message` to the Windows Event Log via `ReportEventW`. |
 
 ## `std::os::windows::ole`
 
@@ -6761,9 +6788,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Child.take_stdout` | fn | `pub fn Child.take_stdout(self: &mut Self): ChildStdout?` | Takes ownership of the piped child `stdout` stream (or `null` if already taken / not piped). |
 | `Child.take_stderr` | fn | `pub fn Child.take_stderr(self: &mut Self): ChildStderr?` | Takes ownership of the piped child `stderr` stream (or `null` if already taken / not piped). |
 | `Child.id` | fn | `pub fn Child.id(self: &Self): u32` | OS process identifier (`PID`) of the child. |
-| `Child.wait` | fn | `pub fn Child.wait(self: &mut Self): ExitStatus fails io::Error` | Blocks until the child finishes and returns its `ExitStatus`. |
-| `Child.try_wait` | fn | `pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io::Error` | Non-blocking check for whether the child has exited; returns `null` if still running. |
-| `Child.kill` | fn | `pub fn Child.kill(self: &mut Self) fails io::Error` | Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`). |
+| `Child.wait` | fn | `pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::Error` | Blocks until the child finishes and returns its `ExitStatus`. |
+| `Child.try_wait` | fn | `pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::Error` | Non-blocking check for whether the child has exited; returns `null` if still running. |
+| `Child.kill` | fn | `pub fn Child.kill(self: &mut Self) fails io_error::Error` | Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`). |
 | `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle from self` | Waitable OS handle for this child (process handle on Windows). |
 | `ChildOutcome` | enum | `pub enum ChildOutcome impl Copy` | Completion outcome of `Child.exited()`. |
 | `ChildExit` | ref struct | `pub ref struct ChildExit impl task::Operation` | Async wait operation returned by `Child.exited()`. |
@@ -6787,20 +6814,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Command.stdin` | fn | `pub fn Command.stdin(self: Self, s: Stdio): Self` | Configures child standard input. |
 | `Command.stdout` | fn | `pub fn Command.stdout(self: Self, s: Stdio): Self` | Configures child standard output. |
 | `Command.stderr` | fn | `pub fn Command.stderr(self: Self, s: Stdio): Self` | Configures child standard error. |
-| `Command.start` | fn | `pub fn Command.start(self: &Self): Child fails io::Error` | Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword). |
-| `Command.output` | fn | `pub fn Command.output(self: &Self, allocator: AllocRef): Output fails io::Error` | Runs the command with null stdin and piped stdout/stderr, drains both without deadlock, and waits. |
-| `find_program` | fn | `pub fn find_program<ref T: Text>(name: T): Path? fails io::Error` | Explicitly searches `PATH` entries (never cwd and skipping empty/`.` entries) for `name`. |
+| `Command.start` | fn | `pub fn Command.start(self: &Self): Child fails io_error::Error` | Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword). |
+| `Command.output` | fn | `pub fn Command.output(self: &Self, allocator: AllocRef): Output fails io_error::Error` | Runs the command with null stdin and piped stdout/stderr, drains both without deadlock, and waits. |
+| `find_program` | fn | `pub fn find_program<ref T: Text>(name: T): Path? fails io_error::Error` | Explicitly searches `PATH` entries (never cwd and skipping empty/`.` entries) for `name`. |
 
 ## `std::process::pipe`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ChildStdin` | struct | `pub struct ChildStdin impl io::Write` | Write end of a child's piped `stdin`; closes when dropped. |
-| `ChildStdin.write` | fn | `pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error` | Writes bytes into the child's standard input pipe. |
-| `ChildStdout` | struct | `pub struct ChildStdout impl io::Read` | Read end of a child's piped `stdout`; closes when dropped. |
-| `ChildStdout.read` | fn | `pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Reads bytes from the child's standard output pipe. |
-| `ChildStderr` | struct | `pub struct ChildStderr impl io::Read` | Read end of a child's piped `stderr`; closes when dropped. |
-| `ChildStderr.read` | fn | `pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error` | Reads bytes from the child's standard error pipe. |
+| `ChildStdin` | struct | `pub struct ChildStdin impl io_stream::Write` | Write end of a child's piped `stdin`; closes when dropped. |
+| `ChildStdin.write` | fn | `pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | Writes bytes into the child's standard input pipe. |
+| `ChildStdout` | struct | `pub struct ChildStdout impl io_stream::Read` | Read end of a child's piped `stdout`; closes when dropped. |
+| `ChildStdout.read` | fn | `pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads bytes from the child's standard output pipe. |
+| `ChildStderr` | struct | `pub struct ChildStderr impl io_stream::Read` | Read end of a child's piped `stderr`; closes when dropped. |
+| `ChildStderr.read` | fn | `pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | Reads bytes from the child's standard error pipe. |
 
 ## `std::random`
 
@@ -7066,20 +7093,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SliceMut.sort_by` | fn | `pub fn SliceMut.sort_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F)` | Stable sort with comparator `compare` on the global heap (Rust `[T]::sort_by`). |
 | `SliceMut.try_sort_by_key` | fn | `pub fn SliceMut.try_sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F) fails AllocError` | Stable sort by extracted key `key(&elem)`, returning `AllocError` on scratch failure. |
 | `SliceMut.sort_by_key` | fn | `pub fn SliceMut.sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F)` | Stable sort by extracted key `key(&elem)` on the global heap (Rust `[T]::sort_by_key`). |
-
-## `std::slice::sort`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `insertion_sort_by` | fn | `pub fn insertion_sort_by<T, F: Fn(&T, &T): Ordering>(view: SliceMut<T>, compare: F)` | Stable insertion sort over `view`. |
+| `insertion_sort_by` | fn | `pub fn insertion_sort_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F)` | Stable insertion sort over `view`. |
 | `sort_order_unstable` | fn | `pub fn sort_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>)` | Unstable sort using `T`'s `ops::Order` implementation. |
 | `select_nth_order_unstable` | fn | `pub fn select_nth_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>, index: usize)` | Unstable nth-element selection using `T`'s `ops::Order` implementation. |
 | `try_sort_order_in` | fn | `pub fn try_sort_order_in<T: ops::Eq + ops::Order>(view: SliceMut<T>, alloc: &AllocRef) fails AllocError` | Stable merge sort using `T`'s `ops::Order` implementation and `alloc`. |
 | `sort_key_unstable` | fn | `pub fn sort_key_unstable<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, key: F)` | Unstable sort by extracted key `key(&elem)`. |
 | `try_sort_key_in` | fn | `pub fn try_sort_key_in<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, alloc: &AllocRef, key: F ) fails AllocError` | Stable sort by extracted key `key(&elem)` using `alloc`. |
-| `sort_unstable_by` | fn | `pub fn sort_unstable_by<T, F: Fn(&T, &T): Ordering>(view: SliceMut<T>, compare: F)` | Sorts `view` in place without preserving equal-element order (O(n log n) worst case, zero allocations, Rust `sort_unstable_by` parity). |
-| `select_nth_unstable_by` | fn | `pub fn select_nth_unstable_by<T, F: Fn(&T, &T): Ordering>(view: SliceMut<T>, index: usize, compare: F )` | Reorders `view` so `view[index]` equals what would sit at `index` in a sorted view, with all elements before `index` <= `view[index]` and all elements after >= `view[index]` (Rust `select_nth_unsta... |
-| `try_sort_by_in` | fn | `pub fn try_sort_by_in<T, F: Fn(&T, &T): Ordering>(view: SliceMut<T>, alloc: &AllocRef, compare: F ) fails AllocError` | Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). |
+| `sort_unstable_by` | fn | `pub fn sort_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F)` | Sorts `view` in place without preserving equal-element order (O(n log n) worst case, zero allocations, Rust `sort_unstable_by` parity). |
+| `select_nth_unstable_by` | fn | `pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, index: usize, compare: F )` | Reorders `view` so `view[index]` equals what would sit at `index` in a sorted view, with all elements before `index` <= `view[index]` and all elements after >= `view[index]` (Rust `select_nth_unsta... |
+| `try_sort_by_in` | fn | `pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, alloc: &AllocRef, compare: F ) fails AllocError` | Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). |
+
+## `std::slice::sort`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `insertion_sort_by` | re-export | `pub import std::slice::insertion_sort_by` |  |
+| `sort_order_unstable` | re-export | `pub import std::slice::sort_order_unstable` |  |
+| `select_nth_order_unstable` | re-export | `pub import std::slice::select_nth_order_unstable` |  |
+| `try_sort_order_in` | re-export | `pub import std::slice::try_sort_order_in` |  |
+| `sort_key_unstable` | re-export | `pub import std::slice::sort_key_unstable` |  |
+| `try_sort_key_in` | re-export | `pub import std::slice::try_sort_key_in` |  |
+| `sort_unstable_by` | re-export | `pub import std::slice::sort_unstable_by` |  |
+| `select_nth_unstable_by` | re-export | `pub import std::slice::select_nth_unstable_by` |  |
+| `try_sort_by_in` | re-export | `pub import std::slice::try_sort_by_in` |  |
 
 ## `std::source`
 
@@ -10019,9 +10055,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Context.waker` | fn | `pub fn Context.waker(self: &Context): &Waker from self` | The waker of the task being polled; a pending leaf clones it into its wake source. |
 | `SOCKET_READABLE:` | const | `pub const SOCKET_READABLE: u32 = 1` | Socket readiness interest bit: readable (incoming data, connection, or peer close). |
 | `SOCKET_WRITABLE:` | const | `pub const SOCKET_WRITABLE: u32 = 2` | Socket readiness interest bit: writable (send buffer space or finished non-blocking connect). |
-| `Context.register` | fn | `pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io::Error` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
-| `Context.register_socket` | fn | `pub fn Context.register_socket(self: &mut Context, socket: usize, interest: u32 ): Registration? fails io::Error` | Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once ready: the regis... |
-| `Context.register_timer` | fn | `pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io::Error` | Registers a one-shot wake at the absolute monotonic deadline. |
+| `Context.register` | fn | `pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io_error::Error` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
+| `Context.register_socket` | fn | `pub fn Context.register_socket(self: &mut Context, socket: usize, interest: u32 ): Registration? fails io_error::Error` | Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once ready: the regis... |
+| `Context.register_timer` | fn | `pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io_error::Error` | Registers a one-shot wake at the absolute monotonic deadline. |
 | `Reactor` | interface | `pub interface Reactor` | Native wake sources for leaves (docs/history.md#async 2.3): a backend watches each registered handle / descriptor and wakes its waker once when it is signalled. |
 | `Registration` | struct | `pub struct Registration` | One reactor watch; dropping it deregisters (a no-op once it fired). |
 | `Registration.from_raw` | fn | `pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u64)): Registration` | A registration that runs `release(owner, id)` when dropped. |
@@ -10073,29 +10109,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PollWaker.to_waker` | fn | `pub fn PollWaker.to_waker(self: &Self): task::Waker` | A `task::Waker` for the same poller: waking it ends the poller's current or next `wait` (several wakes merge). |
 | `PollWaker.clone` | fn | `pub fn PollWaker.clone(self: &Self): PollWaker` | Another waker for the same poller. |
 | `Poller` | struct | `pub struct Poller` | A readiness poller (see module doc). |
-| `Poller.new` | fn | `pub fn Poller.new(): Poller fails io::Error` | A poller with no registrations. |
+| `Poller.new` | fn | `pub fn Poller.new(): Poller fails io_error::Error` | A poller with no registrations. |
 | `request_fine_timer` | fn | `pub fn request_fine_timer()` | Asks the OS for 1 ms timer granularity in this process, so `Poller.wait` timeouts below the default 15.6 ms Windows tick end on time (a QUIC loop waits on ~1 ms ACK / pacing timers). |
 | `Poller.waker` | fn | `pub fn Poller.waker(self: &Self): PollWaker` | A waker for this poller (any thread). |
 | `Poller.len` | fn | `pub fn Poller.len(self: &Self): usize` | Live registrations. |
-| `Poller.register` | fn | `pub fn Poller.register(self: &mut Self, sock: usize, token: u64, interest: u32): usize fails io::Error` | Watches socket `sock` (raw SOCKET / fd, nonblocking) for `interest` (`READABLE` \| `WRITABLE`); events carry `token`. |
+| `Poller.register` | fn | `pub fn Poller.register(self: &mut Self, sock: usize, token: u64, interest: u32): usize fails io_error::Error` | Watches socket `sock` (raw SOCKET / fd, nonblocking) for `interest` (`READABLE` \| `WRITABLE`); events carry `token`. |
 | `Poller.modify` | fn | `pub fn Poller.modify(self: &mut Self, id: usize, interest: u32)` | Changes what registration `id` waits for (`0` = nothing until the next `modify`). |
 | `Poller.deregister` | fn | `pub fn Poller.deregister(self: &mut Self, id: usize)` | Stops watching registration `id` (call before closing its socket). |
-| `Poller.wait` | fn | `pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Duration?): usize fails io::Error` | Waits until a registration is ready, a waker fires, or `timeout` runs out (null: no limit); appends the ready events to `out` (cleared first). |
+| `Poller.wait` | fn | `pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Duration?): usize fails io_error::Error` | Waits until a registration is ready, a waker fires, or `timeout` runs out (null: no limit); appends the ready events to `out` (cleared first). |
 
 ## `std::task::reactor`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `OsReactor` | struct | `pub struct OsReactor impl task::Reactor, not Share, not Transfer` | Registered wake sources, timers, sockets, and the wakers they fire (single-thread only: `!Share + !Transfer`). |
-| `OsReactor.new` | fn | `pub fn OsReactor.new(): OsReactor fails io::Error` | A reactor with no registrations. |
+| `OsReactor.new` | fn | `pub fn OsReactor.new(): OsReactor fails io_error::Error` | A reactor with no registrations. |
 | `OsReactor.len` | fn | `pub fn OsReactor.len(self: &Self): usize` | The live registrations (timers, `WaitHandle` and socket watches). |
 | `OsReactor.waker` | fn | `pub fn OsReactor.waker(self: &Self): task::Waker` | A waker that interrupts `wait` from any thread (it signals the wake source; the task it names is the one `block_on` / `run_local` drives). |
-| `OsReactor.register` | fn | `pub fn OsReactor.register(self: &mut Self, source: &wait::WaitHandle, waker: task::Waker ): task::Registration fails io::Error` | Watches `source` until it is signalled, then wakes `waker` once (`task::Reactor`). |
-| `OsReactor.register_socket` | fn | `pub fn OsReactor.register_socket(self: &mut Self, socket: usize, interest: u32, waker: task::Waker ): task::Registration fails io::Error` | Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`). |
-| `OsReactor.register_timer` | fn | `pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io::Error` | Wakes `waker` once when the monotonic clock reaches `at`. |
-| `OsReactor.wait` | fn | `pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io::Error` | Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout` runs out (null means no caller limit). |
-| `OsReactor.block_on` | fn | `pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io::Error` | Runs `op` to completion on this thread: polls it with this reactor in its context, and sleeps in `wait` while it is pending. |
-| `OsReactor.run_local` | fn | `pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io::Error` | Drives all tasks spawned on `executor` to completion on this thread, using this reactor for socket and timer readiness whenever no tasks are immediately runnable. |
+| `OsReactor.register` | fn | `pub fn OsReactor.register(self: &mut Self, source: &wait::WaitHandle, waker: task::Waker ): task::Registration fails io_error::Error` | Watches `source` until it is signalled, then wakes `waker` once (`task::Reactor`). |
+| `OsReactor.register_socket` | fn | `pub fn OsReactor.register_socket(self: &mut Self, socket: usize, interest: u32, waker: task::Waker ): task::Registration fails io_error::Error` | Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`). |
+| `OsReactor.register_timer` | fn | `pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io_error::Error` | Wakes `waker` once when the monotonic clock reaches `at`. |
+| `OsReactor.wait` | fn | `pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::Error` | Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout` runs out (null means no caller limit). |
+| `OsReactor.block_on` | fn | `pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::Error` | Runs `op` to completion on this thread: polls it with this reactor in its context, and sleeps in `wait` while it is pending. |
+| `OsReactor.run_local` | fn | `pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io_error::Error` | Drives all tasks spawned on `executor` to completion on this thread, using this reactor for socket and timer readiness whenever no tasks are immediately runnable. |
 
 ## `std::task::timer`
 
@@ -10103,7 +10139,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Sleep` | struct | `pub struct Sleep impl task::Operation` | A one-shot timer armed on the first poll. |
 | `sleep` | fn | `pub fn sleep(span: Duration): Sleep` | An operation that finishes `span` after its first poll. |
-| `Sleep.poll` | fn | `pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | A new poll replaces the registered waker and preserves the original deadline. |
+| `Sleep.poll` | fn | `pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?>` | A new poll replaces the registered waker and preserves the original deadline. |
 
 ## `std::term`
 
@@ -10265,7 +10301,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Builder.new` | fn | `pub fn Builder.new(): Builder` | No name, the default 2 MiB stack. |
 | `Builder.name` | fn | `pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder` | Names the thread (debuggers and `current_name` show it). |
 | `Builder.stack_size` | fn | `pub fn Builder.stack_size(self: Self, bytes: usize): Builder` | The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB multiple on every OS (the OS may round further). |
-| `Builder.start` | fn | `pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io::Error` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
+| `Builder.start` | fn | `pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::Error` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
 | `available_parallelism` | fn | `pub fn available_parallelism(): usize` | How many threads can run at once (online processors), at least 1. |
 | `Scope` | struct | `pub struct Scope` | A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow w... |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
@@ -10326,7 +10362,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UtcOffset.minutes_past_hour` | fn | `pub fn UtcOffset.minutes_past_hour(self: &Self): i8` | Minutes past the hour (`-59..=59`), preserving sign. |
 | `UtcOffset.seconds_past_minute` | fn | `pub fn UtcOffset.seconds_past_minute(self: &Self): i8` | Seconds past the minute (`-59..=59`), preserving sign. |
 | `UtcOffset.format_to` | fn | `pub fn UtcOffset.format_to(self: &Self, out: &mut String)` | Appends the canonical representation (`Z`, `±HH:MM`, or `±HH:MM:SS` if sub-minute seconds are non-zero) to `out`. |
-| `UtcOffset.write_to` | fn | `pub fn UtcOffset.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error` | Writes the canonical representation to an `io::Write` sink. |
+| `UtcOffset.write_to` | fn | `pub fn UtcOffset.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::Error` | Writes the canonical representation to an `io::Write` sink. |
 | `UtcOffset.to_string` | fn | `pub fn UtcOffset.to_string(self: &Self): String` | Formats this offset in canonical form (`Z`, `±HH:MM`, or `±HH:MM:SS` when sub-minute seconds are present). |
 | `UtcOffset.format_rfc3339` | fn | `pub fn UtcOffset.format_rfc3339(self: &Self): String` | Formats this offset strictly for RFC 3339 (`Z` or `±HH:MM`, dropping any sub-minute seconds). |
 | `UtcOffset.parse_rfc3339` | fn | `pub fn UtcOffset.parse_rfc3339(text: StringView): UtcOffset fails TimeParseError` | Parses an RFC 3339 offset (`Z`, `z`, or `±HH:MM`) strictly from `text`. |
@@ -10353,7 +10389,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Date.format_iso` | fn | `pub fn Date.format_iso(self: &Self): String` | Formats this date as ISO-8601 `YYYY-MM-DD`. |
 | `Date.to_string` | fn | `pub fn Date.to_string(self: &Self): String` | Formats this date as ISO-8601 `YYYY-MM-DD`. |
 | `Date.format_to` | fn | `pub fn Date.format_to(self: &Self, out: &mut String)` | Appends ISO-8601 `YYYY-MM-DD` to `out`. |
-| `Date.write_to` | fn | `pub fn Date.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error` | Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink. |
+| `Date.write_to` | fn | `pub fn Date.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::Error` | Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink. |
 | `Date.parse_iso` | fn | `pub fn Date.parse_iso(text: StringView): Date fails TimeParseError` | Parses a strict ISO-8601 date (`YYYY-MM-DD`). |
 | `Date.parse_str` | fn | `pub fn Date.parse_str(text: StringView): Date fails TimeParseError` | `string::Parse` implementation for `Date`. |
 | `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Date): bool` | Equality check between two dates. |
@@ -10373,7 +10409,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TimeOfDay.format_iso` | fn | `pub fn TimeOfDay.format_iso(self: &Self): String` | Formats this time of day as ISO-8601 `HH:MM:SS[.f]`. |
 | `TimeOfDay.to_string` | fn | `pub fn TimeOfDay.to_string(self: &Self): String` | Formats this time of day as ISO-8601 `HH:MM:SS[.f]`. |
 | `TimeOfDay.format_to` | fn | `pub fn TimeOfDay.format_to(self: &Self, out: &mut String)` | Appends ISO-8601 `HH:MM:SS[.f]` to `out`. |
-| `TimeOfDay.write_to` | fn | `pub fn TimeOfDay.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error` | Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink. |
+| `TimeOfDay.write_to` | fn | `pub fn TimeOfDay.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::Error` | Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink. |
 | `TimeOfDay.parse` | fn | `pub fn TimeOfDay.parse(text: StringView): TimeOfDay fails TimeParseError` | Parses an ISO-8601 time of day (`HH:MM:SS[.f]`). |
 | `TimeOfDay.parse_str` | fn | `pub fn TimeOfDay.parse_str(text: StringView): TimeOfDay fails TimeParseError` | `string::Parse` implementation for `TimeOfDay`. |
 | `TimeOfDay.eq` | fn | `pub fn TimeOfDay.eq(self: &Self, other: &TimeOfDay): bool` | Equality check between two times of day. |
@@ -10403,7 +10439,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `LocalDateTime.format_iso` | fn | `pub fn LocalDateTime.format_iso(self: &Self): String` | Formats this `LocalDateTime` as ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]`. |
 | `LocalDateTime.to_string` | fn | `pub fn LocalDateTime.to_string(self: &Self): String` | Formats this `LocalDateTime` as ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]`. |
 | `LocalDateTime.format_to` | fn | `pub fn LocalDateTime.format_to(self: &Self, out: &mut String)` | Appends ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to `out`. |
-| `LocalDateTime.write_to` | fn | `pub fn LocalDateTime.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error` | Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink. |
+| `LocalDateTime.write_to` | fn | `pub fn LocalDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::Error` | Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink. |
 | `LocalDateTime.parse_iso` | fn | `pub fn LocalDateTime.parse_iso(text: StringView): LocalDateTime fails TimeParseError` | Parses an ISO-8601 local date-time (`YYYY-MM-DD[T\|t\| ]HH:MM:SS[.f]`). |
 | `LocalDateTime.parse_str` | fn | `pub fn LocalDateTime.parse_str(text: StringView): LocalDateTime fails TimeParseError` | `string::Parse` implementation for `LocalDateTime`. |
 | `LocalDateTime.eq` | fn | `pub fn LocalDateTime.eq(self: &Self, other: &LocalDateTime): bool` | Equality check between two `LocalDateTime` values. |
@@ -10635,7 +10671,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ZonedDateTime.format_rfc3339` | fn | `pub fn ZonedDateTime.format_rfc3339(self: &Self): String` | Formats this `ZonedDateTime` as an RFC 3339 string without the `[ZoneId]` suffix. |
 | `ZonedDateTime.to_string` | fn | `pub fn ZonedDateTime.to_string(self: &Self): String` | Formats this `ZonedDateTime` in canonical RFC 9557 form. |
 | `ZonedDateTime.format_to` | fn | `pub fn ZonedDateTime.format_to(self: &Self, out: &mut String)` | Appends canonical RFC 9557 text to `out`. |
-| `ZonedDateTime.write_to` | fn | `pub fn ZonedDateTime.write_to<ref W: io::Write>(self: &Self, out: &mut W): void fails io::Error` | Writes canonical RFC 9557 text to an `io::Write` sink. |
+| `ZonedDateTime.write_to` | fn | `pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error_::Error` | Writes canonical RFC 9557 text to an `io::Write` sink. |
 | `ZonedDateTime.parse_rfc9557` | fn | `pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedError` | Parses an RFC 3339 or RFC 9557 date-time string into a `ZonedDateTime`. |
 | `ZonedDateTime.parse` | fn | `pub fn ZonedDateTime.parse(text: StringView): ZonedDateTime fails ZonedError` | Alias for `ZonedDateTime.parse_rfc9557`. |
 | `ZonedDateTime.parse_str` | fn | `pub fn ZonedDateTime.parse_str(text: StringView): ZonedDateTime fails ZonedError` | `string::Parse` implementation for `ZonedDateTime`. |

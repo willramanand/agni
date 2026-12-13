@@ -12,10 +12,10 @@ module std::context::wake;
 
 @target::family("posix")
 import std::sys::posix as sys;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 @target::os("windows")
-import std::sync::Once;
+import std::sync::once::Once;
 
 /// The OS wake object. `reader` = the descriptor / socket a waiter polls for readable; `writer` =
 /// the end the cancel writes (Linux: the same eventfd).
@@ -32,7 +32,7 @@ pub(pkg) struct Wake {
 ///
 /// @fails Returns `io::Error` if the OS object cannot be created (socket / eventfd / pipe
 /// limits); nothing is left open then.
-pub(pkg) fn Wake.new(): Wake fails io::Error {
+pub(pkg) fn Wake.new(): Wake fails io_error::Error {
     @target::os("windows") {
         let pair = try wake_pair();
         return ok(Wake { reader: pair.0, writer: pair.1 });
@@ -41,7 +41,7 @@ pub(pkg) fn Wake.new(): Wake fails io::Error {
         let efd = match sys::eventfd_new() {
             ok(fd) => fd,
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         };
         return ok(Wake { reader: efd, writer: efd });
@@ -52,7 +52,7 @@ pub(pkg) fn Wake.new(): Wake fails io::Error {
         let p = match sys::create_pipe_pair(true, 0, 0) {
             ok(p) => p,
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         };
         return ok(Wake { reader: p.parent, writer: p.child });
@@ -98,7 +98,7 @@ pub(pkg) fn Wake.drain_foreign(self: &Self) {
 /// Diagnostics: the loopback UDP port of the poll socket (Windows), 0 elsewhere or on error.
 pub(pkg) fn Wake.port(self: &Self): u16 {
     @target::os("windows") {
-        var sa = memory::c_zeroed<SockAddrIn>();
+        var sa = memory_core::c_zeroed<SockAddrIn>();
         var len: c_int = 16;
         // SAFETY: `sa` / `len` are live for the call; the socket stays open while `self` lives.
         unsafe {
@@ -224,7 +224,7 @@ static WSA_ONCE: Once<i32> = Once.new();
 
 @target::os("windows")
 fn wsa_startup_once(): i32 {
-    var data = memory::c_zeroed<WsaData>();
+    var data = memory_core::c_zeroed<WsaData>();
     // SAFETY: `data` is a live, writable WSADATA for the call.
     unsafe {
         return wsa_startup(0x0202, &raw mut data);
@@ -232,10 +232,10 @@ fn wsa_startup_once(): i32 {
 }
 
 @target::os("windows")
-fn last_error(): io::Error {
+fn last_error(): io_error::Error {
     // SAFETY: no pointers.
     unsafe {
-        return io::Error.from_os(wsa_get_last_error());
+        return io_error::Error.from_os(wsa_get_last_error());
     }
 }
 
@@ -270,20 +270,20 @@ fn udp_socket(): usize {
 // The poll socket bound to 127.0.0.1:<ephemeral> and the signal socket, each connected to the
 // other. Every error path closes what it opened.
 @target::os("windows")
-fn wake_pair(): (usize, usize) fails io::Error {
+fn wake_pair(): (usize, usize) fails io_error::Error {
     let code = *WSA_ONCE.get_or_init(wsa_startup_once);
     if (code != 0) {
-        return err(io::Error.from_os(code));
+        return err(io_error::Error.from_os(code));
     }
     let recv = udp_socket();
     if (recv == INVALID_SOCKET) {
         return err(last_error());
     }
-    var sa = memory::c_zeroed<SockAddrIn>();
+    var sa = memory_core::c_zeroed<SockAddrIn>();
     sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
     sa.addr = 0x0100007F; // 127.0.0.1 in network order: never reachable from another host
     var len: c_int = 16;
-    var failed: io::Error? = null;
+    var failed: io_error::Error? = null;
     // Exclusive bind: no other socket (even one with SO_REUSEADDR, same user) can bind this
     // port too and take the cancel datagram.
     var excl: c_int = 1;
@@ -317,7 +317,7 @@ fn wake_pair(): (usize, usize) fails io::Error {
     // sender, so no other local process can fake a cancel. `send` gets the same exclusive
     // explicit bind to 127.0.0.1:<ephemeral> as `recv`, so no other socket can share its
     // address and pass `recv`'s connected-peer filter.
-    var send_sa = memory::c_zeroed<SockAddrIn>();
+    var send_sa = memory_core::c_zeroed<SockAddrIn>();
     send_sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
     send_sa.addr = 0x0100007F;
     var send_len: c_int = 16;

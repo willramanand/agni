@@ -13,8 +13,8 @@ import std::atomic::Atomic;
 import std::memory::core as memory;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const U64_MAX: u64 = 18446744073709551615;
 

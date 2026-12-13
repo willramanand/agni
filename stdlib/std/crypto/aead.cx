@@ -7,7 +7,7 @@ module std::crypto::aead;
 import std::crypto;
 import std::crypto::error::Error;
 import std::fmt;
-import std::memory;
+import std::memory::core as memory_core;
 import std::ops::Eq;
 import std::string::StringView;
 import std::sys::vendor::awslc as sys;
@@ -114,7 +114,7 @@ drop fn Key(self: &mut Key) {
         sys::EVP_AEAD_CTX_cleanup(&raw mut self.ctx.ctx);
         sys::OPENSSL_cleanse(
             (&raw mut self.ctx.ctx).cast<void>(),
-            memory::size_of<sys::EVP_AEAD_CTX>()
+            memory_core::size_of<sys::EVP_AEAD_CTX>()
         );
     }
 }
@@ -132,7 +132,7 @@ pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails Error {
         return err(Error.invalid_length);
     }
     // NC review NC4: init in place at the context's final (heap) address.
-    var boxed = new AeadCtx { ctx: memory::c_zeroed<sys::EVP_AEAD_CTX>() };
+    var boxed = new AeadCtx { ctx: memory_core::c_zeroed<sys::EVP_AEAD_CTX>() };
     var ok_init: c_int = 0;
     unsafe {
         sys::CRYPTO_library_init();
@@ -150,7 +150,7 @@ pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails Error {
         unsafe {
             sys::OPENSSL_cleanse(
                 (&raw mut boxed.ctx).cast<void>(),
-                memory::size_of<sys::EVP_AEAD_CTX>()
+                memory_core::size_of<sys::EVP_AEAD_CTX>()
             );
         }
         return err(Error.unsupported);

@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::websocket::handshake;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::legacy as legacy;
 import std::encoding::base64;
 import std::http::message::Request;

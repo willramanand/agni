@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::x509::verify;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::x509::cert::Certificate;
 import std::crypto::x509::error::DEFAULT_MAX_CHAIN_DEPTH;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
@@ -15,7 +15,7 @@ import std::net::addr::IpAddr;
 import std::string::StringView;
 import std::string::view::Text;
 import std::sys::vendor::awslc as awslc;
-import std::time::SystemTime;
+import std::time::system::SystemTime;
 
 /// A collection of trusted CA or pinned root certificates backed by AWS-LC `X509_STORE*`.
 ///

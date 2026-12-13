@@ -9,7 +9,7 @@
 /// ```
 module std::os::windows::ole;
 
-import std::memory;
+import std::memory::core as memory_core;
 import std::os::windows::com::Com;
 import std::os::windows::com::Guid;
 import std::os::windows::com::HResult;
@@ -75,7 +75,7 @@ pub fn create_instance<U: Interface>(clsid: &Guid): Com<U> fails HResult {
     var hr: i32 = 0;
     // SAFETY: valid GUID pointers; CoCreateInstance writes one AddRef'd `U` pointer or null.
     unsafe {
-        let slot: void** = memory::transmute<VoidPtrPtr>(&raw mut out);
+        let slot: void** = memory_core::transmute<VoidPtrPtr>(&raw mut out);
         hr = CoCreateInstance(&raw *clsid, null, 1, &raw iid, slot);
         return Com<U>.adopt_out(hr, out);
     }

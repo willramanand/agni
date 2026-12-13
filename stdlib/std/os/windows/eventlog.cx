@@ -6,9 +6,9 @@
 @target::os("windows")
 module std::os::windows::eventlog;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
-import std::io;
+import std::io::error as io_error;
 import std::ops::Eq;
 import std::string::StringView;
 import std::string::utf16;
@@ -55,15 +55,15 @@ pub fn EventType.description(self: &Self): StringView {
     };
 }
 
-fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io::Error {
+fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io_error::Error {
     if (!allow_empty && text.byte_len() == 0) {
-        return err(io::Error { kind: io::ErrorKind.invalid_input, code: 0 });
+        return err(io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 });
     }
     let bytes = text.bytes();
     var i: usize = 0;
     while (i < bytes.len()) {
         if (bytes[i] == 0) {
-            return err(io::Error { kind: io::ErrorKind.invalid_input, code: 0 });
+            return err(io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 });
         }
         i += 1;
     }
@@ -71,7 +71,7 @@ fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io
     match utf16::from_wtf8(bytes, &mut wide) {
         ok() => {},
         err(_) => {
-            return err(io::Error { kind: io::ErrorKind.invalid_input, code: 0 });
+            return err(io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 });
         },
     }
     wide.push(0);
@@ -86,7 +86,7 @@ pub struct EventLog {
 /// Registers an event source handle for `source_name` on the local machine via `RegisterEventSourceW`.
 ///
 /// @fails Returns `io::Error` if `source_name` is invalid or `RegisterEventSourceW` fails.
-pub fn EventLog.open(source_name: StringView): Self fails io::Error {
+pub fn EventLog.open(source_name: StringView): Self fails io_error::Error {
     let wide = try encode_wide_nul(source_name, false);
     var handle: c_size = 0;
     var err_code: u32 = 0;
@@ -97,7 +97,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io::Error {
         }
     }
     if (handle == 0) {
-        return err(io::Error.from_os(err_code as i32));
+        return err(io_error::Error.from_os(err_code as i32));
     }
     return ok(EventLog { handle: handle });
 }
@@ -105,7 +105,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io::Error {
 /// Writes an event entry with `kind`, `event_id`, and `message` to the Windows Event Log via `ReportEventW`.
 ///
 /// @fails Returns `io::Error` if `message` contains a NUL byte / invalid WTF-8 or `ReportEventW` fails.
-pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io::Error {
+pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io_error::Error {
     let wide = try encode_wide_nul(message, true);
     var ok_call: c_int = 0;
     var err_code: u32 = 0;
@@ -127,7 +127,7 @@ pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: Str
         }
     }
     if (ok_call == 0) {
-        return err(io::Error.from_os(err_code as i32));
+        return err(io_error::Error.from_os(err_code as i32));
     }
     return ok();
 }

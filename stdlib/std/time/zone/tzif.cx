@@ -2,7 +2,7 @@
 /// Layer: coll.
 module std::time::zone::tzif;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::memory::core as memory;
 import std::ops;

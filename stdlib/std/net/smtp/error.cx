@@ -6,7 +6,7 @@ module std::net::smtp::error;
 
 import std::context::Reason;
 import std::fmt;
-import std::io;
+import std::io::error as io_error_;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
@@ -121,7 +121,7 @@ pub struct SmtpError impl fmt::Describe {
     /// Optional RFC 3463 enhanced status code (for example `"5.7.8"`).
     pub enhanced_code: String?;
     /// Underlying `std::io::Error` when caused by transport I/O, cancellation, or timeout.
-    pub io_error: io::Error?;
+    pub io_error: io_error_::Error?;
     /// Human-readable diagnostic detail.
     pub detail: String;
 }
@@ -160,7 +160,7 @@ pub fn SmtpError.reply(kind: SmtpErrorKind, code: u16, enhanced: String?, detail
 }
 
 /// Translates a `std::io::Error` into an `SmtpError`, preserving `.cancelled`, `.timed_out`, and `io_error`.
-pub fn SmtpError.from_io(e: io::Error): Self {
+pub fn SmtpError.from_io(e: io_error_::Error): Self {
     let k: SmtpErrorKind = match e.kind {
         .cancelled => .cancelled,
         .timed_out => .timed_out,

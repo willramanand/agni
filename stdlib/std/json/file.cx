@@ -3,22 +3,23 @@
 /// Layer: os.
 module std::json::file;
 
-import std::collection;
-import std::collection::ArrayList;
+import std::collection::array_list as collection_array_list;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::fs;
-import std::io;
 import std::json::document::Document;
 import std::json::error as err_mod;
 import std::json::error::Error as JsonError;
 import std::json::error::Options;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::path::PathLike;
 import std::string::StringView;
 
 /// Error returned when loading and parsing a JSON file from disk.
 pub enum LoadError impl fmt::Describe, Copy {
-    io { pub error: io::Error, },
+    io { pub error: io_error::Error, },
     parse { pub error: JsonError, },
 }
 
@@ -33,7 +34,7 @@ pub fn LoadError.description(self: &Self): StringView {
 /// Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`.
 /// Reading stops as soon as the stream passes `options.max_input_bytes` (`.parse` with
 /// `input_too_large`), retrying `ErrorKind.interrupted` reads without buffering unboundedly.
-pub fn load_reader<ref R: io::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError {
+pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError {
     var bytes = ArrayList<u8>.using(move allocator);
     var chunk: u8[8192] = [0; 8192];
     while (true) {
@@ -59,12 +60,12 @@ pub fn load_reader<ref R: io::Read>(r: &mut R, options: &Options, allocator: All
         if (n == 0) {
             break;
         }
-        match collection::try_extend_from_slice(&mut bytes, chunk[0..n]) {
+        match collection_array_list::try_extend_from_slice(&mut bytes, chunk[0..n]) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
                 return err(
                     LoadError.io {
-                        error: io::Error { kind: io::ErrorKind.out_of_memory, code: 0 }
+                        error: io_error::Error { kind: io_error::ErrorKind.out_of_memory, code: 0 }
                     }
                 );
             },

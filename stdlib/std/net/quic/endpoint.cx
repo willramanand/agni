@@ -5,10 +5,10 @@
 module std::net::quic::endpoint;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::collection::Map;
+import std::collection::array_list::ArrayList;
+import std::collection::hash_map::Map;
 import std::context::Context;
-import std::memory;
+import std::memory::core as memory_core;
 import std::net::addr as net;
 import std::net::quic::engine::Engine;
 import std::net::quic::engine::ShardRouter;
@@ -19,14 +19,14 @@ import std::net::quic::error::Transmit;
 import std::net::quic::tls::ClientConfig;
 import std::net::quic::tls::ServerConfig;
 import std::net::udp as udp;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
 import std::task;
 import std::task::poll;
 import std::task::timer;
 import std::thread;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const RX_BUF_CAP: usize = 65536;
 const IO_BATCH_CAP: usize = 128;
@@ -414,7 +414,7 @@ fn drain_inbox(ib: &ShardInbox, eng: &mut Engine, spare: &mut InboxBatch): bool 
     spare.meta.clear();
     {
         var g = ib.q.lock();
-        memory::swap(g.get_mut(), spare);
+        memory_core::swap(g.get_mut(), spare);
     }
     if (spare.meta.is_empty()) {
         return false;

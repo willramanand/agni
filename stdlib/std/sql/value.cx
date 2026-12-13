@@ -5,7 +5,7 @@
 module std::sql::value;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::memory::core as memory;
 import std::meta;
 import std::ops::Eq;
@@ -31,7 +31,7 @@ import std::sql::types::Timestamp;
 import std::sql::types::Uuid;
 import std::uuid as std_uuid;
 import std::time::system as time_sys;
-import std::time::DateTime;
+import std::time::system::DateTime;
 
 /// Transaction isolation level (`TxOptions.isolation`).
 pub enum IsolationLevel: u8 impl Copy {

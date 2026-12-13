@@ -13,9 +13,9 @@
 module std::task::local;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::memory;
-import std::memory::AllocRef;
+import std::collection::array_list::ArrayList;
+import std::memory::core as memory_core;
+import std::memory::alloc_ref::AllocRef;
 import std::task;
 
 /// One spawned operation, in caller storage: the operation, its output once ready, and the
@@ -75,14 +75,14 @@ pub fn Task.operation(self: &Self): &O from self {
 
 /// The output once the operation finished, moved out (null before, and after a take).
 pub fn Task.take(self: &mut Self): O.Output? {
-    return memory::replace(&mut self.output, null);
+    return memory_core::replace(&mut self.output, null);
 }
 
 drop fn Task(self: &mut Self) {
     if (self.link.owner != 0) {
         // SAFETY: a spawned task's owner is the live, unmoved executor (spawn_in contract).
         unsafe {
-            let executor = memory::with_exposed_provenance<LocalExecutor>(self.link.owner);
+            let executor = memory_core::with_exposed_provenance<LocalExecutor>(self.link.owner);
             release_entry(&mut *executor, self.link.index);
         }
     }
@@ -218,7 +218,7 @@ drop fn LocalExecutor(self: &mut LocalExecutor) {
         if (entry.task != 0) {
             // SAFETY: the link of a spawned task is in its live, unmoved slot.
             unsafe {
-                let link = memory::with_exposed_provenance<Link>(entry.link);
+                let link = memory_core::with_exposed_provenance<Link>(entry.link);
                 (*link).owner = 0;
             }
         }
@@ -234,7 +234,7 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
     }
     // SAFETY: the link of a spawned task is in its live, unmoved slot.
     unsafe {
-        let link = memory::with_exposed_provenance<Link>(entry.link);
+        let link = memory_core::with_exposed_provenance<Link>(entry.link);
         (*link).owner = 0;
     }
     entry.task = 0;
@@ -249,7 +249,7 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
 fn poll_task<O: task::Operation>(address: usize, cx: &mut task::Context): bool {
     // SAFETY: `address` is a spawned, unmoved `Task<O>` (spawn_in contract).
     unsafe {
-        let slot = memory::with_exposed_provenance<Task<O>>(address);
+        let slot = memory_core::with_exposed_provenance<Task<O>>(address);
         match (*slot).op.poll(cx) {
             .ready { value } => {
                 (*slot).output = move value;
@@ -270,7 +270,7 @@ fn poll_none(_address: usize, _cx: &mut task::Context): bool {
 fn wake(data: usize) {
     // SAFETY: the executor (and so the entry) outlives its wakers (module contract).
     unsafe {
-        let entry = memory::with_exposed_provenance<Entry>(data & ADDRESS_MASK);
+        let entry = memory_core::with_exposed_provenance<Entry>(data & ADDRESS_MASK);
         let generation = (data >> ADDRESS_BITS) as u32;
         if (((*entry).generation.load() & GENERATION_MASK) == generation) {
             (*entry).woken.store(1);

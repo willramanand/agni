@@ -10,7 +10,7 @@
 /// Layer: os.
 module std::sql::wire::driver;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::memory::core as memory;
 import std::meta;
 import std::reflect;
@@ -38,7 +38,7 @@ import std::sql::wire::boxed::release_boxed;
 import std::sql::wire::boxed::ReleaseFn;
 import std::string::String;
 import std::string::StringView;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// The arguments of one call, bound by the driver into its request through `bind_all`: an owned
 /// parameter array (`exec`, `query`) or borrowed typed arguments (`exec_args`, bound in place).

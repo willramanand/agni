@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::websocket::conn;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::http::websocket::error::DEFAULT_MAX_FRAGMENTS;

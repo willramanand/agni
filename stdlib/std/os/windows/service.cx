@@ -17,7 +17,7 @@
 module std::os::windows::service;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::fmt;
@@ -27,7 +27,7 @@ import std::os::signal;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf16;
-import std::sync::Mutex;
+import std::sync::mutex::Mutex;
 import std::thread;
 import std::time::duration::Duration;
 import std::time::instant::Instant;

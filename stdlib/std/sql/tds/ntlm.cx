@@ -17,7 +17,7 @@
 /// Layer: os.
 module std::sql::tds::ntlm;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto;
 import std::crypto::legacy;
 import std::fmt;

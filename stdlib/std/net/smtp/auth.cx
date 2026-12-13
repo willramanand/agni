@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::net::smtp::auth;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::legacy::Md5;
 import std::encoding::base64;
 import std::fmt;

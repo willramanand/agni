@@ -9,10 +9,10 @@ module std::task::poll;
 import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
-import std::collection::ArrayList;
-import std::io;
-import std::memory;
-import std::sync::AtomicShared;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+import std::sync::arc::AtomicShared;
 import std::task;
 import std::time::duration::Duration;
 
@@ -243,7 +243,7 @@ pub fn PollWaker.to_waker(self: &Self): task::Waker {
 type SourcePtr = const AtomicShared<WakeSource>*;
 
 fn source_into_raw(s: AtomicShared<WakeSource>): usize {
-    var slot = memory::Uninit<AtomicShared<WakeSource>>.new();
+    var slot = memory_core::Uninit<AtomicShared<WakeSource>>.new();
     // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
     unsafe {
         slot.write(move s);
@@ -254,7 +254,7 @@ fn source_into_raw(s: AtomicShared<WakeSource>): usize {
 fn signal_source_wake(data: usize) {
     // SAFETY: `data` encodes a live `AtomicShared<WakeSource>` until `release_source_wake`.
     unsafe {
-        let ptr = memory::transmute<SourcePtr>(&raw data);
+        let ptr = memory_core::transmute<SourcePtr>(&raw data);
         signal_source((*ptr).get().handle);
     }
 }
@@ -262,7 +262,7 @@ fn signal_source_wake(data: usize) {
 fn clone_source_wake(data: usize): usize {
     // SAFETY: `data` encodes a live `AtomicShared<WakeSource>`.
     unsafe {
-        let ptr = memory::transmute<SourcePtr>(&raw data);
+        let ptr = memory_core::transmute<SourcePtr>(&raw data);
         return source_into_raw((*ptr).clone());
     }
 }
@@ -299,7 +299,7 @@ pub struct Poller {
 /// A poller with no registrations.
 ///
 /// @fails Returns `io::Error` if the OS poller (IOCP + AFD / epoll + eventfd) cannot be created.
-pub fn Poller.new(): Poller fails io::Error {
+pub fn Poller.new(): Poller fails io_error::Error {
     @target::os("windows") {
         var port: usize = 0;
         // SAFETY: plain handle-creating call.
@@ -307,7 +307,7 @@ pub fn Poller.new(): Poller fails io::Error {
             port = CreateIoCompletionPort(INVALID_HANDLE, 0, 0, 1);
         }
         if (port == 0) {
-            return err(io::Error.from_os(last_error()));
+            return err(io_error::Error.from_os(last_error()));
         }
         let wake = AtomicShared.new(WakeSource { handle: port });
         var afd: usize = 0;
@@ -336,7 +336,7 @@ pub fn Poller.new(): Poller fails io::Error {
             status = NtCreateFile(&raw mut afd, 1048576, &raw attrs, &raw mut iosb, 0, 0, 3, 1, 0, 0, 0);
         }
         if (status != 0) {
-            return err(io::Error.from_os(status));
+            return err(io_error::Error.from_os(status));
         }
         var ok_assoc = false;
         // SAFETY: `afd` and `port` are live handles; FILE_SKIP_SET_EVENT_ON_HANDLE = 2.
@@ -346,7 +346,7 @@ pub fn Poller.new(): Poller fails io::Error {
         if (!ok_assoc) {
             let code = last_error();
             sys::close_handle(afd);
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         return ok(Poller {
             wake: move wake,
@@ -363,13 +363,13 @@ pub fn Poller.new(): Poller fails io::Error {
     @target::family("posix") {
         let ep = match sys::epoll_new() {
             ok(fd) => fd,
-            err(code) => { return err(io::Error.from_os(code)); },
+            err(code) => { return err(io_error::Error.from_os(code)); },
         };
         let efd = match sys::eventfd_new() {
             ok(fd) => fd,
             err(code) => {
                 sys::close_handle(ep);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         };
         let wake = AtomicShared.new(WakeSource { handle: efd });
@@ -377,7 +377,7 @@ pub fn Poller.new(): Poller fails io::Error {
             ok() => {},
             err(code) => {
                 sys::close_handle(ep);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
         return ok(Poller {
@@ -440,7 +440,7 @@ pub(pkg) fn Poller.wake_handle(self: &Self): usize {
 /// The socket must stay open until `deregister`.
 ///
 /// @fails Returns `io::Error` if the OS refuses the socket.
-pub fn Poller.register(self: &mut Self, sock: usize, token: u64, interest: u32): usize fails io::Error {
+pub fn Poller.register(self: &mut Self, sock: usize, token: u64, interest: u32): usize fails io_error::Error {
     @target::os("windows") {
         let base = try base_socket(sock);
         let reg = new SockReg {
@@ -486,7 +486,7 @@ pub fn Poller.register(self: &mut Self, sock: usize, token: u64, interest: u32):
                 err(code) => {
                     self.fds[slot] = 0;
                     self.free.push(slot);
-                    return err(io::Error.from_os(code));
+                    return err(io_error::Error.from_os(code));
                 },
             }
         }
@@ -589,7 +589,7 @@ pub fn Poller.deregister(self: &mut Self, id: usize) {
 /// timeout or wake).
 ///
 /// @fails Returns `io::Error` if the OS wait fails.
-pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Duration?): usize fails io::Error {
+pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Duration?): usize fails io_error::Error {
     out.clear();
     var millis = FOREVER_MS;
     if let limit = timeout {
@@ -626,7 +626,7 @@ pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Dur
             if (code == WAIT_TIMEOUT as i32) {
                 return ok(out.len());
             }
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         for (i in 0..(removed as usize)) {
             let ctx = entries[i].overlapped;
@@ -642,7 +642,7 @@ pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Dur
         var flags: u32[BATCH] = [0; BATCH];
         let n = match sys::epoll_wait_events(self.afd, &mut slots, &mut flags, millis) {
             ok(n) => n,
-            err(code) => { return err(io::Error.from_os(code)); },
+            err(code) => { return err(io_error::Error.from_os(code)); },
         };
         for (i in 0..n) {
             let slot = slots[i];
@@ -731,7 +731,7 @@ drop fn Poller(self: &mut Poller) {
 
 @target::os("windows")
 fn memory_forget(reg: own SockReg) {
-    memory::forget(move reg);
+    memory_core::forget(move reg);
 }
 
 @target::os("windows")
@@ -746,7 +746,7 @@ fn last_error(): i32 {
 
 // The base provider socket AFD polls (a layered service provider may wrap `sock`).
 @target::os("windows")
-fn base_socket(sock: usize): usize fails io::Error {
+fn base_socket(sock: usize): usize fails io_error::Error {
     var base: usize = 0;
     var bytes: u32 = 0;
     var rc: i32 = 0;

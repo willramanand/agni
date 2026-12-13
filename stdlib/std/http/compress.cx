@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::compress;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::compress::gzip;
 import std::compress::zstd;
 import std::http::message::Request;

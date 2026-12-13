@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::encoding::toml::typed;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::collection::array_list;
 import std::collection::hash_map;
 import std::collection::ordered_map;

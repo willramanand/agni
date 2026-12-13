@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::websocket::server;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::http::message::Request;
 import std::http::message::Response;

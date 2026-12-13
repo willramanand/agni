@@ -5,7 +5,7 @@
 /// Layer: coll.
 module std::net::smtp::protocol;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::encoding::base64;
 import std::net::smtp::error::MAX_ADDRESS_BYTES;
 import std::net::smtp::error::MAX_COMMAND_LINE_BYTES;

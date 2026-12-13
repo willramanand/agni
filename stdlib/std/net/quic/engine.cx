@@ -5,13 +5,13 @@
 module std::net::quic::engine;
 
 import std::atomic::Atomic;
-import std::collection;
-import std::collection::ArrayList;
-import std::collection::Map;
+import std::collection::array_list as collection_array_list;
+import std::memory::core as memory_core;
+import std::collection::array_list::ArrayList;
+import std::collection::hash_map::Map;
 import std::crypto;
 import std::hash::Hash;
 import std::hash::SipHash13;
-import std::memory;
 import std::net::addr as net;
 import std::net::quic::error::CloseReason;
 import std::net::quic::error::ConnId;
@@ -32,11 +32,11 @@ import std::random::os as os_rand;
 import std::slice;
 import std::string::StringView;
 import std::string::view::Text;
-import std::sync::AtomicShared;
+import std::sync::arc::AtomicShared;
 import std::sys::vendor::awslc as awslc;
 import std::sys::vendor::ngtcp2 as ngtcp2;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const SCID_LEN: usize = 16;
 const TS_OFFSET_NANOS: u64 = 1000000000;
@@ -249,7 +249,7 @@ pub struct Engine {
 
 fn fill_ng_sockaddr(addr: net::SocketAddr, out: &mut ngtcp2::ngtcp2_sockaddr_union): ngtcp2::ngtcp2_socklen {
     unsafe {
-        *out = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+        *out = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
         let p = (&raw mut *out).cast<u8>();
         if (addr.ip.is_v6()) {
             *p.add(0) = 10;
@@ -446,7 +446,7 @@ fn reap_closed_streams(slot: &mut ConnSlot) {
 }
 
 fn random_cid(len: usize): ngtcp2::ngtcp2_cid {
-    var cid = memory::c_zeroed<ngtcp2::ngtcp2_cid>();
+    var cid = memory_core::c_zeroed<ngtcp2::ngtcp2_cid>();
     cid.datalen = len as c_size;
     os_rand::fill(&mut cid.data[0..len]);
     return cid;
@@ -484,7 +484,7 @@ fn decode_dcid(datagram: Slice<u8>, out: &mut u8[20]): usize? {
     if (datagram.len() == 0) {
         return null;
     }
-    var vc = memory::c_zeroed<ngtcp2::ngtcp2_version_cid>();
+    var vc = memory_core::c_zeroed<ngtcp2::ngtcp2_version_cid>();
     unsafe {
         if (ngtcp2::ngtcp2_pkt_decode_version_cid(
             &raw mut vc,
@@ -826,7 +826,7 @@ extern C fn cb_recv_stream_data(
                 if let p = data {
                     let s = Slice.from_raw_parts(&p, p, n);
                     // NC review NC3: ngtcp2 counts these bytes delivered; losing them is fatal.
-                    match collection::try_extend_from_slice(&mut strm.recv_buf, s) {
+                    match collection_array_list::try_extend_from_slice(&mut strm.recv_buf, s) {
                         ok() => {},
                         err(_) => { // fallback: error translated to domain error type
                             return ngtcp2::NGTCP2_ERR_CALLBACK_FAILURE;
@@ -1118,7 +1118,7 @@ extern C fn cb_recv_stateless_reset2(
 }
 
 fn fill_callbacks(cb: &mut ngtcp2::ngtcp2_callbacks, is_server: bool) {
-    *cb = memory::c_zeroed<ngtcp2::ngtcp2_callbacks>();
+    *cb = memory_core::c_zeroed<ngtcp2::ngtcp2_callbacks>();
     if (is_server) {
         cb.recv_client_initial = ngtcp2::ngtcp2_crypto_recv_client_initial_cb;
         cb.version_negotiation = ngtcp2::ngtcp2_crypto_version_negotiation_cb;
@@ -1230,7 +1230,7 @@ fn alloc_conn_slot(st: &mut EngineState, local: net::SocketAddr, remote: net::So
                 active: true,
                 remote: remote,
                 local: local,
-                binding: memory::c_zeroed<TlsBinding>(),
+                binding: memory_core::c_zeroed<TlsBinding>(),
                 conn: null,
                 ssl: null,
                 handshake_done: false,
@@ -1259,7 +1259,7 @@ fn alloc_conn_slot(st: &mut EngineState, local: net::SocketAddr, remote: net::So
         active: true,
         remote: remote,
         local: local,
-        binding: memory::c_zeroed<TlsBinding>(),
+        binding: memory_core::c_zeroed<TlsBinding>(),
         conn: null,
         ssl: null,
         handshake_done: false,
@@ -1517,13 +1517,13 @@ fn Engine.connect_view(
     let idx = alloc_conn_slot(st, laddr, remote);
     let dcid = random_cid(SCID_LEN);
     let scid = random_cid(SCID_LEN);
-    var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-    var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+    var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+    var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
     let path = make_ng_path(laddr, remote, &mut local_u, &mut remote_u);
-    var cb = memory::c_zeroed<ngtcp2::ngtcp2_callbacks>();
+    var cb = memory_core::c_zeroed<ngtcp2::ngtcp2_callbacks>();
     fill_callbacks(&mut cb, false);
-    var settings = memory::c_zeroed<ngtcp2::ngtcp2_settings>();
-    var params = memory::c_zeroed<ngtcp2::ngtcp2_transport_params>();
+    var settings = memory_core::c_zeroed<ngtcp2::ngtcp2_settings>();
+    var params = memory_core::c_zeroed<ngtcp2::ngtcp2_transport_params>();
     fill_settings_and_params(
         &st.limits,
         ts,
@@ -1616,13 +1616,13 @@ fn spawn_server_conn(
     let laddr = st.local_addr;
     let idx = alloc_conn_slot(st, laddr, from);
     let scid = issue_cid(&*st, SCID_LEN);
-    var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-    var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+    var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+    var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
     let path = make_ng_path(laddr, from, &mut local_u, &mut remote_u);
-    var cb = memory::c_zeroed<ngtcp2::ngtcp2_callbacks>();
+    var cb = memory_core::c_zeroed<ngtcp2::ngtcp2_callbacks>();
     fill_callbacks(&mut cb, true);
-    var settings = memory::c_zeroed<ngtcp2::ngtcp2_settings>();
-    var params = memory::c_zeroed<ngtcp2::ngtcp2_transport_params>();
+    var settings = memory_core::c_zeroed<ngtcp2::ngtcp2_settings>();
+    var params = memory_core::c_zeroed<ngtcp2::ngtcp2_transport_params>();
     fill_settings_and_params(
         &st.limits,
         ts,
@@ -1724,8 +1724,8 @@ fn handle_conn_fatal(
                     conn.cast_const()
                 ) != 0;
                 if (rc != ngtcp2::NGTCP2_ERR_DROP_CONN && rc != ngtcp2::NGTCP2_ERR_IDLE_CLOSE && rc != ngtcp2::NGTCP2_ERR_HANDSHAKE_TIMEOUT && !in_close) {
-                    var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-                    var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                    var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                    var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                     var path = make_ng_path(
                         slot.local,
                         slot.remote,
@@ -1734,7 +1734,7 @@ fn handle_conn_fatal(
                     );
                     var pi = ngtcp2::ngtcp2_pkt_info { ecn: 0 };
                     var tmp: u8[TX_PACKET_CAP] = [0; TX_PACKET_CAP];
-                    var ccerr = memory::c_zeroed<ngtcp2::ngtcp2_ccerr>();
+                    var ccerr = memory_core::c_zeroed<ngtcp2::ngtcp2_ccerr>();
                     if let cc = ngtcp2::ngtcp2_conn_get_ccerr2(conn.cast_const()) {
                         ccerr = *cc;
                     }
@@ -1976,7 +1976,7 @@ fn queue_retry_packet(
     if (st.pending_raw_tx.len() >= MAX_RAW_TX_QUEUE) {
         return;
     }
-    var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+    var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
     let rlen = fill_ng_sockaddr(from, &mut remote_u);
     let retry_scid = issue_cid(&*st, SCID_LEN);
     var tok: u8[128] = [0; 128];
@@ -2035,7 +2035,7 @@ fn queue_stateless_reset_packet(
         out_len = in_len - 1;
     }
     let rand_len = out_len - 16;
-    var token = memory::c_zeroed<ngtcp2::ngtcp2_stateless_reset_token>();
+    var token = memory_core::c_zeroed<ngtcp2::ngtcp2_stateless_reset_token>();
     var rand_buf: u8[32] = [0; 32];
     os_rand::fill(&mut rand_buf[0..rand_len]);
     var pkt: u8[64] = [0; 64];
@@ -2083,7 +2083,7 @@ pub fn Engine.handle_datagram(
         return;
     }
     let ts = state_to_ts(st, now);
-    var vc = memory::c_zeroed<ngtcp2::ngtcp2_version_cid>();
+    var vc = memory_core::c_zeroed<ngtcp2::ngtcp2_version_cid>();
     unsafe {
         if (ngtcp2::ngtcp2_pkt_decode_version_cid(
             &raw mut vc,
@@ -2094,7 +2094,7 @@ pub fn Engine.handle_datagram(
             return;
         }
     }
-    var dcid = memory::c_zeroed<ngtcp2::ngtcp2_cid>();
+    var dcid = memory_core::c_zeroed<ngtcp2::ngtcp2_cid>();
     let dlen = vc.dcidlen as usize;
     if (dlen > 20) {
         return;
@@ -2120,7 +2120,7 @@ pub fn Engine.handle_datagram(
         }
     }
     if (target_idx == null && st.is_server) {
-        var hd = memory::c_zeroed<ngtcp2::ngtcp2_pkt_hd>();
+        var hd = memory_core::c_zeroed<ngtcp2::ngtcp2_pkt_hd>();
         var accept_rc: c_int = -1;
         unsafe {
             accept_rc = ngtcp2::ngtcp2_accept(&raw mut hd, &raw bytes[0], bytes.len());
@@ -2128,8 +2128,8 @@ pub fn Engine.handle_datagram(
         if (accept_rc == 0) {
             let need_retry = st.limits.retry_threshold > 0 && count_half_open(&*st) >= st.limits.retry_threshold;
             if (hd.tokenlen > 0) {
-                var odcid = memory::c_zeroed<ngtcp2::ngtcp2_cid>();
-                var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                var odcid = memory_core::c_zeroed<ngtcp2::ngtcp2_cid>();
+                var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                 let rlen = fill_ng_sockaddr(from, &mut remote_u);
                 var vrc: c_int = -1;
                 unsafe {
@@ -2171,8 +2171,8 @@ pub fn Engine.handle_datagram(
                 if let slot = &mut st.slots[si].slot {
                     if (slot.active && !slot.closing && slot.remote == from) {
                         if let conn = slot.conn {
-                            var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-                            var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                            var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                            var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                             let path = make_ng_path(
                                 slot.local,
                                 from,
@@ -2219,8 +2219,8 @@ pub fn Engine.handle_datagram(
         var read_rc: c_int = 0;
         if let slot = &mut st.slots[idx].slot {
             if let conn = slot.conn {
-                var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-                var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+                var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                 let path = make_ng_path(slot.local, from, &mut local_u, &mut remote_u);
                 let pi = ngtcp2::ngtcp2_pkt_info { ecn: ecn };
                 unsafe {
@@ -2277,7 +2277,7 @@ fn slot_write_one_stream(
     if (strm.closed) {
         return (0, 0);
     }
-    var vecs: ngtcp2::ngtcp2_vec[16] = [memory::c_zeroed<ngtcp2::ngtcp2_vec>(); 16];
+    var vecs: ngtcp2::ngtcp2_vec[16] = [memory_core::c_zeroed<ngtcp2::ngtcp2_vec>(); 16];
     var vec_chunks: usize[16] = [0; 16];
     var vcnt: usize = 0;
     var total_vec_bytes: usize = 0;
@@ -2376,7 +2376,7 @@ fn fill_transmit_from_buf(
     out.ecn = udp::Ecn.from_u8(ecn_u8);
     out.segment_size = 0;
     out.payload.clear();
-    discard collection::try_extend_from_slice(&mut out.payload, buf);
+    discard collection_array_list::try_extend_from_slice(&mut out.payload, buf);
 }
 
 // Destination + ECN of one packet written by `try_poll_slot_packet`.
@@ -2409,8 +2409,8 @@ fn try_poll_slot_packet(
             slot.close_pkt.clear();
             return (n, 0);
         }
-        var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-        var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+        var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+        var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
         var path = make_ng_path(slot.local, slot.remote, &mut local_u, &mut remote_u);
         var pi = ngtcp2::ngtcp2_pkt_info { ecn: 0 };
         let pkt_ptr = &raw mut pkt[0];
@@ -2789,7 +2789,7 @@ pub fn Engine.write(
                 let nchunks = strm.send_chunks.len();
                 let last = &mut **strm.send_chunks.index_mut(nchunks - 1);
                 // NC review NC3: a failed append must not advance send_total (offset skew).
-                match collection::try_extend_from_slice(&mut last.data, bytes) {
+                match collection_array_list::try_extend_from_slice(&mut last.data, bytes) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
                         return err(Error.new(.internal));
@@ -2800,7 +2800,7 @@ pub fn Engine.write(
                 }
             } else {
                 var data = ArrayList<u8>.new();
-                match collection::try_extend_from_slice(&mut data, bytes) {
+                match collection_array_list::try_extend_from_slice(&mut data, bytes) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
                         return err(Error.new(.internal));
@@ -2882,7 +2882,7 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         if (want > 0) {
             let src_slice = &strm.recv_buf.as_slice()[strm.recv_head..strm.recv_head + want];
             unsafe {
-                memory::copy_nonoverlapping(&raw src_slice[0], &raw mut out[0], want);
+                memory_core::copy_nonoverlapping(&raw src_slice[0], &raw mut out[0], want);
             }
         }
         strm.recv_head += want;
@@ -2892,7 +2892,7 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         } else if (strm.recv_head >= 4096) {
             let tail = &strm.recv_buf.as_slice()[strm.recv_head..strm.recv_buf.len()];
             var compacted = ArrayList<u8>.new();
-            discard collection::try_extend_from_slice(&mut compacted, tail);
+            discard collection_array_list::try_extend_from_slice(&mut compacted, tail);
             strm.recv_buf = move compacted;
             strm.recv_head = 0;
         }
@@ -3055,8 +3055,8 @@ pub fn Engine.migrate(
     var did_migrate = false;
     if let slot = &mut st.slots[idx].slot {
         if let ngc = slot.conn {
-            var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-            var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+            var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+            var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
             let path = make_ng_path(new_local, slot.remote, &mut local_u, &mut remote_u);
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_initiate_immediate_migration(ngc, &raw path, ts);
@@ -3099,11 +3099,11 @@ pub fn Engine.close(self: &mut Self, now: Instant, conn: ConnId, code: u64) fail
                 close_cid = slot_conn_id(&**slot);
                 emit_close = true;
             }
-            var ccerr = memory::c_zeroed<ngtcp2::ngtcp2_ccerr>();
+            var ccerr = memory_core::c_zeroed<ngtcp2::ngtcp2_ccerr>();
             ccerr.type_ = ngtcp2::ngtcp2_ccerr_type.NGTCP2_CCERR_TYPE_APPLICATION;
             ccerr.error_code = code;
-            var local_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
-            var remote_u = memory::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+            var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
+            var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
             var path = make_ng_path(slot.local, slot.remote, &mut local_u, &mut remote_u);
             var pi = ngtcp2::ngtcp2_pkt_info { ecn: 0 };
             var tmp: u8[TX_PACKET_CAP] = [0; TX_PACKET_CAP];

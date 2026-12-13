@@ -21,8 +21,8 @@ module std::crypto::saslprep;
 
 import std::crypto::saslprep_tables as tbl;
 import std::fmt;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::string::String;
 import std::string::StringView;
 import std::string::unicode;

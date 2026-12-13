@@ -8,10 +8,10 @@
 module std::collection::ordered_map;
 
 import std::iter;
-import std::memory;
-import std::memory::AllocError;
-import std::memory::AllocRef;
-import std::memory::Layout;
+import std::memory::core as memory_core;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::Layout;
 import std::ops;
 import std::slice;
 
@@ -38,8 +38,8 @@ struct LeafNode<K, V> {
     parent: u8*;
     parent_idx: u16;
     len: u16;
-    keys: memory::Uninit<K>[11];
-    vals: memory::Uninit<V>[11];
+    keys: memory_core::Uninit<K>[11];
+    vals: memory_core::Uninit<V>[11];
 }
 
 struct InternalNode<K, V> {
@@ -49,37 +49,37 @@ struct InternalNode<K, V> {
 
 fn null_ptr(): u8* {
     unsafe {
-        return memory::without_provenance<u8>(8);
+        return memory_core::without_provenance<u8>(8);
     }
 }
 
 fn leaf_of<K, V>(node: u8*, height: u16): LeafNode<K, V>* {
     unsafe {
         if (height == 0) {
-            return memory::transmute<LeafNode<K, V>*>(node);
+            return memory_core::transmute<LeafNode<K, V>*>(node);
         }
-        let inode = memory::transmute<InternalNode<K, V>*>(node);
+        let inode = memory_core::transmute<InternalNode<K, V>*>(node);
         return &raw mut (*inode).data;
     }
 }
 
 fn internal_of<K, V>(node: u8*): InternalNode<K, V>* {
     unsafe {
-        return memory::transmute<InternalNode<K, V>*>(node);
+        return memory_core::transmute<InternalNode<K, V>*>(node);
     }
 }
 
 fn leaf_layout<K, V>(): Layout fails AllocError {
     return Layout.from_size_align(
-        memory::size_of<LeafNode<K, V>>(),
-        memory::align_of<LeafNode<K, V>>()
+        memory_core::size_of<LeafNode<K, V>>(),
+        memory_core::align_of<LeafNode<K, V>>()
     );
 }
 
 fn internal_layout<K, V>(): Layout fails AllocError {
     return Layout.from_size_align(
-        memory::size_of<InternalNode<K, V>>(),
-        memory::align_of<InternalNode<K, V>>()
+        memory_core::size_of<InternalNode<K, V>>(),
+        memory_core::align_of<InternalNode<K, V>>()
     );
 }
 
@@ -87,7 +87,7 @@ fn alloc_leaf<K, V>(alloc: &AllocRef): u8* fails AllocError {
     unsafe {
         let lay = try leaf_layout<K, V>();
         let raw = try alloc.alloc(lay);
-        let lp = memory::transmute<LeafNode<K, V>*>(raw);
+        let lp = memory_core::transmute<LeafNode<K, V>*>(raw);
         (*lp).parent = null_ptr();
         (*lp).parent_idx = 0;
         (*lp).len = 0;
@@ -99,7 +99,7 @@ fn alloc_internal<K, V>(alloc: &AllocRef): u8* fails AllocError {
     unsafe {
         let lay = try internal_layout<K, V>();
         let raw = try alloc.alloc(lay);
-        let ip = memory::transmute<InternalNode<K, V>*>(raw);
+        let ip = memory_core::transmute<InternalNode<K, V>*>(raw);
         (*ip).data.parent = null_ptr();
         (*ip).data.parent_idx = 0;
         (*ip).data.len = 0;
@@ -171,11 +171,11 @@ fn copy_keys<K, V>(
     dst_i: usize,
     count: usize
 ) {
-    if (count == 0 || memory::size_of<K>() == 0) {
+    if (count == 0 || memory_core::size_of<K>() == 0) {
         return;
     }
     unsafe {
-        memory::copy(
+        memory_core::copy(
             (*src_lp).keys[src_i].as_ptr(),
             (*dst_lp).keys[dst_i].as_mut_ptr(),
             count
@@ -190,11 +190,11 @@ fn copy_vals<K, V>(
     dst_i: usize,
     count: usize
 ) {
-    if (count == 0 || memory::size_of<V>() == 0) {
+    if (count == 0 || memory_core::size_of<V>() == 0) {
         return;
     }
     unsafe {
-        memory::copy(
+        memory_core::copy(
             (*src_lp).vals[src_i].as_ptr(),
             (*dst_lp).vals[dst_i].as_mut_ptr(),
             count
@@ -215,7 +215,7 @@ fn copy_edges<K, V>(
     unsafe {
         let s = &raw (*src_ip).edges[src_i];
         let d = &raw mut (*dst_ip).edges[dst_i];
-        memory::copy(s, d, count);
+        memory_core::copy(s, d, count);
     }
 }
 
@@ -566,7 +566,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         if (res.0) {
             var replaced: V? = null;
             unsafe {
-                replaced = memory::replace(&mut *val_ptr(lp, res.1), move value);
+                replaced = memory_core::replace(&mut *val_ptr(lp, res.1), move value);
             }
             return ok(
                 InsertOutcome<V> { node: cur, height: h, idx: res.1, old: move replaced }
@@ -1211,7 +1211,7 @@ fn OrderedMapEntry.try_fill(self: &mut Self, value: V) fails AllocError {
     if (self.occupied) {
         return ok();
     }
-    if let key = memory::replace(&mut self.wanted, null) {
+    if let key = memory_core::replace(&mut self.wanted, null) {
         let loc = match self.map.try_insert_inner(move key, move value) {
             ok(p) => move p,
             err(e) => {
@@ -1276,7 +1276,7 @@ pub fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, f: F) {
 /// Sets the entry's value to `value` and returns any previously stored value.
 pub fn OrderedMapEntry.insert(self: &mut Self, value: V): V? {
     if (self.occupied) {
-        return memory::replace(self.stored(), move value);
+        return memory_core::replace(self.stored(), move value);
     }
     let ok_flag = match self.try_fill(move value) {
         ok() => true,
@@ -1511,7 +1511,7 @@ pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> from self {
         return OrderedMapIterMut<K, V> {
             rest: SliceMut.from_raw_parts_mut(
                 self,
-                memory::transmute<IterTokenPtr>(start),
+                memory_core::transmute<IterTokenPtr>(start),
                 count
             ),
             node: start,

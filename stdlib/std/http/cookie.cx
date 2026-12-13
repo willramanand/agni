@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::cookie;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::http::types::HttpError;
 import std::http::types::is_valid_header_name;
 import std::string::String;

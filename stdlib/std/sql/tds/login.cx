@@ -15,10 +15,10 @@
 /// Layer: os.
 module std::sql::tds::login;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto;
 import std::fs;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::memory::core as memory;
 import std::ops::Eq;
 import std::sql::error::SqlCause;
@@ -31,7 +31,7 @@ import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
 import std::string::utf8;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// TDS 7.4 version constant (`0x74000004`, little-endian on wire).
 pub const TDS_VERSION_7_4: u32 = 0x74000004;

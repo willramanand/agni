@@ -3,7 +3,7 @@
 /// Layer: coll.
 module std::encoding::base32;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::io::error::Error as IoError;
 import std::io::stream::Write;

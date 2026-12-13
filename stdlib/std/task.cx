@@ -12,8 +12,8 @@ import std::sys::windows as sys;
 import std::sys::posix as sys;
 import std::atomic;
 import std::atomic::Atomic;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 import std::memory::core::InteriorMut;
 import std::os::wait;
 import std::time::instant::Instant;
@@ -99,7 +99,7 @@ pub fn Waker.clone(self: &Self): Waker {
 pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
     unsafe {
         // SAFETY: a fn pointer is one code address word; only compared, never called.
-        return self.data == other.data && memory::transmute<usize>(self.vtable.wake) == memory::transmute<usize>(
+        return self.data == other.data && memory_core::transmute<usize>(self.vtable.wake) == memory_core::transmute<usize>(
             other.vtable.wake
         );
     }
@@ -170,7 +170,7 @@ pub(pkg) fn Context.has_reactor(self: &Context): bool {
 /// Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
-pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io::Error {
+pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io_error::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register(source, self.current.clone());
         return ok(move registration);
@@ -185,7 +185,7 @@ pub fn Context.register_socket(
     self: &mut Context,
     socket: usize,
     interest: u32
-): Registration? fails io::Error {
+): Registration? fails io_error::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_socket(socket, interest, self.current.clone());
         return ok(move registration);
@@ -194,7 +194,7 @@ pub fn Context.register_socket(
 }
 
 /// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
-pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io::Error {
+pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io_error::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
         return ok(move registration);
@@ -220,12 +220,12 @@ pub(pkg) fn Context.reactor_waker(self: &mut Context): Waker? {
 pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending
     /// registers again). The registration deregisters when dropped.
-    fn register(self: &mut Self, source: &wait::WaitHandle, waker: Waker): Registration fails io::Error;
+    fn register(self: &mut Self, source: &wait::WaitHandle, waker: Waker): Registration fails io_error::Error;
     /// Watches raw socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) until
     /// ready, then wakes `waker` (once). The registration deregisters when dropped.
-    fn register_socket(self: &mut Self, socket: usize, interest: u32, waker: Waker): Registration fails io::Error;
+    fn register_socket(self: &mut Self, socket: usize, interest: u32, waker: Waker): Registration fails io_error::Error;
     /// Wakes once at or after `at`. Dropping the registration cancels a pending wake.
-    fn register_timer(self: &mut Self, at: Instant, waker: Waker): Registration fails io::Error;
+    fn register_timer(self: &mut Self, at: Instant, waker: Waker): Registration fails io_error::Error;
     /// Interrupts the current or next wait from any thread. Must be safe after shutdown.
     fn waker(self: &Self): Waker;
 }
@@ -323,7 +323,7 @@ fn handle_slot_ptr(handle: usize): const ParkSlot* {
         return static_slot_ptr(handle >> 1);
     }
     unsafe {
-        return memory::with_exposed_provenance<ParkSlot>(handle - 1).cast_const();
+        return memory_core::with_exposed_provenance<ParkSlot>(handle - 1).cast_const();
     }
 }
 
@@ -402,7 +402,7 @@ fn block_timer_release(owner: usize, id: u64) {
     }
 }
 
-fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io::Error {
+fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_error::Error {
     let sp = handle_slot_ptr(self.handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
@@ -425,7 +425,7 @@ fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io::Err
         }
         k += 1;
     }
-    return err(io::Error { kind: .unsupported, code: 0 });
+    return err(io_error::Error { kind: .unsupported, code: 0 });
 }
 
 fn next_block_deadline_nanos(handle: usize): u64? {
@@ -547,21 +547,21 @@ fn park_slot_release(data: usize) {
     let sp = handle_slot_ptr(data);
     unsafe {
         if ((*sp).refs.fetch_sub_wrapping_explicit(1, .acq_rel) == 1) {
-            memory::free(
-                memory::with_exposed_provenance<ParkSlot>(raw_addr).cast<u8>(),
-                memory::size_of<ParkSlot>(),
-                memory::align_of<ParkSlot>()
+            memory_core::free(
+                memory_core::with_exposed_provenance<ParkSlot>(raw_addr).cast<u8>(),
+                memory_core::size_of<ParkSlot>(),
+                memory_core::align_of<ParkSlot>()
             );
         }
     }
 }
 
 fn alloc_overflow_slot(): (usize, u32) {
-    if let raw = memory::alloc(memory::size_of<ParkSlot>(), memory::align_of<ParkSlot>()) {
+    if let raw = memory_core::alloc(memory_core::size_of<ParkSlot>(), memory_core::align_of<ParkSlot>()) {
         let slot_gen: u32 = 1;
         var addr: usize = 0;
         unsafe {
-            let typed = memory::transmute<ParkSlotPtr>(raw);
+            let typed = memory_core::transmute<ParkSlotPtr>(raw);
             (&raw mut (*typed).word).write(Atomic.new((slot_gen << 2) | 2));
             (&raw mut (*typed).next_timer_gen).write(Atomic.new(0 as u64));
             var i: usize = 0;
@@ -756,8 +756,8 @@ pub fn Join.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output)> 
         step = step + 1;
     }
     if (self.a == null && self.b == null) {
-        if let va = memory::replace(&mut self.out_a, null) {
-            if let vb = memory::replace(&mut self.out_b, null) {
+        if let va = memory_core::replace(&mut self.out_a, null) {
+            if let vb = memory_core::replace(&mut self.out_b, null) {
                 self.done = true;
                 return Poll<(A.Output, B.Output)>.ready { value: (move va, move vb) };
             }
@@ -833,9 +833,9 @@ pub fn Join3.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output, 
         step = step + 1;
     }
     if (self.a == null && self.b == null && self.c == null) {
-        if let va = memory::replace(&mut self.out_a, null) {
-            if let vb = memory::replace(&mut self.out_b, null) {
-                if let vc = memory::replace(&mut self.out_c, null) {
+        if let va = memory_core::replace(&mut self.out_a, null) {
+            if let vb = memory_core::replace(&mut self.out_b, null) {
+                if let vc = memory_core::replace(&mut self.out_c, null) {
                     self.done = true;
                     return Poll<(A.Output, B.Output, C.Output)>.ready { value: (move va, move vb, move vc) };
                 }

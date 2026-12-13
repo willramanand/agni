@@ -5,11 +5,12 @@
 module std::net::tcp;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::context::DoneHook;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
+import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
@@ -19,11 +20,11 @@ import std::ops::Eq;
 import std::os::wait;
 
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Once;
+import std::sync::arc::AtomicShared;
+import std::sync::once::Once;
 import std::task;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 @target::family("posix")
 import std::sys::posix;
 
@@ -83,7 +84,7 @@ c struct SockAddrRaw {
 }
 
 fn fill_sockaddr(addr: SocketAddr, is_v6_socket: bool, out: &mut SockAddrRaw): c_int {
-    *out = memory::c_zeroed<SockAddrRaw>();
+    *out = memory_core::c_zeroed<SockAddrRaw>();
     var v4_opt: Ipv4Addr? = null;
     var v6_addr = Ipv6Addr.unspecified();
     var use_v6 = is_v6_socket;
@@ -141,7 +142,7 @@ fn read_sockaddr_raw(ptr: const u8*, namelen: c_int, dual_stack: bool): SocketAd
     if (namelen < 8) {
         return null;
     }
-    var raw = memory::c_zeroed<SockAddrRaw>();
+    var raw = memory_core::c_zeroed<SockAddrRaw>();
     var copy_len = namelen as usize; // ffi: range checked for C ABI / wire boundary
     if (copy_len > 28) {
         copy_len = 28;
@@ -512,17 +513,17 @@ static WSA_ONCE: Once<i32> = Once.new();
 
 @target::os("windows")
 fn wsa_startup_once(): i32 {
-    var data = memory::c_zeroed<WsaData>();
+    var data = memory_core::c_zeroed<WsaData>();
     unsafe {
         return wsa_startup(0x0202, &raw mut data);
     }
 }
 
 @target::os("windows")
-fn ensure_wsa() fails io::Error {
+fn ensure_wsa() fails io_error::Error {
     let code = *WSA_ONCE.get_or_init(wsa_startup_once);
     if (code != 0) {
-        return err(io::Error.from_os(code));
+        return err(io_error::Error.from_os(code));
     }
     return ok();
 }
@@ -546,7 +547,7 @@ fn win_set_sockopt_i32(sock: usize, level: c_int, opt: c_int, val: i32): i32 {
 }
 
 @target::os("windows")
-fn win_set_timeout_opt(sock: usize, opt: c_int, timeout: Duration?) fails io::Error {
+fn win_set_timeout_opt(sock: usize, opt: c_int, timeout: Duration?) fails io_error::Error {
     var ms: u32 = 0;
     if let d = timeout {
         var m = clamp_timeout_ms(d);
@@ -557,7 +558,7 @@ fn win_set_timeout_opt(sock: usize, opt: c_int, timeout: Duration?) fails io::Er
     }
     unsafe {
         if (wsa_setsockopt(sock, WIN_SOL_SOCKET, opt, (&raw ms).cast<u8>(), 4) != 0) {
-            return err(io::Error.from_os(wsa_get_last_error()));
+            return err(io_error::Error.from_os(wsa_get_last_error()));
         }
     }
     return ok();
@@ -570,11 +571,11 @@ fn win_set_nonblocking_raw(
     net_events: c_int,
     armed: &Atomic<u32>,
     nonblocking: bool
-) fails io::Error {
+) fails io_error::Error {
     unsafe {
         if (nonblocking) {
             if (wsa_event_select(sock, event, net_events) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
             armed.store(1);
             return ok();
@@ -583,7 +584,7 @@ fn win_set_nonblocking_raw(
         armed.store(0);
         var nb: u32 = 0;
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
-            return err(io::Error.from_os(wsa_get_last_error()));
+            return err(io_error::Error.from_os(wsa_get_last_error()));
         }
     }
     return ok();
@@ -842,25 +843,25 @@ fn posix_set_sockopt_i32(fd: c_int, level: c_int, opt: c_int, val: i32): i32 {
 }
 
 @target::family("posix")
-fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io::Error {
+fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_error::Error {
     unsafe {
         let cur = sys_fcntl(fd, POSIX_F_GETFL, 0 as c_int);
         if (cur < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
         var next = cur & (~POSIX_O_NONBLOCK);
         if (nonblocking) {
             next = cur | POSIX_O_NONBLOCK;
         }
         if (sys_fcntl(fd, POSIX_F_SETFL, next) < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
     }
     return ok();
 }
 
 @target::family("posix")
-fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io::Error {
+fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io_error::Error {
     var sec: i64 = 0;
     var usec: i64 = 0;
     if let d = timeout {
@@ -874,7 +875,7 @@ fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io::Er
         var tv = PosixTimeval { tv_sec: sec, tv_usec: usec };
         unsafe {
             if (sys_setsockopt(fd, POSIX_SOL_SOCKET, opt, (&raw tv).cast<u8>(), 16) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok();
@@ -884,7 +885,7 @@ fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io::Er
         var tv = PosixTimeval { tv_sec: sec, tv_usec: usec as i32, _pad: 0 };
         unsafe {
             if (sys_setsockopt(fd, POSIX_SOL_SOCKET, opt, (&raw tv).cast<u8>(), 16) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok();
@@ -914,21 +915,21 @@ fn posix_get_so_error(fd: c_int): i32 {
 /// Resolves a hostname or literal IP address and `port` into candidate TCP `SocketAddr` values.
 ///
 /// @fails Returns `io::Error` if `host` is invalid or resolution fails.
-pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io::Error {
+pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io_error::Error {
     if (host.byte_len() == 0) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     var host_c = ArrayList<u8>.new();
     if let c = make_cstr(host) {
         host_c = move c;
     } else {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     let port_c = port_to_cstr(port);
     var out = ArrayList<SocketAddr>.new();
     @target::os("windows") {
         try ensure_wsa();
-        var hints = memory::c_zeroed<WinAddrInfo>();
+        var hints = memory_core::c_zeroed<WinAddrInfo>();
         hints.ai_family = 0;
         hints.ai_socktype = WIN_SOCK_STREAM;
         hints.ai_protocol = WIN_IPPROTO_TCP;
@@ -961,15 +962,15 @@ pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io
             }
         }
         if (rc != 0) {
-            return err(io::Error.from_os(rc));
+            return err(io_error::Error.from_os(rc));
         }
         if (out.len() == 0) {
-            return err(io::Error { kind: .not_found, code: 0 });
+            return err(io_error::Error { kind: .not_found, code: 0 });
         }
         return ok(move out);
     }
     @target::family("posix") {
-        var hints = memory::c_zeroed<PosixAddrInfo>();
+        var hints = memory_core::c_zeroed<PosixAddrInfo>();
         hints.ai_family = 0;
         hints.ai_socktype = POSIX_SOCK_STREAM;
         hints.ai_protocol = POSIX_IPPROTO_TCP;
@@ -1002,10 +1003,10 @@ pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io
             }
         }
         if (rc != 0) {
-            return err(io::Error { kind: .not_found, code: rc });
+            return err(io_error::Error { kind: .not_found, code: rc });
         }
         if (out.len() == 0) {
-            return err(io::Error { kind: .not_found, code: 0 });
+            return err(io_error::Error { kind: .not_found, code: 0 });
         }
         return ok(move out);
     }
@@ -1048,20 +1049,20 @@ drop fn TcpListener(self: &mut TcpListener) {
 /// Binds a TCP listener to `addr` with `TcpOptions.default()`.
 ///
 /// @fails Returns `io::Error` if socket creation, binding, or listening fails.
-pub fn TcpListener.bind(addr: SocketAddr): Self fails io::Error {
+pub fn TcpListener.bind(addr: SocketAddr): Self fails io_error::Error {
     return TcpListener.bind_with(addr, TcpOptions.default());
 }
 
 /// Binds a TCP listener to `addr` configured with `options`.
 ///
 /// @fails Returns `io::Error` if socket creation, binding, or listening fails.
-pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io::Error {
+pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io_error::Error {
     let is_v6 = addr.ip.is_v6();
     var backlog = options.backlog;
     if (backlog <= 0) {
         backlog = 128;
     }
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     @target::os("windows") {
         try ensure_wsa();
@@ -1085,7 +1086,7 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var wh = win_adopt(event);
         if (is_v6) {
@@ -1102,12 +1103,12 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
             if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             if (wsa_listen(sock, backlog) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         let armed = Atomic.new(0 as u32);
@@ -1150,7 +1151,7 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
             fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
         }
         if (fd < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
         var handle = posix_adopt(fd);
         posix_configure_fd_flags(fd, false);
@@ -1169,10 +1170,10 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
         }
         unsafe {
             if (sys_bind(fd, &raw sa.data[0], salen as u32) != 0) { // ffi: range checked for C ABI / wire boundary
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
             if (sys_listen(fd, backlog) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok(
@@ -1200,13 +1201,13 @@ pub fn TcpListener.raw_socket(self: &Self): usize {
 /// Returns the local bound `SocketAddr` of this listener.
 ///
 /// @fails Returns `io::Error` if querying the socket name fails.
-pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var len: c_int = 28;
         unsafe {
             if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
         return ok(read_sockaddr(&sa, len, self.dual_stack));
@@ -1219,7 +1220,7 @@ pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io::Error {
                 &raw mut sa.data[0],
                 &raw mut len
             ) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
@@ -1229,7 +1230,7 @@ pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io::Error {
 /// Toggles non-blocking mode on this listener.
 ///
 /// @fails Returns `io::Error` if the OS call fails.
-pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error {
+pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error {
     @target::os("windows") {
         return win_set_nonblocking_raw(
             self.sock,
@@ -1247,8 +1248,8 @@ pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io::Err
 /// Accepts an incoming TCP connection and returns `(stream, peer_addr)`.
 ///
 /// @fails Returns `io::Error` if accept fails (including `ErrorKind.would_block` in non-blocking mode).
-pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var addr_len: c_int = 28;
         var client: usize = WIN_INVALID_SOCKET;
@@ -1260,7 +1261,7 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io::Error 
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var event: usize = 0;
         unsafe {
@@ -1268,7 +1269,7 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io::Error 
             if (event == 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(client);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         var wh = win_adopt(event);
@@ -1314,7 +1315,7 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io::Error 
             }
             let code = posix_errno();
             if (code != POSIX_EINTR) {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         var handle = posix_adopt(client);
@@ -1332,7 +1333,7 @@ pub ref struct TcpListenerReadable impl task::Operation {
     registration: WakeSlot;
 }
 
-type TcpListenerReadable.Output = io::Error?;
+type TcpListenerReadable.Output = io_error::Error?;
 
 /// Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`.
 pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self {
@@ -1343,11 +1344,11 @@ pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self {
 /// passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::Error` if polling the listening socket fails or the wake object cannot be created.
-pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io::Error {
+pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::Error {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
-fn listener_is_ready(l: &TcpListener): bool fails io::Error {
+fn listener_is_ready(l: &TcpListener): bool fails io_error::Error {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: l.sock, events: WIN_POLLRDNORM, revents: 0 };
         var rc: c_int = 0;
@@ -1359,7 +1360,7 @@ fn listener_is_ready(l: &TcpListener): bool fails io::Error {
             }
         }
         if (rc < 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         return ok(rc > 0 && (pfd.revents & (WIN_POLLRDNORM | 3)) != 0);
     }
@@ -1369,24 +1370,24 @@ fn listener_is_ready(l: &TcpListener): bool fails io::Error {
                 return ok(ready);
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
     }
 }
 
 /// Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     match listener_is_ready(self.listener) {
         ok(ready_now) => {
             if (ready_now) {
                 self.registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: null };
+                return task::Poll<io_error::Error?>.ready { value: null };
             }
         },
         err(e) => {
             self.registration.reg = null;
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
     @target::os("windows") {
@@ -1400,7 +1401,7 @@ pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::
             ) {
                 ok() => {},
                 err(e) => {
-                    return task::Poll<io::Error?>.ready { value: e };
+                    return task::Poll<io_error::Error?>.ready { value: e };
                 },
             }
         }
@@ -1411,46 +1412,46 @@ pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::
             ok(ready_after) => {
                 if (ready_after) {
                     self.registration.reg = null;
-                    return task::Poll<io::Error?>.ready { value: null };
+                    return task::Poll<io_error::Error?>.ready { value: null };
                 }
             },
             err(e) => {
                 self.registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
         self.registration.reg = null;
         match cx.register(&self.listener.wait_event) {
             ok(reg) => {
                 if (reg == null) {
-                    return task::Poll<io::Error?>.ready {
-                        value: io::Error { kind: .unsupported, code: 0 },
+                    return task::Poll<io_error::Error?>.ready {
+                        value: io_error::Error { kind: .unsupported, code: 0 },
                     };
                 }
                 self.registration.reg = move reg;
             },
             err(e) => {
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
-        return task::Poll<io::Error?>.pending;
+        return task::Poll<io_error::Error?>.pending;
     }
     @target::family("posix") {
         self.registration.reg = null;
         match cx.register(&self.listener.fd_handle) {
             ok(reg) => {
                 if (reg == null) {
-                    return task::Poll<io::Error?>.ready {
-                        value: io::Error { kind: .unsupported, code: 0 },
+                    return task::Poll<io_error::Error?>.ready {
+                        value: io_error::Error { kind: .unsupported, code: 0 },
                     };
                 }
                 self.registration.reg = move reg;
             },
             err(e) => {
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
-        return task::Poll<io::Error?>.pending;
+        return task::Poll<io_error::Error?>.pending;
     }
 }
 
@@ -1468,7 +1469,7 @@ fn stream_abort_hook(data: usize) {
         return;
     }
     unsafe {
-        let p = memory::transmute<StreamAbort*>(data);
+        let p = memory_core::transmute<StreamAbort*>(data);
         if ((*p).active.load_explicit(.acquire) == 0) {
             return;
         }
@@ -1497,7 +1498,7 @@ fn stream_abort_hook(data: usize) {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::os("windows")
-pub struct TcpStream impl io::Read, io::Write, io::Flush {
+pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
     sock: usize;
     wait_event: wait::WaitHandle;
     event_armed: Atomic<u32>;
@@ -1516,7 +1517,7 @@ pub struct TcpStream impl io::Read, io::Write, io::Flush {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::family("posix")
-pub struct TcpStream impl io::Read, io::Write, io::Flush {
+pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
     fd_handle: wait::WaitHandle;
     is_v6: bool;
     dual_stack: bool;
@@ -1618,7 +1619,7 @@ drop fn TcpStream(self: &mut TcpStream) {
 ///
 /// @fails Returns `io::Error` if the connection fails, `cancelled` / `timed_out` when `ctx` ends
 /// it first.
-pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io::Error {
+pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io_error::Error {
     try ctx.check();
     if (ctx.never_done()) {
         return connect_blocking(addr);
@@ -1636,12 +1637,12 @@ const MIN_ATTEMPT_MS: u64 = 2000;
 ///
 /// @fails Returns the last attempt's `io::Error`; `cancelled` / `timed_out` once `ctx` is done;
 /// `invalid_input` if `addrs` is empty.
-pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io::Error {
+pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io_error::Error {
     if (addrs.len() == 0) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     try ctx.check();
-    var last_err = io::Error { kind: .not_found, code: 0 };
+    var last_err = io_error::Error { kind: .not_found, code: 0 };
     var i: usize = 0;
     while (i < addrs.len()) {
         var attempt = ctx.clone();
@@ -1679,7 +1680,7 @@ pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fa
 ///
 /// @fails Returns `io::Error` if DNS resolution fails or every address fails; `cancelled` /
 /// `timed_out` once `ctx` is done.
-pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io::Error {
+pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io_error::Error {
     try ctx.check();
     let addrs = try resolve_host(host, port);
     try ctx.check();
@@ -1687,9 +1688,9 @@ pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self 
 }
 
 // connect with a context that can never end: one blocking connect.
-fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
+fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::Error {
     let is_v6 = addr.ip.is_v6();
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     @target::os("windows") {
         try ensure_wsa();
@@ -1713,7 +1714,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var wh = win_adopt(event);
         if (is_v6) {
@@ -1723,7 +1724,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
             if (wsa_connect(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
@@ -1741,7 +1742,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
             fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
         }
         if (fd < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
         var handle = posix_adopt(fd);
         posix_configure_fd_flags(fd, false);
@@ -1758,7 +1759,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
             }
             let code = posix_errno();
             if (code != POSIX_EINTR) {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
@@ -1767,19 +1768,19 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io::Error {
 }
 
 // The handshake wait as an io error: null = ready (check SO_ERROR next).
-fn wait_error(o: wait::WaitOutcome): io::Error? {
+fn wait_error(o: wait::WaitOutcome): io_error::Error? {
     return match o {
         .ready => null,
-        .timed_out => io::Error { kind: .timed_out, code: 0 },
-        .cancelled => io::Error { kind: .cancelled, code: 0 },
+        .timed_out => io_error::Error { kind: .timed_out, code: 0 },
+        .cancelled => io_error::Error { kind: .cancelled, code: 0 },
     };
 }
 
 // connect with a context that can end: a non-blocking connect, then `net::wait` for writable
 // (woken by a cancel from any thread, bounded by the deadline), then SO_ERROR.
-fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
+fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::Error {
     let is_v6 = addr.ip.is_v6();
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     @target::os("windows") {
         try ensure_wsa();
@@ -1803,7 +1804,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var wh = win_adopt(event);
         if (is_v6) {
@@ -1815,7 +1816,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) == 0) {
                 imm = true;
@@ -1823,13 +1824,13 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
                 let code = wsa_get_last_error();
                 if (code != WIN_WSAEWOULDBLOCK) {
                     discard wsa_closesocket(sock);
-                    return err(io::Error.from_os(code));
+                    return err(io_error::Error.from_os(code));
                 }
             }
         }
         if (!imm) {
             let waited = net_wait::wait(sock, .writable, ctx);
-            var fail: io::Error? = null;
+            var fail: io_error::Error? = null;
             match waited {
                 ok(o) => {
                     fail = wait_error(o);
@@ -1849,7 +1850,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
                 unsafe {
                     discard wsa_closesocket(sock);
                 }
-                return err(io::Error.from_os(so_err));
+                return err(io_error::Error.from_os(so_err));
             }
         }
         var blk: u32 = 0;
@@ -1857,7 +1858,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut blk) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
@@ -1875,7 +1876,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
         }
         if (fd < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
         var handle = posix_adopt(fd);
         posix_configure_fd_flags(fd, false);
@@ -1890,7 +1891,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             } else {
                 let code = posix_errno();
                 if (code != POSIX_EINPROGRESS) {
-                    return err(io::Error.from_os(code));
+                    return err(io_error::Error.from_os(code));
                 }
             }
         }
@@ -1901,7 +1902,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io::Error {
             }
             let so_err = posix_get_so_error(fd);
             if (so_err != 0) {
-                return err(io::Error.from_os(so_err));
+                return err(io_error::Error.from_os(so_err));
             }
         }
         try posix_set_nonblocking_fd(fd, false);
@@ -1924,13 +1925,13 @@ pub fn TcpStream.raw_socket(self: &Self): usize {
 /// Returns the local socket address bound to this connection.
 ///
 /// @fails Returns `io::Error` if querying the socket name fails.
-pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var len: c_int = 28;
         unsafe {
             if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
         return ok(read_sockaddr(&sa, len, self.dual_stack));
@@ -1943,7 +1944,7 @@ pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io::Error {
                 &raw mut sa.data[0],
                 &raw mut len
             ) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
@@ -1953,13 +1954,13 @@ pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io::Error {
 /// Returns the remote peer's `SocketAddr`.
 ///
 /// @fails Returns `io::Error` if querying the peer address fails.
-pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var len: c_int = 28;
         unsafe {
             if (wsa_getpeername(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
         return ok(read_sockaddr(&sa, len, self.dual_stack));
@@ -1972,7 +1973,7 @@ pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io::Error {
                 &raw mut sa.data[0],
                 &raw mut len
             ) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
@@ -1982,7 +1983,7 @@ pub fn TcpStream.peer_addr(self: &Self): SocketAddr fails io::Error {
 /// Enables or disables `TCP_NODELAY` (disabling Nagle coalescing).
 ///
 /// @fails Returns `io::Error` if `setsockopt` fails.
-pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io::Error {
+pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Error {
     var val: i32 = 0;
     if (nodelay) {
         val = 1;
@@ -1990,7 +1991,7 @@ pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io::Error {
     @target::os("windows") {
         let code = win_set_sockopt_i32(self.sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, val);
         if (code != 0) {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         return ok();
     }
@@ -2002,13 +2003,13 @@ pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io::Error {
             val
         );
         if (code != 0) {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         return ok();
     }
 }
 
-fn TcpStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) fails io::Error {
+fn TcpStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) fails io_error::Error {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
         return win_set_timeout_opt(self.sock, opt, timeout);
@@ -2019,12 +2020,12 @@ fn TcpStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) fa
     }
 }
 
-fn TcpStream.sync_op_timeout(self: &Self, is_read: bool) fails io::Error {
+fn TcpStream.sync_op_timeout(self: &Self, is_read: bool) fails io_error::Error {
     let rem = self.ctx.remaining();
     if let r = rem {
         if (r.is_zero()) {
             try self.ctx.check();
-            return err(io::Error { kind: .timed_out, code: 0 });
+            return err(io_error::Error { kind: .timed_out, code: 0 });
         }
     }
     let user_us = if (is_read) {
@@ -2049,11 +2050,11 @@ fn TcpStream.sync_op_timeout(self: &Self, is_read: bool) fails io::Error {
     return ok();
 }
 
-fn TcpStream.translate_io_err(self: &Self, code: i32, is_read: bool): io::Error {
+fn TcpStream.translate_io_err(self: &Self, code: i32, is_read: bool): io_error::Error {
     if let r = self.ctx.reason() {
         return r.to_io_error();
     }
-    let e = io::Error.from_os(code);
+    let e = io_error::Error.from_os(code);
     @target::family("posix") {
         let active_us = if (is_read) {
             self.applied_read_us.load_explicit(.acquire)
@@ -2063,7 +2064,7 @@ fn TcpStream.translate_io_err(self: &Self, code: i32, is_read: bool): io::Error 
         if (!self.nonblocking.load_explicit(.acquire) && active_us != 0) {
             match e.kind {
                 .would_block => {
-                    return io::Error { kind: .timed_out, code: code };
+                    return io_error::Error { kind: .timed_out, code: code };
                 },
                 _ => {},
             }
@@ -2079,7 +2080,7 @@ fn TcpStream.translate_io_err(self: &Self, code: i32, is_read: bool): io::Error 
 /// `min(read_timeout, remaining)` (or `write_timeout`).
 ///
 /// @fails Returns `io::Error` (`cancelled` / `timed_out`) if `ctx` is already done.
-pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io::Error {
+pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io_error::Error {
     self.clear_context();
     try ctx.check();
     self.ctx = ctx.clone();
@@ -2093,7 +2094,7 @@ pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io::Error {
         if let st = &self.abort_state {
             st.get().active.store_explicit(1, .release);
             unsafe {
-                data = memory::transmute<usize>(&raw *st.get());
+                data = memory_core::transmute<usize>(&raw *st.get());
             }
         }
         unsafe {
@@ -2130,7 +2131,7 @@ pub fn TcpStream.clear_context(self: &mut Self) {
 /// Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`.
 ///
 /// @fails Returns `io::Error` if `setsockopt` fails.
-pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io::Error {
+pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::Error {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
     try self.apply_timeout_os(true, us_to_duration(eff_us));
@@ -2142,7 +2143,7 @@ pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io::Err
 /// Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`.
 ///
 /// @fails Returns `io::Error` if `setsockopt` fails.
-pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io::Error {
+pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::Error {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
     try self.apply_timeout_os(false, us_to_duration(eff_us));
@@ -2154,7 +2155,7 @@ pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io::Er
 /// Toggles non-blocking mode on this stream.
 ///
 /// @fails Returns `io::Error` if the OS call fails.
-pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error {
+pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::Error {
     @target::os("windows") {
         try win_set_nonblocking_raw(
             self.sock,
@@ -2176,12 +2177,12 @@ pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error
 /// Shuts down the read, write, or both halves of the TCP connection.
 ///
 /// @fails Returns `io::Error` if `shutdown` fails.
-pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io::Error {
+pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io_error::Error {
     let how_i = shutdown_id(how) as c_int;
     @target::os("windows") {
         unsafe {
             if (wsa_shutdown(self.sock, how_i) != 0) {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
         return ok();
@@ -2189,7 +2190,7 @@ pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io::Error {
     @target::family("posix") {
         unsafe {
             if (sys_shutdown(self.fd_handle.as_raw(), how_i) != 0) {
-                return err(io::Error.from_os(posix_errno()));
+                return err(io_error::Error.from_os(posix_errno()));
             }
         }
         return ok();
@@ -2200,14 +2201,14 @@ pub fn TcpStream.shutdown(self: &Self, how: Shutdown) fails io::Error {
 /// are pending). Never blocks.
 ///
 /// @fails Returns `io::Error` if the OS readiness poll fails.
-pub fn TcpStream.read_ready(self: &Self): bool fails io::Error {
+pub fn TcpStream.read_ready(self: &Self): bool fails io_error::Error {
     return stream_is_readable(self);
 }
 
 /// Peeks incoming bytes into `buf` without removing them from the socket receive queue.
 ///
 /// @fails Returns `io::Error` if the OS receive call fails.
-pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io::Error {
+pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::Error {
     try self.ctx.check();
     if (buf.len() == 0) {
         return ok(0);
@@ -2264,7 +2265,7 @@ pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io::Error {
 ///
 /// @fails Returns `io::Error` on socket failure, `ErrorKind.would_block` in non-blocking mode,
 /// or `ErrorKind.cancelled` / `.timed_out` when a bound `Context` ends the read.
-pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
     try self.ctx.check();
     if (buf.len() == 0) {
         return ok(0);
@@ -2316,7 +2317,7 @@ pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error
 ///
 /// @fails Returns `io::Error` on socket failure, `ErrorKind.would_block` in non-blocking mode,
 /// or `ErrorKind.cancelled` / `.timed_out` when a bound `Context` ends the write.
-pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
     try self.ctx.check();
     if (bytes.len() == 0) {
         return ok(0);
@@ -2372,7 +2373,7 @@ pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error
 /// Flushes buffered outgoing data (no-op for unbuffered kernel TCP sockets).
 ///
 /// @fails Never fails for kernel `TcpStream`.
-pub fn TcpStream.flush(self: &mut Self) fails io::Error {
+pub fn TcpStream.flush(self: &mut Self) fails io_error::Error {
     return ok();
 }
 
@@ -2382,14 +2383,14 @@ pub ref struct TcpReadable impl task::Operation {
     registration: WakeSlot;
 }
 
-type TcpReadable.Output = io::Error?;
+type TcpReadable.Output = io_error::Error?;
 
 /// Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`.
 pub fn TcpStream.readable(self: &Self): TcpReadable from self {
     return TcpReadable { stream: self, registration: WakeSlot.new() };
 }
 
-fn stream_is_readable(s: &TcpStream): bool fails io::Error {
+fn stream_is_readable(s: &TcpStream): bool fails io_error::Error {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: s.sock, events: WIN_POLLRDNORM, revents: 0 };
         var rc: c_int = 0;
@@ -2401,7 +2402,7 @@ fn stream_is_readable(s: &TcpStream): bool fails io::Error {
             }
         }
         if (rc < 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         return ok(rc > 0 && (pfd.revents & (WIN_POLLRDNORM | 3)) != 0);
     }
@@ -2411,24 +2412,24 @@ fn stream_is_readable(s: &TcpStream): bool fails io::Error {
                 return ok(ready);
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
     }
 }
 
 /// Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io_error::Error?> {
     match stream_is_readable(self.stream) {
         ok(ready_now) => {
             if (ready_now) {
                 self.registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: null };
+                return task::Poll<io_error::Error?>.ready { value: null };
             }
         },
         err(e) => {
             self.registration.reg = null;
-            return task::Poll<io::Error?>.ready { value: e };
+            return task::Poll<io_error::Error?>.ready { value: e };
         },
     }
     @target::os("windows") {
@@ -2442,7 +2443,7 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
             ) {
                 ok() => {},
                 err(e) => {
-                    return task::Poll<io::Error?>.ready { value: e };
+                    return task::Poll<io_error::Error?>.ready { value: e };
                 },
             }
         }
@@ -2453,46 +2454,46 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
             ok(ready_after) => {
                 if (ready_after) {
                     self.registration.reg = null;
-                    return task::Poll<io::Error?>.ready { value: null };
+                    return task::Poll<io_error::Error?>.ready { value: null };
                 }
             },
             err(e) => {
                 self.registration.reg = null;
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
         self.registration.reg = null;
         match cx.register(&self.stream.wait_event) {
             ok(reg) => {
                 if (reg == null) {
-                    return task::Poll<io::Error?>.ready {
-                        value: io::Error { kind: .unsupported, code: 0 },
+                    return task::Poll<io_error::Error?>.ready {
+                        value: io_error::Error { kind: .unsupported, code: 0 },
                     };
                 }
                 self.registration.reg = move reg;
             },
             err(e) => {
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
-        return task::Poll<io::Error?>.pending;
+        return task::Poll<io_error::Error?>.pending;
     }
     @target::family("posix") {
         self.registration.reg = null;
         match cx.register(&self.stream.fd_handle) {
             ok(reg) => {
                 if (reg == null) {
-                    return task::Poll<io::Error?>.ready {
-                        value: io::Error { kind: .unsupported, code: 0 },
+                    return task::Poll<io_error::Error?>.ready {
+                        value: io_error::Error { kind: .unsupported, code: 0 },
                     };
                 }
                 self.registration.reg = move reg;
             },
             err(e) => {
-                return task::Poll<io::Error?>.ready { value: e };
+                return task::Poll<io_error::Error?>.ready { value: e };
             },
         }
-        return task::Poll<io::Error?>.pending;
+        return task::Poll<io_error::Error?>.pending;
     }
 }
 
@@ -2500,8 +2501,8 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
 
 /// Accepts an incoming TCP connection in non-blocking mode (`FIONBIO` / `O_NONBLOCK`),
 /// without arming `WSAEventSelect` on the accepted socket.
-pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr) fails io::Error {
-    var sa = memory::c_zeroed<SockAddrRaw>();
+pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr) fails io_error::Error {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var addr_len: c_int = 28;
         var client: usize = WIN_INVALID_SOCKET;
@@ -2513,7 +2514,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var event: usize = 0;
         unsafe {
@@ -2521,7 +2522,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
             if (event == 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(client);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         var wh = win_adopt(event);
@@ -2536,7 +2537,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
             if (wsa_ioctlsocket(client, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(client);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         let stream = new_win_tcp_stream(
@@ -2565,7 +2566,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
             }
             let code = posix_errno();
             if (code != POSIX_EINTR) {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
         }
         var handle = posix_adopt(client);
@@ -2605,9 +2606,9 @@ drop fn PendingConnect(self: &mut PendingConnect) {
 }
 
 /// Starts a non-blocking TCP connection attempt to `addr`.
-pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Error {
+pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_error::Error {
     let is_v6 = addr.ip.is_v6();
-    var sa = memory::c_zeroed<SockAddrRaw>();
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
     @target::os("windows") {
         try ensure_wsa();
@@ -2631,7 +2632,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
             }
         }
         if (err_code != 0) {
-            return err(io::Error.from_os(err_code));
+            return err(io_error::Error.from_os(err_code));
         }
         var wh = win_adopt(event);
         if (is_v6) {
@@ -2643,7 +2644,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
                 discard wsa_closesocket(sock);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) == 0) {
                 imm = true;
@@ -2651,7 +2652,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
                 let code = wsa_get_last_error();
                 if (code != WIN_WSAEWOULDBLOCK) {
                     discard wsa_closesocket(sock);
-                    return err(io::Error.from_os(code));
+                    return err(io_error::Error.from_os(code));
                 }
             }
         }
@@ -2669,7 +2670,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
             fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
         }
         if (fd < 0) {
-            return err(io::Error.from_os(posix_errno()));
+            return err(io_error::Error.from_os(posix_errno()));
         }
         var handle = posix_adopt(fd);
         posix_configure_fd_flags(fd, false);
@@ -2684,7 +2685,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
             } else {
                 let code = posix_errno();
                 if (code != POSIX_EINPROGRESS && code != POSIX_EINTR) {
-                    return err(io::Error.from_os(code));
+                    return err(io_error::Error.from_os(code));
                 }
             }
         }
@@ -2711,14 +2712,14 @@ pub(pkg) fn PendingConnect.is_connected(self: &Self): bool {
 }
 
 /// Non-blockingly checks whether the in-progress connect has finished (either succeeded or failed).
-pub(pkg) fn PendingConnect.poll_ready(self: &mut Self): bool fails io::Error {
+pub(pkg) fn PendingConnect.poll_ready(self: &mut Self): bool fails io_error::Error {
     if (self.connected) {
         return ok(true);
     }
     return self.poll_connect_ms(0);
 }
 
-fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails io::Error {
+fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails io_error::Error {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: self.sock, events: WIN_POLLWRNORM, revents: 0 };
         var rc: c_int = 0;
@@ -2730,14 +2731,14 @@ fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails 
             }
         }
         if (rc < 0) {
-            return err(io::Error.from_os(poll_err));
+            return err(io_error::Error.from_os(poll_err));
         }
         if (rc == 0) {
             return ok(false);
         }
         let so_err = win_get_so_error(self.sock);
         if (so_err != 0) {
-            return err(io::Error.from_os(so_err));
+            return err(io_error::Error.from_os(so_err));
         }
         self.connected = true;
         return ok(true);
@@ -2747,7 +2748,7 @@ fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails 
         if let h = &self.fd_handle {
             fd = h.as_raw();
         } else {
-            return err(io::Error { kind: .invalid_input, code: 0 });
+            return err(io_error::Error { kind: .invalid_input, code: 0 });
         }
         var pfd = PosixPollFd { fd: fd, events: POSIX_POLLOUT, revents: 0 };
         var rc: c_int = 0;
@@ -2759,14 +2760,14 @@ fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails 
             if (code == POSIX_EINTR) {
                 return ok(false);
             }
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
         if (rc == 0) {
             return ok(false);
         }
         let so_err = posix_get_so_error(fd);
         if (so_err != 0) {
-            return err(io::Error.from_os(so_err));
+            return err(io_error::Error.from_os(so_err));
         }
         self.connected = true;
         return ok(true);
@@ -2774,19 +2775,19 @@ fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails 
 }
 
 /// Converts a completed `PendingConnect` into a non-blocking `TcpStream`.
-pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io::Error {
+pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_error::Error {
     @target::os("windows") {
         if (self.sock == WIN_INVALID_SOCKET) {
-            return err(io::Error { kind: .invalid_input, code: 0 });
+            return err(io_error::Error { kind: .invalid_input, code: 0 });
         }
         if (!self.connected) {
             let so_err = win_get_so_error(self.sock);
             if (so_err != 0) {
-                return err(io::Error.from_os(so_err));
+                return err(io_error::Error.from_os(so_err));
             }
         }
-        let sock = memory::replace(&mut self.sock, WIN_INVALID_SOCKET);
-        let wh_opt = memory::replace(&mut self.wait_event, null);
+        let sock = memory_core::replace(&mut self.sock, WIN_INVALID_SOCKET);
+        let wh_opt = memory_core::replace(&mut self.wait_event, null);
         discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         if let wh = move wh_opt {
             return ok(
@@ -2803,21 +2804,21 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io::Err
         unsafe {
             discard wsa_closesocket(sock);
         }
-        return err(io::Error { kind: .other, code: 0 });
+        return err(io_error::Error { kind: .other, code: 0 });
     }
     @target::family("posix") {
-        let h_opt = memory::replace(&mut self.fd_handle, null);
+        let h_opt = memory_core::replace(&mut self.fd_handle, null);
         if let handle = move h_opt {
             let fd = handle.as_raw();
             if (!self.connected) {
                 let so_err = posix_get_so_error(fd);
                 if (so_err != 0) {
-                    return err(io::Error.from_os(so_err));
+                    return err(io_error::Error.from_os(so_err));
                 }
             }
             discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
             return ok(new_posix_tcp_stream(move handle, self.is_v6, false, true));
         }
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
 }

@@ -2,7 +2,7 @@
 /// users import it through the facade: `import std::sync::Sender;`.
 module std::sync::mpsc;
 
-import std::memory;
+import std::memory::core as memory_core;
 import std::sync::mutex::Mutex;
 import std::sync::mutex::Condvar;
 import std::sync::arc::AtomicShared;
@@ -38,22 +38,22 @@ type SlotPtr<T> = T*;
 
 fn dangling<T>(): T* {
     unsafe {
-        return memory::without_provenance<T>(memory::align_of<T>());
+        return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
 }
 
 fn Ring.with_room(room: usize): Ring<T> {
-    let size = memory::size_of<T>();
+    let size = memory_core::size_of<T>();
     assert(room != 0, "channel capacity must be at least 1");
     // A zero-sized `T` needs no slots: a dangling aligned pointer (as `ArrayList`).
     var slots = dangling<T>();
     if (size != 0) {
         assert(room <= MAX_RING_BYTES / size, "channel capacity too large");
-        let found = memory::alloc(room * size, memory::align_of<T>());
+        let found = memory_core::alloc(room * size, memory_core::align_of<T>());
         assert(found != null, "allocation failed");
         unsafe {
-            slots = memory::transmute<SlotPtr<T>>(
-                found ?? memory::without_provenance<u8>(0)
+            slots = memory_core::transmute<SlotPtr<T>>(
+                found ?? memory_core::without_provenance<u8>(0)
             );
         }
     }
@@ -106,13 +106,13 @@ drop fn Ring(self: &mut Self) {
     while (self.count != 0) {
         let _left = self.pop();
     }
-    let size = memory::size_of<T>();
+    let size = memory_core::size_of<T>();
     if (size != 0) {
         unsafe {
-            memory::free(
-                memory::transmute<BytePtr>(self.slots),
+            memory_core::free(
+                memory_core::transmute<BytePtr>(self.slots),
                 self.room * size,
-                memory::align_of<T>()
+                memory_core::align_of<T>()
             );
         }
     }

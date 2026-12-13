@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::term::style;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::io::error::Error as IoError;
 import std::io::stream::Write;
 import std::io::stream::write_all;
@@ -467,9 +467,9 @@ pub fn StyledText.to_string(self: &Self): String {
     let prefix_len = encode_prefix_unchecked(&self.style, &mut prefix);
     let reset = ansi::RESET.bytes();
     var out = ArrayList<u8>.with_capacity(prefix_len + bytes.len() + reset.len());
-    collection::extend_from_slice(&mut out, prefix[0..prefix_len]);
-    collection::extend_from_slice(&mut out, bytes);
-    collection::extend_from_slice(&mut out, reset);
+    collection_array_list::extend_from_slice(&mut out, prefix[0..prefix_len]);
+    collection_array_list::extend_from_slice(&mut out, bytes);
+    collection_array_list::extend_from_slice(&mut out, reset);
     match String.from_utf8(move out) {
         ok(s) => {
             return move s;

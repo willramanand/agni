@@ -2,14 +2,13 @@
 /// users import it through the facade: `import std::collection::ArrayList;`.
 module std::collection::array_list;
 
-import std::collection::frozen::FrozenList;
 import std::hash;
 import std::iter;
-import std::memory;
-import std::memory::Layout;
-import std::memory::AllocError;
-import std::memory::Allocator;
-import std::memory::AllocRef;
+import std::memory::core as memory_core;
+import std::memory::core::Layout;
+import std::memory::core::AllocError;
+import std::memory::core::Allocator;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
@@ -53,7 +52,7 @@ type ArrayList.Output = T;
 /// A dangling pointer aligned for `T` (no block; never read or written for a non-zero `T`).
 fn dangling<linear T>(): T* {
     unsafe {
-        return memory::without_provenance<T>(memory::align_of<T>());
+        return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
 }
 
@@ -61,11 +60,11 @@ fn dangling<linear T>(): T* {
 /// method call with type arguments yet; see std/shared.cx). A size past `isize::MAX` bytes is
 /// `AllocError.invalid_layout`, never a wrapped product.
 fn block_layout<linear T>(count: usize): Layout fails AllocError {
-    let element = memory::size_of<T>();
+    let element = memory_core::size_of<T>();
     if (element != 0 && count > UNBOUNDED / element) {
         return err(AllocError.invalid_layout);
     }
-    return Layout.from_size_align(count * element, memory::align_of<T>());
+    return Layout.from_size_align(count * element, memory_core::align_of<T>());
 }
 
 /// An empty list on the global heap; nothing is allocated until the first push.
@@ -76,7 +75,7 @@ pub fn ArrayList.new(): Self {
 /// An empty list whose blocks come from `allocator` (moved in); nothing is allocated yet.
 pub fn ArrayList.using(allocator: AllocRef): Self {
     var room: usize = 0;
-    if (memory::size_of<T>() == 0) {
+    if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
     }
     return ArrayList<T> {
@@ -140,7 +139,7 @@ fn ArrayList.grown(self: &Self, layout: Layout): u8* fails AllocError {
     let old = try block_layout<T>(self.room);
     unsafe {
         return self.alloc.realloc(
-            memory::transmute<BytePtr>(self.ptr),
+            memory_core::transmute<BytePtr>(self.ptr),
             old,
             layout.size()
         );
@@ -167,7 +166,7 @@ pub fn ArrayList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
     let layout = try block_layout<T>(wanted);
     let block = try self.grown(layout);
     unsafe {
-        self.ptr = memory::transmute<ElementPtr<T>>(block);
+        self.ptr = memory_core::transmute<ElementPtr<T>>(block);
     }
     self.room = wanted;
     return ok();
@@ -246,7 +245,7 @@ pub fn ArrayList.insert(self: &mut Self, index: usize, value: T) {
 fn ArrayList.place(self: &mut Self, index: usize, value: T) {
     unsafe {
         let at = self.ptr.add(index);
-        memory::copy(at.cast_const(), at.add(1), self.count - index);
+        memory_core::copy(at.cast_const(), at.add(1), self.count - index);
         at.write(move value);
     }
     self.count = self.count + 1;
@@ -260,7 +259,7 @@ pub fn ArrayList.remove(self: &mut Self, index: usize): T {
     unsafe {
         let at = self.ptr.add(index);
         let value = at.read();
-        memory::copy(at.add(1).cast_const(), at, self.count - index);
+        memory_core::copy(at.add(1).cast_const(), at, self.count - index);
         return move value;
     }
 }
@@ -274,7 +273,7 @@ pub fn ArrayList.swap_remove(self: &mut Self, index: usize): T {
         let at = self.ptr.add(index);
         let value = at.read();
         if (index != self.count) {
-            memory::copy_nonoverlapping(
+            memory_core::copy_nonoverlapping(
                 self.ptr.add(self.count).cast_const(),
                 at,
                 1
@@ -312,7 +311,7 @@ pub fn ArrayList<T>.clear(self: &mut Self) {
 /// `Vec::retain`). Dropped elements are destroyed in order; never allocates.
 pub fn ArrayList<T>.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
     let orig = self.count;
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
     var write: usize = 0;
     while (read < orig) {
@@ -323,7 +322,7 @@ pub fn ArrayList<T>.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
         if (keep_item) {
             if (write != read && !zst) {
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(read).cast_const(),
                         self.ptr.add(write),
                         1
@@ -345,7 +344,7 @@ pub fn ArrayList<T>.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
 /// retaining (Rust `Vec::retain_mut`). Dropped elements are destroyed in order; never allocates.
 pub fn ArrayList<T>.retain_mut<F: Fn(&mut T): bool>(self: &mut Self, keep: F) {
     let orig = self.count;
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
     var write: usize = 0;
     while (read < orig) {
@@ -356,7 +355,7 @@ pub fn ArrayList<T>.retain_mut<F: Fn(&mut T): bool>(self: &mut Self, keep: F) {
         if (keep_item) {
             if (write != read && !zst) {
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(read).cast_const(),
                         self.ptr.add(write),
                         1
@@ -381,7 +380,7 @@ pub fn ArrayList<T>.dedup_by<F: Fn(&mut T, &mut T): bool>(self: &mut Self, same:
     if (orig <= 1) {
         return;
     }
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var write: usize = 1;
     var read: usize = 1;
     while (read < orig) {
@@ -396,7 +395,7 @@ pub fn ArrayList<T>.dedup_by<F: Fn(&mut T, &mut T): bool>(self: &mut Self, same:
         } else {
             if (write != read && !zst) {
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(read).cast_const(),
                         self.ptr.add(write),
                         1
@@ -416,7 +415,7 @@ pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
     if (orig <= 1) {
         return;
     }
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var write: usize = 1;
     var read: usize = 1;
     while (read < orig) {
@@ -433,7 +432,7 @@ pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
         } else {
             if (write != read && !zst) {
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(read).cast_const(),
                         self.ptr.add(write),
                         1
@@ -454,7 +453,7 @@ pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: Fn(&mut T): K>(self: &mut Self, 
     if (orig <= 1) {
         return;
     }
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var prev_key = key(self.index_mut(0));
     var write: usize = 1;
     var read: usize = 1;
@@ -468,7 +467,7 @@ pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: Fn(&mut T): K>(self: &mut Self, 
             prev_key = move cur_key;
             if (write != read && !zst) {
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(read).cast_const(),
                         self.ptr.add(write),
                         1
@@ -489,9 +488,9 @@ pub fn ArrayList<T>.try_split_off(self: &mut Self, at: usize): ArrayList<T> fail
     assert(at <= self.count, "ArrayList::split_off: index out of range");
     let other_len = self.count - at;
     var other = try ArrayList<T>.try_with_capacity_in(other_len, self.alloc.clone());
-    if (other_len > 0 && memory::size_of<T>() != 0) {
+    if (other_len > 0 && memory_core::size_of<T>() != 0) {
         unsafe {
-            memory::copy_nonoverlapping(
+            memory_core::copy_nonoverlapping(
                 self.ptr.add(at).cast_const(),
                 other.ptr,
                 other_len
@@ -524,9 +523,9 @@ pub fn ArrayList<T>.try_append(self: &mut Self, other: &mut ArrayList<T>) fails 
         return ok();
     }
     try self.try_reserve(extra);
-    if (memory::size_of<T>() != 0) {
+    if (memory_core::size_of<T>() != 0) {
         unsafe {
-            memory::copy_nonoverlapping(
+            memory_core::copy_nonoverlapping(
                 other.ptr.cast_const(),
                 self.ptr.add(self.count),
                 extra
@@ -610,7 +609,7 @@ type ArrayListIntoIter.Item = T;
 pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T> {
     // Husk ends in a never-dropped slot: transfers backing buffer and `alloc` without running
     // `ArrayList`'s destructor or bumping `AllocRef`'s refcount.
-    var spent = memory::Uninit<ArrayList<T>>.new();
+    var spent = memory_core::Uninit<ArrayList<T>>.new();
     let ptr = self.ptr;
     let count = self.count;
     let room = self.room;
@@ -697,9 +696,9 @@ drop fn ArrayListDrain(self: &mut Self) {
         }
         i += 1;
     }
-    if (self.tail_len > 0 && self.start != self.tail_start && memory::size_of<T>() != 0) {
+    if (self.tail_len > 0 && self.start != self.tail_start && memory_core::size_of<T>() != 0) {
         unsafe {
-            memory::copy(
+            memory_core::copy(
                 self.list.ptr.add(self.tail_start).cast_const(),
                 self.list.ptr.add(self.start),
                 self.tail_len
@@ -719,7 +718,7 @@ pub fn ArrayList.destroy_empty(self: Self) {
 /// Gives back unused capacity: an empty list frees its block, otherwise the block shrinks to
 /// `len()` elements. When the allocator cannot shrink, the list keeps its larger block (D835).
 pub fn ArrayList.shrink_to_fit(self: &mut Self) {
-    if (memory::size_of<T>() == 0 || self.room == self.count) {
+    if (memory_core::size_of<T>() == 0 || self.room == self.count) {
         return;
     }
     // An allocator may refuse to shrink (Allocator.realloc contract): shrink_block then
@@ -736,7 +735,7 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
     let old = try block_layout<T>(self.room);
     if (self.count == 0) {
         unsafe {
-            self.alloc.free(memory::transmute<BytePtr>(self.ptr), old);
+            self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old);
         }
         self.ptr = dangling<T>();
         self.room = 0;
@@ -745,11 +744,11 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
     let wanted = try block_layout<T>(self.count);
     unsafe {
         let block = try self.alloc.realloc(
-            memory::transmute<BytePtr>(self.ptr),
+            memory_core::transmute<BytePtr>(self.ptr),
             old,
             wanted.size()
         );
-        self.ptr = memory::transmute<ElementPtr<T>>(block);
+        self.ptr = memory_core::transmute<ElementPtr<T>>(block);
     }
     self.room = self.count;
     return ok();
@@ -761,7 +760,7 @@ pub fn try_extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>) 
     let n = items.len();
     try list.try_reserve(n);
     unsafe {
-        memory::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
+        memory_core::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
     }
     list.count = list.count + n;
     return ok();
@@ -772,7 +771,7 @@ pub fn extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>) {
     let n = items.len();
     list.reserve(n);
     unsafe {
-        memory::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
+        memory_core::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
     }
     list.count = list.count + n;
 }
@@ -815,7 +814,7 @@ pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails Al
     unsafe {
         // Sound: `try_reserve` made room for `extra` more elements, and an all-zero Plain `T`
         // is a valid value.
-        memory::set_bytes(self.ptr.add(self.count), 0, extra);
+        memory_core::set_bytes(self.ptr.add(self.count), 0, extra);
     }
     self.count = n;
     return ok();
@@ -943,7 +942,7 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
     if (count == 0) {
         return ok(FrozenList<T>.empty_in(list.alloc.clone()));
     }
-    if (memory::size_of<T>() == 0) {
+    if (memory_core::size_of<T>() == 0) {
         list.count = 0;
         unsafe {
             return FrozenList<T>.try_from_ptr_copy(
@@ -1044,14 +1043,14 @@ fn drop_range_and_free<linear T>(
         }
         i = i + 1;
     }
-    if (room == 0 || memory::size_of<T>() == 0) {
+    if (room == 0 || memory_core::size_of<T>() == 0) {
         return;
     }
     // The layout was valid when the block was made, so the error arm never runs.
     match block_layout<T>(room) {
         ok(layout) => {
             unsafe {
-                alloc.free(memory::transmute<BytePtr>(ptr), layout);
+                alloc.free(memory_core::transmute<BytePtr>(ptr), layout);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type
@@ -1062,4 +1061,200 @@ fn drop_range_and_free<linear T>(
 /// zero-sized `T`).
 drop fn ArrayList(self: &mut Self) {
     drop_range_and_free<T>(self.ptr, 0, self.count, self.room, &self.alloc);
+}
+
+
+fn alloc_list_typed_mut<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
+    if (count == 0 || memory_core::size_of<T>() == 0) {
+        return ok(dangling<T>());
+    }
+    let lay = try block_layout<T>(count);
+    let raw = try alloc.alloc(lay);
+    unsafe {
+        return ok(memory_core::transmute<ElementPtr<T>>(raw));
+    }
+}
+
+fn free_list_typed<T>(alloc: &AllocRef, ptr: T*, count: usize) {
+    if (count == 0 || memory_core::size_of<T>() == 0) {
+        return;
+    }
+    match block_layout<T>(count) {
+        ok(lay) => {
+            unsafe {
+                alloc.free(memory_core::transmute<BytePtr>(ptr), lay);
+            }
+        },
+        err(_) => {},
+    }
+}
+
+// ============================================================================
+// FrozenList<T>
+// ============================================================================
+
+/// An immutable heap-allocated contiguous list built from `ArrayList.freeze`.
+pub struct FrozenList<T> impl ops::Index {
+    ptr: T*;
+    count: usize;
+    alloc: AllocRef;
+}
+
+type FrozenList.Output = T;
+
+/// Share invariant: all elements are immutable once frozen and `T: Share`.
+FrozenList<T: Share> impl unsafe Share;
+/// Transfer invariant: uniquely owns its backing buffer and `T: Transfer`.
+FrozenList<T: Transfer> impl unsafe Transfer;
+/// ReloadSafe invariant: owns no code pointers when `T: ReloadSafe`.
+FrozenList<T: ReloadSafe> impl unsafe ReloadSafe;
+
+/// An empty frozen list on the global heap; allocates nothing.
+pub fn FrozenList.empty(): Self {
+    return FrozenList<T>.empty_in(AllocRef.heap());
+}
+
+/// An empty frozen list associated with `allocator`; allocates nothing.
+pub fn FrozenList.empty_in(allocator: AllocRef): Self {
+    return FrozenList<T> { ptr: dangling<T>(), count: 0, alloc: move allocator, };
+}
+
+/// Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`.
+/// Unsafe: `src` must point to `count` valid elements whose ownership transfers on `ok`;
+/// on `AllocError`, nothing is consumed and the buffer is unchanged.
+pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
+    if (count == 0 || memory_core::size_of<T>() == 0) {
+        return ok(
+            FrozenList<T> { ptr: dangling<T>(), count: count, alloc: move allocator, }
+        );
+    }
+    let dst = try alloc_list_typed_mut<T>(&allocator, count);
+    unsafe {
+        memory_core::copy_nonoverlapping(src, dst, count);
+    }
+    return ok(FrozenList<T> { ptr: dst, count: count, alloc: move allocator, });
+}
+
+/// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
+/// previously allocated from `allocator` with `Layout.array<T>(count)`.
+pub unsafe fn FrozenList.from_owned_buffer(ptr: T*, count: usize, allocator: AllocRef): Self {
+    return FrozenList<T> { ptr: ptr, count: count, alloc: move allocator, };
+}
+
+/// The number of stored elements.
+pub fn FrozenList.len(self: &Self): usize {
+    return self.count;
+}
+
+/// True when empty.
+pub fn FrozenList.is_empty(self: &Self): bool {
+    return self.count == 0;
+}
+
+/// The allocator owning the list's block.
+pub fn FrozenList.allocator(self: &Self): &AllocRef from self {
+    return &self.alloc;
+}
+
+/// Returns a read-only `Slice<T>` view over all elements.
+pub fn FrozenList.as_slice(self: &Self): Slice<T> from self {
+    unsafe {
+        return Slice.from_raw_parts(self, self.ptr.cast_const(), self.count);
+    }
+}
+
+/// Returns `&T` at `i`, or `null` when out of bounds.
+pub fn FrozenList.get(self: &Self, i: usize): &T? from self {
+    if (i >= self.count) {
+        return null;
+    }
+    unsafe {
+        return &*self.ptr.add(i).cast_const();
+    }
+}
+
+/// Returns the first element, or `null` when empty.
+pub fn FrozenList.first(self: &Self): &T? from self {
+    return self.get(0);
+}
+
+/// Returns the last element, or `null` when empty.
+pub fn FrozenList.last(self: &Self): &T? from self {
+    if (self.count == 0) {
+        return null;
+    }
+    return self.get(self.count - 1);
+}
+
+/// Indexing `list[i]`; panics when out of bounds.
+pub fn FrozenList.index(self: &Self, i: usize): &T from self {
+    assert(i < self.count, "FrozenList: index out of bounds");
+    unsafe {
+        return &*self.ptr.add(i).cast_const();
+    }
+}
+
+/// Forward / reverse iterator yielding `&T` across a `FrozenList<T>`.
+pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
+    list: &FrozenList<T>;
+    idx: usize;
+    end: usize;
+}
+
+type FrozenListIter.Item = &T;
+type FrozenListIter.BackItem = &T;
+
+/// Returns a double-ended iterator yielding `&T` across `self`.
+pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self {
+    return FrozenListIter<T> { list: self, idx: 0, end: self.count };
+}
+
+/// Returns the next `&T` from the front, or `null` at the end.
+pub fn FrozenListIter.next(self: &mut Self): &T? from self.list {
+    if (self.idx >= self.end) {
+        return null;
+    }
+    let i = self.idx;
+    self.idx = i + 1;
+    return self.list.get(i);
+}
+
+/// Returns the next `&T` from the back, or `null` at the end.
+pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list {
+    if (self.idx >= self.end) {
+        return null;
+    }
+    let e = self.end - 1;
+    self.end = e;
+    return self.list.get(e);
+}
+
+FrozenList<T: ops::Eq> impl ops::Eq;
+
+/// True when two frozen lists have equal length and element-wise equality.
+pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+    if (self.count != other.count) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.count) {
+        if (!self[i].eq(&other[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Drops all elements in order and frees the backing block.
+drop fn FrozenList(self: &mut Self) {
+    var i: usize = 0;
+    while (i < self.count) {
+        unsafe {
+            let elem = self.ptr.add(i).read();
+            discard move elem;
+        }
+        i += 1;
+    }
+    free_list_typed<T>(&self.alloc, self.ptr, self.count);
 }

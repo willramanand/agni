@@ -4,7 +4,7 @@
 module std::crypto::error;
 
 import std::fmt;
-import std::io;
+import std::io::error as io_error;
 import std::string::StringView;
 
 /// Error returned by cryptographic operations. Secret-dependent failures collapse to a single
@@ -16,7 +16,7 @@ pub enum Error impl fmt::Describe, Copy {
     params_out_of_range,
     malformed,
     unsupported,
-    entropy { pub error: io::Error },
+    entropy { pub error: io_error::Error },
 }
 
 /// Human-readable description of a cryptographic error.

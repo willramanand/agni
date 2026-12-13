@@ -4,13 +4,13 @@
 /// round-trips. `to_str` gives a `StringView` only when the bytes are well-formed UTF-8.
 module std::ffi;
 
-import std::collection;
-import std::collection::ArrayList;
+import std::collection::array_list as collection_array_list;
+import std::memory::core as memory_core;
+import std::collection::array_list::ArrayList;
 import std::ffi::cstr::CStr;
 import std::ffi::cstr::WStr;
-import std::memory;
-import std::memory::AllocError;
-import std::memory::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
 import std::string::String;
 import std::string::utf16;
 import std::string::StringView;
@@ -151,7 +151,7 @@ fn c_string_try_from_in_view(text: StringView, allocator: AllocRef): CString fai
 
 // Appends `bytes` and a NUL to `list`, or the allocator's error.
 fn nul_terminated(list: &mut ArrayList<u8>, bytes: Slice<u8>) fails AllocError {
-    try collection::try_extend_from_slice(list, bytes);
+    try collection_array_list::try_extend_from_slice(list, bytes);
     try list.try_push(0);
     return ok();
 }
@@ -167,7 +167,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
         return err(NulError { position: at });
     }
     var list = ArrayList<u8>.new();
-    collection::extend_from_slice(&mut list, text.bytes());
+    collection_array_list::extend_from_slice(&mut list, text.bytes());
     list.push(0);
     return ok(CString { data: move list });
 }
@@ -177,7 +177,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
 pub fn CString.ptr(self: &Self): const c_char* {
     // SAFETY: a u8 and a c_char share size and alignment; the pointer is never written.
     unsafe {
-        return memory::transmute<const c_char*>(self.data.as_slice().as_ptr());
+        return memory_core::transmute<const c_char*>(self.data.as_slice().as_ptr());
     }
 }
 
@@ -284,15 +284,15 @@ pub struct UserData<T: Share> {
 
 /// Boxes `value` on the global heap (`std::memory::alloc`).
 pub fn UserData.new(value: T): Self {
-    let size = memory::size_of<T>();
+    let size = memory_core::size_of<T>();
     var alloc_size = size;
     if (alloc_size == 0) {
         alloc_size = 1;
     }
-    let align = memory::align_of<T>();
-    if let raw = memory::alloc(alloc_size, align) {
+    let align = memory_core::align_of<T>();
+    if let raw = memory_core::alloc(alloc_size, align) {
         unsafe {
-            let typed = memory::transmute<T*>(raw);
+            let typed = memory_core::transmute<T*>(raw);
             typed.write(move value);
         }
         return UserData<T> { ptr: raw };
@@ -304,7 +304,7 @@ pub fn UserData.new(value: T): Self {
 /// Raw opaque pointer to pass as the `void*` context argument of a C callback.
 pub fn UserData.as_raw(self: &Self): void* {
     unsafe {
-        return memory::transmute<void*>(self.ptr);
+        return memory_core::transmute<void*>(self.ptr);
     }
 }
 
@@ -314,20 +314,20 @@ pub fn UserData.as_raw(self: &Self): void* {
 /// mutated/dropped concurrently.
 pub unsafe fn UserData.borrow_raw(raw: void*): &T {
     unsafe {
-        return &*memory::transmute<const T*>(raw);
+        return &*memory_core::transmute<const T*>(raw);
     }
 }
 
 drop fn UserData(self: &mut UserData<T>) {
-    let size = memory::size_of<T>();
+    let size = memory_core::size_of<T>();
     var alloc_size = size;
     if (alloc_size == 0) {
         alloc_size = 1;
     }
-    let align = memory::align_of<T>();
+    let align = memory_core::align_of<T>();
     unsafe {
-        let typed = memory::transmute<T*>(self.ptr);
+        let typed = memory_core::transmute<T*>(self.ptr);
         discard typed.read();
-        memory::free(self.ptr, alloc_size, align);
+        memory_core::free(self.ptr, alloc_size, align);
     }
 }

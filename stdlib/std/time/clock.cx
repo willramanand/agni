@@ -2,8 +2,8 @@
 /// Layer: os.
 module std::time::clock;
 
-import std::sync::AtomicShared;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 import std::time::system::SystemTime;

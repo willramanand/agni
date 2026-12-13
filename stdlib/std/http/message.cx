@@ -6,7 +6,7 @@ module std::http::message;
 
 import std::atomic as atomic;
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::fs::File;
 import std::http::cookie::Cookie;
@@ -23,7 +23,7 @@ import std::http::types::Status;
 import std::http::types::Uri;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io;
+import std::io::stream as io_stream;
 import std::io::buffered::ByteWriter;
 import std::io::error::Error as IoError;
 import std::json::typed::Encode;
@@ -31,10 +31,10 @@ import std::json::typed::encode;
 import std::json::writer::Format;
 import std::json::writer::WriteError;
 import std::json::writer::Writer;
-import std::sync::Mutex;
-import std::sync::Once;
+import std::sync::mutex::Mutex;
+import std::sync::once::Once;
 import std::thread;
-import std::time::Duration;
+import std::time::duration::Duration;
 import std::time::system::DateTime;
 import std::time::system::SystemTime;
 import std::string::String;
@@ -831,7 +831,7 @@ const H1_PENDING_POLL_MS: u64 = 1;
 /// `HEAD`) to `w`. Streams `.file` payloads using a 64 KiB stack buffer and `.stream` payloads using HTTP/1.1 chunked transfer encoding.
 ///
 /// @fails Returns `io::Error` if writing to `w` or reading the underlying `.file` fails.
-pub fn Response.write_to<ref W: io::Write>(
+pub fn Response.write_to<ref W: io_stream::Write>(
     self: &mut Self,
     w: &mut W,
     keep_alive: bool,
@@ -917,7 +917,7 @@ pub fn Response.write_to<ref W: io::Write>(
         append_bytes(&mut head, "Connection: close\r\n\r\n".bytes());
     }
 
-    try io::write_all(w, head.as_slice());
+    try io_stream::write_all(w, head.as_slice());
     if (is_head || no_body_status) {
         return ok();
     }
@@ -927,7 +927,7 @@ pub fn Response.write_to<ref W: io::Write>(
         },
         .bytes { data } => {
             if ((*data).len() > 0) {
-                try io::write_all(w, (*data).as_slice());
+                try io_stream::write_all(w, (*data).as_slice());
             }
             return ok();
         },
@@ -943,7 +943,7 @@ pub fn Response.write_to<ref W: io::Write>(
                 if (got == 0) {
                     return err(IoError { kind: .unexpected_eof, code: 0 });
                 }
-                try io::write_all(w, &chunk[0..got]);
+                try io_stream::write_all(w, &chunk[0..got]);
                 remaining -= got as u64;
             }
             return ok();
@@ -959,9 +959,9 @@ pub fn Response.write_to<ref W: io::Write>(
                     var chunk_head = ArrayList<u8>.new();
                     push_usize_hex(&mut chunk_head, chunk_buf.len());
                     append_bytes(&mut chunk_head, "\r\n".bytes());
-                    try io::write_all(w, chunk_head.as_slice());
-                    try io::write_all(w, chunk_buf.as_slice());
-                    try io::write_all(w, "\r\n".bytes());
+                    try io_stream::write_all(w, chunk_head.as_slice());
+                    try io_stream::write_all(w, chunk_buf.as_slice());
+                    try io_stream::write_all(w, "\r\n".bytes());
                     chunk_buf.clear();
                 } else {
                     // Nothing ready: poll again without burning a core (h1 runs one blocking
@@ -973,11 +973,11 @@ pub fn Response.write_to<ref W: io::Write>(
                 var tail_head = ArrayList<u8>.new();
                 push_usize_hex(&mut tail_head, chunk_buf.len());
                 append_bytes(&mut tail_head, "\r\n".bytes());
-                try io::write_all(w, tail_head.as_slice());
-                try io::write_all(w, chunk_buf.as_slice());
-                try io::write_all(w, "\r\n".bytes());
+                try io_stream::write_all(w, tail_head.as_slice());
+                try io_stream::write_all(w, chunk_buf.as_slice());
+                try io_stream::write_all(w, "\r\n".bytes());
             }
-            try io::write_all(w, "0\r\n\r\n".bytes());
+            try io_stream::write_all(w, "0\r\n\r\n".bytes());
             return ok();
         },
         .upgrade { on_upgrade: _ } => {

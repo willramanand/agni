@@ -4,12 +4,12 @@
 /// Layer: os.
 module std::http::multipart;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io;
+import std::io::stream as io_stream;
 import std::io::error::Error as IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::memory::core as memory;
@@ -483,9 +483,9 @@ struct RawIfaceParts {
     table: usize*;
 }
 
-type DynIoRead = &mut io::Read;
+type DynIoRead = &mut io_stream::Read;
 
-struct RawReadAdapter impl io::Read {
+struct RawReadAdapter impl io_stream::Read {
     data: u8*;
     table: usize*;
 }
@@ -1048,7 +1048,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
 }
 
 /// Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window.
-pub ref struct MultipartReader<ref R: io::Read> {
+pub ref struct MultipartReader<ref R: io_stream::Read> {
     state: MultipartState;
     _marker: R*?;
 }
@@ -1186,7 +1186,7 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
 }
 
 /// A single streaming `multipart/form-data` part yielded by `MultipartReader.next_part()`.
-pub ref struct MultipartPart impl io::Read {
+pub ref struct MultipartPart impl io_stream::Read {
     state: &mut MultipartState;
     name_val: String;
     filename_val: String?;

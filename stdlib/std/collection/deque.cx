@@ -8,11 +8,11 @@
 module std::collection::deque;
 
 import std::iter;
-import std::memory;
-import std::memory::Layout;
-import std::memory::AllocError;
+import std::memory::core as memory_core;
+import std::memory::core::Layout;
+import std::memory::core::AllocError;
 
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
@@ -45,16 +45,16 @@ type Deque.Output = T;
 
 fn dangling<T>(): T* {
     unsafe {
-        return memory::without_provenance<T>(memory::align_of<T>());
+        return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
 }
 
 fn block_layout<T>(count: usize): Layout fails AllocError {
-    let element = memory::size_of<T>();
+    let element = memory_core::size_of<T>();
     if (element != 0 && count > UNBOUNDED / element) {
         return err(AllocError.invalid_layout);
     }
-    return Layout.from_size_align(count * element, memory::align_of<T>());
+    return Layout.from_size_align(count * element, memory_core::align_of<T>());
 }
 
 /// An empty queue on the global heap; allocates nothing until pushed to.
@@ -65,7 +65,7 @@ pub fn Deque.new(): Self {
 /// An empty queue backed by `allocator` (moved in); allocates nothing yet.
 pub fn Deque.using(allocator: AllocRef): Self {
     var room: usize = 0;
-    if (memory::size_of<T>() == 0) {
+    if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
     }
     return Deque<T> {
@@ -155,12 +155,12 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     let raw = try self.alloc.alloc(layout);
     var new_ptr = dangling<T>();
     unsafe {
-        new_ptr = memory::transmute<ElementPtr<T>>(raw);
+        new_ptr = memory_core::transmute<ElementPtr<T>>(raw);
     }
     if (self.count > 0) {
         if (!self.is_wrapped()) {
             unsafe {
-                memory::copy_nonoverlapping(
+                memory_core::copy_nonoverlapping(
                     self.ptr.add(self.head).cast_const(),
                     new_ptr,
                     self.count
@@ -170,12 +170,12 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
             let first_len = self.room - self.head;
             let second_len = self.count - first_len;
             unsafe {
-                memory::copy_nonoverlapping(
+                memory_core::copy_nonoverlapping(
                     self.ptr.add(self.head).cast_const(),
                     new_ptr,
                     first_len
                 );
-                memory::copy_nonoverlapping(
+                memory_core::copy_nonoverlapping(
                     self.ptr.cast_const(),
                     new_ptr.add(first_len),
                     second_len
@@ -187,7 +187,7 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
         match block_layout<T>(self.room) {
             ok(old_lay) => {
                 unsafe {
-                    self.alloc.free(memory::transmute<BytePtr>(self.ptr), old_lay);
+                    self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old_lay);
                 }
             },
             err(_e) => {}, // fallback: error translated to domain error type
@@ -238,7 +238,7 @@ pub fn Deque.try_push_front(self: &mut Self, value: T) fails AllocError {
     if (self.count == self.room) {
         try self.try_reserve(1);
     }
-    if (memory::size_of<T>() != 0) {
+    if (memory_core::size_of<T>() != 0) {
         if (self.head == 0) {
             self.head = self.room - 1;
         } else {
@@ -257,7 +257,7 @@ pub fn Deque.push_front(self: &mut Self, value: T) {
     if (self.count == self.room) {
         self.reserve(1);
     }
-    if (memory::size_of<T>() != 0) {
+    if (memory_core::size_of<T>() != 0) {
         if (self.head == 0) {
             self.head = self.room - 1;
         } else {
@@ -276,7 +276,7 @@ pub fn Deque.pop_front(self: &mut Self): T? {
         return null;
     }
     let slot = self.head;
-    if (memory::size_of<T>() != 0) {
+    if (memory_core::size_of<T>() != 0) {
         self.head += 1;
         if (self.head == self.room) {
             self.head = 0;
@@ -365,7 +365,7 @@ pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T from self {
 /// Exchanges elements at logical indices `i` and `j`; panics unless both `< len()`.
 pub fn Deque.swap(self: &mut Self, i: usize, j: usize) {
     assert(i < self.count && j < self.count, "Deque::swap: index out of bounds");
-    if (i == j || memory::size_of<T>() == 0) {
+    if (i == j || memory_core::size_of<T>() == 0) {
         return;
     }
     let pi = self.phys(i);
@@ -403,7 +403,7 @@ pub fn Deque.clear(self: &mut Self) {
 /// Keeps only the elements where `keep(&elem)` is true, preserving order. Never allocates.
 pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
     let orig = self.count;
-    let zst = memory::size_of<T>() == 0;
+    let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
     var write: usize = 0;
     while (read < orig) {
@@ -416,7 +416,7 @@ pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
             if (write != read && !zst) {
                 let dst = self.phys(write);
                 unsafe {
-                    memory::copy_nonoverlapping(
+                    memory_core::copy_nonoverlapping(
                         self.ptr.add(src).cast_const(),
                         self.ptr.add(dst),
                         1
@@ -474,7 +474,7 @@ pub ref struct DequeSlices<T> impl Copy {
 
 /// Returns two read-only slices covering all elements in order (`DequeSlices`).
 pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self {
-    if (self.count == 0 || memory::size_of<T>() == 0 || !self.is_wrapped()) {
+    if (self.count == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
         unsafe {
             return DequeSlices<T> {
                 first: Slice.from_raw_parts(
@@ -514,7 +514,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
     let p = self.ptr;
     let h = self.head;
     let r = self.room;
-    if (n == 0 || memory::size_of<T>() == 0 || !self.is_wrapped()) {
+    if (n == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
         unsafe {
             let whole = SliceMut.from_raw_parts_mut(self, p.add(h), n);
             let cut = slice::split_at_mut<T>(move whole, n);
@@ -533,7 +533,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
 /// Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are
 /// contiguous, returning a single writable slice over them (Rust `VecDeque::make_contiguous`).
 pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
-    if (self.count == 0 || memory::size_of<T>() == 0) {
+    if (self.count == 0 || memory_core::size_of<T>() == 0) {
         self.head = 0;
         unsafe {
             return SliceMut.from_raw_parts_mut(self, self.ptr, self.count);
@@ -545,12 +545,12 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
         let free = self.room - self.count;
         if (free >= first_len) {
             unsafe {
-                memory::copy(
+                memory_core::copy(
                     self.ptr.cast_const(),
                     self.ptr.add(first_len),
                     second_len
                 );
-                memory::copy_nonoverlapping(
+                memory_core::copy_nonoverlapping(
                     self.ptr.add(self.head).cast_const(),
                     self.ptr,
                     first_len
@@ -558,7 +558,7 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
             }
         } else {
             unsafe {
-                memory::copy(
+                memory_core::copy(
                     self.ptr.add(self.head).cast_const(),
                     self.ptr.add(second_len),
                     first_len
@@ -581,7 +581,7 @@ pub fn Deque.rotate_left(self: &mut Self, mid: usize) {
     if (mid == 0 || mid == self.count || self.count <= 1) {
         return;
     }
-    if (self.count == self.room && memory::size_of<T>() != 0) {
+    if (self.count == self.room && memory_core::size_of<T>() != 0) {
         self.head = self.phys(mid);
         return;
     }
@@ -599,7 +599,7 @@ pub fn Deque.rotate_right(self: &mut Self, k: usize) {
 
 /// Shrinks or frees unused capacity down to `len()` elements when the allocator supports it.
 pub fn Deque.shrink_to_fit(self: &mut Self) {
-    if (memory::size_of<T>() == 0 || self.room == self.count) {
+    if (memory_core::size_of<T>() == 0 || self.room == self.count) {
         return;
     }
     match self.shrink_block() {
@@ -612,7 +612,7 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
     if (self.count == 0) {
         let old = try block_layout<T>(self.room);
         unsafe {
-            self.alloc.free(memory::transmute<BytePtr>(self.ptr), old);
+            self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old);
         }
         self.ptr = dangling<T>();
         self.head = 0;
@@ -624,10 +624,10 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
     let raw = try self.alloc.alloc(new_lay);
     var new_ptr = dangling<T>();
     unsafe {
-        new_ptr = memory::transmute<ElementPtr<T>>(raw);
+        new_ptr = memory_core::transmute<ElementPtr<T>>(raw);
     }
     unsafe {
-        memory::copy_nonoverlapping(
+        memory_core::copy_nonoverlapping(
             self.ptr.add(self.head).cast_const(),
             new_ptr,
             self.count
@@ -636,7 +636,7 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
     match block_layout<T>(self.room) {
         ok(old_lay) => {
             unsafe {
-                self.alloc.free(memory::transmute<BytePtr>(self.ptr), old_lay);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old_lay);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type
@@ -759,13 +759,13 @@ drop fn Deque(self: &mut Self) {
         }
         i += 1;
     }
-    if (self.room == 0 || memory::size_of<T>() == 0) {
+    if (self.room == 0 || memory_core::size_of<T>() == 0) {
         return;
     }
     match block_layout<T>(self.room) {
         ok(lay) => {
             unsafe {
-                self.alloc.free(memory::transmute<BytePtr>(self.ptr), lay);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), lay);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type

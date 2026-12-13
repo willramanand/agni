@@ -9,7 +9,7 @@
 module std::http::h2;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::Reason;
@@ -30,21 +30,21 @@ import std::http::types::ServerLimits;
 import std::http::types::Uri;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io;
+import std::io::stream as io_stream;
 import std::io::error::Error as IoError;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
-import std::sync::Once;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
+import std::sync::once::Once;
 import std::sys::vendor::nghttp2;
 import std::task::poll;
 import std::thread;
 
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 const H2_MAX_UPGRADE_RX_BYTES: usize = 16777216;
 const H2_MAX_UPGRADE_TX_BYTES: usize = 4194304;
@@ -1719,7 +1719,7 @@ const H2_COALESCE_BYTES: usize = 16384;
 // cap is written whole). Frames are gathered in `buf` and written in ~`H2_COALESCE_BYTES`
 // pieces. `capped` = more may be pending: the caller runs its loop checks and flushes again
 // without waiting on a read.
-fn flush_h2_send<S: io::Write>(
+fn flush_h2_send<S: io_stream::Write>(
     session: nghttp2::nghttp2_session*?,
     w: &mut S,
     buf: &mut ArrayList<u8>
@@ -1753,7 +1753,7 @@ fn flush_h2_send<S: io::Write>(
                 // instead of through the buffer: no copy for bulk DATA.
                 if (slice.len() >= H2_COALESCE_BYTES) {
                     if (!buf.is_empty()) {
-                        match io::write_all(w, buf.as_slice()) {
+                        match io_stream::write_all(w, buf.as_slice()) {
                             ok() => {},
                             err(_) => {
                                 return .failed;
@@ -1761,7 +1761,7 @@ fn flush_h2_send<S: io::Write>(
                         }
                         buf.clear();
                     }
-                    match io::write_all(w, slice) {
+                    match io_stream::write_all(w, slice) {
                         ok() => {},
                         err(_) => {
                             return .failed;
@@ -1773,7 +1773,7 @@ fn flush_h2_send<S: io::Write>(
             }
         }
         if (buf.len() >= H2_COALESCE_BYTES) {
-            match io::write_all(w, buf.as_slice()) {
+            match io_stream::write_all(w, buf.as_slice()) {
                 ok() => {},
                 err(_) => {
                     return .failed;
@@ -1783,7 +1783,7 @@ fn flush_h2_send<S: io::Write>(
         }
     }
     if (!buf.is_empty()) {
-        match io::write_all(w, buf.as_slice()) {
+        match io_stream::write_all(w, buf.as_slice()) {
             ok() => {},
             err(_) => {
                 return .failed;
@@ -1966,7 +1966,7 @@ struct H2AsyncDone {
 
 const H2_FAST_WAIT_US: u64 = 500;
 
-fn dispatch_h2_batch_async<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, R: Fn(
+fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, R: Fn(
     &mut S
 ): bool, E: Fn(&ServerEvent): void>(
     session: nghttp2::nghttp2_session*?,
@@ -2117,7 +2117,7 @@ fn submit_shutdown_goaway(session: nghttp2::nghttp2_session*?) {
     }
 }
 
-fn serve_h2_conn_core<S: io::Read + io::Write, G: Fn(): bool, R: Fn(&mut S): bool, D: FnMut(
+fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: Fn(&mut S): bool, D: FnMut(
     nghttp2::nghttp2_session*?,
     &mut H2ConnState,
     &mut S,
@@ -2536,7 +2536,7 @@ fn serve_h2_conn_core<S: io::Read + io::Write, G: Fn(): bool, R: Fn(&mut S): boo
 /// (e.g. `TcpStream.read_ready`, plus `TlsStream.has_buffered_input` over TLS). During a bulk
 /// send it lets peer frames (RST_STREAM, PING, WINDOW_UPDATE) in between bounded flushes; a probe
 /// that always says `false` defers them until the send stalls on flow control.
-pub fn serve_h2_conn<S: io::Read + io::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
+pub fn serve_h2_conn<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
     &mut S
 ): bool>(
     stream: &mut S,
@@ -2559,7 +2559,7 @@ pub fn serve_h2_conn<S: io::Read + io::Write, F: Fn(Request): Response, G: Fn():
 
 /// Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol
 /// observability events to `on_event`.
-pub fn serve_h2_conn_with_events<S: io::Read + io::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
+pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
     &mut S
 ): bool, E: Fn(&ServerEvent): void>(
     stream: &mut S,
@@ -2614,7 +2614,7 @@ pub fn serve_h2_conn_with_events<S: io::Read + io::Write, F: Fn(Request): Respon
 /// on `stream` so completed worker responses are drained and flushed promptly while the peer sends
 /// no further frames; `limits.read_timeout` still bounds idle connections when nothing is in flight.
 /// `input_ready` behaves as in `serve_h2_conn`.
-pub fn serve_h2_conn_shared<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
+pub fn serve_h2_conn_shared<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
     &mut S
 ): bool>(
     stream: &mut S,
@@ -2636,7 +2636,7 @@ pub fn serve_h2_conn_shared<S: io::Read + io::Write, F: Fn(Request): Response + 
 }
 
 /// Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`.
-pub fn serve_h2_conn_shared_with_events<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
+pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
     &mut S
 ): bool, E: Fn(&ServerEvent): void>(
     stream: &mut S,
@@ -2673,7 +2673,7 @@ pub fn serve_h2_conn_shared_with_events<S: io::Read + io::Write, F: Fn(Request):
 
 /// Std-internal shared worker-pool HTTP/2 (`h2`) connection loop woken by `waker` and gated by
 /// `wait_read` (eliminates short `read_timeout` polling in `std::http::server`).
-pub(pkg) fn serve_h2_conn_shared_with_poller<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
+pub(pkg) fn serve_h2_conn_shared_with_poller<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
     &mut S
 ): bool, Q: FnMut(&mut S, bool, bool, bool, bool, bool, Instant, Instant?): bool, E: Fn(
     &ServerEvent

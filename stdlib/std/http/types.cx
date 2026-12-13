@@ -3,14 +3,14 @@
 /// Layer: coll.
 module std::http::types;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Reason;
 import std::fmt;
-import std::io;
+import std::io::error as io_error;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 /// HTTP request methods defined by RFC 9110.
 pub enum Method: u8 impl fmt::Describe, Copy {
@@ -244,7 +244,7 @@ pub fn HttpError.with_detail(kind: HttpErrorKind, detail: StringView): Self {
 }
 
 /// Converts a transport `std::io::Error` into an `HttpError`.
-pub fn HttpError.from_io(err_val: io::Error): Self {
+pub fn HttpError.from_io(err_val: io_error::Error): Self {
     return match err_val.kind {
         .cancelled => HttpError.of(.cancelled),
         _ => HttpError { kind: .io, detail: String.from(err_val.description()) },

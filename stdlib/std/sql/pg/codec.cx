@@ -13,7 +13,7 @@
 /// Layer: os.
 module std::sql::pg::codec;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::encoding::hex;
 import std::memory::core as memory;
 import std::reflect::type_id;
@@ -38,7 +38,7 @@ import std::string::float as str_float;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
-import std::time::DateTime;
+import std::time::system::DateTime;
 
 /// PostgreSQL type OID for `bool`.
 pub const OID_BOOL: u32 = 16;

@@ -7,13 +7,13 @@
 /// Layer: os.
 module std::sql::async_sql::pg;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto;
 import std::fs;
-import std::io;
+import std::io::error as io_error_;
 import std::memory::core as memory;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
 import std::net::async_tcp::AsyncIoResult;
@@ -100,8 +100,8 @@ import std::string::utf8;
 import std::sync::arc::AtomicShared;
 import std::task;
 import std::task::timer;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Identifies a boxed asynchronous PostgreSQL driver.
 pub(pkg) const ASYNC_PG_DRIVER_TAG: u32 = 1;
@@ -156,11 +156,11 @@ fn AsyncPgTlsStream.poll_write(
     return self.inner.poll_write(cx, bytes);
 }
 
-fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io_error_::Error?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -562,7 +562,7 @@ async fn open_async_state_owned(var cfg: PgConfig): PgConnectState fails SqlErro
         return err(io_err("PostgreSQL host resolved to no addresses", 0));
     }
     var tcp_opt: AsyncTcpStream? = null;
-    var last_err: io::Error? = null;
+    var last_err: io_error_::Error? = null;
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {

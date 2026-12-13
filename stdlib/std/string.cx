@@ -10,10 +10,10 @@
 /// program with `P0009` ("String: allocation failed") when the allocator fails.
 module std::string;
 
-import std::memory::AllocError;
-import std::memory::AllocRef;
-import std::collection;
-import std::collection::ArrayList;
+import std::memory::core::AllocError;
+import std::memory::alloc_ref::AllocRef;
+import std::collection::array_list as collection_array_list;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
@@ -231,7 +231,7 @@ pub fn String.reserve(self: &mut Self, additional: usize) {
 pub fn String.try_push(self: &mut Self, c: char) fails AllocError {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(c, &mut encoded);
-    return collection::try_extend_from_slice(&mut self.bytes, (&encoded)[0..n]);
+    return collection_array_list::try_extend_from_slice(&mut self.bytes, (&encoded)[0..n]);
 }
 
 /// `try_push`; stops the program when the allocator fails.
@@ -250,7 +250,7 @@ pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocErr
 }
 
 fn String.try_push_view(self: &mut Self, text: StringView) fails AllocError {
-    return collection::try_extend_from_slice(&mut self.bytes, text.bytes());
+    return collection_array_list::try_extend_from_slice(&mut self.bytes, text.bytes());
 }
 
 /// `try_push_str`; stops the program when the allocator fails.
@@ -279,11 +279,11 @@ pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails Alloc
     while (at < bytes.len()) {
         let rest = bytes[at..bytes.len()];
         if let error = utf8::first_error(rest) {
-            collection::extend_from_slice(&mut self.bytes, rest[0..error.offset]);
-            collection::extend_from_slice(&mut self.bytes, (&replacement)[0..3]);
+            collection_array_list::extend_from_slice(&mut self.bytes, rest[0..error.offset]);
+            collection_array_list::extend_from_slice(&mut self.bytes, (&replacement)[0..3]);
             at = at + error.offset + utf8::maximal_subpart(bytes, at + error.offset);
         } else {
-            collection::extend_from_slice(&mut self.bytes, rest);
+            collection_array_list::extend_from_slice(&mut self.bytes, rest);
             at = bytes.len();
         }
     }

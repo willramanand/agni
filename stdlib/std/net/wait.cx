@@ -18,12 +18,12 @@ module std::net::wait;
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::Reason;
-import std::io;
-import std::memory;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
 pub import std::os::wait::WaitOutcome;
-import std::sync::AtomicShared;
-import std::sync::Mutex;
-import std::time::Instant;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
+import std::time::instant::Instant;
 
 /// What `wait` waits for on the socket.
 pub enum Interest impl Copy {
@@ -161,8 +161,8 @@ fn interest_events(interest: Interest): i16 {
 
 // One poll over the socket and, when present, the wake object: (socket ready, wake ready). An
 // interrupted (EINTR) poll reports neither.
-fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, bool) fails io::Error {
-    var pair = memory::c_zeroed<PollPair>();
+fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, bool) fails io_error::Error {
+    var pair = memory_core::c_zeroed<PollPair>();
     var count: u32 = 1;
     @target::os("windows") {
         pair.sock.fd = sock;
@@ -180,7 +180,7 @@ fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, 
         if (rc < 0) {
             // SAFETY: no pointers.
             unsafe {
-                return err(io::Error.from_os(wsa_get_last_error()));
+                return err(io_error::Error.from_os(wsa_get_last_error()));
             }
         }
     }
@@ -202,7 +202,7 @@ fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, 
             if (code == EINTR) {
                 return ok((false, false));
             }
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         }
     }
     return ok((pair.sock.revents != 0, count == 2 && pair.wake.revents != 0));
@@ -228,7 +228,7 @@ fn outcome_of(r: Reason): WaitOutcome {
 /// ```
 ///
 /// @fails Returns `io::Error` if the OS poll fails or the wake object cannot be created.
-pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io::Error {
+pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io_error::Error {
     if let r = ctx.reason() {
         return ok(outcome_of(r));
     }
@@ -277,7 +277,7 @@ pub fn diagnostic_has_wake(ctx: &Context): bool {
 /// first wait that makes it (no lost wakeup).
 ///
 /// @fails Returns `io::Error` if the wake object cannot be created or the poll fails.
-pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io::Error {
+pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io_error::Error {
     if let h = try ctx.wake_socket() {
         let r = try poll_once(h, interest_events(.readable), null, 0);
         return ok(r.0);
@@ -308,7 +308,7 @@ pub(pkg) struct Interrupter {
 /// A waiter with its own wake object (created here, so a failure shows at once).
 ///
 /// @fails Returns `io::Error` if the wake object cannot be created.
-pub(pkg) fn Waiter.new(): Waiter fails io::Error {
+pub(pkg) fn Waiter.new(): Waiter fails io_error::Error {
     let src = CancelSource.new();
     discard try src.context().wake_socket();
     return ok(Waiter { cur: AtomicShared.new(Mutex<CancelSource>.new(move src)) });
@@ -328,14 +328,14 @@ fn Waiter.consume(self: &Self): bool {
         if (guard.get().context().reason() == null) {
             return false;
         }
-        old = memory::replace(guard.get_mut(), CancelSource.new());
+        old = memory_core::replace(guard.get_mut(), CancelSource.new());
     }
     old = null;
     return true;
 }
 
 /// Whether an interrupt is pending; consumes it. Never blocks.
-pub(pkg) fn Waiter.take_interrupt(self: &Self): bool fails io::Error {
+pub(pkg) fn Waiter.take_interrupt(self: &Self): bool fails io_error::Error {
     return ok(self.consume());
 }
 
@@ -343,7 +343,7 @@ pub(pkg) fn Waiter.take_interrupt(self: &Self): bool fails io::Error {
 /// `Interrupter` fires (`cancelled`, consumed). A pending interrupt wins over readiness.
 ///
 /// @fails Returns `io::Error` if the OS poll fails or a fresh wake object cannot be created.
-pub(pkg) fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io::Error {
+pub(pkg) fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::Error {
     var ctx = Context.none();
     {
         var guard = self.cur.get().lock();
@@ -388,7 +388,7 @@ pub struct DiagnosticInterrupter {
 /// Diagnostics only: `Waiter.new`.
 ///
 /// @fails Returns `io::Error` if the wake object cannot be created.
-pub fn DiagnosticWaiter.new(): DiagnosticWaiter fails io::Error {
+pub fn DiagnosticWaiter.new(): DiagnosticWaiter fails io_error::Error {
     return ok(DiagnosticWaiter { w: try Waiter.new() });
 }
 
@@ -400,14 +400,14 @@ pub fn DiagnosticWaiter.interrupter(self: &Self): DiagnosticInterrupter {
 /// Diagnostics only: `Waiter.take_interrupt`.
 ///
 /// @fails Never in practice (kept for the `Waiter` signature).
-pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io::Error {
+pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io_error::Error {
     return self.w.take_interrupt();
 }
 
 /// Diagnostics only: `Waiter.wait`.
 ///
 /// @fails Returns `io::Error` if the OS poll fails or a fresh wake object cannot be created.
-pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io::Error {
+pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::Error {
     return self.w.wait(sock, interest, deadline);
 }
 

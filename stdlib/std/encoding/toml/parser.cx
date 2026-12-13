@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::encoding::toml::parser;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::encoding::toml::error::TomlError;
 import std::encoding::toml::error::TomlErrorKind;
 import std::encoding::toml::error::TomlOptions;
@@ -193,7 +193,7 @@ fn append_slice_bounded(
     if (src.len() > max_len || buf.len() > max_len - src.len()) {
         return err(err_mod::err_at(bytes, .string_too_long, err_pos));
     }
-    match collection::try_extend_from_slice(buf, src) {
+    match collection_array_list::try_extend_from_slice(buf, src) {
         ok() => {
             return ok();
         },

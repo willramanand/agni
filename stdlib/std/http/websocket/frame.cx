@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::http::websocket::frame;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::http::websocket::error::MAX_CONTROL_PAYLOAD;
 import std::http::websocket::error::WsError;
 import std::http::websocket::error::WsErrorKind;

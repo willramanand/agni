@@ -4,7 +4,7 @@
 module std::compress::error;
 
 import std::fmt;
-import std::io;
+import std::io::error as io_error;
 import std::string::StringView;
 
 /// Error returned by `std::compress` codecs when decoding or encoding fails.
@@ -14,7 +14,7 @@ pub enum Error impl fmt::Describe, Copy {
     limit_exceeded,
     checksum_mismatch,
     unsupported,
-    io { pub error: io::Error },
+    io { pub error: io_error::Error },
 }
 
 /// Human-readable description of a compression error.

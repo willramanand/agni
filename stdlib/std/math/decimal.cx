@@ -9,7 +9,7 @@
 /// Layer: coll.
 module std::math::decimal;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;

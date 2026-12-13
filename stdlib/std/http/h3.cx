@@ -9,8 +9,8 @@
 module std::http::h3;
 
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::collection::Map;
+import std::collection::array_list::ArrayList;
+import std::collection::hash_map::Map;
 import std::context::Canceller;
 import std::context::CancelSource;
 import std::context::Context;
@@ -35,16 +35,19 @@ import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::memory::core as memory;
 import std::net::addr as net;
-import std::net::quic;
+import std::net::quic::endpoint as quic_endpoint;
+import std::net::quic::engine as quic_engine;
+import std::net::quic::error as quic_error;
+import std::net::quic::tls as quic_tls;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 import std::task::poll;
 import std::thread;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// ALPN identifier negotiated for HTTP/3 over QUIC v1 (RFC 9114 §3.1).
 pub const H3_ALPN: StringView = "h3";
@@ -118,17 +121,17 @@ pub fn alt_svc_value(port: u16, max_age_secs: u64): String {
 /// Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol.
 ///
 /// @fails Returns `quic::Error` if configuration initialization fails.
-pub fn server_config(identity: quic::Identity): quic::ServerConfig fails quic::Error {
+pub fn server_config(identity: quic_tls::Identity): quic_tls::ServerConfig fails quic_error::Error {
     let alpn: StringView[1] = [H3_ALPN];
-    return quic::ServerConfig.new(move identity, &alpn[..]);
+    return quic_tls::ServerConfig.new(move identity, &alpn[..]);
 }
 
 /// Builds a `quic::ClientConfig` advertising the `"h3"` ALPN protocol with `trust`.
 ///
 /// @fails Returns `quic::Error` if configuration initialization fails.
-pub fn client_config(trust: quic::Trust): quic::ClientConfig fails quic::Error {
+pub fn client_config(trust: quic_tls::Trust): quic_tls::ClientConfig fails quic_error::Error {
     let alpn: StringView[1] = [H3_ALPN];
-    return quic::ClientConfig.new(move trust, &alpn[..]);
+    return quic_tls::ClientConfig.new(move trust, &alpn[..]);
 }
 
 fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
@@ -283,9 +286,9 @@ fn parse_frame_header(buf: Slice<u8>, pos: &mut usize): (u64, u64)? {
 // Reads at most `max_bytes` from `stream` into `dst`; returns the count read (null on engine error).
 // Leaving bytes in the QUIC receive buffer withholds flow-control credit (backpressure).
 fn read_stream_bounded(
-    eng: &mut quic::Engine,
-    conn: quic::ConnId,
-    stream: quic::StreamId,
+    eng: &mut quic_engine::Engine,
+    conn: quic_error::ConnId,
+    stream: quic_error::StreamId,
     dst: &mut ArrayList<u8>,
     max_bytes: usize
 ): usize? {
@@ -315,9 +318,9 @@ fn read_stream_bounded(
 // Reads and drops everything readable on `stream` without accumulating it (QPACK streams of a
 // static-only decoder, unknown streams). Returns `true` once the peer finished the stream.
 fn discard_stream_bytes(
-    eng: &mut quic::Engine,
-    conn: quic::ConnId,
-    stream: quic::StreamId
+    eng: &mut quic_engine::Engine,
+    conn: quic_error::ConnId,
+    stream: quic_error::StreamId
 ): bool {
     var scratch: u8[4096] = [0; 4096];
     while (true) {
@@ -424,12 +427,12 @@ fn validate_settings_payload(payload: Slice<u8>): u64? {
 }
 
 struct H3UniStream {
-    stream: quic::StreamId;
+    stream: quic_error::StreamId;
     buf: ArrayList<u8>;
 }
 
 struct H3ReqStream {
-    stream: quic::StreamId;
+    stream: quic_error::StreamId;
     phase: u8; // 0 = awaiting HEADERS, 1 = reading DATA / trailers, 2 = error
     fin_seen: bool;
     err_status: u16;
@@ -461,7 +464,7 @@ fn placeholder_uri(): Uri {
     };
 }
 
-fn H3ReqStream.new(stream: quic::StreamId): Self {
+fn H3ReqStream.new(stream: quic_error::StreamId): Self {
     return H3ReqStream {
         stream: stream,
         phase: 0,
@@ -708,15 +711,15 @@ enum H3OutboundKind {
 }
 
 struct H3OutboundStream {
-    stream: quic::StreamId;
+    stream: quic_error::StreamId;
     kind: H3OutboundKind;
 }
 
 struct H3ServerConn {
-    conn: quic::ConnId;
+    conn: quic_error::ConnId;
     remote_str: String;
     ctrl_out_opened: bool;
-    ctrl_out_stream: quic::StreamId;
+    ctrl_out_stream: quic_error::StreamId;
     ctrl_in_stream: i64?;
     ctrl_in_buf: ArrayList<u8>;
     ctrl_in_pos: usize;
@@ -725,9 +728,9 @@ struct H3ServerConn {
     qpack_enc_stream: i64?;
     qpack_dec_stream: i64?;
     uni_streams: ArrayList<H3UniStream>;
-    uni_index: Map<quic::StreamId, usize>;
+    uni_index: Map<quic_error::StreamId, usize>;
     req_streams: ArrayList<H3ReqStream>;
-    req_index: Map<quic::StreamId, usize>;
+    req_index: Map<quic_error::StreamId, usize>;
     outbound_streams: ArrayList<H3OutboundStream>;
     goaway_sent: bool;
     /// Highest client bidi stream id accepted so far (-1 = none).
@@ -736,12 +739,12 @@ struct H3ServerConn {
     goaway_id: i64;
 }
 
-fn H3ServerConn.new(conn: quic::ConnId, remote: net::SocketAddr): Self {
+fn H3ServerConn.new(conn: quic_error::ConnId, remote: net::SocketAddr): Self {
     return H3ServerConn {
         conn: conn,
         remote_str: remote.to_string(),
         ctrl_out_opened: false,
-        ctrl_out_stream: quic::StreamId.from_raw(-1),
+        ctrl_out_stream: quic_error::StreamId.from_raw(-1),
         ctrl_in_stream: null,
         ctrl_in_buf: ArrayList<u8>.new(),
         ctrl_in_pos: 0,
@@ -750,9 +753,9 @@ fn H3ServerConn.new(conn: quic::ConnId, remote: net::SocketAddr): Self {
         qpack_enc_stream: null,
         qpack_dec_stream: null,
         uni_streams: ArrayList<H3UniStream>.new(),
-        uni_index: Map<quic::StreamId, usize>.new(),
+        uni_index: Map<quic_error::StreamId, usize>.new(),
         req_streams: ArrayList<H3ReqStream>.new(),
-        req_index: Map<quic::StreamId, usize>.new(),
+        req_index: Map<quic_error::StreamId, usize>.new(),
         outbound_streams: ArrayList<H3OutboundStream>.new(),
         goaway_sent: false,
         last_stream_id: -1,
@@ -760,7 +763,7 @@ fn H3ServerConn.new(conn: quic::ConnId, remote: net::SocketAddr): Self {
     };
 }
 
-fn find_conn_idx(conn_index: &Map<quic::ConnId, usize>, conn: quic::ConnId): usize? {
+fn find_conn_idx(conn_index: &Map<quic_error::ConnId, usize>, conn: quic_error::ConnId): usize? {
     if let p = (*conn_index).get(&conn) {
         return *p;
     }
@@ -769,7 +772,7 @@ fn find_conn_idx(conn_index: &Map<quic::ConnId, usize>, conn: quic::ConnId): usi
 
 fn remove_conn_at(
     conns: &mut ArrayList<H3ServerConn>,
-    conn_index: &mut Map<quic::ConnId, usize>,
+    conn_index: &mut Map<quic_error::ConnId, usize>,
     idx: usize
 ) {
     let removed = conns.swap_remove(idx);
@@ -779,7 +782,7 @@ fn remove_conn_at(
     }
 }
 
-fn find_uni_idx(sc: &H3ServerConn, stream: quic::StreamId): usize? {
+fn find_uni_idx(sc: &H3ServerConn, stream: quic_error::StreamId): usize? {
     if let p = sc.uni_index.get(&stream) {
         return *p;
     }
@@ -795,7 +798,7 @@ fn remove_uni_at(sc: &mut H3ServerConn, idx: usize): H3UniStream {
     return move removed;
 }
 
-fn find_req_idx(sc: &H3ServerConn, stream: quic::StreamId): usize? {
+fn find_req_idx(sc: &H3ServerConn, stream: quic_error::StreamId): usize? {
     if let p = sc.req_index.get(&stream) {
         return *p;
     }
@@ -812,9 +815,9 @@ fn remove_req_at(sc: &mut H3ServerConn, idx: usize): H3ReqStream {
 }
 
 fn read_all_stream_bytes(
-    eng: &mut quic::Engine,
-    conn: quic::ConnId,
-    stream: quic::StreamId,
+    eng: &mut quic_engine::Engine,
+    conn: quic_error::ConnId,
+    stream: quic_error::StreamId,
     dst: &mut ArrayList<u8>
 ): bool {
     var scratch: u8[8192] = [0; 8192];
@@ -975,7 +978,7 @@ fn build_h3_response_headers(resp: &Response): ArrayList<QpackHeader> {
 
 const H3_STREAM_PACING_HIGH_WATER: usize = 65536;
 
-fn pump_outbound_streams(eng: &mut quic::Engine, sc: &mut H3ServerConn) {
+fn pump_outbound_streams(eng: &mut quic_engine::Engine, sc: &mut H3ServerConn) {
     var i: usize = 0;
     while (i < sc.outbound_streams.len()) {
         let sid = sc.outbound_streams[i].stream;
@@ -1091,9 +1094,9 @@ fn pump_outbound_streams(eng: &mut quic::Engine, sc: &mut H3ServerConn) {
 }
 
 fn start_h3_response(
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     sc: &mut H3ServerConn,
-    stream: quic::StreamId,
+    stream: quic_error::StreamId,
     resp: Response,
     is_head: bool
 ) {
@@ -1164,15 +1167,15 @@ fn error_response_for_h3(status: u16, detail: StringView): Response {
 }
 
 struct H3WorkItem {
-    conn: quic::ConnId;
-    stream: quic::StreamId;
+    conn: quic_error::ConnId;
+    stream: quic_error::StreamId;
     is_head: bool;
     req: Request;
 }
 
 struct H3DoneItem {
-    conn: quic::ConnId;
-    stream: quic::StreamId;
+    conn: quic_error::ConnId;
+    stream: quic_error::StreamId;
     is_head: bool;
     resp: Response;
 }
@@ -1246,7 +1249,7 @@ fn h3_worker_loop(app: &AtomicShared<H3Service>, shared: &AtomicShared<H3WorkerS
 
 fn finish_server_req_stream(
     app: &H3Service,
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     sc: &mut H3ServerConn,
     r_idx: usize,
     ready: &mut ArrayList<H3WorkItem>
@@ -1287,9 +1290,9 @@ fn finish_server_req_stream(
 }
 
 fn handle_uni_stream_data(
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     sc: &mut H3ServerConn,
-    stream: quic::StreamId
+    stream: quic_error::StreamId
 ) {
     if let cid = sc.ctrl_in_stream {
         if (cid == stream.raw) {
@@ -1449,9 +1452,9 @@ fn handle_uni_stream_data(
 }
 
 fn handle_bidi_stream_open(
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     sc: &mut H3ServerConn,
-    stream: quic::StreamId
+    stream: quic_error::StreamId
 ) {
     if (!stream.is_client_initiated()) {
         return;
@@ -1474,9 +1477,9 @@ fn handle_bidi_stream_open(
 
 fn handle_bidi_stream_data(
     app: &H3Service,
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     sc: &mut H3ServerConn,
-    stream: quic::StreamId,
+    stream: quic_error::StreamId,
     ready: &mut ArrayList<H3WorkItem>
 ) {
     if (!stream.is_client_initiated()) {
@@ -1558,7 +1561,7 @@ fn total_active_work(conns: &ArrayList<H3ServerConn>, in_flight: usize): usize {
     return total;
 }
 
-fn goaways_sent(eng: &mut quic::Engine, conns: &ArrayList<H3ServerConn>): bool {
+fn goaways_sent(eng: &mut quic_engine::Engine, conns: &ArrayList<H3ServerConn>): bool {
     var i: usize = 0;
     while (i < (*conns).len()) {
         let c = &(*conns)[i];
@@ -1581,7 +1584,7 @@ fn any_outbound_streams(conns: &ArrayList<H3ServerConn>): bool {
     return false;
 }
 
-fn remove_outbound_stream(sc: &mut H3ServerConn, stream: quic::StreamId) {
+fn remove_outbound_stream(sc: &mut H3ServerConn, stream: quic_error::StreamId) {
     var i: usize = 0;
     while (i < sc.outbound_streams.len()) {
         if (sc.outbound_streams[i].stream == stream) {
@@ -1595,7 +1598,7 @@ fn remove_outbound_stream(sc: &mut H3ServerConn, stream: quic::StreamId) {
 // RFC 9114 5.2: GOAWAY on every connection with an open control stream, naming the first stream
 // id NOT processed (last + 4, or 0 when none); sending the last processed id made clients retry
 // it (M7).
-fn send_goaways(eng: &mut quic::Engine, conns: &mut ArrayList<H3ServerConn>) {
+fn send_goaways(eng: &mut quic_engine::Engine, conns: &mut ArrayList<H3ServerConn>) {
     var gi: usize = 0;
     while (gi < conns.len()) {
         if (conns[gi].ctrl_out_opened && !conns[gi].goaway_sent) {
@@ -1622,9 +1625,9 @@ fn send_goaways(eng: &mut quic::Engine, conns: &mut ArrayList<H3ServerConn>) {
 // any event was handled.
 fn process_h3_events(
     app: &H3Service,
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     conns: &mut ArrayList<H3ServerConn>,
-    conn_index: &mut Map<quic::ConnId, usize>,
+    conn_index: &mut Map<quic_error::ConnId, usize>,
     ready: &mut ArrayList<H3WorkItem>,
     live: &Atomic<usize>,
     draining: bool
@@ -1718,7 +1721,7 @@ fn process_h3_events(
 }
 
 // Feeds every pending outbound body stream; true if any finished.
-fn pump_all_outbound(eng: &mut quic::Engine, conns: &mut ArrayList<H3ServerConn>): bool {
+fn pump_all_outbound(eng: &mut quic_engine::Engine, conns: &mut ArrayList<H3ServerConn>): bool {
     var progressed = false;
     var oi: usize = 0;
     while (oi < conns.len()) {
@@ -1735,9 +1738,9 @@ fn pump_all_outbound(eng: &mut quic::Engine, conns: &mut ArrayList<H3ServerConn>
 }
 
 fn deliver_response(
-    eng: &mut quic::Engine,
+    eng: &mut quic_engine::Engine,
     conns: &mut ArrayList<H3ServerConn>,
-    conn_index: &Map<quic::ConnId, usize>,
+    conn_index: &Map<quic_error::ConnId, usize>,
     item: H3DoneItem
 ) {
     let H3DoneItem { conn: c, stream: s, is_head: h, resp: r } = move item;
@@ -1766,11 +1769,11 @@ const H3_SPARE_IDLE_MS: u64 = 30000;
 /// endpoint, engine, poller and connections (with their body producers) are only touched by the
 /// current owner, never by two threads at once.
 struct H3Core {
-    ep: quic::Endpoint;
+    ep: quic_endpoint::Endpoint;
     poller: poll::Poller;
     events: ArrayList<poll::PollEvent>;
     conns: ArrayList<H3ServerConn>;
-    conn_index: Map<quic::ConnId, usize>;
+    conn_index: Map<quic_error::ConnId, usize>;
     ready: ArrayList<H3WorkItem>;
     draining: bool;
     drain_started: Instant;
@@ -1823,7 +1826,7 @@ struct H3ShardShared {
     live: AtomicShared<Atomic<usize>>;
     finished: Atomic<bool>;
     clean: Atomic<bool>;
-    error: Mutex<quic::Error?>;
+    error: Mutex<quic_error::Error?>;
 }
 
 // Delivers responses of handlers that finished after their runner lost the core; true if any.
@@ -2175,14 +2178,14 @@ fn h3_monitor(
 
 struct H3ShardedOutcome {
     clean: bool;
-    error: quic::Error?;
+    error: quic_error::Error?;
 }
 
 // Serves `endpoint` on per-CPU shards; null (endpoint untouched) when there is a single CPU
 // or the shards cannot start, so the caller falls back to the pooled loop.
 fn serve_h3_sharded(
     app: &AtomicShared<H3Service>,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
 ): H3ShardedOutcome? {
@@ -2247,7 +2250,7 @@ fn serve_h3_sharded(
                 poller: move pl,
                 events: ArrayList<poll::PollEvent>.new(),
                 conns: ArrayList<H3ServerConn>.new(),
-                conn_index: Map<quic::ConnId, usize>.new(),
+                conn_index: Map<quic_error::ConnId, usize>.new(),
                 ready: ArrayList<H3WorkItem>.new(),
                 draining: false,
                 drain_started: Instant.now(),
@@ -2364,10 +2367,10 @@ fn serve_h3_sharded(
 // else one event loop with a handler pool. See `serve_handler_endpoint_with_drain`.
 fn serve_service_endpoint(
     app: &AtomicShared<H3Service>,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     if let o = serve_h3_sharded(app, endpoint, ctx, drain_timeout) {
         let H3ShardedOutcome { clean: c, error: e } = move o;
         if let pe = move e {
@@ -2381,12 +2384,12 @@ fn serve_service_endpoint(
 // One event loop for all connections, handlers on a worker pool (single CPU, or no poller).
 fn serve_h3_pooled(
     app: &AtomicShared<H3Service>,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     var conns = ArrayList<H3ServerConn>.new();
-    var conn_index = Map<quic::ConnId, usize>.new();
+    var conn_index = Map<quic_error::ConnId, usize>.new();
     let app_ref = (*app).get();
     var draining = false;
     var drain_started = Instant.now();
@@ -2453,7 +2456,7 @@ fn serve_h3_pooled(
 
     let worker_st = worker_shared.get();
     var in_flight: usize = 0;
-    var pump_err: quic::Error? = null;
+    var pump_err: quic_error::Error? = null;
     let live = Atomic<usize>.new(0);
     var ready = ArrayList<H3WorkItem>.new();
 
@@ -2679,10 +2682,10 @@ fn shared_service<S: Service + Share + Transfer>(app: &AtomicShared<S>): AtomicS
 pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     let svc = handler_service(move handler, limits);
     return serve_service_endpoint(&svc, endpoint, ctx, drain_timeout);
 }
@@ -2694,9 +2697,9 @@ pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Tran
 pub fn serve_handler_endpoint<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context
-) fails quic::Error {
+) fails quic_error::Error {
     let svc = handler_service(move handler, limits);
     discard try serve_service_endpoint(&svc, endpoint, ctx, Duration.from_secs(10));
     return ok();
@@ -2710,12 +2713,12 @@ pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
     addr: net::SocketAddr,
-    identity: quic::Identity,
+    identity: quic_tls::Identity,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     let scfg = try server_config(move identity);
-    var ep = try quic::Endpoint.server(addr, move scfg);
+    var ep = try quic_endpoint::Endpoint.server(addr, move scfg);
     let svc = handler_service(move handler, limits);
     return serve_service_endpoint(&svc, &mut ep, ctx, drain_timeout);
 }
@@ -2728,9 +2731,9 @@ pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
     addr: net::SocketAddr,
-    identity: quic::Identity,
+    identity: quic_tls::Identity,
     ctx: &Context
-) fails quic::Error {
+) fails quic_error::Error {
     discard try serve_handler_with_drain(
         move handler,
         limits,
@@ -2751,10 +2754,10 @@ pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(
 /// @fails Returns `quic::Error` on fatal UDP I/O errors.
 pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     let svc = shared_service(app);
     return serve_service_endpoint(&svc, endpoint, ctx, drain_timeout);
 }
@@ -2765,9 +2768,9 @@ pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(
 /// @fails Returns `quic::Error` on fatal UDP I/O errors.
 pub fn serve_endpoint<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
-    endpoint: &mut quic::Endpoint,
+    endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context
-) fails quic::Error {
+) fails quic_error::Error {
     discard try serve_endpoint_with_drain(app, endpoint, ctx, Duration.from_secs(10));
     return ok();
 }
@@ -2779,12 +2782,12 @@ pub fn serve_endpoint<S: Service + Share + Transfer>(
 pub fn serve_with_drain<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     addr: net::SocketAddr,
-    identity: quic::Identity,
+    identity: quic_tls::Identity,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic::Error {
+): bool fails quic_error::Error {
     let scfg = try server_config(move identity);
-    var ep = try quic::Endpoint.server(addr, move scfg);
+    var ep = try quic_endpoint::Endpoint.server(addr, move scfg);
     return serve_endpoint_with_drain(app, &mut ep, ctx, drain_timeout);
 }
 
@@ -2795,15 +2798,15 @@ pub fn serve_with_drain<S: Service + Share + Transfer>(
 pub fn serve<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     addr: net::SocketAddr,
-    identity: quic::Identity,
+    identity: quic_tls::Identity,
     ctx: &Context
-) fails quic::Error {
+) fails quic_error::Error {
     discard try serve_with_drain(app, addr, move identity, ctx, Duration.from_secs(10));
     return ok();
 }
 
 struct H3CliRespStream {
-    stream: quic::StreamId;
+    stream: quic_error::StreamId;
     buf: ArrayList<u8>;
     pos: usize;
     saw_headers: bool;
@@ -2813,7 +2816,7 @@ struct H3CliRespStream {
     body: ArrayList<u8>;
 }
 
-fn find_cli_resp_idx(resp_index: &Map<quic::StreamId, usize>, stream: quic::StreamId): usize? {
+fn find_cli_resp_idx(resp_index: &Map<quic_error::StreamId, usize>, stream: quic_error::StreamId): usize? {
     if let p = (*resp_index).get(&stream) {
         return *p;
     }
@@ -2831,11 +2834,11 @@ fn remove_cli_resp_at(cli: &mut H3Client, idx: usize): H3CliRespStream {
 
 /// Multiplexed HTTP/3 client session backed by a single QUIC connection (`std::net::quic::Endpoint`).
 pub struct H3Client {
-    ep: quic::Endpoint;
+    ep: quic_endpoint::Endpoint;
     poller: poll::Poller?;
-    conn: quic::ConnId;
+    conn: quic_error::ConnId;
     authority: String;
-    ctrl_stream: quic::StreamId;
+    ctrl_stream: quic_error::StreamId;
     srv_ctrl_stream: i64?;
     srv_ctrl_buf: ArrayList<u8>;
     srv_ctrl_pos: usize;
@@ -2843,7 +2846,7 @@ pub struct H3Client {
     goaway_id: u64?;
     uni_streams: ArrayList<H3UniStream>;
     responses: ArrayList<H3CliRespStream>;
-    resp_index: Map<quic::StreamId, usize>;
+    resp_index: Map<quic_error::StreamId, usize>;
 }
 
 drop fn H3Client(self: &mut H3Client) {
@@ -2851,7 +2854,7 @@ drop fn H3Client(self: &mut H3Client) {
     self.poller = null;
 }
 
-fn h3_cli_setup_poller(ep: &quic::Endpoint): poll::Poller? {
+fn h3_cli_setup_poller(ep: &quic_endpoint::Endpoint): poll::Poller? {
     match poll::Poller.new() {
         ok(p) => {
             var pl = move p;
@@ -2867,7 +2870,7 @@ fn h3_cli_setup_poller(ep: &quic::Endpoint): poll::Poller? {
     return null;
 }
 
-fn h3_cli_pump_fallback(ep: &mut quic::Endpoint, wait_budget: Duration): bool fails quic::Error {
+fn h3_cli_pump_fallback(ep: &mut quic_endpoint::Endpoint, wait_budget: Duration): bool fails quic_error::Error {
     let step = if (wait_budget < Duration.from_millis(25)) {
         wait_budget
     } else {
@@ -2883,17 +2886,17 @@ pub fn H3Client.connect(
     ctx: &Context,
     remote: net::SocketAddr,
     server_name: StringView,
-    trust: quic::Trust
-): Self fails quic::Error {
+    trust: quic_tls::Trust
+): Self fails quic_error::Error {
     if let r = (*ctx).reason() {
-        return err(quic::Error.from_io(r.to_io_error()));
+        return err(quic_error::Error.from_io(r.to_io_error()));
     }
     let cfg = try client_config(move trust);
     let bind_addr = match remote.ip {
         .v4 { addr: _ } => net::SocketAddr.v4(0, 0, 0, 0, 0),
         .v6 { addr: _ } => net::SocketAddr.v6(net::Ipv6Addr.unspecified(), 0),
     };
-    var ep = try quic::Endpoint.client(bind_addr, move cfg);
+    var ep = try quic_endpoint::Endpoint.client(bind_addr, move cfg);
     var poller_opt = h3_cli_setup_poller(&ep);
     var poll_events = ArrayList<poll::PollEvent>.new();
     let conn = try ep.engine().connect(Instant.now(), remote, server_name);
@@ -2907,12 +2910,12 @@ pub fn H3Client.connect(
         var ready = false;
         while (!ready) {
             if let r = wait_ctx.reason() {
-                return err(quic::Error.from_io(r.to_io_error()));
+                return err(quic_error::Error.from_io(r.to_io_error()));
             }
             let rem = wait_ctx.remaining() ?? Duration.from_secs(10);
             if (rem.is_zero()) {
                 return err(
-                    quic::Error.from_io(Reason.deadline_exceeded.to_io_error())
+                    quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error())
                 );
             }
             if let pl = &mut poller_opt {
@@ -2931,7 +2934,7 @@ pub fn H3Client.connect(
                         },
                         .closed { conn: ev_c, reason: _ } => {
                             if (ev_c == conn) {
-                                return err(quic::Error.new(.closed));
+                                return err(quic_error::Error.new(.closed));
                             }
                         },
                         _ => {},
@@ -2944,7 +2947,7 @@ pub fn H3Client.connect(
         discard move hook;
     }
     if let r = wait_ctx.reason() {
-        return err(quic::Error.from_io(r.to_io_error()));
+        return err(quic_error::Error.from_io(r.to_io_error()));
     }
     let ctrl_s = try ep.engine().open_uni_stream(conn);
     let settings_wire = build_settings_stream_init(16384);
@@ -2964,18 +2967,18 @@ pub fn H3Client.connect(
             goaway_id: null,
             uni_streams: ArrayList<H3UniStream>.new(),
             responses: ArrayList<H3CliRespStream>.new(),
-            resp_index: Map<quic::StreamId, usize>.new(),
+            resp_index: Map<quic_error::StreamId, usize>.new(),
         }
     );
 }
 
 /// Borrows the underlying `quic::Endpoint` for low-level inspection or raw QUIC stream tests.
-pub fn H3Client.endpoint(self: &mut Self): &mut quic::Endpoint from self {
+pub fn H3Client.endpoint(self: &mut Self): &mut quic_endpoint::Endpoint from self {
     return &mut self.ep;
 }
 
 /// Returns the active QUIC connection handle `ConnId`.
-pub fn H3Client.conn_id(self: &Self): quic::ConnId {
+pub fn H3Client.conn_id(self: &Self): quic_error::ConnId {
     return self.conn;
 }
 
@@ -2983,7 +2986,7 @@ pub fn H3Client.conn_id(self: &Self): quic::ConnId {
 /// enabling full stream multiplexing over `self`.
 ///
 /// @fails Returns `quic::Error` if opening the QUIC stream or queuing frames fails.
-pub fn H3Client.start_request(self: &mut Self, req: &Request): quic::StreamId fails quic::Error {
+pub fn H3Client.start_request(self: &mut Self, req: &Request): quic_error::StreamId fails quic_error::Error {
     let stream = try self.ep.engine().open_bidi_stream(self.conn);
     var qh = ArrayList<QpackHeader>.new();
     qh.push(
@@ -3081,7 +3084,7 @@ fn parse_status_u16(s: StringView): u16? {
     return val;
 }
 
-fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic::Error {
+fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error {
     let rs = &mut cli.responses[idx];
     while (true) {
         let sl = rs.buf.as_slice();
@@ -3090,7 +3093,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic::Error {
         var peek = rs.pos;
         if let h = parse_frame_header(sl, &mut peek) {
             if (h.0 == FRAME_HEADERS && h.1 > max_headers_frame(65536)) {
-                return err(quic::Error.new(.protocol));
+                return err(quic_error::Error.new(.protocol));
             }
         }
         if let f = parse_next_frame(sl, &mut rs.pos) {
@@ -3111,7 +3114,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic::Error {
                                     if let code = parse_status_u16(vl) {
                                         rs.status = Status.from_code(code);
                                     } else {
-                                        return err(quic::Error.new(.protocol));
+                                        return err(quic_error::Error.new(.protocol));
                                     }
                                 } else if (!nm.starts_with(":")) {
                                     discard rs.headers.append(nm, vl);
@@ -3121,12 +3124,12 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic::Error {
                         }
                     },
                     err(_) => { // non-fatal: caller handles fallback state directly
-                        return err(quic::Error.new(.protocol));
+                        return err(quic_error::Error.new(.protocol));
                     },
                 }
             } else if (ftype == FRAME_DATA) {
                 if (!rs.saw_headers) {
-                    return err(quic::Error.new(.protocol));
+                    return err(quic_error::Error.new(.protocol));
                 }
                 rs.body.extend_from_slice(payload);
             }
@@ -3138,7 +3141,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic::Error {
     return ok();
 }
 
-fn drain_cli_events(cli: &mut H3Client) fails quic::Error {
+fn drain_cli_events(cli: &mut H3Client) fails quic_error::Error {
     while (true) {
         let ev_opt = cli.ep.engine().poll_event();
         if let ev = move ev_opt {
@@ -3198,7 +3201,7 @@ fn drain_cli_events(cli: &mut H3Client) fails quic::Error {
                                 var peek = cli.srv_ctrl_pos;
                                 if let h = parse_frame_header(sl, &mut peek) {
                                     if (h.1 > H3_MAX_CONTROL_FRAME) {
-                                        return err(quic::Error.new(.protocol));
+                                        return err(quic_error::Error.new(.protocol));
                                     }
                                 }
                                 if let f = parse_next_frame(sl, &mut cli.srv_ctrl_pos) {
@@ -3245,7 +3248,7 @@ fn drain_cli_events(cli: &mut H3Client) fails quic::Error {
                 },
                 .closed { conn: ev_c, reason: _ } => {
                     if (ev_c == cli.conn) {
-                        return err(quic::Error.new(.closed));
+                        return err(quic_error::Error.new(.closed));
                     }
                 },
                 _ => {},
@@ -3258,7 +3261,7 @@ fn drain_cli_events(cli: &mut H3Client) fails quic::Error {
 }
 
 /// Ensures response state tracking exists for an externally opened raw bidirectional `stream` on `self.engine()`.
-pub fn H3Client.track_stream(self: &mut Self, stream: quic::StreamId) {
+pub fn H3Client.track_stream(self: &mut Self, stream: quic_error::StreamId) {
     if (find_cli_resp_idx(&self.resp_index, stream) == null) {
         self.responses.push(
             H3CliRespStream {
@@ -3282,11 +3285,11 @@ pub fn H3Client.track_stream(self: &mut Self, stream: quic::StreamId) {
 pub fn H3Client.await_response(
     self: &mut Self,
     ctx: &Context,
-    stream: quic::StreamId,
+    stream: quic_error::StreamId,
     timeout: Duration
-): Response fails quic::Error {
+): Response fails quic_error::Error {
     if let r = (*ctx).reason() {
-        return err(quic::Error.from_io(r.to_io_error()));
+        return err(quic_error::Error.from_io(r.to_io_error()));
     }
     self.track_stream(stream);
     let wait_ctx = (*ctx).with_timeout(timeout);
@@ -3302,7 +3305,7 @@ pub fn H3Client.await_response(
             if (self.responses[ri].fin_seen) {
                 var item = remove_cli_resp_at(self, ri);
                 if (!item.saw_headers) {
-                    return err(quic::Error.new(.protocol));
+                    return err(quic_error::Error.new(.protocol));
                 }
                 return ok(
                     Response {
@@ -3314,11 +3317,11 @@ pub fn H3Client.await_response(
             }
         }
         if let r = wait_ctx.reason() {
-            return err(quic::Error.from_io(r.to_io_error()));
+            return err(quic_error::Error.from_io(r.to_io_error()));
         }
         let wait_budget = wait_ctx.remaining() ?? timeout;
         if (wait_budget.is_zero()) {
-            return err(quic::Error.from_io(Reason.deadline_exceeded.to_io_error()));
+            return err(quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error()));
         }
         if let pl = &mut self.poller {
             discard try self.ep.pump_with_limit(pl, &mut poll_events, wait_budget);
@@ -3332,9 +3335,9 @@ pub fn H3Client.await_response(
 /// at or above it were not processed and may be retried on a new connection.
 ///
 /// @fails Returns `quic::Error` (`.io`) on cancellation or timeout, or on connection failure.
-pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic::Error {
+pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic_error::Error {
     if let r = (*ctx).reason() {
-        return err(quic::Error.from_io(r.to_io_error()));
+        return err(quic_error::Error.from_io(r.to_io_error()));
     }
     let wait_ctx = (*ctx).with_timeout(timeout);
     var hook: DoneHook? = null;
@@ -3349,13 +3352,13 @@ pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration):
             return ok(gid);
         }
         if let r = wait_ctx.reason() {
-            return err(quic::Error.from_io(r.to_io_error()));
+            return err(quic_error::Error.from_io(r.to_io_error()));
         }
         let wait_budget = wait_ctx.remaining() ?? timeout;
         if (wait_budget.is_zero()) {
-            return err(quic::Error.from_io(Reason.deadline_exceeded.to_io_error()));
+            return err(quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error()));
         }
-        var pump_err: quic::Error? = null;
+        var pump_err: quic_error::Error? = null;
         if let pl = &mut self.poller {
             match self.ep.pump_with_limit(pl, &mut poll_events, wait_budget) {
                 ok(_) => {},
@@ -3385,9 +3388,9 @@ pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration):
 /// Sends HTTP/3 request `req` under `ctx` and waits up to `timeout` for its complete `Response`.
 ///
 /// @fails Returns `quic::Error` on cancellation, stream send, timeout, or response decoding failure.
-pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic::Error {
+pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic_error::Error {
     if let r = (*ctx).reason() {
-        return err(quic::Error.from_io(r.to_io_error()));
+        return err(quic_error::Error.from_io(r.to_io_error()));
     }
     let sid = try self.start_request(req);
     return self.await_response(ctx, sid, timeout);

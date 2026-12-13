@@ -4,10 +4,10 @@
 /// Layer: coll/os (`read_to_end`, `ByteWriter`, `BufReader`, `BufWriter`).
 module std::io::buffered;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::string::String;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
@@ -32,7 +32,7 @@ pub fn read_to_end<ref R: Read>(r: &mut R, out: &mut ArrayList<u8>): usize fails
                 if (n > 8192) {
                     return err(Error { kind: ErrorKind.other, code: 0 });
                 }
-                match collection::try_extend_from_slice(out, chunk[0..n]) {
+                match collection_array_list::try_extend_from_slice(out, chunk[0..n]) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
                         return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
@@ -113,7 +113,7 @@ pub fn ByteWriter.into_bytes(self: Self): ArrayList<u8> {
 
 /// Implements `std::io::Write` by appending to the internal buffer (maps OOM to `out_of_memory`).
 pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
-    match collection::try_extend_from_slice(&mut self.bytes, bytes) {
+    match collection_array_list::try_extend_from_slice(&mut self.bytes, bytes) {
         ok() => {
             return ok(bytes.len());
         },
@@ -536,7 +536,7 @@ fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails Error {
             },
         }
     }
-    collection::extend_from_slice(&mut self.held, bytes);
+    collection_array_list::extend_from_slice(&mut self.held, bytes);
     return ok();
 }
 

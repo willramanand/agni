@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::encoding::csv;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::io::buffered::ByteWriter;
 import std::io::error::Error as IoError;
@@ -296,7 +296,7 @@ pub fn Record.get(self: &Self, idx: usize): StringView? from self {
 /// Appends a field `text` to the record, failing `.out_of_memory` if allocation fails.
 pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails CsvError {
     let view = text.view();
-    match collection::try_extend_from_slice(&mut self.buf, view.bytes()) {
+    match collection_array_list::try_extend_from_slice(&mut self.buf, view.bytes()) {
         ok() => {},
         err(_) => {
             return err(CsvError.from_kind(.out_of_memory));
@@ -315,20 +315,20 @@ pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails CsvErr
 /// Appends a field `text` to the record; panics on allocation failure.
 pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T) {
     let view = text.view();
-    collection::extend_from_slice(&mut self.buf, view.bytes());
+    collection_array_list::extend_from_slice(&mut self.buf, view.bytes());
     self.ends.push(self.buf.len());
 }
 
 /// Returns a deep copy of this record.
 pub fn Record.try_clone(self: &Self): Self fails CsvError {
     var copy = Record.new();
-    match collection::try_extend_from_slice(&mut copy.buf, self.buf.as_slice()) {
+    match collection_array_list::try_extend_from_slice(&mut copy.buf, self.buf.as_slice()) {
         ok() => {},
         err(_) => {
             return err(CsvError.from_kind(.out_of_memory));
         },
     }
-    match collection::try_extend_from_slice(&mut copy.ends, self.ends.as_slice()) {
+    match collection_array_list::try_extend_from_slice(&mut copy.ends, self.ends.as_slice()) {
         ok() => {},
         err(_) => {
             return err(CsvError.from_kind(.out_of_memory));
@@ -580,7 +580,7 @@ fn append_field_bytes(
     if (bytes.len() > max_field - cur_len) {
         return err(make_err(.field_too_large, line, col, rec_idx, field_idx));
     }
-    match collection::try_extend_from_slice(&mut out.buf, bytes) {
+    match collection_array_list::try_extend_from_slice(&mut out.buf, bytes) {
         ok() => {
             return ok();
         },
@@ -1147,7 +1147,7 @@ fn Writer.append_bytes(self: &mut Self, bytes: Slice<u8>) fails CsvError {
             )
         );
     }
-    match collection::try_extend_from_slice(&mut self.row_buf, bytes) {
+    match collection_array_list::try_extend_from_slice(&mut self.row_buf, bytes) {
         ok() => {
             return ok();
         },
@@ -1757,7 +1757,7 @@ fn push_signed_i64(out: &mut ArrayList<u8>, value: i64) fails CsvError {
         at -= 1;
         scratch[at] = b'-';
     }
-    match collection::try_extend_from_slice(out, (&scratch)[at..24]) {
+    match collection_array_list::try_extend_from_slice(out, (&scratch)[at..24]) {
         ok() => {
             return ok();
         },
@@ -1779,7 +1779,7 @@ fn push_unsigned_u64(out: &mut ArrayList<u8>, value: u64) fails CsvError {
             break;
         }
     }
-    match collection::try_extend_from_slice(out, (&scratch)[at..24]) {
+    match collection_array_list::try_extend_from_slice(out, (&scratch)[at..24]) {
         ok() => {
             return ok();
         },
@@ -1807,7 +1807,7 @@ pub fn bool.decode_csv_field(cell: StringView): bool fails CsvError {
 /// Writes `"true"` or `"false"`.
 pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError {
     let bytes = if (*self) { "true".bytes() } else { "false".bytes() };
-    match collection::try_extend_from_slice(out, bytes) {
+    match collection_array_list::try_extend_from_slice(out, bytes) {
         ok() => {
             return ok();
         },
@@ -2051,7 +2051,7 @@ pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError
     }
     var buf: u8[32] = [0; 32];
     let n = float::format_f32(*self, (&mut buf)[0..32]);
-    match collection::try_extend_from_slice(out, (&buf)[0..n]) {
+    match collection_array_list::try_extend_from_slice(out, (&buf)[0..n]) {
         ok() => {
             return ok();
         },
@@ -2085,7 +2085,7 @@ pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError
     }
     var buf: u8[32] = [0; 32];
     let n = float::format_f64(*self, (&mut buf)[0..32]);
-    match collection::try_extend_from_slice(out, (&buf)[0..n]) {
+    match collection_array_list::try_extend_from_slice(out, (&buf)[0..n]) {
         ok() => {
             return ok();
         },
@@ -2113,7 +2113,7 @@ pub fn std::string::String.decode_csv_field(cell: StringView): String fails CsvE
 }
 /// Appends the UTF-8 bytes of `self` to `out`.
 pub fn std::string::String.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError {
-    match collection::try_extend_from_slice(out, self.view().bytes()) {
+    match collection_array_list::try_extend_from_slice(out, self.view().bytes()) {
         ok() => {
             return ok();
         },

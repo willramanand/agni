@@ -5,7 +5,7 @@
 /// Layer: os.
 module std::sql::pool;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::memory::core as memory;
 import std::meta;
 
@@ -37,14 +37,14 @@ import std::sql::wire::conn as wire;
 import std::sql::wire::driver::WireConnector;
 import std::string::String;
 import std::string::StringView;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 import std::task;
 import std::task::timer;
 import std::thread;
-import std::time::Duration;
-import std::time::Instant;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// Configuration options for `sql::Pool`.
 pub struct PoolConfig impl Copy {

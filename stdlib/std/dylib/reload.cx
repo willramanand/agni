@@ -3,14 +3,14 @@
 /// Layer: os.
 module std::dylib::reload;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::dylib::DylibError;
 import std::dylib::DylibErrorKind;
 import std::dylib::Library;
 import std::dylib::Loaded;
 import std::ffi::OsString;
 import std::fs;
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::memory::core as memory;
 import std::path::Path;
 import std::path::PathLike;

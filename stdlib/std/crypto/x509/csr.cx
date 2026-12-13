@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::crypto::x509::csr;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::crypto::x509::error::DEFAULT_MAX_DER_BYTES;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
 import std::crypto::x509::error::KeyAlgorithm;

@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::sql::sqlite;
 
-import std::collection::ArrayList;
+import std::collection::array_list::ArrayList;
 import std::ffi::CString;
 import std::memory::core as memory;
 import std::path::PathLike;
@@ -13,7 +13,7 @@ import std::sql::control::QueryControl;
 import std::sql::control::SqlCancel;
 import std::sql::error::SqlError;
 import std::sync::arc::AtomicShared;
-import std::time::Duration;
+import std::time::duration::Duration;
 
 import std::meta;
 import std::reflect;

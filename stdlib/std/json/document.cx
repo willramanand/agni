@@ -3,8 +3,8 @@
 /// Layer: coll.
 module std::json::document;
 
-import std::collection::ArrayList;
-import std::collection;
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::iter;
 import std::json::error as err_mod;
 import std::json::error::Duplicates;
@@ -14,7 +14,7 @@ import std::json::error::Options;
 import std::json::reader as reader_mod;
 import std::json::reader::Reader;
 
-import std::memory::AllocRef;
+import std::memory::alloc_ref::AllocRef;
 import std::memory::core as memory;
 import std::ops as ops;
 import std::slice;
@@ -621,7 +621,7 @@ pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef):
         return err(err_mod::fail_at(bytes, .input_too_large, options.max_input_bytes));
     }
     var buf = ArrayList<u8>.using(move allocator);
-    match collection::try_extend_from_slice(&mut buf, bytes) {
+    match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
             return err(err_mod::fail_at(bytes, .out_of_memory, 0));

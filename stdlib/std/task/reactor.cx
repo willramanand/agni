@@ -14,14 +14,14 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 import std::atomic::Atomic;
-import std::collection::ArrayList;
-import std::io;
-import std::memory;
-import std::memory::InteriorMut;
+import std::collection::array_list::ArrayList;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+import std::memory::core::InteriorMut;
 import std::os::wait;
-import std::sync::AtomicShared;
-import std::sync::Condvar;
-import std::sync::Mutex;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 import std::task;
 import std::task::local;
 import std::task::poll;
@@ -160,7 +160,7 @@ extern C fn PostQueuedCompletionStatus(port: usize, bytes: u32, key: usize, over
 extern C fn GetLastError(): u32;
 
 /// A reactor with no registrations.
-pub fn OsReactor.new(): OsReactor fails io::Error {
+pub fn OsReactor.new(): OsReactor fails io_error::Error {
     var sock_poller = try poll::Poller.new();
     let poll_waker = sock_poller.waker();
     var os_wake: usize = 0;
@@ -171,7 +171,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
                 os_wake = event;
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
     }
@@ -181,7 +181,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
                 ep = fd;
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
         match sys::eventfd_new() {
@@ -190,7 +190,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
             },
             err(code) => {
                 sys::close_handle(ep);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
         // Token 0 = the wake fd, level-triggered (drained on each report).
@@ -199,7 +199,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
             err(code) => {
                 sys::close_handle(os_wake);
                 sys::close_handle(ep);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
         // Nest `sock_poller`'s epoll fd so mixed WaitHandle + socket waits block in one syscall.
@@ -208,7 +208,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
             err(code) => {
                 sys::close_handle(os_wake);
                 sys::close_handle(ep);
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
     }
@@ -259,7 +259,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
 }
 
 fn pin_into_raw(p: AtomicShared<ReactorPin>): usize {
-    var slot = memory::Uninit<AtomicShared<ReactorPin>>.new();
+    var slot = memory_core::Uninit<AtomicShared<ReactorPin>>.new();
     // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
     unsafe {
         slot.write(move p);
@@ -283,8 +283,8 @@ fn drain_cross(pin: &ReactorPin, core: &mut ReactorCore) {
     {
         var guard = pin.cross.lock();
         let cc = guard.get_mut();
-        handles = memory::replace(&mut cc.handles, ArrayList<u64>.new());
-        sockets = memory::replace(&mut cc.sockets, ArrayList<u64>.new());
+        handles = memory_core::replace(&mut cc.handles, ArrayList<u64>.new());
+        sockets = memory_core::replace(&mut cc.sockets, ArrayList<u64>.new());
         pin.has_cross.store_explicit(false, .release);
     }
     var i: usize = 0;
@@ -338,7 +338,7 @@ pub fn OsReactor.register(
     self: &mut Self,
     source: &wait::WaitHandle,
     waker: task::Waker
-): task::Registration fails io::Error {
+): task::Registration fails io_error::Error {
     let pin = self.pin.get();
     unsafe {
         var anchor: u8 = 0;
@@ -360,7 +360,7 @@ pub fn OsReactor.register(
             return ok(task::Registration.from_raw(owner, id, release_handle));
         }
     }
-    return err(io::Error { kind: .invalid_input, code: 0 });
+    return err(io_error::Error { kind: .invalid_input, code: 0 });
 }
 
 /// Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`)
@@ -370,10 +370,10 @@ pub fn OsReactor.register_socket(
     socket: usize,
     interest: u32,
     waker: task::Waker
-): task::Registration fails io::Error {
+): task::Registration fails io_error::Error {
     let masked = interest & (poll::READABLE | poll::WRITABLE);
     if (masked == 0) {
-        return err(io::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::Error { kind: .invalid_input, code: 0 });
     }
     let pin = self.pin.get();
     unsafe {
@@ -433,19 +433,19 @@ pub fn OsReactor.register_socket(
             return ok(task::Registration.from_raw(owner, reg_id, release_socket));
         }
     }
-    return err(io::Error { kind: .invalid_input, code: 0 });
+    return err(io_error::Error { kind: .invalid_input, code: 0 });
 }
 
 /// Wakes `waker` once when the monotonic clock reaches `at`. Dropping the registration
 /// on any thread cancels the pending wake.
-pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io::Error {
+pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io_error::Error {
     let pin = self.pin.get();
     var id: u64 = 0;
     {
         var guard = pin.timers.lock();
         let timers = guard.get_mut();
         if (timers.free.is_empty() && timers.slots.len() > 4294967295) {
-            return err(io::Error { kind: .invalid_input, code: 0 });
+            return err(io_error::Error { kind: .invalid_input, code: 0 });
         }
         id = timers.insert(at, move waker);
     }
@@ -477,7 +477,7 @@ fn wait_limit(pin: &ReactorPin, timeout: Duration?): Duration? {
 
 /// Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout`
 /// runs out (null means no caller limit). Ready timers fire once after the IO poll.
-pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io::Error {
+pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::Error {
     let pin = self.pin.get();
     let effective = wait_limit(pin, timeout);
     var millis = FOREVER;
@@ -498,13 +498,13 @@ pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io::Error {
             return res;
         }
     }
-    return err(io::Error { kind: .invalid_input, code: 0 });
+    return err(io_error::Error { kind: .invalid_input, code: 0 });
 }
 
 /// Runs `op` to completion on this thread: polls it with this reactor in its context, and
 /// sleeps in `wait` while it is pending. `op` is dropped (deregistering what it holds) before
 /// this returns.
-pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io::Error {
+pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::Error {
     let waker = self.waker();
     while (true) {
         var cx = task::Context.with_reactor(&waker, &mut *self);
@@ -520,7 +520,7 @@ pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O
 
 /// Drives all tasks spawned on `executor` to completion on this thread, using this reactor for
 /// socket and timer readiness whenever no tasks are immediately runnable.
-pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io::Error {
+pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io_error::Error {
     while (executor.len() > 0) {
         if (executor.run_until_stalled_with(&mut *self) == 0) {
             try self.wait(null);
@@ -544,7 +544,7 @@ drop fn OsReactor(self: &mut OsReactor) {
         var pending = Timers.new();
         {
             var guard = pin.timers.lock();
-            pending = memory::replace(guard.get_mut(), Timers.new());
+            pending = memory_core::replace(guard.get_mut(), Timers.new());
         }
         // Waker release can itself drop a registration. Keep it outside the lock.
         discard move pending;
@@ -552,7 +552,7 @@ drop fn OsReactor(self: &mut OsReactor) {
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
-        if let old_core = memory::replace(&mut view[0], null) {
+        if let old_core = memory_core::replace(&mut view[0], null) {
             var c = move old_core;
             if (c.poller != 0) {
                 sys::close_handle(c.poller);
@@ -663,7 +663,7 @@ fn Timers.remove(self: &mut Self, id: u64): task::Waker? {
         return null;
     }
     let pos = self.slots[idx].pos;
-    let waker = memory::replace(&mut self.slots[idx].waker, null);
+    let waker = memory_core::replace(&mut self.slots[idx].waker, null);
     if let last = self.heap.pop() {
         if (pos < self.heap.len()) {
             self.heap[pos] = last;
@@ -738,21 +738,21 @@ fn fire_due(pin: &ReactorPin, now: Instant) {
 // ---------------------------------------------------------------- WaitHandle backend
 
 @target::os("windows")
-fn watch_handle(reactor: &mut ReactorCore, raw: usize, _id: u64) fails io::Error {
+fn watch_handle(reactor: &mut ReactorCore, raw: usize, _id: u64) fails io_error::Error {
     if (reactor.handles.len() >= sys::MAX_WAIT_HANDLES) {
         // ERROR_TOO_MANY_OPEN_FILES: one wait call takes at most 64 handles (D1082).
-        return err(io::Error.from_os(4));
+        return err(io_error::Error.from_os(4));
     }
     reactor.handles.push(raw);
     return ok();
 }
 
 @target::family("posix")
-fn watch_handle(reactor: &mut ReactorCore, raw: usize, id: u64) fails io::Error {
+fn watch_handle(reactor: &mut ReactorCore, raw: usize, id: u64) fails io_error::Error {
     match sys::epoll_add(reactor.poller, raw, id, false) {
         ok() => {},
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
     reactor.handles.push(raw);
@@ -764,7 +764,7 @@ extern C fn mixed_wait_cb(ctx: usize, _timed_out: u8) {
     // SAFETY: `ctx` points to a stable `MixedWaitSlot` inside `ReactorCore.mixed_slots`, and
     // `UnregisterWaitEx(..., WIN_INVALID_HANDLE)` blocks until this callback returns.
     unsafe {
-        let slot = memory::with_exposed_provenance<MixedWaitSlot>(ctx);
+        let slot = memory_core::with_exposed_provenance<MixedWaitSlot>(ctx);
         (*slot).fired.store(1);
         discard PostQueuedCompletionStatus((*slot).port, 0, 1, 0);
     }
@@ -784,7 +784,7 @@ fn ensure_mixed_slots(reactor: &mut ReactorCore) {
 }
 
 @target::os("windows")
-fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io::Error {
+fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io_error::Error {
     // Fast path 1: no sockets registered — pure WaitHandle wait (existing path).
     if (reactor.sock_live == 0) {
         var fired: usize? = null;
@@ -793,7 +793,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
                 fired = index;
             },
             err(code) => {
-                return err(io::Error.from_os(code));
+                return err(io_error::Error.from_os(code));
             },
         }
         if let index = fired {
@@ -826,7 +826,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
             fired_now = index;
         },
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
     let sock_now = try reactor.sock_poller.wait(&mut reactor.sock_events, Duration.from_millis(0));
@@ -853,7 +853,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
             }
         },
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
 
@@ -891,7 +891,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
         registered += 1;
     }
 
-    var wait_res: io::Error? = null;
+    var wait_res: io_error::Error? = null;
     if (registered == count) {
         match reactor.sock_poller.wait(&mut reactor.sock_events, timeout) {
             ok(_) => {},
@@ -911,7 +911,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
     }
 
     if (registered < count) {
-        return err(io::Error.from_os(reg_err));
+        return err(io_error::Error.from_os(reg_err));
     }
     if let err_wait = wait_res {
         return err(err_wait);
@@ -934,7 +934,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
 }
 
 @target::family("posix")
-fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io::Error {
+fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io_error::Error {
     if (reactor.ids.len() == 0 && reactor.sock_live > 0) {
         let n = try reactor.sock_poller.wait(&mut reactor.sock_events, timeout);
         if (n == 0) {
@@ -951,7 +951,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
             count = n;
         },
         err(code) => {
-            return err(io::Error.from_os(code));
+            return err(io_error::Error.from_os(code));
         },
     }
     var check_socks = false;
@@ -1067,9 +1067,9 @@ fn hash_sock(sock: usize, mask: usize): usize {
 }
 
 fn map_rehash(reactor: &mut ReactorCore, new_cap: usize) {
-    var old_states = memory::replace(&mut reactor.map_states, ArrayList<u8>.new());
-    var old_keys = memory::replace(&mut reactor.map_keys, ArrayList<usize>.new());
-    var old_vals = memory::replace(&mut reactor.map_vals, ArrayList<usize>.new());
+    var old_states = memory_core::replace(&mut reactor.map_states, ArrayList<u8>.new());
+    var old_keys = memory_core::replace(&mut reactor.map_keys, ArrayList<usize>.new());
+    var old_vals = memory_core::replace(&mut reactor.map_vals, ArrayList<usize>.new());
     reactor.map_states.resize(new_cap, MAP_EMPTY);
     reactor.map_keys.resize(new_cap, 0);
     reactor.map_vals.resize(new_cap, 0);
@@ -1216,7 +1216,7 @@ fn dispatch_sock_events(reactor: &mut ReactorCore) {
             if let widx = cur {
                 let nxt = reactor.watches[widx].next;
                 if ((reactor.watches[widx].interest & ev_mask) != 0) {
-                    if let wk = memory::replace(&mut reactor.watches[widx].waker, null) {
+                    if let wk = memory_core::replace(&mut reactor.watches[widx].waker, null) {
                         reactor.fired_wakers.push(move wk);
                     }
                     reactor.watches[widx].active = false;
@@ -1309,7 +1309,7 @@ fn release_socket(owner: usize, id: u64) {
 // ---------------------------------------------------------------- Waker vtable over AtomicShared
 
 fn wake_into_raw(w: AtomicShared<ReactorWake>): usize {
-    var slot = memory::Uninit<AtomicShared<ReactorWake>>.new();
+    var slot = memory_core::Uninit<AtomicShared<ReactorWake>>.new();
     // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
     unsafe {
         slot.write(move w);
@@ -1334,7 +1334,7 @@ fn wake_reactor_target(rw: &ReactorWake) {
 fn signal_wake(data: usize) {
     // SAFETY: `data` encodes a live `AtomicShared<ReactorWake>` clone until `release_wake`.
     unsafe {
-        let ptr = memory::transmute<SharedWakePtr>(&raw data);
+        let ptr = memory_core::transmute<SharedWakePtr>(&raw data);
         wake_reactor_target((*ptr).get());
     }
 }
@@ -1342,7 +1342,7 @@ fn signal_wake(data: usize) {
 fn clone_wake(data: usize): usize {
     // SAFETY: `data` encodes a live `AtomicShared<ReactorWake>`.
     unsafe {
-        let ptr = memory::transmute<SharedWakePtr>(&raw data);
+        let ptr = memory_core::transmute<SharedWakePtr>(&raw data);
         return wake_into_raw((*ptr).clone());
     }
 }
