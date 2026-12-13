@@ -68,14 +68,6 @@ ProcessMemorySample sample_process_memory() {
         sample.working_set_bytes = static_cast<uint64_t>(pmc.WorkingSetSize);
     }
 #else
-    struct rusage ru{};
-    if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0) {
-#ifdef __APPLE__
-        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss);
-#else
-        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss) * 1024ULL;
-#endif
-    }
 #ifdef __linux__
     if (std::FILE* statm = std::fopen("/proc/self/statm", "r")) {
         unsigned long long size_pages = 0;
@@ -90,10 +82,21 @@ ProcessMemorySample sample_process_memory() {
         std::fclose(statm);
     }
 #endif
+    struct rusage ru{};
+    if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0) {
+#ifdef __APPLE__
+        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss);
+#else
+        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss) * 1024ULL;
+#endif
+    }
     if (sample.working_set_bytes == 0) {
         sample.working_set_bytes = sample.peak_rss_bytes;
     }
 #endif
+    if (sample.peak_rss_bytes < sample.working_set_bytes) {
+        sample.peak_rss_bytes = sample.working_set_bytes;
+    }
     return sample;
 }
 
@@ -864,9 +867,10 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     const auto& first = recorded->files.front();
     uint64_t entry_streamed = 0;
     bool entry_matched = false;
+    std::optional<FileStatMeta> entry_stat_before;
     if (first.path == request.source_path) {
-        if (const auto cached_entry =
-                stat_index.cached_product_digest(request.source_path, source_size_limit())) {
+        if (const auto cached_entry = stat_index.cached_product_digest(
+                request.source_path, source_size_limit(), &entry_stat_before)) {
             if (cached_entry->size == first.size &&
                 digest_equal(cached_entry->digest, first.digest)) {
                 entry_matched = true;
@@ -882,7 +886,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             return std::nullopt;
         }
         entry_streamed = entry_read->text.size();
-        stat_index.seed_if_clean(request.source_path, entry_read->text, first.digest);
+        stat_index.seed_if_clean(request.source_path, entry_stat_before, entry_read->text,
+                                 first.digest);
     }
     // The other sources and the probes are independent reads: checked on the worker pool (-j),
     // stopping at the first difference (100k: ~1400 probes, ~200 files).

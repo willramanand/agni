@@ -345,9 +345,12 @@ class StatIndex {
     // Stat-only cache lookup (read-only): returns a cached regular-file digest iff `!bypass_`,
     // current stat matches a recorded clean entry outside the 2-second racily-clean window.
     std::optional<FileDigest> cached_product_digest(const std::filesystem::path& file,
-                                                    uint64_t limit) const;
-    // Records an already-verified file digest into the stat index when outside the 2s window.
-    void seed_if_clean(const std::filesystem::path& file, std::string_view bytes,
+                                                    uint64_t limit,
+                                                    std::optional<FileStatMeta>* observed_stat =
+                                                        nullptr) const;
+    // Records an already-verified file digest into the stat index after matching pre/post stats.
+    void seed_if_clean(const std::filesystem::path& file,
+                       const std::optional<FileStatMeta>& st_before, std::string_view bytes,
                        const Digest& product_digest);
     // Thread-safe raw unkeyed BLAKE3 hex lookup with 2s racily-clean guard and BLAKE3 fallback.
     std::optional<std::string> raw_fingerprint_of(const std::filesystem::path& file,

@@ -1995,12 +1995,19 @@ std::optional<FileDigest> StatIndex::product_digest_of(const fs::path& file, uin
     return FileDigest{got->product, got->size};
 }
 
-std::optional<FileDigest> StatIndex::cached_product_digest(const fs::path& file,
-                                                           uint64_t limit) const {
+std::optional<FileDigest>
+StatIndex::cached_product_digest(const fs::path& file, uint64_t limit,
+                                 std::optional<FileStatMeta>* observed_stat) const {
+    if (observed_stat) {
+        observed_stat->reset();
+    }
     if (bypass_) {
         return std::nullopt;
     }
     const auto st = query_file_stat(file);
+    if (observed_stat) {
+        *observed_stat = st;
+    }
     if (!st || st->size > limit || !stat_is_clean(*st, wall_now_ns())) {
         return std::nullopt;
     }
@@ -2013,13 +2020,14 @@ std::optional<FileDigest> StatIndex::cached_product_digest(const fs::path& file,
     return FileDigest{found->second.product_digest, st->size};
 }
 
-void StatIndex::seed_if_clean(const fs::path& file, std::string_view bytes,
-                              const Digest& product_digest) {
-    if (bypass_) {
+void StatIndex::seed_if_clean(const fs::path& file, const std::optional<FileStatMeta>& st_before,
+                              std::string_view bytes, const Digest& product_digest) {
+    if (bypass_ || !st_before || st_before->size != bytes.size()) {
         return;
     }
-    const auto st = query_file_stat(file);
-    if (!st || st->size != bytes.size() || !stat_is_clean(*st, wall_now_ns())) {
+    const auto st_after = query_file_stat(file);
+    if (!st_after || !(*st_before == *st_after) || st_after->size != bytes.size() ||
+        !stat_is_clean(*st_after, wall_now_ns())) {
         return;
     }
     const std::string key = probe_path_bytes(file.lexically_normal());
@@ -2032,12 +2040,12 @@ void StatIndex::seed_if_clean(const fs::path& file, std::string_view bytes,
     const std::unique_lock<std::shared_mutex> lock(mu_);
     const auto existing = entries_.find(key);
     if (existing != entries_.end()) {
-        existing->second.stat = *st;
+        existing->second.stat = *st_after;
         existing->second.blake3_digest = raw_digest;
         existing->second.product_digest = product_digest;
         dirty_ = true;
     } else if (entries_.size() < stat_index_entry_limit) {
-        entries_.emplace(key, StatIndexEntry{key, *st, raw_digest, product_digest});
+        entries_.emplace(key, StatIndexEntry{key, *st_after, raw_digest, product_digest});
         dirty_ = true;
     }
 }
