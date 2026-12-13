@@ -59,6 +59,10 @@ enum class LangItem {
     Vec3A,
     Mat3,
     Unique,
+    Region,
+    StableList,
+    Handler,
+    Describe,
     Count
 };
 enum class LangItemKind { Struct, RefStruct, CStruct, Enum, Interface };
@@ -132,6 +136,10 @@ inline constexpr std::array<LangItemSpec, static_cast<size_t>(LangItem::Count)> 
     {LangItem::Vec3A, "std.math.linalg.Vec3A", LangItemKind::CStruct, 0},
     {LangItem::Mat3, "std.math.linalg.Mat3", LangItemKind::CStruct, 0},
     {LangItem::Unique, "std.memory.core.Unique", LangItemKind::Struct, 1},
+    {LangItem::Region, "std.memory.core.Region", LangItemKind::Interface, 0},
+    {LangItem::StableList, "std.memory.core.StableList", LangItemKind::Interface, 0},
+    {LangItem::Handler, "std.fmt.Handler", LangItemKind::Interface, 0},
+    {LangItem::Describe, "std.fmt.Describe", LangItemKind::Interface, 0},
 }};
 
 // Parser-only import aliases for range values. Neither is a source identifier.
@@ -167,12 +175,10 @@ inline constexpr auto reflect_items = std::to_array<ReflectItemSpec>({
 });
 static_assert(reflect_items.size() <= UINT8_MAX);
 
-// LC5 sealed contract roles queued for Part 2 checker binding (replacing name-keyed module
-// comparisons for std.memory.arena, std.dylib, std.thread, std.jobs in src/checker.cpp).
+// LC5 sealed contract roles replacing name-keyed module comparisons for
+// std.memory.{core,arena}, std.dylib, and std.thread in src/checker.cpp.
 enum class ContractRole : uint8_t {
     None,
-    RegionInterface,
-    StableListInterface,
     FreshLoan,
     StableStore,
     CarriedView,
@@ -184,6 +190,7 @@ enum class ContractRole : uint8_t {
 
 struct ContractItemSpec {
     std::string_view marker;
+    std::string_view module;
     std::string_view name;
     size_t arity;
     size_t parameters;
@@ -191,19 +198,19 @@ struct ContractItemSpec {
 };
 
 inline constexpr auto contract_items = std::to_array<ContractItemSpec>({
-    {"region", "Region", 0, 0, ContractRole::RegionInterface},
-    {"region_create", "region_create", 2, 2, ContractRole::FreshLoan},
-    {"region_try_create", "region_try_create", 2, 2, ContractRole::FreshLoan},
-    {"stable_list", "StableList", 0, 0, ContractRole::StableListInterface},
-    {"stable_list_push", "StableList.push", 0, 2, ContractRole::StableStore},
-    {"stable_list_get", "StableList.get", 0, 2, ContractRole::CarriedView},
-    {"scope_entry", "scope", 2, 1, ContractRole::ScopeEntry},
-    {"pool_scope_entry", "Pool.scope", 2, 2, ContractRole::ScopeEntry},
-    {"scoped_spawn", "Scope.start", 2, 2, ContractRole::ScopedSpawn},
-    {"foreign_symbol", "Library.symbol", 1, 2, ContractRole::ForeignSymbol},
-    {"foreign_table", "Library.load_table", 1, 1, ContractRole::ForeignTable},
-    {"resolve_table", "resolve_table", 1, 1, ContractRole::ForeignTable},
+    {"region_create", "std.memory.core", "region_create", 2, 2, ContractRole::FreshLoan},
+    {"region_try_create", "std.memory.core", "region_try_create", 2, 2, ContractRole::FreshLoan},
+    {"arena_create", "std.memory.arena", "Arena.create", 1, 2, ContractRole::FreshLoan},
+    {"arena_try_create", "std.memory.arena", "Arena.try_create", 1, 2, ContractRole::FreshLoan},
+    {"stable_list_push", "std.memory.arena", "ArenaList.push", 0, 2, ContractRole::StableStore},
+    {"stable_list_get", "std.memory.arena", "ArenaList.get", 0, 2, ContractRole::CarriedView},
+    {"scope_entry", "std.thread", "scope", 2, 1, ContractRole::ScopeEntry},
+    {"scoped_spawn", "std.thread", "Scope.start", 2, 2, ContractRole::ScopedSpawn},
+    {"foreign_symbol", "std.dylib", "Library.symbol", 1, 2, ContractRole::ForeignSymbol},
+    {"foreign_table", "std.dylib", "Library.load_table", 1, 1, ContractRole::ForeignTable},
+    {"resolve_table", "std.dylib", "resolve_table", 1, 1, ContractRole::ForeignTable},
 });
+static_assert(contract_items.size() <= UINT8_MAX);
 
 static_assert([] {
     for (size_t i = 0; i < lang_item_specs.size(); ++i) {

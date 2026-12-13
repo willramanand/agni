@@ -1173,49 +1173,96 @@ static void bind_lang_item(const Unit& unit, const Decl& decl, LangItemKind kind
     }
 }
 
-static void bind_reflect_item(Program& program, const Unit& unit, Function& f) {
+static void bind_function_lang_item(Program& program, const Unit& unit, Function& f) {
     f.reflect_slot = reflect_items.size();
+    f.contract_slot = contract_items.size();
     const auto* marker = lang_item_marker(unit, f);
-    const bool home = unit.shipped_std && unit.module.name == reflect_module;
-    if (!home && !marker) {
-        return;
+    const bool reflect_home = unit.shipped_std && unit.module.name == reflect_module;
+    if (reflect_home || (marker && std::ranges::any_of(reflect_items, [&](const auto& spec) {
+                             return spec.marker == marker->text;
+                         }))) {
+        for (size_t i = 0; i < reflect_items.size(); ++i) {
+            const auto& spec = reflect_items[i];
+            if (!marker || marker->text != spec.marker) {
+                if (reflect_home && !marker && f.name == spec.name) {
+                    unit.source->fail("E0801", "missing @runtime::lang_item on " + f.name, f.span);
+                }
+                continue;
+            }
+            // Hydrated methods already include their owner's generics. Fresh
+            // methods acquire them later in adopt_owner_generics.
+            const auto dot = spec.name.find('.');
+            const bool method = dot != std::string_view::npos;
+            const bool self = !f.parameters.empty() && f.parameters.front().name == "self";
+            // Both descriptor methods validate annotation argument 1, after
+            // the single type parameter introduced by the descriptor.
+            const bool owner =
+                !method || std::ranges::any_of(unit.module.structures, [&](const auto& s) {
+                    return s.name == spec.name.substr(0, dot) && s.generics.size() == 1 &&
+                           s.public_symbol;
+                });
+            if (!reflect_home || !owner || f.name != spec.name || !f.public_symbol ||
+                f.package_only || unit.module.is_std_only(f.name) || f.builtin ||
+                f.async_function || f.generator ||
+                f.generics.size() != f.owner_generics + spec.arity ||
+                f.parameters.size() != spec.parameters || self != method ||
+                (method && f.parameters.front().type.form != Type::SharedReference)) {
+                unit.source->fail("E0801",
+                                  "lang item '" + *marker->text + "' is the `fn " +
+                                      std::string(spec.name) + "` of std::reflect",
+                                  marker->span);
+            }
+            auto& slot = program.reflect_declarations[i];
+            if (slot && slot != &f) {
+                unit.source->fail("E0801", "duplicate lang item '" + *marker->text + "'",
+                                  marker->span);
+            }
+            slot = &f;
+            f.reflect_slot = static_cast<uint8_t>(i);
+            return;
+        }
     }
-    for (size_t i = 0; i < reflect_items.size(); ++i) {
-        const auto& spec = reflect_items[i];
+    for (size_t i = 0; i < contract_items.size(); ++i) {
+        const auto& spec = contract_items[i];
+        const bool home = unit.shipped_std && unit.module.name == spec.module;
         if (!marker || marker->text != spec.marker) {
             if (home && !marker && f.name == spec.name) {
                 unit.source->fail("E0801", "missing @runtime::lang_item on " + f.name, f.span);
             }
             continue;
         }
-        // Hydrated methods already include their owner's generics. Fresh
-        // methods acquire them later in adopt_owner_generics.
         const auto dot = spec.name.find('.');
         const bool method = dot != std::string_view::npos;
         const bool self = !f.parameters.empty() && f.parameters.front().name == "self";
-        // Both descriptor methods validate annotation argument 1, after
-        // the single type parameter introduced by the descriptor.
-        const bool owner =
-            !method || std::ranges::any_of(unit.module.structures, [&](const auto& s) {
-                return s.name == spec.name.substr(0, dot) && s.generics.size() == 1 &&
-                       s.public_symbol;
-            });
-        if (!home || !owner || f.name != spec.name || !f.public_symbol || f.package_only ||
+        if (!home || f.name != spec.name || !f.public_symbol || f.package_only ||
             unit.module.is_std_only(f.name) || f.builtin || f.async_function || f.generator ||
             f.generics.size() != f.owner_generics + spec.arity ||
-            f.parameters.size() != spec.parameters || self != method ||
-            (method && f.parameters.front().type.form != Type::SharedReference)) {
+            f.parameters.size() != spec.parameters || self != method) {
+            std::string module_display(spec.module);
+            for (auto pos = module_display.find('.'); pos != std::string::npos;
+                 pos = module_display.find('.')) {
+                module_display.replace(pos, 1, "::");
+            }
             unit.source->fail("E0801",
                               "lang item '" + *marker->text + "' is the `fn " +
-                                  std::string(spec.name) + "` of std::reflect",
+                                  std::string(spec.name) + "` of " + module_display,
                               marker->span);
         }
-        auto& slot = program.reflect_declarations[i];
+        auto& slot = program.contract_declarations[i];
         if (slot && slot != &f) {
             unit.source->fail("E0801", "duplicate lang item '" + *marker->text + "'", marker->span);
         }
         slot = &f;
-        f.reflect_slot = static_cast<uint8_t>(i);
+        f.contract_slot = static_cast<uint8_t>(i);
+        for (auto& gp : f.generics) {
+            for (const auto& b : gp.bounds) {
+                if (b == "NoDrop") {
+                    gp.no_drop_bound = true;
+                } else if (b == "Owned") {
+                    gp.owned_bound = true;
+                }
+            }
+        }
         return;
     }
     if (marker) {
@@ -2398,7 +2445,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
     case Type::Named:
         break;
     }
-    if (t.traits && t.traits->interior_root && kind != MarkerKind::ReloadSafe) {
+    if (t.traits && t.traits->interior_root && kind == MarkerKind::Share) {
         return fail([&] { return shown() + " is InteriorMut (mutable behind `&`)"; });
     }
     const std::string& name = t.name.str();
@@ -5127,8 +5174,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         // args before every conformance is known wait in Program::alias_bound_checks.
         const bool bounded = std::ranges::any_of(generics, [](const GenericParam& p) {
             return p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound ||
-                   p.reload_safe_bound || p.record_bound || p.enum_bound ||
-                   p.fn_signature.has_value() || !p.interfaces.empty();
+                   p.reload_safe_bound || p.record_bound || p.enum_bound || p.no_drop_bound ||
+                   p.owned_bound || p.fn_signature.has_value() || !p.interfaces.empty();
         });
         const bool concrete =
             std::ranges::none_of(args, [](const Type& a) { return type_mentions_parameter(a); });
@@ -5635,6 +5682,35 @@ bool reads_nominal_reload_safe(const Type& type) {
     }
 }
 
+static bool satisfies_no_drop(const Type& t, const GenericParam* declared) {
+    if (declared) {
+        return declared->no_drop_bound || declared->plain_bound || declared->copy_bound;
+    }
+    if (t.needs_cleanup()) {
+        return false;
+    }
+    return t.copyable() || !type_mentions_parameter(t);
+}
+static bool satisfies_owned(const Type& t, const GenericParam* declared) {
+    if (declared) {
+        return declared->owned_bound || declared->plain_bound ||
+               (!declared->ref && (!declared->fn_signature || declared->transfer_bound));
+    }
+    return !t.contains_borrow() && !t.ref_struct();
+}
+static bool try_structural_bound(Source& source, GenericParam& p, const std::string& path,
+                                   bool shadowed) {
+    if ((path != "NoDrop" && path != "Owned") || shadowed) {
+        return false;
+    }
+    bool& flag = path == "NoDrop" ? p.no_drop_bound : p.owned_bound;
+    if (flag) {
+        source.fail("E0101", "duplicate bound '" + path + "'", p.span);
+    }
+    flag = true;
+    return true;
+}
+
 std::string instance_bound_message(const Program& program, const Type& argument,
                                    const std::string& bound, const std::string& parameter,
                                    const std::string& owner) {
@@ -5713,6 +5789,12 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     }
     if (p.enum_bound && !is_meta_enum(program, argument)) {
         unmet("meta::Enum", "E0102");
+    }
+    if (p.no_drop_bound && !satisfies_no_drop(argument, declared)) {
+        unmet("NoDrop", "E0102");
+    }
+    if (p.owned_bound && !satisfies_owned(argument, declared)) {
+        unmet("Owned", "E0102");
     }
     for (size_t j = 0; j < p.interfaces.size(); ++j) {
         const auto* interface = p.interfaces[j].second;
@@ -5858,7 +5940,8 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         for (const auto& p : generics) {
             bounded = bounded || p.copy_bound || p.plain_bound || p.share_bound ||
                       p.transfer_bound || p.reload_safe_bound || p.record_bound || p.enum_bound ||
-                      p.fn_signature.has_value() || !p.interfaces.empty();
+                      p.no_drop_bound || p.owned_bound || p.fn_signature.has_value() ||
+                      !p.interfaces.empty();
         }
         bool concrete = true;
         for (const auto& a : args) {
@@ -7444,6 +7527,12 @@ static const char* associated_marker_miss(const Program& program, const GenericP
     if (bound.transfer_bound && !marker_type(program, t, false)) {
         return "Transfer";
     }
+    if (bound.no_drop_bound && !satisfies_no_drop(t, nullptr)) {
+        return "NoDrop";
+    }
+    if (bound.owned_bound && !satisfies_owned(t, nullptr)) {
+        return "Owned";
+    }
     return nullptr;
 }
 std::string associated_bound_miss(const Program& program, const GenericParam& parameter,
@@ -8728,6 +8817,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
         p.copy_bound = p.plain_bound = false;
         p.share_bound = p.transfer_bound = p.reload_safe_bound = false;
         p.record_bound = p.enum_bound = false;
+        p.no_drop_bound = p.owned_bound = false;
         if (p.default_type) {
             source.fail("E0102",
                         "type parameter '" + p.name +
@@ -8819,6 +8909,9 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 if (p.copy_bound && !p.type.traits) {
                     p.type.traits = std::make_shared<TypeTraits>();
                 }
+                continue;
+            }
+            if (try_structural_bound(source, p, path, scope_item_in(unit, path))) {
                 continue;
             }
             Module* home = &unit.module;
@@ -9132,6 +9225,7 @@ class Checker {
     bool user_annotations_checked = false;
     bool if_statement_form_needed = false; // D1121 (value_match_block_arm)
     bool constant_initializer = false;
+    bool repeat_in_static_or_const = false;
     // Set while generic_call infers from an argument's hint: a nested generic call's own
     // parameters then hint nothing (see hint()).
     bool infer_hint = false;
@@ -13873,6 +13967,12 @@ class Checker {
             if (p.enum_bound && !is_meta_enum(program, argument) && !is_self_enum_ok(argument)) {
                 unmet("meta::Enum", "E0102");
             }
+            if (p.no_drop_bound && !satisfies_no_drop(argument, declared)) {
+                unmet("NoDrop", "E0102");
+            }
+            if (p.owned_bound && !satisfies_owned(argument, declared)) {
+                unmet("Owned", "E0102");
+            }
             // H9.2 (spec 14): a dylib symbol is a C code pointer or a raw data pointer; any other
             // F would read the address as a value of the wrong shape. A parameter argument (a
             // generic body) is checked where its instance is made.
@@ -13889,15 +13989,6 @@ class Checker {
             }
             if (program.reflect_role(f) == ReflectRole::Query && argument.form != Type::Parameter) {
                 reflect_check(argument, e->span);
-            }
-            // R5.6b (D959): the arena runs no destructors, so the sealed `Arena.create` /
-            // `try_create` take only a T without one (a non-Copy parameter may have one).
-            if (f.fresh_loan && (argument.needs_cleanup() ||
-                                 (!argument.copyable() && type_mentions_parameter(argument)))) {
-                s.fail("E0102",
-                       "type " + display_type(argument) + " may have a destructor, but '" +
-                           e->text + "' runs none: an arena holds only types without one",
-                       e->span);
             }
             // R4-5 slice 3: a closure view type inferred from the expected result
             // (`let f: &mut FnMut(..) = arena.create(fn ..)`) is no value type.
@@ -15890,6 +15981,7 @@ class Checker {
             swap(checker.if_statement_form_needed, saved->if_statement_form_needed);
             swap(checker.statement_forms, saved->statement_forms);
             swap(checker.constant_initializer, saved->constant_initializer);
+            swap(checker.repeat_in_static_or_const, saved->repeat_in_static_or_const);
             swap(checker.infer_hint, saved->infer_hint);
             swap(checker.allow_unsized, saved->allow_unsized);
             swap(checker.generic_operator, saved->generic_operator);
@@ -22392,24 +22484,11 @@ class Checker {
     // the receiver borrow (operands_first): every hole runs once even after an overflow. SA.6 slice
     // 2 (D-C295): std's `fmt::Handler` marker interface; null while std::fmt is not loaded (then no
     // type is a handler).
-    const Interface* fmt_interface(std::string_view name) const {
-        for (const auto& u : program.units) {
-            if (u->module.name != "std.fmt") {
-                continue;
-            }
-            for (const auto& i : u->module.interfaces) {
-                if (i.name == name) {
-                    return &i;
-                }
-            }
-        }
-        return nullptr;
-    }
     const Interface* handler_marker() const {
-        return fmt_interface("Handler");
+        return program.lang_interface(LangItem::Handler);
     }
     const Interface* describe_interface() const {
-        return fmt_interface("Describe");
+        return program.lang_interface(LangItem::Describe);
     }
     bool interpolation_handler(E& e) {
         // `buf.try_write(..)` on a local parses as a dotted Call (args = the arguments);
@@ -22855,6 +22934,7 @@ class Checker {
             }
             // DF.1a: `[null; N]` fills each slot with a fresh `null` (no value is copied).
             if (!expected->element->copyable() &&
+                !(repeat_in_static_or_const && !expected->element->needs_cleanup()) &&
                 (expected->element->form != Type::Optional || e->args[0]->kind != Expr::Null)) {
                 s.fail("E0102",
                        "a repeat literal requires a copyable element type or the constant `null`",
@@ -26944,37 +27024,10 @@ class Checker {
             g.image.clear();
         }
     }
-    // R8.5 (D878): std constructors a static may call until `const fn` (D-H4.6). Their value
-    // is all zero bytes except `payload` (when named), a field laid out like the one argument.
-    struct ConstConstructor {
-        std::string_view module, name, payload;
-    };
-    static constexpr std::array<ConstConstructor, 5> const_constructors{{
-        {"std.cell", "Cell", "inner"},
-        {"std.sync.mutex", "Mutex", "value"},
-        {"std.sync.once", "Once", ""},
-        {"std.sync.mutex", "Condvar", ""},
-        {"std.thread", "MainThread", "value"},
-    }};
-    // The type a `T.new(..)` callee / `T { .. }` literal names: generic arguments and module
-    // path dropped (`sync::Mutex<i32>.new` -> `Mutex`); empty for a callee not ending `.new`.
-    static std::string spelled_type(const std::string& text, bool callee) {
-        std::string head = text;
-        if (callee) {
-            const auto dot = head.rfind('.');
-            if (dot == std::string::npos || head.compare(dot + 1, std::string::npos, "new") != 0) {
-                return {};
-            }
-            head.resize(dot);
-        }
-        head = head.substr(0, head.find('<'));
-        const auto cut = head.find_last_of(".:");
-        return cut == std::string::npos ? head : head.substr(cut + 1);
-    }
-    // R8.5 (D878): the aggregate forms of a static initializer: a struct literal (every field,
-    // each visible here), an array literal / `[v; N]`, and the std constructors above. False
-    // when `init` is none of them.
-    bool static_aggregate(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g) {
+    // Returns the static aggregate form if `init` is an array / literal / optional / enum
+    // constructor (every sub-value folded into `g.image` at `offset`), else false.
+    bool static_aggregate(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g,
+                          bool check_privacy = true) {
         lowering::IrTypes types;
         std::set<std::string> open;
         if ((init->kind == Expr::ArrayLiteral || init->kind == Expr::ArrayRepeat) &&
@@ -27007,8 +27060,58 @@ class Checker {
             }
             return true;
         }
-        if (type.form != Type::Named ||
-            (init->kind != Expr::Initializer && init->kind != Expr::Call)) {
+        if (init->kind == Expr::Null && type.form == Type::Optional) {
+            return true;
+        }
+        if (init->kind == Expr::Present && type.form == Type::Optional && type.element &&
+            !init->args.empty()) {
+            if (type.null_niche()) {
+                static_image(init->args[0], *type.element, offset, g);
+                return true;
+            }
+            const auto laid = laid_out(types, program, type, open);
+            if (!laid) {
+                return false;
+            }
+            g.image[offset] = 1;
+            static_image(init->args[0], *type.element,
+                         offset + lowering::field_offset(types, *laid, {1}), g);
+            return true;
+        }
+        if (init->kind == Expr::Variant && type.form == Type::Named && program.enumerations) {
+            const auto found = program.enumerations->find(type.name);
+            if (found != program.enumerations->end() && init->symbol >= 0 &&
+                static_cast<size_t>(init->symbol) < found->second->variants.size()) {
+                const auto& en = *found->second;
+                const size_t vi = static_cast<size_t>(init->symbol);
+                const auto laid = laid_out(types, program, type, open);
+                if (!laid) {
+                    return false;
+                }
+                if (en.repr_type) {
+                    const uint64_t width = types.alloc_size(*laid);
+                    const Wide val = en.variants[vi].has_discriminant
+                                         ? en.variants[vi].discriminant_value
+                                         : static_cast<Wide>(vi);
+                    for (uint64_t b = 0; b < width && b < 32; ++b) {
+                        g.image[offset + b] =
+                            static_cast<char>(static_cast<unsigned>(val >> (8 * b)) & 0xFFU);
+                    }
+                    return true;
+                }
+                for (uint64_t b = 0; b < 4; ++b) {
+                    g.image[offset + b] =
+                        static_cast<char>((static_cast<uint32_t>(vi) >> (8 * b)) & 0xFFU);
+                }
+                const auto& fields = en.variants[vi].fields;
+                for (size_t i = 0; i < init->args.size() && i < fields.size(); ++i) {
+                    static_image(init->args[i], fields[i].type,
+                                 offset + lowering::field_offset(types, *laid, {1 + vi, i}), g);
+                }
+                return true;
+            }
+        }
+        if (type.form != Type::Named || init->kind != Expr::Initializer) {
             return false;
         }
         const auto found = program.structures->find(type.name);
@@ -27017,7 +27120,10 @@ class Checker {
         }
         const Structure& record = *found->second;
         const Structure& own = record.instance_of ? *record.instance_of : record;
-        if (spelled_type(init->text, init->kind == Expr::Call) != own.name) {
+        const auto cut = init->text.find_last_of(".:");
+        const std::string spelled =
+            (cut == std::string::npos ? init->text : init->text.substr(cut + 1));
+        if (spelled.substr(0, spelled.find('<')) != own.name) {
             return false;
         }
         const auto laid = laid_out(types, program, type, open);
@@ -27029,21 +27135,6 @@ class Checker {
             }
             return record.fields.size();
         };
-        if (init->kind == Expr::Call) {
-            for (const auto& known : const_constructors) {
-                if (own.module_name != known.module || own.name != known.name ||
-                    init->args.size() != (known.payload.empty() ? 0U : 1U)) {
-                    continue;
-                }
-                if (!known.payload.empty()) {
-                    const size_t at = field_at(known.payload);
-                    static_image(init->args[0], record.instance_args.at(0),
-                                 offset + lowering::field_offset(types, *laid, {at}), g);
-                }
-                return true;
-            }
-            return false;
-        }
         std::vector<bool> given(record.fields.size(), false);
         for (size_t i = 0; i < init->field_names.size(); ++i) {
             const auto& name = init->field_names[i];
@@ -27053,7 +27144,8 @@ class Checker {
                        "struct '" + own.name + "' has no field '" + name + "' to initialize here",
                        init->args[i]->span);
             }
-            if ((!record.fields[at].public_symbol ||
+            if (check_privacy &&
+                (!record.fields[at].public_symbol ||
                  package_hidden(program, unit, record.fields[at], own.module_name)) &&
                 own.module_name != unit.module.name) {
                 s.fail("E0111", "field '" + name + "' of '" + own.name + "' is private",
@@ -27273,43 +27365,157 @@ class Checker {
         }
         return e;
     }
-    // Writes the constant `init` of `type` into `g.image` at `offset`. `Atomic.new(c)` /
-    // `InteriorMut.new(c)` are compiler-known constant constructors until `const fn` (D-H4.6):
-    // their one field holds `c` at offset 0.
+    void static_const_value(const const_eval::Value& v, const Type& type, uint64_t offset,
+                            GlobalDeclaration& g, Span span) {
+        lowering::IrTypes types;
+        std::set<std::string> open;
+        const auto laid = laid_out(types, program, type, open);
+        if (!laid) {
+            s.fail("E0862", "static type '" + display_type(type) + "' has no fixed layout", span);
+        }
+        const uint64_t width = types.alloc_size(*laid);
+        if (offset + width > g.image.size()) {
+            s.fail("E0862", "static initializer does not fit its type", span);
+        }
+        if (type.form == Type::Named &&
+            (type.integer() || type.character() || type.name == "bool")) {
+            for (uint64_t b = 0; b < width && b < 32; ++b) {
+                g.image[offset + b] =
+                    static_cast<char>(static_cast<unsigned>(v.bits >> (8 * b)) & 0xFFU);
+            }
+            return;
+        }
+        if (type.form == Type::Named && type.floating()) {
+            if (width == 4) {
+                const auto narrow = static_cast<float>(const_eval::float_value(v.bits));
+                std::memcpy(g.image.data() + offset, &narrow, sizeof narrow);
+            } else if (width == 8) {
+                const double wide = const_eval::float_value(v.bits);
+                std::memcpy(g.image.data() + offset, &wide, sizeof wide);
+            }
+            return;
+        }
+        if ((type.pointer() || type.fn_pointer()) && v.bits == 0) {
+            return;
+        }
+        if (type.form == Type::Optional && type.element) {
+            if (v.bits == 0) {
+                return;
+            }
+            if (v.parts.size() == 1) {
+                if (!type.null_niche()) {
+                    g.image[offset] = 1;
+                }
+                const uint64_t payload_off =
+                    type.null_niche() ? 0 : lowering::field_offset(types, *laid, {1});
+                static_const_value(v.parts[0], *type.element, offset + payload_off, g, span);
+                return;
+            }
+        }
+        if (type.form == Type::Array && type.element && type.length != Type::unsized) {
+            const auto elem = laid_out(types, program, *type.element, open);
+            const uint64_t elem_width = elem ? types.alloc_size(*elem) : 0;
+            for (size_t i = 0; i < v.parts.size() && i < type.length; ++i) {
+                static_const_value(v.parts[i], *type.element, offset + i * elem_width, g, span);
+            }
+            return;
+        }
+        if (type.form == Type::Named && program.enumerations) {
+            if (const auto found = program.enumerations->find(type.name);
+                found != program.enumerations->end() && v.bits >= 0 &&
+                static_cast<size_t>(v.bits) < found->second->variants.size()) {
+                const auto& en = *found->second;
+                const size_t vi = static_cast<size_t>(v.bits);
+                if (en.repr_type) {
+                    const Wide val = en.variants[vi].has_discriminant
+                                         ? en.variants[vi].discriminant_value
+                                         : static_cast<Wide>(vi);
+                    for (uint64_t b = 0; b < width && b < 32; ++b) {
+                        g.image[offset + b] =
+                            static_cast<char>(static_cast<unsigned>(val >> (8 * b)) & 0xFFU);
+                    }
+                    return;
+                }
+                for (uint64_t b = 0; b < 4; ++b) {
+                    g.image[offset + b] =
+                        static_cast<char>((static_cast<uint32_t>(vi) >> (8 * b)) & 0xFFU);
+                }
+                const auto& fields = en.variants[vi].fields;
+                for (size_t i = 0; i < v.parts.size() && i < fields.size(); ++i) {
+                    static_const_value(v.parts[i], fields[i].type,
+                                       offset + lowering::field_offset(types, *laid, {1 + vi, i}),
+                                       g, span);
+                }
+                return;
+            }
+        }
+        if (type.form == Type::Named && program.structures) {
+            if (const auto found = program.structures->find(type.name);
+                found != program.structures->end() && !found->second->c_union &&
+                v.parts.size() == found->second->fields.size()) {
+                const auto& fields = found->second->fields;
+                for (size_t i = 0; i < fields.size(); ++i) {
+                    static_const_value(v.parts[i], fields[i].type,
+                                       offset + lowering::field_offset(types, *laid, {i}), g, span);
+                }
+                return;
+            }
+        }
+        s.fail("E0862",
+               "static initializer: a `const fn` result holds a value no constant can", span);
+    }
+    // Writes the constant `init` of `type` into `g.image` at `offset`, evaluating literals,
+    // composite constants, and checked `const fn` initializers uniformly via `const_eval`.
     void static_image(E& init, const Type& type, uint64_t offset, GlobalDeclaration& g) {
         if (static_aggregate(init, type, offset, g)) {
             return;
         }
-        if (init->kind == Expr::Call && init->args.size() == 1 && type.form == Type::Named) {
-            const auto found = program.structures->find(type.name);
-            if (found != program.structures->end() && !found->second->instance_args.empty()) {
-                const auto* own =
-                    found->second->instance_of ? found->second->instance_of : found->second;
-                const bool known = program.is_lang_item(LangItem::Atomic, own) ||
-                                   program.is_lang_item(LangItem::InteriorMut, own);
-                const auto dot = init->text.rfind('.');
-                const auto head =
-                    dot == std::string::npos ? std::string{} : init->text.substr(0, dot);
-                const auto leaf =
-                    head.substr(head.rfind('.') == std::string::npos ? 0 : head.rfind('.') + 1);
-                if (known && dot != std::string::npos &&
-                    init->text.compare(dot + 1, std::string::npos, "new") == 0 &&
-                    leaf == own->name) {
-                    static_image(init->args[0], found->second->instance_args[0], offset, g);
+        if (init->kind == Expr::Call) {
+            const bool saved_repeat = repeat_in_static_or_const;
+            repeat_in_static_or_const = true;
+            try {
+                expression(init, type);
+            } catch (...) {
+                repeat_in_static_or_const = saved_repeat;
+                throw;
+            }
+            repeat_in_static_or_const = saved_repeat;
+            if (calls_const_fn(*init)) {
+                auto hooks = const_generics();
+                hooks.allow_uninit_raw = true;
+                const auto outcome = const_eval::expression(
+                    *init, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
+                if (!outcome.error.empty()) {
+                    s.fail("E0835", "static initializer: " + outcome.error,
+                           outcome.at.end > outcome.at.start ? outcome.at : init->span);
+                }
+                if (outcome.full) {
+                    static_const_value(*outcome.full, type, offset, g, init->span);
+                    return;
+                }
+                if (outcome.value) {
+                    static_const_value(const_eval::Value{*outcome.value}, type, offset, g,
+                                       init->span);
                     return;
                 }
             }
+            s.fail("E0862",
+                   "static initializer is not constant; use literals, const items, or `const fn` "
+                   "calls",
+                   init->span);
         }
         if (composite_value(*init)) {
             s.fail("E0901",
                    "this static initializer is not implemented yet; use scalars, const items, "
-                   "struct / array literals of them, `Atomic.new(c)`, `InteriorMut.new(c)` or "
-                   "a std lock constructor",
+                   "struct / array literals of them, or a `const fn` constructor",
                    init->span);
         }
         constant_initializer = true;
         expression(init, type);
         constant_initializer = false;
+        if (static_aggregate(init, type, offset, g, false)) {
+            return;
+        }
         if (init->kind == Expr::Null && type.null_niche()) {
             return; // H4.2c: a niche None is one null (all-zero) word
         }
@@ -27336,8 +27542,8 @@ class Checker {
             }
         } else {
             s.fail("E0862",
-                   "static initializer is not constant; use literals, const items, "
-                   "`Atomic.new(c)` or `InteriorMut.new(c)`",
+                   "static initializer is not constant; use literals, const items, or `const fn` "
+                   "calls",
                    init->span);
         }
     }
@@ -27520,14 +27726,8 @@ class Checker {
                 }
             });
         }
-        for (auto& g : module.globals) {
-            if (g.is_static && !g.poisoned && !recover(s, [&] {
-                    const Unwind restore(*this);
-                    static_value(g);
-                })) {
-                g.poisoned = true;
-            }
-        }
+        // Static initializers run after const fn bodies and const items so they can evaluate any
+        // `const fn` constructor in the same module.
         // A body-scoped probe recheck (D270) checks only the root body holding the cursor.
         auto* index = program.resolutions;
         const bool focused = index && index->probing && index->probe_focus &&
@@ -27952,6 +28152,14 @@ class Checker {
             if (!next && deferred_constants.contains(constant)) {
                 const Unwind restore(*this);
                 check_constant(*constant);
+            }
+        }
+        for (auto& g : module.globals) {
+            if (g.is_static && !g.poisoned && !recover(s, [&] {
+                    const Unwind restore(*this);
+                    static_value(g);
+                })) {
+                g.poisoned = true;
             }
         }
         for (auto& f : module.functions) {
@@ -30459,10 +30667,9 @@ class Phases {
                 }
             }
             for (auto& function : unit->module.functions) {
-                if (!function.annotations.empty() ||
-                    (unit->shipped_std && unit->module.name == reflect_module)) {
+                if (!function.annotations.empty() || unit->shipped_std) {
                     each(*unit->source, function,
-                         [&] { bind_reflect_item(program, *unit, function); });
+                         [&] { bind_function_lang_item(program, *unit, function); });
                 }
                 if (function.builtin) {
                     each(*unit->source, function, [&] { bind_builtin(program, *unit, function); });
@@ -31208,14 +31415,12 @@ class Phases {
                     } else {
                         f.result = resolve_type(program, *unit, f.result, f.span);
                     }
-                    // R4-5 slice 3 (D1032 / D1034): the sealed `Arena.create<ref T>` and
-                    // `ArenaList.get` results carry the referent's loans at the carried
-                    // position (D1031).
+                    // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
+                    // referent's loans without needing a named-module special case.
+                    const auto contract = program.contract_role(f);
                     const bool sealed_carrier =
-                        (unit->shipped_std && unit->module.name == "std.memory.arena" &&
-                         !f.parameters.empty() && f.parameters[0].name == "self" &&
-                         (f.name == "Arena.create" || f.name == "Arena.try_create" ||
-                          f.name == "ArenaList.get")) ||
+                        contract == ContractRole::FreshLoan ||
+                        contract == ContractRole::CarriedView ||
                         (program.builtin_family(f) == BuiltinFamily::Meta &&
                          f.name.starts_with("Field."));
                     bool has_borrowed_input = false;
@@ -31484,10 +31689,8 @@ class Phases {
                             }
                         }
                     }
-                    // R8.3 (sealed by path): `std::thread` scoped-thread entry points (S1-S2);
-                    // R8.7 / L5.7: `@runtime::scope("entry" | "spawn")` marks scoped job entries
-                    // (`scope` / `Pool.scope`) and spawn methods (`Scope.start`) in packages.
-                    const bool threads = unit->shipped_std && unit->module.name == "std.thread";
+                    // LC5 / L5.7: `@runtime::lang_item("scope_entry" | "scoped_spawn")` in std
+                    // and `@runtime::scope("entry" | "spawn")` in packages mark scoped concurrency.
                     bool scope_entry_attr = false;
                     bool scoped_spawn_attr = false;
                     for (const auto& a : f.annotations) {
@@ -31554,17 +31757,14 @@ class Phases {
                                 f.span);
                         }
                     }
-                    f.scoped_spawn = (threads && f.receiver && f.name == "Scope.start") ||
-                                     scoped_spawn_attr;
-                    f.scope_entry = (threads && !f.receiver && f.name == "scope") ||
-                                    scope_entry_attr;
+                    f.scoped_spawn =
+                        contract == ContractRole::ScopedSpawn || scoped_spawn_attr;
+                    f.scope_entry =
+                        contract == ContractRole::ScopeEntry || scope_entry_attr;
                     // SA.12 (D-C314): stores into `&mut T` parameters, by signature.
                     f.store_into = store_plan(program, f);
-                    // R4-5 (D1018): the sealed audited arena store (spec 6, as D958's
-                    // `Arena.create`): `ArenaList.push(self: &mut Self, value: T)` stores
-                    // `value` whole; its loans join the list's (store_call).
-                    if (unit->shipped_std && unit->module.name == "std.memory.arena" &&
-                        f.receiver && f.name == "ArenaList.push" && f.store_into &&
+                    // LC5: `ContractRole::StableStore` (`ArenaList.push`) stores `value` whole.
+                    if (contract == ContractRole::StableStore && f.store_into &&
                         f.store_into->size() == 1 && f.parameters.size() == 2 &&
                         f.parameters[1].type.form == Type::Parameter) {
                         auto plan = *f.store_into;
@@ -31574,12 +31774,8 @@ class Phases {
                         f.store_into =
                             std::make_shared<const std::vector<StoreInto>>(std::move(plan));
                     }
-                    // H9.2b: the sealed table loaders (E0872 per call); set before the
-                    // borrow-free early return below.
-                    f.foreign_table = unit->shipped_std && unit->module.name == "std.dylib" &&
-                                      f.generics.size() == 1 &&
-                                      ((f.receiver && f.name == "Library.load_table") ||
-                                       (!f.receiver && f.name == "resolve_table"));
+                    // H9.2b / LC5: sealed dylib table loaders bound by `ContractRole::ForeignTable`.
+                    f.foreign_table = contract == ContractRole::ForeignTable;
                     f.panic_hook = false;
                     for (const auto& a : f.annotations) {
                         if (a.space == "runtime" && a.name == "panic") {
@@ -31804,18 +32000,14 @@ class Phases {
                                 "enough.");
                         }
                     }
-                    // R5.6a (D838): the sealed audited list (spec 6) is the only exception; its
-                    // results are fresh places under a shared loan on the receiver.
-                    f.fresh_loan = unit->shipped_std && unit->module.name == "std.memory.arena" &&
-                                   f.receiver && f.borrow_from.empty() &&
-                                   (f.name == "Arena.create" || f.name == "Arena.try_create") &&
+                    // LC5 (D838 / D1034 / H9.2): sealed capabilities driven by ContractRole.
+                    f.fresh_loan = contract == ContractRole::FreshLoan && f.borrow_from.empty() &&
+                                   !f.parameters.empty() &&
                                    f.parameters[0].type.form == Type::SharedReference;
-                    f.carried_view = unit->shipped_std && unit->module.name == "std.memory.arena" &&
-                                     f.receiver && f.name == "ArenaList.get" &&
+                    f.carried_view = contract == ContractRole::CarriedView && f.receiver &&
+                                     !f.parameters.empty() &&
                                      f.parameters[0].type.form == Type::SharedReference;
-                    f.foreign_symbol = unit->shipped_std && unit->module.name == "std.dylib" &&
-                                       f.receiver && f.name == "Library.symbol" &&
-                                       f.generics.size() == 1;
+                    f.foreign_symbol = contract == ContractRole::ForeignSymbol;
                     // SA.12 (D-C314 rule 4): `fn r<ref T>(d: &mut T, ..): T from d` returns a
                     // `T` the callee held: the loans `*d` held plus those the call stores.
                     if (f.store_into && f.borrow_field.empty() && !f.borrow_sources_more &&
@@ -32143,7 +32335,7 @@ class Phases {
     static bool marker_override(const Unit& unit, const ConformanceDecl& decl) {
         const std::string path = decl.interface_type.name;
         return (path == "Share" || path == "Transfer" || path == "ReloadSafe" || path == "Copy" ||
-                path == "Plain") &&
+                path == "Plain" || path == "NoDrop" || path == "Owned") &&
                !scope_item(unit, path);
     }
     void resolve_bounds(Unit& unit, std::vector<GenericParam>& generics,
@@ -32161,6 +32353,7 @@ class Phases {
             p.copy_bound = p.plain_bound = false;
             p.share_bound = p.transfer_bound = p.reload_safe_bound = false;
             p.record_bound = p.enum_bound = false;
+        p.no_drop_bound = p.owned_bound = false;
             if (p.default_type) {
                 source.fail("E0102",
                             "type parameter '" + p.name +
@@ -32273,6 +32466,9 @@ class Phases {
                         // A fresh traits object: the parameter's memoized facts are its own.
                         p.type.traits = std::make_shared<TypeTraits>();
                     }
+                    continue;
+                }
+                if (try_structural_bound(source, p, path, scope_item(unit, path))) {
                     continue;
                 }
                 Module* home = &unit.module;

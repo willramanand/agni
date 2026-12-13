@@ -1689,6 +1689,9 @@ class Parser {
         // D780: `[pub] ref struct` takes `@runtime::lang_item`.
         const bool ref_record =
             word == "ref" && at_token + 1 < ts.size() && ts[at_token + 1].text == "struct";
+        // LC5: `[pub] unsafe interface` (`Region`, `StableList`) takes `@runtime::lang_item`.
+        const bool unsafe_iface =
+            word == "unsafe" && at_token + 1 < ts.size() && ts[at_token + 1].text == "interface";
         // SA.6 slice 3: `[pub] [unsafe] fn` takes `@runtime::builtin`.
         const bool function = word == "fn" || (word == "unsafe" && at_token + 1 < ts.size() &&
                                                ts[at_token + 1].text == "fn");
@@ -1700,7 +1703,7 @@ class Parser {
         // H4.3: `[pub] static NAME: T = init;` takes the Static directives.
         return word == "struct" || word == "enum" || word == "interface" || word == "let" ||
                word == "var" || word == "static" || word == "thread_local" || c_record ||
-               ref_record || function;
+               ref_record || unsafe_iface || function;
     }
     // A struct field's `@` stack: `@target` stays top-level only (E0122). H3.4a: a field of a
     // `@layout::gpu` record also takes `@layout::vec` (GpuField); elsewhere it is E0801.

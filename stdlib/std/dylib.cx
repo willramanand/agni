@@ -297,6 +297,7 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
 
 /// The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw
 /// pointer (E0872 otherwise). Unsafe: nothing checks that the symbol has type `F`.
+@runtime::lang_item("foreign_symbol")
 pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError from self {
     let bytes = name.bytes();
     if (!name_ok(bytes)) {
@@ -364,6 +365,7 @@ pub struct Loaded<T> {
 /// field's symbol is its name or its `@link::name("sym")`. A missing optional field is null; a
 /// missing required one fails with `missing` naming the symbol. Unsafe: nothing checks that a
 /// symbol has its field's type.
+@runtime::lang_item("foreign_table")
 pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
     var slot = memory_core::Uninit<T>.new();
     let base = slot.as_mut_ptr().cast<u8>();
@@ -406,6 +408,7 @@ pub fn Loaded.fns(self: &Self): &T from self {
 /// as a NUL-terminated C string and returns its address or null. Unsafe: nothing checks the
 /// types, and keeping whatever owns the addresses (instance, device, context) alive while the
 /// table is used is the caller's obligation.
+@runtime::lang_item("resolve_table")
 pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fails DylibError {
     var slot = memory_core::Uninit<T>.new();
     let base = slot.as_mut_ptr().cast<u8>();

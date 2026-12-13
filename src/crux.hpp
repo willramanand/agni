@@ -1592,6 +1592,8 @@ struct GenericParam {
     bool record_bound = false;
     // UA.5: `std::meta::Enum` builtin marker bound (all user `enum` types).
     bool enum_bound = false;
+    // LC5: `NoDrop` (`!needs_cleanup()`) and `Owned` (`!contains_borrow() && !ref_struct()`).
+    bool no_drop_bound = false, owned_bound = false;
     // c7 slice 5 (D737): a bound's written interface args (`T: ops::Mul<f32>`), parallel to
     // `bounds` (null = none written); the checker's resolved ones parallel `interfaces`
     // (leading written args only; the rest take the interface defaults, `Self` = the type).
@@ -2295,6 +2297,7 @@ struct Function {
     bool foreign_table = false;
     // Checker-only index. Program verifies the declaration address before use.
     uint8_t reflect_slot = reflect_items.size();
+    uint8_t contract_slot = contract_items.size();
     // SA.12 (D-C314, replaces D775's sealed `replace`): from the signature, every `d: &mut T`
     // parameter (`T` ref) with parameters that can deliver a `T`; each call stores their loans
     // into `*d` (a caller local takes them, else the same-loan store, D758). `store_result`: a
@@ -3207,6 +3210,13 @@ struct Program {
                        reflect_declarations[f.reflect_slot] == &f
                    ? reflect_items[f.reflect_slot].role
                    : ReflectRole::None;
+    }
+    std::array<const Function*, contract_items.size()> contract_declarations{};
+    ContractRole contract_role(const Function& f) const {
+        return f.contract_slot < contract_declarations.size() &&
+                       contract_declarations[f.contract_slot] == &f
+                   ? contract_items[f.contract_slot].role
+                   : ContractRole::None;
     }
     std::array<const Function*, builtin_roles.size()> builtin_declarations{};
     BuiltinFamily builtin_family(const Function& function) const {

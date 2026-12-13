@@ -29,6 +29,9 @@ struct Generics {
     std::function<std::optional<Wide>(const std::string& query, const Type& t)> layout;
     const Program* program = nullptr;
     std::string site_module = {};
+    // Static storage (zero-filled .bss/.data) allows Uninit<T*> fields to hold zero bytes without
+    // fabricating a non-null pointer constant in user `const` evaluation.
+    bool allow_uninit_raw = false;
 };
 
 // L-7 slice 4b: a Machine value. A scalar is `bits` (a float = its f64 bit pattern); a struct

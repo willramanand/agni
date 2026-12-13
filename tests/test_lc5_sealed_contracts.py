@@ -422,6 +422,140 @@ fn main() {}
             ["E0422"],
         )
 
+    def test_lc5_part2_region_create_contracts_and_rejections(self):
+        src = """module main;
+import std::cell::Cell;
+import std::memory;
+import std::memory::core as memory_core;
+import std::memory::AllocError;
+import std::memory::Layout;
+import std::memory::Region;
+
+struct SlabPool impl unsafe Region {
+    buf: u8[128];
+    used: Cell<usize>;
+}
+
+pub unsafe fn SlabPool.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError {
+    let align = layout.align();
+    let size = layout.size();
+    let cur = self.used.get();
+    let start = (cur + align - 1) & ~(align - 1);
+    if (start > 128 || size > 128 - start) {
+        return err(AllocError.out_of_memory);
+    }
+    self.used.set(start + size);
+    unsafe {
+        return ok((&raw self.buf[0]).cast_mut().add(start));
+    }
+}
+
+struct NonCopyNoDrop {
+    val: i32;
+}
+NonCopyNoDrop impl not Copy;
+
+fn accept_owned<ref T: Owned>(_v: T) {}
+
+fn main(): i32 {
+    let owned_v = NonCopyNoDrop { val: 1 };
+    accept_owned(move owned_v);
+    let pool = SlabPool { buf: [0; 128], used: Cell.new(0) };
+    let v1 = NonCopyNoDrop { val: 20 };
+    let v2 = NonCopyNoDrop { val: 22 };
+    let a = memory_core::region_create(&pool, move v1);
+    let b = match memory_core::region_try_create(&pool, move v2) {
+        ok(r) => move r,
+        err(_) => { return 1; }
+    };
+    a.val += 1;
+    b.val -= 1;
+    if (a.val + b.val != 42) { return 2; }
+    return 42;
+}
+"""
+        self.build_and_run("lc5_part2_region_create", src, expected_exit=42)
+
+        # NoDrop bound rejects types with destructors on region_create & Arena.create.
+        self.check_reject(
+            "nodrop_rejects_drop_struct",
+            """module main;
+import std::cell::Cell;
+import std::memory::core as memory_core;
+import std::memory::AllocError;
+import std::memory::Layout;
+import std::memory::Region;
+struct Pool impl unsafe Region { used: Cell<usize>; }
+pub unsafe fn Pool.alloc_raw(self: &Self, _layout: Layout): u8* fails AllocError {
+    return err(AllocError.out_of_memory);
+}
+struct WithDrop { v: i32; }
+drop fn WithDrop(self: &mut WithDrop) {}
+fn main() {
+    let pool = Pool { used: Cell.new(0) };
+    discard memory_core::region_create(&pool, WithDrop { v: 1 });
+}
+""",
+            ["E0102"],
+            "NoDrop",
+        )
+
+        # Owned bound rejects references and ref structs.
+        self.check_reject(
+            "owned_rejects_borrow",
+            """module main;
+fn take_owned<ref T: Owned>(_x: T) {}
+fn main() {
+    let x: i32 = 1;
+    take_owned(&x);
+}
+""",
+            ["E0102"],
+            "Owned",
+        )
+
+        # Same-shape user functions without @runtime::lang_item("region_create") get no FreshLoan exemption:
+        # (a) `<ref T>` returning `&mut T` is rejected by `sealed_carrier` (E0902);
+        # (b) `&self` returning `&mut i32 from self` is rejected because shared `&Self` cannot yield mutable borrow without FreshLoan.
+        self.check_reject(
+            "same_shape_non_lang_rejected",
+            """module main;
+import std::memory::Region;
+pub fn fake_create<R: Region, ref T: NoDrop>(_r: &R, _v: T): &mut T {
+    var x = 0;
+    return &mut x;
+}
+fn main() {}
+""",
+            ["E0902"],
+        )
+        self.check_reject(
+            "shared_self_mut_return_rejected",
+            """module main;
+struct Pool { v: i32; }
+pub fn Pool.bad_create(self: &Self): &mut i32 from self {
+    return &mut self.v;
+}
+fn main() {}
+""",
+            ["E0102", "E0204", "E0202", "E0203"],
+        )
+
+        # User code cannot claim @runtime::lang_item("region_create") or ("foreign_symbol").
+        for marker, body in (
+            ("region_create", "pub fn hack<R, ref T>(_r: &R, _v: T): i32 { return 0; }"),
+            ("foreign_symbol", "pub fn hack<F>(_n: i32): i32 { return 0; }"),
+        ):
+            self.check_reject(
+                f"untrusted_{marker}",
+                f"""module main;
+@runtime::lang_item("{marker}")
+{body}
+fn main() {{}}
+""",
+                ["E0801"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])

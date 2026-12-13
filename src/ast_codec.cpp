@@ -842,6 +842,12 @@ struct AstEncoder {
         if (g.requires_shared_borrows) {
             flags |= (1u << 13);
         }
+        if (g.no_drop_bound) {
+            flags |= (1u << 14);
+        }
+        if (g.owned_bound) {
+            flags |= (1u << 15);
+        }
         w.u16(flags);
         write_opt_type(g.default_type);
         write_type(g.type);
@@ -2194,6 +2200,8 @@ struct AstDecoder {
         g.fn_bound_once = (flags & (1u << 11)) != 0;
         g.requires_result_free = (flags & (1u << 12)) != 0;
         g.requires_shared_borrows = (flags & (1u << 13)) != 0;
+        g.no_drop_bound = (flags & (1u << 14)) != 0;
+        g.owned_bound = (flags & (1u << 15)) != 0;
         read_opt_type(g.default_type);
         read_type(g.type);
         const size_t ban = r.count(ast_codec_max_vec_items, 1);
@@ -3814,6 +3822,7 @@ struct EquivChecker {
                 x.plain_bound != y.plain_bound || x.share_bound != y.share_bound ||
                 x.transfer_bound != y.transfer_bound || x.reload_safe_bound != y.reload_safe_bound ||
                 x.record_bound != y.record_bound || x.enum_bound != y.enum_bound ||
+                x.no_drop_bound != y.no_drop_bound || x.owned_bound != y.owned_bound ||
                 x.fn_bound_mutable != y.fn_bound_mutable || x.fn_bound_once != y.fn_bound_once ||
                 x.requires_result_free != y.requires_result_free ||
                 x.requires_shared_borrows != y.requires_shared_borrows ||

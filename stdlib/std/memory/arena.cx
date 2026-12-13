@@ -219,7 +219,8 @@ pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError
 /// destructor (D959): the arena never runs one. `value` may borrow (a closure env that
 /// captures by reference, D1032): the result then carries those loans, so it cannot outlive
 /// what `value` borrowed.
-pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T {
+@runtime::lang_item("arena_create")
+pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T {
     let found: u8*? = match self.bump(memory::size_of<T>(), memory::align_of<T>()) {
         ok(p) => p,
         err(_e) => null, // fallback: error translated to domain error type
@@ -238,7 +239,8 @@ pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T {
 }
 
 /// Moves `value` into the arena, or returns the allocator's error (the value is dropped).
-pub fn Arena.try_create<ref T>(self: &Arena, value: T): &mut T fails AllocError {
+@runtime::lang_item("arena_try_create")
+pub fn Arena.try_create<ref T: NoDrop>(self: &Arena, value: T): &mut T fails AllocError {
     let found = try self.bump(memory::size_of<T>(), memory::align_of<T>());
     /// SAFETY(alloc): `found` is bump-allocated non-null memory aligned for `T`, initialized via `write` and loaned from `self`.
     unsafe {
@@ -343,6 +345,7 @@ pub fn ArenaList.len(self: &Self): usize {
 
 /// Appends `value`; the list then carries the loans `value` carries. Grows by taking a block
 /// twice the size from the arena; stops the program (P0009) when the allocator fails.
+@runtime::lang_item("stable_list_push")
 pub fn ArenaList.push(self: &mut Self, value: T) {
     if (self.count == self.room) {
         var room = self.room * 2;
@@ -379,6 +382,7 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
 /// like `push` (D1034): the result carries the list's loans, so it is usable only while every
 /// borrow the stored values hold is live. A frame graph runs its stored `&Fn` passes with
 /// `get(i)` in push order and keeps them for the next frame.
+@runtime::lang_item("stable_list_get")
 pub fn ArenaList.get(self: &Self, i: usize): &T? from self {
     if (i >= self.count - self.start) {
         return null;

@@ -218,6 +218,9 @@ struct Machine {
         if (t.form == Type::Optional) {
             return Value{0};
         }
+        if (generics && generics->allow_uninit_raw && (t.pointer() || t.fn_pointer())) {
+            return Value{0};
+        }
         if (t.form == Type::Named) {
             if (t.integer() || t.floating() || t.name == "bool" || t.character()) {
                 return Value{0};

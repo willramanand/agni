@@ -14,7 +14,10 @@ def registry():
     types = re.findall(r'\{LangItem::(\w+),\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)', text)
     module = re.search(r'reflect_module = "(std\.[\w.]+)";', text)[1]
     wrappers = re.findall(r'\{"(\w+)",\s*"([\w.]+)",\s*\d+,\s*\d+,\s*ReflectRole::\w+\}', text)
-    return types + [(marker, f'{module}.{name}', 'Fn') for marker, name in wrappers]
+    contracts = re.findall(r'\{"(\w+)",\s*"(std\.[\w.]+)",\s*"([\w.]+)",\s*\d+,\s*\d+,\s*ContractRole::\w+\}', text)
+    return (types
+            + [(marker, f'{module}.{name}', 'Fn') for marker, name in wrappers]
+            + [(marker, f'{mod}.{name}', 'Fn') for marker, mod, name in contracts])
 
 
 def sources():
@@ -40,7 +43,7 @@ class LangItemInventory(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for match in re.finditer(r'^\s*@runtime::lang_item\("(\w+)"\)', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
-                declaration = re.match(r'\s*pub (ref struct|c struct|struct|enum|interface|fn) ([\w.]+)',
+                declaration = re.match(r'\s*pub\s+(?:unsafe\s+)?(ref struct|c struct|struct|enum|interface|fn)\s+([\w.]+)',
                                        text[match.end():])
                 self.assertIsNotNone(module, path)
                 self.assertIsNotNone(declaration, path)
@@ -86,10 +89,6 @@ class LangItemInventory(unittest.TestCase):
                                       ('builtin_roles.hpp', 'std.math.fast')])
 
     def test_remaining_module_checks(self):
-        # structural-capabilities.md §7. Retire each entry with the owning row.
-        contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread']
-        lc5 = [('checker.cpp', name) for name in contracts]
-        lc7 = [('checker.cpp', 'std.fmt')]
         # Literal imports avoid importing their own unit. Simd is a primitive.
         language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
                     ('checker.cpp', 'std.simd.Simd')]
@@ -97,7 +96,7 @@ class LangItemInventory(unittest.TestCase):
         pattern = re.compile(r'(?:==|!=|(?:starts_with|ends_with|contains)\()\s*"(std\.[\w.]+)"|'
                              r'"(std\.[\w.]+)"\s*(?:==|!=)')
         found = [(source, lhs or rhs) for source, text in sources() for lhs, rhs in pattern.findall(text)]
-        self.assertCountEqual(found, lc5 + lc7 + language)
+        self.assertCountEqual(found, language)
 
     def test_fast_math_rows(self):
         registry = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')

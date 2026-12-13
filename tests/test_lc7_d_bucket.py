@@ -50,6 +50,11 @@ class Lc7DBucketTests(unittest.TestCase):
             r'"std\.sys\.vendor\."',
             r'"std\.flags"',
             r'"std\.hash"',
+            r'"std\.memory\.arena"',
+            r'"std\.dylib"',
+            r'"std\.cell"',
+            r'"std\.sync\.mutex"',
+            r'"std\.sync\.once"',
         )
         combined = re.compile("|".join(d_bucket_patterns))
         for rel in (
@@ -57,6 +62,7 @@ class Lc7DBucketTests(unittest.TestCase):
             "src/lowering/abi.cpp",
             "src/build_cache.cpp",
             "src/modules.cpp",
+            "src/checker.cpp",
         ):
             text = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
             self.assertEqual(combined.findall(text), [], msg=f"unexpected D-bucket match in {rel}")
@@ -361,6 +367,64 @@ class Lc7DBucketTests(unittest.TestCase):
                 r_run = subprocess.run([str(exe), "arg1"], capture_output=True, text=True, timeout=60)
                 self.assertEqual(r_run.returncode, 0, msg=r_run.stdout + r_run.stderr)
                 self.assertIn("hooks-ok", r_run.stdout)
+
+    def test_fmt_lang_items_and_user_static_const_fn(self):
+        with tempfile.TemporaryDirectory(prefix="lc7-part2c-") as td:
+            tmp = Path(td)
+            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE=str(tmp / "std-cache"))
+            src = tmp / "part2c.cx"
+            src.write_text(
+                """module main;
+import std::fmt;
+import std::fmt::Buffer;
+import std::fmt::Describe;
+import std::slice;
+import std::string::StringView;
+
+struct Pair<T> {
+    pub a: T;
+    pub b: T;
+}
+
+pub const fn Pair.new(a: T, b: T): Self {
+    return Pair<T> { a: move a, b: move b };
+}
+
+struct Tag impl Describe {
+    code: i32;
+}
+
+pub fn Tag.description(self: &Self): StringView {
+    return "tag";
+}
+
+static PAIR_STATIC: Pair<i32> = Pair<i32>.new(20, 22);
+
+fn main(): i32 {
+    var storage: u8[32] = [0; 32];
+    var buf = Buffer.over(&mut storage);
+    let t = Tag { code: 1 };
+    match buf.try_write($"{t}={PAIR_STATIC.a}") {
+        ok() => {},
+        err(_) => { return 1; },
+    }
+    if (!slice::eq(buf.as_bytes(), "tag=20".bytes())) { return 2; }
+    return PAIR_STATIC.a + PAIR_STATIC.b;
+}
+""",
+                encoding="utf-8",
+            )
+            exe = tmp / f"part2c{EXE}"
+            r_build = subprocess.run(
+                [str(CLYNXC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(tmp / "c1")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            self.assertEqual(r_build.returncode, 0, msg=r_build.stdout + r_build.stderr)
+            r_run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(r_run.returncode, 42, msg=r_run.stdout + r_run.stderr)
 
 
 if __name__ == "__main__":

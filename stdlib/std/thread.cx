@@ -487,6 +487,7 @@ type ScopePtr = const Scope*;
 /// `f` returns, so the body cannot use the place in a conflicting way meanwhile (two `&mut`
 /// starts of one place conflict); a shared borrow needs a `Share` referent, `&mut` a
 /// `Transfer` one; the `&Scope` cannot leave `f`.
+@runtime::lang_item("scope_entry")
 pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
     let s = Scope { running: Atomic<u32>.new(0) };
     let result = f(&s);
@@ -512,6 +513,7 @@ fn Scope.wait_all(self: &Self) {
 
 /// Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives
 /// outside the scope body (see `scope`). Panics when the OS cannot start a thread.
+@runtime::lang_item("scoped_spawn")
 pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R> {
     let bytes = block_of(
         memory_core::size_of<Packet<R>>(),

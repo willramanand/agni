@@ -20,11 +20,13 @@ import std::slice;
 /// Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol
 /// (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`;
 /// history.md#string-format Handlers). `Buffer` and `io::Printer` conform.
+@runtime::lang_item("Handler")
 pub interface Handler {}
 
 /// Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as
 /// `description()`, the way `main(): .. fails E` prints `E` after `error: `. `String` and
 /// `io::IoError` conform; a type without the conformance is no hole type, whatever its methods.
+@runtime::lang_item("Describe")
 pub interface Describe {
     fn description(self: &Self): StringView;
 }

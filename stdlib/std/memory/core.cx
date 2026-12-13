@@ -384,13 +384,54 @@ pub fn Unique.into_raw(self: Self): T* {
 /// `Region` is `unsafe`: implementers must ensure `alloc_raw` returns a fresh, non-aliasing,
 /// uninitialized block satisfying `layout` whose address stays valid and immovable for all
 /// shared `&self` loans, and no `&self` method invalidates previously allocated slots.
-/// Part 2 promotes this declaration to `@runtime::lang_item("Region")` once `parser.cpp`
-/// accepts `@` directives on `pub unsafe interface`.
+@runtime::lang_item("Region")
 pub unsafe interface Region {
     unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError;
 }
 
+type RegionSlotPtr<ref T> = T*;
+
+/// Allocates and moves `value` into `region`, returning a mutable reference loaned from `region`.
+/// Aborts if allocation fails; `T` must satisfy `NoDrop` because regions run no destructors.
+@runtime::lang_item("region_create")
+pub fn region_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T {
+    let layout = Layout { bytes: size_of<T>(), alignment: align_of<T>() };
+    var found: u8*? = null;
+    /// SAFETY(alloc): `region` conforms to `unsafe interface Region` (`alloc_raw` returns valid uninitialized storage for `layout`).
+    unsafe {
+        found = match region.alloc_raw(layout) {
+            ok(p) => p,
+            err(_e) => null, // fallback: error translated to null before assert
+        };
+    }
+    assert(found != null, "region_create: allocation failed");
+    /// SAFETY(alloc): `found` is non-null aligned storage for `T`, initialized via `write` and loaned from `region`.
+    unsafe {
+        let slot = transmute<RegionSlotPtr<T>>(found ?? without_provenance<u8>(0));
+        slot.write(move value);
+        var anchor = slot;
+        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        return &mut view[0];
+    }
+}
+
+/// Allocates and moves `value` into `region`, or returns `AllocError`. `T` must satisfy `NoDrop`.
+@runtime::lang_item("region_try_create")
+pub fn region_try_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T fails AllocError {
+    let layout = Layout { bytes: size_of<T>(), alignment: align_of<T>() };
+    /// SAFETY(alloc): `region` conforms to `unsafe interface Region` (`alloc_raw` returns valid uninitialized storage for `layout`).
+    unsafe {
+        let found = try region.alloc_raw(layout);
+        let slot = transmute<RegionSlotPtr<T>>(found);
+        slot.write(move value);
+        var anchor = slot;
+        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        return ok(&mut view[0]);
+    }
+}
+
 /// Sealed contract shape for append-only containers whose element slots never relocate or
 /// invalidate existing borrows across `&self` queries or `&mut self` appends until cleared or
-/// dropped (`ArenaList`, LC5). Part 2 promotes this declaration to `@runtime::lang_item("StableList")`.
+/// dropped (`ArenaList`, LC5).
+@runtime::lang_item("StableList")
 pub unsafe interface StableList {}

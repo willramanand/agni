@@ -1270,7 +1270,7 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
 
 // The inventory test compares this table with src/lang_items.hpp.
 fn lang_item(src: StringView, arg: lex::Token): bool {
-    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Context MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas".bytes();
+    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Context MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique Region StableList Handler Describe ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas region_create region_try_create arena_create arena_try_create stable_list_push stable_list_get scope_entry scoped_spawn foreign_symbol foreign_table resolve_table".bytes();
     var start: usize = 0;
     var end: usize = 0;
     while (end <= names.len()) {
@@ -1354,7 +1354,8 @@ fn directive_target(src: StringView, p: &mut Layout): u32 {
     if (spells(src, t, "c") && spells(src, second, "struct")) {
         return to_c_struct;
     }
-    if (spells(src, t, "enum") || spells(src, t, "interface")) {
+    if (spells(src, t, "enum") || spells(src, t, "interface") ||
+        (spells(src, t, "unsafe") && spells(src, second, "interface"))) {
         return to_lang_item_only;
     }
     if (spells(src, t, "c") && spells(src, second, "union")) {
