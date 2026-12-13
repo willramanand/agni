@@ -507,6 +507,7 @@ Reachability compute_reachability(const Program& program, Partition& partition,
     const bool summary_eligible_units =
         !opts.whole_program && !opts.library && opts.fuzz_target.empty();
     std::vector<uint8_t> unit_expanded(program.units.size(), 0);
+    std::vector<uint8_t> replayed_unit_insts(program.units.size(), 0);
     std::function<void(size_t)> mark_unit_live_if_summary_eligible;
 
     std::function<void(const Type&)> mark_type;
@@ -714,6 +715,24 @@ Reachability compute_reachability(const Program& program, Partition& partition,
             }
             for (const auto& t : f_it->second.nominal_types) {
                 mark_nominal_name(t);
+            }
+            if (const auto r_it = program.body_summaries->replayed_fn_instance_calls.find(&f);
+                r_it != program.body_summaries->replayed_fn_instance_calls.end()) {
+                for (const auto& call : r_it->second) {
+                    if (call && call->generic && !call->generic->builtin) {
+                        queue_instance(call, call->generic->span, unit_idx);
+                    }
+                }
+            }
+            if (!replayed_unit_insts[unit_idx] &&
+                unit_idx < program.body_summaries->replayed_instance_calls.size()) {
+                replayed_unit_insts[unit_idx] = 1;
+                for (const auto& call :
+                     program.body_summaries->replayed_instance_calls[unit_idx]) {
+                    if (call && call->generic && !call->generic->builtin) {
+                        queue_instance(call, call->generic->span, unit_idx);
+                    }
+                }
             }
             return;
         }

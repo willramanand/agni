@@ -173,18 +173,25 @@ struct CheckIndex {
     }
 };
 namespace {
+bool verify_incremental_mode() {
+    return environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
+}
+
+// Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
 void record_body_effect(Program& program, SummaryEffect effect) {
+    if (auto* summaries = program.body_summaries; summaries && summaries->replaying_effects) {
+        return;
+    }
     ++program.body_effects;
     if (auto* summaries = program.body_summaries; summaries && summaries->trace) {
         summaries->active_effects.add(effect);
     }
 }
 
-// P2 b4: grows whenever a body check reports in `source` or adds program-wide state (counted
-// creations / lookups in body_effects, plus every registry a body may add to). Memos are left
-// out: they hold the same answer whoever fills them.
-uint64_t body_effect_mark(const Program& program, const Source& source) {
-    uint64_t mark = program.body_effects + source.diagnostics.size() + source.warnings.size();
+// P2 b4: grows whenever a body check adds program-wide state (every registry a body may add to).
+// Memos are left out: they hold the same answer whoever fills them.
+uint64_t registry_effect_mark(const Program& program) {
+    uint64_t mark = 0;
     mark += program.structures ? program.structures->size() : 0;
     mark += program.enumerations ? program.enumerations->size() : 0;
     mark += program.conformances.size() + program.associated_types.size() +
@@ -193,12 +200,369 @@ uint64_t body_effect_mark(const Program& program, const Source& source) {
             program.sealed_methods.size() + program.instance_bound_checks.size() +
             program.alias_bound_checks.size() + program.deferred_copy.size() +
             program.deferred_bounds.size() + program.deferred_storage.size() +
-            program.unsettled_instances.size() +
-            program.result_shapes.size() + program.closure_environments.size() +
-            program.async_polls.size() + program.structure_instances.size() +
-            program.enumeration_instances.size() + program.tuple_structures.size() +
-            program.const_functions.size();
+            program.unsettled_instances.size() + program.result_shapes.size() +
+            program.closure_environments.size() + program.async_polls.size() +
+            program.structure_instances.size() + program.enumeration_instances.size() +
+            program.tuple_structures.size() + program.const_functions.size();
     return mark;
+}
+
+struct EffectCaptureScope {
+    const Program& program;
+    BodySummaries* summaries = nullptr;
+    bool entered = false;
+
+    explicit EffectCaptureScope(const Program& p) : program(p) {
+        auto* s = p.body_summaries;
+        if (!s || !s->recording_plain || s->replaying_effects) {
+            return;
+        }
+        summaries = s;
+        entered = true;
+        if (s->effect_scope_depth == 0) {
+            s->scope_entry_reg = registry_effect_mark(p);
+        }
+        ++s->effect_scope_depth;
+    }
+    EffectCaptureScope(const EffectCaptureScope&) = delete;
+    EffectCaptureScope& operator=(const EffectCaptureScope&) = delete;
+    ~EffectCaptureScope() {
+        if (!entered) {
+            return;
+        }
+        --summaries->effect_scope_depth;
+        if (summaries->effect_scope_depth == 0) {
+            summaries->scope_reg_delta +=
+                registry_effect_mark(program) - summaries->scope_entry_reg;
+        }
+    }
+};
+
+void append_len_prefixed(std::string& out, std::string_view text) {
+    out += std::to_string(text.size());
+    out.push_back(':');
+    out.append(text);
+}
+
+bool encode_summary_type_into(const Program& program, const Type& type, std::string& out,
+                              size_t depth) {
+    if (depth > summary_effect_depth_limit) {
+        return false;
+    }
+    switch (type.form) {
+    case Type::Named: {
+        if (type.is_tuple_type()) {
+            out.push_back('T');
+            append_len_prefixed(out, std::to_string(type.params->size()));
+            for (const auto& elem : *type.params) {
+                if (!encode_summary_type_into(program, elem, out, depth + 1)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (type.simd()) {
+            out.push_back('S');
+            append_len_prefixed(out, std::to_string(type.length));
+            return encode_summary_type_into(program, *type.element, out, depth + 1);
+        }
+        if (program.structures) {
+            if (const auto s = program.structures->find(type.name);
+                s != program.structures->end() && s->second->instance_of) {
+                out.append("GS");
+                append_len_prefixed(out, s->second->instance_of->type.name.str());
+                append_len_prefixed(out, std::to_string(s->second->instance_args.size()));
+                for (const auto& arg : s->second->instance_args) {
+                    if (!encode_summary_type_into(program, arg, out, depth + 1)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        if (program.enumerations) {
+            if (const auto e = program.enumerations->find(type.name);
+                e != program.enumerations->end() && e->second->instance_of) {
+                out.append("GE");
+                append_len_prefixed(out, e->second->instance_of->type.name.str());
+                append_len_prefixed(out, std::to_string(e->second->instance_args.size()));
+                for (const auto& arg : e->second->instance_args) {
+                    if (!encode_summary_type_into(program, arg, out, depth + 1)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        out.push_back('N');
+        append_len_prefixed(out, type.name.str());
+        return true;
+    }
+    case Type::Tuple:
+        if (!type.params) {
+            return false;
+        }
+        out.push_back('u');
+        append_len_prefixed(out, std::to_string(type.params->size()));
+        for (const auto& elem : *type.params) {
+            if (!encode_summary_type_into(program, elem, out, depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    case Type::Optional:
+        out.push_back('?');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::SharedReference:
+        out.push_back('&');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::MutableReference:
+        out.push_back('M');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::Owner:
+        out.push_back('O');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::Pointer:
+        out.push_back('P');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::ConstPointer:
+        out.push_back('C');
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::Result:
+        out.push_back('R');
+        return type.element && type.error &&
+               encode_summary_type_into(program, *type.element, out, depth + 1) &&
+               encode_summary_type_into(program, *type.error, out, depth + 1);
+    case Type::Array:
+        out.push_back('A');
+        append_len_prefixed(out, std::to_string(type.length));
+        return type.element && encode_summary_type_into(program, *type.element, out, depth + 1);
+    case Type::FnPointer: {
+        if (!type.params || !type.element) {
+            return false;
+        }
+        out.push_back('F');
+        out.push_back(type.c_fn_pointer() ? '1' : '0');
+        out.push_back(type.c_variadic() ? '1' : '0');
+        append_len_prefixed(out, abi_name(type.fn_abi()));
+        append_len_prefixed(out, std::to_string(type.params->size()));
+        for (const auto& p : *type.params) {
+            if (!encode_summary_type_into(program, p, out, depth + 1)) {
+                return false;
+            }
+        }
+        return encode_summary_type_into(program, *type.element, out, depth + 1);
+    }
+    case Type::Interface: {
+        if (type.params && type.element) {
+            const std::string_view full = type.name.str();
+            const size_t paren = full.find('(');
+            if (paren == std::string_view::npos) {
+                return false;
+            }
+            out.push_back('f');
+            append_len_prefixed(out, full.substr(0, paren));
+            append_len_prefixed(out, std::to_string(type.params->size()));
+            for (const auto& p : *type.params) {
+                if (!encode_summary_type_into(program, p, out, depth + 1)) {
+                    return false;
+                }
+            }
+            return encode_summary_type_into(program, *type.element, out, depth + 1);
+        }
+        out.push_back('I');
+        append_len_prefixed(out, type.name.str());
+        return true;
+    }
+    case Type::Parameter:
+        return false;
+    }
+    return false;
+}
+
+std::optional<std::string> encode_summary_type(const Program& program, const Type& type) {
+    std::string out;
+    if (!encode_summary_type_into(program, type, out, 0) || out.empty() ||
+        out.size() > summary_effect_str_limit) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+void push_captured_effect(Program& program, RecordedEffect fx) {
+    auto* s = program.body_summaries;
+    if (!s || !s->recording_plain || s->replaying_effects || s->capture_failed) {
+        return;
+    }
+    if (s->trace) {
+        s->active_effects.add(fx.kind);
+    }
+    if (s->effect_scope_depth > 1) {
+        return;
+    }
+    if (!validate_recorded_effect(fx) || s->pending_effects.size() >= summary_effect_limit) {
+        s->capture_failed = true;
+        return;
+    }
+    s->pending_effects.push_back(std::move(fx));
+}
+
+bool should_capture_top_effect(const Program& program) {
+    const auto* s = program.body_summaries;
+    return s && s->recording_plain && !s->replaying_effects && !s->capture_failed &&
+           s->effect_scope_depth == 1;
+}
+
+void capture_type_instance_effect(Program& program, const Structure* structure,
+                                  const Enumeration* enumeration,
+                                  const std::vector<Type>& args) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if ((!structure && !enumeration) || args.size() > summary_effect_arg_limit) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = SummaryEffect::TypeInstance;
+    fx.primary = structure ? "S" : "E";
+    fx.member = (structure ? structure->type.name : enumeration->type.name).str();
+    fx.args.reserve(args.size());
+    for (const auto& arg : args) {
+        auto enc = encode_summary_type(program, arg);
+        if (!enc) {
+            program.body_summaries->capture_failed = true;
+            return;
+        }
+        fx.args.push_back(std::move(*enc));
+    }
+    push_captured_effect(program, std::move(fx));
+}
+
+void capture_tuple_effect(Program& program, const std::vector<Type>& elements) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if (elements.size() > summary_effect_arg_limit) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = SummaryEffect::Tuple;
+    fx.args.reserve(elements.size());
+    for (const auto& elem : elements) {
+        auto enc = encode_summary_type(program, elem);
+        if (!enc) {
+            program.body_summaries->capture_failed = true;
+            return;
+        }
+        fx.args.push_back(std::move(*enc));
+    }
+    push_captured_effect(program, std::move(fx));
+}
+
+void capture_result_shape_effect(Program& program, const Type& result) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if (!result.element || !result.error) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    auto ok = encode_summary_type(program, *result.element);
+    auto err = encode_summary_type(program, *result.error);
+    if (!ok || !err) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = SummaryEffect::ResultShape;
+    fx.args.push_back(std::move(*ok));
+    fx.args.push_back(std::move(*err));
+    push_captured_effect(program, std::move(fx));
+}
+
+void capture_dynamic_call_effect(
+    Program& program, const Interface& iface, const Type& concrete,
+    const std::vector<std::shared_ptr<const InstanceCall>>& slot_calls) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if (program.body_summaries->current_plain_fn.empty()) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    auto enc = encode_summary_type(program, concrete);
+    if (!enc) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    std::string slots_enc;
+    append_len_prefixed(slots_enc, program.body_summaries->current_plain_fn);
+    bool any_slot = false;
+    for (const auto& c : slot_calls) {
+        if (!c || !c->generic || c->generic->link_name.empty()) {
+            continue;
+        }
+        append_len_prefixed(slots_enc, c->generic->link_name);
+        any_slot = true;
+    }
+    if (!any_slot || slots_enc.size() > summary_effect_str_limit) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = SummaryEffect::DynamicCall;
+    fx.primary = iface.module_name + '.' + iface.name;
+    fx.member = std::move(slots_enc);
+    fx.args.push_back(std::move(*enc));
+    push_captured_effect(program, std::move(fx));
+}
+
+void capture_fn_args_effect(Program& program, SummaryEffect kind, const Function& fn,
+                            const std::vector<Type>& args, bool concrete) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if (kind == SummaryEffect::GenericCall && fn.builtin) {
+        if (program.body_summaries->trace) {
+            program.body_summaries->active_effects.add(kind);
+        }
+        return;
+    }
+    if (!concrete || fn.link_name.empty() || program.body_summaries->current_plain_fn.empty() ||
+        args.size() > summary_effect_arg_limit) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = kind;
+    fx.primary = fn.link_name;
+    fx.member = program.body_summaries->current_plain_fn;
+    fx.args.reserve(args.size());
+    for (const auto& arg : args) {
+        auto enc = encode_summary_type(program, arg);
+        if (!enc) {
+            program.body_summaries->capture_failed = true;
+            return;
+        }
+        fx.args.push_back(std::move(*enc));
+    }
+    push_captured_effect(program, std::move(fx));
+}
+
+void capture_async_operation_effect(Program& program, const Function& fn) {
+    if (!should_capture_top_effect(program)) {
+        return;
+    }
+    if (fn.link_name.empty()) {
+        program.body_summaries->capture_failed = true;
+        return;
+    }
+    RecordedEffect fx;
+    fx.kind = SummaryEffect::AsyncOperation;
+    fx.primary = fn.link_name;
+    push_captured_effect(program, std::move(fx));
 }
 // RF2.d.2 rest (F-031): a call through an imported type alias (`FeatureSet.empty()` with only
 // `import sub::FeatureSet;`) reaches the alias target's members though the caller imports
@@ -5478,7 +5842,8 @@ Type scoped_parameter(const Unit& unit, Span site, const std::string& name) {
 }
 Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
                    std::vector<Type> args, Unit* use, Span use_span) {
-    record_body_effect(program, SummaryEffect::TypeInstance);
+    const EffectCaptureScope fx_scope(program);
+    capture_type_instance_effect(program, structure, enumeration, args);
     const auto& generics = structure ? structure->generics : enumeration->generics;
     bool defer_bounds = false;
     if (use && !program.navigating) {
@@ -5842,7 +6207,8 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
 // L2.1 (D633): canonical structural anonymous tuple `(A, B, ...)`. Made on demand wherever a
 // tuple type or literal is checked; identity is its element types (`name = "(A, B, ...)"`).
 Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span span) {
-    record_body_effect(program, SummaryEffect::Tuple);
+    const EffectCaptureScope fx_scope(program);
+    capture_tuple_effect(program, elements);
     std::string name = "(";
     for (size_t i = 0; i < elements.size(); ++i) {
         if (i != 0) {
@@ -6456,7 +6822,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
 }
 // The enum behind a resolved `T fails E` (created by the first unit that resolves it, D242).
 Type result_shape(Program& program, Unit& unit, const Type& result, Span span) {
-    record_body_effect(program, SummaryEffect::ResultShape);
+    const EffectCaptureScope fx_scope(program);
+    capture_result_shape_effect(program, result);
     if (auto found = program.enumerations->find(result.name);
         found != program.enumerations->end()) {
         auto& shape = *found->second;
@@ -8759,6 +9126,16 @@ class Checker {
     std::vector<StaticAssertReq> fn_static_assert_reqs;
     std::vector<ConcreteGenericCall> concrete_generic_calls;
     std::vector<GenericCallEdge> generic_call_edges;
+
+  public:
+    void replay_concrete_generic_call(const Function* fn, std::vector<Type> args, Unit* use_unit,
+                                      Span call_span) {
+        if (!program.navigating && fn && !fn->builtin) {
+            concrete_generic_calls.push_back({fn, std::move(args), use_unit, call_span});
+        }
+    }
+
+  private:
     struct VoidCallback {
         size_t slot;
         Span use;
@@ -12714,7 +13091,8 @@ class Checker {
                           interface->module_name + '.' + interface->name;
         cast->field_names = std::move(slots);
         if (std::ranges::any_of(slot_calls, [](const auto& c) { return c != nullptr; })) {
-            record_body_effect(program, SummaryEffect::DynamicCall);
+            const EffectCaptureScope fx_scope(program);
+            capture_dynamic_call_effect(program, *interface, concrete, slot_calls);
             cast->dyn_slot_calls =
                 std::make_shared<const std::vector<std::shared_ptr<const InstanceCall>>>(
                     std::move(slot_calls));
@@ -13406,8 +13784,11 @@ class Checker {
                    !f.builtin) {
             generic_call_edges.push_back({current_function, &f, call->args});
         }
-        e->instance_call = std::move(call);
-        record_body_effect(program, SummaryEffect::GenericCall);
+        {
+            const EffectCaptureScope fx_scope(program);
+            capture_fn_args_effect(program, SummaryEffect::GenericCall, f, call->args, concrete);
+            e->instance_call = std::move(call);
+        }
         Type made = substitute_call_result(*e, f, bound);
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
         // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
@@ -19803,7 +20184,8 @@ class Checker {
     // The operation type a call of async fn `f` returns: `<module>.<f>$op`, noncopyable, made
     // once per fn (the transform gives it the frame's fields).
     Type async_operation(const Function& f) {
-        record_body_effect(program, SummaryEffect::AsyncOperation);
+        const EffectCaptureScope fx_scope(program);
+        capture_async_operation_effect(program, f);
         // The fn's own module (a call may come from another): its link name is
         // `crux_fn_<module>$<name>`.
         std::string home = module.name;
@@ -19878,6 +20260,13 @@ class Checker {
         async_operation(f);
         return make_instance(program, f.async_op, nullptr, args, &unit, span);
     }
+
+  public:
+    Type replay_async_operation(const Function& f) {
+        return async_operation(f);
+    }
+
+  private:
     // R9 step 4: `fn <f>$op.poll(self: &mut Self, cx: &mut task::Context): task::Poll<R>`, whose
     // body lowering makes from f's (Function::async_body), and the operation's
     // std::task::Operation conformance with `Output = R`, so an executor (`block_on`) drives it
@@ -20031,7 +20420,12 @@ class Checker {
                         e->link_name = instance_link_name(poll->link_name, call->args);
                     }
                     e->instance_call = std::move(call);
-                    record_body_effect(program, SummaryEffect::AsyncPoll);
+                    {
+                        const EffectCaptureScope fx_scope(program);
+                        capture_fn_args_effect(program, SummaryEffect::AsyncPoll, *poll,
+                                               e->instance_call->args,
+                                               !type_mentions_parameter(op));
+                    }
                 }
                 return;
             }
@@ -20072,7 +20466,11 @@ class Checker {
                             e->link_name = instance_link_name(poll->link_name, call->args);
                         }
                         e->instance_call = std::move(call);
-                        record_body_effect(program, SummaryEffect::OperationPoll);
+                        {
+                            const EffectCaptureScope fx_scope(program);
+                            capture_fn_args_effect(program, SummaryEffect::OperationPoll, *poll,
+                                                   e->instance_call->args, concrete);
+                        }
                     } else if (structure.instance_of || !structure.generics.empty()) {
                         s.fail("E0901",
                                "awaiting an instance of a generic operation type is not "
@@ -20649,7 +21047,11 @@ class Checker {
                 call.link_name = instance_link_name(write->link_name, instance->args);
             }
             call.instance_call = std::move(instance);
-            record_body_effect(program, SummaryEffect::WriteInstance);
+            {
+                const EffectCaptureScope fx_scope(program);
+                capture_fn_args_effect(program, SummaryEffect::WriteInstance, *write,
+                                       call.instance_call->args, concrete);
+            }
         }
         call.bound_interface = write->bound_interface;
         call.bound_arguments = write->bound_arguments;
@@ -26517,35 +26919,76 @@ class Checker {
                 ++index->probe_bodies_skipped;
                 return;
             }
-            // P2 b4: a summarized unit's plain bodies passed before with no effect; any other
-            // plain body that reports or reaches program-wide state is never summarized.
+            // P2 b4 / L4.2: a summarized unit's plain bodies passed before and replay their
+            // recorded effects; any other plain body captures replayable effects or taints on
+            // closures, diagnostics, capture failures, or untracked registry writes.
             auto* const summaries = program.body_summaries;
             const bool plain = summaries && summary_plain_function(f);
             if (plain && f.summary_skipped) {
                 return; // a4b: a skipped unit's copied bodies still run
             }
-            const auto mark = plain ? body_effect_mark(program, s) : 0;
+            const uint64_t reg_start = plain ? registry_effect_mark(program) : 0;
+            const uint64_t fx_start = plain ? program.body_effects : 0;
             const auto reports = s.diagnostics.size() + s.warnings.size();
-            if (plain && summaries->trace) {
-                summaries->active_effects = {};
-            }
+            struct PlainBodyScope {
+                BodySummaries* summaries = nullptr;
+                PlainBodyScope(BodySummaries* bs, bool active, const std::string& fn_link) {
+                    if (!active) {
+                        return;
+                    }
+                    summaries = bs;
+                    summaries->pending_effects.clear();
+                    summaries->current_plain_fn = fn_link;
+                    summaries->capture_failed = fn_link.empty();
+                    summaries->effect_scope_depth = 0;
+                    summaries->scope_entry_reg = 0;
+                    summaries->scope_reg_delta = 0;
+                    summaries->recording_plain = true;
+                    if (summaries->trace) {
+                        summaries->active_effects = {};
+                    }
+                }
+                ~PlainBodyScope() {
+                    if (summaries) {
+                        summaries->recording_plain = false;
+                        summaries->current_plain_fn.clear();
+                    }
+                }
+            } plain_scope(summaries, plain, f.link_name);
             const Unwind restore(*this);
             const bool checked = recover(s, [&] { body(f); });
             if (f.const_fn && checked) {
                 recover(s, [&] { const_fn_subset(f); });
             }
-            if (plain && body_effect_mark(program, s) != mark &&
-                summaries->current < summaries->tainted.size()) {
-                summaries->tainted[summaries->current] = 1;
-                if (summaries->trace) {
-                    auto effects = summaries->active_effects;
-                    if (reports != s.diagnostics.size() + s.warnings.size()) {
-                        effects.add(SummaryEffect::Diagnostic);
+            if (plain && summaries->current < summaries->tainted.size()) {
+                const uint64_t reg_delta = registry_effect_mark(program) - reg_start;
+                const uint64_t non_replayable = program.body_effects - fx_start;
+                const size_t report_delta = (s.diagnostics.size() + s.warnings.size()) - reports;
+                const bool untracked_registry =
+                    (reg_delta != summaries->scope_reg_delta) && non_replayable == 0 &&
+                    report_delta == 0 && checked && !summaries->capture_failed;
+                if (untracked_registry && verify_incremental_mode()) {
+                    throw std::logic_error(
+                        "internal error: untracked body effect in plain function '" +
+                        f.link_name + "'");
+                }
+                const bool committed =
+                    !untracked_registry && non_replayable == 0 && report_delta == 0 && checked &&
+                    !summaries->capture_failed &&
+                    summaries->commit_pending_effects(summaries->current);
+                if (!committed) {
+                    summaries->pending_effects.clear();
+                    summaries->tainted[summaries->current] = 1;
+                    if (summaries->trace) {
+                        auto effects = summaries->active_effects;
+                        if (report_delta != 0) {
+                            effects.add(SummaryEffect::Diagnostic);
+                        }
+                        if (untracked_registry || !effects.kinds.any()) {
+                            effects.add(SummaryEffect::Registry);
+                        }
+                        summaries->observations[summaries->current].record(f, effects);
                     }
-                    if (effects.kinds.none()) {
-                        effects.add(SummaryEffect::Registry);
-                    }
-                    summaries->observations[summaries->current].record(f, effects);
                 }
             }
         };
@@ -34474,6 +34917,511 @@ class Phases {
                                                     program.enumerations->size());
         }
         check_associated_markers();
+        struct ReplayHookGuard {
+            BodySummaries* summaries = nullptr;
+            explicit ReplayHookGuard(BodySummaries* s) : summaries(s) {}
+            ReplayHookGuard(const ReplayHookGuard&) = delete;
+            ReplayHookGuard& operator=(const ReplayHookGuard&) = delete;
+            ~ReplayHookGuard() {
+                if (summaries) {
+                    summaries->replay_effect = nullptr;
+                }
+            }
+        } replay_guard(program.body_summaries);
+        struct SummaryReplayContext {
+            Program& program;
+            std::vector<std::unique_ptr<Checker>>& checkers;
+            std::unordered_map<std::string, std::pair<Function*, size_t>> fns;
+            std::unordered_map<std::string, const Interface*> ifaces;
+            size_t indexed_async_polls = 0;
+
+            SummaryReplayContext(Program& p, std::vector<std::unique_ptr<Checker>>& ch)
+                : program(p), checkers(ch) {
+                for (size_t ui = 0; ui < program.units.size(); ++ui) {
+                    const auto& u = program.units[ui];
+                    for (auto& fn : u->module.functions) {
+                        if (!fn.link_name.empty()) {
+                            fns.emplace(fn.link_name, std::pair{&fn, ui});
+                        }
+                    }
+                    for (auto& fp : u->module.synthesized_methods) {
+                        if (fp && !fp->link_name.empty()) {
+                            fns.emplace(fp->link_name, std::pair{fp.get(), ui});
+                        }
+                    }
+                    for (const auto& iface : u->module.interfaces) {
+                        ifaces.emplace(iface.module_name + '.' + iface.name, &iface);
+                    }
+                }
+            }
+
+            std::pair<Function*, size_t> find_fn(const std::string& link_name) {
+                while (indexed_async_polls < program.async_polls.size()) {
+                    const auto& poll = program.async_polls[indexed_async_polls++];
+                    if (poll && !poll->link_name.empty()) {
+                        fns.emplace(poll->link_name, std::pair{poll.get(), SIZE_MAX});
+                    }
+                }
+                const auto found = fns.find(link_name);
+                return found != fns.end() ? found->second
+                                         : std::pair<Function*, size_t>{nullptr, SIZE_MAX};
+            }
+
+            static std::optional<std::string_view> take_len_prefixed(std::string_view& cur) {
+                const size_t colon = cur.find(':');
+                if (colon == std::string_view::npos || colon == 0) {
+                    return std::nullopt;
+                }
+                size_t len = 0;
+                const auto [ptr, ec] = std::from_chars(cur.data(), cur.data() + colon, len);
+                if (ec != std::errc{} || ptr != cur.data() + colon) {
+                    return std::nullopt;
+                }
+                cur.remove_prefix(colon + 1);
+                if (len > cur.size()) {
+                    return std::nullopt;
+                }
+                const std::string_view out = cur.substr(0, len);
+                cur.remove_prefix(len);
+                return out;
+            }
+
+            static std::optional<uint64_t> take_len_u64(std::string_view& cur) {
+                const auto sv = take_len_prefixed(cur);
+                if (!sv || sv->empty()) {
+                    return std::nullopt;
+                }
+                uint64_t val = 0;
+                const auto [ptr, ec] = std::from_chars(sv->data(), sv->data() + sv->size(), val);
+                if (ec != std::errc{} || ptr != sv->data() + sv->size()) {
+                    return std::nullopt;
+                }
+                return val;
+            }
+
+            std::optional<Type> decode_type(std::string_view& cur, size_t depth) {
+                if (depth > summary_effect_depth_limit || cur.empty()) {
+                    return std::nullopt;
+                }
+                const char tag = cur.front();
+                cur.remove_prefix(1);
+                auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
+                    if (n > summary_effect_arg_limit) {
+                        return std::nullopt;
+                    }
+                    std::vector<Type> items;
+                    items.reserve(n);
+                    for (size_t i = 0; i < n; ++i) {
+                        auto item = decode_type(cur, depth + 1);
+                        if (!item) {
+                            return std::nullopt;
+                        }
+                        items.push_back(std::move(*item));
+                    }
+                    return items;
+                };
+                switch (tag) {
+                case 'N': {
+                    const auto sv = take_len_prefixed(cur);
+                    if (!sv || sv->empty()) {
+                        return std::nullopt;
+                    }
+                    const TypeName tn{std::string(*sv)};
+                    if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
+                        return canonical_type(tn);
+                    }
+                    if (program.structures) {
+                        if (const auto s = program.structures->find(*sv);
+                            s != program.structures->end()) {
+                            if (s->second->poisoned || !s->second->generics.empty()) {
+                                return std::nullopt;
+                            }
+                            return s->second->type;
+                        }
+                    }
+                    if (program.enumerations) {
+                        if (const auto e = program.enumerations->find(*sv);
+                            e != program.enumerations->end()) {
+                            if (e->second->poisoned || !e->second->generics.empty()) {
+                                return std::nullopt;
+                            }
+                            return e->second->type;
+                        }
+                    }
+                    return std::nullopt;
+                }
+                case 'S': {
+                    const auto lanes = take_len_u64(cur);
+                    auto lane = decode_type(cur, depth + 1);
+                    if (!lanes || *lanes == 0 || !lane) {
+                        return std::nullopt;
+                    }
+                    return Type::simd_of(*lane, *lanes);
+                }
+                case 'T': {
+                    const auto count = take_len_u64(cur);
+                    if (!count) {
+                        return std::nullopt;
+                    }
+                    auto elems = decode_list(*count);
+                    if (!elems) {
+                        return std::nullopt;
+                    }
+                    return make_tuple(program, nullptr, std::move(*elems), {});
+                }
+                case 'u': {
+                    const auto count = take_len_u64(cur);
+                    if (!count) {
+                        return std::nullopt;
+                    }
+                    auto elems = decode_list(*count);
+                    if (!elems || elems->size() < 2) {
+                        return std::nullopt;
+                    }
+                    return Type::tuple(std::move(*elems));
+                }
+                case 'G': {
+                    if (cur.empty()) {
+                        return std::nullopt;
+                    }
+                    const char kind = cur.front();
+                    cur.remove_prefix(1);
+                    const auto tpl_name = take_len_prefixed(cur);
+                    const auto count = take_len_u64(cur);
+                    if (!tpl_name || !count) {
+                        return std::nullopt;
+                    }
+                    auto args = decode_list(*count);
+                    if (!args) {
+                        return std::nullopt;
+                    }
+                    if (kind == 'S' && program.structures) {
+                        const auto s = program.structures->find(*tpl_name);
+                        if (s == program.structures->end() || s->second->poisoned ||
+                            s->second->generics.size() != args->size()) {
+                            return std::nullopt;
+                        }
+                        return make_instance(program, s->second, nullptr, std::move(*args),
+                                             nullptr, s->second->span);
+                    }
+                    if (kind == 'E' && program.enumerations) {
+                        const auto e = program.enumerations->find(*tpl_name);
+                        if (e == program.enumerations->end() || e->second->poisoned ||
+                            e->second->generics.size() != args->size()) {
+                            return std::nullopt;
+                        }
+                        return make_instance(program, nullptr, e->second, std::move(*args),
+                                             nullptr, e->second->span);
+                    }
+                    return std::nullopt;
+                }
+                case '?':
+                case '&':
+                case 'M':
+                case 'O':
+                case 'P':
+                case 'C': {
+                    auto elem = decode_type(cur, depth + 1);
+                    if (!elem) {
+                        return std::nullopt;
+                    }
+                    const Type::Form form =
+                        tag == '?'   ? Type::Optional
+                        : tag == '&' ? Type::SharedReference
+                        : tag == 'M' ? Type::MutableReference
+                        : tag == 'O' ? Type::Owner
+                        : tag == 'P' ? Type::Pointer
+                                     : Type::ConstPointer;
+                    return Type::compose(form, std::move(*elem));
+                }
+                case 'R': {
+                    auto ok = decode_type(cur, depth + 1);
+                    auto err = decode_type(cur, depth + 1);
+                    if (!ok || !err) {
+                        return std::nullopt;
+                    }
+                    return Type::result(std::move(*ok), std::move(*err));
+                }
+                case 'A': {
+                    const auto len = take_len_u64(cur);
+                    auto elem = decode_type(cur, depth + 1);
+                    if (!len || !elem) {
+                        return std::nullopt;
+                    }
+                    return Type::array(std::move(*elem), *len);
+                }
+                case 'F': {
+                    if (cur.size() < 2) {
+                        return std::nullopt;
+                    }
+                    const char c_abi_ch = cur[0];
+                    const char var_ch = cur[1];
+                    if ((c_abi_ch != '0' && c_abi_ch != '1') ||
+                        (var_ch != '0' && var_ch != '1')) {
+                        return std::nullopt;
+                    }
+                    cur.remove_prefix(2);
+                    const auto abi_sv = take_len_prefixed(cur);
+                    const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
+                    const auto count = take_len_u64(cur);
+                    if (!abi || !count) {
+                        return std::nullopt;
+                    }
+                    auto params = decode_list(*count);
+                    auto result = decode_type(cur, depth + 1);
+                    if (!params || !result) {
+                        return std::nullopt;
+                    }
+                    return Type::function_pointer(std::move(*params), std::move(*result),
+                                                  c_abi_ch == '1', var_ch == '1', *abi);
+                }
+                case 'f': {
+                    const auto kind_sv = take_len_prefixed(cur);
+                    const auto count = take_len_u64(cur);
+                    if (!kind_sv || !count ||
+                        (*kind_sv != "Fn" && *kind_sv != "FnMut" && *kind_sv != "FnOnce")) {
+                        return std::nullopt;
+                    }
+                    auto params = decode_list(*count);
+                    auto result = decode_type(cur, depth + 1);
+                    if (!params || !result) {
+                        return std::nullopt;
+                    }
+                    return Type::fn_interface_type(std::string(*kind_sv), std::move(*params),
+                                                   std::move(*result));
+                }
+                case 'I': {
+                    const auto iface_name = take_len_prefixed(cur);
+                    if (!iface_name || !ifaces.contains(std::string(*iface_name))) {
+                        return std::nullopt;
+                    }
+                    Type referent{TypeName(std::string(*iface_name))};
+                    referent.form = Type::Interface;
+                    return referent;
+                }
+                default:
+                    return std::nullopt;
+                }
+            }
+
+            std::optional<std::vector<Type>>
+            decode_all_args(const std::vector<std::string>& encoded) {
+                std::vector<Type> out;
+                out.reserve(encoded.size());
+                for (const auto& s : encoded) {
+                    std::string_view cur = s;
+                    auto t = decode_type(cur, 0);
+                    if (!t || !cur.empty() || type_mentions_parameter(*t)) {
+                        return std::nullopt;
+                    }
+                    out.push_back(std::move(*t));
+                }
+                return out;
+            }
+
+            void push_replayed_call(size_t unit_idx, const Function* caller, const Function* callee,
+                                    const std::vector<Type>& args) {
+                if (!callee || callee->builtin) {
+                    return;
+                }
+                auto call = std::make_shared<InstanceCall>();
+                call->generic = callee;
+                call->args = args;
+                if (caller) {
+                    program.body_summaries->replayed_fn_instance_calls[caller].push_back(
+                        std::move(call));
+                } else if (unit_idx < program.body_summaries->replayed_instance_calls.size()) {
+                    program.body_summaries->replayed_instance_calls[unit_idx].push_back(
+                        std::move(call));
+                }
+            }
+
+            bool replay(const RecordedEffect& fx) {
+                const size_t unit_idx = program.body_summaries->current;
+                if (unit_idx >= program.units.size()) {
+                    return false;
+                }
+                Unit* const use_unit = program.units[unit_idx].get();
+                try {
+                    switch (fx.kind) {
+                    case SummaryEffect::TypeInstance: {
+                        if ((fx.primary != "S" && fx.primary != "E") || fx.member.empty()) {
+                            return false;
+                        }
+                        auto args = decode_all_args(fx.args);
+                        if (!args) {
+                            return false;
+                        }
+                        if (fx.primary == "S") {
+                            if (!program.structures) {
+                                return false;
+                            }
+                            const auto s = program.structures->find(fx.member);
+                            if (s == program.structures->end() || s->second->poisoned ||
+                                s->second->generics.size() != args->size()) {
+                                return false;
+                            }
+                            make_instance(program, s->second, nullptr, std::move(*args), use_unit,
+                                          s->second->span);
+                            return true;
+                        }
+                        if (!program.enumerations) {
+                            return false;
+                        }
+                        const auto e = program.enumerations->find(fx.member);
+                        if (e == program.enumerations->end() || e->second->poisoned ||
+                            e->second->generics.size() != args->size()) {
+                            return false;
+                        }
+                        make_instance(program, nullptr, e->second, std::move(*args), use_unit,
+                                      e->second->span);
+                        return true;
+                    }
+                    case SummaryEffect::Tuple: {
+                        if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() < 2) {
+                            return false;
+                        }
+                        auto elems = decode_all_args(fx.args);
+                        if (!elems) {
+                            return false;
+                        }
+                        make_tuple(program, use_unit, std::move(*elems), Span{});
+                        return true;
+                    }
+                    case SummaryEffect::ResultShape: {
+                        if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() != 2) {
+                            return false;
+                        }
+                        auto args = decode_all_args(fx.args);
+                        if (!args) {
+                            return false;
+                        }
+                        const Type res =
+                            Type::result(std::move((*args)[0]), std::move((*args)[1]));
+                        result_shape(program, *use_unit, res, Span{});
+                        return true;
+                    }
+                    case SummaryEffect::DynamicCall: {
+                        if (fx.primary.empty() || fx.member.empty() || fx.args.size() != 1 ||
+                            !ifaces.contains(fx.primary)) {
+                            return false;
+                        }
+                        auto args = decode_all_args(fx.args);
+                        if (!args) {
+                            return false;
+                        }
+                        const Type& concrete = (*args)[0];
+                        const std::vector<Type>* inst_args = nullptr;
+                        if (program.structures) {
+                            if (const auto s = program.structures->find(concrete.name);
+                                s != program.structures->end() && s->second->instance_of) {
+                                inst_args = &s->second->instance_args;
+                            }
+                        }
+                        if (!inst_args && program.enumerations) {
+                            if (const auto e = program.enumerations->find(concrete.name);
+                                e != program.enumerations->end() && e->second->instance_of) {
+                                inst_args = &e->second->instance_args;
+                            }
+                        }
+                        if (!inst_args) {
+                            return false;
+                        }
+                        std::string_view slot_cur = fx.member;
+                        const auto caller_name = take_len_prefixed(slot_cur);
+                        if (!caller_name || caller_name->empty() || slot_cur.empty()) {
+                            return false;
+                        }
+                        const Function* caller = find_fn(std::string(*caller_name)).first;
+                        if (!caller) {
+                            return false;
+                        }
+                        while (!slot_cur.empty()) {
+                            const auto slot_name = take_len_prefixed(slot_cur);
+                            if (!slot_name || slot_name->empty()) {
+                                return false;
+                            }
+                            const auto [method, owner_idx] = find_fn(std::string(*slot_name));
+                            (void)owner_idx;
+                            if (!method || method->generics.size() != inst_args->size()) {
+                                return false;
+                            }
+                            push_replayed_call(unit_idx, caller, method, *inst_args);
+                        }
+                        return true;
+                    }
+                    case SummaryEffect::GenericCall: {
+                        if (fx.primary.empty() || fx.member.empty()) {
+                            return false;
+                        }
+                        const Function* caller = find_fn(fx.member).first;
+                        const auto [callee, owner_idx] = find_fn(fx.primary);
+                        if (!caller || !callee || owner_idx >= program.units.size() ||
+                            callee->generics.size() != fx.args.size()) {
+                            return false;
+                        }
+                        auto args = decode_all_args(fx.args);
+                        if (!args) {
+                            return false;
+                        }
+                        push_replayed_call(unit_idx, caller, callee, *args);
+                        if (!callee->builtin && unit_idx < checkers.size() &&
+                            checkers[unit_idx]) {
+                            checkers[unit_idx]->replay_concrete_generic_call(
+                                callee, std::move(*args), use_unit, callee->span);
+                        }
+                        return true;
+                    }
+                    case SummaryEffect::AsyncOperation: {
+                        if (fx.primary.empty() || !fx.member.empty() || !fx.args.empty()) {
+                            return false;
+                        }
+                        const auto [target, owner_idx] = find_fn(fx.primary);
+                        if (!target || !target->async_function || owner_idx >= checkers.size() ||
+                            !checkers[owner_idx]) {
+                            return false;
+                        }
+                        checkers[owner_idx]->replay_async_operation(*target);
+                        return true;
+                    }
+                    case SummaryEffect::AsyncPoll:
+                    case SummaryEffect::OperationPoll:
+                    case SummaryEffect::WriteInstance: {
+                        if (fx.primary.empty() || fx.member.empty()) {
+                            return false;
+                        }
+                        const Function* caller = find_fn(fx.member).first;
+                        const auto [target, owner_idx] = find_fn(fx.primary);
+                        (void)owner_idx;
+                        if (!caller || !target || target->generics.size() != fx.args.size()) {
+                            return false;
+                        }
+                        auto args = decode_all_args(fx.args);
+                        if (!args) {
+                            return false;
+                        }
+                        push_replayed_call(unit_idx, caller, target, *args);
+                        return true;
+                    }
+                    case SummaryEffect::Closure:
+                    case SummaryEffect::Diagnostic:
+                    case SummaryEffect::Registry:
+                    case SummaryEffect::BorrowDiagnostic:
+                    case SummaryEffect::Count:
+                        return false;
+                    }
+                    return false;
+                } catch (...) {
+                    return false;
+                }
+            }
+        };
+        std::optional<SummaryReplayContext> replay_ctx;
+        if (program.body_summaries) {
+            replay_ctx.emplace(program, checkers);
+            program.body_summaries->replay_effect =
+                [ctx = &*replay_ctx](const RecordedEffect& fx) { return ctx->replay(fx); };
+        }
         const auto order = units_in_order();
         progress::reset_counts(order.size());
         for (size_t index : order) {

@@ -223,6 +223,21 @@ struct BodySummaries final : BodySkips {
     ~BodySummaries() = default;
     // Optional L4.2 effect replay hook invoked per recorded effect when applying a unit summary.
     std::function<bool(const RecordedEffect&)> replay_effect;
+    // L4.2 effect capture & replay state (serially mutated per plain body).
+    std::vector<std::vector<RecordedEffect>> recorded;
+    std::vector<std::unordered_set<std::string>> recorded_keys;
+    std::vector<std::vector<std::shared_ptr<const InstanceCall>>> replayed_instance_calls;
+    std::unordered_map<const Function*, std::vector<std::shared_ptr<const InstanceCall>>>
+        replayed_fn_instance_calls;
+    std::vector<RecordedEffect> pending_effects;
+    std::string current_plain_fn;
+    bool recording_plain = false;
+    bool replaying_effects = false;
+    bool capture_failed = false;
+    uint32_t effect_scope_depth = 0;
+    uint64_t scope_entry_reg = 0;
+    uint64_t scope_reg_delta = 0;
+    bool commit_pending_effects(std::size_t index);
     // After `loaded` (and optional `std_loaded`) is read (before the load): the lookup tables.
     void index();
     void begin(const Program& program);

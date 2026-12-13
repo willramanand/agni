@@ -20,7 +20,12 @@ struct Pool {
 
 fn Pool.create(): Pool {
     return Pool {
-        slots: [memory::Uninit<Particle>.new(); CAPACITY],
+        slots: [
+            memory::Uninit<Particle>.new(),
+            memory::Uninit<Particle>.new(),
+            memory::Uninit<Particle>.new(),
+            memory::Uninit<Particle>.new(),
+        ],
         alive: [false; CAPACITY],
         count: 0,
     };

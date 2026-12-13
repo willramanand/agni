@@ -1573,6 +1573,15 @@ SummaryFile collect_std_summaries(const Program& program, const Partition& cgus,
             std::sort(unit.deps.begin(), unit.deps.end());
             unit.deps.erase(std::unique(unit.deps.begin(), unit.deps.end()), unit.deps.end());
         }
+        if (index < summaries->recorded.size()) {
+            const auto& fx = summaries->recorded[index];
+            if (fx.size() > summary_effect_limit ||
+                !std::all_of(fx.begin(), fx.end(), validate_recorded_effect)) {
+                fits = false;
+            } else {
+                unit.effects = fx;
+            }
+        }
         if (fits) {
             file.units.push_back(std::move(unit));
         }

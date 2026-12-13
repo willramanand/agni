@@ -3914,12 +3914,36 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
             auto& cgu = result.cgus[c];
             std::vector<size_t> roots;
             std::unordered_set<std::string, StringHash, std::equal_to<>> seen_nominals;
+            std::unordered_set<size_t> replayed_units;
             for (size_t i = 0; i < owns[c]; ++i) {
                 const auto [unit, function] = cgu.fns[i];
                 collect_generic_destructors_for_fn(program, *function, unit, plan.reach,
                                                    summary_reach, instantiator, seen_nominals,
                                                    roots);
-                if (function->body && !function->summary_skipped) {
+                if (function->summary_skipped) {
+                    if (program.body_summaries) {
+                        if (const auto r_it =
+                                program.body_summaries->replayed_fn_instance_calls.find(function);
+                            r_it != program.body_summaries->replayed_fn_instance_calls.end()) {
+                            for (const auto& call : r_it->second) {
+                                if (call && call->generic && !call->generic->builtin) {
+                                    roots.push_back(
+                                        instantiator.instance(call, call->generic->span, unit));
+                                }
+                            }
+                        }
+                        if (unit < program.body_summaries->replayed_instance_calls.size() &&
+                            replayed_units.insert(unit).second) {
+                            for (const auto& call :
+                                 program.body_summaries->replayed_instance_calls[unit]) {
+                                if (call && call->generic && !call->generic->builtin) {
+                                    roots.push_back(
+                                        instantiator.instance(call, call->generic->span, unit));
+                                }
+                            }
+                        }
+                    }
+                } else if (function->body) {
                     auto visit = [&](const Expr& e) {
                         if (e.instance_call && !e.instance_call->generic->builtin) {
                             roots.push_back(instantiator.instance(e.instance_call, e.span, unit));

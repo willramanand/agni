@@ -665,6 +665,18 @@ void BodySummaries::begin(const Program& program) {
     std_predict.assign(program.units.size(), Digest{});
     used_std.assign(program.units.size(), 0);
     tainted.assign(program.units.size(), 0);
+    recorded.assign(program.units.size(), {});
+    recorded_keys.assign(program.units.size(), {});
+    replayed_instance_calls.assign(program.units.size(), {});
+    replayed_fn_instance_calls.clear();
+    pending_effects.clear();
+    current_plain_fn.clear();
+    recording_plain = false;
+    replaying_effects = false;
+    capture_failed = false;
+    effect_scope_depth = 0;
+    scope_entry_reg = 0;
+    scope_reg_delta = 0;
     skipped_units = 0;
     std_skipped_units = 0;
     lazy_parsed = 0;
@@ -745,6 +757,41 @@ std::vector<Span> BodySummaries::skips(const Source& source) const {
     return spans;
 }
 
+bool BodySummaries::commit_pending_effects(std::size_t index) {
+    if (index >= recorded.size() || index >= recorded_keys.size()) {
+        pending_effects.clear();
+        return false;
+    }
+    auto& out = recorded[index];
+    auto& keys = recorded_keys[index];
+    for (auto& fx : pending_effects) {
+        if (!validate_recorded_effect(fx)) {
+            pending_effects.clear();
+            return false;
+        }
+        std::string key;
+        key.reserve(fx.primary.size() + fx.member.size() + 32);
+        key.push_back(static_cast<char>(fx.kind));
+        key += ':';
+        key += std::to_string(fx.primary.size()) + ':' + fx.primary;
+        key += std::to_string(fx.member.size()) + ':' + fx.member;
+        key += std::to_string(fx.args.size()) + ':';
+        for (const auto& arg : fx.args) {
+            key += std::to_string(arg.size()) + ':' + arg;
+        }
+        if (!keys.insert(std::move(key)).second) {
+            continue;
+        }
+        if (out.size() >= summary_effect_limit) {
+            pending_effects.clear();
+            return false;
+        }
+        out.push_back(std::move(fx));
+    }
+    pending_effects.clear();
+    return true;
+}
+
 void BodySummaries::enter_unit(Program& program, std::size_t index) {
     current = index;
     if (index < used.size()) {
@@ -800,8 +847,8 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
             return false;
         }
         auto& functions = program.units[index]->module.functions;
-        const auto& recorded = candidate->functions;
-        for (const auto& r : recorded) {
+        const auto& candidate_fns = candidate->functions;
+        for (const auto& r : candidate_fns) {
             if (r.index >= functions.size()) {
                 if (observed) {
                     observed->lookup = "function_mismatch";
@@ -829,10 +876,20 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
             (!candidate->effects.empty() && !replay_effect)) {
             throw SummaryStale{};
         }
-        for (const auto& fx : candidate->effects) {
-            if (!validate_recorded_effect(fx) || !replay_effect(fx)) {
-                throw SummaryStale{};
+        replaying_effects = true;
+        try {
+            for (const auto& fx : candidate->effects) {
+                if (!validate_recorded_effect(fx) || !replay_effect(fx)) {
+                    throw SummaryStale{};
+                }
             }
+        } catch (...) {
+            replaying_effects = false;
+            throw;
+        }
+        replaying_effects = false;
+        if (index < recorded.size()) {
+            recorded[index] = candidate->effects;
         }
         used[index] = candidate;
         if (observed) {
@@ -847,7 +904,7 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         if (is_std && !std_context.empty()) {
             std_taken.insert(digest_bytes(std_predict[index]));
         }
-        for (const auto& r : recorded) {
+        for (const auto& r : candidate_fns) {
             functions[r.index].summary_skipped = true;
         }
         return true;
@@ -1026,6 +1083,16 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
             }
             std::sort(unit.deps.begin(), unit.deps.end());
             unit.deps.erase(std::unique(unit.deps.begin(), unit.deps.end()), unit.deps.end());
+        }
+        if (index < summaries->recorded.size()) {
+            const auto& fx = summaries->recorded[index];
+            if (fx.size() > summary_effect_limit ||
+                !std::all_of(fx.begin(), fx.end(), validate_recorded_effect)) {
+                fits = false;
+                reject("limit");
+            } else {
+                unit.effects = fx;
+            }
         }
         if (fits) {
             file.units.push_back(std::move(unit));

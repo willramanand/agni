@@ -1314,6 +1314,12 @@ if(BUILD_TESTING)
   add_test(NAME l8-2-discard-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l8_2_discard_lint.py"
     "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l8-2-discard-lint-work")
   set_tests_properties(l8-2-discard-lint PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l8-1-papercuts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l8_1_papercuts.py"
+    "$<TARGET_FILE:clynx>")
+  set_tests_properties(l8-1-papercuts PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l4-2-effect-replay COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2_effect_replay.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-2-effect-replay-work")
+  set_tests_properties(l4-2-effect-replay PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
