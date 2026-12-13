@@ -414,6 +414,37 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
         const auto saved_temps = std::move(owned_temporaries);
         const bool saved_artificial = in_artificial;
         const bool saved_async_drop = in_async_drop;
+        const size_t saved_unit = current_unit;
+        Source* const saved_source = source;
+        const Addr saved_source_global = source_global;
+        auto saved_projections = std::move(projections);
+        projections.clear();
+        size_t op_unit = SIZE_MAX;
+        for (size_t u = 0; u < program.units.size(); ++u) {
+            if (program.units[u].get() == op.generic_unit ||
+                (!op.generic_unit && program.units[u]->module.name == op.module_name)) {
+                op_unit = u;
+                break;
+            }
+        }
+        if (op_unit < program.units.size()) {
+            const auto& unit = *program.units[op_unit];
+            current_unit = op_unit;
+            source = unit.source;
+            auto& drop_file = drop_sources[op_unit];
+            if (!drop_file) {
+                const auto path = remap_path(
+                    unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
+                    options.remap);
+                const std::string src_sym = (cgu.std_instances || unit.shipped_std)
+                                                ? "@.source.drop." + unit.module.name
+                                                : "@.source.drop." + std::to_string(op_unit);
+                drop_file = module.global(src_sym, "private unnamed_addr constant",
+                                          types.array(path.size() + 1, types.i8()),
+                                          Init::bytes(path));
+            }
+            source_global = drop_file;
+        }
         async_frame.reset();
         locals.clear();
         deferred_calls.clear();
@@ -461,6 +492,10 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
                                   op.fields[slot.value].type};
             guarded_drop(resource);
         }
+        projections = std::move(saved_projections);
+        source_global = saved_source_global;
+        source = saved_source;
+        current_unit = saved_unit;
         in_async_drop = saved_async_drop;
         in_artificial = saved_artificial;
         async_frame = std::move(saved_frame);

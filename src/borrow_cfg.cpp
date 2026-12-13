@@ -944,6 +944,22 @@ class ForwardBuilder {
         }
     }
 
+    static bool has_early_exit(const Stmt& st) {
+        if (has_early_exit(st.place) || has_early_exit(st.expr) || has_early_exit(st.condition)) {
+            return true;
+        }
+        for (const auto& inner : st.statements) {
+            if (inner && has_early_exit(*inner)) {
+                return true;
+            }
+        }
+        for (const auto* child : {&st.body, &st.otherwise, &st.init, &st.increment}) {
+            if (*child && has_early_exit(**child)) {
+                return true;
+            }
+        }
+        return false;
+    }
     static bool has_early_exit(const Expr& e) {
         if (e.kind == Expr::Try || e.kind == Expr::Await) {
             return true;
@@ -957,13 +973,8 @@ class ForwardBuilder {
             if (arm->guard && has_early_exit(*arm->guard)) {
                 return true;
             }
-            if (arm->body) {
-                for (const auto& inner : arm->body->statements) {
-                    if (inner &&
-                        (has_early_exit(inner->place) || has_early_exit(inner->expr))) {
-                        return true;
-                    }
-                }
+            if (arm->body && has_early_exit(*arm->body)) {
+                return true;
             }
             if (arm->expr && has_early_exit(*arm->expr)) {
                 return true;

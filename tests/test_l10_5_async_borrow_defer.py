@@ -295,7 +295,10 @@ fn Buf.flush(self: &mut Buf) {
 async fn workflow(mode: i32, log: u64*): u64 fails Err {
     var b = Buf { val: 11, log: log };
     let t1 = Tracked { id: 1, log: log };
-    defer b.flush();
+    defer {
+        assert(b.val >= 11);
+        b.flush();
+    }
     defer {
         let inner = Tracked { id: 5, log: log };
         defer unsafe { *log = *log * 10 + 6; }
@@ -477,6 +480,38 @@ async fn bad(): i32 {
     let v = await YieldOnce { step: 0, out: 2 };
     b = BoxItem { v: 3 };
     return v + b.v;
+}
+fn main() {}
+""",
+            ["E0201", "E0203"],
+        )
+        # 5b. Nested await inside match arm statement (`if` inside arm body) triggers defer cancel edge.
+        self.check_reject(
+            "cancel_edge_nested_match_arm_defer_use_after_move",
+            PRELUDE
+            + """
+struct BoxItem { v: i32; }
+drop fn BoxItem(self: &mut BoxItem) {}
+fn inspect(b: &BoxItem) {}
+async fn bad(tag: i32): i32 {
+    var b = BoxItem { v: 1 };
+    defer { inspect(&b); }
+    discard move b;
+    match (tag) {
+        1 => {
+            if (true) {
+                let y = await YieldOnce { step: 0, out: 2 };
+                discard y;
+            }
+        }
+        _ => {}
+    }
+    let r = match (tag) {
+        1 => if (true) { await YieldOnce { step: 0, out: 2 } } else { 0 },
+        _ => 1,
+    };
+    b = BoxItem { v: 3 };
+    return r + b.v;
 }
 fn main() {}
 """,

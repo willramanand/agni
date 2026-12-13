@@ -602,8 +602,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
             return std::nullopt; // registered here, so ModuleBuilder::callee finds it
         }
         if ((in_async_drop || (lowering_fn && drop_copied_fns.contains(lowering_fn))) &&
-            !this->cgu.whole_program && !found->second->instance &&
-            !found->second->summary_skipped) {
+            !this->cgu.whole_program && !found->second->instance) {
             std::optional<size_t> fn_unit;
             size_t fn_buckets = 1;
             if (const auto unit = this->partition.function_units.find(found->second);
@@ -626,8 +625,31 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
                         break;
                     }
                 }
+                if (!fn_unit && found->second->summary_skipped) {
+                    for (size_t u = 0; u < this->program.units.size(); ++u) {
+                        const auto& src_unit = *this->program.units[u];
+                        const bool in_fns =
+                            std::ranges::any_of(src_unit.module.functions, [&](const auto& cand) {
+                                return &cand == found->second;
+                            }) ||
+                            std::ranges::any_of(src_unit.module.synthesized_methods,
+                                                [&](const auto& cand) {
+                                                    return cand.get() == found->second;
+                                                });
+                        if (in_fns) {
+                            fn_unit = u;
+                            const size_t bytes = src_unit.source->text.size();
+                            fn_buckets =
+                                std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / 65536 + 1);
+                            break;
+                        }
+                    }
+                }
             }
             if (fn_unit && !cgu_visible(this->partition, *found->second, fn_buckets)) {
+                if (found->second->summary_skipped) {
+                    throw SummaryStale{};
+                }
                 auto copy = signature(*found->second);
                 copies.insert(found->second);
                 drop_copied_fns.insert(found->second);
