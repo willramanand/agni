@@ -2619,6 +2619,16 @@ class Instantiator {
         c->terminates = e.terminates;
         c->statement_match = e.statement_match;
         c->operands_first = e.operands_first;
+        c->fresh_loan = e.fresh_loan;
+        c->carried_view = e.carried_view;
+        c->scoped_spawn = e.scoped_spawn;
+        c->params_pack = e.params_pack;
+        c->inferred_capture = e.inferred_capture;
+        c->rest_defaults = e.rest_defaults;
+        c->yield_value = e.yield_value;
+        c->redundant_cast = e.redundant_cast;
+        c->union_member = e.union_member;
+        c->prechecked = e.prechecked;
         c->interpolation = e.interpolation;
         c->result_constructor = e.result_constructor;
         c->wrap = e.wrap;

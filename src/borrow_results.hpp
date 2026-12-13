@@ -77,12 +77,14 @@ class Storage {
                 work.push_back(&field.type);
             }
         };
-        if (t.traits->enumeration) {
+        if (t.traits && t.traits->enumeration) {
             for (const auto& v : program.enumerations->at(t.name)->variants) {
                 append(v.fields);
             }
-        } else {
-            append(program.structures->at(t.name)->fields);
+        } else if (t.form == Type::Named) {
+            if (const auto s = program.structures->find(t.name); s != program.structures->end()) {
+                append(s->second->fields);
+            }
         }
     }
     static bool open_named(const Type& t) {

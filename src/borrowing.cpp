@@ -2763,7 +2763,8 @@ class BorrowChecker {
                        path[i + 1] == 0) {
                 current = path[i] == 0 ? current->element.get() : current->error.get();
                 i += 2;
-            } else if (current->form == Type::Named && current->traits->enumeration) {
+            } else if (current->form == Type::Named && current->traits &&
+                       current->traits->enumeration) {
                 const auto& variants = program.enumerations->at(current->name)->variants;
                 if (i + 1 >= path.size() || path[i] >= variants.size() ||
                     path[i + 1] >= variants[path[i]].fields.size()) {
@@ -2772,11 +2773,11 @@ class BorrowChecker {
                 current = &variants[path[i]].fields[path[i + 1]].type;
                 i += 2;
             } else if (current->form == Type::Named) {
-                const auto& fields = program.structures->at(current->name)->fields;
-                if (path[i] >= fields.size()) {
+                const auto found = program.structures->find(current->name);
+                if (found == program.structures->end() || path[i] >= found->second->fields.size()) {
                     return nullptr;
                 }
-                current = &fields[path[i]].type;
+                current = &found->second->fields[path[i]].type;
                 ++i;
             } else {
                 return nullptr;
@@ -9721,7 +9722,7 @@ class BorrowChecker {
     // including at overwrites and cancellation points.
     bool released_by_self_drop(int id, const Local& local) const {
         if (!function.linear_consumer || id != function.parameters.front().symbol ||
-            local.type.form != Type::Named || !local.type.traits->destructor ||
+            local.type.form != Type::Named || !local.type.traits || !local.type.traits->destructor ||
             local.type.traits->enumeration) {
             return false;
         }

@@ -9978,7 +9978,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
         }
         imply_order_equality(program, source, p);
         p.projections.clear();
-        if (function_bounds && p.type.form == Type::Parameter) {
+        if (p.type.form == Type::Parameter) {
             for (const auto& [owner, interface] : p.interfaces) {
                 for (const auto& a : interface->types) {
                     const auto* bound =
@@ -24305,12 +24305,34 @@ class Checker {
         return program.lang_interface(LangItem::Describe);
     }
     bool interpolation_handler(E& e) {
-        // `buf.try_write(..)` on a local parses as a dotted Call (args = the arguments);
-        // `self.buf.try_write(..)` / `(*p).try_write(..)` as a MethodCall (args[0] = receiver).
-        // The receiver probe runs on a copy; `e` is rewritten only once the target is known to be
-        // a Buffer, so every other `x.try_write(..)` keeps its original AST shape.
+        // `buf.try_write(..)` / `s.write(..)` on a local parses as a dotted Call (args = the
+        // arguments); `self.buf.try_write(..)` / `(*p).write(..)` as a MethodCall (args[0] =
+        // receiver); `String.format(..)` as a qualified Call on `std::string::String`.
+        // The receiver probe runs on a copy; `e` is rewritten only once the target is confirmed,
+        // so unrelated calls keep their original AST shape.
         const auto dot = e->text.find_last_of('.');
         const bool dotted = e->kind == Expr::Call;
+        if (dot == std::string::npos && dotted) {
+            return false;
+        }
+        const std::string_view method =
+            dotted ? std::string_view(e->text).substr(dot + 1) : std::string_view(e->text);
+        const bool is_try_write = method == "try_write";
+        const bool is_write = method == "write";
+        const bool is_format = dotted && method == "format";
+        if (!is_try_write && !is_write && !is_format) {
+            return false;
+        }
+        const auto is_std_string_name = [&](const std::string& type_name) {
+            if (auto member = module_member(program, unit, type_name)) {
+                return member->first->name == "std.string" && member->second == "String";
+            }
+            if (const auto* sym = imported_symbol(unit, type_name)) {
+                return sym->kind == Unit::ImportedSymbol::Structure && sym->name == "String" &&
+                       program.units[sym->unit]->module.name == "std.string";
+            }
+            return unit.module.name == "std.string" && type_name == "String";
+        };
         const auto dotted_receiver = [&] {
             auto receiver = make_expr();
             receiver->kind = Expr::Name;
@@ -24318,41 +24340,69 @@ class Checker {
             receiver->span = e->span;
             return receiver;
         };
-        E probe;
-        if (dotted) {
-            if (dot == std::string::npos ||
-                e->text.compare(dot + 1, std::string::npos, "try_write") != 0 ||
-                e->args.size() != 1 || !text_operand(*e->args[0]) || !local_root(e->text)) {
+        const Span span = e->span;
+        std::string format_tmp;
+        std::string format_type_prefix;
+        E receiver;
+        E chain;
+        if (is_format) {
+            if (e->args.size() != 1 || !text_operand(*e->args[0]) || local_root(e->text)) {
                 return false;
             }
-            probe = dotted_receiver();
+            format_type_prefix = e->text.substr(0, dot);
+            if (!is_std_string_name(format_type_prefix)) {
+                return false;
+            }
+            format_tmp = "$fmt" + std::to_string(print_handlers++);
+            receiver = make_expr();
+            receiver->kind = Expr::Name;
+            receiver->text = format_tmp;
+            receiver->span = span;
+            chain = std::move(e->args[0]);
+        } else if (dotted) {
+            if (e->args.size() != 1 || !text_operand(*e->args[0]) || !local_root(e->text)) {
+                return false;
+            }
+            E probe = dotted_receiver();
+            expression(probe);
+            const Type* target = &probe->type;
+            while (target->reference() || target->form == Type::Owner) {
+                target = target->element.get();
+            }
+            const auto* marker = handler_marker();
+            if (target->form != Type::Named || !marker || !satisfies(*target, marker)) {
+                return false;
+            }
+            if (is_write && target->name != "std.string.String") {
+                return false;
+            }
+            receiver = dotted_receiver();
+            chain = std::move(e->args[0]);
         } else {
-            if (e->text != "try_write" || e->args.size() != 2 || !text_operand(*e->args[1])) {
+            if (e->args.size() != 2 || !text_operand(*e->args[1])) {
                 return false;
             }
-            probe = receiver_path(*e->args[0]);
-        }
-        if (!probe) {
-            return false;
-        }
-        expression(probe);
-        const Type* target = &probe->type;
-        while (target->reference() || target->form == Type::Owner) {
-            target = target->element.get();
-        }
-        // SA.6 slice 2 (D-C295): a handler is any type conforming to `fmt::Handler`.
-        const auto* marker = handler_marker();
-        if (target->form != Type::Named || !marker || !satisfies(*target, marker)) {
-            return false;
-        }
-        if (dotted) {
-            e->args.insert(e->args.begin(), dotted_receiver());
-            e->kind = Expr::MethodCall;
-            e->text = "try_write";
+            E probe = receiver_path(*e->args[0]);
+            if (!probe) {
+                return false;
+            }
+            expression(probe);
+            const Type* target = &probe->type;
+            while (target->reference() || target->form == Type::Owner) {
+                target = target->element.get();
+            }
+            const auto* marker = handler_marker();
+            if (target->form != Type::Named || !marker || !satisfies(*target, marker)) {
+                return false;
+            }
+            if (is_write && target->name != "std.string.String") {
+                return false;
+            }
+            receiver = std::move(e->args[0]);
+            chain = std::move(e->args[1]);
         }
         // The left spine of the `+` chain, last piece first: each join's right operand with
         // the join's `,alignment:format`, then the leading text segment.
-        E chain = std::move(e->args[1]);
         std::vector<std::pair<E, HoleFormat>> pieces;
         E* node = &chain;
         while ((*node)->kind == Expr::Binary && (*node)->interpolation) {
@@ -24361,13 +24411,12 @@ class Checker {
         }
         pieces.emplace_back(std::move(*node), HoleFormat{});
         std::reverse(pieces.begin(), pieces.end());
-        const Span span = e->span;
-        const auto step = [&](const char* method) {
+        const auto step = [&](const char* step_method) {
             auto call = make_expr();
             call->kind = Expr::MethodCall;
-            call->text = method;
+            call->text = step_method;
             call->span = span;
-            call->args.push_back(receiver_path(*e->args[0]));
+            call->args.push_back(receiver_path(*receiver));
             return call;
         };
         auto finish = step("fmt_finish");
@@ -24508,7 +24557,100 @@ class Checker {
         pack->params_pack = true;
         pack->args.push_back(std::move(literal));
         finish->args.push_back(std::move(pack));
-        e = std::move(finish);
+        if (is_try_write) {
+            e = std::move(finish);
+            return true;
+        }
+        const auto wrap_panic_on_err = [&](E attempt, const char* oom_msg) {
+            auto ok_arm = make_match_arm();
+            ok_arm->span = span;
+            ok_arm->variant = ".ok";
+            ok_arm->positional = true;
+            auto ok_cond = make_expr();
+            ok_cond->kind = Expr::Boolean;
+            ok_cond->text = "true";
+            ok_cond->span = Span{span.start, span.start};
+            auto ok_assert = make_expr();
+            ok_assert->kind = Expr::Call;
+            ok_assert->text = "assert";
+            ok_assert->span = span;
+            ok_assert->args.push_back(std::move(ok_cond));
+            ok_arm->expr = std::move(ok_assert);
+
+            auto err_arm = make_match_arm();
+            err_arm->span = span;
+            err_arm->wildcard = true;
+            auto err_cond = make_expr();
+            err_cond->kind = Expr::Boolean;
+            err_cond->text = "false";
+            err_cond->span = Span{span.start, span.start};
+            auto err_msg = make_expr();
+            err_msg->kind = Expr::Integer;
+            err_msg->literal = Expr::Literal::Text;
+            err_msg->text = oom_msg;
+            err_msg->span = span;
+            auto err_assert = make_expr();
+            err_assert->kind = Expr::Call;
+            err_assert->text = "assert";
+            err_assert->span = span;
+            err_assert->args.push_back(std::move(err_cond));
+            err_assert->args.push_back(std::move(err_msg));
+            err_arm->expr = std::move(err_assert);
+
+            auto checked = make_expr();
+            checked->kind = Expr::Match;
+            checked->span = span;
+            checked->args.push_back(std::move(attempt));
+            checked->arms.push_back(std::move(ok_arm));
+            checked->arms.push_back(std::move(err_arm));
+            return checked;
+        };
+        if (is_write) {
+            e = wrap_panic_on_err(std::move(finish), "String.write: out of memory");
+            return true;
+        }
+        // `String.format($"...")`: `{ var $fmtN = String.new(); <checked write>; move $fmtN }`
+        // packaged in a single-arm wildcard match so value/expression contexts accept it uniformly.
+        auto init = make_expr();
+        init->kind = Expr::Call;
+        init->text = format_type_prefix + ".new";
+        init->module_segments = e->module_segments;
+        init->span = span;
+        auto binding = make_stmt();
+        binding->kind = Stmt::Binding;
+        binding->span = span;
+        binding->name = format_tmp;
+        binding->mutable_binding = true;
+        binding->expr = std::move(init);
+        auto write_stmt = make_stmt();
+        write_stmt->kind = Stmt::Expression;
+        write_stmt->span = span;
+        write_stmt->expr = wrap_panic_on_err(std::move(finish), "String.format: out of memory");
+        auto body = make_stmt();
+        body->kind = Stmt::Block;
+        body->span = span;
+        body->statements.push_back(std::move(binding));
+        body->statements.push_back(std::move(write_stmt));
+        auto out_name = make_expr();
+        out_name->kind = Expr::Name;
+        out_name->text = format_tmp;
+        out_name->span = span;
+        auto moved = make_expr();
+        moved->kind = Expr::Move;
+        moved->text = "move";
+        moved->span = span;
+        moved->args.push_back(std::move(out_name));
+        auto arm = make_match_arm();
+        arm->span = span;
+        arm->wildcard = true;
+        arm->body = std::move(body);
+        arm->expr = std::move(moved);
+        auto outer = make_expr();
+        outer->kind = Expr::Match;
+        outer->span = span;
+        outer->args.push_back(handler_number(0, span));
+        outer->arms.push_back(std::move(arm));
+        e = std::move(outer);
         return true;
     }
     // Only name the operand type once expression checking has resolved it. A missing
@@ -31342,22 +31484,34 @@ const GenericParam* find_template_param(const std::vector<GenericParam>& generic
 bool param_assumed_copy(const std::vector<GenericParam>& generics,
                         const std::vector<uint8_t>& needs, std::string_view name) {
     size_t idx = 0;
-    const auto* p = find_template_param(generics, name, &idx);
-    if (!p) {
-        return false;
+    if (const auto* p = find_template_param(generics, name, &idx)) {
+        return p->copy_bound || p->plain_bound ||
+               (idx < needs.size() && (needs[idx] & (marker_need_copy | marker_need_plain)) != 0);
     }
-    return p->copy_bound || p->plain_bound ||
-           (idx < needs.size() && (needs[idx] & (marker_need_copy | marker_need_plain)) != 0);
+    for (const auto& p : generics) {
+        for (const auto& q : p.projections) {
+            if (q.name == name) {
+                return q.copy_bound || q.plain_bound;
+            }
+        }
+    }
+    return false;
 }
 
 bool param_assumed_plain(const std::vector<GenericParam>& generics,
                          const std::vector<uint8_t>& needs, std::string_view name) {
     size_t idx = 0;
-    const auto* p = find_template_param(generics, name, &idx);
-    if (!p) {
-        return false;
+    if (const auto* p = find_template_param(generics, name, &idx)) {
+        return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
     }
-    return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
+    for (const auto& p : generics) {
+        for (const auto& q : p.projections) {
+            if (q.name == name) {
+                return q.plain_bound;
+            }
+        }
+    }
+    return false;
 }
 
 bool verify_plain_promise_type(const Program& program, const Type& t,
@@ -34641,7 +34795,7 @@ class Phases {
                             validate_caller_parameters(program, *unit->source, r.parameters, false);
                             requirement_type(*unit, interface, r.result, r.span);
                             if (!r.body) {
-                                requirement_from(*unit, r);
+                                requirement_from(*unit, interface, r);
                             }
                         }
                         if (!r.body || r.generics.empty()) {
@@ -35958,7 +36112,7 @@ class Phases {
             // `T.Name` its bounds (one level), so `T.Device` meets `D: Device` and its methods
             // dispatch per instance like `T`'s.
             p.projections.clear();
-            if (function_bounds && p.type.form == Type::Parameter) {
+            if (p.type.form == Type::Parameter) {
                 for (const auto& [owner, interface] : p.interfaces) {
                     for (const auto& a : interface->types) {
                         const auto* bound = owner ? associated_type_bound(*owner, a) : nullptr;
@@ -36027,11 +36181,12 @@ class Phases {
         // The impl's resolved type argument per interface parameter.
         std::map<std::string, Type> arguments = {};
     };
-    // Non-Self requirement parts resolved once by requirement_type, keyed by the written part
-    // (parser-owned, stable), so conformance compares without resolving (or reporting) again.
-    std::map<const Type*, Type> requirement_parts;
+    // Non-Self requirement parts resolved once by requirement_type, keyed by (interface, written
+    // part) since interned sub-types like Type::result's Error may share addresses across units,
+    // so conformance compares without resolving (or reporting) again.
+    std::map<std::pair<const Interface*, const Type*>, Type> requirement_parts;
     // RF2.d.7 (F-047): a Self-mentioning requirement array's folded length, keyed like the parts.
-    std::map<const Type*, uint64_t> requirement_lengths;
+    std::map<std::pair<const Interface*, const Type*>, uint64_t> requirement_lengths;
     // A bare `Self` anywhere in `t` (not a `Self.Name` projection).
     static bool spells_bare_self(const Type& t) {
         if (t.form == Type::Named && t.name == "Self") {
@@ -36051,12 +36206,12 @@ class Phases {
     // interface's associated types.
     // R4-14 s3: a requirement's `from` names follow the module-fn rules (each a distinct
     // borrowed parameter); unchecked, an unknown name silently fell back to the receiver.
-    void requirement_from(Unit& unit, const Function& r) {
+    void requirement_from(Unit& unit, const Interface& interface, const Function& r) {
         if (r.borrow_from.empty()) {
             return;
         }
         const auto borrowed = [&](const Type& t) {
-            const auto found = requirement_parts.find(&t);
+            const auto found = requirement_parts.find({&interface, &t});
             return t.contains_borrow() ||
                    (found != requirement_parts.end() && found->second.contains_borrow());
         };
@@ -36091,7 +36246,8 @@ class Phases {
     }
     void requirement_type(Unit& unit, const Interface& interface, const Type& t, Span span) {
         if (!mentions_self(interface, t)) {
-            requirement_parts.insert_or_assign(&t, resolve_type(program, unit, t, span));
+            requirement_parts.insert_or_assign({&interface, &t},
+                                               resolve_type(program, unit, t, span));
             return;
         }
         if (t.form == Type::Named) {
@@ -36135,7 +36291,7 @@ class Phases {
             }
             if (t.length != Type::unsized && t.length_expr) {
                 requirement_lengths.insert_or_assign(
-                    &t, fold_length(program, unit, *t.length_expr, nullptr));
+                    {&interface, &t}, fold_length(program, unit, *t.length_expr, nullptr));
             }
         }
         if (t.error) {
@@ -36150,7 +36306,7 @@ class Phases {
     bool requirement_matches(const Type& want, const Type& got, Conformance& c, Span span) {
         if (!mentions_self(*c.interface, want)) {
             // Unvisited only in an editor root recheck (the interface's unit is not root).
-            auto found = requirement_parts.find(&want);
+            auto found = requirement_parts.find({c.interface, &want});
             return (found != requirement_parts.end()
                         ? found->second
                         : resolve_type(program, *c.owner, want, span)) == got;
@@ -36216,7 +36372,7 @@ class Phases {
         if (want.form == Type::Array) { // RF2.d.7 (F-047): same length, matching element
             uint64_t length = want.length;
             if (want.length != Type::unsized && want.length_expr) {
-                const auto found = requirement_lengths.find(&want);
+                const auto found = requirement_lengths.find({c.interface, &want});
                 length = found != requirement_lengths.end()
                              ? found->second
                              : fold_length(program, *c.owner, *want.length_expr, nullptr);
@@ -36746,7 +36902,7 @@ class Phases {
             if (&g != &r || t.contains_borrow() || mentions_self(*c.interface, t)) {
                 return t.contains_borrow();
             }
-            const auto found = requirement_parts.find(&t);
+            const auto found = requirement_parts.find({c.interface, &t});
             return (found != requirement_parts.end() ? found->second
                                                      : resolve_type(program, *c.owner, t, r.span))
                 .contains_borrow();

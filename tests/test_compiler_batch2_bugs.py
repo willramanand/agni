@@ -1,0 +1,276 @@
+"""Regression tests for Fable Compiler Batch 2 bugs and String interpolation extensions."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class CompilerBatch2Tests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory(prefix="batch2-")
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.env = dict(
+            os.environ,
+            CLYNX_DAEMON="off",
+            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            CRUX_INTERNAL_SINK_CHECK="",
+            CRUX_INTERNAL_BORROW_SMALL="",
+        )
+        self.env.pop("CRUX_DAEMON", None)
+
+    def invoke(self, *args, env_extra=None):
+        env = dict(self.env, **(env_extra or {}))
+        return subprocess.run(
+            [str(COMPILER), *args],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+    def check_ok(self, source):
+        path = self.root / "main.cx"
+        path.write_text(source, encoding="utf-8")
+        res = self.invoke("check", str(path), "--cache-root", str(self.root / "cache"))
+        self.assertEqual(res.returncode, 0, (source, res.stdout, res.stderr))
+
+    def check_err(self, source, code):
+        path = self.root / "bad.cx"
+        path.write_text(source, encoding="utf-8")
+        res = self.invoke("check", str(path), "--cache-root", str(self.root / "cache"))
+        self.assertNotEqual(res.returncode, 0, (source, res.stdout, res.stderr))
+        self.assertIn(code, res.stdout + res.stderr, (res.stdout, res.stderr))
+
+    def build_and_run(self, source, expected_exit=0, expected_stdout=None):
+        src = self.root / "main.cx"
+        exe = self.root / ("main.exe" if os.name == "nt" else "main")
+        src.write_text(source, encoding="utf-8")
+        res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))
+        self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
+        run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, expected_exit, (run.stdout, run.stderr))
+        if expected_stdout is not None:
+            self.assertEqual(run.stdout, expected_stdout, (run.stdout, run.stderr))
+
+    def test_string_write_and_format_interpolation(self):
+        self.build_and_run(
+            """module main;
+import std::fmt;
+import std::string::String;
+import std::string::StringView;
+
+struct Holder {
+    pub buf: String;
+}
+
+struct Tag impl fmt::Describe {
+    pub flag: bool;
+}
+fn Tag.description(self: &Self): StringView {
+    return if (self.flag) { "ok" } else { "no" };
+}
+
+fn generic_format<T: fmt::Describe>(label: StringView, value: T): String {
+    return String.format($"{label}={value}");
+}
+
+fn take_string(s: String): bool {
+    return s == "arg:42";
+}
+
+fn main(): i32 {
+    var s = String.new();
+    let count: i32 = 12;
+    let tag: StringView = "abc";
+    s.write($"n={count},tag={tag},");
+    s.write("raw;");
+
+    var holder = Holder { buf: String.new() };
+    holder.buf.write($"hex={0x2a:x}");
+    let sv: StringView = "|tail";
+    holder.buf.write(sv);
+
+    let f1 = String.format($"a={count},b={tag}");
+    let t = Tag { flag: true };
+    let f2 = generic_format("k", t);
+    let f3 = String.format("literal");
+    let f4 = String.format(tag);
+
+    if (s != "n=12,tag=abc,raw;") { return 1; }
+    if (holder.buf != "hex=2a|tail") { return 2; }
+    if (f1 != "a=12,b=abc") { return 3; }
+    if (f2 != "k=ok") { return 4; }
+    if (f3 != "literal") { return 5; }
+    if (f4 != "abc") { return 6; }
+    if (!take_string(String.format($"arg:{count + 30}"))) { return 7; }
+    return 0;
+}
+"""
+        )
+
+    def test_associated_type_copy_bound_in_struct(self):
+        self.build_and_run(
+            """module main;
+
+pub interface Backend {
+    type CommandList: Copy + Transfer;
+    fn make_cmd(id: u32): Self.CommandList;
+    fn cmd_id(cmd: Self.CommandList): u32;
+}
+
+pub struct DummyCmd impl Copy {
+    pub raw: u32;
+}
+
+pub struct DummyBackend impl Backend, Copy {}
+type DummyBackend.CommandList = DummyCmd;
+pub fn DummyBackend.make_cmd(id: u32): DummyCmd { return DummyCmd { raw: id }; }
+pub fn DummyBackend.cmd_id(cmd: DummyCmd): u32 { return cmd.raw; }
+
+pub struct GraphCmdHandle<B: Backend> impl Copy {
+    pub cmd: B.CommandList;
+}
+
+pub struct HandleWrapper<B: Backend> impl Copy {
+    pub inner: GraphCmdHandle<B>;
+    pub tag: u32;
+}
+
+fn dup_handle<B: Backend>(h: GraphCmdHandle<B>): (u32, u32) {
+    let copy_h = h;
+    return (B.cmd_id(h.cmd), B.cmd_id(copy_h.cmd));
+}
+
+fn main(): i32 {
+    let h = GraphCmdHandle<DummyBackend> { cmd: DummyBackend.make_cmd(7) };
+    let w = HandleWrapper<DummyBackend> { inner: h, tag: 9 };
+    let (a, b) = dup_handle<DummyBackend>(w.inner);
+    if (a != 7 || b != 7 || w.tag != 9) { return 1; }
+    return 0;
+}
+"""
+        )
+        self.check_err(
+            """module main;
+pub interface Backend {
+    type NonCopy;
+}
+pub struct BadHandle<B: Backend> impl Copy {
+    pub item: B.NonCopy;
+}
+fn main(): i32 { return 0; }
+""",
+            "E0102",
+        )
+
+    def test_nested_generic_field_receiver_call(self):
+        self.build_and_run(
+            """module main;
+
+pub interface Backend {
+    type Device;
+    fn create_device(): Self.Device;
+    fn score(dev: &Self.Device, v: u32): u32;
+}
+
+pub struct CpuDev { pub scale: u32; }
+pub struct CpuBackend impl Backend {}
+type CpuBackend.Device = CpuDev;
+pub fn CpuBackend.create_device(): CpuDev { return CpuDev { scale: 3 }; }
+pub fn CpuBackend.score(dev: &CpuDev, v: u32): u32 { return dev.scale * v; }
+
+pub struct Renderer<B: Backend> {
+    pub dev: B.Device;
+    pub passes: u32;
+}
+
+pub fn Renderer.render_into_ex(self: &mut Renderer<B>, w: u32, h: u32, flag: bool): u32 {
+    if (flag) {
+        self.passes += 1;
+    }
+    return B.score(&self.dev, w + h) + self.passes;
+}
+
+pub struct EmbeddedHost<B: Backend> {
+    pub id: u32;
+    pub renderer: Renderer<B>;
+    pub phys_width: u32;
+    pub phys_height: u32;
+}
+
+fn step_host<B: Backend>(eh: &mut EmbeddedHost<B>, flag: bool): u32 {
+    return eh.renderer.render_into_ex(eh.phys_width, eh.phys_height, flag);
+}
+
+fn main(): i32 {
+    var host = EmbeddedHost<CpuBackend> {
+        id: 1,
+        renderer: Renderer<CpuBackend> { dev: CpuBackend.create_device(), passes: 0 },
+        phys_width: 4,
+        phys_height: 5,
+    };
+    let res = step_host(&mut host, true);
+    if (res != 28) { return 1; }
+    return 0;
+}
+"""
+        )
+
+    def test_arena_create_closure_and_arenalist_fn_in_generic_fn(self):
+        self.build_and_run(
+            """module main;
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+
+pub interface Backend {
+    fn bias(): i32;
+}
+
+pub struct AddBackend impl Backend {}
+pub fn AddBackend.bias(): i32 { return 10; }
+
+fn run_with_arena<B: Backend>(seed: i32): i32 {
+    let arena = Arena.new(AllocRef.heap());
+    var list: ArenaList<&Fn(i32): i32> = ArenaList.new(&arena);
+    let cb = arena.create(fn(x: i32): i32 { return x + seed + B.bias(); });
+    let direct = cb(20);
+    let cb2 = arena.create(fn(x: i32): i32 { return x + seed + B.bias(); });
+    list.push(move cb2);
+    if let found = list.get(0) {
+        return direct + (*found)(20);
+    }
+    return -1;
+}
+
+fn main(): i32 {
+    let out = run_with_arena<AddBackend>(12);
+    if (out != 84) { return 1; }
+    return 0;
+}
+"""
+        )
+
+    def test_multi_format_imports_no_e0413_flake(self):
+        source = """module main;
+import std::csv;
+import std::json::typed as json;
+import std::xml;
+import std::toml::typed as toml;
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        for _ in range(4):
+            self.check_ok(source)
+
+
+if __name__ == "__main__":
+    COMPILER = Path(sys.argv.pop(1)).resolve(strict=True)
+    unittest.main()
