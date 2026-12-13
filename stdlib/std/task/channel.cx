@@ -27,6 +27,7 @@ struct ChannelState<T: Transfer> {
     senders: usize;
     closed: bool;
     recv_waker: Waker?;
+    recv_waker_id: u64;
     send_waiters: ArrayList<SendWaiter>;
     next_waiter_id: u64;
 }
@@ -78,6 +79,7 @@ pub enum TryRecvError impl Copy {
 /// Async send operation (`Operation<Output = SendError<T>?>`, `null` on success).
 pub struct SendOp<T: Transfer> impl task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
+    sender: Sender<T>?;
     value: T?;
     waiter_id: u64;
     done: bool;
@@ -88,6 +90,7 @@ type SendOp.Output = SendError<T>?;
 /// Async receive operation (`Operation<Output = T?>`).
 pub struct RecvOp<T: Transfer> impl task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
+    waiter_id: u64;
     done: bool;
 }
 
@@ -117,6 +120,7 @@ fn new_channel<T: Transfer>(capacity: usize): Channel<T> {
                 senders: 1,
                 closed: false,
                 recv_waker: null,
+                recv_waker_id: 0,
                 send_waiters: ArrayList<SendWaiter>.new(),
                 next_waiter_id: 1,
             }
@@ -165,8 +169,10 @@ pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T> {
 
 /// Returns an `Operation` sending `value` asynchronously (waiting for buffer room if bounded).
 pub fn Sender.send(self: &Self, value: T): SendOp<T> {
+    let keepalive = self.clone();
     return SendOp<T> {
         state: self.state.clone(),
+        sender: move keepalive,
         value: move value,
         waiter_id: 0,
         done: false,
@@ -228,6 +234,7 @@ pub fn Receiver.try_recv(self: &Self): T fails TryRecvError {
 pub fn Receiver.recv(self: &Self): RecvOp<T> {
     return RecvOp<T> {
         state: self.state.clone(),
+        waiter_id: 0,
         done: false,
     };
 }
@@ -283,6 +290,8 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
 pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?> {
     assert(!self.done, "task::channel::SendOp polled after completion");
     var wake_recv: Waker? = null;
+    var closed_unsent: T? = null;
+    var was_closed = false;
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
@@ -290,15 +299,9 @@ pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?
             remove_send_waiter(st, self.waiter_id);
             self.waiter_id = 0;
             self.done = true;
-            if let unsent = memory_core::replace(&mut self.value, null) {
-                return task::Poll<SendError<T>?>.ready {
-                    value: SendError<T> { value: move unsent },
-                };
-            }
-            assert(false, "task::channel::SendOp missing pending value");
-            while (true) {}
-        }
-        if (st.capacity == 0 || st.queue.len() < st.capacity) {
+            was_closed = true;
+            closed_unsent = memory_core::replace(&mut self.value, null);
+        } else if (st.capacity == 0 || st.queue.len() < st.capacity) {
             remove_send_waiter(st, self.waiter_id);
             self.waiter_id = 0;
             self.done = true;
@@ -334,9 +337,20 @@ pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?
             return task::Poll<SendError<T>?>.pending;
         }
     }
+    if (was_closed) {
+        self.sender = null;
+        if let unsent = move closed_unsent {
+            return task::Poll<SendError<T>?>.ready {
+                value: SendError<T> { value: move unsent },
+            };
+        }
+        assert(false, "task::channel::SendOp missing pending value");
+        while (true) {}
+    }
     if let wk = move wake_recv {
         wk.wake();
     }
+    self.sender = null;
     return task::Poll<SendError<T>?>.ready { value: null };
 }
 
@@ -382,20 +396,36 @@ pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
         if let val = st.queue.pop_front() {
             out = move val;
             has_value = true;
+            if (self.waiter_id != 0 && st.recv_waker_id == self.waiter_id) {
+                st.recv_waker = null;
+                st.recv_waker_id = 0;
+            }
             self.done = true;
             wake_send = wake_one_sender(st);
         } else if (st.senders == 0) {
+            if (self.waiter_id != 0 && st.recv_waker_id == self.waiter_id) {
+                st.recv_waker = null;
+                st.recv_waker_id = 0;
+            }
             self.done = true;
             disconnected = true;
         } else {
+            if (self.waiter_id == 0) {
+                let id = st.next_waiter_id;
+                st.next_waiter_id += 1;
+                self.waiter_id = id;
+            }
             var replace_waker = true;
-            if let existing = &st.recv_waker {
-                if (existing.will_wake(cx.waker())) {
-                    replace_waker = false;
+            if (st.recv_waker_id == self.waiter_id) {
+                if let existing = &st.recv_waker {
+                    if (existing.will_wake(cx.waker())) {
+                        replace_waker = false;
+                    }
                 }
             }
             if (replace_waker) {
                 st.recv_waker = cx.waker().clone();
+                st.recv_waker_id = self.waiter_id;
             }
             return task::Poll<T?>.pending;
         }
@@ -412,10 +442,14 @@ pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
     return task::Poll<T?>.pending;
 }
 
-/// Clears any registered receiver waker if dropped while pending.
+/// Clears this receiver's registered waker only if no sibling `RecvOp` has replaced it.
 drop fn RecvOp(self: &mut RecvOp<T>) {
-    if (!self.done) {
+    if (!self.done && self.waiter_id != 0) {
         var guard = self.state.get().lock();
-        guard.get_mut().recv_waker = null;
+        let st = guard.get_mut();
+        if (st.recv_waker_id == self.waiter_id) {
+            st.recv_waker = null;
+            st.recv_waker_id = 0;
+        }
     }
 }

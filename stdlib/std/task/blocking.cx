@@ -74,6 +74,7 @@ pub struct Pool {
 /// Dropping the operation before completion cleanly abandons the result on the worker side.
 pub struct BlockingOp<T: Transfer> impl task::Operation {
     packet: Packet<T>*;
+    consumed: bool;
 }
 
 /// Invariant: `packet` is synchronized via `Mutex<PacketState<T>>` and atomically ref-counted;
@@ -259,7 +260,8 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
             inner.pending.push_back(qjob);
             if (inner.idle_threads > 0) {
                 (*pool).cv.notify_one();
-            } else if (inner.active_threads < inner.max_threads) {
+            }
+            if (inner.pending.len() > inner.idle_threads && inner.active_threads < inner.max_threads) {
                 inner.active_threads += 1;
                 spawn_worker = true;
             }
@@ -276,19 +278,23 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
             guard.get_mut().threads.push(move h);
         }
     }
-    return BlockingOp<T> { packet: pkt };
+    return BlockingOp<T> { packet: pkt, consumed: false };
 }
 
 /// Polls completion of the submitted blocking job.
 pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
+    assert(!self.consumed, "task::blocking::BlockingOp polled after completion");
     unsafe {
         var guard = (*self.packet).mu.lock();
         let st = guard.get_mut();
         if (st.done) {
             st.abandoned = true;
+            self.consumed = true;
             if let value = memory_core::replace(&mut st.result, null) {
                 return task::Poll<T>.ready { value: move value };
             }
+            assert(false, "task::blocking::BlockingOp missing result");
+            while (true) {}
         }
         var replace_waker = true;
         if let existing = &st.waker {

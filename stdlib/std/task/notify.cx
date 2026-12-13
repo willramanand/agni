@@ -17,7 +17,7 @@ import std::task::waker::Waker;
 struct WaiterSlot {
     id: u64;
     waker: Waker?;
-    notified: bool;
+    wake_kind: u8; // 0 = waiting, 1 = notify_one permit, 2 = notify_all broadcast
 }
 
 struct NotifyState {
@@ -78,8 +78,8 @@ pub fn Notify.notify_one(self: &Self) {
         var i: usize = 0;
         var found = false;
         while (i < st.waiters.len()) {
-            if (!st.waiters[i].notified) {
-                st.waiters[i].notified = true;
+            if (st.waiters[i].wake_kind == 0) {
+                st.waiters[i].wake_kind = 1;
                 wake_target = memory_core::replace(&mut st.waiters[i].waker, null);
                 found = true;
                 break;
@@ -103,8 +103,8 @@ pub fn Notify.notify_all(self: &Self) {
         let st = guard.get_mut();
         var i: usize = 0;
         while (i < st.waiters.len()) {
-            if (!st.waiters[i].notified) {
-                st.waiters[i].notified = true;
+            if (st.waiters[i].wake_kind == 0) {
+                st.waiters[i].wake_kind = 2;
                 if let wk = memory_core::replace(&mut st.waiters[i].waker, null) {
                     to_wake.push(move wk);
                 }
@@ -136,14 +136,14 @@ pub fn Notified.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
         }
         let id = st.next_id;
         st.next_id += 1;
-        st.waiters.push(WaiterSlot { id: id, waker: cx.waker().clone(), notified: false });
+        st.waiters.push(WaiterSlot { id: id, waker: cx.waker().clone(), wake_kind: 0 });
         self.waiter_id = id;
         return task::Poll<bool>.pending;
     }
     var i: usize = 0;
     while (i < st.waiters.len()) {
         if (st.waiters[i].id == self.waiter_id) {
-            if (st.waiters[i].notified) {
+            if (st.waiters[i].wake_kind != 0) {
                 discard st.waiters.remove(i);
                 self.waiter_id = 0;
                 self.done = true;
@@ -176,22 +176,24 @@ drop fn Notified(self: &mut Notified) {
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
-        var was_notified = false;
+        var wake_kind: u8 = 0;
         var i: usize = 0;
         while (i < st.waiters.len()) {
             if (st.waiters[i].id == self.waiter_id) {
                 let removed = st.waiters.remove(i);
-                was_notified = removed.notified;
+                wake_kind = removed.wake_kind;
                 break;
             }
             i += 1;
         }
-        if (was_notified) {
+        // Only single-permit `notify_one` notifications forward if dropped unconsumed;
+        // broadcast `notify_all` never manufactures a phantom future permit.
+        if (wake_kind == 1) {
             var j: usize = 0;
             var forwarded = false;
             while (j < st.waiters.len()) {
-                if (!st.waiters[j].notified) {
-                    st.waiters[j].notified = true;
+                if (st.waiters[j].wake_kind == 0) {
+                    st.waiters[j].wake_kind = 1;
                     forward_wake = memory_core::replace(&mut st.waiters[j].waker, null);
                     forwarded = true;
                     break;

@@ -114,10 +114,68 @@ fn main(): i32 {
     if (done.get().load_explicit(.acquire) != 1) {
         return 6;
     }
+
+    // Burst jobs when idle_threads > 0 still spawn workers up to max_threads (Round 1).
+    let pool3 = blocking::Pool.new(3);
+    if (task::block_on(pool3.run(fn(): i32 { return 1; })) != 1) {
+        return 7;
+    }
+    let gate3 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+    let g1 = gate3.clone();
+    let g2 = gate3.clone();
+    let g3 = gate3.clone();
+    let j1 = pool3.run(fn [move g1](): i32 {
+        discard g1.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        while (g1.get().load_explicit(.acquire) < 3) { thread::yield_now(); }
+        return 10;
+    });
+    let j2 = pool3.run(fn [move g2](): i32 {
+        discard g2.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        while (g2.get().load_explicit(.acquire) < 3) { thread::yield_now(); }
+        return 20;
+    });
+    let j3 = pool3.run(fn [move g3](): i32 {
+        discard g3.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        while (g3.get().load_explicit(.acquire) < 3) { thread::yield_now(); }
+        return 30;
+    });
+    let burst = task::block_on(task::join3(move j1, move j2, move j3));
+    if (burst.0 + burst.1 + burst.2 != 60 || pool3.active_threads() != 3) {
+        return 8;
+    }
     return 0;
 }
 """,
         )
+
+        # Repolling completed BlockingOp must assert (P0009), never hang pending (Round 1).
+        repoll_src = self.root / "repoll.cx"
+        repoll_exe = self.root / ("repoll.exe" if os.name == "nt" else "repoll")
+        repoll_src.write_text(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Waker;
+import std::task::blocking;
+
+fn main(): i32 {
+    let pool = blocking::Pool.new(1);
+    var op = pool.run(fn(): i32 { return 7; });
+    let wk = Waker.noop();
+    var cx = Cx.from_waker(&wk);
+    while (!op.poll(&mut cx).is_ready()) {}
+    discard op.poll(&mut cx);
+    return 0;
+}
+""",
+            encoding="utf-8",
+        )
+        res = self.invoke("build", str(repoll_src), "-o", str(repoll_exe), "--cache-root", str(self.root / "cache"))
+        self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
+        run = subprocess.run([str(repoll_exe)], cwd=self.root, capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("BlockingOp polled after completion", run.stdout + run.stderr)
 
     def test_dns_connect_host_leaves_polling_thread(self):
         self.build_and_run(
@@ -305,19 +363,25 @@ fn check_notify_single_wake(): i32 {
         return 19;
     }
 
-    // 4. notify_all wakes multiple waiters once each.
+    // 4. notify_all wakes multiple waiters once each; dropping notify_all waiter stores no phantom permit (Round 1).
     var a = n.notified();
-    var b = n.notified();
-    if (a.poll(&mut cx).is_ready() || b.poll(&mut cx).is_ready()) {
-        return 20;
-    }
-    WAKE_COUNT.store_explicit(0, .release);
-    n.notify_all();
-    if (WAKE_COUNT.load_explicit(.acquire) != 2) {
-        return 21;
-    }
-    if (!a.poll(&mut cx).is_ready() || !b.poll(&mut cx).is_ready()) {
+    {
+        var b = n.notified();
+        if (a.poll(&mut cx).is_ready() || b.poll(&mut cx).is_ready()) {
+            return 20;
+        }
+        WAKE_COUNT.store_explicit(0, .release);
+        n.notify_all();
+        if (WAKE_COUNT.load_explicit(.acquire) != 2) {
+            return 21;
+        }
+    } // b dropped without polling -> must NOT store a phantom permit!
+    if (!a.poll(&mut cx).is_ready()) {
         return 22;
+    }
+    var phantom_check = n.notified();
+    if (phantom_check.poll(&mut cx).is_ready()) {
+        return 23;
     }
     return 0;
 }
@@ -424,6 +488,55 @@ fn check_channel_single_wake(): i32 {
     if (acc != 10 || (move prod).join() != 0) {
         return 49;
     }
+
+    // 4. SendOp keeps senders > 0 after Sender drops (Round 1: no false EOF).
+    let ch_keep = channel::bounded<i32>(1);
+    match ch_keep.sender.try_send(5) { ok() => {}, err(_e) => { return 50; } }
+    var keep_op = ch_keep.sender.send(77);
+    if (keep_op.poll(&mut cx).is_ready()) {
+        return 51;
+    }
+    { let _drop_tx = move ch_keep.sender; }
+    var rx_keep = ch_keep.receiver.recv();
+    let v5 = match ch_keep.receiver.try_recv() { ok(v) => v, err(_e) => { return 52; } };
+    if (v5 != 5) {
+        return 53;
+    }
+    if (rx_keep.poll(&mut cx).is_ready()) {
+        return 54; // must still be pending because keep_op holds a sender ref!
+    }
+    match keep_op.poll(&mut cx) {
+        .ready { value: e } => { if (e != null) { return 55; } },
+        .pending => { return 56; },
+    }
+    match rx_keep.poll(&mut cx) {
+        .ready { value: v } => { if ((v ?? 0) != 77) { return 57; } },
+        .pending => { return 58; },
+    }
+    var rx_eof = ch_keep.receiver.recv();
+    match rx_eof.poll(&mut cx) {
+        .ready { value: v } => { if (v != null) { return 59; } },
+        .pending => { return 60; },
+    }
+
+    // 5. Dropping superseded RecvOp does not clear sibling RecvOp's waker (Round 1).
+    let ch_sib = channel::unbounded<i32>();
+    var rx_sib = ch_sib.receiver.recv();
+    {
+        var rx_old = ch_sib.receiver.recv();
+        if (rx_old.poll(&mut cx).is_ready() || rx_sib.poll(&mut cx).is_ready()) {
+            return 61;
+        }
+    } // rx_old drops cleanly without clearing rx_sib's waker!
+    WAKE_COUNT.store_explicit(0, .release);
+    match ch_sib.sender.try_send(88) { ok() => {}, err(_e) => { return 62; } }
+    if (WAKE_COUNT.load_explicit(.acquire) != 1) {
+        return 63;
+    }
+    match rx_sib.poll(&mut cx) {
+        .ready { value: v } => { if ((v ?? 0) != 88) { return 64; } },
+        .pending => { return 65; },
+    }
     return 0;
 }
 
@@ -455,12 +568,15 @@ import std::thread;
 import std::time::Duration;
 
 static JOB_WAKES: Atomic<u32> = Atomic.new(0);
+static JOB_RELS: Atomic<u32> = Atomic.new(0);
 
 fn on_job_wake(_d: usize) {
     discard JOB_WAKES.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 fn on_job_clone(d: usize): usize { return d; }
-fn on_job_rel(_d: usize) {}
+fn on_job_rel(_d: usize) {
+    discard JOB_RELS.fetch_add_wrapping_explicit(1, .acq_rel);
+}
 
 async fn double_job(s: &jobs::Scope): i32 {
     let h1 = s.start(fn(): i32 {
@@ -525,8 +641,41 @@ fn main(): i32 {
         if ((slot.take() ?? 0) != 55) {
             return -5;
         }
+
+        // 4. Dropping Handle clears packet.waker under lock before job finishes (Round 1: zero UAF).
+        let drop_gate = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+        let drop_gate_bg = drop_gate.clone();
+        JOB_WAKES.store_explicit(0, .release);
+        JOB_RELS.store_explicit(0, .release);
+        {
+            var h_drop = s.start(fn [move drop_gate_bg](): i32 {
+                while (drop_gate_bg.get().load_explicit(.acquire) == 0) {
+                    thread::yield_now();
+                }
+                return 88;
+            });
+            var drop_wk = Waker.noop();
+            unsafe {
+                drop_wk = Waker.from_raw(0, WakerVtable { wake: on_job_wake, clone: on_job_clone, release: on_job_rel });
+            }
+            var drop_cx = Cx.from_waker(&drop_wk);
+            if (h_drop.poll(&mut drop_cx).is_ready()) {
+                return -6;
+            }
+        } // h_drop drops: clears packet.waker -> JOB_RELS == 1 immediately (plus drop_wk drop = 2)!
+        if (JOB_RELS.load_explicit(.acquire) < 2) {
+            return -7;
+        }
+        drop_gate.get().store_explicit(1, .release);
+        // Scope exits waiting on job; finish() must see packet.waker == null -> JOB_WAKES == 0.
+        if (JOB_WAKES.load_explicit(.acquire) != 0) {
+            return -8;
+        }
         return 42;
     });
+    if (JOB_WAKES.load_explicit(.acquire) != 0) {
+        return 2;
+    }
     return if (total == 42) { 0 } else { 1 };
 }
 """,

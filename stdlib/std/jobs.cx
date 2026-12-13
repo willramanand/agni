@@ -416,8 +416,12 @@ pub fn Handle.join(self: Self): R {
     while (true) {}
 }
 
-/// Lets the job finish on its own; its result is dropped when it ends.
+/// Clears any registered waker and lets the job finish on its own; its result is dropped when it ends.
 drop fn Handle(self: &mut Self) {
+    unsafe {
+        var guard = (*self.packet).waker.lock();
+        *guard.get_mut() = null;
+    }
     release(self.packet);
 }
 
