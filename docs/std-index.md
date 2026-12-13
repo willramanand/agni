@@ -3698,7 +3698,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ByteWriter.allocator` | fn | `pub fn ByteWriter.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
 | `ByteWriter.into_bytes` | fn | `pub fn ByteWriter.into_bytes(self: Self): ArrayList<u8>` | Consumes the writer and returns the underlying `ArrayList<u8>`. |
 | `ByteWriter.Write.write` | fn | `pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Implements `std::io::Write` by appending to the internal buffer (maps OOM to `out_of_memory`). |
-| `BufReader` | struct | `pub struct BufReader<R: Read> impl Read, BufRead` | Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call OS overhead. |
+| `BufReader` | struct | `pub struct BufReader<ref R: Read> impl Read, BufRead` | Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call OS overhead. |
 | `BufReader.new` | fn | `pub fn BufReader.new(inner: R): Self` | A buffered reader over `inner` with the default 8 KiB buffer. |
 | `BufReader.using` | fn | `pub fn BufReader.using(inner: R, allocator: AllocRef): Self` | A buffered reader over `inner` backed by `allocator` with the default 8 KiB buffer. |
 | `BufReader.with_capacity` | fn | `pub fn BufReader.with_capacity(size: usize, inner: R): Self` | A buffered reader over `inner` holding up to `size` bytes (at least 1). |
