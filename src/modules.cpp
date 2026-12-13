@@ -186,8 +186,24 @@ class Loader final {
         bool from_snapshot = false;
         std::vector<Span> inactive_spans;
         StdSnapshotUnitFixups fixups;
+        bool target_selected = false;
+        std::string selected_package;
+    };
+    struct ExportSummary {
+        bool usable = false;
+        std::string package_id;
+        std::string module_name;
+        fs::path canonical_path;
+        StdSnapshotExportHop hop_meta;
+        bool has_hop_meta = false;
+        std::unordered_set<std::string> own_decls;
+        std::unordered_set<std::string> pkg_only_decls;
+        std::unordered_map<std::string, std::string> pub_reexports;
+        std::unordered_set<std::string> non_pub_imports;
     };
     std::map<std::string, Parsed> prefetched; // by canonical path, until the walk takes it
+    StringUnorderedMap<ExportSummary> export_summary_cache;
+    std::map<std::pair<std::string, std::string>, StdSnapshotExportRoute> discovered_export_routes;
     std::map<std::string, FileIdentity> entry_identities; // package id -> its entry file's
     std::map<std::string, FileStatMeta> entry_stats;      // package id -> its entry file's stat
     // The paths request() + load() may resolve `name` to from a unit of `package` (local file,
@@ -434,7 +450,8 @@ class Loader final {
         prefetched.emplace(std::move(key),
                            Parsed{std::move(fetched.source), std::move(fetched.module),
                                   fetched.read_stat, fetched.stopped, fetched.from_snapshot,
-                                  std::move(fetched.inactive_spans), std::move(fetched.fixups)});
+                                  std::move(fetched.inactive_spans), std::move(fetched.fixups),
+                                  fetched.from_snapshot, fetched.candidate.package});
     }
     void release(const Source& source) const {
         if (body_skips) {
@@ -466,6 +483,8 @@ class Loader final {
         }
         static const auto fault = environment_value("CRUX_INTERNAL_PREFETCH_FAULT");
         std::set<fs::path> seen;
+        std::set<fs::path> full_wanted;
+        std::unordered_map<std::string, std::set<std::string>> symbol_wanted;
         std::set<fs::path> missing_dirs;
         std::vector<Candidate> wave;
         const auto definitely_absent_by_dir = [&](const fs::path& candidate_path) -> bool {
@@ -541,19 +560,74 @@ class Loader final {
                 }
             }
         };
-        const auto queue = [&](const Module& module, const std::string& package) {
-            std::vector<Candidate> found;
-            guess_imports(module, package, found);
-            for (auto& candidate : found) {
-                const fs::path cand_path = candidate.path;
-                const std::string cand_pkg = candidate.package;
-                if (seen.insert(cand_path).second) {
-                    wave.push_back(std::move(candidate));
+        const auto enqueue_candidate = [&](Candidate cand, bool want_full,
+                                           std::string_view wanted_sym) {
+            const fs::path cand_path = cand.path;
+            const std::string cand_pkg = cand.package;
+            if (want_full) {
+                full_wanted.insert(cand_path);
+            } else if (!wanted_sym.empty()) {
+                symbol_wanted[cand_path.string()].emplace(wanted_sym);
+            }
+            if (seen.insert(cand_path).second) {
+                wave.push_back(std::move(cand));
+                if (want_full) {
                     enqueue_snapshot_deps(cand_path, cand_pkg);
                 }
             }
         };
-        queue(program.units[0]->module, program.units[0]->package_id);
+        const auto queue_single_import = [&](const Import& import, const std::string& package,
+                                             bool filter_exports) {
+            if (import.path == Type::string_view_path || import.path == Type::cstr_path ||
+                import.path == Type::wstr_path) {
+                return;
+            }
+            std::vector<Candidate> found;
+            guess(package, import.path, found);
+            for (auto& candidate : found) {
+                enqueue_candidate(std::move(candidate), true, {});
+            }
+            if (const auto dot = import.path.find_last_of('.'); dot != std::string::npos) {
+                const std::string parent_mod = import.path.substr(0, dot);
+                const std::string sym_name = import.path.substr(dot + 1);
+                if (filter_exports && std_snapshot && !std_root().empty() &&
+                    (parent_mod == "std" || parent_mod.starts_with("std."))) {
+                    if (const auto* route = std_snapshot->find_export_route(parent_mod, sym_name)) {
+                        std::vector<Candidate> routed;
+                        guess(package, route->target_module, routed);
+                        for (auto& candidate : routed) {
+                            enqueue_candidate(std::move(candidate), true, {});
+                        }
+                        return;
+                    }
+                }
+                std::vector<Candidate> parent_cands;
+                guess(package, parent_mod, parent_cands);
+                for (auto& candidate : parent_cands) {
+                    enqueue_candidate(std::move(candidate), !filter_exports,
+                                      filter_exports ? std::string_view(sym_name)
+                                                     : std::string_view{});
+                }
+            }
+        };
+        const auto queue = [&](const Module& module, const std::string& package,
+                               bool filter_exports) {
+            for (const auto& import : module.imports) {
+                queue_single_import(import, package, filter_exports);
+            }
+        };
+        const auto module_declares_symbol = [](const Module& mod, const std::string& sym) -> bool {
+            auto has = [&](const auto& decls) {
+                return std::ranges::any_of(decls, [&](const auto& d) { return d.name == sym; });
+            };
+            return has(mod.structures) || has(mod.enumerations) || has(mod.functions) ||
+                   has(mod.constants) || has(mod.aliases) || has(mod.interfaces) ||
+                   std::ranges::any_of(mod.globals, [&](const auto& g) {
+                       return g.is_static && g.name == sym;
+                   });
+        };
+        queue(program.units[0]->module, program.units[0]->package_id,
+              !program.units[0]->shipped_std);
         while (!wave.empty()) {
             poll_cancellation();
             std::vector<Fetched> fetched;
@@ -596,7 +670,33 @@ class Loader final {
                     continue;
                 }
                 if (item.parsed && !item.stopped) {
-                    queue(item.module, item.candidate.package);
+                    if (full_wanted.contains(item.candidate.path)) {
+                        queue(item.module, item.candidate.package, !item.candidate.is_std);
+                    } else if (const auto it = symbol_wanted.find(item.candidate.path.string());
+                               it != symbol_wanted.end()) {
+                        bool need_full = false;
+                        for (const auto& sym : it->second) {
+                            if (module_declares_symbol(item.module, sym)) {
+                                need_full = true;
+                                break;
+                            }
+                        }
+                        if (need_full) {
+                            full_wanted.insert(item.candidate.path);
+                            if (item.candidate.is_std) {
+                                enqueue_snapshot_deps(item.candidate.path, item.candidate.package);
+                            }
+                            queue(item.module, item.candidate.package, !item.candidate.is_std);
+                        } else {
+                            for (const auto& sym : it->second) {
+                                for (const auto& imp : item.module.imports) {
+                                    if (imp.public_symbol && imp.alias == sym) {
+                                        queue_single_import(imp, item.candidate.package, true);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 keep(item);
             }
@@ -1291,7 +1391,8 @@ class Loader final {
             if (try_decode_snapshot_unit(path, *snap_src, snap_mod, snap_inactive, snap_fixups,
                                          snap_stat, snap_stale)) {
                 hit.emplace(Parsed{std::move(snap_src), std::move(snap_mod), snap_stat, false, true,
-                                   std::move(snap_inactive), std::move(snap_fixups)});
+                                   std::move(snap_inactive), std::move(snap_fixups), true,
+                                   package_id});
             } else if (snap_stale && snapshot_hydration) {
                 snapshot_hydration->any_stale_on_disk = true;
             }
@@ -1353,6 +1454,14 @@ class Loader final {
                     snapshot_hydration->unit_fixups.resize(dependency + 1);
                 }
                 snapshot_hydration->unit_fixups[dependency] = std::move(hit->fixups);
+                return Opened::Ok;
+            }
+            if (hit->target_selected && hit->selected_package == package_id) {
+                target.inactive_spans = std::move(hit->inactive_spans);
+                if (!target.source->diagnostics.empty()) {
+                    throw Stop{};
+                }
+                refuse_std_only(target);
                 return Opened::Ok;
             }
             adopt_failures(*target.source); // numbered on the worker; renumber in walk order
@@ -1563,6 +1672,435 @@ class Loader final {
         declarations(unit.module.aliases);
         return frame;
     }
+    bool build_request_if_valid(const std::string& pkg_id, const std::string& name,
+                                Request& result) {
+        result = Request{};
+        result.package_id = pkg_id;
+        result.logical_name = name;
+        result.module_root = root;
+        if (source_plan) {
+            const auto& owner = source_plan->packages.at(pkg_id);
+            result.module_root = owner.source_root;
+            const auto dot = name.find('.');
+            const auto alias = name.substr(0, dot);
+            auto local = name;
+            std::replace(local.begin(), local.end(), '.', '/');
+            if (auto found = owner.dependencies.find(alias); found != owner.dependencies.end()) {
+                std::error_code ec;
+                if (probe_path(result.module_root / (local + ".cx"), ec) || ec ||
+                    names.contains(pkg_id + '.' + name)) {
+                    return false;
+                }
+                result.package_id = found->second;
+                const auto& target = source_plan->packages.at(result.package_id);
+                result.module_root = target.source_root;
+                result.package_entry = dot == std::string::npos;
+                if (result.package_entry) {
+                    result.path = target.entry;
+                } else {
+                    result.logical_name = name.substr(dot + 1);
+                }
+            }
+        }
+        result.key = source_plan ? result.package_id +
+                                       (result.package_entry ? "#entry" : "." + result.logical_name)
+                                 : name;
+        if (!result.package_entry) {
+            auto relative = result.logical_name;
+            std::replace(relative.begin(), relative.end(), '.', '/');
+            result.path = result.module_root / (relative + ".cx");
+        }
+        result.allowed_root = result.package_entry
+                                  ? source_plan->packages.at(result.package_id).root
+                                  : result.module_root;
+        if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
+            const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
+            std::error_code ec;
+            if (!inside_std && (probe_path(result.path, ec) || ec)) {
+                return false;
+            }
+            if (!std_root().empty()) {
+                auto relative = name;
+                std::replace(relative.begin(), relative.end(), '.', '/');
+                result.module_root = result.allowed_root = std_root();
+                result.path = result.module_root / (relative + ".cx");
+                result.logical_name = name;
+                result.key = "std#" + name;
+                result.shipped_std = true;
+            }
+        }
+        return true;
+    }
+
+    const ExportSummary* peek_export_summary(const Request& req) {
+        if (req.package_entry || req.path.empty()) {
+            return nullptr;
+        }
+        const std::string cache_key =
+            req.key + "|" + req.package_id + "|" + req.path.string();
+        if (const auto it = export_summary_cache.find(cache_key);
+            it != export_summary_cache.end()) {
+            return &it->second;
+        }
+        ExportSummary summary;
+        summary.package_id = req.package_id;
+
+        fs::path path = req.path;
+        const auto* open = overlay(path);
+        bool regular = open != nullptr;
+        std::error_code error;
+        if (!regular) {
+            regular = probe_path(path, error);
+            if (!error) {
+                regular = regular && regular_of(path, error);
+            }
+        }
+        if (!error) {
+            note(InputProbe::Regular, path, regular);
+        }
+        if (error || !regular) {
+            return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+        }
+        const auto requested_path = path;
+        path = open && !fs::exists(path, error) ? fs::weakly_canonical(path, error)
+                                                : canonical_of(path, error);
+        if (error) {
+            return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+        }
+        note(InputProbe::Canonical, requested_path, probe_path_bytes(path));
+        if (!within_root(path, req.allowed_root)) {
+            return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+        }
+        if (const auto* resolved = overlay(path)) {
+            open = resolved;
+        }
+        summary.canonical_path = path;
+
+        const Module* mod_ptr = nullptr;
+        const Source* src_ptr = nullptr;
+        std::optional<FileStatMeta> stat_meta;
+        bool from_overlay = (open != nullptr);
+        std::unique_ptr<Source> overlay_src;
+        Module overlay_mod;
+
+        if (open) {
+            if (open->size() > source_size_limit()) {
+                return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+            }
+            overlay_src = std::make_unique<Source>(Source{path.string(), *open, {}});
+            try {
+                overlay_src->validate();
+                std::vector<Span> used_skips;
+                lex_and_parse(*overlay_src, overlay_mod, &used_skips);
+            } catch (const Stop&) {
+                return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+            }
+            if (!overlay_src->diagnostics.empty()) {
+                return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+            }
+            std::optional<BuildConfig> package_build;
+            std::vector<Span> inactive;
+            select_target(*overlay_src, overlay_mod,
+                          program.build.for_package(req.package_id, package_build), inactive);
+            src_ptr = overlay_src.get();
+            mod_ptr = &overlay_mod;
+        } else {
+            const std::string pkey = path.string();
+            auto p_it = prefetched.find(pkey);
+            if (p_it == prefetched.end()) {
+                std::optional<Parsed> fresh;
+                if (req.shipped_std && std_snapshot) {
+                    auto snap_src = std::make_unique<Source>();
+                    Module snap_mod;
+                    std::vector<Span> snap_inactive;
+                    StdSnapshotUnitFixups snap_fixups;
+                    FileStatMeta snap_stat{};
+                    bool snap_stale = false;
+                    if (try_decode_snapshot_unit(path, *snap_src, snap_mod, snap_inactive,
+                                                 snap_fixups, snap_stat, snap_stale)) {
+                        fresh.emplace(Parsed{std::move(snap_src), std::move(snap_mod), snap_stat,
+                                             false, true, std::move(snap_inactive),
+                                             std::move(snap_fixups), true, req.package_id});
+                    } else if (snap_stale && snapshot_hydration) {
+                        snapshot_hydration->any_stale_on_disk = true;
+                    }
+                }
+                if (!fresh) {
+                    ModuleAstLookup cached;
+                    const bool source_cached =
+                        daemon_lookup_module_ast(path, source_size_limit(), cached);
+                    BoundedRead read{BoundedRead::Ok, {}};
+                    if (source_cached || !cached.source_text.empty()) {
+                        read = BoundedRead{BoundedRead::Ok, std::move(cached.source_text)};
+                    } else {
+                        read = read_bounded(path, source_size_limit());
+                    }
+                    if (read.status != BoundedRead::Ok) {
+                        return &export_summary_cache.emplace(cache_key, std::move(summary))
+                                    .first->second;
+                    }
+                    auto src = std::make_unique<Source>(Source{path.string(), std::move(read.text), {}});
+                    if (source_cached) {
+                        src->line_starts = std::move(cached.line_starts);
+                        src->indexed_size = src->text.size();
+                    }
+                    Module mod;
+                    bool stopped = false;
+                    try {
+                        if (!try_reuse_module_ast(path, cached, *src, mod)) {
+                            if (!source_cached) {
+                                src->validate();
+                            }
+                            std::vector<Span> used_skips;
+                            lex_and_parse(*src, mod, &used_skips);
+                            if (cached.stat && !daemon_ast_fault_injection_active()) {
+                                daemon_store_module_ast(path, *cached.stat, *src, used_skips, mod);
+                            }
+                        }
+                    } catch (const Stop&) {
+                        stopped = true;
+                    }
+                    fresh.emplace(Parsed{std::move(src), std::move(mod), cached.stat, stopped,
+                                         false, {}, {}, false, {}});
+                }
+                p_it = prefetched.emplace(pkey, std::move(*fresh)).first;
+            }
+            auto& parsed = p_it->second;
+            if (parsed.stopped || !parsed.source->diagnostics.empty()) {
+                return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+            }
+            if (!parsed.target_selected || parsed.selected_package != req.package_id) {
+                std::optional<BuildConfig> package_build;
+                parsed.inactive_spans.clear();
+                select_target(*parsed.source, parsed.module,
+                              program.build.for_package(req.package_id, package_build),
+                              parsed.inactive_spans);
+                parsed.target_selected = true;
+                parsed.selected_package = req.package_id;
+            }
+            src_ptr = parsed.source.get();
+            mod_ptr = &parsed.module;
+            stat_meta = parsed.read_stat;
+        }
+
+        const Module& mod = *mod_ptr;
+        if (!req.shipped_std &&
+            (mod.declared_std_root.end != 0 || !mod.std_only.empty())) {
+            return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+        }
+        if (mod.name != req.logical_name) {
+            return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+        }
+        summary.module_name = mod.name;
+        auto add_decls = [&](const auto& decls) {
+            for (const auto& d : decls) {
+                summary.own_decls.insert(d.name);
+                if (mod.is_pkg_only(d.name)) {
+                    summary.pkg_only_decls.insert(d.name);
+                }
+            }
+        };
+        add_decls(mod.structures);
+        add_decls(mod.enumerations);
+        add_decls(mod.functions);
+        add_decls(mod.constants);
+        add_decls(mod.aliases);
+        add_decls(mod.interfaces);
+        for (const auto& g : mod.globals) {
+            if (g.is_static) {
+                summary.own_decls.insert(g.name);
+            }
+        }
+        for (const auto& imp : mod.imports) {
+            if (imp.public_symbol) {
+                if (!summary.pub_reexports.emplace(imp.alias, imp.path).second) {
+                    return &export_summary_cache.emplace(cache_key, std::move(summary))
+                                .first->second;
+                }
+            } else {
+                summary.non_pub_imports.insert(imp.alias);
+            }
+        }
+        for (const auto& conf : mod.conformances) {
+            summary.pub_reexports.erase(conf.target.name.str());
+        }
+        if (req.shipped_std && !from_overlay && !std_root().empty() &&
+            within_root(path, std_root())) {
+            const fs::path rel = path.lexically_relative(std_root());
+            if (!rel.empty() && *rel.begin() != "..") {
+                FileStatMeta st{};
+                if (stat_meta) {
+                    st = *stat_meta;
+                } else if (auto q = query_file_stat(path)) {
+                    st = *q;
+                }
+                if (st.size == src_ptr->text.size() &&
+                    src_ptr->text.size() <= std::numeric_limits<uint32_t>::max()) {
+                    Hasher sh;
+                    sh.update(src_ptr->text);
+                    summary.hop_meta = StdSnapshotExportHop{
+                        mod.name,
+                        rel.generic_string(),
+                        sh.digest(),
+                        st,
+                        static_cast<uint32_t>(src_ptr->text.size()),
+                        std_snapshot_now_ns(),
+                    };
+                    summary.has_hop_meta = true;
+                }
+            }
+        }
+        summary.usable = true;
+        return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+    }
+
+    bool resolve_export_route(Unit& importer, const Request& start_req,
+                              const std::string& start_sym, Request& out_req,
+                              std::string& out_sym) {
+        if (importer.shipped_std || start_req.package_entry || names.contains(start_req.key)) {
+            return false;
+        }
+        if (start_req.shipped_std && std_snapshot && !sources && !std_root().empty()) {
+            if (const auto* route =
+                    std_snapshot->find_export_route(start_req.logical_name, start_sym)) {
+                const int64_t now_ns = std_snapshot_now_ns();
+                bool hops_fresh = !route->hops.empty();
+                for (const auto& hop : route->hops) {
+                    const fs::path hop_path = std_root() / fs::path(hop.rel_path);
+                    if (overlay(hop_path)) {
+                        hops_fresh = false;
+                        break;
+                    }
+                    FileStatMeta out_stat{};
+                    if (!verify_std_snapshot_file_fresh(hop.source_blake3, hop.stat,
+                                                        hop.source_size, hop.stored_at_ns,
+                                                        hop_path, now_ns, out_stat)) {
+                        hops_fresh = false;
+                        break;
+                    }
+                }
+                if (hops_fresh) {
+                    Request target_req;
+                    if (build_request_if_valid(importer.package_id, route->target_module,
+                                               target_req) &&
+                        target_req.shipped_std) {
+                        out_req = std::move(target_req);
+                        out_sym = route->target_symbol;
+                        discovered_export_routes.insert_or_assign(
+                            {route->from_module, route->symbol_name}, *route);
+                        return true;
+                    }
+                } else if (snapshot_hydration) {
+                    snapshot_hydration->any_stale_on_disk = true;
+                }
+            }
+        }
+
+        struct HopStep {
+            std::string from_module;
+            std::string sym_name;
+            StdSnapshotExportHop hop_meta;
+            bool has_hop_meta = false;
+        };
+        std::vector<HopStep> trace;
+        std::unordered_set<std::string> visited;
+        Request cur_req = start_req;
+        std::string cur_sym = start_sym;
+        for (size_t depth = 0; depth < std_snapshot_max_export_hops; ++depth) {
+            const std::string visit_key = cur_req.key + '\x1f' + cur_sym;
+            if (!visited.insert(visit_key).second) {
+                return false;
+            }
+            if (depth > 0 && names.contains(cur_req.key)) {
+                const Unit& loaded_unit = *program.units[names.at(cur_req.key)];
+                if (loaded_unit.module.is_pkg_only(cur_sym)) {
+                    return false;
+                }
+                auto has_decl = [&](const auto& decls) {
+                    return std::ranges::any_of(
+                        decls, [&](const auto& d) { return d.name == cur_sym; });
+                };
+                const auto& m = loaded_unit.module;
+                const bool declared =
+                    has_decl(m.structures) || has_decl(m.enumerations) ||
+                    has_decl(m.functions) || has_decl(m.constants) || has_decl(m.aliases) ||
+                    has_decl(m.interfaces) ||
+                    std::ranges::any_of(
+                        m.globals, [&](const auto& g) { return g.is_static && g.name == cur_sym; });
+                if (!declared) {
+                    return false;
+                }
+                out_req = std::move(cur_req);
+                out_sym = std::move(cur_sym);
+                return true;
+            }
+            const ExportSummary* sum = peek_export_summary(cur_req);
+            if (!sum || !sum->usable) {
+                return false;
+            }
+            if (sum->own_decls.contains(cur_sym)) {
+                if (depth == 0 || sum->pkg_only_decls.contains(cur_sym)) {
+                    return false;
+                }
+                if (cur_req.shipped_std && !trace.empty() &&
+                    std::ranges::all_of(trace, [](const HopStep& s) { return s.has_hop_meta; })) {
+                    for (size_t i = 0; i < trace.size(); ++i) {
+                        StdSnapshotExportRoute route;
+                        route.from_module = trace[i].from_module;
+                        route.symbol_name = trace[i].sym_name;
+                        route.target_module = sum->module_name;
+                        route.target_symbol = cur_sym;
+                        for (size_t j = i; j < trace.size(); ++j) {
+                            route.hops.push_back(trace[j].hop_meta);
+                        }
+                        discovered_export_routes.insert_or_assign(
+                            {route.from_module, route.symbol_name}, std::move(route));
+                    }
+                }
+                out_req = std::move(cur_req);
+                out_sym = std::move(cur_sym);
+                return true;
+            }
+            if (sum->non_pub_imports.contains(cur_sym)) {
+                return false;
+            }
+            const auto re_it = sum->pub_reexports.find(cur_sym);
+            if (re_it == sum->pub_reexports.end()) {
+                return false;
+            }
+            const std::string& next_import_path = re_it->second;
+            if (next_import_path == Type::string_view_path ||
+                next_import_path == Type::cstr_path || next_import_path == Type::wstr_path) {
+                return false;
+            }
+            Request whole_mod_check;
+            if (!build_request_if_valid(sum->package_id, next_import_path, whole_mod_check)) {
+                return false;
+            }
+            std::error_code ec;
+            if (names.contains(whole_mod_check.key) ||
+                (!whole_mod_check.path.empty() && probe_path(whole_mod_check.path, ec)) || ec) {
+                // `pub import whole_module;` is invalid (E0110 module_reexport): fall back so the
+                // normal loader emits that diagnostic from `cur_req`.
+                return false;
+            }
+            const size_t dot = next_import_path.find_last_of('.');
+            if (dot == std::string::npos) {
+                return false;
+            }
+            Request next_req;
+            if (!build_request_if_valid(sum->package_id, next_import_path.substr(0, dot),
+                                        next_req)) {
+                return false;
+            }
+            trace.push_back(
+                {sum->module_name, cur_sym, sum->hop_meta, sum->has_hop_meta});
+            cur_req = std::move(next_req);
+            cur_sym = next_import_path.substr(dot + 1);
+        }
+        return false;
+    }
+
     // Depth-first over the import graph with an explicit stack, not native recursion: an import
     // chain may be as long as the program, so its length is not limited.
     // One import of `unit`: resolve, load and record it, then queue the dependency's visit.
@@ -1605,6 +2143,20 @@ class Loader final {
                     member = import.path.substr(dot + 1);
                     selected = std::move(parent);
                 }
+            }
+        }
+        if (!member.empty()) {
+            Request routed_req;
+            std::string routed_sym;
+            if (resolve_export_route(unit, selected, member, routed_req, routed_sym)) {
+                const size_t dependency = load(unit, import, routed_req);
+                auto imported = symbol(unit, import, dependency, routed_sym);
+                unit.imported_symbols.emplace(import.alias, imported);
+                unit.symbol_paths.emplace(import.path, std::move(imported));
+                if (!complete.contains(dependency)) {
+                    stack.push_back(enter(dependency));
+                }
+                return false;
             }
         }
         const size_t dependency = load(unit, import, selected);
@@ -1841,6 +2393,14 @@ class Loader final {
         merge(entry_start);
         if (!partial && entry.diagnostics.size() > entry_start) {
             throw Stop{};
+        }
+        if (!discovered_export_routes.empty()) {
+            if (!snapshot_hydration) {
+                snapshot_hydration = std::make_shared<StdSnapshotHydration>();
+            }
+            for (auto& [_, route] : discovered_export_routes) {
+                snapshot_hydration->export_routes.push_back(std::move(route));
+            }
         }
         if (snapshot_hydration) {
             snapshot_hydration->unit_fixups.resize(program.units.size());

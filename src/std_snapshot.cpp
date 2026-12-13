@@ -5522,12 +5522,71 @@ std::vector<std::string> to_sorted_vec(const std::set<std::string>& s) {
     return {s.begin(), s.end()};
 }
 
-Digest compute_manifest_digest(const std::vector<StdSnapshotUnitIndex>& units) {
+bool valid_export_token(std::string_view s) {
+    if (s.empty() || s.size() > 4096) {
+        return false;
+    }
+    return s.find('\0') == std::string_view::npos && s.find('\x1f') == std::string_view::npos;
+}
+
+bool valid_export_rel_path(std::string_view p) {
+    if (!valid_export_token(p) || p.front() == '/' || p.find('\\') != std::string_view::npos ||
+        p.find(':') != std::string_view::npos) {
+        return false;
+    }
+    size_t start = 0;
+    while (start <= p.size()) {
+        const size_t slash = p.find('/', start);
+        const std::string_view comp =
+            slash == std::string_view::npos ? p.substr(start) : p.substr(start, slash - start);
+        if (comp.empty() || comp == "." || comp == "..") {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            break;
+        }
+        start = slash + 1;
+    }
+    return true;
+}
+
+std::string make_export_key(std::string_view from_module, std::string_view symbol_name) {
+    std::string key;
+    key.reserve(from_module.size() + 1 + symbol_name.size());
+    key.append(from_module);
+    key.push_back('\x1f');
+    key.append(symbol_name);
+    return key;
+}
+
+Digest compute_manifest_digest(const std::vector<StdSnapshotUnitIndex>& units,
+                               const std::vector<StdSnapshotExportRoute>& routes) {
     Hasher h;
     h.update(snapshot_manifest_domain);
     for (const auto& u : units) {
         h.update(std::to_string(u.rel_path.size())).update(":").update(u.rel_path).update(":");
         h.update(u.source_blake3.data(), u.source_blake3.size()).update("\n");
+    }
+    h.update("routes:").update(std::to_string(routes.size())).update("\n");
+    for (const auto& route : routes) {
+        h.update(std::to_string(route.from_module.size()))
+            .update(":")
+            .update(route.from_module)
+            .update(":")
+            .update(std::to_string(route.symbol_name.size()))
+            .update(":")
+            .update(route.symbol_name)
+            .update("->")
+            .update(route.target_module)
+            .update(":")
+            .update(route.target_symbol)
+            .update(":")
+            .update(std::to_string(route.hops.size()))
+            .update("\n");
+        for (const auto& hop : route.hops) {
+            h.update(hop.rel_path).update(":");
+            h.update(hop.source_blake3.data(), hop.source_blake3.size()).update("\n");
+        }
     }
     return h.digest();
 }
@@ -5711,38 +5770,102 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
             return std::nullopt;
         }
     }
+    const size_t route_count = r.count(std_snapshot_max_export_routes, 16);
     if (r.failed) {
         return std::nullopt;
     }
-    if (!digest_equal(snap.manifest_digest, compute_manifest_digest(snap.units))) {
+    snap.export_routes.resize(route_count);
+    snap.by_export_key.reserve(route_count);
+    for (size_t i = 0; i < route_count; ++i) {
+        auto& route = snap.export_routes[i];
+        route.from_module = r.raw_str();
+        route.symbol_name = r.raw_str();
+        route.target_module = r.raw_str();
+        route.target_symbol = r.raw_str();
+        if (r.failed || !valid_export_token(route.from_module) ||
+            !valid_export_token(route.symbol_name) || !valid_export_token(route.target_module) ||
+            !valid_export_token(route.target_symbol) ||
+            !snap.by_module_name.contains(route.target_module)) {
+            return std::nullopt;
+        }
+        const size_t hop_n = r.count(std_snapshot_max_export_hops, 48);
+        if (r.failed || hop_n == 0) {
+            return std::nullopt;
+        }
+        route.hops.resize(hop_n);
+        for (size_t j = 0; j < hop_n; ++j) {
+            auto& hop = route.hops[j];
+            hop.module_name = r.raw_str();
+            hop.rel_path = r.raw_str();
+            if (!r.read_bytes(hop.source_blake3.data(), hash_size)) {
+                return std::nullopt;
+            }
+            hop.stat.dev = r.u64();
+            hop.stat.file_id_lo = r.u64();
+            hop.stat.file_id_hi = r.u64();
+            hop.stat.size = r.u64();
+            hop.stat.mtime_ns = r.i64();
+            hop.stat.ctime_ns = r.i64();
+            hop.stored_at_ns = r.i64();
+            hop.source_size = r.u32();
+            if (r.failed || !valid_export_token(hop.module_name) ||
+                !valid_export_rel_path(hop.rel_path)) {
+                return std::nullopt;
+            }
+        }
+        if (i > 0) {
+            const auto& prev = snap.export_routes[i - 1];
+            if (std::tie(prev.from_module, prev.symbol_name) >=
+                std::tie(route.from_module, route.symbol_name)) {
+                return std::nullopt;
+            }
+        }
+        if (!snap.by_export_key.emplace(make_export_key(route.from_module, route.symbol_name), i)
+                 .second) {
+            return std::nullopt;
+        }
+    }
+    if (r.failed) {
+        return std::nullopt;
+    }
+    if (!digest_equal(snap.manifest_digest,
+                      compute_manifest_digest(snap.units, snap.export_routes))) {
         return std::nullopt;
     }
     snap.raw_bytes = std::move(bytes);
     return snap;
 }
 
-bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry, const fs::path& full_path,
-                                    int64_t now_ns, FileStatMeta& out_stat) {
+bool verify_std_snapshot_file_fresh(const Digest& expected_blake3, const FileStatMeta& expected_stat,
+                                    uint32_t expected_size, int64_t stored_at_ns,
+                                    const fs::path& full_path, int64_t now_ns,
+                                    FileStatMeta& out_stat) {
     const auto st = query_file_stat(full_path);
     if (!st) {
         return false;
     }
     out_stat = *st;
-    if (*st == entry.stat && snapshot_stat_is_clean(*st, now_ns) && entry.stored_at_ns > 0 &&
-        (entry.stored_at_ns - std::max(st->mtime_ns, st->ctime_ns)) >= stat_index_racily_clean_ns) {
+    if (*st == expected_stat && snapshot_stat_is_clean(*st, now_ns) && stored_at_ns > 0 &&
+        (stored_at_ns - std::max(st->mtime_ns, st->ctime_ns)) >= stat_index_racily_clean_ns) {
         return true;
     }
     // Inside the 2s racily-clean window or mtime/ctime drifted: verify exact file bytes via BLAKE3.
-    if (st->size != entry.source_size) {
+    if (st->size != expected_size) {
         return false;
     }
     const auto read = read_bounded(full_path, source_size_limit());
-    if (read.status != BoundedRead::Ok || read.text.size() != entry.source_size) {
+    if (read.status != BoundedRead::Ok || read.text.size() != expected_size) {
         return false;
     }
     Hasher h;
     h.update(read.text);
-    return digest_equal(h.digest(), entry.source_blake3);
+    return digest_equal(h.digest(), expected_blake3);
+}
+
+bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry, const fs::path& full_path,
+                                    int64_t now_ns, FileStatMeta& out_stat) {
+    return verify_std_snapshot_file_fresh(entry.source_blake3, entry.stat, entry.source_size,
+                                          entry.stored_at_ns, full_path, now_ns, out_stat);
 }
 
 bool attach_std_async_poll(Program& program, StdSnapshotUnitFixups::AsyncFnFixup& fixup) {
@@ -6405,6 +6528,11 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     }
     program.non_root_body_checks = std::move(checks);
     program.has_snapshot_hydrated = (hydrated_count > 0);
+    if (hydrated_count > 0 && !hydration->export_routes.empty()) {
+        auto keep_routes = std::make_shared<StdSnapshotHydration>();
+        keep_routes->export_routes = std::move(hydration->export_routes);
+        program.snapshot_hydration = std::move(keep_routes);
+    }
 
     return hydrated_count;
 }
@@ -7536,7 +7664,33 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         ordered.push_back(&rec);
         manifest_units.push_back(rec.index);
     }
-    const Digest manifest_digest = compute_manifest_digest(manifest_units);
+    std::map<std::pair<std::string, std::string>, StdSnapshotExportRoute> merged_routes;
+    if (program.snapshot_hydration) {
+        for (const auto& route : program.snapshot_hydration->export_routes) {
+            if (merged_units.contains(route.target_module) &&
+                !route.hops.empty() && route.hops.size() <= std_snapshot_max_export_hops) {
+                merged_routes.insert_or_assign({route.from_module, route.symbol_name}, route);
+            }
+        }
+    }
+    if (existing_to_merge) {
+        for (const auto& route : existing_to_merge->export_routes) {
+            if (merged_units.contains(route.target_module) &&
+                !route.hops.empty() && route.hops.size() <= std_snapshot_max_export_hops) {
+                merged_routes.try_emplace({route.from_module, route.symbol_name}, route);
+            }
+        }
+    }
+    std::vector<StdSnapshotExportRoute> ordered_routes;
+    ordered_routes.reserve(std::min(merged_routes.size(), std_snapshot_max_export_routes));
+    for (auto& [_, route] : merged_routes) {
+        if (ordered_routes.size() >= std_snapshot_max_export_routes) {
+            break;
+        }
+        ordered_routes.push_back(std::move(route));
+    }
+
+    const Digest manifest_digest = compute_manifest_digest(manifest_units, ordered_routes);
 
     // Compute exact index table size first using fixed-width u32 offsets so offsets are known!
     auto build_index_body = [&](uint32_t prog_off,
@@ -7569,6 +7723,27 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             w.u32(src_offs[i].second);
             w.u32(blob_offs[i].first);
             w.u32(blob_offs[i].second);
+        }
+        w.varu(ordered_routes.size());
+        for (const auto& route : ordered_routes) {
+            w.raw_str(route.from_module);
+            w.raw_str(route.symbol_name);
+            w.raw_str(route.target_module);
+            w.raw_str(route.target_symbol);
+            w.varu(route.hops.size());
+            for (const auto& hop : route.hops) {
+                w.raw_str(hop.module_name);
+                w.raw_str(hop.rel_path);
+                w.bytes(hop.source_blake3.data(), hash_size);
+                w.u64(hop.stat.dev);
+                w.u64(hop.stat.file_id_lo);
+                w.u64(hop.stat.file_id_hi);
+                w.u64(hop.stat.size);
+                w.i64(hop.stat.mtime_ns);
+                w.i64(hop.stat.ctime_ns);
+                w.i64(hop.stored_at_ns);
+                w.u32(hop.source_size);
+            }
         }
         return std::move(w.buf);
     };

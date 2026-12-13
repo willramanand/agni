@@ -47,10 +47,13 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 14: preserve checked whole-value moves through a generic Fn bound
 // 15: TypeTraits marker/plain/zero_valid bits and per-declaration CapFormulas
 // 16: Capability opt-out flags/spans and public Copy/Plain promise metadata
-inline constexpr uint32_t std_snapshot_version = 17;
+// 18: L5.2 bounded export index routes
+inline constexpr uint32_t std_snapshot_version = 18;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;
+inline constexpr size_t std_snapshot_max_export_routes = 16384;
+inline constexpr size_t std_snapshot_max_export_hops = 32;
 inline constexpr size_t std_snapshot_max_strings = size_t{1} << 22;
 inline constexpr size_t std_snapshot_max_depth = 512;
 
@@ -65,6 +68,23 @@ int64_t std_snapshot_now_ns();
 // `std_root` path + snapshot format version).
 Digest std_snapshot_context_digest(std::string_view std_summary_context,
                                    const std::filesystem::path& std_root);
+
+struct StdSnapshotExportHop {
+    std::string module_name;
+    std::string rel_path; // forward-slash path relative to `std_root`
+    Digest source_blake3{};
+    FileStatMeta stat{};
+    uint32_t source_size = 0;
+    int64_t stored_at_ns = 0;
+};
+
+struct StdSnapshotExportRoute {
+    std::string from_module;
+    std::string symbol_name;
+    std::string target_module;
+    std::string target_symbol;
+    std::vector<StdSnapshotExportHop> hops;
+};
 
 struct StdSnapshotUnitIndex {
     std::string module_name;
@@ -189,6 +209,7 @@ struct StdSnapshotHydration {
     bool any_stale_on_disk = false;
     // Indexed by `program.units` index (only populated for hydrated units).
     std::vector<std::optional<StdSnapshotUnitFixups>> unit_fixups;
+    std::vector<StdSnapshotExportRoute> export_routes;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): StringUnorderedMap move allocates on MSVC
@@ -199,8 +220,23 @@ struct StdSnapshot {
     std::vector<StdSnapshotUnitIndex> units;
     StringUnorderedMap<size_t> by_rel_path;
     StringUnorderedMap<size_t> by_module_name;
+    std::vector<StdSnapshotExportRoute> export_routes;
+    StringUnorderedMap<size_t> by_export_key;
     uint32_t prog_offset = 0;
     uint32_t prog_size = 0;
+
+    [[nodiscard]] const StdSnapshotExportRoute* find_export_route(std::string_view from_module,
+                                                                  std::string_view symbol_name) const {
+        std::string key;
+        key.reserve(from_module.size() + 1 + symbol_name.size());
+        key.append(from_module);
+        key.push_back('\x1f');
+        key.append(symbol_name);
+        if (const auto it = by_export_key.find(key); it != by_export_key.end()) {
+            return &export_routes[it->second];
+        }
+        return nullptr;
+    }
 
     [[nodiscard]] std::optional<size_t> find_rel_path(std::string_view rel) const {
         if (const auto it = by_rel_path.find(rel); it != by_rel_path.end()) {
@@ -233,6 +269,10 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
 
 // Verifies that on-disk `full_path` still matches `entry` (stat match outside 2s racily-clean
 // window, or full BLAKE3 verification inside the 2s window).
+bool verify_std_snapshot_file_fresh(const Digest& expected_blake3, const FileStatMeta& expected_stat,
+                                    uint32_t expected_size, int64_t stored_at_ns,
+                                    const std::filesystem::path& full_path, int64_t now_ns,
+                                    FileStatMeta& out_stat);
 bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry,
                                     const std::filesystem::path& full_path, int64_t now_ns,
                                     FileStatMeta& out_stat);
