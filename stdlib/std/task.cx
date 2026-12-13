@@ -262,7 +262,7 @@ pub interface Operation {
 
 const PARK_SLOT_COUNT: usize = 128;
 const BLOCK_TIMER_CAP: usize = 16;
-const GEN_MASK: u32 = 0x3fff_ffff;
+const GEN_MASK: u32 = 0x00ff_ffff;
 const TIMER_GEN_MASK: u64 = 0x00ff_ffff_ffff_ffff;
 const PARK_FOREVER: u64 = 18446744073709551615;
 
@@ -273,18 +273,22 @@ struct ParkTimerSlot {
 }
 
 struct ParkSlot {
-    // Bit 0: notified (1) / clear (0); bit 1: active (1) / free (0); bits 2..31: gen.
+    // Bit 0: notified (1) / clear (0); bit 1: active (1) / free (0); bits 2..25: gen.
     word: Atomic<u32>;
     next_timer_gen: Atomic<u64>;
     timers: ParkTimerSlot[BLOCK_TIMER_CAP];
+    // 0 for static table slots; >= 1 refcount for heap-allocated overflow slots.
+    refs: Atomic<usize>;
 }
+
+type ParkSlotPtr = ParkSlot*;
 
 struct ParkTable {
     slots: InteriorMut<ParkSlot[PARK_SLOT_COUNT]>;
 }
 
-/// SAFETY: All fields of every `ParkSlot` inside `ParkTable` are `Atomic<u32>` / `Atomic<u64>`,
-/// and `PARK_TABLE` lives in writable static `.bss` for process lifetime.
+/// SAFETY: All fields of every `ParkSlot` inside `ParkTable` are `Atomic<u32>` / `Atomic<u64>` /
+/// `Atomic<usize>`, and `PARK_TABLE` lives in writable static `.bss` for process lifetime.
 ParkTable impl unsafe Share;
 
 static PARK_TABLE: ParkTable = ParkTable {
@@ -297,25 +301,35 @@ static PARK_TABLE: ParkTable = ParkTable {
                     ParkTimerSlot { state: Atomic.new(0 as u64), deadline_nanos: Atomic.new(0 as u64) };
                     BLOCK_TIMER_CAP
                 ],
+                refs: Atomic.new(0 as usize),
             };
             PARK_SLOT_COUNT
         ]
     ),
 };
 
-fn slot_ptr(idx: usize): const ParkSlot* {
+fn static_slot_ptr(idx: usize): const ParkSlot* {
     unsafe {
         let arr = PARK_TABLE.slots.get_ptr().cast_const();
         return &raw (*arr)[idx];
     }
 }
 
-struct BlockTimer {
-    slot_idx: usize;
+fn handle_slot_ptr(handle: usize): const ParkSlot* {
+    if ((handle & 1) == 0) {
+        return static_slot_ptr(handle >> 1);
+    }
+    unsafe {
+        return memory::with_exposed_provenance<ParkSlot>(handle - 1).cast_const();
+    }
 }
 
-fn empty_slot_guard_clear(slot_idx: usize, slot_gen: u32) {
-    let sp = slot_ptr(slot_idx);
+struct BlockTimer {
+    handle: usize;
+}
+
+fn empty_slot_guard_clear(handle: usize, slot_gen: u32) {
+    let sp = handle_slot_ptr(handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
         unsafe {
@@ -341,61 +355,68 @@ fn empty_slot_guard_clear(slot_idx: usize, slot_gen: u32) {
     unsafe {
         (*sp).word.store_explicit(slot_gen << 2, .release);
     }
+    if ((handle & 1) != 0) {
+        park_slot_release(handle);
+    }
 }
 
 struct ParkSlotGuard {
-    slot_idx: usize;
+    handle: usize;
     slot_gen: u32;
 }
 
 drop fn ParkSlotGuard(self: &mut ParkSlotGuard) {
-    empty_slot_guard_clear(self.slot_idx, self.slot_gen);
+    empty_slot_guard_clear(self.handle, self.slot_gen);
 }
 
 fn block_timer_release(owner: usize, id: u64) {
-    let slot_idx = owner & 0xff;
     let k = (id as usize) & 0xff;
-    if (slot_idx >= PARK_SLOT_COUNT || k >= BLOCK_TIMER_CAP) {
-        return;
-    }
-    let sp = slot_ptr(slot_idx);
-    let expected_tgen = id >> 8;
-    let want_active = (expected_tgen << 1) | 1;
-    unsafe {
-        var cur = (*sp).timers[k].state.load_explicit(.acquire);
-        while (cur == want_active) {
-            match (*sp).timers[k].state.compare_exchange_weak_explicit(
-                cur,
-                expected_tgen << 1,
-                .acq_rel,
-                .acquire
-            ) {
-                ok(_) => {
-                    return;
-                },
-                err(actual) => {
-                    cur = actual;
-                },
+    if (k < BLOCK_TIMER_CAP && ((owner & 1) != 0 || (owner >> 1) < PARK_SLOT_COUNT)) {
+        let sp = handle_slot_ptr(owner);
+        let expected_tgen = id >> 8;
+        let want_active = (expected_tgen << 1) | 1;
+        unsafe {
+            var cur = (*sp).timers[k].state.load_explicit(.acquire);
+            while (cur == want_active) {
+                match (*sp).timers[k].state.compare_exchange_weak_explicit(
+                    cur,
+                    expected_tgen << 1,
+                    .acq_rel,
+                    .acquire
+                ) {
+                    ok(_) => {
+                        break;
+                    },
+                    err(actual) => {
+                        cur = actual;
+                    },
+                }
             }
         }
+    }
+    if ((owner & 1) != 0) {
+        park_slot_release(owner);
     }
 }
 
 fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io::Error {
-    let idx = self.slot_idx;
-    let sp = slot_ptr(idx);
+    let sp = handle_slot_ptr(self.handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
         unsafe {
             let cur = (*sp).timers[k].state.load_explicit(.relaxed);
             if ((cur & 1) == 0) {
-                let tgen = ((*sp).next_timer_gen.fetch_add_wrapping_explicit(1, .relaxed) + 1) & TIMER_GEN_MASK;
+                let tgen = ((*sp).next_timer_gen.fetch_add_wrapping_explicit(1, .relaxed) +% 1) & TIMER_GEN_MASK;
                 let raw_tgen = if (tgen == 0) { 1 as u64 } else { tgen };
                 (*sp).timers[k].deadline_nanos.store_explicit(at.as_nanos(), .release);
                 (*sp).timers[k].state.store_explicit((raw_tgen << 1) | 1, .release);
-                let owner = idx;
+                if ((self.handle & 1) != 0) {
+                    discard (*sp).refs.fetch_add_wrapping_explicit(1, .relaxed);
+                }
+                let owner = self.handle;
                 let id = (raw_tgen << 8) | (k as u64);
-                // SAFETY: `PARK_TABLE` lives for process lifetime; `block_timer_release` CAS-checks `tgen` atomically.
+                // SAFETY: Static slots live for process lifetime; overflow slots retain `refs` until
+                // `block_timer_release` releases this registration's count.
                 return ok(Registration.from_raw(owner, id, block_timer_release));
             }
         }
@@ -404,8 +425,8 @@ fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io::Err
     return err(io::Error { kind: .unsupported, code: 0 });
 }
 
-fn next_block_deadline_nanos(slot_idx: usize): u64? {
-    let sp = slot_ptr(slot_idx);
+fn next_block_deadline_nanos(handle: usize): u64? {
+    let sp = handle_slot_ptr(handle);
     var best: u64? = null;
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
@@ -448,14 +469,40 @@ fn futex_park_wait(word: const u32*, expected: u32, nanos: u64) {
 fn futex_park_wait(_word: const u32*, _expected: u32, _nanos: u64) {}
 
 fn park_slot_wake(data: usize) {
-    let idx = data & 0xff;
+    if ((data & 1) != 0) {
+        let sp = handle_slot_ptr(data);
+        unsafe {
+            var cur = (*sp).word.load_explicit(.seq_cst);
+            while ((cur & 2) != 0) {
+                if ((cur & 1) != 0) {
+                    return;
+                }
+                match (*sp).word.compare_exchange_weak_explicit(
+                    cur,
+                    cur | 1,
+                    .seq_cst,
+                    .seq_cst
+                ) {
+                    ok(_) => {
+                        futex_park_wake((*sp).word.as_ptr().cast_const());
+                        return;
+                    },
+                    err(actual) => {
+                        cur = actual;
+                    },
+                }
+            }
+        }
+        return;
+    }
+    let idx = (data >> 1) & 0x7f;
     if (idx >= PARK_SLOT_COUNT) {
         return;
     }
-    let sp = slot_ptr(idx);
+    let sp = static_slot_ptr(idx);
     let expected_gen = ((data >> 8) as u32) & GEN_MASK;
     unsafe {
-        var cur = (*sp).word.load_explicit(.acquire);
+        var cur = (*sp).word.load_explicit(.seq_cst);
         while ((cur & 2) != 0 && (cur >> 2) == expected_gen) {
             if ((cur & 1) != 0) {
                 return;
@@ -463,8 +510,8 @@ fn park_slot_wake(data: usize) {
             match (*sp).word.compare_exchange_weak_explicit(
                 cur,
                 cur | 1,
-                .acq_rel,
-                .acquire
+                .seq_cst,
+                .seq_cst
             ) {
                 ok(_) => {
                     futex_park_wake((*sp).word.as_ptr().cast_const());
@@ -479,48 +526,96 @@ fn park_slot_wake(data: usize) {
 }
 
 fn park_slot_clone(data: usize): usize {
+    if ((data & 1) != 0) {
+        let sp = handle_slot_ptr(data);
+        unsafe {
+            discard (*sp).refs.fetch_add_wrapping_explicit(1, .relaxed);
+        }
+    }
     return data;
 }
 
-fn park_slot_release(_data: usize) {}
-
-fn acquire_park_slot(): (usize, u32) {
-    while (true) {
-        var i: usize = 0;
-        while (i < PARK_SLOT_COUNT) {
-            let sp = slot_ptr(i);
-            unsafe {
-                var cur = (*sp).word.load_explicit(.relaxed);
-                if ((cur & 2) == 0) {
-                    let next_gen = ((cur >> 2) +% 1) & GEN_MASK;
-                    let desired = (next_gen << 2) | 2;
-                    match (*sp).word.compare_exchange_weak_explicit(
-                        cur,
-                        desired,
-                        .acq_rel,
-                        .relaxed
-                    ) {
-                        ok(_) => {
-                            return (i, next_gen);
-                        },
-                        err(_) => {},
-                    }
-                }
-            }
-            i += 1;
+fn park_slot_release(data: usize) {
+    if ((data & 1) == 0) {
+        return;
+    }
+    let raw_addr = data - 1;
+    let sp = handle_slot_ptr(data);
+    unsafe {
+        if ((*sp).refs.fetch_sub_wrapping_explicit(1, .acq_rel) == 1) {
+            memory::free(
+                memory::with_exposed_provenance<ParkSlot>(raw_addr).cast<u8>(),
+                memory::size_of<ParkSlot>(),
+                memory::align_of<ParkSlot>()
+            );
         }
     }
+}
+
+fn alloc_overflow_slot(): (usize, u32) {
+    if let raw = memory::alloc(memory::size_of<ParkSlot>(), memory::align_of<ParkSlot>()) {
+        let slot_gen: u32 = 1;
+        let initial = ParkSlot {
+            word: Atomic.new((slot_gen << 2) | 2),
+            next_timer_gen: Atomic.new(0 as u64),
+            timers: [
+                ParkTimerSlot { state: Atomic.new(0 as u64), deadline_nanos: Atomic.new(0 as u64) };
+                BLOCK_TIMER_CAP
+            ],
+            refs: Atomic.new(2 as usize),
+        };
+        var addr: usize = 0;
+        unsafe {
+            let typed = memory::transmute<ParkSlotPtr>(raw);
+            typed.write(move initial);
+            addr = memory::transmute<usize>(raw);
+        }
+        return (addr | 1, slot_gen);
+    }
+    assert(false, "task::block_on: park slot allocation failed");
+    return (0, 0);
+}
+
+fn acquire_park_slot(): (usize, u32) {
+    var i: usize = 0;
+    while (i < PARK_SLOT_COUNT) {
+        let sp = static_slot_ptr(i);
+        unsafe {
+            var cur = (*sp).word.load_explicit(.relaxed);
+            if ((cur & 2) == 0) {
+                let next_gen = ((cur >> 2) +% 1) & GEN_MASK;
+                let desired = (next_gen << 2) | 2;
+                match (*sp).word.compare_exchange_weak_explicit(
+                    cur,
+                    desired,
+                    .acq_rel,
+                    .relaxed
+                ) {
+                    ok(_) => {
+                        return (i << 1, next_gen);
+                    },
+                    err(_) => {},
+                }
+            }
+        }
+        i += 1;
+    }
+    return alloc_overflow_slot();
 }
 
 /// Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending
 /// and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_spin`).
 pub fn block_on<ref O: Operation>(var op: O): O.Output {
-    let (slot_idx, slot_gen) = acquire_park_slot();
-    let guard = ParkSlotGuard { slot_idx: slot_idx, slot_gen: slot_gen };
-    var timer = BlockTimer { slot_idx: slot_idx };
-    let data = ((slot_gen as usize) << 8) | slot_idx;
+    let (handle, slot_gen) = acquire_park_slot();
+    let guard = ParkSlotGuard { handle: handle, slot_gen: slot_gen };
+    var timer = BlockTimer { handle: handle };
+    let data = if ((handle & 1) != 0) {
+        handle
+    } else {
+        ((slot_gen as usize) << 8) | handle
+    };
     let base = (slot_gen << 2) | 2;
-    let sp = slot_ptr(slot_idx);
+    let sp = handle_slot_ptr(handle);
     var waker = Waker.noop();
     unsafe {
         waker = Waker.from_raw(
@@ -546,7 +641,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
                 .pending => {}
             }
             var wait_nanos: u64 = PARK_FOREVER;
-            if let dl = next_block_deadline_nanos(slot_idx) {
+            if let dl = next_block_deadline_nanos(handle) {
                 let now = Instant.now().as_nanos();
                 if (dl <= now) {
                     continue;

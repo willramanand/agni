@@ -73,6 +73,9 @@ extern C fn GetThreadTimes(
     user: u64*
 ): i32;
 
+@target::family("posix")
+extern C fn clock_gettime(clock_id: c_int, tp: i64*): c_int;
+
 fn current_thread_cpu_nanos(): u64 {
     @target::os("windows") {
         var c: u64 = 0;
@@ -85,7 +88,19 @@ fn current_thread_cpu_nanos(): u64 {
         return (k + u) * 100;
     }
     @target::family("posix") {
-        return 0;
+        var clk: c_int = 3; // Linux CLOCK_THREAD_CPUTIME_ID
+        @target::os("macos") {
+            clk = 16; // macOS CLOCK_THREAD_CPUTIME_ID
+        }
+        var ts: i64[2] = [0, 0];
+        var rc: c_int = -1;
+        unsafe {
+            rc = clock_gettime(clk, &raw mut ts[0]);
+        }
+        if (rc != 0 || ts[0] < 0 || ts[1] < 0) {
+            return 0;
+        }
+        return (ts[0] as u64) * 1000000000 + (ts[1] as u64);
     }
 }
 
@@ -535,16 +550,127 @@ fn main(): i32 {
         self.assertEqual(run.returncode, 0, (run.stdout, run.stderr))
         ll_files = list(cache_ll.rglob("*.ll"))
         self.assertTrue(ll_files, "expected --emit-llvm output")
-        all_ir = [(p, p.read_text(encoding="utf-8", errors="replace")) for p in ll_files]
-        self.assertFalse(any("crux_std_task_reactor" in ir or "crux_fn_std.task.reactor" in ir for _, ir in all_ir))
-        self.assertFalse(any("crux_fn_std.thread$" in ir for _, ir in all_ir))
-        spin_irs = [ir for _, ir in all_ir if "block_on_spin" in ir]
-        self.assertTrue(spin_irs, "expected IR instantiating block_on_spin")
-        for ir in spin_irs:
-            self.assertNotIn("WaitOnAddress", ir)
-            self.assertNotIn("WakeByAddressSingle", ir)
-            self.assertNotIn("futex_park_wait", ir)
-            self.assertNotIn("futex_park_wake", ir)
+        if ll_files:
+            all_ir = [(p, p.read_text(encoding="utf-8", errors="replace")) for p in ll_files]
+            self.assertFalse(any("crux_std_task_reactor" in ir or "crux_fn_std.task.reactor" in ir for _, ir in all_ir))
+            self.assertFalse(any("crux_fn_std.thread$" in ir for _, ir in all_ir))
+            spin_irs = [ir for _, ir in all_ir if "block_on_spin" in ir]
+            self.assertTrue(spin_irs, "expected IR instantiating block_on_spin")
+            for ir in spin_irs:
+                self.assertNotIn("WaitOnAddress", ir)
+                self.assertNotIn("WakeByAddressSingle", ir)
+                self.assertNotIn("futex_park_wait", ir)
+                self.assertNotIn("futex_park_wake", ir)
+
+    def test_overflow_past_128_concurrent_block_on(self):
+        self.build_and_run(
+            """module main;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::memory;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::task::Context;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::Waker;
+import std::thread;
+import std::time::Duration;
+
+struct SharedWait {
+    ready: Atomic<bool>;
+    waker: Mutex<Waker?>;
+}
+
+struct OverflowOp impl Operation {
+    st: AtomicShared<SharedWait>;
+    parked: AtomicShared<Atomic<u32>>;
+    armed: bool;
+}
+type OverflowOp.Output = u32;
+
+fn OverflowOp.poll(self: &mut Self, cx: &mut Context): Poll<u32> {
+    let s = self.st.get();
+    if (s.ready.load_explicit(.acquire)) {
+        return Poll<u32>.ready { value: 1 };
+    }
+    if (!self.armed) {
+        self.armed = true;
+        {
+            var g = s.waker.lock();
+            *g.get_mut() = cx.waker().clone();
+        }
+        discard self.parked.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    }
+    return Poll<u32>.pending;
+}
+
+fn main(): i32 {
+    let n: usize = 132;
+    let parked = AtomicShared.new(Atomic<u32>.new(0));
+    var states = ArrayList<AtomicShared<SharedWait>>.new();
+    var handles = ArrayList<thread::JoinHandle<u32>>.new();
+
+    var i: usize = 0;
+    while (i < n) {
+        let st = AtomicShared.new(SharedWait {
+            ready: Atomic.new(false),
+            waker: Mutex.new(null),
+        });
+        let st_c = st.clone();
+        let p_c = parked.clone();
+        states.push(move st);
+        let h = thread::start(fn [move st_c, move p_c](): u32 {
+            return task::block_on(OverflowOp { st: move st_c, parked: move p_c, armed: false });
+        });
+        handles.push(move h);
+        i += 1;
+    }
+
+    while (parked.get().load_explicit(.acquire) < (n as u32)) {
+        thread::sleep(Duration.from_millis(1));
+    }
+    thread::sleep(Duration.from_millis(10));
+
+    // Wake all 132 (including heap overflow slots >= 128) and also keep a stale clone from the last one
+    var stale: Waker? = null;
+    i = 0;
+    while (i < n) {
+        let st = states[i].get();
+        st.ready.store_explicit(true, .release);
+        var wo: Waker? = null;
+        {
+            var g = st.waker.lock();
+            wo = memory::replace(g.get_mut(), null);
+        }
+        if let w = move wo {
+            if (i + 1 == n) {
+                stale = w.clone();
+            }
+            w.wake();
+        }
+        i += 1;
+    }
+
+    var sum: u32 = 0;
+    while (!handles.is_empty()) {
+        if let h = handles.pop() {
+            sum += (move h).join();
+        }
+    }
+    if (sum != (n as u32)) { return 1; }
+
+    // Stale wake on freed-or-idle overflow slot after block_on exited must be safe no-op
+    if let sw = &stale {
+        sw.wake();
+    }
+    discard move stale;
+    return 0;
+}
+""",
+            expected_exit=0,
+        )
 
 
 if __name__ == "__main__":
