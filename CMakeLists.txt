@@ -1256,6 +1256,9 @@ if(BUILD_TESTING)
   add_test(NAME lc4a-containers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4a_containers.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(lc4a-containers PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME stringview-eq COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stringview_eq.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(stringview-eq PROPERTIES LABELS fast TIMEOUT 180)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
