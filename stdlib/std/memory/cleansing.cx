@@ -16,7 +16,6 @@ import std::memory::core::Allocator;
 import std::memory::core::Layout;
 import std::ops;
 import std::ops::Deref;
-import std::ops::DerefMut;
 
 /// Allocator wrapper that zeroes every block before forwarding `free` or relocating in `realloc`.
 ///
@@ -27,21 +26,15 @@ import std::ops::DerefMut;
 /// and untouched.
 ///
 /// SAFETY(alloc): Scrubs released blocks before delegating unchanged `Allocator` calls to inner `A: Allocator`.
-pub struct Cleansing<A: Allocator> impl unsafe Allocator, ops::Deref, ops::DerefMut {
+pub struct Cleansing<A: Allocator> impl unsafe Allocator, ops::Deref {
     wrapped: A;
 }
 
-type Cleansing.Deref.Target = A;
-type Cleansing.DerefMut.Target = A;
+type Cleansing.Target = A;
 
 /// Shared access to the wrapped allocator.
 pub fn Cleansing.deref(self: &Self): &A {
     return &self.wrapped;
-}
-
-/// Mutable access to the wrapped allocator.
-pub fn Cleansing.deref_mut(self: &mut Self): &mut A {
-    return &mut self.wrapped;
 }
 
 /// Wraps `inner` so every freed or relocated block is wiped before release.

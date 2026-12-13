@@ -234,14 +234,13 @@ fn main(): i32 {
         testing::Counting<core::Heap>.new(core::Heap {})
     );
     if (ca.deref().live_blocks() != 0) { return 5; }
-    if (ca.deref_mut().live_blocks() != 0) { return 6; }
+    discard ca.deref().deref();
 
     var fa = testing::Failing<testing::Counting<core::Heap>>.new(
         testing::Counting<core::Heap>.new(core::Heap {}),
         2
     );
-    if (fa.deref().live_blocks() != 0) { return 7; }
-    fa.deref_mut();
+    if (fa.deref().live_blocks() != 0) { return 6; }
     return 0;
 }
 """
@@ -311,6 +310,63 @@ fn use_deref<ref D: ops::Deref>(d: &D): &D.Target from d {
 fn main(): i32 {
     let m = mutex::Mutex<i32>.new(5);
     discard use_deref(&m);
+    return 0;
+}
+""",
+            "E0414",
+        )
+
+        self.check_reject(
+            """module test;
+import std::ops;
+import std::memory::cleansing;
+import std::memory::core;
+
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+    return d.deref_mut();
+}
+
+fn main(): i32 {
+    var ca = cleansing::Cleansing<core::Heap>.new(core::Heap {});
+    discard use_deref_mut(&mut ca);
+    return 0;
+}
+""",
+            "E0414",
+        )
+
+        self.check_reject(
+            """module test;
+import std::ops;
+import std::memory::testing;
+import std::memory::core;
+
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+    return d.deref_mut();
+}
+
+fn main(): i32 {
+    var fa = testing::Failing<core::Heap>.new(core::Heap {}, 1);
+    discard use_deref_mut(&mut fa);
+    return 0;
+}
+""",
+            "E0414",
+        )
+
+        self.check_reject(
+            """module test;
+import std::ops;
+import std::memory::testing;
+import std::memory::core;
+
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+    return d.deref_mut();
+}
+
+fn main(): i32 {
+    var cnt = testing::Counting<core::Heap>.new(core::Heap {});
+    discard use_deref_mut(&mut cnt);
     return 0;
 }
 """,
