@@ -87,19 +87,17 @@ contract violation. Under **LD-041**:
    - Replace the 8 phantom `(const u8*)?` fields with `impl not Share;` (and
      `impl not Transfer;` on `OsReactor`; `AsyncPooledConn` keeps
      `impl unsafe Transfer;` for `pool_ptr: u8*` and adds `impl not Share;`).
-     Delete now-unnecessary `impl unsafe Transfer;` only where remaining
-     fields are structurally `Transfer` (`OsReactor` removes `not_share`/`local_only`
-     and declares `impl not Share, not Transfer;`; `AsyncRows`, `AsyncTx`, and
-     `AsyncSavepoint` hold `AtomicShared<Mutex<...>>` which IS structurally
-     `Share + Transfer`, so all three MUST add `impl not Share;` and drop
-     `impl unsafe Transfer;`; `AsyncConnection`, `AsyncStatement`, and
-     `AsyncRowRef` hold `AtomicShared<AsyncConnBox>` where `AsyncConnBox` is
-     `!Share`, so all three MUST declare `impl not Share;` explicitly and keep
-     `impl unsafe Transfer;` unless `AsyncConnBox` is refactored).
-     All 6 async SQL structs (`AsyncConnection`, `AsyncStatement`, `AsyncRows`,
-     `AsyncRowRef`, `AsyncTx`, `AsyncSavepoint`) plus `AsyncPooledConn`
-     explicitly declare `impl not Share;` so `!Share` never depends on
-     accidental inner field traits.
+     Delete now-unnecessary `impl unsafe Transfer;` where remaining fields are
+     structurally `Transfer`: `OsReactor` removes `local_only` and declares
+     `impl not Share, not Transfer;`; `AsyncConnBox` (`Atomic<bool>` +
+     `Mutex<AsyncConnState>`) and `AtomicShared<Mutex<...>>` are both
+     structurally `Share + Transfer`, so all 6 async SQL structs
+     (`AsyncConnection`, `AsyncStatement`, `AsyncRows`, `AsyncRowRef`,
+     `AsyncTx`, `AsyncSavepoint`) drop `impl unsafe Transfer;` and MUST
+     explicitly declare `impl not Share;` (and `AsyncConnBox impl unsafe Transfer;`
+     at `async_sql.cx:74` is removed as redundant, or replaced with `impl not Share;`
+     if kept private/unshared). `AsyncPooledConn` keeps `impl unsafe Transfer;`
+     for `pool_ptr: u8*` and adds `impl not Share;`.
    - Fix `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx:659-662`) and
      `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:415-418`): either
      require `MySqlCompressCodec + Share + Transfer` in `CompressCodecBox.new`
