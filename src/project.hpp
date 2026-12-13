@@ -66,6 +66,29 @@ struct CImportLock {
     bool options_unchecked = false;
 };
 inline constexpr size_t max_c_import_lock_entries = 1024;
+// G0.3 Phase 2A: declarative `[c-interop]`, `[c-interop.target.<t>]`, `[c-interop.<name>]`.
+struct CInteropConfig {
+    std::vector<std::string> include_dirs;
+    std::vector<std::string> system_includes;
+    std::vector<std::string> defines;
+    std::vector<std::string> libs;
+    std::vector<std::string> library_dirs;
+    std::vector<std::string> pkg_config;
+    std::map<std::string, std::string> headers; // alias -> header spec ("h.h" or "<h.h>")
+    std::string header;                         // [c-interop.<name>] header spec
+    std::string module;                         // optional override module ("c::<name>" default)
+    std::string overlay;
+    std::optional<bool> clang_builtins;
+    std::string strip_prefix;
+    std::string dylib_table;
+};
+struct CInteropSpec {
+    CInteropConfig base;
+    std::map<std::string, CInteropConfig> targets;
+    std::map<std::string, CInteropConfig> named;
+    std::map<std::string, std::map<std::string, CInteropConfig>> named_targets;
+    bool present = false;
+};
 inline constexpr size_t max_c_import_target_bytes = 64;
 // VG G3a/G3b (PK.2 / PK.2b): `[c-source.<name>]` host C / C++ library source definition.
 // Typed fields only (no arbitrary cflags / script hooks). Untrusted manifest bounds below.
@@ -125,6 +148,9 @@ struct Package {
     std::map<std::string, CImport> c_imports;
     // VG G3a (PK.2): `[c-source.<name>]` host C / C++ tables (root or dependency package).
     std::map<std::string, CSource> c_sources;
+    // G0.3 Phase 2A: declarative `[c-interop]` manifest config (root or dependency package;
+    // dependencies stay strictly package-confined without ${ENV} or pkg_config).
+    CInteropSpec c_interop;
     fs::path root, logical_root, source_root, entry;
     // RF2.c PK.1 & G0.1: set when the package lies in a git checkout (`source = "git"` row);
     // `subdir` is its directory inside the checkout (empty at the checkout root).
@@ -234,7 +260,8 @@ std::vector<CImportLock> read_c_import_lock(const fs::path& root);
 // missing, `stale` or different row -> PKG0007 drift naming the table. Else this target's rows are
 // replaced, rows of tables no longer declared dropped, other targets' rows kept.
 void record_c_import_lock(const fs::path& root, const Package& package, const std::string& target,
-                          const std::vector<CImportLock>& current, bool locked);
+                          const std::vector<CImportLock>& current, bool locked,
+                          const std::set<std::string>& extra_known_names = {});
 // VG G3a (PK.2): reads / records `[[c_source]]` rows in crux.lock (format_version 3).
 std::vector<CSourceLock> read_c_source_lock(const fs::path& root);
 void record_c_source_lock(const fs::path& root, const std::vector<CSourceLock>& current,
@@ -276,7 +303,8 @@ void record_link_library_lock(const fs::path& root, const Graph& graph, const st
 // R6a.9e: adds one synthetic package per distinct first module segment of the entry package's
 // c-imports (source root = its cache directory) and the alias to the entry package. A missing
 // generated module -> PKG0002 "run crux build" (check / LSP never run libclang).
-void attach_c_imports(Graph& graph, const std::vector<CImport>& extra = {});
+void attach_c_imports(Graph& graph, const std::vector<CImport>& extra = {},
+                      const std::map<std::string, std::vector<CImport>>& per_pkg_extra = {});
 // `crux add ALIAS --path DIR` or `--git URL [--rev H | --tag T | --branch B | --version V]
 // [--subdir D | --package P]`.
 struct AddSource {

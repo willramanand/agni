@@ -1,4 +1,6 @@
 #include "bind_c/bind_c.hpp"
+#include "bind_c/c_import_cache.hpp"
+#include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
 #include "build_id.hpp"
 #include "c_source.hpp"
@@ -358,6 +360,1014 @@ void check_c_import_lock(const cp::Package& package, const crux::TargetDescripti
                               vendored ? LockRowSource::Vendored : LockRowSource::Cached));
     }
     cp::record_c_import_lock(package.root, package, target.name, rows, true);
+}
+
+// G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan (`import c` / `@import_c`),
+// `.clynx/cimport/` caching, and linker flags.
+struct ScannedCImportSite {
+    std::string header_spec;
+    std::string alias;
+    fs::path caller_dir;
+};
+
+struct CInteropPrepared {
+    std::vector<cp::CImport> entry_c_imports;
+    std::map<std::string, std::vector<cp::CImport>> per_pkg_c_imports;
+    std::vector<std::string> link_libraries;
+    std::vector<fs::path> link_archives;
+    std::vector<cp::CImportLock> lock_rows;
+    std::set<std::string> lock_names;
+    std::map<fs::path, fs::path> staged_tests;
+};
+
+bool write_file_if_changed(const fs::path& dst, std::string_view content) {
+    std::error_code ec;
+    if (fs::is_regular_file(dst, ec)) {
+        const auto existing = crux::read_bounded(dst, size_t{64} * 1024 * 1024);
+        if (existing.status == crux::BoundedRead::Ok && existing.text == content) {
+            return false;
+        }
+    }
+    if (!dst.parent_path().empty()) {
+        fs::create_directories(dst.parent_path());
+    }
+    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        throw cp::Error("PKG0003", "cannot write " + dst.string());
+    }
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.close();
+    if (!out) {
+        throw cp::Error("PKG0003", "failed writing " + dst.string());
+    }
+    return true;
+}
+
+bool valid_cx_ident_char(char c, bool first) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+           (!first && c >= '0' && c <= '9');
+}
+
+std::string derive_c_alias_from_header(std::string_view raw_spec) {
+    std::string_view inner = raw_spec;
+    if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
+        inner = inner.substr(1, inner.size() - 2);
+    }
+    const std::string stem = fs::path(std::string(inner)).stem().string();
+    std::string alias;
+    alias.reserve(stem.size());
+    for (char c : stem) {
+        alias.push_back(valid_cx_ident_char(c, alias.empty()) ? c : '_');
+    }
+    if (alias.empty() || !valid_cx_ident_char(alias.front(), true)) {
+        throw cp::Error("PKG0001", "cannot derive identifier alias from C header '" +
+                                       std::string(raw_spec) + "'");
+    }
+    return alias;
+}
+
+// Scans a `.cx` source file for `import c "<h>" [as <alias>];` and `[pub ]const <alias> =
+// @import_c("<h>");`, recording every site and producing a line-preserving rewrite onto `import
+// c::<alias>;` only when at least one site exists (temporary Phase 2A bridge until Phase 2B
+// native parser support lands).
+bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_dir,
+                                   std::vector<ScannedCImportSite>& out_sites,
+                                   std::string& out_rewritten) {
+    struct EditSpan {
+        size_t start = 0;
+        size_t end = 0;
+        std::string replacement;
+    };
+    std::vector<EditSpan> edits;
+    const size_t n = text.size();
+    auto skip_ws = [&](size_t pos) {
+        while (pos < n && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r')) {
+            ++pos;
+        }
+        return pos;
+    };
+    auto read_ident = [&](size_t pos, std::string_view& out) -> size_t {
+        if (pos >= n || !valid_cx_ident_char(text[pos], true)) {
+            return std::string::npos;
+        }
+        size_t end = pos + 1;
+        while (end < n && valid_cx_ident_char(text[end], false)) {
+            ++end;
+        }
+        out = text.substr(pos, end - pos);
+        return end;
+    };
+    auto read_string = [&](size_t pos, std::string& out) -> size_t {
+        if (pos >= n || text[pos] != '"') {
+            return std::string::npos;
+        }
+        ++pos;
+        out.clear();
+        while (pos < n && text[pos] != '"' && text[pos] != '\n' && text[pos] != '\r') {
+            if (text[pos] == '\\' && pos + 1 < n) {
+                ++pos;
+                switch (text[pos]) {
+                case 'n':
+                    out.push_back('\n');
+                    break;
+                case 't':
+                    out.push_back('\t');
+                    break;
+                case 'r':
+                    out.push_back('\r');
+                    break;
+                case '\\':
+                    out.push_back('\\');
+                    break;
+                case '"':
+                    out.push_back('"');
+                    break;
+                default:
+                    out.push_back(text[pos]);
+                    break;
+                }
+                ++pos;
+                continue;
+            }
+            out.push_back(text[pos++]);
+        }
+        if (pos >= n || text[pos] != '"') {
+            return std::string::npos;
+        }
+        return pos + 1;
+    };
+
+    bool at_stmt_boundary = true;
+    size_t i = 0;
+    while (i < n) {
+        if (text[i] == '/' && i + 1 < n && text[i + 1] == '/') {
+            while (i < n && text[i] != '\n') {
+                ++i;
+            }
+            continue;
+        }
+        if (text[i] == '/' && i + 1 < n && text[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < n && !(text[i] == '*' && text[i + 1] == '/')) {
+                ++i;
+            }
+            i = (i + 1 < n) ? i + 2 : n;
+            continue;
+        }
+        if (text[i] == '"') {
+            std::string dummy;
+            const size_t after = read_string(i, dummy);
+            i = (after == std::string::npos) ? (i + 1) : after;
+            at_stmt_boundary = false;
+            continue;
+        }
+        if (text[i] == '\'') {
+            ++i;
+            while (i < n && text[i] != '\'' && text[i] != '\n') {
+                if (text[i] == '\\' && i + 1 < n) {
+                    i += 2;
+                } else {
+                    ++i;
+                }
+            }
+            if (i < n && text[i] == '\'') {
+                ++i;
+            }
+            at_stmt_boundary = false;
+            continue;
+        }
+        if (at_stmt_boundary && valid_cx_ident_char(text[i], true)) {
+            const size_t stmt_start = i;
+            size_t p = i;
+            bool is_pub = false;
+            std::string_view tok;
+            size_t next_p = read_ident(p, tok);
+            if (next_p != std::string::npos && tok == "pub") {
+                is_pub = true;
+                p = skip_ws(next_p);
+                next_p = read_ident(p, tok);
+            }
+            if (next_p != std::string::npos && tok == "import") {
+                const size_t p_after_import = skip_ws(next_p);
+                std::string_view c_tok;
+                const size_t p_after_c = read_ident(p_after_import, c_tok);
+                if (p_after_c != std::string::npos && c_tok == "c") {
+                    const size_t p_str = skip_ws(p_after_c);
+                    std::string header_spec;
+                    const size_t p_after_str = read_string(p_str, header_spec);
+                    if (p_after_str != std::string::npos) {
+                        size_t cur = skip_ws(p_after_str);
+                        std::string alias;
+                        std::string_view maybe_as;
+                        const size_t p_as = read_ident(cur, maybe_as);
+                        if (p_as != std::string::npos && maybe_as == "as") {
+                            cur = skip_ws(p_as);
+                            std::string_view alias_sv;
+                            const size_t p_alias = read_ident(cur, alias_sv);
+                            if (p_alias == std::string::npos) {
+                                throw cp::Error("PKG0001", "expected identifier after 'as' in "
+                                                           "`import c` declaration");
+                            }
+                            alias = std::string(alias_sv);
+                            cur = skip_ws(p_alias);
+                        } else {
+                            alias = derive_c_alias_from_header(header_spec);
+                        }
+                        if (cur < n && text[cur] == ';') {
+                            std::string herr;
+                            if (!crux::bind_c::validate_header_spec(header_spec, herr)) {
+                                throw cp::Error("PKG0001", herr);
+                            }
+                            out_sites.push_back({header_spec, alias, file_dir});
+                            edits.push_back(
+                                {stmt_start, cur + 1,
+                                 std::string(is_pub ? "pub " : "") + "import c::" + alias + ";"});
+                            i = cur + 1;
+                            at_stmt_boundary = true;
+                            continue;
+                        }
+                    }
+                }
+            } else if (next_p != std::string::npos && tok == "const") {
+                size_t cur = skip_ws(next_p);
+                std::string_view alias_sv;
+                cur = read_ident(cur, alias_sv);
+                if (cur != std::string::npos) {
+                    cur = skip_ws(cur);
+                    if (cur < n && text[cur] == '=') {
+                        cur = skip_ws(cur + 1);
+                        if (text.substr(cur).starts_with("@import_c")) {
+                            cur = skip_ws(cur + std::string_view("@import_c").size());
+                            if (cur < n && text[cur] == '(') {
+                                cur = skip_ws(cur + 1);
+                                std::string header_spec;
+                                cur = read_string(cur, header_spec);
+                                if (cur != std::string::npos) {
+                                    cur = skip_ws(cur);
+                                    if (cur < n && text[cur] == ')') {
+                                        cur = skip_ws(cur + 1);
+                                        if (cur < n && text[cur] == ';') {
+                                            std::string herr;
+                                            if (!crux::bind_c::validate_header_spec(header_spec,
+                                                                                    herr)) {
+                                                throw cp::Error("PKG0001", herr);
+                                            }
+                                            std::string alias(alias_sv);
+                                            out_sites.push_back({header_spec, alias, file_dir});
+                                            edits.push_back({stmt_start, cur + 1,
+                                                             std::string(is_pub ? "pub " : "") +
+                                                                 "import c::" + alias + ";"});
+                                            i = cur + 1;
+                                            at_stmt_boundary = true;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (text[i] == '\n' || text[i] == ';' || text[i] == '{' || text[i] == '}') {
+            at_stmt_boundary = true;
+        } else if (text[i] != ' ' && text[i] != '\t' && text[i] != '\r') {
+            at_stmt_boundary = false;
+        }
+        ++i;
+    }
+
+    if (edits.empty()) {
+        return false;
+    }
+    out_rewritten.clear();
+    out_rewritten.reserve(text.size());
+    size_t cursor = 0;
+    for (const auto& edit : edits) {
+        out_rewritten.append(text.substr(cursor, edit.start - cursor));
+        out_rewritten.append(edit.replacement);
+        cursor = edit.end;
+    }
+    out_rewritten.append(text.substr(cursor));
+    return true;
+}
+
+std::vector<fs::path> discover_vendor_stage_includes(const fs::path& pkg_root,
+                                                     const fs::path& exe_dir) {
+    std::vector<fs::path> stage_roots;
+    std::error_code ec;
+    auto push_stage = [&](const fs::path& p) {
+        if (p.empty() || !fs::is_directory(p, ec)) {
+            return;
+        }
+        const fs::path canon = crux::bind_c::canonical_confined_path(p);
+        if (!canon.empty() &&
+            std::find(stage_roots.begin(), stage_roots.end(), canon) == stage_roots.end()) {
+            stage_roots.push_back(canon);
+        }
+    };
+    push_stage(pkg_root / "vendor-stage");
+    if (!exe_dir.empty()) {
+        push_stage(exe_dir / "vendor-stage");
+        push_stage(exe_dir.parent_path() / "lib" / "crux" / "vendor");
+    }
+    if (const auto env_stage = crux::clynx_env("VENDOR_STAGE");
+        env_stage && !env_stage->empty()) {
+        push_stage(fs::path(*env_stage));
+    }
+    std::vector<fs::path> result;
+    for (const fs::path& stage : stage_roots) {
+        std::vector<fs::path> lib_dirs;
+        for (fs::directory_iterator it(stage, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_directory(ec)) {
+                continue;
+            }
+            const fs::path inc = it->path() / "include";
+            if (fs::is_directory(inc, ec)) {
+                const fs::path canon_inc = crux::bind_c::canonical_confined_path(inc);
+                if (!canon_inc.empty()) {
+                    lib_dirs.push_back(canon_inc);
+                }
+            }
+        }
+        std::sort(lib_dirs.begin(), lib_dirs.end());
+        for (fs::path& inc : lib_dirs) {
+            if (std::find(result.begin(), result.end(), inc) == result.end()) {
+                result.push_back(std::move(inc));
+            }
+        }
+    }
+    return result;
+}
+
+std::vector<fs::path> collect_c_source_include_dirs(const cp::Graph& graph) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    auto push_unique = [&](const fs::path& dir) {
+        const fs::path canon = crux::bind_c::canonical_confined_path(dir);
+        if (!canon.empty() && fs::is_directory(canon, ec) &&
+            std::find(out.begin(), out.end(), canon) == out.end()) {
+            out.push_back(canon);
+        }
+    };
+    for (const auto& [unused_id, pkg] : graph.packages) {
+        (void)unused_id;
+        for (const auto& [unused_name, cs] : pkg.c_sources) {
+            (void)unused_name;
+            fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
+            const fs::path canon_pkg = crux::bind_c::canonical_confined_path(pkg.root);
+            const fs::path canon_base = crux::bind_c::canonical_confined_path(base);
+            if (!crux::bind_c::path_within_root(canon_base, canon_pkg)) {
+                continue;
+            }
+            for (const auto& inc : cs.includes) {
+                const fs::path cand = crux::bind_c::canonical_confined_path(canon_base / inc);
+                if (crux::bind_c::path_within_root(cand, canon_base)) {
+                    push_unique(cand);
+                }
+            }
+            for (const auto& hdr : cs.headers) {
+                const fs::path cand = crux::bind_c::canonical_confined_path(canon_base / hdr);
+                if (crux::bind_c::path_within_root(cand, canon_base) &&
+                    fs::is_regular_file(cand, ec)) {
+                    push_unique(cand.parent_path());
+                }
+            }
+        }
+    }
+    return out;
+}
+
+cp::CInteropConfig merge_c_interop_config(const cp::CInteropConfig& base,
+                                          const cp::CInteropConfig* over, bool override_lists) {
+    cp::CInteropConfig out = base;
+    if (!over) {
+        return out;
+    }
+    auto append_unique = [](std::vector<std::string>& dst, const std::vector<std::string>& src) {
+        for (const auto& item : src) {
+            if (std::find(dst.begin(), dst.end(), item) == dst.end()) {
+                dst.push_back(item);
+            }
+        }
+    };
+    append_unique(out.include_dirs, over->include_dirs);
+    append_unique(out.system_includes, over->system_includes);
+    append_unique(out.defines, over->defines);
+    append_unique(out.library_dirs, over->library_dirs);
+    if (!over->libs.empty()) {
+        if (override_lists) {
+            out.libs = over->libs;
+        } else {
+            append_unique(out.libs, over->libs);
+        }
+    }
+    if (!over->pkg_config.empty()) {
+        if (override_lists) {
+            out.pkg_config = over->pkg_config;
+        } else {
+            append_unique(out.pkg_config, over->pkg_config);
+        }
+    }
+    for (const auto& [ak, hv] : over->headers) {
+        out.headers[ak] = hv;
+    }
+    if (!over->header.empty()) {
+        out.header = over->header;
+    }
+    if (!over->module.empty()) {
+        out.module = over->module;
+    }
+    if (!over->overlay.empty()) {
+        out.overlay = over->overlay;
+    }
+    if (over->clang_builtins.has_value()) {
+        out.clang_builtins = over->clang_builtins;
+    }
+    if (!over->strip_prefix.empty()) {
+        out.strip_prefix = over->strip_prefix;
+    }
+    if (!over->dylib_table.empty()) {
+        out.dylib_table = over->dylib_table;
+    }
+    return out;
+}
+
+cp::CImportLock c_interop_lock_row(const std::string& lock_name, const fs::path& pkg_root,
+                                   const crux::TargetDescription& target,
+                                   const std::vector<fs::path>& roots,
+                                   const crux::bind_c::Manifest& manifest,
+                                   const fs::path& cx_path) {
+    std::string recorded;
+    std::set<std::string> seen;
+    const auto append = [](std::string& into, const std::string& spelled, std::string_view digest) {
+        into += std::to_string(spelled.size());
+        into += ':';
+        into += spelled;
+        into += '=';
+        into += digest;
+        into += '\n';
+    };
+    for (const auto& input : manifest.inputs) {
+        if (input.root >= roots.size()) {
+            continue;
+        }
+        const fs::path file = roots[input.root] / input.path;
+        const fs::path relative = file.lexically_relative(pkg_root);
+        if (relative.empty() || *relative.begin() == "..") {
+            continue;
+        }
+        const std::string spelled = relative.generic_string();
+        if (!seen.insert(spelled).second) {
+            continue;
+        }
+        append(recorded, spelled, input.digest);
+    }
+    const auto bytes = crux::read_bounded(cx_path, crux::bind_c::manifest_max_bytes);
+    if (bytes.status != crux::BoundedRead::Ok) {
+        throw cp::Error("PKG0001", "[c-interop] cached module unreadable or too large: " +
+                                       cx_path.string());
+    }
+    return cp::CImportLock{
+        lock_name,
+        target.name,
+        crux::hash_hex(recorded),
+        crux::bind_c::text_digest(bytes.text),
+        manifest.generator,
+        "",
+    };
+}
+
+std::string sanitize_pkg_id_for_dir(std::string_view id) {
+    std::string out;
+    out.reserve(id.size());
+    for (char c : id) {
+        out.push_back(valid_cx_ident_char(c, false) || c == '-' ? c : '_');
+    }
+    return out;
+}
+
+CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescription& target,
+                                    const fs::path& root, const fs::path& exe_dir,
+                                    const std::vector<fs::path>& test_files, bool allow_generate,
+                                    bool locked, bool vendor) {
+    CInteropPrepared out;
+    const auto& entry_pkg = graph.packages.at(graph.entry);
+    const std::string state_dir = cp::state_dir_name(root);
+    const fs::path cache_dir = root / state_dir / "cimport";
+    const auto cs_include_dirs = collect_c_source_include_dirs(graph);
+    const auto vendor_stage_dirs = discover_vendor_stage_includes(root, exe_dir);
+
+    auto push_link_lib = [&](const std::string& lib) {
+        if (!crux::bind_c::valid_link_lib_name(lib)) {
+            throw cp::Error("PKG0001", "[c-interop] invalid library name");
+        }
+        if (std::find(out.link_libraries.begin(), out.link_libraries.end(), lib) ==
+            out.link_libraries.end()) {
+            out.link_libraries.push_back(lib);
+        }
+    };
+    auto push_link_archive = [&](const fs::path& arch) {
+        if (std::find(out.link_archives.begin(), out.link_archives.end(), arch) ==
+            out.link_archives.end()) {
+            out.link_archives.push_back(arch);
+        }
+    };
+
+    const bool windows = std::string_view(target.os) == "windows";
+    // Order root package first, then dependencies deterministically by id.
+    std::vector<std::string> pkg_ids{graph.entry};
+    for (const auto& [id, unused_pkg] : graph.packages) {
+        (void)unused_pkg;
+        if (id != graph.entry) {
+            pkg_ids.push_back(id);
+        }
+    }
+
+    for (const std::string& pkg_id : pkg_ids) {
+        auto& pkg = graph.packages.at(pkg_id);
+        const bool is_root = (pkg_id == graph.entry);
+
+        const cp::CInteropConfig* target_over = nullptr;
+        if (const auto tit = pkg.c_interop.targets.find(target.name);
+            tit != pkg.c_interop.targets.end()) {
+            target_over = &tit->second;
+        }
+        const cp::CInteropConfig eff =
+            merge_c_interop_config(pkg.c_interop.base, target_over, true);
+
+        // Enforce root-only pkg_config even if declared via target override.
+        if (!is_root && !eff.pkg_config.empty()) {
+            throw cp::Error("PKG0001", "package " + pkg.name +
+                                           " [c-interop]: pkg_config is restricted to root package");
+        }
+
+        // Resolve package include_dirs, system_includes, library_dirs, overlay.
+        auto resolve_paths_for_cfg = [&](const cp::CInteropConfig& cfg,
+                                         std::vector<fs::path>& env_roots_out,
+                                         std::vector<fs::path>& inc_out,
+                                         std::vector<fs::path>& sys_inc_out,
+                                         std::vector<fs::path>& lib_dirs_out,
+                                         std::optional<fs::path>& overlay_out) {
+            auto push_env_root = [&](const fs::path& er) {
+                if (!er.empty() &&
+                    std::find(env_roots_out.begin(), env_roots_out.end(), er) ==
+                        env_roots_out.end()) {
+                    env_roots_out.push_back(er);
+                }
+            };
+            std::string rerr;
+            for (const auto& raw : cfg.include_dirs) {
+                fs::path env_root;
+                const auto resolved =
+                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, &env_root);
+                if (!resolved) {
+                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                }
+                push_env_root(env_root);
+                inc_out.push_back(*resolved);
+            }
+            for (const auto& raw : cfg.system_includes) {
+                fs::path env_root;
+                const auto resolved =
+                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, &env_root);
+                if (!resolved) {
+                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                }
+                push_env_root(env_root);
+                sys_inc_out.push_back(*resolved);
+            }
+            for (const auto& raw : cfg.library_dirs) {
+                fs::path env_root;
+                const auto resolved =
+                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, &env_root);
+                if (!resolved) {
+                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                }
+                push_env_root(env_root);
+                lib_dirs_out.push_back(*resolved);
+            }
+            if (!cfg.overlay.empty()) {
+                fs::path env_root;
+                const auto resolved = crux::bind_c::resolve_interop_path(
+                    pkg.root, cfg.overlay, is_root, rerr, &env_root);
+                if (!resolved) {
+                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                }
+                push_env_root(env_root);
+                overlay_out = *resolved;
+            }
+        };
+
+        std::vector<fs::path> base_env_roots, base_incs, base_sys_incs, base_lib_dirs;
+        std::optional<fs::path> base_overlay;
+        if (pkg.c_interop.present) {
+            resolve_paths_for_cfg(eff, base_env_roots, base_incs, base_sys_incs, base_lib_dirs,
+                                  base_overlay);
+        }
+
+        // Resolve pkg_config for link flags (run on root only; bind-c also expands -I/-D).
+        std::vector<std::string> eff_libs = eff.libs;
+        std::vector<fs::path> eff_lib_dirs = base_lib_dirs;
+        if (!eff.pkg_config.empty()) {
+            std::string perr;
+            const auto pkg_cfg =
+                crux::bind_c::resolve_pkg_config(eff.pkg_config, is_root, "", 30000, perr);
+            if (!pkg_cfg) {
+                throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + perr);
+            }
+            for (const auto& ld : pkg_cfg->library_dirs) {
+                eff_lib_dirs.emplace_back(ld);
+            }
+            for (const auto& lb : pkg_cfg->libs) {
+                if (std::find(eff_libs.begin(), eff_libs.end(), lb) == eff_libs.end()) {
+                    eff_libs.push_back(lb);
+                }
+            }
+        }
+        // Resolve [c-interop] libraries against library_dirs / pkg-config -L dirs.
+        for (const auto& lib_name : eff_libs) {
+            if (!crux::bind_c::valid_link_lib_name(lib_name)) {
+                throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] invalid lib");
+            }
+            std::optional<fs::path> static_arch;
+            std::error_code ec;
+            for (const auto& ldir : eff_lib_dirs) {
+                const fs::path cand =
+                    ldir / (windows ? (lib_name + ".lib") : ("lib" + lib_name + ".a"));
+                if (fs::is_regular_file(cand, ec)) {
+                    static_arch = crux::bind_c::canonical_confined_path(cand);
+                    break;
+                }
+            }
+            if (static_arch) {
+                push_link_archive(*static_arch);
+            } else {
+                push_link_lib(lib_name);
+            }
+        }
+
+        // Scan `.cx` sources of this package (plus tests/*.cx on root) for `import c` / `@import_c`.
+        struct StagedFile {
+            fs::path original;
+            fs::path relative;
+            std::string rewritten;
+            bool is_test = false;
+        };
+        std::vector<StagedFile> staged_files;
+        std::vector<ScannedCImportSite> scanned_sites;
+        bool pkg_needs_staging = false;
+
+        if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root)) {
+            for (const auto& src_file : cp::module_sources(pkg)) {
+                const auto read = crux::read_bounded(src_file, size_t{16} * 1024 * 1024);
+                if (read.status != crux::BoundedRead::Ok) {
+                    continue;
+                }
+                std::vector<ScannedCImportSite> file_sites;
+                std::string rewritten;
+                if (scan_and_rewrite_cx_c_imports(read.text, src_file.parent_path(), file_sites,
+                                                  rewritten)) {
+                    pkg_needs_staging = true;
+                    scanned_sites.insert(scanned_sites.end(), file_sites.begin(), file_sites.end());
+                    staged_files.push_back(
+                        {src_file, src_file.lexically_relative(pkg.source_root), rewritten, false});
+                } else {
+                    staged_files.push_back(
+                        {src_file, src_file.lexically_relative(pkg.source_root), read.text, false});
+                }
+            }
+        }
+        if (is_root) {
+            for (const auto& tf : test_files) {
+                const auto read = crux::read_bounded(tf, size_t{16} * 1024 * 1024);
+                if (read.status != crux::BoundedRead::Ok) {
+                    continue;
+                }
+                std::vector<ScannedCImportSite> file_sites;
+                std::string rewritten;
+                if (scan_and_rewrite_cx_c_imports(read.text, tf.parent_path(), file_sites,
+                                                  rewritten)) {
+                    scanned_sites.insert(scanned_sites.end(), file_sites.begin(), file_sites.end());
+                    const fs::path staged_tf =
+                        cache_dir / "staged" / "tests" / tf.lexically_relative(root);
+                    write_file_if_changed(staged_tf, rewritten);
+                    out.staged_tests.emplace(tf, staged_tf);
+                }
+            }
+        }
+
+        // Collect all C header bindings required by this package:
+        // 1) [c-interop] headers = ...
+        // 2) [c-interop.<subname>] sub-tables
+        // 3) Scanned source `import c` / `@import_c` declarations
+        struct BindingJob {
+            std::string alias;
+            std::string module;
+            std::string header_spec;
+            fs::path caller_dir;
+            cp::CInteropConfig cfg;
+            std::vector<fs::path> inc_dirs;
+            std::vector<fs::path> sys_dirs;
+            std::vector<fs::path> env_roots;
+            std::optional<fs::path> overlay;
+            std::string lock_name;
+        };
+        std::vector<BindingJob> jobs;
+        std::map<std::string, size_t> by_module;
+
+        auto add_job = [&](BindingJob job) {
+            const std::string key = job.module;
+            if (const auto found = by_module.find(key); found != by_module.end()) {
+                const auto& prev = jobs[found->second];
+                if (prev.header_spec != job.header_spec ||
+                    prev.caller_dir != job.caller_dir) {
+                    throw cp::Error("PKG0001", "conflicting C import bindings for module '" +
+                                                   key + "' in package " + pkg.name);
+                }
+                return;
+            }
+            if (is_root && pkg.c_imports.contains(job.alias)) {
+                throw cp::Error("PKG0001", "[c-interop] module '" + job.module +
+                                               "' duplicates existing [c-import." + job.alias +
+                                               "]");
+            }
+            by_module.emplace(key, jobs.size());
+            jobs.push_back(std::move(job));
+        };
+
+        auto make_job = [&](const std::string& alias, const std::string& module_path,
+                            const std::string& header_spec, const fs::path& caller_dir,
+                            const cp::CInteropConfig& cfg) {
+            BindingJob job;
+            job.alias = alias;
+            job.module = module_path;
+            job.header_spec = header_spec;
+            job.caller_dir = crux::bind_c::canonical_confined_path(caller_dir);
+            job.cfg = cfg;
+            std::vector<fs::path> lib_dirs_unused;
+            resolve_paths_for_cfg(cfg, job.env_roots, job.inc_dirs, job.sys_dirs, lib_dirs_unused,
+                                  job.overlay);
+            // Append auto-discovered [c-source] include dirs and vendor-stage/<lib>/include.
+            for (const auto& d : cs_include_dirs) {
+                if (std::find(job.inc_dirs.begin(), job.inc_dirs.end(), d) == job.inc_dirs.end()) {
+                    job.inc_dirs.push_back(d);
+                }
+            }
+            for (const auto& d : vendor_stage_dirs) {
+                if (std::find(job.inc_dirs.begin(), job.inc_dirs.end(), d) == job.inc_dirs.end()) {
+                    job.inc_dirs.push_back(d);
+                }
+            }
+            job.lock_name =
+                (is_root ? std::string("cinterop_")
+                         : ("cinterop_" + sanitize_pkg_id_for_dir(pkg_id) + "_")) +
+                alias;
+            return job;
+        };
+
+        for (const auto& [alias, spec] : eff.headers) {
+            add_job(make_job(alias, "c::" + alias, spec, pkg.root, eff));
+        }
+        for (const auto& [subname, subcfg] : pkg.c_interop.named) {
+            const cp::CInteropConfig* sub_t = nullptr;
+            if (const auto nt = pkg.c_interop.named_targets.find(subname);
+                nt != pkg.c_interop.named_targets.end()) {
+                if (const auto tit = nt->second.find(target.name); tit != nt->second.end()) {
+                    sub_t = &tit->second;
+                }
+            }
+            const cp::CInteropConfig merged_sub = merge_c_interop_config(
+                merge_c_interop_config(eff, &subcfg, true), sub_t, true);
+            if (!is_root && !merged_sub.pkg_config.empty()) {
+                throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop." + subname +
+                                               "]: pkg_config is restricted to root package");
+            }
+            if (!merged_sub.header.empty()) {
+                const std::string mod =
+                    merged_sub.module.empty() ? ("c::" + subname) : merged_sub.module;
+                add_job(make_job(subname, mod, merged_sub.header, pkg.root, merged_sub));
+            }
+            for (const auto& [alias, spec] : subcfg.headers) {
+                add_job(make_job(alias, "c::" + alias, spec, pkg.root, merged_sub));
+            }
+        }
+        for (const auto& site : scanned_sites) {
+            add_job(make_job(site.alias, "c::" + site.alias, site.header_spec, site.caller_dir,
+                             eff));
+        }
+
+        // Execute / probe bind-c cache for each job and expose module to attach_c_imports.
+        for (const auto& job : jobs) {
+            cp::CImport synth;
+            synth.name = job.lock_name;
+            synth.module = job.module;
+            synth.clang_builtins = job.cfg.clang_builtins.value_or(true);
+            synth.defines = job.cfg.defines;
+            synth.dylib_table = job.cfg.dylib_table;
+
+            // Construct bind-c argument list for request resolution and execution.
+            std::vector<std::string> args{
+                "bind-c",
+                "--cimport",
+                "--header",
+                job.header_spec,
+                "--module",
+                cp::c_import_module_declaration(synth),
+                "--target",
+                target.name,
+                "--caller-dir",
+                job.caller_dir.string(),
+                "--cache-dir",
+                cache_dir.string(),
+            };
+            if (!is_root) {
+                args.emplace_back("--dependency");
+            }
+            args.insert(args.end(), {"--confine", pkg.root.string()});
+            for (const auto& er : job.env_roots) {
+                args.insert(args.end(), {"--confine", er.string()});
+            }
+            for (const auto& d : cs_include_dirs) {
+                args.insert(args.end(), {"--confine", d.string()});
+            }
+            for (const auto& d : vendor_stage_dirs) {
+                args.insert(args.end(), {"--confine", d.string()});
+            }
+            for (const auto& inc : job.inc_dirs) {
+                args.insert(args.end(), {"--include", inc.string()});
+            }
+            for (const auto& sinc : job.sys_dirs) {
+                args.insert(args.end(), {"--system-include", sinc.string()});
+            }
+            if (synth.clang_builtins) {
+                args.emplace_back("--clang-builtins");
+            }
+            for (const auto& def : job.cfg.defines) {
+                args.insert(args.end(), {"--define", def});
+            }
+            if (job.overlay) {
+                args.insert(args.end(), {"--overlay", job.overlay->string()});
+            }
+            if (!job.cfg.strip_prefix.empty()) {
+                args.insert(args.end(), {"--strip-prefix", job.cfg.strip_prefix});
+            }
+            if (!job.cfg.dylib_table.empty()) {
+                args.insert(args.end(), {"--dylib-table", job.cfg.dylib_table});
+            }
+            for (const auto& pc : job.cfg.pkg_config) {
+                args.insert(args.end(), {"--pkg-config", pc});
+            }
+
+            std::string req_err;
+            const auto req = crux::bind_c::resolve_c_import_request(args, req_err);
+            if (!req) {
+                throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+                                               job.header_spec + "': " + req_err);
+            }
+
+            // Ensure `.clynx/cimport/` has no planted symlinks before probing/writing.
+            crux::require_no_links(root, fs::path(state_dir), "state directory");
+            if (fs::exists(cache_dir)) {
+                crux::require_no_links(root, fs::path(state_dir) / "cimport",
+                                       "cimport cache directory");
+            }
+
+            const bool vendored_root = is_root && cp::c_import_is_vendored(root, synth);
+            std::optional<crux::bind_c::CImportCacheHit> hit;
+            if (vendored_root) {
+                const auto vend_cx = cp::c_import_vendored(root, synth);
+                const auto vend_man = crux::bind_c::manifest_path(vend_cx);
+                std::string mwhy;
+                const auto man = crux::bind_c::read_manifest(vend_man, mwhy);
+                const auto cxb = crux::read_bounded(vend_cx, crux::bind_c::header_max_bytes);
+                if (!man || cxb.status != crux::BoundedRead::Ok) {
+                    throw cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
+                                                   "' is missing or unreadable");
+                }
+                if (vendor) {
+                    // --vendor falls through to regenerate/update vendored output below.
+                } else {
+                    out.lock_rows.push_back(c_interop_lock_row(job.lock_name, pkg.root, target,
+                                                               req->roots, *man, vend_cx));
+                    out.lock_names.insert(job.lock_name);
+                    if (is_root) {
+                        out.entry_c_imports.push_back(std::move(synth));
+                    } else {
+                        out.per_pkg_c_imports[pkg_id].push_back(std::move(synth));
+                    }
+                    continue;
+                }
+            }
+
+            if (locked && !allow_generate) {
+                hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+                                                          req->target_profile, req->module,
+                                                          req->roots);
+                if (!hit) {
+                    throw cp::Error("PKG0007",
+                                    "[c-interop] binding for '" + job.header_spec +
+                                        "' is missing or drifted from cached headers/lock; run " +
+                                        std::string(crux::invoked_brand_cli()) +
+                                        " build without --locked");
+                }
+            } else {
+                fs::create_directories(cache_dir);
+                std::vector<char*> argv;
+                argv.reserve(args.size());
+                for (auto& a : args) {
+                    argv.push_back(a.data());
+                }
+                auto* const saved = std::cout.rdbuf(std::cerr.rdbuf());
+                int code = 1;
+                try {
+                    code = crux::bind_c::run_bind_c(static_cast<int>(argv.size()), argv.data());
+                } catch (...) {
+                    std::cout.rdbuf(saved);
+                    throw;
+                }
+                std::cout.rdbuf(saved);
+                if (code != 0) {
+                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+                                                   job.header_spec + "' bind-c failed");
+                }
+                hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+                                                          req->target_profile, req->module,
+                                                          req->roots);
+                if (!hit) {
+                    throw cp::Error("PKG0002", "package " + pkg.name + " [c-interop] cache output "
+                                                   "missing after generation");
+                }
+            }
+
+            // Sync generated module into attach_c_imports layout ONLY when bytes change so
+            // compiler incremental cache keeps warm timestamps.
+            fs::path mod_cx;
+            if (is_root) {
+                mod_cx = cp::c_import_output(entry_pkg.root, synth);
+            } else {
+                mod_cx = entry_pkg.root / state_dir / "c-import" / "deps" /
+                         sanitize_pkg_id_for_dir(pkg_id);
+                for (const char* seg : {"c"}) {
+                    mod_cx /= seg;
+                }
+                mod_cx /= job.alias + ".cx";
+            }
+            write_file_if_changed(mod_cx, hit->cx_text);
+
+            if (is_root && vendor) {
+                const auto vend_cx = cp::c_import_vendored(root, synth);
+                write_file_if_changed(vend_cx, hit->cx_text);
+                const auto man_bytes =
+                    crux::read_bounded(hit->paths.manifest_path, crux::bind_c::manifest_max_bytes);
+                if (man_bytes.status == crux::BoundedRead::Ok) {
+                    write_file_if_changed(crux::bind_c::manifest_path(vend_cx), man_bytes.text);
+                }
+            }
+
+            out.lock_rows.push_back(c_interop_lock_row(job.lock_name, pkg.root, target, req->roots,
+                                                       hit->manifest, hit->paths.cx_path));
+            out.lock_names.insert(job.lock_name);
+            if (is_root) {
+                out.entry_c_imports.push_back(std::move(synth));
+            } else {
+                out.per_pkg_c_imports[pkg_id].push_back(std::move(synth));
+            }
+        }
+
+        // Stage package `.cx` sources only if this package contained raw `import c` / `@import_c`.
+        if (pkg_needs_staging) {
+            const fs::path staged_base =
+                is_root ? (cache_dir / "staged" / "entry")
+                        : (cache_dir / "staged" / ("dep_" + sanitize_pkg_id_for_dir(pkg_id)));
+            const fs::path old_source_root = pkg.source_root;
+            for (const auto& sf : staged_files) {
+                write_file_if_changed(staged_base / sf.relative, sf.rewritten);
+            }
+            if (!is_root) {
+                pkg.root = staged_base;
+            }
+            pkg.source_root = staged_base;
+            if (!pkg.entry.empty()) {
+                const fs::path rel_entry = pkg.entry.lexically_relative(old_source_root);
+                if (!rel_entry.empty() && *rel_entry.begin() != "..") {
+                    pkg.entry = staged_base / rel_entry;
+                } else {
+                    const auto er = crux::read_bounded(pkg.entry, size_t{16} * 1024 * 1024);
+                    if (er.status == crux::BoundedRead::Ok) {
+                        std::vector<ScannedCImportSite> ignored;
+                        std::string rewritten;
+                        const bool changed = scan_and_rewrite_cx_c_imports(
+                            er.text, pkg.entry.parent_path(), ignored, rewritten);
+                        const fs::path staged_entry = staged_base / pkg.entry.filename();
+                        write_file_if_changed(staged_entry, changed ? rewritten : er.text);
+                        pkg.entry = staged_entry;
+                    }
+                }
+            }
+        }
+    }
+    return out;
 }
 #ifdef _WIN32
 BOOL WINAPI ignore_interrupt(DWORD event) {
@@ -3779,6 +4789,29 @@ int run_project(int argc, char** argv) {
         if (prepare || !cs_build.lock_rows.empty()) {
             cp::record_c_source_lock(root, cs_build.lock_rows, report.locked);
         }
+        // G0.3 Phase 2A: prepare `[c-interop]` headers + source-scanned `import c` / `@import_c`
+        // across check (unless --locked), build, run, test, bench, fuzz, and vendor.
+        std::vector<fs::path> interop_test_files;
+        if (report.command == "test" || (check_or_lint && (check_tests || lint_check))) {
+            const fs::path tests_dir = root / "tests";
+            if (fs::is_directory(tests_dir)) {
+                for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
+                    if (entry_it.is_regular_file() && entry_it.path().extension() == ".cx") {
+                        interop_test_files.push_back(entry_it.path());
+                    }
+                }
+                std::sort(interop_test_files.begin(), interop_test_files.end());
+            }
+        }
+        const auto exe_dir = crux::executable_path().parent_path();
+        const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
+        const auto interop_build = prepare_c_interops(
+            *report.graph, *selected, root, exe_dir, interop_test_files, allow_interop_generate,
+            report.locked, vendor);
+        std::vector<cp::CImport> combined_synthetic_imports = cs_build.synthetic_c_imports;
+        combined_synthetic_imports.insert(combined_synthetic_imports.end(),
+                                          interop_build.entry_c_imports.begin(),
+                                          interop_build.entry_c_imports.end());
         // R6a.9e: build / run / test / fuzz run bind-c for each `[c-import.*]` (its manifest
         // cache makes an unchanged header a no-op that never loads libclang); check / doc only
         // read the cache.
@@ -3788,11 +4821,27 @@ int run_project(int argc, char** argv) {
         } else if (report.locked) {
             check_c_import_lock(report.graph->packages.at(report.graph->entry), *selected);
         }
+        if ((prepare || report.locked) && !interop_build.lock_rows.empty()) {
+            const auto& root_for_lock = report.graph->packages.at(report.graph->entry);
+            auto all_lock_rows = cp::read_c_import_lock(root);
+            std::vector<cp::CImportLock> target_rows;
+            for (const auto& r : all_lock_rows) {
+                if (r.target == selected->name && root_for_lock.c_imports.contains(r.name)) {
+                    target_rows.push_back(r);
+                }
+            }
+            for (const auto& r : interop_build.lock_rows) {
+                target_rows.push_back(r);
+            }
+            cp::record_c_import_lock(root, root_for_lock, selected->name, target_rows,
+                                     report.locked, interop_build.lock_names);
+        }
         if (vendor) {
             report.emit(0);
             return 0;
         }
-        cp::attach_c_imports(*report.graph, cs_build.synthetic_c_imports);
+        cp::attach_c_imports(*report.graph, combined_synthetic_imports,
+                             interop_build.per_pkg_c_imports);
         const auto compiler = find_compiler_binary();
         // RF1.h (F-002, D-B6): a library package (entry `lib.cx`, the `clynx new --lib` layout)
         // has no `main`, so `build` checks it (no executable) instead of failing E0107.
@@ -4017,6 +5066,12 @@ int run_project(int argc, char** argv) {
                         link_libraries.push_back(library);
                     }
                 }
+                for (const auto& library : interop_build.link_libraries) {
+                    if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
+                        link_libraries.end()) {
+                        link_libraries.push_back(library);
+                    }
+                }
                 if (link_libraries.size() > crux::max_link_libraries) {
                     throw cp::Error("PKG0001", "the package graph names more than " +
                                                    std::to_string(crux::max_link_libraries) +
@@ -4036,6 +5091,13 @@ int run_project(int argc, char** argv) {
                 // bytes (link identity + no-op manifest), so a rebuilt library relinks.
                 for (const auto& library : project_links.files) {
                     link_archives.push_back(library.file.string());
+                }
+                for (const auto& archive : interop_build.link_archives) {
+                    const std::string s = archive.string();
+                    if (std::find(link_archives.begin(), link_archives.end(), s) ==
+                        link_archives.end()) {
+                        link_archives.push_back(s);
+                    }
                 }
                 if (link_archives.size() > crux::max_link_archives) {
                     throw cp::Error("PKG0001",
@@ -4897,8 +5959,12 @@ int run_project(int argc, char** argv) {
                         // features kept) that also depends on the root package under its package
                         // name, so a test imports the library by name (`import rhift;`) like a
                         // downstream consumer.
-                        auto graph = make_test_program_graph(*report.graph, file, import_alias,
-                                                             valid_import_alias);
+                        const auto staged_tf = interop_build.staged_tests.find(file);
+                        const fs::path& effective_file =
+                            staged_tf != interop_build.staged_tests.end() ? staged_tf->second
+                                                                          : file;
+                        auto graph = make_test_program_graph(*report.graph, effective_file,
+                                                             import_alias, valid_import_alias);
                         const auto destination =
                             tests_dir / (file.stem().string() + executable_suffix);
                         if (tty_progress) {
@@ -5066,8 +6132,11 @@ int run_project(int argc, char** argv) {
                     report.compiler.reset();
                 }
                 for (const auto& file : test_files) {
-                    auto test_graph = make_test_program_graph(*report.graph, file, import_alias,
-                                                              valid_import_alias);
+                    const auto staged_tf = interop_build.staged_tests.find(file);
+                    const fs::path& effective_file =
+                        staged_tf != interop_build.staged_tests.end() ? staged_tf->second : file;
+                    auto test_graph = make_test_program_graph(*report.graph, effective_file,
+                                                              import_alias, valid_import_alias);
                     CompileResult res;
                     const int test_code = compile_into(test_graph, fs::path(), test_feature_sets,
                                                        false, false, false, res);

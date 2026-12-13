@@ -3626,17 +3626,14 @@ void usage(std::ostream& out) {
            "  field per bound function, for std::dylib `load_table` / `resolve_table`.\n";
 }
 
-// D795: `<dir>/../lib/clang/<v>/include` (Windows bin/libclang.dll) or `<dir>/clang/<v>/include`
-// (lib/libclang.so) holding stddef.h; the highest version wins. Path arithmetic only.
-std::optional<fs::path> clang_builtin_include() {
-    const fs::path library = libclang_path();
-    if (library.empty() || !library.is_absolute()) {
+std::optional<fs::path> clang_builtin_include_from_binary(const fs::path& bin_or_lib) {
+    if (bin_or_lib.empty() || !bin_or_lib.is_absolute()) {
         return std::nullopt;
     }
     std::error_code error;
     std::vector<fs::path> found;
-    for (const fs::path& base :
-         {library.parent_path().parent_path() / "lib" / "clang", library.parent_path() / "clang"}) {
+    for (const fs::path& base : {bin_or_lib.parent_path().parent_path() / "lib" / "clang",
+                                 bin_or_lib.parent_path() / "clang"}) {
         if (!fs::is_directory(base, error)) {
             continue;
         }
@@ -3659,6 +3656,23 @@ std::optional<fs::path> clang_builtin_include() {
         };
         return version(a) < version(b);
     });
+}
+
+// D795: `<dir>/../lib/clang/<v>/include` (Windows bin/libclang.dll) or `<dir>/clang/<v>/include`
+// (lib/libclang.so) holding stddef.h; the highest version wins. Path arithmetic only.
+std::optional<fs::path> clang_builtin_include(bool allow_fallback_clang = false,
+                                              std::string_view explicit_clang = {}) {
+    if (const auto from_lib = clang_builtin_include_from_binary(libclang_path())) {
+        return from_lib;
+    }
+    if (allow_fallback_clang) {
+        const std::string clang_exe =
+            fallback_detail::find_clang_executable(std::string(explicit_clang));
+        if (!clang_exe.empty()) {
+            return clang_builtin_include_from_binary(canonical_confined_path(fs::path(clang_exe)));
+        }
+    }
+    return std::nullopt;
 }
 
 // rf1-c nit: the libclang identity in the cache key = BLAKE3 of its bytes (streamed), so an
@@ -3945,7 +3959,21 @@ class Watchdog {
     bool done_ = false;
 };
 
-int generate(Options options, const Overlay* overlay) {
+struct PreparedRequest {
+    const TargetDescription* target = nullptr;
+    fs::path base_caller_dir;
+    std::string raw_header_spec;
+    fs::path header;
+    std::vector<fs::path> roots;
+    std::vector<fs::path> bound;
+    std::vector<fs::path> system_roots;
+    std::vector<std::string> arguments;
+    std::string opt_dig;
+    CImportRequestKeyInput key_input;
+    CImportCachePaths cache_paths;
+};
+
+PreparedRequest prepare_request(Options& options) {
     const TargetDescription* target = find_target(options.target);
     if (!target) {
         throw Failure("unknown target profile (" + std::string(invoked_brand_cli()) +
@@ -4085,7 +4113,8 @@ int generate(Options options, const Overlay* overlay) {
         arguments.push_back(root.string());
     }
     if (options.clang_builtins) {
-        const auto builtins = clang_builtin_include();
+        const auto builtins = clang_builtin_include(
+            options.clang_fallback || options.force_clang_fallback, options.clang_bin);
         if (!builtins) {
             throw Failure("--clang-builtins: no lib/clang/<version>/include with stddef.h beside "
                           "the configured libclang");
@@ -4127,12 +4156,12 @@ int generate(Options options, const Overlay* overlay) {
     for (const std::string& define : options.defines) {
         arguments.push_back("-D" + define);
     }
-    fs::path out;
-    fs::path manifest_file;
-    std::string request_key_override;
-    const std::string opt_dig = options_digest(options);
+    PreparedRequest req{
+        target, base_caller_dir, raw_header_spec, header, std::move(roots),
+        std::move(bound), std::move(system_roots), std::move(arguments),
+        options_digest(options), {}, {},
+    };
     if (!options.cache_dir.empty()) {
-        // Resolve active backend consistently on BOTH hit and miss without loading libclang DLL.
         const fs::path libclang_file = libclang_path();
         const bool use_libclang = !options.force_clang_fallback && !libclang_file.empty() &&
                                   fs::is_regular_file(libclang_file, error);
@@ -4146,27 +4175,43 @@ int generate(Options options, const Overlay* overlay) {
             tool_dig = "?";
         }
         Hasher roots_hasher;
-        for (const fs::path& r : roots) {
+        for (const fs::path& r : req.roots) {
             const std::string rs = r.generic_string();
             roots_hasher.update(std::to_string(rs.size()));
             roots_hasher.update(":");
             roots_hasher.update(rs);
         }
-        const CImportRequestKeyInput req_input{
+        req.key_input = CImportRequestKeyInput{
             target->llvm_triple,
             raw_header_spec,
             base_caller_dir.generic_string(),
-            opt_dig,
+            req.opt_dig,
             roots_hasher.hex_digest(),
             options.overlay_digest,
             tool_dig,
         };
-        const CImportCachePaths cache_paths =
-            c_import_cache_paths(options.cache_dir, options.target, req_input);
-        if (const auto hit = probe_c_import_cache(cache_paths, req_input, options.target,
+        req.cache_paths = c_import_cache_paths(options.cache_dir, options.target, req.key_input);
+    }
+    return req;
+}
+
+int generate(Options options, const Overlay* overlay) {
+    PreparedRequest req = prepare_request(options);
+    const TargetDescription* target = req.target;
+    const fs::path& header = req.header;
+    const std::vector<fs::path>& roots = req.roots;
+    const std::vector<fs::path>& bound = req.bound;
+    const std::vector<std::string>& arguments = req.arguments;
+    const std::string& opt_dig = req.opt_dig;
+    std::error_code error;
+    fs::path out;
+    fs::path manifest_file;
+    std::string request_key_override;
+    if (!options.cache_dir.empty()) {
+        if (const auto hit = probe_c_import_cache(req.cache_paths, req.key_input, options.target,
                                                   options.module, roots)) {
             report_skips(hit->manifest.skipped);
-            std::cout << "bind-c: " << cache_paths.cx_path.filename().string()
+            std::cout << "bind-c: " << req.cache_paths.cx_path.filename().string()
                       << " is up to date\n";
             return 0;
         }
@@ -4174,9 +4219,9 @@ int generate(Options options, const Overlay* overlay) {
         if (error) {
             throw Failure("cannot create --cache-dir " + options.cache_dir.string());
         }
-        out = canonical_confined_path(cache_paths.cx_path);
-        manifest_file = canonical_confined_path(cache_paths.manifest_path);
-        request_key_override = cache_paths.request_key;
+        out = canonical_confined_path(req.cache_paths.cx_path);
+        manifest_file = canonical_confined_path(req.cache_paths.manifest_path);
+        request_key_override = req.cache_paths.request_key;
     } else {
         out = fs::absolute(options.out, error);
         if (error || canonical_or_empty(out) == header || fs::is_directory(out, error)) {
@@ -4218,7 +4263,7 @@ int generate(Options options, const Overlay* overlay) {
                 fb.system_includes.push_back(canonical_or_empty(dir));
             }
             if (options.clang_builtins) {
-                if (const auto builtins = clang_builtin_include()) {
+                if (const auto builtins = clang_builtin_include(true, options.clang_bin)) {
                     fb.system_includes.push_back(canonical_or_empty(*builtins));
                 }
             }
@@ -4444,6 +4489,40 @@ std::optional<std::string> options_digest(const std::vector<std::string>& argume
             options.overlay_digest = text_digest(bytes.text);
         }
         return options_digest(options);
+    } catch (const Failure& failure) {
+        error = failure.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<CImportResolvedRequest>
+resolve_c_import_request(const std::vector<std::string>& arguments, std::string& error) {
+    std::vector<char*> argv;
+    std::vector<std::string> copy = arguments;
+    argv.reserve(copy.size());
+    for (std::string& argument : copy) {
+        argv.push_back(argument.data());
+    }
+    try {
+        Options options = parse_options(static_cast<int>(argv.size()), argv.data());
+        if (options.overlay) {
+            const BoundedRead bytes = read_bounded(*options.overlay, overlay_max_bytes);
+            if (bytes.status != BoundedRead::Ok) {
+                throw Failure("--overlay is unreadable or too large");
+            }
+            options.overlay_digest = text_digest(bytes.text);
+        }
+        PreparedRequest req = prepare_request(options);
+        if (options.cache_dir.empty()) {
+            throw Failure("--cache-dir is required for resolve_c_import_request");
+        }
+        return CImportResolvedRequest{
+            std::move(req.cache_paths),
+            std::move(req.key_input),
+            std::move(req.roots),
+            options.target,
+            options.module,
+        };
     } catch (const Failure& failure) {
         error = failure.what();
         return std::nullopt;

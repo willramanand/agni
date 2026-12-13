@@ -529,6 +529,329 @@ std::map<std::string, CImport> c_imports(const toml::node& node, const fs::path&
     }
     return result;
 }
+CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
+    const auto* root_table = node.as_table();
+    if (!root_table) {
+        fail("PKG0001", "[c-interop] must be a table");
+    }
+    size_t total_bytes = 0;
+    const auto text_of = [&](const toml::node& value, const std::string& where) {
+        const auto* entry = value.as_string();
+        if (!entry || entry->get().empty()) {
+            fail("PKG0001", where + " must be a non-empty string");
+        }
+        const auto& s = entry->get();
+        if (!std::all_of(s.begin(), s.end(),
+                         [](unsigned char c) { return c >= 0x20 && c < 0x7f; })) {
+            fail("PKG0001", where + " must contain printable ASCII only");
+        }
+        total_bytes += s.size();
+        if (total_bytes > max_c_import_total_bytes) {
+            fail("PKG0001", "[c-interop] strings exceed " +
+                                std::to_string(max_c_import_total_bytes) + " bytes together");
+        }
+        return s;
+    };
+    const auto list_of = [&](const toml::node& value, const std::string& where, size_t limit) {
+        const auto* list = value.as_array();
+        if (!list) {
+            fail("PKG0001", where + " must be an array of strings");
+        }
+        if (list->size() > limit) {
+            fail("PKG0001", where + " holds at most " + std::to_string(limit) + " entries");
+        }
+        return list;
+    };
+    const auto check_interop_path = [&](const std::string& raw, const std::string& where) {
+        if (raw.size() > 4096) {
+            fail("PKG0001", where + " path exceeds 4096 bytes");
+        }
+        if (raw.starts_with("${")) {
+            if (!is_root) {
+                fail("PKG0001", where + ": ${ENV} path roots are restricted to the root package");
+            }
+            const size_t close = raw.find('}');
+            if (close == std::string::npos || close == 2) {
+                fail("PKG0001", where + ": malformed ${ENV} path syntax");
+            }
+            const std::string_view env_name = std::string_view(raw).substr(2, close - 2);
+            if (!valid_c_symbol(env_name)) {
+                fail("PKG0001", where + ": invalid environment variable name in ${ENV}");
+            }
+            const std::string_view rest = std::string_view(raw).substr(close + 1);
+            if (!rest.empty()) {
+                if (rest.front() != '/') {
+                    fail("PKG0001", where + ": ${ENV} sub-path must use '/' separator");
+                }
+                const std::string_view sub = rest.substr(1);
+                if (sub.find('\\') != std::string_view::npos ||
+                    sub.find(':') != std::string_view::npos) {
+                    fail("PKG0001", where + ": ${ENV} sub-path contains invalid characters");
+                }
+                const fs::path rel{std::string(sub)};
+                for (const auto& seg : rel) {
+                    if (seg == "..") {
+                        fail("PKG0001", where + ": ${ENV} sub-path cannot contain '..'");
+                    }
+                }
+            }
+            return;
+        }
+        if (raw.find("${") != std::string::npos) {
+            fail("PKG0001", where + ": ${ENV} interpolation is only valid at path start");
+        }
+        if (raw.front() == '/' || raw.front() == '\\' || raw.front() == '-' ||
+            raw.find('\\') != std::string::npos || raw.find(':') != std::string::npos) {
+            fail("PKG0001", where + " must be a package-relative path");
+        }
+        for (const auto& seg : fs::path(raw)) {
+            if (seg == "..") {
+                fail("PKG0001", where + " path cannot contain '..'");
+            }
+        }
+    };
+    const auto check_header_spec = [&](const std::string& raw, const std::string& where) {
+        if (raw.size() > 512) {
+            fail("PKG0001", where + " header specifier exceeds 512 bytes");
+        }
+        std::string_view inner = raw;
+        if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
+            inner = inner.substr(1, inner.size() - 2);
+        }
+        if (inner.empty() || inner.front() == '/' || inner.front() == '\\' ||
+            inner.find('\\') != std::string_view::npos ||
+            inner.find(':') != std::string_view::npos || inner.find('<') != std::string_view::npos ||
+            inner.find('>') != std::string_view::npos) {
+            fail("PKG0001", where + " invalid header specifier");
+        }
+        for (const auto& seg : fs::path(std::string(inner))) {
+            if (seg == "." || seg == "..") {
+                fail("PKG0001", where + " header specifier cannot contain '.' or '..'");
+            }
+        }
+    };
+    const auto stem_alias = [&](const std::string& raw, const std::string& where) {
+        std::string_view inner = raw;
+        if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
+            inner = inner.substr(1, inner.size() - 2);
+        }
+        const std::string stem = fs::path(std::string(inner)).stem().string();
+        std::string alias;
+        alias.reserve(stem.size());
+        for (char c : stem) {
+            const bool alnum =
+                (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+            alias.push_back((alnum || c == '_') ? c : '_');
+        }
+        if (!c_import_identifier(alias)) {
+            fail("PKG0001", where + " derived header alias '" + shown_key(alias) +
+                                "' is not a valid Clynx identifier");
+        }
+        return alias;
+    };
+    const auto canonical_target_key = [&](std::string_view raw, const std::string& where) {
+        if (const auto* t = find_target(raw)) {
+            return std::string(t->name);
+        }
+        for (const auto& desc : target_descriptions()) {
+            if (desc.llvm_triple == raw) {
+                return std::string(desc.name);
+            }
+        }
+        fail("PKG0001", where + " unknown target '" + shown_key(raw) + "'");
+    };
+    const auto parse_config_fields = [&](const toml::table& tbl, const std::string& where,
+                                         bool allow_subtables, CInteropConfig& out,
+                                         CInteropSpec* spec_root,
+                                         std::map<std::string, CInteropConfig>* sub_targets) {
+        for (const auto& [field, value] : tbl) {
+            const auto k = field.str();
+            if (k == "include_dirs" || k == "include") {
+                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_includes);
+                for (const auto& item : *list) {
+                    const auto s = text_of(item, where + " " + std::string(k));
+                    check_interop_path(s, where + " " + std::string(k));
+                    out.include_dirs.push_back(s);
+                }
+            } else if (k == "system_includes" || k == "system_include") {
+                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_includes);
+                for (const auto& item : *list) {
+                    const auto s = text_of(item, where + " " + std::string(k));
+                    check_interop_path(s, where + " " + std::string(k));
+                    out.system_includes.push_back(s);
+                }
+            } else if (k == "defines" || k == "define") {
+                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_defines);
+                for (const auto& item : *list) {
+                    const auto def = text_of(item, where + " " + std::string(k));
+                    const auto eq = def.find('=');
+                    if (def.size() > max_c_import_define_bytes ||
+                        !valid_c_symbol(std::string_view(def).substr(0, eq))) {
+                        fail("PKG0001", where + " defines must be NAME or NAME=VALUE with valid "
+                                                "C identifier");
+                    }
+                    out.defines.push_back(def);
+                }
+            } else if (k == "libs") {
+                const auto* list = list_of(value, where + " libs", max_link_libraries);
+                for (const auto& item : *list) {
+                    const auto lib = text_of(item, where + " libs");
+                    if (lib.size() > max_link_library_name || lib.front() == '-' ||
+                        lib.front() == ':' || lib.find(' ') != std::string::npos ||
+                        lib.find('\t') != std::string::npos || lib.find('/') != std::string::npos ||
+                        lib.find('\\') != std::string::npos || lib.find('@') != std::string::npos) {
+                        fail("PKG0001", where + " libs must be bare library names");
+                    }
+                    out.libs.push_back(lib);
+                }
+            } else if (k == "library_dirs" || k == "library-dirs") {
+                const auto* list = list_of(value, where + " " + std::string(k), max_library_dirs);
+                for (const auto& item : *list) {
+                    const auto s = text_of(item, where + " " + std::string(k));
+                    check_interop_path(s, where + " " + std::string(k));
+                    out.library_dirs.push_back(s);
+                }
+            } else if (k == "pkg_config" || k == "pkg-config") {
+                if (!is_root) {
+                    fail("PKG0001", where + ": pkg_config is restricted to the root package");
+                }
+                const auto* list = list_of(value, where + " " + std::string(k), 64);
+                for (const auto& item : *list) {
+                    const auto pkg = text_of(item, where + " " + std::string(k));
+                    if (pkg.size() > 256 || pkg.front() == '-') {
+                        fail("PKG0001", where + " pkg_config entry cannot start with '-'");
+                    }
+                    out.pkg_config.push_back(pkg);
+                }
+            } else if (k == "overlay") {
+                const auto ov = text_of(value, where + " overlay");
+                check_interop_path(ov, where + " overlay");
+                out.overlay = ov;
+            } else if (k == "clang_builtins" || k == "clang-builtins") {
+                const auto* flag = value.as_boolean();
+                if (!flag) {
+                    fail("PKG0001", where + " clang_builtins must be true or false");
+                }
+                out.clang_builtins = flag->get();
+            } else if (k == "strip_prefix" || k == "strip-prefix") {
+                const auto prefix = text_of(value, where + " strip_prefix");
+                if (prefix.size() > 255 || !valid_c_symbol(prefix)) {
+                    fail("PKG0001", where + " strip_prefix must be an ASCII C identifier");
+                }
+                out.strip_prefix = prefix;
+            } else if (k == "dylib_table" || k == "dylib-table") {
+                const auto dylib = text_of(value, where + " dylib_table");
+                if (dylib.size() > 255 || !c_import_identifier(dylib)) {
+                    fail("PKG0001", where + " dylib_table must be an ASCII identifier");
+                }
+                out.dylib_table = dylib;
+            } else if (k == "headers") {
+                if (const auto* arr = value.as_array()) {
+                    if (arr->size() > max_c_imports) {
+                        fail("PKG0001", where + " headers holds at most " +
+                                            std::to_string(max_c_imports) + " entries");
+                    }
+                    for (const auto& item : *arr) {
+                        const auto h = text_of(item, where + " headers");
+                        check_header_spec(h, where + " headers");
+                        const auto alias = stem_alias(h, where + " headers");
+                        if (!out.headers.emplace(alias, h).second) {
+                            fail("PKG0001", where + " headers derives duplicate alias '" + alias +
+                                                "'");
+                        }
+                    }
+                } else if (const auto* htbl = value.as_table()) {
+                    if (htbl->size() > max_c_imports) {
+                        fail("PKG0001", where + " headers holds at most " +
+                                            std::to_string(max_c_imports) + " entries");
+                    }
+                    for (const auto& [hk, hv] : *htbl) {
+                        const std::string alias(hk.str());
+                        if (!c_import_identifier(alias)) {
+                            fail("PKG0001", where + " headers alias must be a Clynx identifier");
+                        }
+                        const auto h = text_of(hv, where + " headers." + alias);
+                        check_header_spec(h, where + " headers." + alias);
+                        out.headers.emplace(alias, h);
+                    }
+                } else {
+                    fail("PKG0001", where + " headers must be an array or table");
+                }
+            } else if (!allow_subtables && k == "header") {
+                const auto h = text_of(value, where + " header");
+                check_header_spec(h, where + " header");
+                out.header = h;
+            } else if (!allow_subtables && k == "module") {
+                const auto mod = text_of(value, where + " module");
+                const auto segs = c_import_segments(mod);
+                if (segs.size() < 2 ||
+                    !std::all_of(segs.begin(), segs.end(), c_import_identifier)) {
+                    fail("PKG0001", where + " module must be identifiers joined by ::");
+                }
+                if (segs.front() == "std" || segs.front() == "crux" || segs.front() == "clynx") {
+                    fail("PKG0001", where + " module must not use reserved root");
+                }
+                out.module = mod;
+            } else if (k == "target" && (spec_root || sub_targets)) {
+                const auto* ttbl = value.as_table();
+                if (!ttbl) {
+                    fail("PKG0001", where + ".target must be a table of target tables");
+                }
+                (void)ttbl; // handled in target pass below
+            } else if (allow_subtables && value.is_table()) {
+                // handled as named sub-table below
+            } else {
+                fail("PKG0001", where + " unsupported key: " + shown_key(k));
+            }
+        }
+    };
+    const auto parse_target_map = [&](const toml::table& parent, const std::string& parent_where,
+                                      std::map<std::string, CInteropConfig>& dest) {
+        if (!parent.contains("target")) {
+            return;
+        }
+        const auto* ttbl = parent["target"].as_table();
+        for (const auto& [tk, tv] : *ttbl) {
+            const std::string tkey = canonical_target_key(tk.str(), parent_where + ".target");
+            const auto* child = tv.as_table();
+            if (!child) {
+                fail("PKG0001", parent_where + ".target." + tkey + " must be a table");
+            }
+            CInteropConfig cfg;
+            parse_config_fields(*child, parent_where + ".target." + tkey, false, cfg, nullptr,
+                                nullptr);
+            dest.emplace(tkey, std::move(cfg));
+        }
+    };
+
+    CInteropSpec spec;
+    spec.present = true;
+    parse_config_fields(*root_table, "[c-interop]", true, spec.base, &spec, nullptr);
+    parse_target_map(*root_table, "[c-interop]", spec.targets);
+    for (const auto& [k, v] : *root_table) {
+        if (!v.is_table() || k.str() == "target" || k.str() == "headers") {
+            continue;
+        }
+        const std::string name(k.str());
+        if (!c_import_identifier(name)) {
+            fail("PKG0001", "[c-interop." + shown_key(name) + "] must be an ASCII identifier");
+        }
+        if (spec.named.size() >= max_c_imports) {
+            fail("PKG0001", "[c-interop] holds at most " + std::to_string(max_c_imports) +
+                                " sub-tables");
+        }
+        const std::string sub_where = "[c-interop." + name + "]";
+        CInteropConfig sub_cfg;
+        std::map<std::string, CInteropConfig> sub_tmap;
+        parse_config_fields(*v.as_table(), sub_where, false, sub_cfg, nullptr, &sub_tmap);
+        parse_target_map(*v.as_table(), sub_where, sub_tmap);
+        spec.named.emplace(name, std::move(sub_cfg));
+        if (!sub_tmap.empty()) {
+            spec.named_targets.emplace(name, std::move(sub_tmap));
+        }
+    }
+    return spec;
+}
 std::map<std::string, CSource> c_sources_from_toml(const toml::node& node) {
     const auto* tables = node.as_table();
     if (!tables) {
@@ -776,8 +1099,9 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         (void)unused;
         if (key.str() != "package" && key.str() != "dependencies" && key.str() != "tool" &&
             key.str() != "native" && key.str() != "profile" && key.str() != "target" &&
-            key.str() != "c-import" && key.str() != "c-source" && key.str() != "features" &&
-            key.str() != "lib" && key.str() != "workspace" && key.str() != "build") { // D-B20
+            key.str() != "c-import" && key.str() != "c-interop" && key.str() != "c-source" &&
+            key.str() != "features" && key.str() != "lib" && key.str() != "workspace" &&
+            key.str() != "build") { // D-B20
             fail("PKG0901", "unsupported manifest section: " + shown_key(key.str()) +
                                 "; arbitrary hooks are not executed");
         }
@@ -991,6 +1315,10 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                                 root.string() + " declares it");
         }
         package.c_imports = c_imports(*data["c-import"].node(), fs::canonical(root));
+    }
+    if (data.contains("c-interop")) {
+        const bool is_root = fs::canonical(root) == fs::canonical(workspace);
+        package.c_interop = c_interop_from_toml(*data["c-interop"].node(), is_root);
     }
     if (data.contains("c-source")) {
         package.c_sources = c_sources_from_toml(*data["c-source"].node());
@@ -1606,6 +1934,73 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         add(package.libraries, "libraries");
         add(package.library_dirs, "library-dirs");
         resolution.insert("target", std::move(targets));
+    }
+    if (package.c_interop.present) {
+        const auto cfg_table = [](const CInteropConfig& cfg) {
+            toml::table t;
+            const auto arr = [&](const std::vector<std::string>& vals, const char* key) {
+                if (!vals.empty()) {
+                    toml::array a;
+                    for (const auto& s : vals) {
+                        a.push_back(s);
+                    }
+                    t.insert(key, std::move(a));
+                }
+            };
+            arr(cfg.include_dirs, "include_dirs");
+            arr(cfg.system_includes, "system_includes");
+            arr(cfg.defines, "defines");
+            arr(cfg.libs, "libs");
+            arr(cfg.library_dirs, "library_dirs");
+            arr(cfg.pkg_config, "pkg_config");
+            if (!cfg.headers.empty()) {
+                toml::table h;
+                for (const auto& [ak, hv] : cfg.headers) {
+                    h.insert(ak, hv);
+                }
+                t.insert("headers", std::move(h));
+            }
+            if (!cfg.header.empty()) {
+                t.insert("header", cfg.header);
+            }
+            if (!cfg.module.empty()) {
+                t.insert("module", cfg.module);
+            }
+            if (!cfg.overlay.empty()) {
+                t.insert("overlay", cfg.overlay);
+            }
+            if (cfg.clang_builtins.has_value()) {
+                t.insert("clang_builtins", *cfg.clang_builtins);
+            }
+            if (!cfg.strip_prefix.empty()) {
+                t.insert("strip_prefix", cfg.strip_prefix);
+            }
+            if (!cfg.dylib_table.empty()) {
+                t.insert("dylib_table", cfg.dylib_table);
+            }
+            return t;
+        };
+        toml::table ci = cfg_table(package.c_interop.base);
+        if (!package.c_interop.targets.empty()) {
+            toml::table targets;
+            for (const auto& [tk, tv] : package.c_interop.targets) {
+                targets.insert(tk, cfg_table(tv));
+            }
+            ci.insert("target", std::move(targets));
+        }
+        for (const auto& [nk, nv] : package.c_interop.named) {
+            toml::table sub = cfg_table(nv);
+            if (const auto nt = package.c_interop.named_targets.find(nk);
+                nt != package.c_interop.named_targets.end()) {
+                toml::table targets;
+                for (const auto& [tk, tv] : nt->second) {
+                    targets.insert(tk, cfg_table(tv));
+                }
+                sub.insert("target", std::move(targets));
+            }
+            ci.insert(nk, std::move(sub));
+        }
+        resolution.insert("c-interop", std::move(ci));
     }
     // Persisted in crux.lock: keep the legacy spelling so existing locks stay valid.
     package.declaration = lock_fingerprint(text(resolution));
@@ -4391,7 +4786,8 @@ std::vector<CImportLock> read_c_import_lock(const fs::path& root) {
     return c_import_rows(document(lock));
 }
 void record_c_import_lock(const fs::path& root, const Package& package, const std::string& target,
-                          const std::vector<CImportLock>& current, bool locked) {
+                          const std::vector<CImportLock>& current, bool locked,
+                          const std::set<std::string>& extra_known_names) {
     const auto lock = lock_path(lock_scope(root).root); // D-B20: the workspace lock
     if (!fs::is_regular_file(lock)) {
         if (locked) {
@@ -4446,7 +4842,8 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
     }
     std::vector<CImportLock> rows;
     for (const auto& row : old) {
-        if (row.target != target && package.c_imports.contains(row.name)) {
+        if (row.target != target &&
+            (package.c_imports.contains(row.name) || extra_known_names.contains(row.name))) {
             rows.push_back(row);
         }
     }
@@ -4468,63 +4865,107 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
     }
     write_metadata(lock, text(data));
 }
-void attach_c_imports(Graph& graph, const std::vector<CImport>& extra) {
+void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
+                      const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
     auto& entry = graph.packages.at(graph.entry);
-    std::vector<const CImport*> all;
+    const auto attach_for_pkg = [&](Package& owner, const std::vector<const CImport*>& list,
+                                    const fs::path& dep_subdir) {
+        for (const auto* import_ptr : list) {
+            const auto& import = *import_ptr;
+            const auto& name = import.name;
+            const auto segments = c_import_segments(import.module);
+            const auto& alias = segments.front();
+            const std::string pkg_prefix =
+                dep_subdir.empty() ? std::string("c_import_")
+                                   : ("c_import_" + dep_subdir.filename().string() + "_");
+            const auto id = pkg_prefix + alias;
+            if (const auto found = owner.dependencies.find(alias);
+                found != owner.dependencies.end() && found->second != id) {
+                std::string message = "[c-import.";
+                message += name;
+                message += "] module root '";
+                message += alias;
+                message += "' is also the alias of [dependencies] ";
+                message += alias;
+                fail("PKG0001", message);
+            }
+            const bool vendored = dep_subdir.empty() && c_import_is_vendored(owner.root, import);
+            fs::path output;
+            if (!dep_subdir.empty()) {
+                output = entry.root / state_dir_name(entry.root) / "c-import" / dep_subdir;
+                for (const auto& seg : segments) {
+                    output /= seg;
+                }
+                if (segments.size() == 1) {
+                    output /= "lib";
+                }
+                output += ".cx";
+            } else {
+                output = vendored ? c_import_vendored(owner.root, import)
+                                  : c_import_output(owner.root, import);
+            }
+            std::error_code error;
+            if (!fs::is_regular_file(output, error)) {
+                fail("PKG0002",
+                     "[c-import." + name +
+                         (vendored
+                              ? "] is not vendored; run " + std::string(invoked_brand_cli()) +
+                                    " bind-c --vendor"
+                              : "] is not generated yet; run " + std::string(invoked_brand_cli()) +
+                                    " build"));
+            }
+            if (!graph.packages.contains(id)) {
+                Package synthetic;
+                synthetic.id = id;
+                synthetic.name = alias;
+                synthetic.version = "0.0.0";
+                const auto state_dir = state_dir_name(entry.root);
+                fs::path mod_root = dep_subdir.empty()
+                                        ? (owner.root /
+                                           (vendored ? std::string("vendor") : state_dir) /
+                                           "c-import" / alias)
+                                        : (entry.root / state_dir / "c-import" / dep_subdir /
+                                           alias);
+                synthetic.root = fs::canonical(mod_root);
+                synthetic.logical_root = synthetic.root;
+                synthetic.source_root = synthetic.root;
+                if (segments.size() == 1) {
+                    synthetic.entry = fs::canonical(output);
+                }
+                graph.packages.emplace(id, std::move(synthetic));
+            } else if (segments.size() == 1) {
+                graph.packages.at(id).entry = fs::canonical(output);
+            }
+            owner.dependencies.emplace(alias, id);
+        }
+    };
+    std::vector<const CImport*> entry_all;
     for (const auto& [unused_name, import] : entry.c_imports) {
         (void)unused_name;
-        all.push_back(&import);
+        entry_all.push_back(&import);
     }
     for (const auto& import : extra) {
-        all.push_back(&import);
+        entry_all.push_back(&import);
     }
-    for (const auto* import_ptr : all) {
-        const auto& import = *import_ptr;
-        const auto& name = import.name;
-        const auto segments = c_import_segments(import.module);
-        const auto& alias = segments.front();
-        const auto id = "c_import_" + alias;
-        if (const auto found = entry.dependencies.find(alias);
-            found != entry.dependencies.end() && found->second != id) {
-            std::string message = "[c-import.";
-            message += name;
-            message += "] module root '";
-            message += alias;
-            message += "' is also the alias of [dependencies] ";
-            message += alias;
-            fail("PKG0001", message);
+    attach_for_pkg(entry, entry_all, {});
+    for (const auto& [pkg_id, dep_imports] : per_pkg_extra) {
+        if (pkg_id == graph.entry || dep_imports.empty() || !graph.packages.contains(pkg_id)) {
+            continue;
         }
-        // D792: a vendored module root reads every table under it from vendor/c-import.
-        const bool vendored = c_import_is_vendored(entry.root, import);
-        const auto output =
-            vendored ? c_import_vendored(entry.root, import) : c_import_output(entry.root, import);
-        std::error_code error;
-        if (!fs::is_regular_file(output, error)) {
-            fail("PKG0002",
-                 "[c-import." + name +
-                     (vendored ? "] is not vendored; run " + std::string(invoked_brand_cli()) +
-                                     " bind-c --vendor"
-                               : "] is not generated yet; run " + std::string(invoked_brand_cli()) +
-                                     " build"));
+        std::vector<const CImport*> ptrs;
+        ptrs.reserve(dep_imports.size());
+        for (const auto& item : dep_imports) {
+            ptrs.push_back(&item);
         }
-        if (!graph.packages.contains(id)) {
-            Package synthetic;
-            synthetic.id = id;
-            synthetic.name = alias;
-            synthetic.version = "0.0.0";
-            const auto state_dir = state_dir_name(entry.root);
-            synthetic.root = fs::canonical(
-                entry.root / (vendored ? std::string("vendor") : state_dir) / "c-import" / alias);
-            synthetic.logical_root = synthetic.root;
-            synthetic.source_root = synthetic.root;
-            if (segments.size() == 1) {
-                synthetic.entry = fs::canonical(output);
-            }
-            graph.packages.emplace(id, std::move(synthetic));
-        } else if (segments.size() == 1) {
-            graph.packages.at(id).entry = fs::canonical(output);
+        std::string safe_id;
+        safe_id.reserve(pkg_id.size());
+        for (char c : pkg_id) {
+            safe_id.push_back(((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                               (c >= '0' && c <= '9') || c == '_' || c == '-')
+                                  ? c
+                                  : '_');
         }
-        graph.packages.at(graph.entry).dependencies.emplace(alias, id);
+        attach_for_pkg(graph.packages.at(pkg_id), ptrs, fs::path("deps") / safe_id);
     }
 }
 std::vector<CSourceLock> read_c_source_lock(const fs::path& root) {
