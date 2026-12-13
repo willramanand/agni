@@ -178,10 +178,13 @@ fn main(): i32 {
     def test_trampolines_void_and_status_callbacks(self):
         src = """module main;
 import std::atomic::Atomic;
+import std::cell::Cell;
 import std::ffi::LocalStatusCallback;
 import std::ffi::LocalVoidCallback;
 import std::ffi::StatusCallback;
 import std::ffi::VoidCallback;
+import std::memory::core::InteriorMut;
+import std::shared::Shared;
 import std::sync::AtomicShared;
 import std::thread;
 
@@ -232,26 +235,34 @@ fn main(): i32 {
     });
     if ((move hs).join() != 43) { return 4; }
 
-    // 3. LocalVoidCallback & LocalStatusCallback (FnMut state + single drop)
+    // 3. LocalVoidCallback & LocalStatusCallback (!Transfer Cell/Shared captures + FnMut + single drop)
     let drops2 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
-    let mut_out = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let mut_out = Shared.new(InteriorMut.new(0));
     {
-        var acc: i32 = 1;
+        let local_cell = Cell<i32>.new(1);
         let tok2 = DropToken { drops: drops2.clone() };
         let mut_out_cb = mut_out.clone();
-        let lv = LocalVoidCallback.new(fn [move acc, move mut_out_cb, move tok2]() {
+        let lv = LocalVoidCallback.new(new fn [move local_cell, move mut_out_cb, move tok2]() {
             discard &tok2;
-            acc += 4;
-            mut_out_cb.get().store_explicit(acc, .release);
+            let next = local_cell.get() + 4;
+            local_cell.set(next);
+            unsafe {
+                let p = mut_out_cb.get().get_ptr();
+                *p = next;
+            }
         });
         c_invoke_void(lv.fn_ptr(), lv.ctx_ptr());
         c_invoke_void(lv.fn_ptr(), lv.ctx_ptr());
-        if (mut_out.get().load_explicit(.acquire) != 9) { return 5; }
+        unsafe {
+            let p = mut_out.get().get_ptr();
+            if (*p != 9) { return 5; }
+        }
 
-        var sum: c_int = 100;
-        let ls = LocalStatusCallback.new(fn [move sum](d: c_int): c_int {
-            sum += d;
-            return sum;
+        let cell_sum = Cell<c_int>.new(100);
+        let ls = LocalStatusCallback.new(new fn [move cell_sum](d: c_int): c_int {
+            let next = cell_sum.get() + d;
+            cell_sum.set(next);
+            return next;
         });
         if (c_invoke_status(ls.fn_ptr(), ls.ctx_ptr(), 5) != 105) { return 6; }
         if (c_invoke_status(ls.fn_ptr(), ls.ctx_ptr(), 20) != 125) { return 7; }
@@ -279,6 +290,94 @@ fn main(): i32 {
 }
 """
         self.build_and_run("null_ctx_abort", null_abort_src, expected_exit=3)
+
+        # Reentrant LocalVoidCallback & LocalStatusCallback abort cleanly via panic exit 3 (prevent &mut aliasing UB).
+        reentrant_void_src = """module main;
+import std::ffi::LocalVoidCallback;
+import std::memory::core::InteriorMut;
+import std::shared::Shared;
+
+struct CbTarget {
+    fp: extern C fn(void*);
+    ctx: void*;
+    has: bool;
+}
+
+fn main(): i32 {
+    let dummy = LocalVoidCallback.new(new fn() {});
+    let target = Shared.new(InteriorMut.new(CbTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
+    let t_cb = target.clone();
+    let lv = LocalVoidCallback.new(new fn [move t_cb]() {
+        var fp_opt: (extern C fn(void*))? = null;
+        var ctx_opt: void*? = null;
+        unsafe {
+            let p = t_cb.get().get_ptr();
+            if ((*p).has) {
+                fp_opt = (*p).fp;
+                ctx_opt = (*p).ctx;
+            }
+        }
+        if let f = fp_opt {
+            if let c = ctx_opt {
+                unsafe { f(c); }
+            }
+        }
+    });
+    unsafe {
+        let p = target.get().get_ptr();
+        (*p).fp = lv.fn_ptr();
+        (*p).ctx = lv.ctx_ptr();
+        (*p).has = true;
+    }
+    unsafe { (lv.fn_ptr())(lv.ctx_ptr()); }
+    return 0;
+}
+"""
+        self.build_and_run("reentrant_local_void_abort", reentrant_void_src, expected_exit=3)
+
+        reentrant_status_src = """module main;
+import std::ffi::LocalStatusCallback;
+import std::memory::core::InteriorMut;
+import std::shared::Shared;
+
+struct StTarget {
+    fp: extern C fn(void*, c_int): c_int;
+    ctx: void*;
+    has: bool;
+}
+
+fn main(): i32 {
+    let dummy = LocalStatusCallback.new(new fn(x: c_int): c_int => x);
+    let target = Shared.new(InteriorMut.new(StTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
+    let t_cb = target.clone();
+    let ls = LocalStatusCallback.new(new fn [move t_cb](x: c_int): c_int {
+        var fp_opt: (extern C fn(void*, c_int): c_int)? = null;
+        var ctx_opt: void*? = null;
+        unsafe {
+            let p = t_cb.get().get_ptr();
+            if ((*p).has) {
+                fp_opt = (*p).fp;
+                ctx_opt = (*p).ctx;
+            }
+        }
+        if let f = fp_opt {
+            if let c = ctx_opt {
+                unsafe { return f(c, x); }
+            }
+        }
+        return x;
+    });
+    unsafe {
+        let p = target.get().get_ptr();
+        (*p).fp = ls.fn_ptr();
+        (*p).ctx = ls.ctx_ptr();
+        (*p).has = true;
+    }
+    unsafe { discard (ls.fn_ptr())(ls.ctx_ptr(), 1); }
+    return 0;
+}
+"""
+        self.build_and_run("reentrant_local_status_abort", reentrant_status_src, expected_exit=3)
 
         # Calling C function pointer without unsafe -> E0830
         self.check_reject(

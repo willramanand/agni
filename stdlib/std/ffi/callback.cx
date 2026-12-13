@@ -155,6 +155,16 @@ struct StatusTrampolineState {
     release: DropRawFn;
 }
 
+struct LocalVoidState impl not Transfer {
+    func: (own FnMut())?;
+    busy: bool;
+}
+
+struct LocalStatusState impl not Transfer {
+    func: (own FnMut(c_int): c_int)?;
+    busy: bool;
+}
+
 fn box_value<T>(value: T): u8* {
     let size = memory_core::size_of<T>();
     var alloc_size = size;
@@ -202,20 +212,6 @@ fn call_shared_void<F: Fn() + Share + Transfer>(raw: u8*) {
     }
 }
 
-fn invoke_local_void<F: FnMut() + Transfer>(f: &mut F) {
-    f();
-}
-
-fn call_local_void<F: FnMut() + Transfer>(raw: u8*) {
-    /// SAFETY(raw-rw): `raw` points to an initialized `F` boxed for `LocalVoidCallback` on this thread.
-    unsafe {
-        let p = memory_core::transmute<PtrBox<F>>(raw);
-        var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, p, 1);
-        invoke_local_void<F>(&mut view[0]);
-    }
-}
-
 fn invoke_shared_status<F: Fn(c_int): c_int + Share + Transfer>(f: &F, arg: c_int): c_int {
     return f(arg);
 }
@@ -227,20 +223,6 @@ fn call_shared_status<F: Fn(c_int): c_int + Share + Transfer>(raw: u8*, arg: c_i
         let anchor: u8 = 0;
         let view = Slice.from_raw_parts(&anchor, p, 1);
         return invoke_shared_status<F>(&view[0], arg);
-    }
-}
-
-fn invoke_local_status<F: FnMut(c_int): c_int + Transfer>(f: &mut F, arg: c_int): c_int {
-    return f(arg);
-}
-
-fn call_local_status<F: FnMut(c_int): c_int + Transfer>(raw: u8*, arg: c_int): c_int {
-    /// SAFETY(raw-rw): `raw` points to an initialized `F` boxed for `LocalStatusCallback` on this thread.
-    unsafe {
-        let p = memory_core::transmute<PtrBox<F>>(raw);
-        var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, p, 1);
-        return invoke_local_status<F>(&mut view[0], arg);
     }
 }
 
@@ -293,6 +275,78 @@ export C fn clynx_std_ffi_cb_status(ctx: void*, arg: c_int): c_int {
     }
 }
 
+export C fn clynx_std_ffi_cb_local_void(ctx: void*) {
+    if (is_null_void_ptr(ctx)) {
+        assert(false, "ffi::callback: null context passed to local void C trampoline");
+        panic::exit_panicked();
+    }
+    /// SAFETY(raw-rw): Sole-thread `LocalVoidCallback` checks and sets `busy` before temporarily taking `func` out of `LocalVoidState`, aborting on reentrancy to prevent `&mut` aliasing.
+    unsafe {
+        let st = memory_core::transmute<PtrBox<LocalVoidState>>(ctx);
+        if ((*st).busy) {
+            assert(false, "ffi::callback: reentrant invocation of LocalVoidCallback");
+            panic::exit_panicked();
+        }
+        (*st).busy = true;
+        let func_ptr = &raw mut (*st).func;
+        var opt = func_ptr.read();
+        func_ptr.write(null);
+        if let fn_val = move opt {
+            var callable = move fn_val;
+            callable();
+            func_ptr.write(move callable);
+        }
+        (*st).busy = false;
+    }
+}
+
+export C fn clynx_std_ffi_cb_local_status(ctx: void*, arg: c_int): c_int {
+    if (is_null_void_ptr(ctx)) {
+        assert(false, "ffi::callback: null context passed to local status C trampoline");
+        panic::exit_panicked();
+    }
+    /// SAFETY(raw-rw): Sole-thread `LocalStatusCallback` checks and sets `busy` before temporarily taking `func` out of `LocalStatusState`, aborting on reentrancy to prevent `&mut` aliasing.
+    unsafe {
+        let st = memory_core::transmute<PtrBox<LocalStatusState>>(ctx);
+        if ((*st).busy) {
+            assert(false, "ffi::callback: reentrant invocation of LocalStatusCallback");
+            panic::exit_panicked();
+        }
+        (*st).busy = true;
+        let func_ptr = &raw mut (*st).func;
+        var opt = func_ptr.read();
+        func_ptr.write(null);
+        var res: c_int = 0;
+        if let fn_val = move opt {
+            var callable = move fn_val;
+            res = callable(arg);
+            func_ptr.write(move callable);
+        }
+        (*st).busy = false;
+        return res;
+    }
+}
+
+fn free_local_void_state(state: LocalVoidState*) {
+    let st_raw = state.cast<u8>();
+    /// SAFETY(alloc): Sole owner reads `LocalVoidState` once to drop `func` and frees `(size, align)`.
+    unsafe {
+        let st = state.read();
+        memory_core::free(st_raw, memory_core::size_of<LocalVoidState>(), memory_core::align_of<LocalVoidState>());
+        discard move st;
+    }
+}
+
+fn free_local_status_state(state: LocalStatusState*) {
+    let st_raw = state.cast<u8>();
+    /// SAFETY(alloc): Sole owner reads `LocalStatusState` once to drop `func` and frees `(size, align)`.
+    unsafe {
+        let st = state.read();
+        memory_core::free(st_raw, memory_core::size_of<LocalStatusState>(), memory_core::align_of<LocalStatusState>());
+        discard move st;
+    }
+}
+
 /// Thread-safe (`Transfer + Share`) heap-boxed C callback closure for `extern C fn(void*)`.
 pub struct VoidCallback {
     state: VoidTrampolineState*;
@@ -334,42 +388,43 @@ drop fn VoidCallback(self: &mut VoidCallback) {
     free_void_state(self.state);
 }
 
-/// Thread-pinned (`!Transfer`) heap-boxed C callback closure (`FnMut()`) for `extern C fn(void*)`.
+/// Thread-pinned (`!Transfer`) heap-boxed C callback closure (`own FnMut()`) for `extern C fn(void*)`.
+///
+/// Accepts `!Transfer` owned captures (such as `Cell` or `Shared`) and aborts if reentered
+/// while executing on the owning thread.
 pub struct LocalVoidCallback impl not Transfer {
-    state: VoidTrampolineState*;
+    state: LocalVoidState*;
 }
 
-/// Boxes mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
-pub fn LocalVoidCallback.new<F: FnMut() + Transfer>(f: F): Self {
-    let data = box_value<F>(move f);
-    let state_raw = box_value<VoidTrampolineState>(
-        VoidTrampolineState {
-            data: data,
-            call: call_local_void<F>,
-            release: drop_boxed<F>,
+/// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
+pub fn LocalVoidCallback.new(f: own FnMut()): Self {
+    let state_raw = box_value<LocalVoidState>(
+        LocalVoidState {
+            func: move f,
+            busy: false,
         }
     );
-    /// SAFETY(pun): `state_raw` was just allocated as `VoidTrampolineState` in `box_value`.
+    /// SAFETY(pun): `state_raw` was just allocated as `LocalVoidState` in `box_value`.
     unsafe {
-        return LocalVoidCallback { state: memory_core::transmute<PtrBox<VoidTrampolineState>>(state_raw) };
+        return LocalVoidCallback { state: memory_core::transmute<PtrBox<LocalVoidState>>(state_raw) };
     }
 }
 
 /// C-ABI trampoline function pointer (`extern C fn(void*)`) expecting `self.ctx_ptr()`.
 pub fn LocalVoidCallback.fn_ptr(self: &Self): extern C fn(void*) {
-    return clynx_std_ffi_cb_void;
+    return clynx_std_ffi_cb_local_void;
 }
 
 /// Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`.
 pub fn LocalVoidCallback.ctx_ptr(self: &Self): void* {
-    /// SAFETY(pun): Exposes heap `VoidTrampolineState*` as opaque `void*` valid while `self` lives.
+    /// SAFETY(pun): Exposes heap `LocalVoidState*` as opaque `void*` valid while `self` lives.
     unsafe {
         return memory_core::transmute<void*>(self.state);
     }
 }
 
 drop fn LocalVoidCallback(self: &mut LocalVoidCallback) {
-    free_void_state(self.state);
+    free_local_void_state(self.state);
 }
 
 /// Thread-safe (`Transfer + Share`) heap-boxed C callback closure for `extern C fn(void*, c_int): c_int`.
@@ -413,40 +468,41 @@ drop fn StatusCallback(self: &mut StatusCallback) {
     free_status_state(self.state);
 }
 
-/// Thread-pinned (`!Transfer`) heap-boxed C callback closure (`FnMut(c_int): c_int`).
+/// Thread-pinned (`!Transfer`) heap-boxed C callback closure (`own FnMut(c_int): c_int`).
+///
+/// Accepts `!Transfer` owned captures (such as `Cell` or `Shared`) and aborts if reentered
+/// while executing on the owning thread.
 pub struct LocalStatusCallback impl not Transfer {
-    state: StatusTrampolineState*;
+    state: LocalStatusState*;
 }
 
-/// Boxes mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
-pub fn LocalStatusCallback.new<F: FnMut(c_int): c_int + Transfer>(f: F): Self {
-    let data = box_value<F>(move f);
-    let state_raw = box_value<StatusTrampolineState>(
-        StatusTrampolineState {
-            data: data,
-            call: call_local_status<F>,
-            release: drop_boxed<F>,
+/// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
+pub fn LocalStatusCallback.new(f: own FnMut(c_int): c_int): Self {
+    let state_raw = box_value<LocalStatusState>(
+        LocalStatusState {
+            func: move f,
+            busy: false,
         }
     );
-    /// SAFETY(pun): `state_raw` was just allocated as `StatusTrampolineState` in `box_value`.
+    /// SAFETY(pun): `state_raw` was just allocated as `LocalStatusState` in `box_value`.
     unsafe {
-        return LocalStatusCallback { state: memory_core::transmute<PtrBox<StatusTrampolineState>>(state_raw) };
+        return LocalStatusCallback { state: memory_core::transmute<PtrBox<LocalStatusState>>(state_raw) };
     }
 }
 
 /// C-ABI trampoline function pointer (`extern C fn(void*, c_int): c_int`) expecting `self.ctx_ptr()`.
 pub fn LocalStatusCallback.fn_ptr(self: &Self): extern C fn(void*, c_int): c_int {
-    return clynx_std_ffi_cb_status;
+    return clynx_std_ffi_cb_local_status;
 }
 
 /// Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`.
 pub fn LocalStatusCallback.ctx_ptr(self: &Self): void* {
-    /// SAFETY(pun): Exposes heap `StatusTrampolineState*` as opaque `void*` valid while `self` lives.
+    /// SAFETY(pun): Exposes heap `LocalStatusState*` as opaque `void*` valid while `self` lives.
     unsafe {
         return memory_core::transmute<void*>(self.state);
     }
 }
 
 drop fn LocalStatusCallback(self: &mut LocalStatusCallback) {
-    free_status_state(self.state);
+    free_local_status_state(self.state);
 }
