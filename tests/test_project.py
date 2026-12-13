@@ -194,12 +194,13 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual([d['code'] for d in bad['diagnostics']],['PKG0001'],bad)
 
     def test_lto_thin_profile_flag_and_cache(self):
-        # R10.3: `[profile.release] lto = "thin"` and `--lto=thin` compile, link, execute,
-        # keep a distinct cache slot / thinlto-cache from non-LTO builds, and survive one-body
-        # rebuilds; invalid values are PKG0001.
+        # R10.3 / L4.7 A6: `[profile.release] lto = "full"` (and alias `"thin"`) plus
+        # `--lto=full` / `--lto=thin` compile, link, execute, share one distinct LTO cache slot /
+        # thinlto-cache isolated from non-LTO builds, survive one-body rebuilds, warn when using
+        # the `"thin"` alias in human mode, and reject invalid values with PKG0001.
         app=self.new('lto-app')
         manifest=app/'crux.toml'
-        manifest.write_text(manifest.read_text()+'\n[profile.release]\nlto = "thin"\n')
+        manifest.write_text(manifest.read_text()+'\n[profile.release]\nlto = "full"\n')
         pad='    // '+('x'*100)+'\n'
         helper=app/'src/helper.cx'
         helper.write_text('module helper;\npub fn compute(x: i32): i32 {\n'+pad*12+'    return x + 2;\n}\n')
@@ -215,11 +216,17 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(counters['cgus_built'],2,counters)
         lto_caches=list((app/'.crux/compiler/cache').glob('*/thinlto-cache'))
         self.assertEqual(len(lto_caches),1,lto_caches)
-        # Non-LTO build must not collide with ThinLTO bitcode objects in the cache.
+        # Alias `--lto=thin` shares the `full` LTO cache slot (no rebuild) and warns in human mode.
+        alias_run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline',
+                                  '--release','--lto=thin'],
+                                 capture_output=True,text=True,timeout=60*SLOW)
+        self.assertEqual(alias_run.returncode,0,(alias_run.stdout,alias_run.stderr))
+        self.assertIn('alias for "full"',alias_run.stderr)
+        # Non-LTO build must not collide with LTO bitcode objects in the cache.
         code,counters=build(42,'--lto=off')
         self.assertEqual(code,0)
         self.assertEqual(counters['cgus_reused'],0,counters)
-        # Switching back to ThinLTO reuses cached bitcode and hits no-op.
+        # Switching back to full LTO reuses cached bitcode and hits no-op.
         code,counters=build(42)
         self.assertEqual(code,0)
         self.assertEqual(counters['cgus_built'],0,counters)
@@ -229,23 +236,23 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(counters['cgus_built'],1,counters)
         self.assertEqual(counters['cgus_reused'],1,counters)
         self.assertEqual(list((app/'.crux/compiler/cache').glob('*/thinlto-cache')),lto_caches)
-        # `crux check --release` works with `[profile.release] lto = "thin"`, while CLI `--lto=thin` on check fails.
+        # `crux check --release` works with `[profile.release] lto = "full"`, while CLI `--lto=full` on check fails.
         self.invoke('check','--manifest-path',manifest,'--offline','--release')
-        bad_check=self.invoke('check','--manifest-path',manifest,'--offline','--lto=thin',expected=1)
+        bad_check=self.invoke('check','--manifest-path',manifest,'--offline','--lto=full',expected=1)
         self.assertEqual([d['code'] for d in bad_check['diagnostics']],['PKG0001'],bad_check)
         # Invalid lto values in manifest / CLI are PKG0001.
-        for flag in ('--lto=','--lto=full','--lto=fat'):
+        for flag in ('--lto=','--lto=fat'):
             with self.subTest(flag=flag):
                 bad=self.invoke('build','--manifest-path',manifest,'--offline','--release',flag,expected=1)
                 self.assertEqual([d['code'] for d in bad['diagnostics']],['PKG0001'],bad)
-        written='lto = "thin"'
-        for value in ('"full"','"fat"','1','true'):
+        written='lto = "full"'
+        for value in ('"fat"','1','true'):
             with self.subTest(value=value):
                 manifest.write_text(manifest.read_text().replace(written,f'lto = {value}'))
                 written=f'lto = {value}'
                 bad=self.invoke('build','--manifest-path',manifest,'--offline','--release',expected=1)
                 self.assertEqual([d['code'] for d in bad['diagnostics']],['PKG0001'],bad)
-                self.assertIn('lto must be "off" or "thin"',bad['diagnostics'][0]['message'])
+                self.assertIn('lto must be "off", "full" or "thin"',bad['diagnostics'][0]['message'])
 
     def test_release_body_edit_reaches_a_transitive_copy(self):
         # P2 a3 (D-P2.30): main's CGU copies mid::get, whose copy pulls in leaf::value (two
@@ -322,9 +329,8 @@ class ProjectTests(unittest.TestCase):
         '    h = h ^ (digits << 32) ^ spaces;\n    h = h ^ (h >> 33);\n    h = h *% 0xff51afd7ed558ccd;\n'
         '    h = h ^ (h >> 33);\n    return h;\n}\n')
 
-    @unittest.expectedFailure # G0.3 A4 (loop-hot copies) makes it pass
     def test_xpkg_inline_dep_loop_helper_is_copied(self):
-        # xpkg-inline.md §2.2 scan_p: a 793 B dep helper called in a loop stays an external
+        # G0.3 A4 (loop-hot copies) copies `scan_mix` into the caller CGU (xpkg-inline.md §2.2).
         # call (1.34x slower than the same-module twin).
         self.assertGreater(len(self.XPKG_SCAN_MIX),700)
         undefined=self.xpkg_inline_undefined(self.XPKG_SCAN_MIX,
@@ -495,9 +501,9 @@ class ProjectTests(unittest.TestCase):
         (app/'src/caller.cx').write_text('module caller;\nimport heavy;\n'
             '@codegen::noinline pub fn b(): i32 {\n    return heavy::big();\n}\n')
         timings=self.root/'copy-timings.json'
-        def build(small,big,hint='noinline '):
+        def build(small,big,hint='@codegen::noinline '):
             (app/'src/engine.cx').write_text(f'module engine;\npub fn small(): i32 {{\n    return {small};\n}}\n')
-            (app/'src/heavy.cx').write_text(f'module heavy;\npub {hint}fn big(): i32 {{\n    return {big};\n}}\n')
+            (app/'src/heavy.cx').write_text(f'module heavy;\n{hint}pub fn big(): i32 {{\n    return {big};\n}}\n')
             self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release','--timings',timings)
             exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'copy-app'))
             built=json.loads(timings.read_text())['counters']['cgus_built']
@@ -531,7 +537,7 @@ class ProjectTests(unittest.TestCase):
         def write(name,text):
             for app in apps.values():
                 (app/'src'/name).write_text(text)
-        write('other.cx','module other;\npub @codegen::noinline fn heavy(seed: u64): u64 {\n'
+        write('other.cx','module other;\n@codegen::noinline pub fn heavy(seed: u64): u64 {\n'
               '    var total: u64 = seed;\n'+big+'\n    return total % 7;\n}\n')
         write('copier.cx','module copier;\nimport engine;\n'
               '@codegen::noinline pub fn a(): i32 {\n    return engine::small();\n}\n')
@@ -3227,7 +3233,7 @@ class ProjectTests(unittest.TestCase):
         library=self.new('import-library',True)
         self.invoke('add','first','--path',library,'--manifest-path',app/'crux.toml')
         self.invoke('add','second','--path',library,'--manifest-path',app/'crux.toml')
-        (library/'src/lib.cx').write_text('module lib; pub struct Value{pub n:i32;} pub fn take(v:Value):i32{return v.n;} pub const count:i32=42;')
+        (library/'src/lib.cx').write_text('module lib; pub struct Value impl Copy{pub n:i32;} pub fn take(v:Value):i32{return v.n;} pub const count:i32=42;')
         (library/'src/other.cx').write_text('module other; pub fn extra():i32{return 0;}')
         (app/'src/main.cx').write_text('module main; import first::Value; import second::lib::take; import first::count as answer; import first::other::extra; fn main():i32{let v:Value={n:answer};if(take(v)==42){return extra();}return 1;}')
         locked=(app/'crux.lock').read_bytes()
@@ -3576,11 +3582,11 @@ class ProjectTests(unittest.TestCase):
             'pub import types::ORIGIN;\npub import types::KIND;\n'
             'pub fn area(): i32 { return geometry::side() * geometry::side(); }\n')
         (package/'src/types.cx').write_text('module types;\n'
-            'pub enum Format { unknown, rgba8, bgra8 }\npub struct P { pub x: f32; pub y: f32; }\n'
+            'pub enum Format impl Copy { unknown, rgba8, bgra8 }\npub struct P impl Copy { pub x: f32; pub y: f32; }\n'
             'pub const CLEAR: f32[4] = [-1.0, -1.0, -1.0, -1.0];\npub const PAIR: f64[2] = [0.5, 2.5];\n'
             'pub const GRID: f32[2][2] = [[1.0, 2.0], [3.0, 4.0]];\n'
             'pub const ORIGIN: P = P { x: 1.5, y: -2.0 };\npub const KIND: Format = Format.bgra8;\n'
-            'pub struct ViewDesc { pub format: Format = Format.rgba8; pub mip: u32 = 1;'
+            'pub struct ViewDesc impl Copy { pub format: Format = Format.rgba8; pub mip: u32 = 1;'
             ' pub clear: f32[4] = CLEAR; pub at: P = ORIGIN; }\n'
             'pub fn check(f: Format): i32 { return match f { .unknown => 1, .rgba8 => 2, .bgra8 => 3, }; }\n')
         (package/'tests/smoke.cx').write_text('module smoke;\nimport shapes;\nimport shapes::CLEAR;\n'
@@ -6808,7 +6814,7 @@ fn main(): i32 {
         (app / 'src/ann.cx').write_text(
             'module ann;\n'
             '@meta::annotation("field")\n'
-            'pub struct Range { pub min: i32; pub max: i32; }\n',
+            'pub struct Range impl Copy { pub min: i32; pub max: i32; }\n',
             encoding='utf-8',
         )
         (app / 'src/iface.cx').write_text(

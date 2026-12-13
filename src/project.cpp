@@ -1057,11 +1057,12 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                     continue;
                 }
                 if (field.str() == "lto") {
-                    // R10.3: `"off"` or `"thin"`; value never echoed.
+                    // R10.3 / L4.7 A6: `"off"`, `"full"`, or alias `"thin"`; value never echoed.
                     const auto* text = value.as_string();
-                    if (!text || (text->get() != "off" && text->get() != "thin")) {
+                    if (!text || (text->get() != "off" && text->get() != "full" &&
+                                  text->get() != "thin")) {
                         fail("PKG0001", "[profile." + std::string(name.str()) +
-                                            "] lto must be \"off\" or \"thin\"");
+                                            "] lto must be \"off\", \"full\" or \"thin\"");
                     }
                     (dev ? package.lto_dev : package.lto_release) = text->get();
                     continue;

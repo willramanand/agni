@@ -52,6 +52,11 @@ Useful options:
   objects for any [supported profile](12-targets.md). Only the host profile
   links an executable.
 - `-j N`: codegen threads (default one per hardware thread).
+- `--lto=off|full`: enable whole-program LLVM bitcode LTO on optimizing builds (`--opt-level >= 1`
+  or `--release`); default `off`. (`--lto=thin` is accepted as a temporary alias with a warning
+  until true ThinLTO ships; bitcode is emitted without a summary index.) In `clynx.toml`, set
+  `lto = "full"` (or alias `"thin"`) under `[profile.release]` or `[profile.dev]`; `[profile.release]`
+  defaults to `lto = "off"` so cross-package AST inlining keeps rebuilds fast.
 - `--progress=auto|always|never`: live stage progress on stderr (see Progress below).
 
 ### More than one file
@@ -242,6 +247,8 @@ The site is plain files: open `build/doc/index.html` in a browser, no server or 
 
 - `crux doc --out DIR`: write the site to `DIR` instead.
 - `crux doc --open`: open `index.html` in the default browser when done.
+- `crux doc --check-conventions` / `cruxc doc FILE --check-conventions` (also on `check`):
+  enforce constructor allocation conventions (`LD040`).
 
 Pages: an overview (package name, version from `crux.toml`, module list), one page per module and per
 struct / enum, an A-Z list of all items (`all.html`), a search box (hidden when JavaScript is off) and

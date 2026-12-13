@@ -621,6 +621,110 @@ fn main(): void {
         self.assertNotEqual(chk_bad.returncode, 0, (chk_bad.stdout, chk_bad.stderr))
         self.assertIn("LD040", chk_bad.stdout + chk_bad.stderr)
 
+        # Verify direct compiler CLI passthrough: `clynxc doc --check-conventions` and
+        # `clynxc check --check-conventions` (and build refusal E0005).
+        cc_doc_clean = subprocess.run(
+            [
+                str(CLYNXC),
+                "doc",
+                str(clean_dir / "src" / "main.cx"),
+                "--check-conventions",
+                "--out",
+                str(clean_dir / "cc-doc.json"),
+                "--cache-root",
+                str(clean_dir / ".clynx" / "cc-cache"),
+            ],
+            cwd=clean_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(cc_doc_clean.returncode, 0, (cc_doc_clean.stdout, cc_doc_clean.stderr))
+        self.assertTrue((clean_dir / "cc-doc.json").exists())
+
+        cc_doc_bad = subprocess.run(
+            [
+                str(CLYNXC),
+                "doc",
+                str(bad_dir / "src" / "main.cx"),
+                "--check-conventions",
+                "--out",
+                str(bad_dir / "cc-doc.json"),
+                "--cache-root",
+                str(bad_dir / ".clynx" / "cc-cache"),
+            ],
+            cwd=bad_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(cc_doc_bad.returncode, 0, (cc_doc_bad.stdout, cc_doc_bad.stderr))
+        cc_doc_out = cc_doc_bad.stdout + cc_doc_bad.stderr
+        self.assertIn("LD040", cc_doc_out, cc_doc_out)
+        for bad_ctor in ("BadCache.new", "HiddenHeap.new", "BadShared.new", "BadGeneric.new"):
+            self.assertIn(bad_ctor, cc_doc_out, cc_doc_out)
+
+        cc_chk_clean = subprocess.run(
+            [
+                str(CLYNXC),
+                "check",
+                str(clean_dir / "src" / "main.cx"),
+                "--check-conventions",
+                "--cache-root",
+                str(clean_dir / ".clynx" / "cc-cache"),
+            ],
+            cwd=clean_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(cc_chk_clean.returncode, 0, (cc_chk_clean.stdout, cc_chk_clean.stderr))
+
+        cc_chk_bad = subprocess.run(
+            [
+                str(CLYNXC),
+                "check",
+                str(bad_dir / "src" / "main.cx"),
+                "--check-conventions",
+                "--format",
+                "json",
+                "--cache-root",
+                str(bad_dir / ".clynx" / "cc-cache"),
+            ],
+            cwd=bad_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(cc_chk_bad.returncode, 0, (cc_chk_bad.stdout, cc_chk_bad.stderr))
+        chk_payload = json.loads(cc_chk_bad.stdout)
+        self.assertIn("LD040", [d["code"] for d in chk_payload["diagnostics"]], chk_payload)
+
+        cc_build_bad = subprocess.run(
+            [
+                str(CLYNXC),
+                "build",
+                str(clean_dir / "src" / "main.cx"),
+                "--check-conventions",
+                "--format",
+                "json",
+                "--cache-root",
+                str(clean_dir / ".clynx" / "cc-cache"),
+            ],
+            cwd=clean_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(cc_build_bad.returncode, 0, (cc_build_bad.stdout, cc_build_bad.stderr))
+        build_payload = json.loads(cc_build_bad.stdout)
+        self.assertEqual([d["code"] for d in build_payload["diagnostics"]], ["E0005"], build_payload)
+
 
 if __name__ == "__main__":
     arg = Path(sys.argv.pop(1)).resolve(strict=True)

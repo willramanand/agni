@@ -156,10 +156,13 @@ void help() {
     const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Clynx";
     std::cout << title << " " CRUX_COMPILER_VERSION " (LLVM " CRUX_LLVM_VERSION ")\n"
               << "  " << cc
-              << " check FILE.cx [--format json] [--doc-check] [--lint] [--deny-warnings] "
+              << " check FILE.cx [--format json] [--doc-check] [--check-conventions] [--lint] "
+                 "[--deny-warnings] [--std-root DIR]\n"
+              << "  " << cc
+              << " doc FILE.cx [--format json] [--out PATH.json] [--check-conventions] "
                  "[--std-root DIR]\n"
-              << "  " << cc << " doc FILE.cx [--format json] [--out PATH.json] [--std-root DIR]\n"
-              << "  " << cc << " doc FILE.cx --format html --out DIR [--std-root DIR]\n"
+              << "  " << cc
+              << " doc FILE.cx --format html --out DIR [--check-conventions] [--std-root DIR]\n"
               << "  " << cc << " build FILE.cx [-o PATH] [--release] [--format json]\n"
               << "  " << cc << " check|build FILE.cx --format json --diagnostics-version 1.1|1.2\n"
               << "  " << cc << " run FILE.cx [--release]\n"
@@ -167,8 +170,8 @@ void help() {
               << " build|run FILE.cx [--opt-level=0|1|2|3] (default 0, 2 with --release; "
                  "1 = fast-dev, 3 = O3)\n"
               << "  " << cc
-              << " build|run FILE.cx [--lto=off|thin] (ThinLTO bitcode + cross-CGU link; "
-                 "optimizing builds)\n"
+              << " build|run FILE.cx [--lto=off|full] (whole-program LLVM bitcode LTO; "
+                 "--lto=thin accepted as alias until true ThinLTO ships; optimizing builds)\n"
               << "  " << cc
               << " build|run FILE.cx [--backend=auto|fast|llvm] (O0 codegen backend; default "
                  "auto = fast x86_64 with LLVM fallback; CLYNX_BACKEND)\n"
@@ -495,8 +498,8 @@ void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
 } // namespace
 static int run_compiler(int argc, char** argv) {
     bool json = false, release = false, trace_resources = false, error_traces = false,
-         emit_llvm = false, emit_obj = false, doc_check = false, lint_check = false,
-         deny_warnings = false;
+         emit_llvm = false, emit_obj = false, doc_check = false, check_conventions = false,
+         lint_check = false, deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
         std_root, layout_path;
@@ -637,6 +640,8 @@ static int run_compiler(int argc, char** argv) {
                 release = true;
             } else if (arg == "--doc-check") {
                 doc_check = true;
+            } else if (arg == "--check-conventions") {
+                check_conventions = true;
             } else if (arg == "--lint") {
                 lint_check = true;
             } else if (arg == "--deny-warnings") {
@@ -759,8 +764,12 @@ static int run_compiler(int argc, char** argv) {
                 opt_level = level[0] - '0';
             } else if (arg.starts_with("--lto=")) {
                 lto = arg.substr(6);
-                if (lto != "off" && lto != "thin") {
-                    source.fail("E0005", "--lto must be off or thin", {0, 0});
+                if (lto != "off" && lto != "full" && lto != "thin") {
+                    source.fail("E0005", "--lto must be off or full", {0, 0});
+                }
+                if (lto == "thin" && !json) {
+                    std::cerr << "warning: --lto=thin runs full LTO (alias for --lto=full until "
+                                 "true ThinLTO ships)\n";
                 }
             } else if (arg.starts_with("--backend=")) {
                 backend = arg.substr(10);
@@ -973,6 +982,13 @@ static int run_compiler(int argc, char** argv) {
                             " check FILE --doc-check)",
                         {0, 0});
         }
+        if (check_conventions && command != "check") {
+            source.fail("E0005",
+                        "--check-conventions is a doc/check option (" +
+                            std::string(invoked_brand_compiler()) +
+                            " doc|check FILE --check-conventions)",
+                        {0, 0});
+        }
         if (lint_check && command != "check") {
             source.fail("E0005",
                         "--lint is a check option (" + std::string(invoked_brand_compiler()) +
@@ -1083,8 +1099,8 @@ static int run_compiler(int argc, char** argv) {
         // P2 a6: every code-generation choice (CGU strategy + copies, runtime variant, keys,
         // recipe) follows the level, not the profile.
         const bool optimize = opt_level > 0;
-        const bool thin_lto = (lto == "thin") && optimize;
-        const std::string lto_key = thin_lto ? std::string("thin") : std::string();
+        const bool thin_lto = (lto == "full" || lto == "thin") && optimize;
+        const std::string lto_key = thin_lto ? std::string("full") : std::string();
         const bool dev_shared_deps_active =
             resolve_dev_shared_deps(dev_shared_deps_flag, opt_level, library_kind, sanitize,
                                     no_incremental, false, *selected);
@@ -1536,7 +1552,7 @@ static int run_compiler(int argc, char** argv) {
             daemon_is_server_process() && (command == "build" || command == "check") &&
             !syntax_failed && !no_incremental && !summaries_retry() && fault == IrFault::None &&
             !library && !test_build && !bench_build && !emit_llvm && !emit_obj &&
-            layout_path.empty() && !lint_check && !doc_check && !doc_command && !fuzzer &&
+            layout_path.empty() && !lint_check && !doc_check && !check_conventions && !doc_command && !fuzzer &&
             panic_gate.entries.empty() && panic_gate.allowlist_path.empty() &&
             test_modules_path.empty() && !environment_value("CRUX_INTERNAL_BORROW_FACTS") &&
             module.embeds.empty() && !root_has_async && !root_has_conds;
@@ -1929,7 +1945,7 @@ static int run_compiler(int argc, char** argv) {
         const bool std_snapshot_want =
             !used_warm_program && std_snapshot_enabled() && !no_incremental && !summaries_retry() &&
             !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
-            !doc_check && !doc_command && !environment_value("CRUX_INTERNAL_BORROW_FACTS");
+            !doc_check && !check_conventions && !doc_command && !environment_value("CRUX_INTERNAL_BORROW_FACTS");
         fs::path std_root_canon;
         Digest std_snap_ctx_digest{};
         Digest std_snap_key{};
@@ -1971,7 +1987,7 @@ static int run_compiler(int argc, char** argv) {
         const auto summary_size_file = fs::absolute(cache_root / request_slot / "summaries.size");
         if (!used_warm_program && command != "check" && !(optimize && o2_cgus() == O2Cgus::whole) &&
             !emit_obj && !emit_llvm && fault == IrFault::None && !library && header_path.empty() &&
-            layout_path.empty() && !lint_check && !doc_check && !doc_command && !fuzzer &&
+            layout_path.empty() && !lint_check && !doc_check && !check_conventions && !doc_command && !fuzzer &&
             panic_gate.entries.empty() && panic_gate.allowlist_path.empty() &&
             test_modules_path.empty() && !environment_value("CRUX_INTERNAL_BORROW_FACTS") &&
             environment_value("CRUX_INTERNAL_SUMMARIES") != "off") {
@@ -2380,6 +2396,18 @@ static int run_compiler(int argc, char** argv) {
             // Opt-in (D309): plain checks and builds never build doc data.
             active = "docs";
             for (auto& d : doc::check_docs(program, std_root)) {
+                (d.code.starts_with('W') ? source.warnings : source.diagnostics)
+                    .push_back(std::move(d));
+            }
+            if (!source.diagnostics.empty()) {
+                throw Stop{};
+            }
+            checks[active] = "passed";
+            active.clear();
+        }
+        if (check_conventions) {
+            active = "conventions";
+            for (auto& d : doc::check_conventions(program, std_root)) {
                 (d.code.starts_with('W') ? source.warnings : source.diagnostics)
                     .push_back(std::move(d));
             }

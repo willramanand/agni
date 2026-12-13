@@ -2391,8 +2391,8 @@ void help() {
         << " build|run|test [--opt-level=0|1|2|3]  (1 = fast-dev, 3 = O3; default: "
            "[profile.dev|release] opt-level, else dev 0, release 2)\n"
         << "  " << cli
-        << " build|run|test [--lto=off|thin]  (default: [profile.dev|release] lto, else "
-           "off)\n"
+        << " build|run|test [--lto=off|full]  (default: [profile.dev|release] lto, else off; "
+           "thin = full alias)\n"
         << "  " << cli
         << " build|run|test [--sanitize=none|address]  (default: [profile.dev|release] "
            "sanitize, else none; "
@@ -2873,8 +2873,8 @@ int run_project(int argc, char** argv) {
                 }
             } else if (arg.starts_with("--lto=")) {
                 lto = arg.substr(6);
-                if (lto != "off" && lto != "thin") {
-                    throw cp::Error("PKG0001", "--lto takes off or thin");
+                if (lto != "off" && lto != "full" && lto != "thin") {
+                    throw cp::Error("PKG0001", "--lto takes off, full or thin");
                 }
             } else if (arg.starts_with("--backend=")) {
                 backend = arg.substr(10);
@@ -3674,8 +3674,15 @@ int run_project(int argc, char** argv) {
             const std::string lto_mode = !lto.empty()            ? lto
                                          : !manifest_lto.empty() ? manifest_lto
                                                                  : "off";
+            if (lto_mode == "thin" && !report.json && !quiet) {
+                const std::lock_guard<std::mutex> lock(verbose_mu);
+                const crux::progress::Hold quiet_progress;
+                std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
+                             "ThinLTO ships)\n";
+            }
             const std::string effective_lto =
-                (lto_mode == "thin" && opt >= 1) ? "thin" : std::string();
+                ((lto_mode == "full" || lto_mode == "thin") && opt >= 1) ? "full"
+                                                                         : std::string();
             // H1.5 slice 5c: the same order for the sanitizer set; default off. `check` never
             // forwards it (cruxc check: E0005), like a manifest debug level (D505).
             const auto& manifest_sanitize =
