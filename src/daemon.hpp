@@ -60,6 +60,7 @@ struct DaemonStatus {
     uint64_t requests_served = 0;
     uint64_t rss_mib = 0;
     uint64_t cache_entries = 0;
+    uint64_t daemon_snapshot_mem_hit = 0;
     std::string build_id;
     std::string endpoint;
 };

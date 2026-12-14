@@ -117,6 +117,70 @@ struct CachedSummaryReach {
     SummaryReachMap reach;
 };
 
+struct CachedStdSnapshot {
+    std::shared_ptr<const StdSnapshot> snapshot;
+};
+
+struct CachedPackageSnapshot {
+    FileStatMeta stat{};
+    int64_t stored_at_ns = 0;
+    Digest content_digest{};
+    std::shared_ptr<const PackageSnapshot> snapshot;
+};
+
+size_t estimate_std_snapshot_bytes(const StdSnapshot& snap) {
+    size_t total = sizeof(StdSnapshot) + snap.raw_view().size() + 256;
+    for (const auto& u : snap.units) {
+        total += sizeof(StdSnapshotUnitIndex) + u.module_name.size() + u.rel_path.size() +
+                 u.runtime_path.size() + u.dep_modules.size() * 32 + 64;
+    }
+    for (const auto& r : snap.export_routes) {
+        total += sizeof(StdSnapshotExportRoute) + r.from_module.size() + r.symbol_name.size() +
+                 r.target_module.size() + r.target_symbol.size() +
+                 r.hops.size() * (sizeof(StdSnapshotExportHop) + 48) + 64;
+    }
+    if (snap.decoded_prog_tables) {
+        total += snap.prog_size * 2 + 1024;
+    }
+    return total;
+}
+
+size_t estimate_package_snapshot_bytes(const PackageSnapshot& snap) {
+    size_t total = sizeof(PackageSnapshot) + snap.package_id.size() +
+                   snap.upstream_deps.size() * (sizeof(PackageSnapshotDep) + 32);
+    total += estimate_std_snapshot_bytes(snap.bundle);
+    return total;
+}
+
+std::string std_snapshot_mem_key(const Digest& secret, const Digest& expected_context_digest,
+                                 const Digest& content_mac, size_t byte_size) {
+    std::string key;
+    key.reserve(hash_size * 3 + sizeof(uint64_t));
+    key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
+    key.append(reinterpret_cast<const char*>(expected_context_digest.data()),
+               expected_context_digest.size());
+    key.append(reinterpret_cast<const char*>(content_mac.data()), content_mac.size());
+    const auto sz = static_cast<uint64_t>(byte_size);
+    key.append(reinterpret_cast<const char*>(&sz), sizeof(sz));
+    return key;
+}
+
+std::string pkg_snapshot_mem_key(const fs::path& canonical_path, const Digest& secret,
+                                 std::string_view expected_package_id,
+                                 const Digest& expected_context_digest) {
+    const std::string path_str = canonical_path.generic_string();
+    std::string key;
+    key.reserve(path_str.size() + 2 + hash_size * 2 + expected_package_id.size());
+    key.append(path_str);
+    key.push_back('\0');
+    key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
+    key.append(expected_package_id.data(), expected_package_id.size());
+    key.push_back('\0');
+    key.append(reinterpret_cast<const char*>(expected_context_digest.data()),
+               expected_context_digest.size());
+    return key;
+}
+
 struct CacheState {
     std::mutex sources_mu;
     DaemonLru<std::string, CachedModuleSource> sources{module_source_cache_max_entries,
@@ -134,6 +198,12 @@ struct CacheState {
     // MiB.
     DaemonLru<std::string, std::unique_ptr<WarmProgramEntry>> programs{4, size_t{384} << 20};
 
+    std::mutex snapshot_mu;
+    // Bounded decoded snapshot caches for `std.cxmod` (16 entries / 64 MiB) and `.cxpkgmod`
+    // (48 entries / 64 MiB) so warm daemon requests reuse decoded tables without disk re-parse.
+    DaemonLru<std::string, CachedStdSnapshot> std_snapshots{16, size_t{64} << 20};
+    DaemonLru<std::string, CachedPackageSnapshot> pkg_snapshots{48, size_t{64} << 20};
+
     std::mutex hooks_mu;
     std::vector<DaemonExtraEvictHook> extra_evict_hooks;
 };
@@ -142,6 +212,8 @@ std::atomic<bool> g_request_hit{false};
 std::atomic<uint64_t> g_ast_reuse_count{0};
 std::atomic<uint64_t> g_ast_miss_count{0};
 std::atomic<uint64_t> g_ast_corrupt_fallback_count{0};
+std::atomic<uint64_t> g_snapshot_mem_hit_count{0};
+std::atomic<uint64_t> g_snapshot_mem_miss_count{0};
 std::mutex g_ast_trace_mu;
 
 bool ast_trace_enabled() {
@@ -150,6 +222,25 @@ bool ast_trace_enabled() {
     }
     const auto v = environment_value("CLYNX_DAEMON_AST_TRACE");
     return v && *v == "1";
+}
+
+bool snapshot_trace_enabled() {
+    if (!daemon_is_server_process()) {
+        return false;
+    }
+    const auto v = environment_value("CLYNX_DAEMON_SNAPSHOT_TRACE");
+    if (v && *v == "1") {
+        return true;
+    }
+    return ast_trace_enabled();
+}
+
+void trace_snapshot_line(std::string_view line) {
+    if (!snapshot_trace_enabled()) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(g_ast_trace_mu);
+    std::cerr << line << '\n';
 }
 
 std::string ast_fault_mode() {
@@ -789,6 +880,207 @@ void daemon_store_warm_program(std::unique_ptr<WarmProgramEntry> entry) {
     state().programs.put(key, std::move(entry), bytes);
 }
 
+// --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
+
+std::optional<StdSnapshot> daemon_lookup_std_snapshot(const Digest& secret,
+                                                      const Digest& expected_context_digest,
+                                                      const Digest& content_mac, size_t byte_size) {
+    if (!daemon_is_server_process()) {
+        return std::nullopt;
+    }
+    const std::string key =
+        std_snapshot_mem_key(secret, expected_context_digest, content_mac, byte_size);
+    std::shared_ptr<const StdSnapshot> hit_snap;
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        if (auto* entry = state().std_snapshots.get(key)) {
+            hit_snap = entry->snapshot;
+        }
+    }
+    if (hit_snap) {
+        const uint64_t hits = g_snapshot_mem_hit_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        daemon_note_cache_hit();
+        trace_snapshot_line("daemon-snapshot hit kind=std bytes=" + std::to_string(byte_size) +
+                            " daemon_snapshot_mem_hit=" + std::to_string(hits));
+        return *hit_snap;
+    }
+    const uint64_t misses = g_snapshot_mem_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    trace_snapshot_line("daemon-snapshot miss kind=std reason=not_cached misses=" +
+                        std::to_string(misses));
+    return std::nullopt;
+}
+
+void daemon_store_std_snapshot(const Digest& secret, const Digest& expected_context_digest,
+                               const Digest& content_mac, size_t byte_size,
+                               const StdSnapshot& snapshot) {
+    if (!daemon_is_server_process()) {
+        return;
+    }
+    const std::string key =
+        std_snapshot_mem_key(secret, expected_context_digest, content_mac, byte_size);
+    const size_t est_bytes = estimate_std_snapshot_bytes(snapshot);
+    CachedStdSnapshot item;
+    item.snapshot = std::make_shared<const StdSnapshot>(snapshot);
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        state().std_snapshots.put(key, std::move(item), est_bytes);
+    }
+    trace_snapshot_line("daemon-snapshot store kind=std bytes=" + std::to_string(est_bytes));
+}
+
+bool daemon_lookup_package_snapshot(const fs::path& file, const Digest& secret,
+                                    std::string_view expected_package_id,
+                                    const Digest& expected_context_digest, size_t max_bytes,
+                                    PackageSnapshotLookup& out) {
+    out = PackageSnapshotLookup{};
+    if (!daemon_is_server_process()) {
+        return false;
+    }
+    std::error_code ec;
+    const fs::path canon = fs::weakly_canonical(file, ec);
+    const fs::path& key_path = ec ? file : canon;
+    const auto cur_stat = query_file_stat(key_path);
+    if (!cur_stat) {
+        return false;
+    }
+    out.stat = *cur_stat;
+    if (cur_stat->size > max_bytes) {
+        return false;
+    }
+    const std::string key =
+        pkg_snapshot_mem_key(key_path, secret, expected_package_id, expected_context_digest);
+
+    CachedPackageSnapshot cached;
+    bool found = false;
+    bool stat_exact = false;
+    std::string miss_reason = "not_cached";
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        if (auto* entry = state().pkg_snapshots.get(key)) {
+            if (entry->stat == *cur_stat) {
+                cached = *entry;
+                found = true;
+                stat_exact = true;
+            } else if (entry->stat.size == cur_stat->size) {
+                cached = *entry;
+                found = true;
+                stat_exact = false;
+            } else {
+                state().pkg_snapshots.erase(key);
+                miss_reason = "size_changed";
+            }
+        }
+    }
+    if (!found || !cached.snapshot) {
+        const uint64_t misses =
+            g_snapshot_mem_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        trace_snapshot_line("daemon-snapshot miss kind=pkg path=" + key_path.generic_string() +
+                            " reason=" + miss_reason + " misses=" + std::to_string(misses));
+        return false;
+    }
+
+    const int64_t now_ns = wall_now_ns();
+    if (stat_exact && stat_outside_racy_window(*cur_stat, cached.stored_at_ns) &&
+        stat_outside_racy_window(*cur_stat, now_ns)) {
+        const uint64_t hits = g_snapshot_mem_hit_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        daemon_note_cache_hit();
+        trace_snapshot_line("daemon-snapshot hit kind=pkg path=" + key_path.generic_string() +
+                            " fast_stat=1 daemon_snapshot_mem_hit=" + std::to_string(hits));
+        out.hit = true;
+        out.snapshot = *cached.snapshot;
+        return true;
+    }
+
+    // Inside the 2-second racily-clean window or mtime/ctime touched with same size: read once and
+    // verify exact BLAKE3 content digest before trusting cache.
+    auto raw = read_regular_cache_file(key_path, "package snapshot file", max_bytes);
+    const auto post_stat = query_file_stat(key_path);
+    if (!raw) {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        state().pkg_snapshots.erase(key);
+        return false;
+    }
+    const Digest disk_digest = hash_bytes(*raw);
+    if (digest_equal(disk_digest, cached.content_digest)) {
+        if (post_stat && *post_stat == *cur_stat) {
+            const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+            if (auto* entry = state().pkg_snapshots.get(key)) {
+                if (digest_equal(entry->content_digest, disk_digest)) {
+                    entry->stat = *cur_stat;
+                    entry->stored_at_ns = now_ns;
+                }
+            }
+        }
+        const uint64_t hits = g_snapshot_mem_hit_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        daemon_note_cache_hit();
+        trace_snapshot_line("daemon-snapshot hit kind=pkg path=" + key_path.generic_string() +
+                            " fast_stat=0 daemon_snapshot_mem_hit=" + std::to_string(hits));
+        out.hit = true;
+        out.snapshot = *cached.snapshot;
+        return true;
+    }
+
+    // File bytes changed: invalidate stale entry immediately and pass fresh bytes to caller.
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        if (auto* entry = state().pkg_snapshots.get(key)) {
+            if (digest_equal(entry->content_digest, cached.content_digest)) {
+                state().pkg_snapshots.erase(key);
+            }
+        }
+    }
+    const uint64_t misses = g_snapshot_mem_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    trace_snapshot_line("daemon-snapshot miss kind=pkg path=" + key_path.generic_string() +
+                        " reason=content_changed misses=" + std::to_string(misses));
+    out.stat = (post_stat && *post_stat == *cur_stat) ? post_stat : std::nullopt;
+    out.fresh_bytes = std::move(*raw);
+    out.fresh_digest = disk_digest;
+    return false;
+}
+
+void daemon_store_package_snapshot(const fs::path& file, const Digest& secret,
+                                   std::string_view expected_package_id,
+                                   const Digest& expected_context_digest, const FileStatMeta& stat,
+                                   const Digest& content_digest, const PackageSnapshot& snapshot) {
+    if (!daemon_is_server_process()) {
+        return;
+    }
+    std::error_code ec;
+    const fs::path canon = fs::weakly_canonical(file, ec);
+    const fs::path& key_path = ec ? file : canon;
+    const auto st_after = query_file_stat(key_path);
+    if (!st_after || *st_after != stat) {
+        return;
+    }
+    const std::string key =
+        pkg_snapshot_mem_key(key_path, secret, expected_package_id, expected_context_digest);
+    const size_t est_bytes = estimate_package_snapshot_bytes(snapshot);
+    CachedPackageSnapshot item;
+    item.stat = stat;
+    item.stored_at_ns = wall_now_ns();
+    item.content_digest = content_digest;
+    item.snapshot = std::make_shared<const PackageSnapshot>(snapshot);
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        state().pkg_snapshots.put(key, std::move(item), est_bytes);
+    }
+    trace_snapshot_line("daemon-snapshot store kind=pkg path=" + key_path.generic_string() +
+                        " bytes=" + std::to_string(est_bytes));
+}
+
+uint64_t daemon_snapshot_mem_hit_count() noexcept {
+    return g_snapshot_mem_hit_count.load(std::memory_order_relaxed);
+}
+
+uint64_t daemon_snapshot_mem_miss_count() noexcept {
+    return g_snapshot_mem_miss_count.load(std::memory_order_relaxed);
+}
+
+void daemon_reset_snapshot_mem_counts() noexcept {
+    g_snapshot_mem_hit_count.store(0, std::memory_order_relaxed);
+    g_snapshot_mem_miss_count.store(0, std::memory_order_relaxed);
+}
+
 // --- Management & stats ---
 
 void daemon_note_cache_hit() noexcept {
@@ -816,6 +1108,10 @@ uint64_t daemon_cache_total_entries() {
     {
         const std::lock_guard<std::mutex> lock(state().program_mu);
         total += state().programs.size();
+    }
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        total += state().std_snapshots.size() + state().pkg_snapshots.size();
     }
     return total;
 }
@@ -845,6 +1141,11 @@ void daemon_cache_evict_all() {
     {
         const std::lock_guard<std::mutex> lock(state().program_mu);
         state().programs.clear();
+    }
+    {
+        const std::lock_guard<std::mutex> lock(state().snapshot_mu);
+        state().std_snapshots.clear();
+        state().pkg_snapshots.clear();
     }
     std::vector<DaemonExtraEvictHook> hooks;
     {

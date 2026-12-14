@@ -2,6 +2,7 @@
 
 #include "compiler_identity.hpp"
 #include "crux.hpp"
+#include "daemon_cache.hpp"
 #include "hash.hpp"
 #include "process_tuning.hpp"
 
@@ -1060,11 +1061,11 @@ bool decode_daemon_frame(std::string_view bytes, DaemonFrame& out) {
 std::optional<std::string> encode_status_resp(const DaemonStatus& status) {
     if (status.build_id.size() > daemon_max_frame_bytes ||
         status.endpoint.size() > daemon_max_frame_bytes ||
-        48 + status.build_id.size() + status.endpoint.size() > daemon_max_frame_bytes) {
+        56 + status.build_id.size() + status.endpoint.size() > daemon_max_frame_bytes) {
         return std::nullopt;
     }
     std::string out;
-    out.reserve(48 + status.build_id.size() + status.endpoint.size());
+    out.reserve(56 + status.build_id.size() + status.endpoint.size());
     append_u64(out, status.pid);
     append_u64(out, status.uptime_secs);
     append_u64(out, status.requests_served);
@@ -1074,6 +1075,7 @@ std::optional<std::string> encode_status_resp(const DaemonStatus& status) {
         !append_str(out, status.endpoint, daemon_max_frame_bytes)) {
         return std::nullopt;
     }
+    append_u64(out, status.daemon_snapshot_mem_hit);
     return out;
 }
 
@@ -1086,8 +1088,13 @@ bool decode_status_resp(std::string_view payload, DaemonStatus& out) {
     if (!r.read_u64(parsed.pid) || !r.read_u64(parsed.uptime_secs) ||
         !r.read_u64(parsed.requests_served) || !r.read_u64(parsed.rss_mib) ||
         !r.read_u64(parsed.cache_entries) || !r.read_str(parsed.build_id) ||
-        !r.read_str(parsed.endpoint) || !r.at_end()) {
+        !r.read_str(parsed.endpoint)) {
         return false;
+    }
+    if (!r.at_end()) {
+        if (!r.read_u64(parsed.daemon_snapshot_mem_hit) || !r.at_end()) {
+            return false;
+        }
     }
     out = std::move(parsed);
     return true;
@@ -1788,6 +1795,29 @@ uint32_t daemon_request_stop_all(std::string_view build_id, const fs::path& comp
     return static_cast<uint32_t>(stopped_slots.size());
 }
 
+namespace {
+fs::path daemon_neutral_working_dir(const fs::path& fallback_exe) {
+#ifdef _WIN32
+    wchar_t buf[MAX_PATH + 1]{};
+    const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        return fs::path(std::wstring(buf, n));
+    }
+    const UINT wn = GetWindowsDirectoryW(buf, MAX_PATH);
+    if (wn > 0 && wn < MAX_PATH) {
+        return fs::path(std::wstring(buf, wn));
+    }
+    if (!fallback_exe.empty() && fallback_exe.has_parent_path()) {
+        return fallback_exe.parent_path();
+    }
+    return {};
+#else
+    (void)fallback_exe;
+    return fs::path("/");
+#endif
+}
+} // namespace
+
 bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uint64_t> idle_secs,
                                  std::optional<uint64_t> max_rss_mib, uint32_t pool_slot) {
 #ifdef _WIN32
@@ -1801,18 +1831,21 @@ bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uin
     if (max_rss_mib) {
         cmdline += L" --max-rss-mib=" + std::to_wstring(*max_rss_mib);
     }
+    const fs::path neutral_dir = daemon_neutral_working_dir(compiler_exe);
+    const std::wstring neutral_wide = neutral_dir.wstring();
+    const wchar_t* cwd_arg = neutral_wide.empty() ? nullptr : neutral_wide.c_str();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     const DWORD base_flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
     std::wstring cmd_copy = cmdline;
     BOOL ok = CreateProcessW(compiler_exe.c_str(), cmd_copy.data(), nullptr, nullptr, FALSE,
-                             base_flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &si, &pi);
+                             base_flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, cwd_arg, &si, &pi);
     if (!ok) {
         // Parent job object may disallow breakaway: retry without CREATE_BREAKAWAY_FROM_JOB.
         cmd_copy = cmdline;
         ok = CreateProcessW(compiler_exe.c_str(), cmd_copy.data(), nullptr, nullptr, FALSE,
-                            base_flags, nullptr, nullptr, &si, &pi);
+                            base_flags, nullptr, cwd_arg, &si, &pi);
     }
     if (!ok) {
         return false;
@@ -1855,6 +1888,7 @@ bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uin
             }
         }
         daemon_close_inherited_fds();
+        (void)::chdir("/");
         std::vector<char*> cargv;
         cargv.reserve(args.size() + 1);
         for (auto& a : args) {
@@ -1962,8 +1996,10 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
     }
     const DaemonWorkerStatus* primary = &workers.front();
     uint64_t total_requests = 0;
+    uint64_t total_snapshot_mem_hits = 0;
     for (const auto& w : workers) {
         total_requests += w.status.requests_served;
+        total_snapshot_mem_hits += w.status.daemon_snapshot_mem_hit;
         if (w.slot == 0) {
             primary = &w;
         }
@@ -1972,7 +2008,9 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
     oss << "{\"status\":\"running\",\"pid\":" << s.pid << ",\"uptime_secs\":" << s.uptime_secs
         << ",\"requests_served\":" << s.requests_served
         << ",\"total_requests_served\":" << total_requests << ",\"rss_mib\":" << s.rss_mib
-        << ",\"cache_entries\":" << s.cache_entries << ",\"build_id\":" << json_string(s.build_id)
+        << ",\"cache_entries\":" << s.cache_entries
+        << ",\"daemon_snapshot_mem_hit\":" << total_snapshot_mem_hits
+        << ",\"build_id\":" << json_string(s.build_id)
         << ",\"endpoint\":" << json_string(s.endpoint) << ",\"active_workers\":" << workers.size()
         << ",\"workers\":[";
     for (size_t i = 0; i < workers.size(); ++i) {
@@ -1985,6 +2023,7 @@ std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& wor
             << ",\"requests_served\":" << w.status.requests_served
             << ",\"rss_mib\":" << w.status.rss_mib
             << ",\"cache_entries\":" << w.status.cache_entries
+            << ",\"daemon_snapshot_mem_hit\":" << w.status.daemon_snapshot_mem_hit
             << ",\"endpoint\":" << json_string(w.status.endpoint) << '}';
     }
     oss << "]}\n";
@@ -2012,6 +2051,7 @@ std::string format_daemon_status_human(const std::vector<DaemonWorkerStatus>& wo
         << "  requests_served: " << s.requests_served << '\n'
         << "  rss_mib:         " << s.rss_mib << '\n'
         << "  cache_entries:   " << s.cache_entries << '\n'
+        << "  snapshot_hits:   " << s.daemon_snapshot_mem_hit << '\n'
         << "  build_id:        " << s.build_id << '\n'
         << "  endpoint:        " << s.endpoint << '\n'
         << "  active_workers:  " << workers.size() << '\n';
@@ -2036,6 +2076,14 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
         std::fprintf(stderr, "%s: daemon: cannot determine local IPC endpoint\n",
                      std::string(invoked_brand_compiler()).c_str());
         return 1;
+    }
+
+    // Move to a neutral system working directory so an idle resident daemon never locks a
+    // caller's project or temp directory on Windows or POSIX.
+    if (const fs::path neutral_dir = daemon_neutral_working_dir(options.compiler_exe);
+        !neutral_dir.empty()) {
+        std::error_code cwd_ec;
+        fs::current_path(neutral_dir, cwd_ec);
     }
 
     // Apply low background scheduling priority (BelowNormal + EcoQoS opt-out on Windows) so a
@@ -2073,6 +2121,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
         s.requests_served = requests_served.load(std::memory_order_acquire);
         s.rss_mib = daemon_current_rss_mib();
         s.cache_entries = cache_count ? cache_count() : 0;
+        s.daemon_snapshot_mem_hit = daemon_snapshot_mem_hit_count();
         s.build_id = options.build_id;
         s.endpoint = endpoint_addr;
         return s;

@@ -224,6 +224,20 @@ struct StdSnapshot {
     StringUnorderedMap<size_t> by_export_key;
     uint32_t prog_offset = 0;
     uint32_t prog_size = 0;
+    // Daemon in-memory snapshot cache: shares authenticated raw bytes & pre-decoded program tables
+    // across warm requests without copying megabytes or re-parsing tables.
+    std::shared_ptr<const std::string> shared_raw_bytes;
+    std::shared_ptr<const void> decoded_prog_tables;
+
+    [[nodiscard]] std::string_view raw_view() const noexcept {
+        if (!raw_bytes.empty()) {
+            return raw_bytes;
+        }
+        if (shared_raw_bytes) {
+            return *shared_raw_bytes;
+        }
+        return {};
+    }
 
     [[nodiscard]] const StdSnapshotExportRoute*
     find_export_route(std::string_view from_module, std::string_view symbol_name) const {

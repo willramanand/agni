@@ -2,6 +2,8 @@
 
 #include "capability_graph.hpp"
 #include "crux.hpp"
+#include "daemon.hpp"
+#include "daemon_cache.hpp"
 #include "hash.hpp"
 
 #include <algorithm>
@@ -5779,15 +5781,16 @@ bool StdSnapshot::decode_unit(size_t snap_idx, const fs::path& canonical_path, S
         return false;
     }
     const auto& u = units[snap_idx];
-    if (static_cast<size_t>(u.source_offset) + u.source_size > raw_bytes.size() ||
-        static_cast<size_t>(u.blob_offset) + u.blob_size > raw_bytes.size()) {
+    const std::string_view raw = raw_view();
+    if (static_cast<size_t>(u.source_offset) + u.source_size > raw.size() ||
+        static_cast<size_t>(u.blob_offset) + u.blob_size > raw.size()) {
         return false;
     }
     out_source.path = canonical_path.string();
-    out_source.text.assign(raw_bytes.data() + u.source_offset, u.source_size);
+    out_source.text.assign(raw.data() + u.source_offset, u.source_size);
     out_source.index_lines();
 
-    BinReader reader(raw_bytes.data() + u.blob_offset, u.blob_size);
+    BinReader reader(raw.data() + u.blob_offset, u.blob_size);
     if (!reader.read_string_table()) {
         return false;
     }
@@ -5837,8 +5840,16 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
     const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
                                    bytes.size() - std_snapshot_header_bytes);
     // Authenticate entire header + payload in constant time BEFORE parsing any payload byte!
-    if (!digest_equal(recorded_mac, compute_snapshot_mac(secret, header16, payload))) {
+    const Digest computed_mac = compute_snapshot_mac(secret, header16, payload);
+    if (!digest_equal(recorded_mac, computed_mac)) {
         return std::nullopt;
+    }
+
+    if (daemon_is_server_process()) {
+        if (auto cached = daemon_lookup_std_snapshot(secret, expected_context_digest, computed_mac,
+                                                     bytes.size())) {
+            return cached;
+        }
     }
 
     BinReader r(payload.data(), payload.size());
@@ -5964,7 +5975,18 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
                       compute_manifest_digest(snap.units, snap.export_routes))) {
         return std::nullopt;
     }
-    snap.raw_bytes = std::move(bytes);
+    if (daemon_is_server_process()) {
+        auto pt_blob = std::make_shared<ProgramTablesBlob>();
+        const std::string_view prog_bytes(bytes.data() + snap.prog_offset, snap.prog_size);
+        if (decode_program_tables(prog_bytes, *pt_blob)) {
+            snap.decoded_prog_tables = std::move(pt_blob);
+        }
+        const size_t raw_size = bytes.size();
+        snap.shared_raw_bytes = std::make_shared<const std::string>(std::move(bytes));
+        daemon_store_std_snapshot(secret, expected_context_digest, computed_mac, raw_size, snap);
+    } else {
+        snap.raw_bytes = std::move(bytes);
+    }
     return snap;
 }
 
@@ -6428,12 +6450,22 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
 
     // 3. Decode & hydrate Program-level tables filtered strictly to `live_by_mod`.
-    const std::string_view prog_bytes(snapshot.raw_bytes.data() + snapshot.prog_offset,
-                                      snapshot.prog_size);
-    ProgramTablesBlob pt;
-    if (!decode_program_tables(prog_bytes, pt)) {
-        return abort_all();
+    ProgramTablesBlob pt_storage;
+    const ProgramTablesBlob* pt_ptr = nullptr;
+    if (snapshot.raw_bytes.empty() && snapshot.decoded_prog_tables) {
+        pt_ptr = static_cast<const ProgramTablesBlob*>(snapshot.decoded_prog_tables.get());
+    } else {
+        const std::string_view raw = snapshot.raw_view();
+        if (static_cast<size_t>(snapshot.prog_offset) + snapshot.prog_size > raw.size()) {
+            return abort_all();
+        }
+        const std::string_view prog_bytes(raw.data() + snapshot.prog_offset, snapshot.prog_size);
+        if (!decode_program_tables(prog_bytes, pt_storage)) {
+            return abort_all();
+        }
+        pt_ptr = &pt_storage;
     }
+    const ProgramTablesBlob& pt = *pt_ptr;
 
     program.has_const_for = program.has_const_for || pt.has_const_for;
     program.std_result_positions += static_cast<size_t>(pt.alias_result_positions);
@@ -8085,18 +8117,15 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             if (!verify_std_snapshot_unit_fresh(eu, full, now_ns, dummy)) {
                 continue;
             }
-            if (static_cast<size_t>(eu.source_offset) + eu.source_size >
-                    existing_to_merge->raw_bytes.size() ||
-                static_cast<size_t>(eu.blob_offset) + eu.blob_size >
-                    existing_to_merge->raw_bytes.size()) {
+            const std::string_view existing_raw = existing_to_merge->raw_view();
+            if (static_cast<size_t>(eu.source_offset) + eu.source_size > existing_raw.size() ||
+                static_cast<size_t>(eu.blob_offset) + eu.blob_size > existing_raw.size()) {
                 continue;
             }
             UnitRecord rec;
             rec.index = eu;
-            rec.source_bytes.assign(existing_to_merge->raw_bytes.data() + eu.source_offset,
-                                    eu.source_size);
-            rec.blob_bytes.assign(existing_to_merge->raw_bytes.data() + eu.blob_offset,
-                                  eu.blob_size);
+            rec.source_bytes.assign(existing_raw.data() + eu.source_offset, eu.source_size);
+            rec.blob_bytes.assign(existing_raw.data() + eu.blob_offset, eu.blob_size);
             merged_units.emplace(eu.module_name, std::move(rec));
         }
 
@@ -8121,13 +8150,23 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             }
         }
 
+        const std::string_view existing_raw = existing_to_merge->raw_view();
         if (static_cast<size_t>(existing_to_merge->prog_offset) + existing_to_merge->prog_size <=
-            existing_to_merge->raw_bytes.size()) {
-            ProgramTablesBlob ept;
-            const std::string_view ebytes(existing_to_merge->raw_bytes.data() +
-                                              existing_to_merge->prog_offset,
-                                          existing_to_merge->prog_size);
-            if (decode_program_tables(ebytes, ept)) {
+            existing_raw.size()) {
+            ProgramTablesBlob ept_storage;
+            const ProgramTablesBlob* ept_ptr = nullptr;
+            if (existing_to_merge->raw_bytes.empty() && existing_to_merge->decoded_prog_tables) {
+                ept_ptr = static_cast<const ProgramTablesBlob*>(
+                    existing_to_merge->decoded_prog_tables.get());
+            } else {
+                const std::string_view ebytes(existing_raw.data() + existing_to_merge->prog_offset,
+                                              existing_to_merge->prog_size);
+                if (decode_program_tables(ebytes, ept_storage)) {
+                    ept_ptr = &ept_storage;
+                }
+            }
+            if (ept_ptr) {
+                const ProgramTablesBlob& ept = *ept_ptr;
                 std::unordered_set<std::string> valid_mods;
                 valid_mods.reserve(merged_units.size());
                 for (const auto& [m, _] : merged_units) {
@@ -8529,6 +8568,36 @@ std::optional<PackageSnapshot> read_package_snapshot(const Digest& secret,
                                                      const Digest& expected_context_digest,
                                                      const fs::path& file, size_t max_bytes) {
     max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+    if (daemon_is_server_process()) {
+        PackageSnapshotLookup lookup;
+        if (daemon_lookup_package_snapshot(file, secret, expected_package_id,
+                                           expected_context_digest, max_bytes, lookup)) {
+            return std::move(lookup.snapshot);
+        }
+        std::optional<FileStatMeta> pre_stat = lookup.stat;
+        std::optional<std::string> raw = std::move(lookup.fresh_bytes);
+        std::optional<Digest> disk_digest = lookup.fresh_digest;
+        std::optional<FileStatMeta> post_stat = lookup.stat;
+        if (!raw) {
+            pre_stat = query_file_stat(file);
+            raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
+            if (!raw) {
+                return std::nullopt;
+            }
+            post_stat = query_file_stat(file);
+            disk_digest = hash_bytes(*raw);
+        } else if (!disk_digest) {
+            disk_digest = hash_bytes(*raw);
+        }
+        auto parsed = parse_package_snapshot(secret, expected_package_id, expected_context_digest,
+                                             std::move(*raw), max_bytes);
+        if (parsed && pre_stat && post_stat && *pre_stat == *post_stat && disk_digest) {
+            daemon_store_package_snapshot(file, secret, expected_package_id,
+                                          expected_context_digest, *post_stat, *disk_digest,
+                                          *parsed);
+        }
+        return parsed;
+    }
     const auto raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
     if (!raw) {
         return std::nullopt;
