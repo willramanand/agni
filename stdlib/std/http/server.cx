@@ -1848,6 +1848,7 @@ struct BodyLink {
     body_total_read: usize;
     offload_pool: AtomicShared<blocking::Pool>?;
     offload_rw: AtomicShared<Mutex<task::Waker?>>?;
+    shard_pool: AtomicShared<blocking::Pool>?;
     reactor_waker: AtomicShared<Mutex<task::Waker?>>?;
 }
 
@@ -1864,6 +1865,7 @@ fn BodyLink.detached(limits: ServerLimits, ctx: Context): Self {
         body_total_read: 0,
         offload_pool: null,
         offload_rw: null,
+        shard_pool: null,
         reactor_waker: null,
     };
 }
@@ -2424,6 +2426,31 @@ pub fn Exchange.from_parts(req: Request, body: BodySource, ctx: Context): Self {
 pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context) {
     let Exchange { req, body, ctx } = move self;
     return (move req, move body, move ctx);
+}
+
+/// Runs `func` on the server's `blocking::Pool` and wakes this shard's reactor on completion
+/// so blocking handlers never stall sibling streams on the same event-loop shard.
+pub async fn Exchange.spawn_blocking<T: Transfer, F: FnOnce(): T + Transfer>(
+    self: &Self,
+    func: F
+): T {
+    var pool_opt: AtomicShared<blocking::Pool>? = null;
+    var rw_opt: AtomicShared<Mutex<task::Waker?>>? = null;
+    if let l = &self.body.link {
+        let bl = &**l;
+        if let p = &bl.shard_pool {
+            pool_opt = (*p).clone();
+        }
+        if let rw = &bl.reactor_waker {
+            rw_opt = (*rw).clone();
+        }
+    }
+    if let p = move pool_opt {
+        if let rw = move rw_opt {
+            return await pool_run_waking<T, F>(&p, &rw, move func);
+        }
+    }
+    return func();
 }
 
 /// Returns the serving `Context` (cancelled on shutdown/reset/deadline; mirrored into `task::Scope`).
@@ -4032,6 +4059,7 @@ async fn h2_stream_task<H: AsyncHandler>(
         body_total_read: 0,
         offload_pool: if (wait_sync_h2_body) { pool.clone() } else { null },
         offload_rw: if (wait_sync_h2_body) { rw.clone() } else { null },
+        shard_pool: pool.clone(),
         reactor_waker: rw.clone(),
     };
     var ex = Exchange {
@@ -5080,6 +5108,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 body_total_read: 0,
                 offload_pool: null,
                 offload_rw: null,
+                shard_pool: pool.clone(),
                 reactor_waker: rw.clone(),
             };
             let head_req = take_parsed_head_request(move head, conn_is_tls);
