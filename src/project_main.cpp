@@ -449,10 +449,11 @@ struct StagedTestProgram {
 // unmangled C exports/externs, `@link`, `import c`, `@build::embed_*`, package-local module
 // imports, or non-standard `main` signatures so the caller falls back transparently to a
 // per-program binary.
-std::optional<StagedTestProgram> stage_test_program_for_bundle(
-    const fs::path& file, size_t bundle_slot, const crux::BuildConfig& cfg,
-    const std::string& import_alias, bool valid_import_alias,
-    const std::map<std::string, std::string>& dependencies) {
+std::optional<StagedTestProgram>
+stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
+                              const crux::BuildConfig& cfg, const std::string& import_alias,
+                              bool valid_import_alias,
+                              const std::map<std::string, std::string>& dependencies) {
     const auto read = crux::read_bounded(file, size_t{16} * 1024 * 1024);
     if (read.status != crux::BoundedRead::Ok) {
         return std::nullopt;
@@ -528,9 +529,9 @@ std::optional<StagedTestProgram> stage_test_program_for_bundle(
     bool is_void_result = false;
     if (failing_main_count == 1) {
         const auto& fn = *failing_main_fn;
-        if (fn.result.form != crux::Type::Result || !fn.result.element ||
-            !fn.parameters.empty() || !fn.generics.empty() || fn.async_function || fn.generator ||
-            fn.unsafe_function || fn.c_abi != crux::Function::CAbi::None || fn.never_result) {
+        if (fn.result.form != crux::Type::Result || !fn.result.element || !fn.parameters.empty() ||
+            !fn.generics.empty() || fn.async_function || fn.generator || fn.unsafe_function ||
+            fn.c_abi != crux::Function::CAbi::None || fn.never_result) {
             return std::nullopt;
         }
         const auto& elem = *fn.result.element;
@@ -3542,7 +3543,8 @@ void help() {
            "cache unchanged stdlib + vendored C in a shared library; CLYNX_DEV_SHARED_DEPS=1|0)\n"
         << "  " << cli
         << " test [FILTER] [--exclude FILTER]... [--tag TAG]... [--exclude-tag TAG]... "
-           "[-j N] [--test-jobs N] [--fail-fast] [--separate-test-bins] [--release]  (`test` declarations run in "
+           "[-j N] [--test-jobs N] [--fail-fast] [--separate-test-bins] [--release]  (`test` "
+           "declarations run in "
            "parallel by default, then `@test::serial` tests and standalone tests/*.cx programs; "
            "zero means success; every test runs and each failure is summarized, --fail-fast "
            "stops at the first; FILTER / --exclude match a test's `module::name` or a program's "
@@ -5115,10 +5117,11 @@ int run_project(int argc, char** argv) {
             // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
             const auto& profiles = report.graph->packages.at(report.graph->entry);
             const auto& manifest_debug = release ? profiles.debug_release : profiles.debug_dev;
-            const std::string debug_level = !debug.empty()            ? debug
-                                            : !manifest_debug.empty() ? manifest_debug
-                                            : release                 ? "none"
-                                                                      : "full";
+            const std::string debug_level = !debug.empty()             ? debug
+                                            : !manifest_debug.empty()  ? manifest_debug
+                                            : release                  ? "none"
+                                            : report.command == "test" ? "lines"
+                                                                       : "full";
             // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
             // profile's opt-level, else dev 0 / release 2. The default forwards nothing (the
             // cruxc command line stays as before a6); `check` never forwards it.
@@ -6025,9 +6028,9 @@ int run_project(int argc, char** argv) {
                     const auto& own = report.graph->packages.at(report.graph->entry);
                     crux::BuildConfig test_cfg;
                     test_cfg.target = selected;
-                    test_cfg.profiles =
-                        profile_chain.empty() ? std::vector<std::string>{release ? "release" : "dev"}
-                                              : profile_chain;
+                    test_cfg.profiles = profile_chain.empty()
+                                            ? std::vector<std::string>{release ? "release" : "dev"}
+                                            : profile_chain;
                     test_cfg.features_declared = true;
                     test_cfg.test_build = true;
                     for (const auto& [fname, unused_deps] : own.features) {
@@ -6049,31 +6052,28 @@ int run_project(int argc, char** argv) {
                         if (auto staged = stage_test_program_for_bundle(
                                 files[idx], slot, test_cfg, import_alias, valid_import_alias,
                                 own.dependencies)) {
-                            bundle_entries.push_back(
-                                {idx, slot, std::move(staged->staged_source)});
+                            bundle_entries.push_back({idx, slot, std::move(staged->staged_source)});
                         }
                     }
                     if (bundle_entries.size() >= 2) {
                         const fs::path bundle_dir = tests_dir / "_clynx_test_bundle";
                         const auto inside_bundle = bundle_dir.lexically_relative(root);
-                        if (!inside_bundle.empty() &&
-                            (*inside_bundle.begin() == ".clynx" ||
-                             *inside_bundle.begin() == ".crux")) {
+                        if (!inside_bundle.empty() && (*inside_bundle.begin() == ".clynx" ||
+                                                       *inside_bundle.begin() == ".crux")) {
                             crux::require_no_links(root, inside_bundle, "test bundle directory");
                         }
                         fs::create_directories(bundle_dir);
                         for (const auto& entry : bundle_entries) {
-                            write_file_if_changed(
-                                bundle_dir / ("p" + std::to_string(entry.slot) + ".cx"),
-                                entry.staged_source);
+                            write_file_if_changed(bundle_dir /
+                                                      ("p" + std::to_string(entry.slot) + ".cx"),
+                                                  entry.staged_source);
                         }
                         // Remove stale staged modules from earlier runs with more tests.
                         std::error_code dir_ec;
                         for (fs::directory_iterator it(bundle_dir, dir_ec), end;
                              !dir_ec && it != end; it.increment(dir_ec)) {
                             const std::string fname = it->path().filename().string();
-                            if (fname.size() > 4 && fname[0] == 'p' &&
-                                fname.ends_with(".cx")) {
+                            if (fname.size() > 4 && fname[0] == 'p' && fname.ends_with(".cx")) {
                                 const std::string num_str = fname.substr(1, fname.size() - 4);
                                 if (const auto parsed = crux::parse_count(num_str);
                                     parsed && *parsed >= bundle_entries.size()) {
@@ -6245,26 +6245,25 @@ int run_project(int argc, char** argv) {
                                 }
                                 if (!warning.empty()) {
                                     outcome.result.program->err +=
-                                        std::string(crux::invoked_brand_cli()) + ": warning: " +
-                                        warning + "\n";
+                                        std::string(crux::invoked_brand_cli()) +
+                                        ": warning: " + warning + "\n";
                                 }
                             }
                             outcome.result.exit_code = outcome.result.program->exit_code;
                             code = outcome.result.exit_code;
                         } else {
                             // RF1.h (F-001, D-B6): each tests/*.cx program is the entry of its own
-                            // package, a copy of the root package (source root, profiles, libraries,
-                            // features kept) that also depends on the root package under its package
-                            // name, so a test imports the library by name (`import rhift;`) like a
-                            // downstream consumer.
+                            // package, a copy of the root package (source root, profiles,
+                            // libraries, features kept) that also depends on the root package under
+                            // its package name, so a test imports the library by name (`import
+                            // rhift;`) like a downstream consumer.
                             auto graph = make_test_program_graph(*report.graph, file, import_alias,
                                                                  valid_import_alias);
                             const auto destination =
                                 tests_dir / (file.stem().string() + executable_suffix);
                             const uint32_t pool_slot =
-                                daemon_pool_size > 1
-                                    ? static_cast<uint32_t>(idx % daemon_pool_size)
-                                    : 0U;
+                                daemon_pool_size > 1 ? static_cast<uint32_t>(idx % daemon_pool_size)
+                                                     : 0U;
                             code = compile_into(graph, destination, test_feature_sets, false, false,
                                                 tty_progress, outcome.result, pool_slot);
                         }

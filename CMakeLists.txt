@@ -1597,6 +1597,21 @@ if(BUILD_TESTING)
     "${CRUX_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-perf-gate-timed-work" EndToEnd.test_timed_gate_passes_clean)
   set_tests_properties(perf-gate-timed PROPERTIES LABELS perf-timed
     SKIP_REGULAR_EXPRESSION "skipped 'CRUX_TIMED_TESTS=1 not set")
+  # Perf architecture tracks 1-4: single-binary test harness, fast-x64 coverage, daemon RAM cache, sig-only + ThinLTO cache.
+  add_test(NAME perf-single-binary-test COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_single_binary_test.py")
+  set_tests_properties(perf-single-binary-test PROPERTIES LABELS fast ENVIRONMENT "CLYNX_BIN=${CRUX_BIN}")
+  add_test(NAME perf-fast-x64 COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_fast_x64.py"
+    "${CRUXC_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-perf-fast-x64-work")
+  set_tests_properties(perf-fast-x64 PROPERTIES LABELS fast)
+  add_test(NAME perf-daemon-warm COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_daemon_warm.py"
+    "${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(perf-daemon-warm PROPERTIES LABELS fast)
+  add_test(NAME perf-incremental-sig COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_incremental_sig.py")
+  set_tests_properties(perf-incremental-sig PROPERTIES LABELS fast ENVIRONMENT "CRUX_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
   # Reference borrow model differential (history.md#r4-foundations R4a a2, D108): seeded core-subset
   # programs, Python model vs `cruxc check`. unsound (compiler accepts, model rejects) = 0;
   # imprecise / over-strict <= tests/borrow_model/baseline.json. Fast: 300 seeds; slow: 20k.
