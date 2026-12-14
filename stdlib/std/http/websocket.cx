@@ -5,6 +5,9 @@
 /// Layer: os.
 module std::http::websocket;
 
+pub import std::http::server::AsyncWebSocket;
+pub import std::http::server::AsyncWsSender;
+pub import std::http::server::DEFAULT_WS_MAX_SEND_BUFFER_BYTES;
 pub import std::http::websocket::client::WsClientConfig;
 pub import std::http::websocket::client::connect;
 pub import std::http::websocket::client::connect_with;

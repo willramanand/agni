@@ -58,6 +58,7 @@ pub struct WsConnCore {
     utf8: Utf8IncrementalChecker;
     close_sent: bool;
     close_received: bool;
+    rx_aborted: bool;
 }
 
 /// Creates a `WsConnCore` with hardened RFC 6455 default limits.
@@ -91,6 +92,7 @@ pub fn WsConnCore.with_limits(
         utf8: Utf8IncrementalChecker.new(),
         close_sent: false,
         close_received: false,
+        rx_aborted: false,
     };
 }
 
@@ -107,6 +109,21 @@ pub fn WsConnCore.is_close_received(self: &Self): bool {
 /// Number of buffered unparsed wire bytes currently inside `WsConnCore`.
 pub fn WsConnCore.buffered_bytes(self: &Self): usize {
     return self.rx_buf.len() - self.rx_off;
+}
+
+/// True when a non-FIN data fragment has been received and a continuation frame is still pending.
+pub fn WsConnCore.in_fragment(self: &Self): bool {
+    return self.frag_active;
+}
+
+/// Aborts any in-progress fragmented message, releases buffered partial fragment and wire bytes,
+/// and marks the inbound parser failed-closed so subsequent `poll_event()` calls cannot misparse
+/// orphaned continuation frames.
+pub fn WsConnCore.abort_fragment(self: &mut Self) {
+    self.reset_fragments();
+    self.rx_buf.clear();
+    self.rx_off = 0;
+    self.rx_aborted = true;
 }
 
 /// Appends incoming wire bytes for incremental frame decoding.
@@ -147,6 +164,9 @@ fn WsConnCore.reset_fragments(self: &mut Self) {
 ///
 /// @fails Returns `WsError` on protocol violations, RSV bits, masking errors, size limits, or invalid UTF-8.
 pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
+    if (self.rx_aborted) {
+        return err(WsError.with_detail(.protocol, "WebSocket fragmented message aborted"));
+    }
     while (true) {
         let avail = self.rx_buf.len() - self.rx_off;
         if (avail < 2) {
@@ -174,9 +194,11 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
                     return err(WsError.with_detail(.protocol, "unexpected WebSocket continuation frame"));
                 }
                 if (self.frag_count >= self.max_fragments) {
+                    self.reset_fragments();
                     return err(WsError.with_detail(.message_too_large, "WebSocket fragments exceed limit"));
                 }
                 if (plen > self.max_message_bytes || self.frag_buf.len() > self.max_message_bytes - plen) {
+                    self.reset_fragments();
                     return err(WsError.of(.message_too_large));
                 }
             } else {
@@ -243,9 +265,11 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             self.frag_count += 1;
             if (self.frag_is_text) {
                 if (!self.utf8.feed(payload)) {
+                    self.reset_fragments();
                     return err(WsError.of(.invalid_utf8));
                 }
                 if (hdr.fin && !self.utf8.is_complete()) {
+                    self.reset_fragments();
                     return err(WsError.of(.invalid_utf8));
                 }
             }
@@ -279,6 +303,7 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             self.utf8 = Utf8IncrementalChecker.new();
             if (is_text) {
                 if (!self.utf8.feed(payload)) {
+                    self.reset_fragments();
                     return err(WsError.of(.invalid_utf8));
                 }
             }

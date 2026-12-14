@@ -225,10 +225,10 @@ fn WebSocket.read_next_frame_capped(
     if let h = hdr_opt {
         hdr = h;
     }
-    self.rx_pos += hdr.header_len;
 
     let plen = hdr.payload_len as usize; // bounded: <= max_bytes <= usize::MAX
-    while (self.rx_buf.len() - self.rx_pos < plen) {
+    let need = hdr.header_len + plen;
+    while (self.rx_buf.len() - self.rx_pos < need) {
         let n = try self.fill_rx_once();
         if (n == 0) {
             return err(
@@ -241,6 +241,7 @@ fn WebSocket.read_next_frame_capped(
             );
         }
     }
+    self.rx_pos += hdr.header_len;
 
     var payload = ArrayList<u8>.with_capacity(plen);
     if (plen > 0) {
@@ -399,6 +400,12 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
 
     while (true) {
         if let r = (*ctx).reason() {
+            if (in_frag) {
+                frag_buf.clear();
+                self.rx_buf.clear();
+                self.rx_pos = 0;
+                self.failed = true;
+            }
             self.transport.clear_upgrade_context();
             return err(WsError.from_reason(r));
         }
@@ -408,6 +415,12 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 frame_opt = move f;
             },
             err(e) => {
+                if (in_frag) {
+                    frag_buf.clear();
+                    self.rx_buf.clear();
+                    self.rx_pos = 0;
+                    self.failed = true;
+                }
                 if (e.kind == .protocol || e.kind == .message_too_large || e.kind == .invalid_utf8) {
                     let close_code: u16 = match e.kind {
                         .message_too_large => 1009,
@@ -421,6 +434,21 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             },
         }
         if (frame_opt == null) {
+            if (in_frag) {
+                frag_buf.clear();
+                self.rx_buf.clear();
+                self.rx_pos = 0;
+                self.failed = true;
+                self.transport.clear_upgrade_context();
+                return err(
+                    WsError {
+                        kind: .io,
+                        status_code: 0,
+                        io_kind: IoErrorKind.unexpected_eof,
+                        detail: String.from("unexpected EOF mid-fragment while reading WebSocket message"),
+                    }
+                );
+            }
             self.transport.clear_upgrade_context();
             return ok(null);
         }

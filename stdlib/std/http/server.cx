@@ -47,9 +47,13 @@ import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::http::websocket::conn::CloseFrame;
 import std::http::websocket::conn::Message;
+import std::http::websocket::error::MAX_CONTROL_PAYLOAD;
 import std::http::websocket::error::WsError;
 import std::http::websocket::error::WsErrorKind;
+import std::http::websocket::frame::Opcode;
 import std::http::websocket::frame::Role;
+import std::http::websocket::frame::encode_frame_header;
+import std::http::websocket::frame::validate_utf8;
 import std::http::websocket::server::WsServerConfig;
 import std::http::websocket::error::is_valid_wire_close_code;
 import std::http::websocket::handshake::compute_accept_key;
@@ -107,6 +111,8 @@ const H2_TX_FLUSH_CAP: usize = 262144;
 const H2_MAX_TX_PENDING_BYTES: usize = 1048576;
 const H2_STREAM_WINDOW_CONSUME: usize = 32768;
 const WS_CLOSE_GRACE_MS: u64 = 2000;
+/// Default per-connection outbound WebSocket send buffer cap (1 MiB).
+pub const DEFAULT_WS_MAX_SEND_BUFFER_BYTES: usize = 1048576;
 const STREAM_PENDING_SLEEP_MS: u64 = 1;
 const MIN_BODY_GRACE_SECS: u64 = 5;
 
@@ -490,6 +496,7 @@ struct BridgeState {
     rx_eof: bool;
     rx_err: IoError?;
     tx: ArrayList<u8>;
+    max_tx_bytes: usize;
     tx_eof: bool;
     tx_closed: bool;
     tx_err: IoError?;
@@ -577,6 +584,9 @@ fn BridgeUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize 
         }
         if (st.tx_eof || st.tx_closed) {
             return err(IoError { kind: .broken_pipe, code: 0 });
+        }
+        if (st.max_tx_bytes > 0 && (bytes.len() > st.max_tx_bytes || st.tx.len() > st.max_tx_bytes - bytes.len())) {
+            return err(IoError { kind: .would_block, code: 0 });
         }
         st.tx.extend_from_slice(bytes);
         notify_clone = st.tx_notify.clone();
@@ -677,6 +687,7 @@ fn new_upgrade_bridge(
                     rx_eof: false,
                     rx_err: null,
                     tx: ArrayList<u8>.new(),
+                    max_tx_bytes: DEFAULT_WS_MAX_SEND_BUFFER_BYTES,
                     tx_eof: false,
                     tx_closed: false,
                     tx_err: null,
@@ -909,6 +920,219 @@ enum WsWire {
     },
 }
 
+struct AsyncWsTxState {
+    buf: ArrayList<u8>;
+    in_flight: usize;
+    max_bytes: usize;
+    closed: bool;
+    close_queued: bool;
+    tx_notify: Notify;
+    reactor_waker: AtomicShared<Mutex<task::Waker?>>?;
+}
+
+struct AsyncWsTxQueue {
+    mu: Mutex<AsyncWsTxState>;
+}
+
+fn new_ws_tx_queue(
+    max_bytes: usize,
+    rw: AtomicShared<Mutex<task::Waker?>>?
+): AtomicShared<AsyncWsTxQueue> {
+    return AtomicShared.new(
+        AsyncWsTxQueue {
+            mu: Mutex<AsyncWsTxState>.new(
+                AsyncWsTxState {
+                    buf: ArrayList<u8>.new(),
+                    in_flight: 0,
+                    max_bytes: max_bytes,
+                    closed: false,
+                    close_queued: false,
+                    tx_notify: Notify.new(),
+                    reactor_waker: move rw,
+                }
+            ),
+        }
+    );
+}
+
+fn ws_send_buffer_full_err(): WsError {
+    return WsError {
+        kind: .io,
+        status_code: 0,
+        io_kind: IoErrorKind.would_block,
+        detail: String.from("WebSocket outbound send buffer full"),
+    };
+}
+
+fn ws_encode_server_frame(
+    opcode: Opcode,
+    payload: Slice<u8>,
+    dst: &mut ArrayList<u8>
+) fails WsError {
+    if (opcode.is_control() && payload.len() > MAX_CONTROL_PAYLOAD) {
+        return err(WsError.with_detail(.protocol, "WebSocket control payload exceeds 125 bytes"));
+    }
+    let mask_opt: u8[4]? = null;
+    encode_frame_header(dst, true, opcode, payload.len(), mask_opt);
+    if (payload.len() > 0) {
+        (*dst).extend_from_slice(payload);
+    }
+    return ok();
+}
+
+fn ws_encode_server_close(
+    code: u16,
+    reason: StringView,
+    dst: &mut ArrayList<u8>
+) fails WsError {
+    if (!is_valid_wire_close_code(code)) {
+        return err(WsError.with_detail(.protocol, "invalid WebSocket close code"));
+    }
+    if (reason.byte_len() > MAX_CONTROL_PAYLOAD - 2) {
+        return err(WsError.with_detail(.protocol, "WebSocket close reason exceeds 123 bytes"));
+    }
+    if (reason.byte_len() > 0 && !validate_utf8(reason.bytes())) {
+        return err(WsError.of(.invalid_utf8));
+    }
+    var payload = ArrayList<u8>.with_capacity(2 + reason.byte_len());
+    payload.push(((code >> 8) & 0xFF) as u8);
+    payload.push((code & 0xFF) as u8);
+    if (reason.byte_len() > 0) {
+        payload.extend_from_slice(reason.bytes());
+    }
+    return ws_encode_server_frame(.close, payload.as_slice(), dst);
+}
+
+fn ws_tx_queue_enqueue(
+    q: &AtomicShared<AsyncWsTxQueue>,
+    frame: Slice<u8>,
+    is_close: bool
+) fails WsError {
+    var notify_clone: Notify? = null;
+    var rw_clone: AtomicShared<Mutex<task::Waker?>>? = null;
+    {
+        var g = (*q).get().mu.lock();
+        let st = g.get_mut();
+        if (st.closed || st.close_queued) {
+            if (is_close) {
+                return ok();
+            }
+            return err(WsError.with_detail(.closed, "WebSocket already closed"));
+        }
+        let cur_used = st.in_flight + st.buf.len();
+        if (is_close) {
+            if (st.max_bytes == 0 || (frame.len() <= st.max_bytes && cur_used <= st.max_bytes - frame.len())) {
+                st.buf.extend_from_slice(frame);
+            }
+            st.close_queued = true;
+        } else {
+            if (st.max_bytes > 0 && (frame.len() > st.max_bytes || cur_used > st.max_bytes - frame.len())) {
+                return err(ws_send_buffer_full_err());
+            }
+            st.buf.extend_from_slice(frame);
+        }
+        notify_clone = st.tx_notify.clone();
+        if let rw = &st.reactor_waker {
+            rw_clone = (*rw).clone();
+        }
+    }
+    if let n = move notify_clone {
+        n.notify_one();
+    }
+    if let rw = move rw_clone {
+        wake_shared_reactor(&rw);
+    }
+    return ok();
+}
+
+/// Thread-safe, cloneable outbound WebSocket sender handle (`Share + Transfer`).
+///
+/// Obtained via `AsyncWebSocket.sender()` or `AsyncWebSocket.split()`. Enqueues encoded RFC 6455
+/// frames into the session's bounded outbound buffer (`max_send_buffer_bytes`) and wakes the
+/// owning shard event loop immediately via `Notify` + shard reactor waker (zero polling, zero
+/// `blocking::Pool` threads).
+pub struct AsyncWsSender {
+    queue: AtomicShared<AsyncWsTxQueue>;
+}
+
+/// Returns another `AsyncWsSender` handle targeting the same `AsyncWebSocket`.
+pub fn AsyncWsSender.clone(self: &Self): Self {
+    return AsyncWsSender { queue: self.queue.clone() };
+}
+
+/// Returns `true` if the underlying WebSocket session is closed or a Close frame is queued.
+pub fn AsyncWsSender.is_closed(self: &Self): bool {
+    var g = self.queue.get().mu.lock();
+    let st = g.get();
+    return st.closed || st.close_queued;
+}
+
+/// Returns the number of queued + in-flight outbound wire bytes currently buffered.
+pub fn AsyncWsSender.buffered_bytes(self: &Self): usize {
+    var g = self.queue.get().mu.lock();
+    let st = g.get();
+    return st.in_flight + st.buf.len();
+}
+
+/// Returns the configured outbound send buffer cap in bytes (`0` means unbounded).
+pub fn AsyncWsSender.max_send_buffer_bytes(self: &Self): usize {
+    var g = self.queue.get().mu.lock();
+    return g.get().max_bytes;
+}
+
+/// Enqueues a text or binary `Message` for transmission and wakes the owning shard immediately.
+///
+/// @fails Returns `WsError` (`.io` with `IoErrorKind.would_block`) if `max_send_buffer_bytes`
+/// would be exceeded, or `.closed` if the session is closed.
+pub fn AsyncWsSender.send(self: &Self, msg: Message) fails WsError {
+    var frame = ArrayList<u8>.new();
+    match move msg {
+        .text { data } => {
+            try ws_encode_server_frame(.text, data.view().bytes(), &mut frame);
+        },
+        .binary { data } => {
+            try ws_encode_server_frame(.binary, data.as_slice(), &mut frame);
+        },
+    }
+    return ws_tx_queue_enqueue(&self.queue, frame.as_slice(), false);
+}
+
+/// Enqueues a UTF-8 text message for transmission and wakes the owning shard immediately.
+///
+/// @fails Returns `WsError` on backpressure (`would_block`) or closed session.
+pub fn AsyncWsSender.send_text(self: &Self, text: StringView) fails WsError {
+    var frame = ArrayList<u8>.new();
+    try ws_encode_server_frame(.text, text.bytes(), &mut frame);
+    return ws_tx_queue_enqueue(&self.queue, frame.as_slice(), false);
+}
+
+/// Enqueues a binary message for transmission and wakes the owning shard immediately.
+///
+/// @fails Returns `WsError` on backpressure (`would_block`) or closed session.
+pub fn AsyncWsSender.send_binary(self: &Self, data: Slice<u8>) fails WsError {
+    var frame = ArrayList<u8>.new();
+    try ws_encode_server_frame(.binary, data, &mut frame);
+    return ws_tx_queue_enqueue(&self.queue, frame.as_slice(), false);
+}
+
+/// Enqueues a WebSocket Ping control frame (`<= 125` bytes) and wakes the owning shard immediately.
+///
+/// @fails Returns `WsError` if `payload.len() > 125`, buffer is full (`would_block`), or closed.
+pub fn AsyncWsSender.ping(self: &Self, payload: Slice<u8>) fails WsError {
+    var frame = ArrayList<u8>.new();
+    try ws_encode_server_frame(.ping, payload, &mut frame);
+    return ws_tx_queue_enqueue(&self.queue, frame.as_slice(), false);
+}
+
+/// Enqueues an RFC 6455 Close frame and wakes the owning shard to flush and close the session.
+///
+/// @fails Returns `WsError` if `code` or `reason` is invalid.
+pub fn AsyncWsSender.close(self: &Self, code: u16, reason: StringView) fails WsError {
+    var frame = ArrayList<u8>.new();
+    try ws_encode_server_close(code, reason, &mut frame);
+    return ws_tx_queue_enqueue(&self.queue, frame.as_slice(), true);
+}
+
 /// Asynchronous bidirectional RFC 6455 / RFC 8441 WebSocket connection returned by
 /// `await ex.upgrade_ws(cfg)`.
 ///
@@ -922,6 +1146,85 @@ pub struct AsyncWebSocket impl not Transfer, not Share {
     close_sent: bool;
     close_recvd: bool;
     failed: bool;
+    tx_queue: AtomicShared<AsyncWsTxQueue>;
+}
+
+drop fn AsyncWebSocket(self: &mut AsyncWebSocket) {
+    var g = self.tx_queue.get().mu.lock();
+    let st = g.get_mut();
+    st.closed = true;
+    st.buf.clear();
+    st.in_flight = 0;
+    st.reactor_waker = null;
+}
+
+/// Returns a cloneable, thread-safe `AsyncWsSender` (`Share + Transfer`) bound to this session.
+pub fn AsyncWebSocket.sender(self: &Self): AsyncWsSender {
+    return AsyncWsSender { queue: self.tx_queue.clone() };
+}
+
+/// Splits this `AsyncWebSocket` into `(ws, sender)` where `sender` is `Share + Transfer`.
+pub fn AsyncWebSocket.split(self: Self): (AsyncWebSocket, AsyncWsSender) {
+    let tx = self.sender();
+    return (move self, move tx);
+}
+
+/// Sets the maximum outbound send buffer size in bytes (`0` disables the cap).
+pub fn AsyncWebSocket.set_max_send_buffer_bytes(self: &mut Self, max_bytes: usize) {
+    var g = self.tx_queue.get().mu.lock();
+    g.get_mut().max_bytes = max_bytes;
+}
+
+/// Builder-style helper setting `max_send_buffer_bytes` and returning `self`.
+pub fn AsyncWebSocket.with_max_send_buffer_bytes(self: Self, max_bytes: usize): Self {
+    var next = move self;
+    next.set_max_send_buffer_bytes(max_bytes);
+    return move next;
+}
+
+/// Returns the configured outbound send buffer cap in bytes (`0` means unbounded).
+pub fn AsyncWebSocket.max_send_buffer_bytes(self: &Self): usize {
+    var g = self.tx_queue.get().mu.lock();
+    return g.get().max_bytes;
+}
+
+/// Returns the number of queued + in-flight outbound wire bytes currently buffered.
+pub fn AsyncWebSocket.buffered_tx_bytes(self: &Self): usize {
+    var g = self.tx_queue.get().mu.lock();
+    let st = g.get();
+    return st.in_flight + st.buf.len();
+}
+
+fn AsyncWebSocket.tx_usage_and_limit(self: &Self): (usize, usize) {
+    var g = self.tx_queue.get().mu.lock();
+    let st = g.get();
+    return (st.in_flight + st.buf.len(), st.max_bytes);
+}
+
+fn AsyncWebSocket.tx_notify_handle(self: &Self): Notify {
+    var g = self.tx_queue.get().mu.lock();
+    return g.get().tx_notify.clone();
+}
+
+fn AsyncWebSocket.mark_tx_closed(self: &mut Self) {
+    var g = self.tx_queue.get().mu.lock();
+    let st = g.get_mut();
+    st.closed = true;
+    st.close_queued = true;
+}
+
+fn AsyncWebSocket.is_in_fragment(self: &Self): bool {
+    return match &self.wire {
+        .h1 { wire: _, core } => (*core).in_fragment(),
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => (*core).in_fragment(),
+    };
+}
+
+fn AsyncWebSocket.abort_fragment(self: &mut Self) {
+    match &mut self.wire {
+        .h1 { wire: _, core } => { (*core).abort_fragment(); },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { (*core).abort_fragment(); },
+    }
 }
 
 /// Returns the negotiated `Sec-WebSocket-Protocol` subprotocol, or `null` if none.
@@ -1027,53 +1330,187 @@ async fn wait_notified_scoped(n: &Notify): bool {
     return await move op;
 }
 
-async fn AsyncWebSocket.fill_rx_once(self: &mut Self): usize fails WsError {
+/// Drains and flushes any outbound frames enqueued via `AsyncWsSender` onto the wire.
+///
+/// @fails Returns `WsError` if writing to the underlying transport fails or is cancelled.
+pub async fn AsyncWebSocket.flush_tx(self: &mut Self) fails WsError {
+    while (true) {
+        var out = ArrayList<u8>.new();
+        var do_close = false;
+        {
+            var g = self.tx_queue.get().mu.lock();
+            let st = g.get_mut();
+            if (!st.buf.is_empty()) {
+                out = memory::replace(&mut st.buf, ArrayList<u8>.new());
+                st.in_flight = out.len();
+            }
+            if (st.close_queued && !self.close_sent) {
+                do_close = true;
+            }
+        }
+        if (out.is_empty() && !do_close) {
+            return ok();
+        }
+        var write_err: WsError? = null;
+        if (!out.is_empty()) {
+            if (do_close) {
+                match &mut self.wire {
+                    .h1 { wire, core: _ } => {
+                        match await async_tcp::write_all(wire, out.as_slice()) {
+                            ok() => {
+                                match await async_tcp::flush(wire) {
+                                    ok() => {},
+                                    err(e) => { write_err = WsError.from_io(e); },
+                                }
+                            },
+                            err(e) => { write_err = WsError.from_io(e); },
+                        }
+                    },
+                    .h2 { h2, stream_id, core: _, rx_notify: _ } => {
+                        let wr = h2_conn_write_data(h2, *stream_id, out.as_slice(), true);
+                        var h2_err: IoError? = null;
+                        match move wr {
+                            ok(_) => {},
+                            err(he) => { h2_err = http_error_to_io(&he); },
+                        }
+                        if let e = h2_err {
+                            write_err = WsError.from_io(e);
+                        } else {
+                            await task::yield_now();
+                        }
+                    },
+                }
+            } else {
+                match await self.write_raw_bytes(out.as_slice(), true) {
+                    ok() => {},
+                    err(e) => { write_err = move e; },
+                }
+            }
+        }
+        var is_cancel = false;
+        if let e = &write_err {
+            is_cancel = (*e).kind == .cancelled || (*e).kind == .timeout;
+        }
+        {
+            var g = self.tx_queue.get().mu.lock();
+            let st = g.get_mut();
+            st.in_flight = 0;
+            if (do_close || (write_err != null && !is_cancel)) {
+                st.closed = true;
+            }
+        }
+        if let e = move write_err {
+            if (!is_cancel) {
+                self.failed = true;
+            }
+            return err(move e);
+        }
+        if (do_close) {
+            self.close_sent = true;
+            match &mut self.wire {
+                .h1 { wire, core: _ } => {
+                    await (*wire).close_graceful();
+                },
+                .h2 { h2, stream_id, core: _, rx_notify: _ } => {
+                    if (out.is_empty()) {
+                        discard h2_conn_write_data(h2, *stream_id, "".bytes(), true);
+                        await task::yield_now();
+                    }
+                },
+            }
+            return ok();
+        }
+    }
+}
+
+async fn AsyncWebSocket.wait_rx_or_tx(self: &mut Self, tx_notify: &Notify): u8 fails WsError {
     var tmp = ArrayList<u8>.new();
     tmp.resize(READ_CHUNK_BYTES, 0);
     match &mut self.wire {
         .h1 { wire, core } => {
-            let n = match await async_tcp::read(wire, tmp.as_mut_slice()) {
-                ok(got) => got,
-                err(e) => {
-                    return err(WsError.from_io(e));
-                },
-            };
-            if (n > 0) {
-                (*core).feed(tmp.as_slice()[0..n]);
+            var read_done = false;
+            var got_ok = false;
+            var got_n: usize = 0;
+            var got_err = IoError { kind: .other, code: 0 };
+            var tx_woke = false;
+            {
+                let rop = async_tcp::read(wire, tmp.as_mut_slice());
+                let top = ScopedNotifiedOp { inner: (*tx_notify).notified(), hook: null };
+                match await task::select(move rop, move top) {
+                    .left { value } => {
+                        read_done = true;
+                        match value {
+                            ok(n) => {
+                                got_ok = true;
+                                got_n = n;
+                            },
+                            err(e) => {
+                                got_err = e;
+                            },
+                        }
+                    },
+                    .right { value } => {
+                        tx_woke = value;
+                    },
+                }
             }
-            return ok(n);
-        },
-        .h2 { h2, stream_id, core, rx_notify } => {
-            while (true) {
+            if (read_done) {
+                if (!got_ok) {
+                    return err(WsError.from_io(got_err));
+                }
+                if (got_n == 0) {
+                    return ok(1);
+                }
+                (*core).feed(tmp.as_slice()[0..got_n]);
+                return ok(2);
+            }
+            if (!tx_woke) {
                 match await task::checkpoint() {
                     ok() => {},
                     err(ce) => {
                         return err(WsError.from_io(ce));
                     },
                 }
-                let step = h2_conn_pop_rx(h2, *stream_id, tmp.as_mut_slice(), 0);
-                if (step.2) {
-                    return err(WsError.from_io(IoError { kind: .connection_reset, code: 0 }));
+            }
+            return ok(0);
+        },
+        .h2 { h2, stream_id, core, rx_notify } => {
+            match await task::checkpoint() {
+                ok() => {},
+                err(ce) => {
+                    return err(WsError.from_io(ce));
+                },
+            }
+            let step = h2_conn_pop_rx(h2, *stream_id, tmp.as_mut_slice(), 0);
+            if (step.2) {
+                return err(WsError.from_io(IoError { kind: .connection_reset, code: 0 }));
+            }
+            if (step.0 > 0) {
+                (*core).feed(tmp.as_slice()[0..step.0]);
+                return ok(2);
+            }
+            if (step.1) {
+                return ok(1);
+            }
+            if let rn = rx_notify {
+                let rop = ScopedNotifiedOp { inner: (*rn).notified(), hook: null };
+                let top = ScopedNotifiedOp { inner: (*tx_notify).notified(), hook: null };
+                var woke_ok = true;
+                match await task::select(move rop, move top) {
+                    .left { value } => { woke_ok = value; },
+                    .right { value } => { woke_ok = value; },
                 }
-                if (step.0 > 0) {
-                    (*core).feed(tmp.as_slice()[0..step.0]);
-                    return ok(step.0);
-                }
-                if (step.1) {
-                    return ok(0);
-                }
-                if let rn = rx_notify {
-                    if (!await wait_notified_scoped(rn)) {
-                        match await task::checkpoint() {
-                            ok() => {},
-                            err(ce) => {
-                                return err(WsError.from_io(ce));
-                            },
-                        }
+                if (!woke_ok) {
+                    match await task::checkpoint() {
+                        ok() => {},
+                        err(ce) => {
+                            return err(WsError.from_io(ce));
+                        },
                     }
-                } else {
-                    return ok(0);
                 }
+                return ok(0);
+            } else {
+                return ok(1);
             }
         },
     }
@@ -1150,6 +1587,7 @@ fn AsyncWebSocket.encode_close_frame(
 /// @fails Returns `WsError` on protocol errors, limits exceeded, cancellation, or I/O failure.
 pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
     while (true) {
+        try await self.flush_tx();
         if (self.close_recvd) {
             return ok(null);
         }
@@ -1157,6 +1595,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
             ok(o) => move o,
             err(e) => {
                 self.failed = true;
+                self.mark_tx_closed();
                 return err(move e);
             },
         };
@@ -1196,6 +1635,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                             err(_) => {},
                         }
                     }
+                    self.mark_tx_closed();
                 },
             }
             if let pp = move pong_payload {
@@ -1217,9 +1657,33 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
             }
             return ok(null);
         }
-        let n = try await self.fill_rx_once();
-        if (n == 0) {
-            if (self.close_recvd || self.buffered_rx_bytes() == 0 && self.close_sent) {
+        let tx_notify = self.tx_notify_handle();
+        var step: u8 = 0;
+        match await self.wait_rx_or_tx(&tx_notify) {
+            ok(s) => { step = s; },
+            err(e) => {
+                if (self.is_in_fragment()) {
+                    self.abort_fragment();
+                }
+                return err(move e);
+            },
+        }
+        if (step == 0) {
+            continue;
+        }
+        if (step == 1) {
+            if (self.is_in_fragment()) {
+                self.abort_fragment();
+                return err(
+                    WsError {
+                        kind: .io,
+                        status_code: 0,
+                        io_kind: IoErrorKind.unexpected_eof,
+                        detail: String.from("unexpected EOF mid-fragment while reading WebSocket frame"),
+                    }
+                );
+            }
+            if (self.close_recvd || (self.buffered_rx_bytes() == 0 && self.close_sent)) {
                 return ok(null);
             }
             return err(
@@ -1236,7 +1700,8 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
 
 /// Sends a UTF-8 text or binary `Message` over the WebSocket asynchronously.
 ///
-/// @fails Returns `WsError` if the connection is closed or writing fails.
+/// @fails Returns `WsError` if the connection is closed, `max_send_buffer_bytes` is exceeded,
+/// or writing fails.
 pub async fn AsyncWebSocket.send(self: &mut Self, msg: Message) fails WsError {
     if (self.close_sent || self.failed) {
         return err(WsError.with_detail(.closed, "WebSocket already closed"));
@@ -1249,6 +1714,14 @@ pub async fn AsyncWebSocket.send(self: &mut Self, msg: Message) fails WsError {
         .binary { data } => {
             try self.encode_binary_frame(data.as_slice(), &mut frame);
         },
+    }
+    let (cur_used, max_b) = self.tx_usage_and_limit();
+    if (max_b > 0 && (frame.len() > max_b || cur_used > max_b - frame.len())) {
+        return err(ws_send_buffer_full_err());
+    }
+    try await self.flush_tx();
+    if (self.close_sent || self.failed) {
+        return err(WsError.with_detail(.closed, "WebSocket already closed"));
     }
     return await self.write_raw_bytes(frame.as_slice(), true);
 }
@@ -1271,13 +1744,21 @@ pub async fn AsyncWebSocket.send_binary(self: &mut Self, data: Slice<u8>) fails 
 
 /// Sends a WebSocket Ping control frame asynchronously.
 ///
-/// @fails Returns `WsError` if `payload.len() > 125` or writing fails.
+/// @fails Returns `WsError` if `payload.len() > 125`, buffer is full, or writing fails.
 pub async fn AsyncWebSocket.ping(self: &mut Self, payload: Slice<u8>) fails WsError {
     if (self.close_sent || self.failed) {
         return err(WsError.with_detail(.closed, "WebSocket already closed"));
     }
     var frame = ArrayList<u8>.new();
     try self.encode_ping_frame(payload, &mut frame);
+    let (cur_used, max_b) = self.tx_usage_and_limit();
+    if (max_b > 0 && (frame.len() > max_b || cur_used > max_b - frame.len())) {
+        return err(ws_send_buffer_full_err());
+    }
+    try await self.flush_tx();
+    if (self.close_sent || self.failed) {
+        return err(WsError.with_detail(.closed, "WebSocket already closed"));
+    }
     return await self.write_raw_bytes(frame.as_slice(), true);
 }
 
@@ -1291,9 +1772,14 @@ pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView
     if (!is_valid_wire_close_code(code)) {
         return err(WsError.with_detail(.protocol, "invalid WebSocket close code"));
     }
+    discard await self.flush_tx();
+    if (self.close_sent) {
+        return ok();
+    }
     var frame = ArrayList<u8>.new();
     try self.encode_close_frame(code, reason, &mut frame);
     self.close_sent = true;
+    self.mark_tx_closed();
     match &mut self.wire {
         .h1 { wire, core: _ } => {
             match await async_tcp::write_all(wire, frame.as_slice()) {
@@ -1362,6 +1848,7 @@ struct BodyLink {
     body_total_read: usize;
     offload_pool: AtomicShared<blocking::Pool>?;
     offload_rw: AtomicShared<Mutex<task::Waker?>>?;
+    reactor_waker: AtomicShared<Mutex<task::Waker?>>?;
 }
 
 fn BodyLink.detached(limits: ServerLimits, ctx: Context): Self {
@@ -1377,6 +1864,7 @@ fn BodyLink.detached(limits: ServerLimits, ctx: Context): Self {
         body_total_read: 0,
         offload_pool: null,
         offload_rw: null,
+        reactor_waker: null,
     };
 }
 
@@ -2156,6 +2644,11 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                 };
                 *wire_alive = false;
                 (*l).upgraded = true;
+                let ws_rw: AtomicShared<Mutex<task::Waker?>>? = if let r = &(*l).reactor_waker {
+                    (*r).clone()
+                } else {
+                    null
+                };
                 self.req.scheme = if (self.req.is_secure) { Scheme.wss } else { Scheme.ws };
                 return ok(
                     AsyncWebSocket {
@@ -2165,6 +2658,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                         close_sent: false,
                         close_recvd: false,
                         failed: false,
+                        tx_queue: new_ws_tx_queue(DEFAULT_WS_MAX_SEND_BUFFER_BYTES, move ws_rw),
                     }
                 );
             }
@@ -2189,6 +2683,11 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                     cfg.max_fragments
                 );
                 (*l).upgraded = true;
+                let ws_rw: AtomicShared<Mutex<task::Waker?>>? = if let r = &(*l).reactor_waker {
+                    (*r).clone()
+                } else {
+                    null
+                };
                 self.req.scheme = if (self.req.is_secure) { Scheme.wss } else { Scheme.ws };
                 return ok(
                     AsyncWebSocket {
@@ -2203,6 +2702,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                         close_sent: false,
                         close_recvd: false,
                         failed: false,
+                        tx_queue: new_ws_tx_queue(DEFAULT_WS_MAX_SEND_BUFFER_BYTES, move ws_rw),
                     }
                 );
             }
@@ -3532,6 +4032,7 @@ async fn h2_stream_task<H: AsyncHandler>(
         body_total_read: 0,
         offload_pool: if (wait_sync_h2_body) { pool.clone() } else { null },
         offload_rw: if (wait_sync_h2_body) { rw.clone() } else { null },
+        reactor_waker: rw.clone(),
     };
     var ex = Exchange {
         req: move req,
@@ -4579,6 +5080,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 body_total_read: 0,
                 offload_pool: null,
                 offload_rw: null,
+                reactor_waker: rw.clone(),
             };
             let head_req = take_parsed_head_request(move head, conn_is_tls);
             var ex = Exchange {

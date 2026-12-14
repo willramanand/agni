@@ -63,8 +63,11 @@ import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::http;
+import std::http::core::ws as ws_core;
 import std::http::server as http_server;
 import std::http::websocket;
+import std::io::error::ErrorKind as IoErrorKind;
+import std::io::stream as io_stream;
 import std::net::addr::SocketAddr;
 import std::net::tcp;
 import std::net::tls;
@@ -764,10 +767,485 @@ fn test_g3_5_async_ws_graceful_1001_h1_tls_h2() {
     run_ws_1001_case(true, .h2_only);
 }
 
+struct AsyncWsPushHandler impl http_server::AsyncHandler {
+    tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>>;
+    max_send_buf: usize;
+    server_limits: http::ServerLimits;
+}
+
+async fn AsyncWsPushHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+    var ws_opt: websocket::AsyncWebSocket? = null;
+    match await (*ex).upgrade_ws(websocket::WsServerConfig.new()) {
+        ok(w) => { ws_opt = move w; },
+        err(_) => { return http::Response.text(400, "bad ws"); },
+    }
+    var ws = if let w = move ws_opt { move w } else { return http::Response.text(500, "err"); };
+    ws.set_max_send_buffer_bytes(self.max_send_buf);
+    let tx = ws.sender();
+    {
+        var g = self.tx_slot.get().lock();
+        *g.get_mut() = move tx;
+    }
+
+    while (true) {
+        var msg_opt: websocket::Message? = null;
+        var failed = false;
+        match await ws.recv() {
+            ok(m) => { msg_opt = move m; },
+            err(_) => { failed = true; },
+        }
+        if (failed || msg_opt == null) {
+            break;
+        }
+    }
+    let close_op = ws.close_if_open(1001, "going away");
+    discard await task::shield_for(Duration.from_secs(2), move close_op);
+    return http::Response.text(200, "");
+}
+
+fn AsyncWsPushHandler.limits(self: &Self): http::ServerLimits {
+    return self.server_limits;
+}
+
+fn AsyncWsPushHandler.has_server_events(self: &Self): bool {
+    return false;
+}
+
+fn AsyncWsPushHandler.emit_server_event(self: &Self, _event: &http::ServerEvent) {}
+
+fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
+    let (lst, port) = bind_loopback();
+    let tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>> =
+        sync::AtomicShared.new(sync::Mutex<websocket::AsyncWsSender?>.new(null));
+    var lim = http::ServerLimits.default();
+    lim.workers = 2;
+    let app = sync::AtomicShared.new(
+        AsyncWsPushHandler {
+            tx_slot: tx_slot.clone(),
+            max_send_buf: websocket::DEFAULT_WS_MAX_SEND_BUFFER_BYTES,
+            server_limits: lim,
+        }
+    );
+    let stop = CancelSource.new();
+    let tok = stop.context();
+
+    var pin: u8[32] = [0; 32];
+    var sctx_opt: sync::AtomicShared<tls::ServerContext>? = null;
+    if (use_tls) {
+        let alpns: StringView[2] = ["h2", "http/1.1"];
+        let (sc, p_hash) = make_tls_pair(&alpns[..]);
+        pin = p_hash;
+        sctx_opt = sync::AtomicShared.new(move sc);
+    }
+
+    let app_srv = app.clone();
+    let th = if let sc_shared = move sctx_opt {
+        thread::start(
+            fn [move app_srv, move lst, move sc_shared, move tok](): bool {
+                return http_server::serve_async_tls_with_drain(
+                    &app_srv,
+                    &lst,
+                    &sc_shared,
+                    &tok,
+                    Duration.from_secs(3)
+                );
+            }
+        )
+    } else {
+        thread::start(
+            fn [move app_srv, move lst, move tok](): bool {
+                return http_server::serve_async_with_drain(
+                    &app_srv,
+                    &lst,
+                    &tok,
+                    Duration.from_secs(3)
+                );
+            }
+        )
+    };
+
+    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let ccfg = if (use_tls) {
+        websocket::WsClientConfig.new()
+            .with_alpn(alpn_mode)
+            .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)))
+    } else {
+        websocket::WsClientConfig.new().with_alpn(alpn_mode)
+    };
+    let scheme = if (use_tls) { "wss" } else { "ws" };
+    let url = make_url(scheme, port, "/ws");
+    var ws_opt: websocket::WebSocket? = null;
+    match websocket::connect_with(&cctx, url.view(), move ccfg) {
+        ok(w) => { ws_opt = move w; },
+        err(_) => {},
+    }
+    assert(ws_opt != null, "ws push client connect");
+    var ws = if let w = move ws_opt { move w } else { while (true) {} };
+
+    var tx_opt: websocket::AsyncWsSender? = null;
+    while (tx_opt == null) {
+        {
+            var g = tx_slot.get().lock();
+            if let s = g.get() {
+                tx_opt = (*s).clone();
+            }
+        }
+        if (tx_opt == null) {
+            thread::sleep(Duration.from_millis(2));
+        }
+    }
+    let tx = if let t = move tx_opt { move t } else { while (true) {} };
+    assert(tx.max_send_buffer_bytes() == websocket::DEFAULT_WS_MAX_SEND_BUFFER_BYTES, "default tx cap");
+
+    // Let shard park completely idle in AsyncWebSocket.recv() before pushing from another OS thread.
+    thread::sleep(Duration.from_millis(25));
+    let push_started = Instant.now();
+    let tx_bg = tx.clone();
+    let pusher = thread::start(
+        fn [move tx_bg](): bool {
+            match tx_bg.send_text("hub-push-hello") {
+                ok() => {},
+                err(_) => { return false; },
+            }
+            var bin = ArrayList<u8>.new();
+            bin.push(11);
+            bin.push(22);
+            bin.push(33);
+            match tx_bg.send_binary(bin.as_slice()) {
+                ok() => {},
+                err(_) => { return false; },
+            }
+            match tx_bg.close(1000, "hub-bye") {
+                ok() => {},
+                err(_) => { return false; },
+            }
+            return true;
+        }
+    );
+
+    var got_txt = false;
+    match ws.read_message(&cctx) {
+        ok(m_opt) => {
+            if let m = move m_opt {
+                match move m {
+                    .text { data } => { got_txt = data.view() == "hub-push-hello"; },
+                    _ => {},
+                }
+            }
+        },
+        err(_) => {},
+    }
+    let wake_elapsed = push_started.elapsed();
+    assert(got_txt, "client received cross-thread pushed text");
+    assert(wake_elapsed < Duration.from_secs(2), "cross-thread push woke idle shard promptly");
+
+    var got_bin = false;
+    match ws.read_message(&cctx) {
+        ok(m_opt) => {
+            if let m = move m_opt {
+                match move m {
+                    .binary { data } => {
+                        got_bin = data.len() == 3 && data[0] == 11 && data[1] == 22 && data[2] == 33;
+                    },
+                    _ => {},
+                }
+            }
+        },
+        err(_) => {},
+    }
+    assert(got_bin, "client received cross-thread pushed binary");
+
+    var got_eof = false;
+    match ws.read_message(&cctx) {
+        ok(m) => { got_eof = m == null; },
+        err(_) => {},
+    }
+    assert(got_eof, "client received clean Close from AsyncWsSender.close");
+    var close_code: u16 = 0;
+    if let cf = ws.received_close() {
+        if let c = cf.code {
+            close_code = c;
+        }
+    }
+    assert(close_code == 1000, "client received Close(1000) from AsyncWsSender.close");
+    assert((move pusher).join(), "background pusher thread succeeded");
+    discard move ws;
+    stop.cancel();
+    assert((move th).join(), "push server drained cleanly");
+}
+
+fn test_async_ws_sender_cross_thread_push() {
+    run_ws_cross_thread_push_case(false, .http1_only);
+    run_ws_cross_thread_push_case(true, .h2_only);
+}
+
+fn test_async_ws_bounded_send_buffer_backpressure() {
+    let (lst, port) = bind_loopback();
+    let tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>> =
+        sync::AtomicShared.new(sync::Mutex<websocket::AsyncWsSender?>.new(null));
+    var lim = http::ServerLimits.default();
+    lim.workers = 1;
+    let cap: usize = 512;
+    let app = sync::AtomicShared.new(
+        AsyncWsPushHandler {
+            tx_slot: tx_slot.clone(),
+            max_send_buf: cap,
+            server_limits: lim,
+        }
+    );
+    let stop = CancelSource.new();
+    let tok = stop.context();
+    let app_srv = app.clone();
+    let th = thread::start(
+        fn [move app_srv, move lst, move tok](): bool {
+            return http_server::serve_async_with_drain(
+                &app_srv,
+                &lst,
+                &tok,
+                Duration.from_secs(3)
+            );
+        }
+    );
+
+    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let url = make_url("ws", port, "/ws");
+    var ws_opt: websocket::WebSocket? = null;
+    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig.new()) {
+        ok(w) => { ws_opt = move w; },
+        err(_) => {},
+    }
+    assert(ws_opt != null, "bounded tx client connect");
+    // Client intentionally stalls and never calls read_message.
+    var stalled_client = if let w = move ws_opt { move w } else { while (true) {} };
+
+    var tx_opt: websocket::AsyncWsSender? = null;
+    while (tx_opt == null) {
+        {
+            var g = tx_slot.get().lock();
+            if let s = g.get() {
+                tx_opt = (*s).clone();
+            }
+        }
+        if (tx_opt == null) {
+            thread::sleep(Duration.from_millis(2));
+        }
+    }
+    let tx = if let t = move tx_opt { move t } else { while (true) {} };
+    assert(tx.max_send_buffer_bytes() == cap, "configured max_send_buffer_bytes");
+
+    // 1. Frame larger than cap must immediately fail with backpressure (would_block).
+    var big = ArrayList<u8>.new();
+    big.resize(cap + 64, 0x41);
+    var big_would_block = false;
+    match tx.send_binary(big.as_slice()) {
+        ok() => {},
+        err(we) => {
+            if let ik = we.io_kind {
+                big_would_block = match ik {
+                    .would_block => true,
+                    _ => false,
+                };
+            }
+        },
+    }
+    assert(big_would_block, "oversized frame rejected with would_block backpressure");
+    assert(tx.buffered_bytes() <= cap, "buffer never exceeds cap after oversized rejection");
+
+    // 2. Flood smaller frames against stalled reader until backpressure triggers.
+    var chunk = ArrayList<u8>.new();
+    chunk.resize(200, 0x42);
+    var hit_backpressure = false;
+    var i: usize = 0;
+    while (i < 20000) {
+        match tx.send_binary(chunk.as_slice()) {
+            ok() => {},
+            err(we) => {
+                if let ik = we.io_kind {
+                    hit_backpressure = match ik {
+                        .would_block => true,
+                        _ => false,
+                    };
+                }
+                break;
+            },
+        }
+        i += 1;
+    }
+    assert(hit_backpressure, "stalled reader triggered bounded tx backpressure");
+    assert(tx.buffered_bytes() <= cap, "buffered_bytes bounded by max_send_buffer_bytes");
+
+    // 3. Cleanly close the slow consumer even while send buffer is full.
+    match tx.close(1008, "slow consumer") {
+        ok() => {},
+        err(_) => { assert(false, "tx.close on slow consumer"); },
+    }
+    assert(tx.is_closed(), "sender marked closed after close()");
+    discard move stalled_client;
+    stop.cancel();
+    assert((move th).join(), "bounded tx server drained cleanly");
+}
+
+fn find_header_value(raw: StringView, key: StringView): String? {
+    let rb = raw.bytes();
+    let kb = key.bytes();
+    var i: usize = 0;
+    while (i + kb.len() < rb.len()) {
+        var matched = true;
+        var j: usize = 0;
+        while (j < kb.len()) {
+            var a = rb[i + j];
+            var b = kb[j];
+            if (a >= 65 && a <= 90) { a += 32; }
+            if (b >= 65 && b <= 90) { b += 32; }
+            if (a != b) {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if (matched && rb[i + kb.len()] == 58) {
+            var start = i + kb.len() + 1;
+            while (start < rb.len() && (rb[start] == 32 || rb[start] == 9)) {
+                start += 1;
+            }
+            var end = start;
+            while (end < rb.len() && rb[end] != 13 && rb[end] != 10) {
+                end += 1;
+            }
+            var out = ArrayList<u8>.new();
+            out.extend_from_slice(rb[start..end]);
+            match String.from_utf8(move out) {
+                ok(s) => { return move s; },
+                err(_) => { return null; },
+            }
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn test_ws_mid_fragment_idle_timeout_safety() {
+    // Part A: WsConnCore mid-fragment abort clears partial buffer and fails closed.
+    {
+        var core = ws_core::WsConnCore.new(.server);
+        // Masked client non-FIN text fragment ("hi"): fin=0, opcode=1, mask=1, len=2, key=0,0,0,0, payload="hi"
+        var frag1: u8[8] = [0x01, 0x82, 0x00, 0x00, 0x00, 0x00, 0x68, 0x69];
+        core.feed((&frag1)[..]);
+        var ev_is_null = false;
+        match core.poll_event() {
+            ok(ev) => { ev_is_null = ev == null; },
+            err(_) => {},
+        }
+        assert(ev_is_null, "WsConnCore waits for continuation after non-FIN fragment");
+        assert(core.in_fragment(), "WsConnCore tracks active fragment");
+        core.abort_fragment();
+        assert(!core.in_fragment(), "abort_fragment resets fragment state");
+        assert(core.buffered_bytes() == 0, "abort_fragment releases buffered bytes");
+        var post_abort_proto = false;
+        match core.poll_event() {
+            ok(_) => {},
+            err(we) => { post_abort_proto = we.kind == .protocol; },
+        }
+        assert(post_abort_proto, "WsConnCore fails closed after abort_fragment");
+    }
+
+    // Part B: Real TCP WebSocket.read_message mid-fragment idle timeout fails closed without corruption.
+    let (lst, port) = bind_loopback();
+    let release_srv = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let release_w = release_srv.clone();
+    let srv_th = thread::start(
+        fn [move lst, move release_w](): bool {
+            var stream_opt: tcp::TcpStream? = null;
+            match lst.accept() {
+                ok(pair) => { stream_opt = move pair.0; },
+                err(_) => { return false; },
+            }
+            var stream = if let s = move stream_opt { move s } else { return false; };
+            var req_buf = ArrayList<u8>.new();
+            var tmp: u8[1024] = [0; 1024];
+            while (req_buf.len() < 4096) {
+                match stream.read(&mut tmp[..]) {
+                    ok(n) => {
+                        if (n == 0) { break; }
+                        req_buf.extend_from_slice((&tmp)[0..n]);
+                        let view = String.from_utf8_lossy(req_buf.as_slice());
+                        if (find_header_value(view.view(), "sec-websocket-key") != null) {
+                            break;
+                        }
+                    },
+                    err(_) => { return false; },
+                }
+            }
+            let req_str = String.from_utf8_lossy(req_buf.as_slice());
+            let key = if let k = find_header_value(req_str.view(), "sec-websocket-key") {
+                move k
+            } else {
+                return false;
+            };
+            let accept = websocket::compute_accept_key(key.view());
+            var resp = String.from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+            resp.push_str(accept.view());
+            resp.push_str("\r\n\r\n");
+            match io_stream::write_all(&mut stream, resp.view().bytes()) {
+                ok() => {},
+                err(_) => { return false; },
+            }
+            // Send unmasked server non-FIN text fragment ("part1"), then stall without continuation!
+            var frag_wire: u8[7] = [0x01, 0x05, 0x70, 0x61, 0x72, 0x74, 0x31];
+            match io_stream::write_all(&mut stream, (&frag_wire)[..]) {
+                ok() => {},
+                err(_) => { return false; },
+            }
+            while (!release_w.get().load_explicit(.acquire)) {
+                thread::sleep(Duration.from_millis(5));
+            }
+            return true;
+        }
+    );
+
+    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let url = make_url("ws", port, "/frag");
+    var ws_opt: websocket::WebSocket? = null;
+    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig.new()) {
+        ok(w) => { ws_opt = move w; },
+        err(_) => {},
+    }
+    assert(ws_opt != null, "mid-fragment client connect");
+    var ws = if let w = move ws_opt { move w } else { while (true) {} };
+
+    let idle_ctx = Context.none().with_timeout(Duration.from_millis(120));
+    var timed_out = false;
+    match ws.read_message(&idle_ctx) {
+        ok(_) => {},
+        err(we) => {
+            timed_out = we.kind == .timeout;
+        },
+    }
+    assert(timed_out, "mid-fragment read_message returned timeout");
+    assert(ws.is_closed(), "mid-fragment timeout marked WebSocket failed-closed");
+
+    // Subsequent read_message must fail closed immediately with protocol error (no frame corruption).
+    var failed_closed = false;
+    match ws.read_message(&cctx) {
+        ok(_) => {},
+        err(we) => {
+            failed_closed = we.kind == .protocol;
+        },
+    }
+    assert(failed_closed, "subsequent read_message after mid-fragment timeout fails closed");
+
+    release_srv.get().store_explicit(true, .release);
+    discard move ws;
+    assert((move srv_th).join(), "raw fragment server thread exited cleanly");
+}
+
 fn main(): i32 {
     test_async_h1_client_redirects_cancel();
     test_async_tls_h1_and_h2_client();
     test_g3_5_async_ws_graceful_1001_h1_tls_h2();
+    test_async_ws_sender_cross_thread_push();
+    test_async_ws_bounded_send_buffer_backpressure();
+    test_ws_mid_fragment_idle_timeout_safety();
     return 0;
 }
 '''
