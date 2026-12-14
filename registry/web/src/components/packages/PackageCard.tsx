@@ -20,6 +20,7 @@ export function PackageCard({ pkg }: PackageCardProps) {
               <h3 className="truncate font-display text-base font-bold text-text-primary">
                 {pkg.name}
               </h3>
+              {pkg.official ? <Badge tone="brand">Official</Badge> : null}
             </div>
             {pkg.latest_version ? <Badge tone="semver">v{pkg.latest_version}</Badge> : null}
           </div>
@@ -33,6 +34,9 @@ export function PackageCard({ pkg }: PackageCardProps) {
             {pkg.license ? <Badge tone="neutral">{pkg.license}</Badge> : null}
             {typeof pkg.version_count === "number" ? (
               <span className="font-mono">{pkg.version_count} ver</span>
+            ) : null}
+            {typeof pkg.downloads === "number" ? (
+              <span className="font-mono">{pkg.downloads.toLocaleString()} dl</span>
             ) : null}
           </div>
           <span>{formatDate(pkg.updated_at)}</span>

@@ -13,7 +13,7 @@ import type {
 export const queryKeys = {
   me: ["me"] as const,
   myPackages: ["me", "packages"] as const,
-  packages: (q: string, sort: "recent" | "name", limit: number, offset: number) =>
+  packages: (q: string, sort: "recent" | "name" | "downloads", limit: number, offset: number) =>
     ["packages", { q, sort, limit, offset }] as const,
   packageDetail: (name: string) => ["package", name] as const,
   tokens: ["tokens"] as const,
@@ -55,7 +55,7 @@ export function useLogout() {
 
 export function usePackages(
   q: string,
-  sort: "recent" | "name" = "recent",
+  sort: "recent" | "name" | "downloads" = "recent",
   limit = 24,
   offset = 0,
 ) {

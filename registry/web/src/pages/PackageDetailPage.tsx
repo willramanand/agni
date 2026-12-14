@@ -134,6 +134,7 @@ export function PackageDetailPage() {
               {data.package.name}
             </h1>
             {latestActive ? <Badge tone="semver">v{latestActive.version}</Badge> : null}
+            {data.package.official ? <Badge tone="brand">Official</Badge> : null}
             {sortedVersions.length > 0 ? (
               allYanked ? (
                 <Badge tone="yanked">All Versions Yanked</Badge>
@@ -432,6 +433,14 @@ export function PackageDetailPage() {
                   {data.package.license || "Unspecified"}
                 </dd>
               </div>
+              {typeof data.package.downloads === "number" ? (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-text-muted">Downloads</dt>
+                  <dd className="font-mono text-xs text-text-primary">
+                    {data.package.downloads.toLocaleString()}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-text-muted">Created</dt>
                 <dd className="text-xs text-text-secondary">{formatDate(data.package.created_at)}</dd>

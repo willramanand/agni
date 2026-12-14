@@ -12,7 +12,9 @@ const PAGE_SIZE = 24;
 export function PackagesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get("q") ?? "";
-  const sortParam = searchParams.get("sort") === "name" ? "name" : "recent";
+  const rawSort = searchParams.get("sort");
+  const sortParam: "recent" | "name" | "downloads" =
+    rawSort === "name" ? "name" : rawSort === "downloads" ? "downloads" : "recent";
   const pageParam = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
   const offset = (pageParam - 1) * PAGE_SIZE;
 
@@ -23,7 +25,7 @@ export function PackagesPage() {
 
   const { data, isLoading, isError, error } = usePackages(q, sortParam, PAGE_SIZE, offset);
 
-  function updateParams(next: { q?: string; sort?: "recent" | "name"; page?: number }) {
+  function updateParams(next: { q?: string; sort?: "recent" | "name" | "downloads"; page?: number }) {
     const params = new URLSearchParams();
     const nextQ = next.q !== undefined ? next.q : q;
     const nextSort = next.sort !== undefined ? next.sort : sortParam;
@@ -52,7 +54,7 @@ export function PackagesPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-border-subtle bg-surface-elevated p-1">
+        <div className="inline-flex flex-wrap rounded-lg border border-border-subtle bg-surface-elevated p-1">
           <button
             type="button"
             onClick={() => updateParams({ sort: "recent", page: 1 })}
@@ -63,6 +65,17 @@ export function PackagesPage() {
             }`}
           >
             Recently Updated
+          </button>
+          <button
+            type="button"
+            onClick={() => updateParams({ sort: "downloads", page: 1 })}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              sortParam === "downloads"
+                ? "bg-surface-muted text-text-primary"
+                : "text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            Most Downloaded
           </button>
           <button
             type="button"

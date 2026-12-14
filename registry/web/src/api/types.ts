@@ -14,6 +14,8 @@ export interface PackageSummary {
   repository: string;
   homepage: string;
   updated_at: string;
+  downloads?: number;
+  official?: boolean;
   latest_version?: string;
   yanked_count?: number;
   version_count?: number;
@@ -39,6 +41,7 @@ export interface PackageVersion {
   size_bytes: number;
   yanked: boolean;
   yanked_reason: string;
+  downloads?: number;
   published_at: string;
 }
 
@@ -68,6 +71,8 @@ export interface PackageDetailResponse {
     license: string;
     homepage: string;
     readme_md?: string;
+    downloads?: number;
+    official?: boolean;
     created_at: string;
     updated_at: string;
   };

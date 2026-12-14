@@ -430,6 +430,8 @@ export interface PackageSummary {
   repository: string;
   homepage: string;
   updated_at: string;
+  downloads?: number;
+  official?: boolean;
   latest_version?: string;
   version_count?: number;
   yanked_count?: number;
@@ -444,6 +446,8 @@ export interface PackageDetail {
     license: string;
     homepage: string;
     readme_md: string;
+    downloads: number;
+    official: boolean;
     created_at: string;
     updated_at: string;
   };
@@ -470,6 +474,7 @@ export interface PackageDetail {
     size_bytes: number;
     yanked: boolean;
     yanked_reason: string;
+    downloads: number;
     published_at: string;
   }>;
 }
@@ -479,7 +484,7 @@ export async function queryPackages(
   rawQuery: string,
   limit: number,
   offset: number,
-  recentFirst = false,
+  sortMode: boolean | "recent" | "name" | "downloads" = false,
 ): Promise<PackageSummary[]> {
   const q = rawQuery.trim().slice(0, 64);
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -491,14 +496,19 @@ export async function queryPackages(
       license: packages.license,
       repository: packages.repository,
       homepage: packages.homepage,
+      downloads: packages.downloads,
       updated_at: packages.updatedAt,
     })
     .from(packages)
     .where(sql`${packages.name} LIKE ${pattern} ESCAPE '\\' OR ${packages.description} LIKE ${pattern} ESCAPE '\\'`);
 
-  const ordered = recentFirst
-    ? query.orderBy(desc(packages.updatedAt), asc(packages.name))
-    : query.orderBy(asc(packages.name));
+  const mode = sortMode === true ? "recent" : sortMode === false ? "name" : sortMode;
+  const ordered =
+    mode === "downloads"
+      ? query.orderBy(desc(packages.downloads), asc(packages.name))
+      : mode === "recent"
+        ? query.orderBy(desc(packages.updatedAt), asc(packages.name))
+        : query.orderBy(asc(packages.name));
 
   return ordered.limit(limit).offset(offset).all();
 }
@@ -514,18 +524,30 @@ async function enrichPackageSummaries(
   // D1 enforces a 100-bind-parameter ceiling per SQL statement; chunk safely <= 90.
   const CHUNK_SIZE = 90;
   const verRows: Array<{ packageName: string; version: string; yanked: number }> = [];
+  const officialNames = new Set<string>();
   for (let i = 0; i < names.length; i += CHUNK_SIZE) {
     const chunk = names.slice(i, i + CHUNK_SIZE);
-    const part = await db
-      .select({
-        packageName: versions.packageName,
-        version: versions.version,
-        yanked: versions.yanked,
-      })
-      .from(versions)
-      .where(inArray(versions.packageName, chunk))
-      .all();
+    const [part, officialPart] = await Promise.all([
+      db
+        .select({
+          packageName: versions.packageName,
+          version: versions.version,
+          yanked: versions.yanked,
+        })
+        .from(versions)
+        .where(inArray(versions.packageName, chunk))
+        .all(),
+      db
+        .select({ packageName: owners.packageName })
+        .from(owners)
+        .innerJoin(users, eq(users.id, owners.userId))
+        .where(and(inArray(owners.packageName, chunk), eq(users.githubId, 0)))
+        .all(),
+    ]);
     verRows.push(...part);
+    for (const o of officialPart) {
+      officialNames.add(o.packageName);
+    }
   }
 
   const grouped = new Map<string, Array<{ version: string; yanked: number }>>();
@@ -552,6 +574,7 @@ async function enrichPackageSummaries(
     const yankedCount = list.filter((v) => v.yanked !== 0).length;
     return {
       ...row,
+      official: officialNames.has(row.name),
       ...(active ? { latest_version: active.version } : {}),
       version_count: list.length,
       yanked_count: yankedCount,
@@ -561,7 +584,9 @@ async function enrichPackageSummaries(
 
 export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response> {
   const q = c.req.query("q") ?? "";
-  const sortParam = c.req.query("sort") === "name" ? "name" : "recent";
+  const rawSort = c.req.query("sort");
+  const sortParam: "recent" | "name" | "downloads" =
+    rawSort === "name" ? "name" : rawSort === "downloads" ? "downloads" : "recent";
   const limitRaw = Number(c.req.query("limit") ?? "20");
   const offsetRaw = Number(c.req.query("offset") ?? "0");
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20;
@@ -572,7 +597,7 @@ export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response
   const db = createDb(c.env.DB);
 
   const [rawRows, matchTotalRow, pkgTotalRow, verTotalRow] = await Promise.all([
-    queryPackages(c.env, q, limit, offset, sortParam === "recent"),
+    queryPackages(c.env, q, limit, offset, sortParam),
     db
       .select({ total: count() })
       .from(packages)
@@ -603,6 +628,7 @@ export async function handleMyPackages(c: Context<AppEnv>): Promise<Response> {
       license: packages.license,
       repository: packages.repository,
       homepage: packages.homepage,
+      downloads: packages.downloads,
       updated_at: packages.updatedAt,
     })
     .from(packages)
@@ -627,6 +653,7 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
       license: packages.license,
       homepage: packages.homepage,
       readme_md: packages.readmeMd,
+      downloads: packages.downloads,
       created_at: packages.createdAt,
       updated_at: packages.updatedAt,
     })
@@ -645,6 +672,7 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
       size_bytes: versions.sizeBytes,
       yanked: versions.yanked,
       yanked_reason: versions.yankedReason,
+      downloads: versions.downloads,
       deps_json: versions.depsJson,
       published_at: versions.publishedAt,
     })
@@ -666,6 +694,7 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
     size_bytes: v.size_bytes,
     yanked: v.yanked === 1,
     yanked_reason: v.yanked_reason,
+    downloads: v.downloads,
     published_at: v.published_at,
   }));
 
@@ -781,7 +810,7 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
   dependents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   const ownerRows = await db
-    .select({ github_login: users.githubLogin })
+    .select({ github_login: users.githubLogin, github_id: users.githubId })
     .from(owners)
     .innerJoin(users, eq(users.id, owners.userId))
     .where(eq(owners.packageName, name))
@@ -789,7 +818,10 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
     .all();
 
   return {
-    package: pkg,
+    package: {
+      ...pkg,
+      official: ownerRows.some((r) => r.github_id === 0),
+    },
     owners: ownerRows.map((r) => r.github_login),
     dependencies,
     dependents,
@@ -805,10 +837,56 @@ export async function handlePackageInfo(c: Context<AppEnv>, rawName: string): Pr
   return jsonResponse(detail);
 }
 
+export async function handleDownload(
+  c: Context<AppEnv>,
+  rawName: string,
+  rawVersion: string,
+): Promise<Response> {
+  const { name } = validatePackageName(rawName);
+  const version = validateVersionString(rawVersion);
+  const db = createDb(c.env.DB);
+  const ver = await db
+    .select({ archiveSha256: versions.archiveSha256 })
+    .from(versions)
+    .where(and(eq(versions.packageName, name), eq(versions.version, version)))
+    .get();
+  if (!ver) {
+    throw new HttpError(404, "not_found", `Version '${name}@${version}' not found`);
+  }
+
+  const bump = db.batch([
+    db
+      .update(packages)
+      .set({ downloads: sql`${packages.downloads} + 1` })
+      .where(eq(packages.name, name)),
+    db
+      .update(versions)
+      .set({ downloads: sql`${versions.downloads} + 1` })
+      .where(and(eq(versions.packageName, name), eq(versions.version, version))),
+  ]);
+  try {
+    c.executionCtx.waitUntil(bump);
+  } catch {
+    await bump;
+  }
+
+  const staticBase = c.env.STATIC_BASE_URL.replace(/\/+$/, "");
+  const targetUrl = `${staticBase}/${archiveKey(name, version, ver.archiveSha256)}`;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: targetUrl,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export function createPackageRoutes(): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
   r.get("/", handleSearchPackages);
   r.get("/:name", (c) => handlePackageInfo(c, c.req.param("name")));
+  r.get("/:name/:version/download", (c) => handleDownload(c, c.req.param("name"), c.req.param("version")));
   r.get("/:name/owners", (c) => handleListOwners(c, c.req.param("name")));
   r.post("/:name/owners", (c) => handleAddOwner(c, c.req.param("name")));
   r.delete("/:name/owners/:login", (c) => handleRemoveOwner(c, c.req.param("name"), c.req.param("login")));

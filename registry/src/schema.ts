@@ -38,6 +38,7 @@ export const packages = sqliteTable("packages", {
   license: text("license").notNull().default(""),
   homepage: text("homepage").notNull().default(""),
   readmeMd: text("readme_md").notNull().default(""),
+  downloads: integer("downloads").notNull().default(0),
   createdBy: integer("created_by")
     .notNull()
     .references(() => users.id),
@@ -62,6 +63,7 @@ export const versions = sqliteTable(
     depsJson: text("deps_json").notNull(),
     featuresJson: text("features_json").notNull(),
     readmeMd: text("readme_md").notNull().default(""),
+    downloads: integer("downloads").notNull().default(0),
     publishedBy: integer("published_by")
       .notNull()
       .references(() => users.id),
