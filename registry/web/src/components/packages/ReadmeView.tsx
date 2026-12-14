@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useToast } from "../../context/ToastContext.tsx";
 import { isSafeHttpUrl } from "../../lib/format.ts";
+import { highlightCode } from "../../lib/highlight.tsx";
 import { CheckIcon, CopyIcon } from "../ui/Icons.tsx";
 
 function extractText(node: ReactNode): string {
@@ -62,7 +63,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
         </button>
       </div>
       <pre className="w-full overflow-x-auto p-4 font-mono text-xs sm:text-[13px] leading-relaxed text-[#F4F2FA]">
-        <code>{code}</code>
+        <code>{highlightCode(code, language)}</code>
       </pre>
     </div>
   );
