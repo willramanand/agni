@@ -42,6 +42,23 @@ export interface PackageVersion {
   published_at: string;
 }
 
+export interface PackageDependency {
+  name: string;
+  package_name: string;
+  req: string;
+  features: string[];
+  default_features: boolean;
+  registry?: string;
+  in_registry: boolean;
+}
+
+export interface PackageDependent {
+  name: string;
+  latest_version: string;
+  req: string;
+  description: string;
+}
+
 export interface PackageDetailResponse {
   package: {
     name: string;
@@ -55,6 +72,8 @@ export interface PackageDetailResponse {
     updated_at: string;
   };
   owners: string[];
+  dependencies?: PackageDependency[];
+  dependents?: PackageDependent[];
   versions: PackageVersion[];
 }
 

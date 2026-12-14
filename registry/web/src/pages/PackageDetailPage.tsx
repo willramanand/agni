@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMe, usePackageDetail, useYankVersion } from "../api/hooks.ts";
 import type { PackageVersion } from "../api/types.ts";
@@ -22,7 +22,11 @@ export function PackageDetailPage() {
 
   const [yankTarget, setYankTarget] = useState<PackageVersion | null>(null);
   const [copiedSha, setCopiedSha] = useState<string | null>(null);
-  const [selectedTab, setSelectedTab] = useState<"readme" | "versions" | null>(null);
+  const [selectedTab, setSelectedTab] = useState<"readme" | "versions" | "dependencies" | "dependents" | null>(null);
+
+  useEffect(() => {
+    setSelectedTab(null);
+  }, [name]);
 
   async function copyDigest(sha: string) {
     try {
@@ -83,7 +87,10 @@ export function PackageDetailPage() {
   const allYanked = sortedVersions.length > 0 && sortedVersions.every((item) => item.yanked);
   const isOwner = Boolean(me && data.owners.includes(me.github_login));
   const hasReadme = Boolean(data.package.readme_md && data.package.readme_md.trim().length > 0);
-  const activeTab: "readme" | "versions" = selectedTab ?? (hasReadme ? "readme" : "versions");
+  const dependencies = data.dependencies ?? [];
+  const dependents = data.dependents ?? [];
+  const activeTab: "readme" | "versions" | "dependencies" | "dependents" =
+    selectedTab ?? (hasReadme ? "readme" : "versions");
 
   function handleConfirmYank(reason: string) {
     if (!yankTarget) {
@@ -159,12 +166,12 @@ export function PackageDetailPage() {
         {/* Main Column: README / Versions */}
         <div className="lg:col-span-8 min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {hasReadme ? (
-              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-elevated p-1">
+            <div className="flex flex-wrap rounded-lg border border-border-subtle bg-surface-elevated p-1 gap-1">
+              {hasReadme ? (
                 <button
                   type="button"
                   onClick={() => setSelectedTab("readme")}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                     activeTab === "readme"
                       ? "bg-surface-muted text-text-primary"
                       : "text-text-secondary hover:text-text-primary"
@@ -172,23 +179,41 @@ export function PackageDetailPage() {
                 >
                   README
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTab("versions")}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                    activeTab === "versions"
-                      ? "bg-surface-muted text-text-primary"
-                      : "text-text-secondary hover:text-text-primary"
-                  }`}
-                >
-                  Versions ({sortedVersions.length})
-                </button>
-              </div>
-            ) : (
-              <h2 className="font-display text-xl font-bold text-text-primary">
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setSelectedTab("versions")}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "versions"
+                    ? "bg-surface-muted text-text-primary"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
                 Versions ({sortedVersions.length})
-              </h2>
-            )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedTab("dependencies")}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "dependencies"
+                    ? "bg-surface-muted text-text-primary"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Dependencies ({dependencies.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedTab("dependents")}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "dependents"
+                    ? "bg-surface-muted text-text-primary"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Dependents ({dependents.length})
+              </button>
+            </div>
             {isOwner ? (
               <span className="text-xs text-text-secondary">
                 Owner controls enabled for @{me?.github_login}
@@ -199,6 +224,115 @@ export function PackageDetailPage() {
           {activeTab === "readme" && hasReadme ? (
             <Card className="p-5 sm:p-7 min-w-0 overflow-hidden">
               <ReadmeView markdown={data.package.readme_md ?? ""} />
+            </Card>
+          ) : activeTab === "dependencies" ? (
+            <Card className="overflow-hidden min-w-0">
+              {dependencies.length === 0 ? (
+                <div className="p-8 text-center text-sm text-text-secondary">
+                  This package has no registry dependencies.
+                </div>
+              ) : (
+                <div className="divide-y divide-border-subtle">
+                  {dependencies.map((dep) => (
+                    <div
+                      key={`${dep.name}:${dep.package_name}`}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 hover:bg-surface-muted/30 transition"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {dep.in_registry ? (
+                            <Link
+                              to={`/packages/${encodeURIComponent(dep.package_name)}`}
+                              className="font-mono text-sm font-semibold text-clynx-violet hover:text-clynx-magenta transition break-all"
+                            >
+                              {dep.package_name}
+                            </Link>
+                          ) : (
+                            <span className="font-mono text-sm font-semibold text-text-primary break-all">
+                              {dep.package_name}
+                            </span>
+                          )}
+                          {dep.name !== dep.package_name ? (
+                            <Badge tone="neutral">as {dep.name}</Badge>
+                          ) : null}
+                          <Badge tone="semver">{dep.req}</Badge>
+                          {!dep.default_features ? (
+                            <Badge tone="neutral">no-default-features</Badge>
+                          ) : null}
+                        </div>
+                        {dep.features.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+                            <span>features:</span>
+                            {dep.features.map((feat) => (
+                              <code
+                                key={feat}
+                                className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
+                              >
+                                {feat}
+                              </code>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                      {dep.in_registry ? (
+                        <Link
+                          to={`/packages/${encodeURIComponent(dep.package_name)}`}
+                          className="text-xs font-medium text-text-secondary hover:text-text-primary transition shrink-0"
+                        >
+                          View package →
+                        </Link>
+                      ) : dep.registry ? (
+                        <span className="font-mono text-xs text-text-muted truncate max-w-[200px]">
+                          {dep.registry}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          ) : activeTab === "dependents" ? (
+            <Card className="overflow-hidden min-w-0">
+              {dependents.length === 0 ? (
+                <div className="p-8 text-center text-sm text-text-secondary">
+                  No other packages in this registry depend on <code className="font-mono">{data.package.name}</code> yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-border-subtle">
+                  {dependents.map((item) => (
+                    <div
+                      key={item.name}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 sm:px-5 py-3.5 hover:bg-surface-muted/30 transition"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/packages/${encodeURIComponent(item.name)}`}
+                            className="font-mono text-sm font-semibold text-clynx-violet hover:text-clynx-magenta transition break-all"
+                          >
+                            {item.name}
+                          </Link>
+                          <Badge tone="semver">v{item.latest_version}</Badge>
+                          <span className="font-mono text-xs text-text-muted">
+                            requires {item.req}
+                          </span>
+                        </div>
+                        {item.description ? (
+                          <p className="text-xs text-text-secondary line-clamp-2">
+                            {item.description}
+                          </p>
+                        ) : null}
+                      </div>
+                      <Link
+                        to={`/packages/${encodeURIComponent(item.name)}`}
+                        className="text-xs font-medium text-text-secondary hover:text-text-primary transition shrink-0"
+                      >
+                        View package →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           ) : (
             <Card className="overflow-hidden min-w-0">

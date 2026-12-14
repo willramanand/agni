@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -448,6 +448,21 @@ export interface PackageDetail {
     updated_at: string;
   };
   owners: string[];
+  dependencies: Array<{
+    name: string;
+    package_name: string;
+    req: string;
+    features: string[];
+    default_features: boolean;
+    registry?: string;
+    in_registry: boolean;
+  }>;
+  dependents: Array<{
+    name: string;
+    latest_version: string;
+    req: string;
+    description: string;
+  }>;
   versions: Array<{
     version: string;
     archive_sha256: string;
@@ -630,28 +645,140 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
       size_bytes: versions.sizeBytes,
       yanked: versions.yanked,
       yanked_reason: versions.yankedReason,
+      deps_json: versions.depsJson,
       published_at: versions.publishedAt,
     })
     .from(versions)
     .where(eq(versions.packageName, name))
     .all();
 
-  const sortedVersions = [...verRows]
-    .sort((a, b) => {
-      const sa = parseSemVer(a.version);
-      const sb = parseSemVer(b.version);
-      if (sa && sb) return compareSemVer(sb, sa);
-      return b.version < a.version ? -1 : b.version > a.version ? 1 : 0;
+  const sortedRawVersions = [...verRows].sort((a, b) => {
+    const sa = parseSemVer(a.version);
+    const sb = parseSemVer(b.version);
+    if (sa && sb) return compareSemVer(sb, sa);
+    return b.version < a.version ? -1 : b.version > a.version ? 1 : 0;
+  });
+
+  const sortedVersions = sortedRawVersions.map((v) => ({
+    version: v.version,
+    archive_sha256: v.archive_sha256,
+    tree_blake3: v.tree_blake3,
+    size_bytes: v.size_bytes,
+    yanked: v.yanked === 1,
+    yanked_reason: v.yanked_reason,
+    published_at: v.published_at,
+  }));
+
+  // Direct dependencies of the latest active (non-yanked) version.
+  const latestRaw = sortedRawVersions.find((v) => v.yanked === 0) ?? sortedRawVersions[0];
+  let parsedDeps: Array<{
+    name: string;
+    package?: string;
+    req: string;
+    registry?: string;
+    features?: string[];
+    default_features?: boolean;
+  }> = [];
+  if (latestRaw?.deps_json) {
+    try {
+      const arr = JSON.parse(latestRaw.deps_json);
+      if (Array.isArray(arr)) {
+        parsedDeps = arr;
+      }
+    } catch {
+      parsedDeps = [];
+    }
+  }
+
+  const depTargetNames = [...new Set(parsedDeps.map((d) => d.package ?? d.name).filter(Boolean))];
+  const existingDepNames = new Set<string>();
+  if (depTargetNames.length > 0) {
+    const found = await db
+      .select({ name: packages.name })
+      .from(packages)
+      .where(inArray(packages.name, depTargetNames))
+      .all();
+    for (const row of found) {
+      existingDepNames.add(row.name);
+    }
+  }
+
+  const dependencies = parsedDeps
+    .map((d) => {
+      const targetPkg = d.package ?? d.name;
+      return {
+        name: d.name,
+        package_name: targetPkg,
+        req: d.req,
+        features: Array.isArray(d.features) ? d.features : [],
+        default_features: d.default_features !== false,
+        ...(d.registry ? { registry: d.registry } : {}),
+        in_registry: !d.registry && existingDepNames.has(targetPkg),
+      };
     })
-    .map((v) => ({
-      version: v.version,
-      archive_sha256: v.archive_sha256,
-      tree_blake3: v.tree_blake3,
-      size_bytes: v.size_bytes,
-      yanked: v.yanked === 1,
-      yanked_reason: v.yanked_reason,
-      published_at: v.published_at,
-    }));
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+  // Reverse dependencies ("dependents"): other packages whose latest active version depends on `name`.
+  const needle = `%"${name}"%`;
+  const candRows = await db
+    .select({
+      package_name: versions.packageName,
+      version: versions.version,
+      deps_json: versions.depsJson,
+      description: packages.description,
+    })
+    .from(versions)
+    .innerJoin(packages, eq(packages.name, versions.packageName))
+    .where(and(ne(versions.packageName, name), eq(versions.yanked, 0), sql`${versions.depsJson} LIKE ${needle}`))
+    .all();
+
+  const latestByDependent = new Map<
+    string,
+    { version: string; deps_json: string; description: string }
+  >();
+  for (const row of candRows) {
+    const prev = latestByDependent.get(row.package_name);
+    if (!prev) {
+      latestByDependent.set(row.package_name, {
+        version: row.version,
+        deps_json: row.deps_json,
+        description: row.description,
+      });
+      continue;
+    }
+    const sa = parseSemVer(row.version);
+    const sb = parseSemVer(prev.version);
+    if ((sa && sb && compareSemVer(sa, sb) > 0) || (!sa && !sb && row.version > prev.version)) {
+      latestByDependent.set(row.package_name, {
+        version: row.version,
+        deps_json: row.deps_json,
+        description: row.description,
+      });
+    }
+  }
+
+  const dependents: PackageDetail["dependents"] = [];
+  for (const [depPkgName, info] of latestByDependent.entries()) {
+    try {
+      const arr = JSON.parse(info.deps_json);
+      if (!Array.isArray(arr)) continue;
+      const match = arr.find(
+        (d: { name?: string; package?: string; registry?: string }) =>
+          !d.registry && (d.package ?? d.name) === name,
+      ) as { req?: string } | undefined;
+      if (match) {
+        dependents.push({
+          name: depPkgName,
+          latest_version: info.version,
+          req: typeof match.req === "string" ? match.req : "*",
+          description: info.description,
+        });
+      }
+    } catch {
+      // Ignore malformed deps_json
+    }
+  }
+  dependents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   const ownerRows = await db
     .select({ github_login: users.githubLogin })
@@ -664,6 +791,8 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
   return {
     package: pkg,
     owners: ownerRows.map((r) => r.github_login),
+    dependencies,
+    dependents,
     versions: sortedVersions,
   };
 }
