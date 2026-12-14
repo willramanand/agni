@@ -1,22 +1,54 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Button } from "../components/ui/Button.tsx";
 import { Card } from "../components/ui/Card.tsx";
 
 export function NotFoundPage() {
+  const { pathname } = useLocation();
+  const safePath = pathname.length > 64 ? `${pathname.slice(0, 61)}...` : pathname;
+
   return (
-    <div className="mx-auto max-w-xl px-4 py-20 text-center sm:px-6">
-      <Card accent className="p-10 space-y-4">
-        <div className="font-mono text-xs uppercase tracking-widest text-clynx-cyan">404</div>
-        <h1 className="font-display text-3xl font-bold text-text-primary">Page not found</h1>
-        <p className="text-sm text-text-secondary">
-          The registry route you requested does not exist.
+    <div className="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
+      <Card accent className="p-8 sm:p-10 space-y-6">
+        <div className="font-mono text-xs uppercase tracking-widest text-clynx-magenta">
+          error[E0404] &middot; dangling route
+        </div>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-text-primary">
+          This page moved out of scope
+        </h1>
+        <p className="text-sm text-text-secondary max-w-md mx-auto">
+          The borrow checker searched the entire registry and confirmed this URL was borrowed
+          after it never existed.
         </p>
-        <div className="flex justify-center gap-3 pt-2">
+
+        <pre className="text-left rounded-xl bg-[#120E24] border border-[#282047] p-4 sm:p-5 overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-[#F4F2FA]">
+          <code>
+            <span className="text-[#FF6B8A] font-semibold">error[E0404]</span>
+            {`: cannot resolve route `}
+            <span className="text-[#38E4FF]">{`"${safePath}"`}</span>
+            {"\n"}
+            <span className="text-[#7A7299]">{"  --> "}</span>
+            {`pkg.willram.dev:404:1\n`}
+            <span className="text-[#7A7299]">{"   |\n 1 | "}</span>
+            <span className="text-[#E066FF]">import</span>
+            {` registry::`}
+            <span className="text-[#38E4FF]">{safePath.replace(/^\//, "") || "void"}</span>
+            {`;\n`}
+            <span className="text-[#7A7299]">{"   |        "}</span>
+            <span className="text-[#FF6B8A]">{"^^^^^^^^^^^^^^^^^ value moved (or never existed)"}</span>
+            {"\n"}
+            <span className="text-[#7EE787] font-semibold">help</span>
+            {`: try importing a package that actually compiles\n`}
+            <span className="text-[#A682FF] font-semibold">note</span>
+            {`: 0 bytes leaked, 100% memory-safe disappointment`}
+          </code>
+        </pre>
+
+        <div className="flex flex-wrap justify-center gap-3 pt-1">
           <Link to="/">
-            <Button>Go Home</Button>
+            <Button>Return to Scope (/)</Button>
           </Link>
           <Link to="/packages">
-            <Button variant="secondary">Browse Packages</Button>
+            <Button variant="secondary">Browse Real Packages</Button>
           </Link>
         </div>
       </Card>
