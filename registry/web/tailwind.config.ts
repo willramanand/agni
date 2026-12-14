@@ -6,19 +6,33 @@ export default {
   theme: {
     extend: {
       colors: {
-        magenta: "#C424E6",
-        violet: "#5608D6",
-        cyan: "#00C4E6",
+        clynx: {
+          magenta: "rgb(var(--rgb-clynx-magenta) / <alpha-value>)",
+          violet: "rgb(var(--rgb-clynx-violet) / <alpha-value>)",
+          cyan: "rgb(var(--rgb-clynx-cyan) / <alpha-value>)",
+        },
+        magenta: "rgb(var(--rgb-clynx-magenta) / <alpha-value>)",
+        violet: "rgb(var(--rgb-clynx-violet) / <alpha-value>)",
+        cyan: "rgb(var(--rgb-clynx-cyan) / <alpha-value>)",
         surface: {
-          DEFAULT: "var(--bg-surface)",
-          elevated: "var(--bg-elevated)",
-          subtle: "var(--bg-subtle)",
+          DEFAULT: "rgb(var(--rgb-surface) / <alpha-value>)",
+          elevated: "rgb(var(--rgb-surface-elevated) / <alpha-value>)",
+          muted: "rgb(var(--rgb-surface-muted) / <alpha-value>)",
+          subtle: "rgb(var(--rgb-surface-muted) / <alpha-value>)",
+        },
+        text: {
+          primary: "rgb(var(--rgb-text-primary) / <alpha-value>)",
+          secondary: "rgb(var(--rgb-text-secondary) / <alpha-value>)",
+          muted: "rgb(var(--rgb-text-muted) / <alpha-value>)",
+        },
+        border: {
+          subtle: "rgb(var(--rgb-border-subtle) / <alpha-value>)",
         },
         ink: {
-          DEFAULT: "var(--text-primary)",
-          muted: "var(--text-muted)",
+          DEFAULT: "rgb(var(--rgb-text-primary) / <alpha-value>)",
+          muted: "rgb(var(--rgb-text-muted) / <alpha-value>)",
         },
-        line: "var(--border-color)",
+        line: "rgb(var(--rgb-border-subtle) / <alpha-value>)",
       },
       fontFamily: {
         display: ['"Space Grotesk"', "ui-sans-serif", "system-ui", "sans-serif"],

@@ -295,6 +295,34 @@ license = "MIT<script>"
     });
     expect(rmOwner.status).toBe(200);
 
+    // /api/v1/me/packages handles >100 owned packages without exceeding D1 bind limit.
+    const nowIso = "2026-12-13T00:00:00.000Z";
+    const batchStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < 105; i++) {
+      const pkgName = `bulk_${String(i).padStart(3, "0")}`;
+      batchStmts.push(
+        env.DB.prepare(
+          "INSERT INTO packages (name, canonical_name, description, repository, license, homepage, created_by, created_at, updated_at) VALUES (?, ?, '', '', 'MIT', '', ?, ?, ?)",
+        ).bind(pkgName, pkgName, alice.userId, nowIso, nowIso),
+        env.DB.prepare(
+          "INSERT INTO owners (package_name, user_id, role, added_by, added_at) VALUES (?, ?, 'owner', ?, ?)",
+        ).bind(pkgName, alice.userId, alice.userId, nowIso),
+        env.DB.prepare(
+          "INSERT INTO versions (package_name, version, archive_sha256, tree_blake3, size_bytes, manifest_json, deps_json, features_json, yanked, yanked_reason, published_by, published_at) VALUES (?, '0.1.0', ?, ?, 10, '{}', '{}', '{}', 0, '', ?, ?)",
+        ).bind(pkgName, "a".repeat(64), "b".repeat(64), alice.userId, nowIso),
+      );
+    }
+    await env.DB.batch(batchStmts);
+    const bulkMyPkgs = await SELF.fetch("https://pkg.willram.dev/api/v1/me/packages", {
+      headers: { cookie: cookieHdr },
+    });
+    expect(bulkMyPkgs.status).toBe(200);
+    const bulkJson = (await bulkMyPkgs.json()) as {
+      packages: Array<{ name: string; latest_version?: string }>;
+    };
+    expect(bulkJson.packages).toHaveLength(106);
+    expect(bulkJson.packages.find((p) => p.name === "bulk_104")?.latest_version).toBe("0.1.0");
+
     // Logout clears session cookie.
     const logoutResp = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/logout", {
       method: "POST",

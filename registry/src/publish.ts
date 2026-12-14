@@ -479,15 +479,22 @@ async function enrichPackageSummaries(
     return rows;
   }
   const names = rows.map((row) => row.name);
-  const verRows = await db
-    .select({
-      packageName: versions.packageName,
-      version: versions.version,
-      yanked: versions.yanked,
-    })
-    .from(versions)
-    .where(inArray(versions.packageName, names))
-    .all();
+  // D1 enforces a 100-bind-parameter ceiling per SQL statement; chunk safely <= 90.
+  const CHUNK_SIZE = 90;
+  const verRows: Array<{ packageName: string; version: string; yanked: number }> = [];
+  for (let i = 0; i < names.length; i += CHUNK_SIZE) {
+    const chunk = names.slice(i, i + CHUNK_SIZE);
+    const part = await db
+      .select({
+        packageName: versions.packageName,
+        version: versions.version,
+        yanked: versions.yanked,
+      })
+      .from(versions)
+      .where(inArray(versions.packageName, chunk))
+      .all();
+    verRows.push(...part);
+  }
 
   const grouped = new Map<string, Array<{ version: string; yanked: number }>>();
   for (const vr of verRows) {

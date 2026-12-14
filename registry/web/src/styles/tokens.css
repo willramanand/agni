@@ -4,9 +4,21 @@
   --clynx-cyan: #00C4E6;
   --clynx-gradient: linear-gradient(135deg, #C424E6 0%, #5608D6 55%, #00C4E6 100%);
 
+  --rgb-clynx-magenta: 196 36 230;
+  --rgb-clynx-violet: 86 8 214;
+  --rgb-clynx-cyan: 0 196 230;
+
+  --rgb-surface: 255 255 255;
+  --rgb-surface-elevated: 248 247 252;
+  --rgb-surface-muted: 239 236 248;
+  --rgb-text-primary: 18 14 36;
+  --rgb-text-secondary: 92 86 117;
+  --rgb-text-muted: 118 111 143;
+  --rgb-border-subtle: 230 225 245;
+
   --bg-surface: #FFFFFF;
   --bg-elevated: #F8F7FC;
-  --bg-subtle: #F1EEF9;
+  --bg-subtle: #EFECF8;
   --text-primary: #120E24;
   --text-muted: #5C5675;
   --border-color: #E6E1F5;
@@ -16,6 +28,14 @@
 }
 
 .dark {
+  --rgb-surface: 11 8 22;
+  --rgb-surface-elevated: 20 16 38;
+  --rgb-surface-muted: 26 20 51;
+  --rgb-text-primary: 244 242 250;
+  --rgb-text-secondary: 163 155 194;
+  --rgb-text-muted: 134 126 168;
+  --rgb-border-subtle: 40 32 71;
+
   --bg-surface: #0B0816;
   --bg-elevated: #141026;
   --bg-subtle: #1A1433;
