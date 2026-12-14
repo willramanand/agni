@@ -550,23 +550,15 @@ export async function handlePackageInfo(c: Context<AppEnv>, rawName: string): Pr
   return jsonResponse(detail);
 }
 
-export function createPackageRoutes(decodeParam: (raw: string) => string): Hono<AppEnv> {
+export function createPackageRoutes(): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
   r.get("/", handleSearchPackages);
-  r.get("/:name", (c) => handlePackageInfo(c, decodeParam(c.req.param("name"))));
-  r.get("/:name/owners", (c) => handleListOwners(c, decodeParam(c.req.param("name"))));
-  r.post("/:name/owners", (c) => handleAddOwner(c, decodeParam(c.req.param("name"))));
-  r.delete("/:name/owners/:login", (c) =>
-    handleRemoveOwner(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("login"))),
-  );
-  r.put("/:name/:version", (c) =>
-    handlePublish(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version"))),
-  );
-  r.post("/:name/:version/yank", (c) =>
-    handleYank(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version")), true),
-  );
-  r.post("/:name/:version/unyank", (c) =>
-    handleYank(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version")), false),
-  );
+  r.get("/:name", (c) => handlePackageInfo(c, c.req.param("name")));
+  r.get("/:name/owners", (c) => handleListOwners(c, c.req.param("name")));
+  r.post("/:name/owners", (c) => handleAddOwner(c, c.req.param("name")));
+  r.delete("/:name/owners/:login", (c) => handleRemoveOwner(c, c.req.param("name"), c.req.param("login")));
+  r.put("/:name/:version", (c) => handlePublish(c, c.req.param("name"), c.req.param("version")));
+  r.post("/:name/:version/yank", (c) => handleYank(c, c.req.param("name"), c.req.param("version"), true));
+  r.post("/:name/:version/unyank", (c) => handleYank(c, c.req.param("name"), c.req.param("version"), false));
   return r;
 }

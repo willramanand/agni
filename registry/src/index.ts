@@ -8,14 +8,6 @@ import type { AppEnv, Env } from "./types.js";
 import { HttpError, jsonResponse } from "./types.js";
 import { handleAppJs, handleLogoPng, handleWebHome, handleWebPackage } from "./web.js";
 
-function decodeSegment(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    throw new HttpError(400, "invalid_request", "Malformed URL path encoding");
-  }
-}
-
 export const app = new Hono<AppEnv>();
 
 app.get("/", handleWebHome);
@@ -23,7 +15,7 @@ app.get("/logo.png", (c) => handleLogoPng(c.env));
 app.get("/favicon.ico", (c) => handleLogoPng(c.env));
 app.get("/config.json", (c) => handleConfigJson(c.env));
 app.get("/app.js", () => handleAppJs());
-app.get("/packages/:name", (c) => handleWebPackage(c.env, decodeSegment(c.req.param("name"))));
+app.get("/packages/:name", (c) => handleWebPackage(c.env, c.req.param("name")));
 
 app.get("/healthz", async (c) => {
   await createDb(c.env.DB).run(sql`SELECT 1`);
@@ -33,8 +25,8 @@ app.get("/healthz", async (c) => {
 app.route("/auth/github", createOAuthRoutes());
 app.route("/api/v1/auth", createApiAuthRoutes());
 app.get("/api/v1/whoami", handleWhoami);
-app.route("/api/v1/tokens", createTokenRoutes(decodeSegment));
-app.route("/api/v1/packages", createPackageRoutes(decodeSegment));
+app.route("/api/v1/tokens", createTokenRoutes());
+app.route("/api/v1/packages", createPackageRoutes());
 
 app.notFound((c) =>
   jsonResponse({ error: "not_found", message: `Route ${c.req.method.toUpperCase()} ${c.req.path} not found` }, 404),

@@ -852,10 +852,10 @@ export function createApiAuthRoutes(): Hono<AppEnv> {
   return r;
 }
 
-export function createTokenRoutes(decodeParam: (raw: string) => string): Hono<AppEnv> {
+export function createTokenRoutes(): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
   r.post("/", handleCreateToken);
   r.get("/", handleListTokens);
-  r.delete("/:id", (c) => handleRevokeToken(c, decodeParam(c.req.param("id"))));
+  r.delete("/:id", (c) => handleRevokeToken(c, c.req.param("id")));
   return r;
 }
