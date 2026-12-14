@@ -1,4 +1,7 @@
 import { utf8ToBytes } from "@noble/hashes/utils.js";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import type { Context } from "hono";
+import { Hono } from "hono";
 import {
   base64UrlNoPad,
   constantTimeEqualStr,
@@ -6,8 +9,9 @@ import {
   sha256Bytes,
   sha256TextHex,
 } from "./blake3.js";
-import { auditLogStatement, enforceRateLimit } from "./rate_limit.js";
-import type { Env } from "./types.js";
+import { auditLogInsert, enforceRateLimit } from "./rate_limit.js";
+import { createDb, deviceFlows, oauthCodes, oauthStates, tokens, users } from "./schema.js";
+import type { AppEnv, Env } from "./types.js";
 import {
   clientIp,
   escapeHtml,
@@ -208,32 +212,30 @@ export async function authenticateBearer(
     throw new HttpError(401, "unauthorized", "Malformed API token");
   }
   const tokenHash = sha256TextHex(rawToken);
-  const row = await env.DB.prepare(
-    `SELECT t.id AS token_id, t.user_id, t.token_hash, t.scopes, t.expires_at, t.revoked_at,
-            u.github_id, u.github_login
-     FROM tokens t
-     JOIN users u ON u.id = t.user_id
-     WHERE t.token_hash = ?1`,
-  )
-    .bind(tokenHash)
-    .first<{
-      token_id: number;
-      user_id: number;
-      token_hash: string;
-      scopes: string;
-      expires_at: string | null;
-      revoked_at: string | null;
-      github_id: number;
-      github_login: string;
-    }>();
+  const db = createDb(env.DB);
+  const row = await db
+    .select({
+      tokenId: tokens.id,
+      userId: tokens.userId,
+      tokenHash: tokens.tokenHash,
+      scopes: tokens.scopes,
+      expiresAt: tokens.expiresAt,
+      revokedAt: tokens.revokedAt,
+      githubId: users.githubId,
+      githubLogin: users.githubLogin,
+    })
+    .from(tokens)
+    .innerJoin(users, eq(users.id, tokens.userId))
+    .where(eq(tokens.tokenHash, tokenHash))
+    .get();
 
-  if (!row || !constantTimeEqualStr(row.token_hash, tokenHash)) {
+  if (!row || !constantTimeEqualStr(row.tokenHash, tokenHash)) {
     throw new HttpError(401, "unauthorized", "Invalid API token");
   }
-  if (row.revoked_at !== null) {
+  if (row.revokedAt !== null) {
     throw new HttpError(401, "token_revoked", "API token has been revoked");
   }
-  if (row.expires_at !== null && Date.parse(row.expires_at) <= Date.now()) {
+  if (row.expiresAt !== null && Date.parse(row.expiresAt) <= Date.now()) {
     throw new HttpError(401, "token_expired", "API token has expired");
   }
 
@@ -243,19 +245,20 @@ export async function authenticateBearer(
   }
 
   // Best-effort touch last_used_at.
-  await env.DB.prepare("UPDATE tokens SET last_used_at = ?1 WHERE id = ?2")
-    .bind(new Date().toISOString(), row.token_id)
-    .run();
+  await db
+    .update(tokens)
+    .set({ lastUsedAt: new Date().toISOString() })
+    .where(eq(tokens.id, row.tokenId));
 
   return {
     kind: "bearer",
-    tokenId: row.token_id,
-    userId: row.user_id,
-    githubId: row.github_id,
-    githubLogin: row.github_login,
+    tokenId: row.tokenId,
+    userId: row.userId,
+    githubId: row.githubId,
+    githubLogin: row.githubLogin,
     tokenHash,
     scopes,
-    expiresAt: row.expires_at,
+    expiresAt: row.expiresAt,
   };
 }
 
@@ -276,23 +279,34 @@ export async function mintApiToken(
     ttlDays !== null ? new Date(Date.now() + ttlDays * 86400 * 1000).toISOString() : null;
   const sortedScopes = normalizeScopes(scopes);
 
-  const insertRes = await env.DB.prepare(
-    `INSERT INTO tokens (user_id, name, token_prefix, token_hash, scopes, expires_at, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-  )
-    .bind(userId, cleanName, prefix, hash, sortedScopes.join(","), expiresAt, nowIso)
-    .run();
+  const db = createDb(env.DB);
+  const inserted = await db
+    .insert(tokens)
+    .values({
+      userId,
+      name: cleanName,
+      tokenPrefix: prefix,
+      tokenHash: hash,
+      scopes: sortedScopes.join(","),
+      expiresAt,
+      createdAt: nowIso,
+    })
+    .returning({ id: tokens.id })
+    .get();
 
-  const tokenId = Number(insertRes.meta.last_row_id);
-  await auditLogStatement(env.DB, {
+  if (!inserted) {
+    throw new HttpError(500, "db_error", "Failed to persist API token");
+  }
+
+  await auditLogInsert(db, {
     actorUserId: userId,
-    tokenId,
+    tokenId: inserted.id,
     action: "token.create",
     detail: { name: cleanName, scopes: sortedScopes, expires_at: expiresAt },
     ipHash,
-  }).run();
+  });
 
-  return { id: tokenId, token: rawToken, prefix, scopes: sortedScopes, expiresAt };
+  return { id: inserted.id, token: rawToken, prefix, scopes: sortedScopes, expiresAt };
 }
 
 async function upsertGitHubUser(
@@ -300,24 +314,31 @@ async function upsertGitHubUser(
   ghUser: { id: number; login: string; name?: string | null },
 ): Promise<{ id: number; githubLogin: string }> {
   const now = new Date().toISOString();
-  await env.DB.prepare(
-    `INSERT INTO users (github_id, github_login, display_name, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?4)
-     ON CONFLICT(github_id) DO UPDATE SET
-       github_login = excluded.github_login,
-       display_name = excluded.display_name,
-       updated_at = excluded.updated_at`,
-  )
-    .bind(ghUser.id, ghUser.login, ghUser.name ?? "", now)
-    .run();
+  const db = createDb(env.DB);
+  const row = await db
+    .insert(users)
+    .values({
+      githubId: ghUser.id,
+      githubLogin: ghUser.login,
+      displayName: ghUser.name ?? "",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: users.githubId,
+      set: {
+        githubLogin: sql`excluded.github_login`,
+        displayName: sql`excluded.display_name`,
+        updatedAt: sql`excluded.updated_at`,
+      },
+    })
+    .returning({ id: users.id, githubLogin: users.githubLogin })
+    .get();
 
-  const row = await env.DB.prepare("SELECT id, github_login FROM users WHERE github_id = ?1")
-    .bind(ghUser.id)
-    .first<{ id: number; github_login: string }>();
   if (!row) {
     throw new HttpError(500, "db_error", "Failed to load user after upsert");
   }
-  return { id: row.id, githubLogin: row.github_login };
+  return row;
 }
 
 async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login: string; name?: string | null }> {
@@ -342,16 +363,17 @@ async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login
   };
 }
 
-export async function handleGitHubStart(request: Request, env: Env): Promise<Response> {
+export async function handleGitHubStart(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
   if (!env.GITHUB_CLIENT_ID) {
     throw new HttpError(500, "server_misconfigured", "GITHUB_CLIENT_ID is not configured");
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `auth:${ipHash}`, 600, 20);
+  const db = createDb(env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
 
-  const url = new URL(request.url);
-  const challenge = url.searchParams.get("code_challenge") ?? "";
-  const portStr = url.searchParams.get("loopback_port") ?? url.searchParams.get("port");
+  const challenge = c.req.query("code_challenge") ?? "";
+  const portStr = c.req.query("loopback_port") ?? c.req.query("port") ?? null;
   let loopbackPort: number | null = null;
   let clientState: string | null = null;
   if (portStr !== null) {
@@ -363,7 +385,7 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
       throw new HttpError(400, "invalid_request", "Valid S256 code_challenge required for CLI loopback login");
     }
     loopbackPort = p;
-    const requestedState = url.searchParams.get("state");
+    const requestedState = c.req.query("state") ?? null;
     if (requestedState !== null) {
       if (!/^[A-Za-z0-9_-]{16,128}$/.test(requestedState)) {
         throw new HttpError(400, "invalid_request", "state must be 16..128 URL-safe characters");
@@ -376,12 +398,13 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
   const state = base64UrlNoPad(randomBytes(32));
   const stateHash = sha256TextHex(state);
   const exp = Math.floor(Date.now() / 1000) + 600;
-  await env.DB.prepare(
-    `INSERT INTO oauth_states (state_hash, pkce_challenge, loopback_port, client_state, expires_at)
-     VALUES (?1, ?2, ?3, ?4, ?5)`,
-  )
-    .bind(stateHash, challenge, loopbackPort, clientState, exp)
-    .run();
+  await db.insert(oauthStates).values({
+    stateHash,
+    pkceChallenge: challenge,
+    loopbackPort,
+    clientState,
+    expiresAt: exp,
+  });
 
   const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
   const ghUrl = new URL("https://github.com/login/oauth/authorize");
@@ -390,41 +413,43 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
   ghUrl.searchParams.set("scope", "read:user");
   ghUrl.searchParams.set("state", state);
 
-  return Response.redirect(ghUrl.toString(), 302);
+  return c.redirect(ghUrl.toString(), 302);
 }
 
-export async function handleGitHubCallback(request: Request, env: Env): Promise<Response> {
+export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
   if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
     throw new HttpError(500, "server_misconfigured", "GitHub OAuth secrets not configured");
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `auth:${ipHash}`, 600, 20);
+  const db = createDb(env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
 
-  const url = new URL(request.url);
-  const code = url.searchParams.get("code") ?? "";
-  const state = url.searchParams.get("state") ?? "";
+  const code = c.req.query("code") ?? "";
+  const state = c.req.query("state") ?? "";
   if (code.length === 0 || state.length < 16) {
     throw new HttpError(400, "invalid_oauth_callback", "Missing code or state parameter");
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
   const stateHash = sha256TextHex(state);
-  const row = await env.DB.prepare(
-    `SELECT pkce_challenge, loopback_port, client_state
-     FROM oauth_states
-     WHERE state_hash = ?1 AND consumed_at IS NULL AND expires_at > ?2`,
-  )
-    .bind(stateHash, nowSec)
-    .first<{ pkce_challenge: string; loopback_port: number | null; client_state: string | null }>();
+  const row = await db
+    .select({
+      pkceChallenge: oauthStates.pkceChallenge,
+      loopbackPort: oauthStates.loopbackPort,
+      clientState: oauthStates.clientState,
+    })
+    .from(oauthStates)
+    .where(and(eq(oauthStates.stateHash, stateHash), isNull(oauthStates.consumedAt), gt(oauthStates.expiresAt, nowSec)))
+    .get();
 
   if (!row) {
     throw new HttpError(400, "invalid_state", "OAuth state missing, expired, or already consumed");
   }
-  const consume = await env.DB.prepare(
-    `UPDATE oauth_states SET consumed_at = ?1
-     WHERE state_hash = ?2 AND consumed_at IS NULL AND expires_at > ?1`,
-  )
-    .bind(nowSec, stateHash)
+  const consume = await db
+    .update(oauthStates)
+    .set({ consumedAt: nowSec })
+    .where(and(eq(oauthStates.stateHash, stateHash), isNull(oauthStates.consumedAt), gt(oauthStates.expiresAt, nowSec)))
     .run();
   if ((consume.meta.changes ?? 0) !== 1) {
     throw new HttpError(400, "invalid_state", "OAuth state already consumed");
@@ -453,20 +478,21 @@ export async function handleGitHubCallback(request: Request, env: Env): Promise<
   const ghProfile = await fetchGitHubUser(tokJson.access_token);
   const user = await upsertGitHubUser(env, ghProfile);
 
-  if (row.loopback_port !== null) {
+  if (row.loopbackPort !== null) {
     // Issue single-use 60s code ONLY (never put bearer tokens in redirect URLs!).
     const exchangeCode = base64UrlNoPad(randomBytes(32));
-    await env.DB.prepare(
-      `INSERT INTO oauth_codes (code_hash, user_id, pkce_challenge, loopback_port, expires_at)
-       VALUES (?1, ?2, ?3, ?4, ?5)`,
-    )
-      .bind(sha256TextHex(exchangeCode), user.id, row.pkce_challenge, row.loopback_port, nowSec + 60)
-      .run();
+    await db.insert(oauthCodes).values({
+      codeHash: sha256TextHex(exchangeCode),
+      userId: user.id,
+      pkceChallenge: row.pkceChallenge,
+      loopbackPort: row.loopbackPort,
+      expiresAt: nowSec + 60,
+    });
 
-    const dest = new URL(`http://127.0.0.1:${row.loopback_port}/callback`);
+    const dest = new URL(`http://127.0.0.1:${row.loopbackPort}/callback`);
     dest.searchParams.set("code", exchangeCode);
-    dest.searchParams.set("state", row.client_state ?? state);
-    return Response.redirect(dest.toString(), 302);
+    dest.searchParams.set("state", row.clientState ?? state);
+    return c.redirect(dest.toString(), 302);
   }
 
   const csrf = base64UrlNoPad(randomBytes(24));
@@ -486,9 +512,11 @@ export async function handleGitHubCallback(request: Request, env: Env): Promise<
   return resp;
 }
 
-export async function handleAuthExchange(request: Request, env: Env): Promise<Response> {
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `auth:exchange:${ipHash}`, 600, 20);
+export async function handleAuthExchange(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
+  const db = createDb(env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `auth:exchange:${ipHash}`, 600, 20);
 
   const body = await parseJsonBodyBounded<{
     code?: unknown;
@@ -497,7 +525,7 @@ export async function handleAuthExchange(request: Request, env: Env): Promise<Re
     token_name?: unknown;
     scopes?: unknown;
     ttl_days?: unknown;
-  }>(request);
+  }>(c.req.raw);
 
   if (
     typeof body.code !== "string" ||
@@ -512,32 +540,29 @@ export async function handleAuthExchange(request: Request, env: Env): Promise<Re
 
   const nowSec = Math.floor(Date.now() / 1000);
   const codeHash = sha256TextHex(body.code);
-  const row = await env.DB.prepare(
-    `SELECT c.user_id, c.pkce_challenge, c.loopback_port, u.github_login
-     FROM oauth_codes c
-     JOIN users u ON u.id = c.user_id
-     WHERE c.code_hash = ?1 AND c.consumed_at IS NULL AND c.expires_at > ?2`,
-  )
-    .bind(codeHash, nowSec)
-    .first<{
-      user_id: number;
-      pkce_challenge: string;
-      loopback_port: number;
-      github_login: string;
-    }>();
+  const row = await db
+    .select({
+      userId: oauthCodes.userId,
+      pkceChallenge: oauthCodes.pkceChallenge,
+      loopbackPort: oauthCodes.loopbackPort,
+      githubLogin: users.githubLogin,
+    })
+    .from(oauthCodes)
+    .innerJoin(users, eq(users.id, oauthCodes.userId))
+    .where(and(eq(oauthCodes.codeHash, codeHash), isNull(oauthCodes.consumedAt), gt(oauthCodes.expiresAt, nowSec)))
+    .get();
 
-  if (!row || row.loopback_port !== body.loopback_port) {
+  if (!row || row.loopbackPort !== body.loopback_port) {
     throw new HttpError(400, "invalid_code", "Exchange code missing, expired, or port mismatch");
   }
   const computedChallenge = base64UrlNoPad(sha256Bytes(utf8ToBytes(body.code_verifier)));
-  if (!constantTimeEqualStr(computedChallenge, row.pkce_challenge)) {
+  if (!constantTimeEqualStr(computedChallenge, row.pkceChallenge)) {
     throw new HttpError(403, "invalid_pkce", "PKCE code_verifier verification failed");
   }
-  const consume = await env.DB.prepare(
-    `UPDATE oauth_codes SET consumed_at = ?1
-     WHERE code_hash = ?2 AND consumed_at IS NULL AND expires_at > ?1`,
-  )
-    .bind(nowSec, codeHash)
+  const consume = await db
+    .update(oauthCodes)
+    .set({ consumedAt: nowSec })
+    .where(and(eq(oauthCodes.codeHash, codeHash), isNull(oauthCodes.consumedAt), gt(oauthCodes.expiresAt, nowSec)))
     .run();
   if ((consume.meta.changes ?? 0) !== 1) {
     throw new HttpError(400, "invalid_code", "Exchange code already consumed");
@@ -546,25 +571,27 @@ export async function handleAuthExchange(request: Request, env: Env): Promise<Re
   const scopes = body.scopes !== undefined ? normalizeScopes(body.scopes) : (["publish", "yank", "owner"] as TokenScope[]);
   const ttlDays = typeof body.ttl_days === "number" && body.ttl_days > 0 ? Math.min(365, Math.floor(body.ttl_days)) : 90;
   const tokenName = typeof body.token_name === "string" ? body.token_name : "clynx-cli";
-  const minted = await mintApiToken(env, row.user_id, tokenName, scopes, ttlDays, ipHash);
+  const minted = await mintApiToken(env, row.userId, tokenName, scopes, ttlDays, ipHash);
 
   return jsonResponse({
     token: minted.token,
     token_prefix: minted.prefix,
     scopes: minted.scopes,
     expires_at: minted.expiresAt,
-    github_login: row.github_login,
+    github_login: row.githubLogin,
   });
 }
 
-export async function handleDeviceStart(request: Request, env: Env): Promise<Response> {
+export async function handleDeviceStart(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
   if (!env.GITHUB_CLIENT_ID) {
     throw new HttpError(500, "server_misconfigured", "GITHUB_CLIENT_ID is not configured");
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `auth:${ipHash}`, 600, 20);
+  const db = createDb(env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
 
-  const body = await parseJsonBodyBounded<{ token_name?: unknown; scopes?: unknown }>(request).catch(() => ({
+  const body = await parseJsonBodyBounded<{ token_name?: unknown; scopes?: unknown }>(c.req.raw).catch(() => ({
     token_name: "clynx-cli-device",
     scopes: undefined,
   }));
@@ -603,18 +630,13 @@ export async function handleDeviceStart(request: Request, env: Env): Promise<Res
   const flowToken = base64UrlNoPad(randomBytes(32));
   const expiresIn = typeof ghJson.expires_in === "number" ? ghJson.expires_in : 900;
   const nowSec = Math.floor(Date.now() / 1000);
-  await env.DB.prepare(
-    `INSERT INTO device_flows (flow_hash, github_device_code, token_name, scopes, expires_at)
-     VALUES (?1, ?2, ?3, ?4, ?5)`,
-  )
-    .bind(
-      sha256TextHex(flowToken),
-      ghJson.device_code,
-      tokenName.slice(0, 64),
-      scopes.join(","),
-      nowSec + expiresIn,
-    )
-    .run();
+  await db.insert(deviceFlows).values({
+    flowHash: sha256TextHex(flowToken),
+    githubDeviceCode: ghJson.device_code,
+    tokenName: tokenName.slice(0, 64),
+    scopes: scopes.join(","),
+    expiresAt: nowSec + expiresIn,
+  });
 
   return jsonResponse({
     device_code: flowToken,
@@ -626,14 +648,16 @@ export async function handleDeviceStart(request: Request, env: Env): Promise<Res
   });
 }
 
-export async function handleDevicePoll(request: Request, env: Env): Promise<Response> {
+export async function handleDevicePoll(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
   if (!env.GITHUB_CLIENT_ID) {
     throw new HttpError(500, "server_misconfigured", "GITHUB_CLIENT_ID is not configured");
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `auth:device-poll:${ipHash}`, 600, 20);
+  const db = createDb(env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `auth:device-poll:${ipHash}`, 600, 20);
 
-  const body = await parseJsonBodyBounded<{ device_code?: unknown; flow_token?: unknown; token_name?: unknown }>(request);
+  const body = await parseJsonBodyBounded<{ device_code?: unknown; flow_token?: unknown; token_name?: unknown }>(c.req.raw);
   const flowToken =
     typeof body.device_code === "string"
       ? body.device_code
@@ -645,13 +669,15 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   }
   const nowSec = Math.floor(Date.now() / 1000);
   const flowHash = sha256TextHex(flowToken);
-  const row = await env.DB.prepare(
-    `SELECT github_device_code, token_name, scopes
-     FROM device_flows
-     WHERE flow_hash = ?1 AND consumed_at IS NULL AND expires_at > ?2`,
-  )
-    .bind(flowHash, nowSec)
-    .first<{ github_device_code: string; token_name: string; scopes: string }>();
+  const row = await db
+    .select({
+      githubDeviceCode: deviceFlows.githubDeviceCode,
+      tokenName: deviceFlows.tokenName,
+      scopes: deviceFlows.scopes,
+    })
+    .from(deviceFlows)
+    .where(and(eq(deviceFlows.flowHash, flowHash), isNull(deviceFlows.consumedAt), gt(deviceFlows.expiresAt, nowSec)))
+    .get();
 
   if (!row) {
     throw new HttpError(400, "invalid_flow", "Device flow token missing, expired, or already completed");
@@ -665,7 +691,7 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
     },
     body: JSON.stringify({
       client_id: env.GITHUB_CLIENT_ID,
-      device_code: row.github_device_code,
+      device_code: row.githubDeviceCode,
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
     }),
   });
@@ -683,11 +709,10 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
     throw new HttpError(502, "oauth_upstream_error", "Missing GitHub access token");
   }
 
-  const consume = await env.DB.prepare(
-    `UPDATE device_flows SET consumed_at = ?1
-     WHERE flow_hash = ?2 AND consumed_at IS NULL AND expires_at > ?1`,
-  )
-    .bind(nowSec, flowHash)
+  const consume = await db
+    .update(deviceFlows)
+    .set({ consumedAt: nowSec })
+    .where(and(eq(deviceFlows.flowHash, flowHash), isNull(deviceFlows.consumedAt), gt(deviceFlows.expiresAt, nowSec)))
     .run();
   if ((consume.meta.changes ?? 0) !== 1) {
     throw new HttpError(400, "invalid_flow", "Device flow already completed");
@@ -699,7 +724,7 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   const tokenName =
     typeof body.token_name === "string" && body.token_name.trim().length > 0
       ? body.token_name.trim().slice(0, 64)
-      : row.token_name;
+      : row.tokenName;
   const minted = await mintApiToken(env, user.id, tokenName, scopes, 90, ipHash);
 
   return jsonResponse({
@@ -712,8 +737,8 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   });
 }
 
-export async function handleWhoami(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticateBearer(request, env);
+export async function handleWhoami(c: Context<AppEnv>): Promise<Response> {
+  const auth = await authenticateBearer(c.req.raw, c.env);
   return jsonResponse({
     github_login: auth.githubLogin,
     scopes: [...auth.scopes].sort(),
@@ -721,9 +746,10 @@ export async function handleWhoami(request: Request, env: Env): Promise<Response
   });
 }
 
-export async function handleCreateToken(request: Request, env: Env): Promise<Response> {
-  const session = await requireOAuthSession(request, env, true);
-  const body = await parseJsonBodyBounded<{ name?: unknown; scopes?: unknown; ttl_days?: unknown }>(request);
+export async function handleCreateToken(c: Context<AppEnv>): Promise<Response> {
+  const env = c.env;
+  const session = await requireOAuthSession(c.req.raw, env, true);
+  const body = await parseJsonBodyBounded<{ name?: unknown; scopes?: unknown; ttl_days?: unknown }>(c.req.raw);
   if (typeof body.name !== "string" || body.name.trim().length === 0) {
     throw new HttpError(400, "invalid_request", "Token name must be a non-empty string");
   }
@@ -735,7 +761,7 @@ export async function handleCreateToken(request: Request, env: Env): Promise<Res
     }
     ttlDays = body.ttl_days;
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   const minted = await mintApiToken(env, session.userId, body.name, scopes, ttlDays, ipHash);
   return jsonResponse(
     {
@@ -750,60 +776,86 @@ export async function handleCreateToken(request: Request, env: Env): Promise<Res
   );
 }
 
-export async function handleListTokens(request: Request, env: Env): Promise<Response> {
-  const session = await requireOAuthSession(request, env, false);
-  const res = await env.DB.prepare(
-    `SELECT id, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at
-     FROM tokens WHERE user_id = ?1 ORDER BY id DESC`,
-  )
-    .bind(session.userId)
-    .all<{
-      id: number;
-      name: string;
-      token_prefix: string;
-      scopes: string;
-      expires_at: string | null;
-      last_used_at: string | null;
-      revoked_at: string | null;
-      created_at: string;
-    }>();
-  return jsonResponse({ tokens: res.results });
+export async function handleListTokens(c: Context<AppEnv>): Promise<Response> {
+  const session = await requireOAuthSession(c.req.raw, c.env, false);
+  const db = createDb(c.env.DB);
+  const rows = await db
+    .select({
+      id: tokens.id,
+      name: tokens.name,
+      token_prefix: tokens.tokenPrefix,
+      scopes: tokens.scopes,
+      expires_at: tokens.expiresAt,
+      last_used_at: tokens.lastUsedAt,
+      revoked_at: tokens.revokedAt,
+      created_at: tokens.createdAt,
+    })
+    .from(tokens)
+    .where(eq(tokens.userId, session.userId))
+    .orderBy(desc(tokens.id))
+    .all();
+  return jsonResponse({ tokens: rows });
 }
 
-export async function handleRevokeToken(request: Request, env: Env, idStr: string): Promise<Response> {
+export async function handleRevokeToken(c: Context<AppEnv>, idStr: string): Promise<Response> {
+  const env = c.env;
   const targetId = Number(idStr);
   if (!Number.isInteger(targetId) || targetId < 1) {
     throw new HttpError(400, "invalid_request", "Invalid token ID");
   }
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   const nowIso = new Date().toISOString();
 
   let actorUserId: number;
-  if (request.headers.has("authorization")) {
-    const bearer = await authenticateBearer(request, env);
+  if (c.req.raw.headers.has("authorization")) {
+    const bearer = await authenticateBearer(c.req.raw, env);
     if (bearer.tokenId !== targetId) {
       throw new HttpError(403, "forbidden", "Bearer tokens can only revoke themselves");
     }
     actorUserId = bearer.userId;
   } else {
-    const session = await requireOAuthSession(request, env, true);
+    const session = await requireOAuthSession(c.req.raw, env, true);
     actorUserId = session.userId;
   }
 
-  const upd = await env.DB.prepare(
-    "UPDATE tokens SET revoked_at = ?1 WHERE id = ?2 AND user_id = ?3 AND revoked_at IS NULL",
-  )
-    .bind(nowIso, targetId, actorUserId)
+  const db = createDb(env.DB);
+  const upd = await db
+    .update(tokens)
+    .set({ revokedAt: nowIso })
+    .where(and(eq(tokens.id, targetId), eq(tokens.userId, actorUserId), isNull(tokens.revokedAt)))
     .run();
   if ((upd.meta.changes ?? 0) !== 1) {
     throw new HttpError(404, "not_found", "Active token not found for user");
   }
-  await auditLogStatement(env.DB, {
+  await auditLogInsert(db, {
     actorUserId,
     tokenId: targetId,
     action: "token.revoke",
     ipHash,
-  }).run();
+  });
 
   return jsonResponse({ revoked: true, id: targetId });
+}
+
+export function createOAuthRoutes(): Hono<AppEnv> {
+  const r = new Hono<AppEnv>();
+  r.get("/start", handleGitHubStart);
+  r.get("/callback", handleGitHubCallback);
+  return r;
+}
+
+export function createApiAuthRoutes(): Hono<AppEnv> {
+  const r = new Hono<AppEnv>();
+  r.post("/exchange", handleAuthExchange);
+  r.post("/device/start", handleDeviceStart);
+  r.post("/device/poll", handleDevicePoll);
+  return r;
+}
+
+export function createTokenRoutes(decodeParam: (raw: string) => string): Hono<AppEnv> {
+  const r = new Hono<AppEnv>();
+  r.post("/", handleCreateToken);
+  r.get("/", handleListTokens);
+  r.delete("/:id", (c) => handleRevokeToken(c, decodeParam(c.req.param("id"))));
+  return r;
 }

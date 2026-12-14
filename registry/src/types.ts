@@ -10,6 +10,10 @@ export interface Env {
   CF_ZONE_ID?: string;
 }
 
+export type AppEnv = {
+  Bindings: Env;
+};
+
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;

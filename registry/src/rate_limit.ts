@@ -1,7 +1,10 @@
+import { eq, sql } from "drizzle-orm";
+import type { RegistryDb } from "./schema.js";
+import { auditLog, rateLimits } from "./schema.js";
 import { HttpError } from "./types.js";
 
 export async function enforceRateLimit(
-  db: D1Database,
+  db: RegistryDb,
   bucketKey: string,
   windowSecs: number,
   maxRequests: number,
@@ -10,20 +13,21 @@ export async function enforceRateLimit(
   const windowStart = Math.floor(nowSec / windowSecs) * windowSecs;
 
   await db
-    .prepare(
-      `INSERT INTO rate_limits (bucket_key, window_start, count)
-       VALUES (?1, ?2, 1)
-       ON CONFLICT(bucket_key) DO UPDATE SET
-         count = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.count + 1 ELSE 1 END,
-         window_start = excluded.window_start`,
-    )
-    .bind(bucketKey, windowStart)
-    .run();
+    .insert(rateLimits)
+    .values({ bucketKey, windowStart, count: 1 })
+    .onConflictDoUpdate({
+      target: rateLimits.bucketKey,
+      set: {
+        count: sql`CASE WHEN ${rateLimits.windowStart} = excluded.window_start THEN ${rateLimits.count} + 1 ELSE 1 END`,
+        windowStart: sql`excluded.window_start`,
+      },
+    });
 
   const row = await db
-    .prepare("SELECT count FROM rate_limits WHERE bucket_key = ?1")
-    .bind(bucketKey)
-    .first<{ count: number }>();
+    .select({ count: rateLimits.count })
+    .from(rateLimits)
+    .where(eq(rateLimits.bucketKey, bucketKey))
+    .get();
 
   if (row && row.count > maxRequests) {
     const retryAfter = Math.max(1, windowStart + windowSecs - nowSec);
@@ -46,20 +50,15 @@ export interface AuditEntry {
   ipHash?: string;
 }
 
-export function auditLogStatement(db: D1Database, entry: AuditEntry): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO audit_log (actor_user_id, token_id, action, package_name, version, detail_json, ip_hash, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
-    )
-    .bind(
-      entry.actorUserId ?? null,
-      entry.tokenId ?? null,
-      entry.action,
-      entry.packageName ?? null,
-      entry.version ?? null,
-      JSON.stringify(entry.detail ?? {}),
-      entry.ipHash ?? "",
-      new Date().toISOString(),
-    );
+export function auditLogInsert(db: RegistryDb, entry: AuditEntry) {
+  return db.insert(auditLog).values({
+    actorUserId: entry.actorUserId ?? null,
+    tokenId: entry.tokenId ?? null,
+    action: entry.action,
+    packageName: entry.packageName ?? null,
+    version: entry.version ?? null,
+    detailJson: JSON.stringify(entry.detail ?? {}),
+    ipHash: entry.ipHash ?? "",
+    createdAt: new Date().toISOString(),
+  });
 }

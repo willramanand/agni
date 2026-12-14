@@ -1,6 +1,9 @@
+import { count } from "drizzle-orm";
+import type { Context } from "hono";
 import type { PackageDetail, PackageSummary } from "./publish.js";
 import { queryPackageDetail, queryPackages } from "./publish.js";
-import type { Env } from "./types.js";
+import { createDb, packages, versions } from "./schema.js";
+import type { AppEnv, Env } from "./types.js";
 import { escapeHtml, htmlResponse, HttpError } from "./types.js";
 
 const WEB_CSP =
@@ -385,14 +388,14 @@ function renderDetailHtml(detail: PackageDetail): string {
   return renderLayout(`${pkg.name} — Clynx Registry`, body);
 }
 
-export async function handleWebHome(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const q = (url.searchParams.get("q") ?? "").trim().slice(0, 64);
+export async function handleWebHome(c: Context<AppEnv>): Promise<Response> {
+  const q = (c.req.query("q") ?? "").trim().slice(0, 64);
+  const db = createDb(c.env.DB);
 
-  const [packages, pkgCountRow, verCountRow] = await Promise.all([
-    queryPackages(env, q, 24, 0, true),
-    env.DB.prepare("SELECT COUNT(*) AS cnt FROM packages").first<{ cnt: number }>(),
-    env.DB.prepare("SELECT COUNT(*) AS cnt FROM versions").first<{ cnt: number }>(),
+  const [packageRows, pkgCountRow, verCountRow] = await Promise.all([
+    queryPackages(c.env, q, 24, 0, true),
+    db.select({ cnt: count() }).from(packages).get(),
+    db.select({ cnt: count() }).from(versions).get(),
   ]);
 
   const body = `<section class="hero">
@@ -405,14 +408,14 @@ export async function handleWebHome(request: Request, env: Env): Promise<Respons
   <div class="stats">
     <span>Packages: <strong>${pkgCountRow?.cnt ?? 0}</strong></span>
     <span>Versions: <strong>${verCountRow?.cnt ?? 0}</strong></span>
-    <span>Showing: <strong id="pkg-count">${packages.length}</strong></span>
+    <span>Showing: <strong id="pkg-count">${packageRows.length}</strong></span>
   </div>
 </section>
 <div class="section-head">
   <h2>${q ? `Results for "${escapeHtml(q)}"` : "Recent Packages"}</h2>
 </div>
 <div id="pkg-grid" class="pkg-grid">
-  ${renderPackageCards(packages)}
+  ${renderPackageCards(packageRows)}
 </div>`;
 
   return htmlResponse(renderLayout("Clynx Registry — pkg.willram.dev", body), 200, {

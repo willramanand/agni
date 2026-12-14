@@ -1,3 +1,7 @@
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
+import type { Context } from "hono";
+import { Hono } from "hono";
 import { authenticateBearer } from "./auth.js";
 import {
   constantTimeEqualStr,
@@ -6,37 +10,41 @@ import {
   treeChecksumHex,
 } from "./blake3.js";
 import { archiveKey, sparseIndexKey, writeSparseIndexCas } from "./index_gen.js";
-import { auditLogStatement, enforceRateLimit } from "./rate_limit.js";
+import { auditLogInsert, enforceRateLimit } from "./rate_limit.js";
+import type { RegistryDb } from "./schema.js";
+import { createDb, owners, packages, users, versions } from "./schema.js";
 import { compareSemVer, parseSemVer } from "./semver.js";
 import { gunzipBounded, MAX_COMPRESSED_BYTES, parseAndValidateTar } from "./tar.js";
-import type { Env } from "./types.js";
+import type { AppEnv, Env } from "./types.js";
 import { clientIp, HttpError, jsonResponse, parseJsonBodyBounded, readBodyBounded } from "./types.js";
 import { validateManifest, validatePackageName, validateVersionString } from "./validate.js";
 
-async function isPackageOwner(db: D1Database, pkgName: string, userId: number): Promise<boolean> {
+async function isPackageOwner(db: RegistryDb, pkgName: string, userId: number): Promise<boolean> {
   const row = await db
-    .prepare("SELECT 1 AS ok FROM owners WHERE package_name = ?1 AND user_id = ?2")
-    .bind(pkgName, userId)
-    .first<{ ok: number }>();
-  return row !== null;
+    .select({ userId: owners.userId })
+    .from(owners)
+    .where(and(eq(owners.packageName, pkgName), eq(owners.userId, userId)))
+    .get();
+  return row !== undefined;
 }
 
 export async function handlePublish(
-  request: Request,
-  env: Env,
+  c: Context<AppEnv>,
   rawName: string,
   rawVersion: string,
 ): Promise<Response> {
-  const auth = await authenticateBearer(request, env, "publish");
+  const env = c.env;
+  const auth = await authenticateBearer(c.req.raw, env, "publish");
   const { name, canonicalName } = validatePackageName(rawName);
   const version = validateVersionString(rawVersion);
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  const db = createDb(env.DB);
 
-  await enforceRateLimit(env.DB, `pub:u:${auth.userId}`, 3600, 10);
+  await enforceRateLimit(db, `pub:u:${auth.userId}`, 3600, 10);
 
-  const compressed = await readBodyBounded(request, MAX_COMPRESSED_BYTES);
+  const compressed = await readBodyBounded(c.req.raw, MAX_COMPRESSED_BYTES);
   const archiveSha256 = sha256Hex(compressed);
-  const expectedShaHdr = request.headers.get("x-archive-sha256");
+  const expectedShaHdr = c.req.header("x-archive-sha256") ?? null;
   if (expectedShaHdr !== null && !constantTimeEqualStr(expectedShaHdr.toLowerCase(), archiveSha256)) {
     throw new HttpError(400, "checksum_mismatch", "X-Archive-Sha256 header does not match uploaded bytes");
   }
@@ -58,13 +66,13 @@ export async function handlePublish(
   const treeBlake3 = treeChecksumHex(files);
 
   // Check existing package / canonical_name squatting / owner permissions / version immutability.
-  const existingByCanonical = await env.DB.prepare(
-    "SELECT name FROM packages WHERE canonical_name = ?1 OR name = ?2",
-  )
-    .bind(canonicalName, name)
-    .first<{ name: string }>();
+  const existingByCanonical = await db
+    .select({ name: packages.name })
+    .from(packages)
+    .where(or(eq(packages.canonicalName, canonicalName), eq(packages.name, name)))
+    .get();
 
-  const isNewPackage = existingByCanonical === null;
+  const isNewPackage = existingByCanonical === undefined;
   if (existingByCanonical && existingByCanonical.name !== name) {
     throw new HttpError(
       409,
@@ -74,17 +82,17 @@ export async function handlePublish(
   }
 
   if (isNewPackage) {
-    await enforceRateLimit(env.DB, `newpkg:u:${auth.userId}`, 86400, 3);
+    await enforceRateLimit(db, `newpkg:u:${auth.userId}`, 86400, 3);
   } else {
-    if (!(await isPackageOwner(env.DB, name, auth.userId))) {
+    if (!(await isPackageOwner(db, name, auth.userId))) {
       throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
     }
-    const existingVer = await env.DB.prepare(
-      "SELECT 1 AS ok FROM versions WHERE package_name = ?1 AND version = ?2",
-    )
-      .bind(name, version)
-      .first<{ ok: number }>();
-    if (existingVer !== null) {
+    const existingVer = await db
+      .select({ version: versions.version })
+      .from(versions)
+      .where(and(eq(versions.packageName, name), eq(versions.version, version)))
+      .get();
+    if (existingVer !== undefined) {
       throw new HttpError(409, "version_exists", `Version '${name}@${version}' is immutable and already exists`);
     }
   }
@@ -103,68 +111,59 @@ export async function handlePublish(
   }
 
   const nowIso = new Date().toISOString();
-  const stmts: D1PreparedStatement[] = [];
-  if (isNewPackage) {
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO packages (name, canonical_name, description, repository, license, homepage, created_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
-      ).bind(
+  const pkgStmt: BatchItem<"sqlite"> = isNewPackage
+    ? db.insert(packages).values({
         name,
         canonicalName,
-        manifest.description,
-        manifest.repository,
-        manifest.license,
-        manifest.homepage,
-        auth.userId,
-        nowIso,
-      ),
-    );
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO owners (package_name, user_id, role, added_by, added_at)
-         VALUES (?1, ?2, 'owner', ?2, ?3)`,
-      ).bind(name, auth.userId, nowIso),
-    );
-  } else {
-    stmts.push(
-      env.DB.prepare(
-        `UPDATE packages SET description = ?1, repository = ?2, license = ?3, homepage = ?4, updated_at = ?5
-         WHERE name = ?6`,
-      ).bind(
-        manifest.description,
-        manifest.repository,
-        manifest.license,
-        manifest.homepage,
-        nowIso,
-        name,
-      ),
+        description: manifest.description,
+        repository: manifest.repository,
+        license: manifest.license,
+        homepage: manifest.homepage,
+        createdBy: auth.userId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+    : db
+        .update(packages)
+        .set({
+          description: manifest.description,
+          repository: manifest.repository,
+          license: manifest.license,
+          homepage: manifest.homepage,
+          updatedAt: nowIso,
+        })
+        .where(eq(packages.name, name));
+
+  const batchItems: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] = [pkgStmt];
+  if (isNewPackage) {
+    batchItems.push(
+      db.insert(owners).values({
+        packageName: name,
+        userId: auth.userId,
+        role: "owner",
+        addedBy: auth.userId,
+        addedAt: nowIso,
+      }),
     );
   }
-
-  stmts.push(
-    env.DB.prepare(
-      `INSERT INTO versions (
-         package_name, version, archive_sha256, tree_blake3, size_bytes,
-         yanked, yanked_reason, manifest_json, deps_json, features_json,
-         published_by, published_at
-       ) VALUES (?1, ?2, ?3, ?4, ?5, 0, '', ?6, ?7, ?8, ?9, ?10)`,
-    ).bind(
-      name,
+  batchItems.push(
+    db.insert(versions).values({
+      packageName: name,
       version,
       archiveSha256,
       treeBlake3,
-      compressed.byteLength,
-      manifest.manifestJson,
-      JSON.stringify(manifest.deps),
-      JSON.stringify(manifest.features),
-      auth.userId,
-      nowIso,
-    ),
+      sizeBytes: compressed.byteLength,
+      yanked: 0,
+      yankedReason: "",
+      manifestJson: manifest.manifestJson,
+      depsJson: JSON.stringify(manifest.deps),
+      featuresJson: JSON.stringify(manifest.features),
+      publishedBy: auth.userId,
+      publishedAt: nowIso,
+    }),
   );
-
-  stmts.push(
-    auditLogStatement(env.DB, {
+  batchItems.push(
+    auditLogInsert(db, {
       actorUserId: auth.userId,
       tokenId: auth.tokenId,
       action: "pkg.publish",
@@ -176,15 +175,21 @@ export async function handlePublish(
   );
 
   try {
-    await env.DB.batch(stmts);
+    await db.batch(batchItems);
   } catch (err) {
     if (existedArchive === null) {
-      const committed = await env.DB.prepare(
-        "SELECT 1 AS ok FROM versions WHERE package_name = ?1 AND version = ?2 AND archive_sha256 = ?3",
-      )
-        .bind(name, version, archiveSha256)
-        .first<{ ok: number }>();
-      if (committed === null) {
+      const committed = await db
+        .select({ version: versions.version })
+        .from(versions)
+        .where(
+          and(
+            eq(versions.packageName, name),
+            eq(versions.version, version),
+            eq(versions.archiveSha256, archiveSha256),
+          ),
+        )
+        .get();
+      if (committed === undefined) {
         await env.STATIC_BUCKET.delete(r2ArchiveKey).catch(() => {});
       }
     }
@@ -212,45 +217,48 @@ export async function handlePublish(
 }
 
 export async function handleYank(
-  request: Request,
-  env: Env,
+  c: Context<AppEnv>,
   rawName: string,
   rawVersion: string,
   yanked: boolean,
 ): Promise<Response> {
-  const auth = await authenticateBearer(request, env, "yank");
+  const env = c.env;
+  const auth = await authenticateBearer(c.req.raw, env, "yank");
   const { name } = validatePackageName(rawName);
   const version = validateVersionString(rawVersion);
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  const db = createDb(env.DB);
 
-  await enforceRateLimit(env.DB, `yank:u:${auth.userId}`, 3600, 60);
+  await enforceRateLimit(db, `yank:u:${auth.userId}`, 3600, 60);
 
-  if (!(await isPackageOwner(env.DB, name, auth.userId))) {
+  if (!(await isPackageOwner(db, name, auth.userId))) {
     throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
   }
 
   let reason = "";
   if (yanked) {
-    const body = await parseJsonBodyBounded<{ reason?: unknown }>(request).catch(() => ({ reason: "" }));
+    const body = await parseJsonBodyBounded<{ reason?: unknown }>(c.req.raw).catch(() => ({ reason: "" }));
     if (typeof body.reason === "string") {
       reason = body.reason.slice(0, 256);
     }
   }
 
   const nowIso = new Date().toISOString();
-  const upd = await env.DB.prepare(
-    `UPDATE versions
-     SET yanked = ?1, yanked_reason = ?2, yanked_at = ?3
-     WHERE package_name = ?4 AND version = ?5`,
-  )
-    .bind(yanked ? 1 : 0, yanked ? reason : "", yanked ? nowIso : null, name, version)
+  const upd = await db
+    .update(versions)
+    .set({
+      yanked: yanked ? 1 : 0,
+      yankedReason: yanked ? reason : "",
+      yankedAt: yanked ? nowIso : null,
+    })
+    .where(and(eq(versions.packageName, name), eq(versions.version, version)))
     .run();
 
   if ((upd.meta.changes ?? 0) !== 1) {
     throw new HttpError(404, "not_found", `Version '${name}@${version}' not found`);
   }
 
-  await auditLogStatement(env.DB, {
+  await auditLogInsert(db, {
     actorUserId: auth.userId,
     tokenId: auth.tokenId,
     action: yanked ? "pkg.yank" : "pkg.unyank",
@@ -258,121 +266,141 @@ export async function handleYank(
     version,
     detail: { reason },
     ipHash,
-  }).run();
+  });
 
   await writeSparseIndexCas(env, name);
   return jsonResponse({ name, version, yanked, reason });
 }
 
-export async function handleListOwners(env: Env, rawName: string): Promise<Response> {
+export async function handleListOwners(c: Context<AppEnv>, rawName: string): Promise<Response> {
   const { name } = validatePackageName(rawName);
-  const pkg = await env.DB.prepare("SELECT 1 AS ok FROM packages WHERE name = ?1")
-    .bind(name)
-    .first<{ ok: number }>();
+  const db = createDb(c.env.DB);
+  const pkg = await db
+    .select({ name: packages.name })
+    .from(packages)
+    .where(eq(packages.name, name))
+    .get();
   if (!pkg) {
     throw new HttpError(404, "not_found", `Package '${name}' not found`);
   }
-  const res = await env.DB.prepare(
-    `SELECT u.github_login, o.role, o.added_at
-     FROM owners o
-     JOIN users u ON u.id = o.user_id
-     WHERE o.package_name = ?1
-     ORDER BY u.github_login ASC`,
-  )
-    .bind(name)
-    .all<{ github_login: string; role: string; added_at: string }>();
-  return jsonResponse({ name, owners: res.results });
+  const ownerRows = await db
+    .select({
+      github_login: users.githubLogin,
+      role: owners.role,
+      added_at: owners.addedAt,
+    })
+    .from(owners)
+    .innerJoin(users, eq(users.id, owners.userId))
+    .where(eq(owners.packageName, name))
+    .orderBy(asc(users.githubLogin))
+    .all();
+  return jsonResponse({ name, owners: ownerRows });
 }
 
-export async function handleAddOwner(request: Request, env: Env, rawName: string): Promise<Response> {
-  const auth = await authenticateBearer(request, env, "owner");
+export async function handleAddOwner(c: Context<AppEnv>, rawName: string): Promise<Response> {
+  const env = c.env;
+  const auth = await authenticateBearer(c.req.raw, env, "owner");
   const { name } = validatePackageName(rawName);
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `owner:u:${auth.userId}`, 3600, 60);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  const db = createDb(env.DB);
 
-  if (!(await isPackageOwner(env.DB, name, auth.userId))) {
+  await enforceRateLimit(db, `owner:u:${auth.userId}`, 3600, 60);
+
+  if (!(await isPackageOwner(db, name, auth.userId))) {
     throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
   }
-  const body = await parseJsonBodyBounded<{ github_login?: unknown }>(request);
+  const body = await parseJsonBodyBounded<{ github_login?: unknown }>(c.req.raw);
   if (typeof body.github_login !== "string" || body.github_login.trim().length === 0) {
     throw new HttpError(400, "invalid_request", "Expected github_login string");
   }
-  const targetUser = await env.DB.prepare(
-    "SELECT id, github_login FROM users WHERE lower(github_login) = lower(?1)",
-  )
-    .bind(body.github_login.trim())
-    .first<{ id: number; github_login: string }>();
+  const trimmedLogin = body.github_login.trim();
+  const targetUser = await db
+    .select({ id: users.id, githubLogin: users.githubLogin })
+    .from(users)
+    .where(sql`lower(${users.githubLogin}) = lower(${trimmedLogin})`)
+    .get();
   if (!targetUser) {
     throw new HttpError(404, "user_not_found", `GitHub user '${body.github_login}' has not logged in yet`);
   }
 
   const nowIso = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO owners (package_name, user_id, role, added_by, added_at)
-       VALUES (?1, ?2, 'owner', ?3, ?4)
-       ON CONFLICT(package_name, user_id) DO NOTHING`,
-    ).bind(name, targetUser.id, auth.userId, nowIso),
-    auditLogStatement(env.DB, {
+  await db.batch([
+    db
+      .insert(owners)
+      .values({
+        packageName: name,
+        userId: targetUser.id,
+        role: "owner",
+        addedBy: auth.userId,
+        addedAt: nowIso,
+      })
+      .onConflictDoNothing({ target: [owners.packageName, owners.userId] }),
+    auditLogInsert(db, {
       actorUserId: auth.userId,
       tokenId: auth.tokenId,
       action: "owner.add",
       packageName: name,
-      detail: { target_login: targetUser.github_login },
+      detail: { target_login: targetUser.githubLogin },
       ipHash,
     }),
   ]);
 
-  return jsonResponse({ name, added: targetUser.github_login }, 201);
+  return jsonResponse({ name, added: targetUser.githubLogin }, 201);
 }
 
 export async function handleRemoveOwner(
-  request: Request,
-  env: Env,
+  c: Context<AppEnv>,
   rawName: string,
   targetLogin: string,
 ): Promise<Response> {
-  const auth = await authenticateBearer(request, env, "owner");
+  const env = c.env;
+  const auth = await authenticateBearer(c.req.raw, env, "owner");
   const { name } = validatePackageName(rawName);
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
-  await enforceRateLimit(env.DB, `owner:u:${auth.userId}`, 3600, 60);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  const db = createDb(env.DB);
 
-  if (!(await isPackageOwner(env.DB, name, auth.userId))) {
+  await enforceRateLimit(db, `owner:u:${auth.userId}`, 3600, 60);
+
+  if (!(await isPackageOwner(db, name, auth.userId))) {
     throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
   }
-  const targetUser = await env.DB.prepare(
-    "SELECT id, github_login FROM users WHERE lower(github_login) = lower(?1)",
-  )
-    .bind(targetLogin.trim())
-    .first<{ id: number; github_login: string }>();
+  const trimmedLogin = targetLogin.trim();
+  const targetUser = await db
+    .select({ id: users.id, githubLogin: users.githubLogin })
+    .from(users)
+    .where(sql`lower(${users.githubLogin}) = lower(${trimmedLogin})`)
+    .get();
   if (!targetUser) {
     throw new HttpError(404, "not_found", `Owner '${targetLogin}' not found`);
   }
 
-  const del = await env.DB.prepare(
-    `DELETE FROM owners
-     WHERE package_name = ?1
-       AND user_id = ?2
-       AND (SELECT COUNT(*) FROM owners WHERE package_name = ?1) > 1`,
-  )
-    .bind(name, targetUser.id)
+  // Atomic last-owner guard: refuse deletion unless another owner remains.
+  const del = await db
+    .delete(owners)
+    .where(
+      and(
+        eq(owners.packageName, name),
+        eq(owners.userId, targetUser.id),
+        sql`(SELECT COUNT(*) FROM ${owners} WHERE ${owners.packageName} = ${name}) > 1`,
+      ),
+    )
     .run();
   if ((del.meta.changes ?? 0) !== 1) {
-    if (await isPackageOwner(env.DB, name, targetUser.id)) {
+    if (await isPackageOwner(db, name, targetUser.id)) {
       throw new HttpError(400, "last_owner", "Cannot remove the last remaining owner of a package");
     }
     throw new HttpError(404, "not_found", `User '${targetLogin}' is not an owner of '${name}'`);
   }
-  await auditLogStatement(env.DB, {
+  await auditLogInsert(db, {
     actorUserId: auth.userId,
     tokenId: auth.tokenId,
     action: "owner.remove",
     packageName: name,
-    detail: { target_login: targetUser.github_login },
+    detail: { target_login: targetUser.githubLogin },
     ipHash,
-  }).run();
+  });
 
-  return jsonResponse({ name, removed: targetUser.github_login });
+  return jsonResponse({ name, removed: targetUser.githubLogin });
 }
 
 export interface PackageSummary {
@@ -416,59 +444,73 @@ export async function queryPackages(
 ): Promise<PackageSummary[]> {
   const q = rawQuery.trim().slice(0, 64);
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const orderBy = recentFirst ? "updated_at DESC, name ASC" : "name ASC";
-  const res = await env.DB.prepare(
-    `SELECT name, description, license, repository, homepage, updated_at
-     FROM packages
-     WHERE name LIKE ?1 ESCAPE '\\' OR description LIKE ?1 ESCAPE '\\'
-     ORDER BY ${orderBy}
-     LIMIT ?2 OFFSET ?3`,
-  )
-    .bind(pattern, limit, offset)
-    .all<PackageSummary>();
-  return res.results;
+  const db = createDb(env.DB);
+  const query = db
+    .select({
+      name: packages.name,
+      description: packages.description,
+      license: packages.license,
+      repository: packages.repository,
+      homepage: packages.homepage,
+      updated_at: packages.updatedAt,
+    })
+    .from(packages)
+    .where(sql`${packages.name} LIKE ${pattern} ESCAPE '\\' OR ${packages.description} LIKE ${pattern} ESCAPE '\\'`);
+
+  const ordered = recentFirst
+    ? query.orderBy(desc(packages.updatedAt), asc(packages.name))
+    : query.orderBy(asc(packages.name));
+
+  return ordered.limit(limit).offset(offset).all();
 }
 
-export async function handleSearchPackages(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const q = url.searchParams.get("q") ?? "";
-  const limitRaw = Number(url.searchParams.get("limit") ?? "20");
-  const offsetRaw = Number(url.searchParams.get("offset") ?? "0");
+export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response> {
+  const q = c.req.query("q") ?? "";
+  const limitRaw = Number(c.req.query("limit") ?? "20");
+  const offsetRaw = Number(c.req.query("offset") ?? "0");
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20;
   const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
 
-  const packages = await queryPackages(env, q, limit, offset);
-  return jsonResponse({ packages, limit, offset });
+  const packageRows = await queryPackages(c.env, q, limit, offset);
+  return jsonResponse({ packages: packageRows, limit, offset });
 }
 
 export async function queryPackageDetail(env: Env, rawName: string): Promise<PackageDetail | null> {
   const { name } = validatePackageName(rawName);
-  const pkg = await env.DB.prepare(
-    `SELECT name, canonical_name, description, repository, license, homepage, created_at, updated_at
-     FROM packages WHERE name = ?1`,
-  )
-    .bind(name)
-    .first<PackageDetail["package"]>();
+  const db = createDb(env.DB);
+  const pkg = await db
+    .select({
+      name: packages.name,
+      canonical_name: packages.canonicalName,
+      description: packages.description,
+      repository: packages.repository,
+      license: packages.license,
+      homepage: packages.homepage,
+      created_at: packages.createdAt,
+      updated_at: packages.updatedAt,
+    })
+    .from(packages)
+    .where(eq(packages.name, name))
+    .get();
   if (!pkg) {
     return null;
   }
 
-  const verRes = await env.DB.prepare(
-    `SELECT version, archive_sha256, tree_blake3, size_bytes, yanked, yanked_reason, published_at
-     FROM versions WHERE package_name = ?1`,
-  )
-    .bind(name)
-    .all<{
-      version: string;
-      archive_sha256: string;
-      tree_blake3: string;
-      size_bytes: number;
-      yanked: number;
-      yanked_reason: string;
-      published_at: string;
-    }>();
+  const verRows = await db
+    .select({
+      version: versions.version,
+      archive_sha256: versions.archiveSha256,
+      tree_blake3: versions.treeBlake3,
+      size_bytes: versions.sizeBytes,
+      yanked: versions.yanked,
+      yanked_reason: versions.yankedReason,
+      published_at: versions.publishedAt,
+    })
+    .from(versions)
+    .where(eq(versions.packageName, name))
+    .all();
 
-  const sortedVersions = [...verRes.results]
+  const sortedVersions = [...verRows]
     .sort((a, b) => {
       const sa = parseSemVer(a.version);
       const sb = parseSemVer(b.version);
@@ -485,23 +527,46 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
       published_at: v.published_at,
     }));
 
-  const ownerRes = await env.DB.prepare(
-    `SELECT u.github_login FROM owners o JOIN users u ON u.id = o.user_id WHERE o.package_name = ?1 ORDER BY u.github_login`,
-  )
-    .bind(name)
-    .all<{ github_login: string }>();
+  const ownerRows = await db
+    .select({ github_login: users.githubLogin })
+    .from(owners)
+    .innerJoin(users, eq(users.id, owners.userId))
+    .where(eq(owners.packageName, name))
+    .orderBy(asc(users.githubLogin))
+    .all();
 
   return {
     package: pkg,
-    owners: ownerRes.results.map((r) => r.github_login),
+    owners: ownerRows.map((r) => r.github_login),
     versions: sortedVersions,
   };
 }
 
-export async function handlePackageInfo(env: Env, rawName: string): Promise<Response> {
-  const detail = await queryPackageDetail(env, rawName);
+export async function handlePackageInfo(c: Context<AppEnv>, rawName: string): Promise<Response> {
+  const detail = await queryPackageDetail(c.env, rawName);
   if (!detail) {
     throw new HttpError(404, "not_found", `Package '${rawName}' not found`);
   }
   return jsonResponse(detail);
+}
+
+export function createPackageRoutes(decodeParam: (raw: string) => string): Hono<AppEnv> {
+  const r = new Hono<AppEnv>();
+  r.get("/", handleSearchPackages);
+  r.get("/:name", (c) => handlePackageInfo(c, decodeParam(c.req.param("name"))));
+  r.get("/:name/owners", (c) => handleListOwners(c, decodeParam(c.req.param("name"))));
+  r.post("/:name/owners", (c) => handleAddOwner(c, decodeParam(c.req.param("name"))));
+  r.delete("/:name/owners/:login", (c) =>
+    handleRemoveOwner(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("login"))),
+  );
+  r.put("/:name/:version", (c) =>
+    handlePublish(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version"))),
+  );
+  r.post("/:name/:version/yank", (c) =>
+    handleYank(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version")), true),
+  );
+  r.post("/:name/:version/unyank", (c) =>
+    handleYank(c, decodeParam(c.req.param("name")), decodeParam(c.req.param("version")), false),
+  );
+  return r;
 }

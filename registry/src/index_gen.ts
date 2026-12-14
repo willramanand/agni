@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { createDb, versions } from "./schema.js";
 import { compareSemVer, parseSemVer } from "./semver.js";
 import type { Env } from "./types.js";
 import { HttpError } from "./types.js";
@@ -147,17 +149,26 @@ export async function writeSparseIndexCas(env: Env, pkgName: string): Promise<vo
   const key = sparseIndexKey(pkgName);
   const maxAttempts = 5;
 
+  const db = createDb(env.DB);
+
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const headObj = await env.STATIC_BUCKET.head(key);
-    const res = await env.DB.prepare(
-      `SELECT package_name, version, archive_sha256, tree_blake3, deps_json, features_json, yanked, published_at
-       FROM versions
-       WHERE package_name = ?1`,
-    )
-      .bind(pkgName)
-      .all<IndexVersionRow>();
+    const rows = await db
+      .select({
+        package_name: versions.packageName,
+        version: versions.version,
+        archive_sha256: versions.archiveSha256,
+        tree_blake3: versions.treeBlake3,
+        deps_json: versions.depsJson,
+        features_json: versions.featuresJson,
+        yanked: versions.yanked,
+        published_at: versions.publishedAt,
+      })
+      .from(versions)
+      .where(eq(versions.packageName, pkgName))
+      .all();
 
-    const ndjson = buildSparseIndexNdjson(pkgName, res.results);
+    const ndjson = buildSparseIndexNdjson(pkgName, rows);
     const putOptions: R2PutOptions = {
       httpMetadata: {
         contentType: "application/x-ndjson; charset=utf-8",
