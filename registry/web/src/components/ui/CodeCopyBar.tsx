@@ -34,16 +34,16 @@ export function CodeCopyBar({
   }
 
   return (
-    <div className={`space-y-1.5 ${className}`}>
+    <div className={`min-w-0 w-full space-y-1.5 ${className}`}>
       {label ? (
         <div className="text-[11px] font-mono uppercase tracking-wider text-text-muted">{label}</div>
       ) : null}
       <div
-        className={`code-surface flex items-center justify-between gap-3 rounded-xl ${
-          compact ? "px-3 py-2 text-xs" : "px-4 py-2.5 text-sm"
+        className={`code-surface flex min-w-0 items-center justify-between gap-2 sm:gap-3 rounded-xl ${
+          compact ? "px-3 py-2 text-xs" : "px-3 sm:px-4 py-2.5 text-xs sm:text-sm"
         }`}
       >
-        <code className="flex items-center gap-2 overflow-x-auto font-mono text-text-primary whitespace-nowrap">
+        <code className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto font-mono text-text-primary whitespace-nowrap">
           {promptPrefix ? (
             <span className="select-none font-semibold text-clynx-cyan">{promptPrefix}</span>
           ) : null}

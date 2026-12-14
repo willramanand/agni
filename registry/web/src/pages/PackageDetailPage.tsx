@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useMe, usePackageDetail, useYankVersion } from "../api/hooks.ts";
 import type { PackageVersion } from "../api/types.ts";
 import { OwnersPanel } from "../components/packages/OwnersPanel.tsx";
+import { ReadmeView } from "../components/packages/ReadmeView.tsx";
 import { YankModal } from "../components/packages/YankModal.tsx";
 import { Badge } from "../components/ui/Badge.tsx";
 import { Button } from "../components/ui/Button.tsx";
@@ -21,6 +22,7 @@ export function PackageDetailPage() {
 
   const [yankTarget, setYankTarget] = useState<PackageVersion | null>(null);
   const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const [selectedTab, setSelectedTab] = useState<"readme" | "versions" | null>(null);
 
   async function copyDigest(sha: string) {
     try {
@@ -80,6 +82,8 @@ export function PackageDetailPage() {
   const latestActive = sortedVersions.find((item) => !item.yanked) ?? sortedVersions[0];
   const allYanked = sortedVersions.length > 0 && sortedVersions.every((item) => item.yanked);
   const isOwner = Boolean(me && data.owners.includes(me.github_login));
+  const hasReadme = Boolean(data.package.readme_md && data.package.readme_md.trim().length > 0);
+  const activeTab: "readme" | "versions" = selectedTab ?? (hasReadme ? "readme" : "versions");
 
   function handleConfirmYank(reason: string) {
     if (!yankTarget) {
@@ -115,11 +119,11 @@ export function PackageDetailPage() {
       </nav>
 
       {/* Header */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-3 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-3">
-            <PackageIcon className="h-7 w-7 text-clynx-violet" />
-            <h1 className="font-display text-3xl font-bold tracking-tight text-text-primary">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between min-w-0">
+        <div className="space-y-3 max-w-2xl min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <PackageIcon className="h-7 w-7 shrink-0 text-clynx-violet" />
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary break-words min-w-0">
               {data.package.name}
             </h1>
             {latestActive ? <Badge tone="semver">v{latestActive.version}</Badge> : null}
@@ -138,7 +142,7 @@ export function PackageDetailPage() {
           </p>
         </div>
 
-        <div className="w-full lg:w-96 shrink-0">
+        <div className="w-full min-w-0 lg:w-96 lg:shrink-0">
           <CodeCopyBar
             label="Install with Clynx CLI"
             command={
@@ -151,13 +155,40 @@ export function PackageDetailPage() {
       </div>
 
       {/* Body Grid */}
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Versions Table */}
-        <div className="lg:col-span-8 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold text-text-primary">
-              Versions ({sortedVersions.length})
-            </h2>
+      <div className="grid gap-8 lg:grid-cols-12 min-w-0">
+        {/* Main Column: README / Versions */}
+        <div className="lg:col-span-8 min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {hasReadme ? (
+              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-elevated p-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTab("readme")}
+                  className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                    activeTab === "readme"
+                      ? "bg-surface-muted text-text-primary"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  README
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTab("versions")}
+                  className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                    activeTab === "versions"
+                      ? "bg-surface-muted text-text-primary"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  Versions ({sortedVersions.length})
+                </button>
+              </div>
+            ) : (
+              <h2 className="font-display text-xl font-bold text-text-primary">
+                Versions ({sortedVersions.length})
+              </h2>
+            )}
             {isOwner ? (
               <span className="text-xs text-text-secondary">
                 Owner controls enabled for @{me?.github_login}
@@ -165,7 +196,12 @@ export function PackageDetailPage() {
             ) : null}
           </div>
 
-          <Card className="overflow-hidden">
+          {activeTab === "readme" && hasReadme ? (
+            <Card className="p-5 sm:p-7 min-w-0 overflow-hidden">
+              <ReadmeView markdown={data.package.readme_md ?? ""} />
+            </Card>
+          ) : (
+            <Card className="overflow-hidden min-w-0">
             {sortedVersions.length === 0 ? (
               <div className="p-8 text-center text-sm text-text-secondary">
                 No versions published yet.
@@ -241,11 +277,12 @@ export function PackageDetailPage() {
                 </table>
               </div>
             )}
-          </Card>
+            </Card>
+          )}
         </div>
 
         {/* Sidebar */}
-        <aside className="lg:col-span-4 space-y-5">
+        <aside className="lg:col-span-4 min-w-0 space-y-5">
           <Card className="p-5 space-y-4">
             <h2 className="font-display text-base font-bold text-text-primary">Package Metadata</h2>
             <dl className="space-y-3 text-sm">

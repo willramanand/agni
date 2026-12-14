@@ -318,9 +318,9 @@ export function DashboardPage() {
               </div>
             </Card>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2 min-w-0">
               {myPackages.data.packages.map((pkg: PackageSummary) => (
-                <Card key={pkg.name} className="p-5 flex flex-col justify-between gap-4">
+                <Card key={pkg.name} className="p-5 min-w-0 flex flex-col justify-between gap-4">
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <Link
@@ -461,8 +461,8 @@ export function DashboardPage() {
 
       {/* Tab 3: Publish Setup */}
       {tab === "setup" ? (
-        <section className="grid gap-5 md:grid-cols-2">
-          <Card className="p-6 space-y-4">
+        <section className="grid gap-5 md:grid-cols-2 min-w-0">
+          <Card className="p-5 sm:p-6 min-w-0 space-y-4">
             <h2 className="font-display text-lg font-bold text-text-primary">
               1. Authenticate local CLI
             </h2>
@@ -476,7 +476,7 @@ export function DashboardPage() {
             />
           </Card>
 
-          <Card className="p-6 space-y-4">
+          <Card className="p-5 sm:p-6 min-w-0 space-y-4">
             <h2 className="font-display text-lg font-bold text-text-primary">
               2. Publish &amp; manage releases
             </h2>

@@ -70,6 +70,18 @@ export async function handlePublish(
   const manifest = validateManifest(manifestText, name, version);
   const treeBlake3 = treeChecksumHex(files);
 
+  // Extract optional root README.md (case-insensitive, bounded to 256 KiB valid UTF-8).
+  const MAX_README_BYTES = 256 * 1024;
+  let readmeMd = "";
+  const readmeEntry = files.find((f) => f.path.toLowerCase() === "readme.md");
+  if (readmeEntry && readmeEntry.bytes.byteLength <= MAX_README_BYTES) {
+    try {
+      readmeMd = new TextDecoder("utf-8", { fatal: true }).decode(readmeEntry.bytes);
+    } catch {
+      readmeMd = "";
+    }
+  }
+
   // Check existing package / canonical_name squatting / owner permissions / version immutability.
   const existingByCanonical = await db
     .select({ name: packages.name })
@@ -124,6 +136,7 @@ export async function handlePublish(
         repository: manifest.repository,
         license: manifest.license,
         homepage: manifest.homepage,
+        readmeMd,
         createdBy: auth.userId,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -135,6 +148,7 @@ export async function handlePublish(
           repository: manifest.repository,
           license: manifest.license,
           homepage: manifest.homepage,
+          readmeMd,
           updatedAt: nowIso,
         })
         .where(eq(packages.name, name));
@@ -163,6 +177,7 @@ export async function handlePublish(
       manifestJson: manifest.manifestJson,
       depsJson: JSON.stringify(manifest.deps),
       featuresJson: JSON.stringify(manifest.features),
+      readmeMd,
       publishedBy: auth.userId,
       publishedAt: nowIso,
     }),
@@ -428,6 +443,7 @@ export interface PackageDetail {
     repository: string;
     license: string;
     homepage: string;
+    readme_md: string;
     created_at: string;
     updated_at: string;
   };
@@ -595,6 +611,7 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
       repository: packages.repository,
       license: packages.license,
       homepage: packages.homepage,
+      readme_md: packages.readmeMd,
       created_at: packages.createdAt,
       updated_at: packages.updatedAt,
     })

@@ -89,36 +89,67 @@ export function Header() {
           </div>
         </form>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <ThemeToggle />
           {meLoading ? (
-            <div className="h-9 w-24 animate-pulse rounded-lg bg-surface-muted" />
+            <div className="h-9 w-20 sm:w-24 animate-pulse rounded-lg bg-surface-muted" />
           ) : me ? (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <Link
                 to="/dashboard"
-                className="clynx-gradient-border inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-mono font-medium text-text-primary hover:brightness-105 transition"
+                className="clynx-gradient-border inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-mono font-medium text-text-primary hover:brightness-105 transition max-w-[130px] sm:max-w-none truncate"
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
-                <span>@{me.github_login}</span>
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                <span className="truncate">@{me.github_login}</span>
               </Link>
               <button
                 type="button"
                 onClick={handleSignOut}
                 disabled={logout.isPending}
-                className="rounded-lg border border-border-subtle px-2.5 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-muted transition"
+                className="rounded-lg border border-border-subtle px-2 sm:px-2.5 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-muted transition shrink-0"
               >
                 Sign out
               </button>
             </div>
           ) : (
-            <a href={signInHref} className="clynx-btn-chamfer px-3.5 py-2 text-xs sm:text-sm">
-              <GitHubIcon className="h-4 w-4" />
+            <a href={signInHref} className="clynx-btn-chamfer px-3 sm:px-3.5 py-2 text-xs sm:text-sm whitespace-nowrap">
+              <GitHubIcon className="h-4 w-4 shrink-0" />
               <span>Sign in</span>
             </a>
           )}
         </div>
       </div>
+
+      {/* Mobile navigation strip */}
+      <nav
+        className="flex md:hidden items-center gap-1 border-t border-border-subtle/70 px-4 py-1.5 bg-surface/95"
+        aria-label="Mobile navigation"
+      >
+        <NavLink
+          to="/packages"
+          className={({ isActive }) =>
+            `rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              isActive
+                ? "bg-surface-muted text-text-primary"
+                : "text-text-secondary hover:text-text-primary"
+            }`
+          }
+        >
+          Packages
+        </NavLink>
+        <NavLink
+          to="/dashboard"
+          className={({ isActive }) =>
+            `rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              isActive
+                ? "bg-surface-muted text-text-primary"
+                : "text-text-secondary hover:text-text-primary"
+            }`
+          }
+        >
+          Dashboard
+        </NavLink>
+      </nav>
     </header>
   );
 }

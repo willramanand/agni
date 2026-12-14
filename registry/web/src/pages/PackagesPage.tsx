@@ -78,8 +78,8 @@ export function PackagesPage() {
         </div>
       </div>
 
-      <form onSubmit={handleSearchSubmit} className="flex gap-2">
-        <div className="relative flex-1">
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-2 min-w-0">
+        <div className="relative flex-1 min-w-0">
           <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
           <input
             type="search"

@@ -7,8 +7,8 @@ export function NotFoundPage() {
   const safePath = pathname.length > 64 ? `${pathname.slice(0, 61)}...` : pathname;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
-      <Card accent className="p-8 sm:p-10 space-y-6">
+    <div className="mx-auto max-w-2xl px-4 py-14 sm:py-20 text-center sm:px-6 min-w-0">
+      <Card accent className="p-5 sm:p-10 min-w-0 space-y-6 overflow-hidden">
         <div className="font-mono text-xs uppercase tracking-widest text-clynx-magenta">
           error[E0404] &middot; dangling route
         </div>

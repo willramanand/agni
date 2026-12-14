@@ -50,6 +50,7 @@ export interface PackageDetailResponse {
     repository: string;
     license: string;
     homepage: string;
+    readme_md?: string;
     created_at: string;
     updated_at: string;
   };

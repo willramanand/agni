@@ -29,8 +29,8 @@ export function HomePage() {
       {/* Hero */}
       <section className="hero-grid border-b border-border-subtle">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
-          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-7 space-y-6">
+          <div className="grid gap-10 lg:grid-cols-12 lg:items-center min-w-0">
+            <div className="lg:col-span-7 min-w-0 space-y-6">
               <div className="flex flex-wrap items-center gap-2.5">
                 <Badge tone="brand">CLYNX REGISTRY</Badge>
               </div>
@@ -83,8 +83,8 @@ export function HomePage() {
               </div>
             </div>
 
-            <div className="lg:col-span-5">
-              <Card accent className="p-6 shadow-xl shadow-clynx-violet/10 space-y-4">
+            <div className="lg:col-span-5 min-w-0">
+              <Card accent className="p-5 sm:p-6 min-w-0 shadow-xl shadow-clynx-violet/10 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs uppercase tracking-wider text-text-muted">
                     CLI Quickstart
