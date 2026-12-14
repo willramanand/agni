@@ -1,7 +1,7 @@
 #include "bind_c/manifest.hpp"
+
 #include "bind_c/c_import_cache.hpp"
 #include "bind_c/c_interop_config.hpp"
-
 #include "crux.hpp"
 #include "hash.hpp"
 #include "target.hpp"
@@ -703,8 +703,7 @@ std::optional<CImportCacheHit> probe_c_import_cache(const CImportCachePaths& pat
                                                     std::string_view expected_module,
                                                     const std::vector<fs::path>& roots) {
     std::error_code ec;
-    if (!fs::is_regular_file(paths.cx_path, ec) ||
-        !fs::is_regular_file(paths.manifest_path, ec)) {
+    if (!fs::is_regular_file(paths.cx_path, ec) || !fs::is_regular_file(paths.manifest_path, ec)) {
         return std::nullopt;
     }
     std::string why;

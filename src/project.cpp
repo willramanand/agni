@@ -620,7 +620,8 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
         }
         if (inner.empty() || inner.front() == '/' || inner.front() == '\\' ||
             inner.find('\\') != std::string_view::npos ||
-            inner.find(':') != std::string_view::npos || inner.find('<') != std::string_view::npos ||
+            inner.find(':') != std::string_view::npos ||
+            inner.find('<') != std::string_view::npos ||
             inner.find('>') != std::string_view::npos) {
             fail("PKG0001", where + " invalid header specifier");
         }
@@ -667,21 +668,24 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
         for (const auto& [field, value] : tbl) {
             const auto k = field.str();
             if (k == "include_dirs" || k == "include") {
-                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_includes);
+                const auto* list =
+                    list_of(value, where + " " + std::string(k), max_c_import_includes);
                 for (const auto& item : *list) {
                     const auto s = text_of(item, where + " " + std::string(k));
                     check_interop_path(s, where + " " + std::string(k));
                     out.include_dirs.push_back(s);
                 }
             } else if (k == "system_includes" || k == "system_include") {
-                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_includes);
+                const auto* list =
+                    list_of(value, where + " " + std::string(k), max_c_import_includes);
                 for (const auto& item : *list) {
                     const auto s = text_of(item, where + " " + std::string(k));
                     check_interop_path(s, where + " " + std::string(k));
                     out.system_includes.push_back(s);
                 }
             } else if (k == "defines" || k == "define") {
-                const auto* list = list_of(value, where + " " + std::string(k), max_c_import_defines);
+                const auto* list =
+                    list_of(value, where + " " + std::string(k), max_c_import_defines);
                 for (const auto& item : *list) {
                     const auto def = text_of(item, where + " " + std::string(k));
                     const auto eq = def.find('=');
@@ -753,8 +757,8 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
                         check_header_spec(h, where + " headers");
                         const auto alias = stem_alias(h, where + " headers");
                         if (!out.headers.emplace(alias, h).second) {
-                            fail("PKG0001", where + " headers derives duplicate alias '" + alias +
-                                                "'");
+                            fail("PKG0001",
+                                 where + " headers derives duplicate alias '" + alias + "'");
                         }
                     }
                 } else if (const auto* htbl = value.as_table()) {
@@ -834,8 +838,8 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
             fail("PKG0001", "[c-interop." + shown_key(name) + "] must be an ASCII identifier");
         }
         if (spec.named.size() >= max_c_imports) {
-            fail("PKG0001", "[c-interop] holds at most " + std::to_string(max_c_imports) +
-                                " sub-tables");
+            fail("PKG0001",
+                 "[c-interop] holds at most " + std::to_string(max_c_imports) + " sub-tables");
         }
         const std::string sub_where = "[c-interop." + name + "]";
         CInteropConfig sub_cfg;
@@ -1532,9 +1536,9 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                         field.str() != "git" && field.str() != "rev" && field.str() != "tag" &&
                         field.str() != "branch" && field.str() != "subdir" &&
                         field.str() != "package" && field.str() != "registry") {
-                        fail("PKG0901",
-                             "only path, git, and registry sources are supported; unsupported field: " +
-                                 shown_key(field.str()));
+                        fail("PKG0901", "only path, git, and registry sources are supported; "
+                                        "unsupported field: " +
+                                            shown_key(field.str()));
                     }
                 }
             }
@@ -1543,8 +1547,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
             const bool is_git = requirement && requirement->contains("git");
             const bool is_path = requirement && requirement->contains("path");
             if (requirement && requirement->contains("registry") && (is_git || is_path)) {
-                fail("PKG0001", "[dependencies] " + alias +
-                                    " cannot mix registry with path or git sources");
+                fail("PKG0001",
+                     "[dependencies] " + alias + " cannot mix registry with path or git sources");
             }
             if (in_registry_pkg && (is_git || is_path)) {
                 fail("PKG0001", "published registry package '" + package.name +
@@ -1714,7 +1718,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                     }
                 }
             } else if (!is_path) {
-                // G0.2: registry dependency (`alias = "^1.0"` or `{ version = ..., registry = ..., package = ... }`).
+                // G0.2: registry dependency (`alias = "^1.0"` or `{ version = ..., registry = ...,
+                // package = ... }`).
                 std::string req_version;
                 std::string raw_registry;
                 std::string pkg_name = alias;
@@ -1736,8 +1741,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                     }
                 }
                 if (!valid_semver_req(req_version)) {
-                    fail("PKG0001", "[dependencies] " + alias +
-                                        " version must be a valid semver requirement");
+                    fail("PKG0001",
+                         "[dependencies] " + alias + " version must be a valid semver requirement");
                 }
                 if (!valid_registry_package_name(pkg_name)) {
                     fail("PKG0001", "[dependencies] " + alias +
@@ -1765,7 +1770,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                             continue;
                         }
                         const auto sv = parse_semver(v.vers);
-                        if (sv && semver_req_matches(*sv, req_version) && (!best_sv || *sv > *best_sv)) {
+                        if (sv && semver_req_matches(*sv, req_version) &&
+                            (!best_sv || *sv > *best_sv)) {
                             best = &v;
                             best_sv = *sv;
                         }
@@ -2017,9 +2023,9 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         package.registry = reg->registry;
         package.archive_sha256 = reg->archive_sha256;
         package.checksum = reg->checksum;
-        package.id = "p_" + lock_fingerprint(package.name + '\n' + package.version + '\n' +
-                                             "registry+" + package.registry + '#' +
-                                             package.archive_sha256);
+        package.id =
+            "p_" + lock_fingerprint(package.name + '\n' + package.version + '\n' + "registry+" +
+                                    package.registry + '#' + package.archive_sha256);
         return package;
     }
     package.id = "p_" + lock_fingerprint(package.name + '\n' + package.version + '\n' +
@@ -2033,8 +2039,7 @@ toml::table locked_graph(const Graph& graph) {
     const bool has_registry =
         std::any_of(graph.packages.begin(), graph.packages.end(),
                     [](const auto& kv) { return !kv.second.registry.empty(); });
-    const int64_t fmt_version =
-        has_registry ? lock_registry_format_version : lock_format_version;
+    const int64_t fmt_version = has_registry ? lock_registry_format_version : lock_format_version;
     toml::array nodes;
     for (const auto& [id, package] : graph.packages) {
         toml::table dependencies;
@@ -2101,9 +2106,8 @@ toml::table locked_graph(const Graph& graph) {
                            {"members", std::move(members)},
                            {"packages", std::move(nodes)}};
     }
-    return toml::table{{"format_version", fmt_version},
-                       {"root", graph.entry},
-                       {"packages", std::move(nodes)}};
+    return toml::table{
+        {"format_version", fmt_version}, {"root", graph.entry}, {"packages", std::move(nodes)}};
 }
 // The `id` of each `[[packages]]` row of a lock (untrusted: non-strings skipped; the lock is
 // bounded by metadata_size_limit()).
@@ -2413,8 +2417,7 @@ Graph fresh_graph(
     const std::vector<fs::path>& entries = {}, const fs::path& replaced = {},
     const fs::path& logical_root = {}, const std::vector<fs::path>& logical_entries = {},
     const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins = nullptr,
-    const std::map<std::pair<std::string, std::string>, RegistryKeepPin>* kept_reg_pins =
-        nullptr) {
+    const std::map<std::pair<std::string, std::string>, RegistryKeepPin>* kept_reg_pins = nullptr) {
     struct RecordedConstraint {
         fs::path requirer_root;
         std::string requirer;
@@ -2453,10 +2456,12 @@ Graph fresh_graph(
         std::string chosen_tree_blake3;
         std::optional<RegistryKeepPin> kept_pin;
     };
-    std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>> reg_index_cache;
+    std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>>
+        reg_index_cache;
     std::map<std::pair<std::string, std::string>, RegGroupState> reg_groups;
-    const auto list_reg_versions = [&](const RegistryConfig& cfg, const std::string& pkg_name)
-        -> const std::vector<RegistryIndexVersion>& {
+    const auto list_reg_versions =
+        [&](const RegistryConfig& cfg,
+            const std::string& pkg_name) -> const std::vector<RegistryIndexVersion>& {
         const auto key = std::pair{cfg.canonical_url, pkg_name};
         if (auto it = reg_index_cache.find(key); it != reg_index_cache.end()) {
             return it->second;
@@ -2517,26 +2522,26 @@ Graph fresh_graph(
             }
             for (size_t i = 1; i < rg.constraints.size(); ++i) {
                 for (size_t j = 0; j < i; ++j) {
-                    const bool pair_ok = std::any_of(versions.begin(), versions.end(), [&](const auto& v) {
-                        if (v.yanked) {
-                            return false;
-                        }
-                        const auto sv = parse_semver(v.vers);
-                        return sv && semver_req_matches(*sv, rg.constraints[j].spec.version) &&
-                               semver_req_matches(*sv, rg.constraints[i].spec.version);
-                    });
+                    const bool pair_ok =
+                        std::any_of(versions.begin(), versions.end(), [&](const auto& v) {
+                            if (v.yanked) {
+                                return false;
+                            }
+                            const auto sv = parse_semver(v.vers);
+                            return sv && semver_req_matches(*sv, rg.constraints[j].spec.version) &&
+                                   semver_req_matches(*sv, rg.constraints[i].spec.version);
+                        });
                     if (!pair_ok) {
-                        fail("PKG0001",
-                             "conflicting version requirements for registry package '" + pkg_name +
-                                 "': package '" + rg.constraints[j].requirer + "' (version '" +
-                                 rg.constraints[j].spec.version + "') and package '" +
-                                 rg.constraints[i].requirer + "' (version '" +
-                                 rg.constraints[i].spec.version + "')");
+                        fail("PKG0001", "conflicting version requirements for registry package '" +
+                                            pkg_name + "': package '" + rg.constraints[j].requirer +
+                                            "' (version '" + rg.constraints[j].spec.version +
+                                            "') and package '" + rg.constraints[i].requirer +
+                                            "' (version '" + rg.constraints[i].spec.version + "')");
                     }
                 }
             }
-            fail("PKG0001", "conflicting version requirements for registry package '" + pkg_name +
-                                "'");
+            fail("PKG0001",
+                 "conflicting version requirements for registry package '" + pkg_name + "'");
         }
         rg.chosen_version = best->vers;
         rg.chosen_archive_sha256 = best->cksum;
@@ -2863,8 +2868,7 @@ Graph fresh_graph(
                 }
                 const auto git_edge_active = [&](const Dependency& dep) {
                     if (dep.is_registry_source) {
-                        const auto reg_it =
-                            reg_groups.find({dep.registry, dep.registry_package});
+                        const auto reg_it = reg_groups.find({dep.registry, dep.registry_package});
                         return reg_it != reg_groups.end() &&
                                dep.archive_sha256 == reg_it->second.chosen_archive_sha256;
                     }
@@ -3071,9 +3075,9 @@ Graph fresh_graph(
             const auto key = std::pair{spec.registry, spec.package};
             auto& rg = reg_groups[key];
             if (rg.cfg.canonical_url.empty()) {
-                rg.cfg = resolve_registry_config(root, spec.registry,
-                                                 git_fetch == GitFetch::offline,
-                                                 git_fetch == GitFetch::allowed);
+                rg.cfg =
+                    resolve_registry_config(root, spec.registry, git_fetch == GitFetch::offline,
+                                            git_fetch == GitFetch::allowed);
             }
             const RegConstraint rc{current_requirer_root, requirer_name, alias, spec};
             if (rg.chosen_archive_sha256.empty()) {
@@ -3118,10 +3122,9 @@ Graph fresh_graph(
             const auto eff_logical =
                 pkg_logical.empty() ? normalize_logical(canonical) : normalize_logical(pkg_logical);
             current_requirer_root = canonical;
-            auto package =
-                package_at(canonical, root, eff_logical, graph.logical_root,
-                           canonical == replaced_root ? replacement : nullptr, &resolver, true,
-                           &reg_resolver);
+            auto package = package_at(canonical, root, eff_logical, graph.logical_root,
+                                      canonical == replaced_root ? replacement : nullptr, &resolver,
+                                      true, &reg_resolver);
             if (need_restart) {
                 partial_child_root = canonical;
                 return {{}, false};
@@ -3146,7 +3149,8 @@ Graph fresh_graph(
         auto link = [&](const std::string& id, const Requirement& edge, const std::string& target) {
             const auto& [alias, requirement] = edge;
             if (requirement.is_registry_source) {
-                const auto& rg = reg_groups.at({requirement.registry, requirement.registry_package});
+                const auto& rg =
+                    reg_groups.at({requirement.registry, requirement.registry_package});
                 const auto& target_pkg = graph.packages.at(target);
                 if (target_pkg.name != requirement.registry_package ||
                     target_pkg.version != rg.chosen_version) {
@@ -3279,8 +3283,7 @@ Graph fresh_graph(
                 for (const auto& [alias, dep] : pkg.requirements) {
                     (void)alias;
                     if (dep.is_registry_source) {
-                        const auto reg_it =
-                            reg_groups.find({dep.registry, dep.registry_package});
+                        const auto reg_it = reg_groups.find({dep.registry, dep.registry_package});
                         if (reg_it == reg_groups.end() ||
                             dep.archive_sha256 != reg_it->second.chosen_archive_sha256) {
                             need_restart = true;
@@ -3546,9 +3549,8 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
             "rev",    "checksum", "declaration", "dependencies", "features",
             "subdir", "tag",      "tags",        "branch",       "branches"};
         static const std::set<std::string_view> reg_fields = {
-            "id",       "name",           "version",  "source",
-            "registry", "archive_sha256", "checksum", "declaration",
-            "dependencies", "features"};
+            "id",       "name",        "version",      "source",  "registry", "archive_sha256",
+            "checksum", "declaration", "dependencies", "features"};
         const auto& allowed_fields = from_registry ? reg_fields
                                      : from_git    ? git_fields
                                                    : path_fields;
@@ -3722,11 +3724,10 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                      "locked git subdirectory is not in the checkout: " + shown_key(row.id));
             }
         } else if (!row.registry.empty()) {
-            const auto cfg = resolve_registry_config(root, row.registry,
-                                                     git_fetch == GitFetch::offline,
-                                                     git_fetch == GitFetch::allowed);
-            const auto checkout = registry_checkout(cfg, row.name, row.version,
-                                                    row.archive_sha256, row.checksum, git_fetch);
+            const auto cfg = resolve_registry_config(
+                root, row.registry, git_fetch == GitFetch::offline, git_fetch == GitFetch::allowed);
+            const auto checkout = registry_checkout(cfg, row.name, row.version, row.archive_sha256,
+                                                    row.checksum, git_fetch);
             if (registry_origin(checkout)->checksum != row.checksum) {
                 fail("PKG0007",
                      "registry dependency content does not match its lockfile checksum: " +
@@ -3825,9 +3826,9 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                 stale = true;
                 return std::nullopt;
             }
-            const auto cfg = resolve_registry_config(root, target.registry,
-                                                     git_fetch == GitFetch::offline,
-                                                     git_fetch == GitFetch::allowed);
+            const auto cfg =
+                resolve_registry_config(root, target.registry, git_fetch == GitFetch::offline,
+                                        git_fetch == GitFetch::allowed);
             return RegistryResolvedChoice{target.version, target.archive_sha256, target.checksum,
                                           cfg};
         };
@@ -3861,9 +3862,9 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                        target.selected == requirement.path)
                     : (target.git == requirement.git && target.rev == requirement.rev &&
                        target.subdir == requirement.subdir);
-            if (!same_source || (requirement.git.empty() && !requirement.is_registry_source &&
-                                 !requirement.version.empty() &&
-                                 target.version != requirement.version)) {
+            if (!same_source ||
+                (requirement.git.empty() && !requirement.is_registry_source &&
+                 !requirement.version.empty() && target.version != requirement.version)) {
                 return {};
             }
             if (queued.insert(edge->second).second) {
@@ -4331,12 +4332,11 @@ fs::path locate_git_package(const fs::path& checkout, const std::string& package
     }
     return matches.front();
 }
-std::map<std::pair<std::string, std::string>, GitKeepPin>
-extract_lock_pins(const toml::table& lock_data, const fs::path& scope_root,
-                  const fs::path& scope_logical_root, const fs::path& root,
-                  const std::string& exclude_alias = {}, std::string* excluded_rev_out = nullptr,
-                  std::map<std::pair<std::string, std::string>, RegistryKeepPin>* reg_pins_out =
-                      nullptr) {
+std::map<std::pair<std::string, std::string>, GitKeepPin> extract_lock_pins(
+    const toml::table& lock_data, const fs::path& scope_root, const fs::path& scope_logical_root,
+    const fs::path& root, const std::string& exclude_alias = {},
+    std::string* excluded_rev_out = nullptr,
+    std::map<std::pair<std::string, std::string>, RegistryKeepPin>* reg_pins_out = nullptr) {
     std::map<std::pair<std::string, std::string>, GitKeepPin> pins;
     if (reg_pins_out) {
         reg_pins_out->clear();
@@ -4380,7 +4380,8 @@ extract_lock_pins(const toml::table& lock_data, const fs::path& scope_root,
                         } else {
                             const auto g = (*it->second)["git"].value<std::string>();
                             const auto r = (*it->second)["rev"].value<std::string>();
-                            const auto s = (*it->second)["subdir"].value<std::string>().value_or("");
+                            const auto s =
+                                (*it->second)["subdir"].value<std::string>().value_or("");
                             if (g && r) {
                                 excluded_source = std::pair{*g, s};
                                 if (excluded_rev_out) {
@@ -4905,11 +4906,10 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
             if (!fs::is_regular_file(output, error)) {
                 fail("PKG0002",
                      "[c-import." + name +
-                         (vendored
-                              ? "] is not vendored; run " + std::string(invoked_brand_cli()) +
-                                    " bind-c --vendor"
-                              : "] is not generated yet; run " + std::string(invoked_brand_cli()) +
-                                    " build"));
+                         (vendored ? "] is not vendored; run " + std::string(invoked_brand_cli()) +
+                                         " bind-c --vendor"
+                                   : "] is not generated yet; run " +
+                                         std::string(invoked_brand_cli()) + " build"));
             }
             if (!graph.packages.contains(id)) {
                 Package synthetic;
@@ -4917,12 +4917,11 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
                 synthetic.name = alias;
                 synthetic.version = "0.0.0";
                 const auto state_dir = state_dir_name(entry.root);
-                fs::path mod_root = dep_subdir.empty()
-                                        ? (owner.root /
-                                           (vendored ? std::string("vendor") : state_dir) /
-                                           "c-import" / alias)
-                                        : (entry.root / state_dir / "c-import" / dep_subdir /
-                                           alias);
+                fs::path mod_root =
+                    dep_subdir.empty()
+                        ? (owner.root / (vendored ? std::string("vendor") : state_dir) /
+                           "c-import" / alias)
+                        : (entry.root / state_dir / "c-import" / dep_subdir / alias);
                 synthetic.root = fs::canonical(mod_root);
                 synthetic.logical_root = synthetic.root;
                 synthetic.source_root = synthetic.root;
@@ -6912,12 +6911,11 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
                                                 ? given
                                                 : normalize_logical(eff_logical_root / given));
             };
-            same = from_git
-                       ? !old_path && old_git == source.git && old_rev == source.rev &&
-                             old_tag == source.tag && old_branch == source.branch &&
-                             old_version == source.version && old_subdir == source.subdir &&
-                             old_package == source.package
-                       : !old_git && old_path && old_resolved() == selected;
+            same = from_git ? !old_path && old_git == source.git && old_rev == source.rev &&
+                                  old_tag == source.tag && old_branch == source.branch &&
+                                  old_version == source.version && old_subdir == source.subdir &&
+                                  old_package == source.package
+                            : !old_git && old_path && old_resolved() == selected;
         }
         if (same) {
             resolve(root, locked, true, offline, eff_logical_root);
@@ -6942,10 +6940,9 @@ void add_dependency(const fs::path& root, const std::string& alias, const AddSou
     const auto manifest_text = update_manifest_dependency(manifest_path, alias, entry);
     dependencies->insert_or_assign(alias, entry);
     git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
-    auto candidate =
-        fresh_graph(scope.root, &manifest, scope.members, root, scope.logical_root,
-                    scope.logical_members, existing_lock ? &kept_pins : nullptr,
-                    existing_lock ? &kept_reg_pins : nullptr);
+    auto candidate = fresh_graph(scope.root, &manifest, scope.members, root, scope.logical_root,
+                                 scope.logical_members, existing_lock ? &kept_pins : nullptr,
+                                 existing_lock ? &kept_reg_pins : nullptr);
     writable_metadata(manifest_path);
     writable_metadata(lock);
     // Check both sizes before writing either, so a refusal leaves the pair consistent.
@@ -7040,9 +7037,8 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
         }
         std::string locked_rev;
         if (old) {
-            kept_pins =
-                extract_lock_pins(*old, scope.root, scope.logical_root, root, alias, &locked_rev,
-                                  &kept_reg_pins);
+            kept_pins = extract_lock_pins(*old, scope.root, scope.logical_root, root, alias,
+                                          &locked_rev, &kept_reg_pins);
         }
         if (const auto* entry = dep_node->as_table()) {
             const auto url = (*entry)["git"].value<std::string>();
@@ -7056,10 +7052,9 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
             }
         }
     }
-    auto graph =
-        fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
-                    scope.logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
-                    (!alias.empty() && old) ? &kept_reg_pins : nullptr);
+    auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
+                             scope.logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
+                             (!alias.empty() && old) ? &kept_reg_pins : nullptr);
     if (old) {
         for (const auto& [id, package] : graph.packages) {
             (void)id;

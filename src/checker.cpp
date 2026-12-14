@@ -566,7 +566,8 @@ std::optional<std::string> encode_summary_type(const Program& program, const Typ
 
 void push_captured_effect(Program& program, RecordedEffect fx) {
     if (auto* ctx = active_body_ctx) {
-        if (!ctx->recording_plain || ctx->replaying_effects || ctx->capture_failed || !ctx->result) {
+        if (!ctx->recording_plain || ctx->replaying_effects || ctx->capture_failed ||
+            !ctx->result) {
             return;
         }
         if (ctx->trace_effects) {
@@ -623,8 +624,7 @@ inline const std::string& active_plain_fn_name(const Program& program) {
 }
 
 void capture_type_instance_effect(Program& program, const Structure* structure,
-                                  const Enumeration* enumeration,
-                                  const std::vector<Type>& args) {
+                                  const Enumeration* enumeration, const std::vector<Type>& args) {
     if (!should_capture_top_effect(program)) {
         return;
     }
@@ -3825,9 +3825,9 @@ Type resolve_array_type(Program& program, Unit& unit, Type element, const Expr& 
         return made;
     }
     if (folded.value > Wide{INT64_MAX}) {
-        active_unit_source(unit).fail("E0002",
-                                      "array length exceeds 2^63 - 1 elements (64-bit signed index)",
-                                      length_expr.span);
+        active_unit_source(unit).fail(
+            "E0002", "array length exceeds 2^63 - 1 elements (64-bit signed index)",
+            length_expr.span);
     }
     return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }
@@ -5232,9 +5232,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         auto& src = active_unit_source(unit);
         if (alias) {
             src.fail(diagnostic_rules::with_subject(
-                src, "E0111",
-                "type alias '" + type.name + "' is private to module " + target->name, span,
-                PrivateDeclaration{target->name, alias->name, alias->span}));
+                src, "E0111", "type alias '" + type.name + "' is private to module " + target->name,
+                span, PrivateDeclaration{target->name, alias->name, alias->span}));
         }
         src.fail(diagnostic_rules::with_subject(
             src, "E0111", "type '" + type.name + "' is private to module " + target->name, span,
@@ -5292,8 +5291,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                 ValueRequirement::TypeArgument);
         }
         if (!param.ref && !param.owned_bound && !param.fn_signature && stores_borrow(arg)) {
-            reject_borrowed_argument(program, active_unit_source(unit), written[i].span, param,
-                                     arg, type.name.str(), bound_owner(program, generics), false);
+            reject_borrowed_argument(program, active_unit_source(unit), written[i].span, param, arg,
+                                     type.name.str(), bound_owner(program, generics), false);
         } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
             diagnostic_rules::fail(
                 active_unit_source(unit), diagnostic_rules::borrow_transfer_capture,
@@ -5497,11 +5496,12 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
     }
     if (type.form == Type::Parameter) {
         bool met = false;
-        each_named_parameter(active_type_parameters(program), type.name.str(), [&](const GenericParam& p) {
-            for (const auto& [_, bound] : p.interfaces) {
-                met = met || bound == interface;
-            }
-        });
+        each_named_parameter(active_type_parameters(program), type.name.str(),
+                             [&](const GenericParam& p) {
+                                 for (const auto& [_, bound] : p.interfaces) {
+                                     met = met || bound == interface;
+                                 }
+                             });
         return met;
     }
     if (program.conformances.contains({interface, type.name})) {
@@ -5572,13 +5572,14 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
     }
     if (type.form == Type::Parameter) {
         bool met = false;
-        each_named_parameter(active_type_parameters(program), type.name.str(), [&](const GenericParam& p) {
-            for (size_t j = 0; j < p.interfaces.size(); ++j) {
-                met = met || (p.interfaces[j].second == interface &&
-                              (j < p.interface_args.size() ? p.interface_args[j]
-                                                           : std::vector<Type>{}) == written);
-            }
-        });
+        each_named_parameter(
+            active_type_parameters(program), type.name.str(), [&](const GenericParam& p) {
+                for (size_t j = 0; j < p.interfaces.size(); ++j) {
+                    met = met || (p.interfaces[j].second == interface &&
+                                  (j < p.interface_args.size() ? p.interface_args[j]
+                                                               : std::vector<Type>{}) == written);
+                }
+            });
         return met;
     }
     if (builtin_operator_conformance(program, type, interface) &&
@@ -5720,7 +5721,8 @@ std::optional<FnConformance> closure_fn_conformance(const Program& program, cons
         if (closure.async_function) {
             if (closure.generics.empty() && closure.async_op) {
                 returned = closure.async_op->type;
-            } else if (!closure.generics.empty() && closure.async_op && found->second->instance_of) {
+            } else if (!closure.generics.empty() && closure.async_op &&
+                       found->second->instance_of) {
                 returned = make_instance(const_cast<Program&>(program), closure.async_op, nullptr,
                                          found->second->instance_args);
             }
@@ -5757,9 +5759,8 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
         if (lit.borrow_source == 0) {
             return true;
         }
-        return lit.borrow_sources_more &&
-               std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
-                   lit.borrow_sources_more->end();
+        return lit.borrow_sources_more && std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
+                                              lit.borrow_sources_more->end();
     };
     if (const auto conforms = closure_fn_conformance(program, argument)) {
         if (!p.fn_bound_lending && conforms->literal && closure_lends_env(*conforms->literal)) {
@@ -5844,8 +5845,9 @@ bool reads_nominal_marker(const Type& type) {
         return (type.element && reads_nominal_marker(*type.element)) ||
                (type.error && reads_nominal_marker(*type.error));
     case CapLeafRule::Tuple:
-        return type.params &&
-               std::ranges::any_of(*type.params, [](const Type& p) { return reads_nominal_marker(p); });
+        return type.params && std::ranges::any_of(*type.params, [](const Type& p) {
+                   return reads_nominal_marker(p);
+               });
     default:
         return false;
     }
@@ -5888,7 +5890,7 @@ static bool satisfies_owned(const Type& t, const GenericParam* declared) {
     return !t.contains_borrow() && !t.ref_struct();
 }
 static bool try_structural_bound(Source& source, GenericParam& p, const std::string& path,
-                                   bool shadowed) {
+                                 bool shadowed) {
     if ((path != "NoDrop" && path != "Owned") || shadowed) {
         return false;
     }
@@ -6192,9 +6194,8 @@ static std::string borrowed_instance_note(const Program& program, const Type& ty
     if (!field_type) {
         return {};
     }
-    std::string note = " (" + display_diagnostic_type(program, *leaf) +
-                       " borrows via field '" + field_name + "' of type " +
-                       display_diagnostic_type(program, *field_type);
+    std::string note = " (" + display_diagnostic_type(program, *leaf) + " borrows via field '" +
+                       field_name + "' of type " + display_diagnostic_type(program, *field_type);
     if (generics && args) {
         for (size_t i = 0; i < generics->size() && i < args->size(); ++i) {
             const auto& arg = (*args)[i];
@@ -6236,15 +6237,15 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
         auto& err_src = active_unit_source(use);
         auto message = instance_bound_message(program, argument, bound_name, p.name, name);
         if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
-            reject_marker_bound(program, err_src, span, argument, p,
-                                bound_owner(program, generics), bound_name, "instantiate-type",
-                                std::move(message), hint);
+            reject_marker_bound(program, err_src, span, argument, p, bound_owner(program, generics),
+                                bound_name, "instantiate-type", std::move(message), hint);
         }
         message += bound_failure_tail(program, bound_name, argument);
         message += hint;
         err_src.fail(code, message, span);
     };
-    const bool defer_copy = allow_defer && p.copy_bound && !declared && reads_nominal_copy(argument);
+    const bool defer_copy =
+        allow_defer && p.copy_bound && !declared && reads_nominal_copy(argument);
     const bool defer_plain =
         allow_defer && p.plain_bound && !declared && reads_nominal_plain(argument);
     const bool defer_share =
@@ -6435,10 +6436,9 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     const auto& generics = structure ? structure->generics : enumeration->generics;
     bool bounded = false;
     for (const auto& p : generics) {
-        bounded = bounded || p.copy_bound || p.plain_bound || p.share_bound ||
-                  p.transfer_bound || p.reload_safe_bound || p.record_bound || p.enum_bound ||
-                  p.no_drop_bound || p.owned_bound || p.fn_signature.has_value() ||
-                  !p.interfaces.empty();
+        bounded = bounded || p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound ||
+                  p.reload_safe_bound || p.record_bound || p.enum_bound || p.no_drop_bound ||
+                  p.owned_bound || p.fn_signature.has_value() || !p.interfaces.empty();
     }
     bool defer_bounds = false;
     if (use && !program.navigating) {
@@ -6484,8 +6484,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     // leaves where a full check may have made it anew from the root's: check in full instead.
     const Unit* root_for_use = program.units.empty() ? nullptr : program.units[0].get();
     const Unit* cur_checking_unit = active_checking_unit(program);
-    const bool non_root_context =
-        cur_checking_unit != nullptr && cur_checking_unit != root_for_use;
+    const bool non_root_context = cur_checking_unit != nullptr && cur_checking_unit != root_for_use;
     const auto same_param_traits = [](auto&& self, const Type& a, const Type& b) -> bool {
         if (a.form != b.form) {
             return false;
@@ -6549,8 +6548,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                 !cur_checking_unit->snapshot_hydrated &&
                 instance.instance_args.size() == args.size()) {
                 for (size_t i = 0; i < args.size(); ++i) {
-                    if (!same_param_traits(same_param_traits, instance.instance_args[i],
-                                           args[i])) {
+                    if (!same_param_traits(same_param_traits, instance.instance_args[i], args[i])) {
                         ctx->snapshot_reclaim_failed = true;
                         break;
                     }
@@ -6567,8 +6565,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         }
         if (program.has_snapshot_hydrated && !program.root_rechecking && !instance.root_made &&
             instance.type.traits && instance.type.traits->parametric && cur_checking_unit &&
-            !cur_checking_unit->snapshot_hydrated &&
-            instance.instance_args.size() == args.size()) {
+            !cur_checking_unit->snapshot_hydrated && instance.instance_args.size() == args.size()) {
             for (size_t i = 0; i < args.size(); ++i) {
                 if (!same_param_traits(same_param_traits, instance.instance_args[i], args[i])) {
                     program.snapshot_reclaim_failed = true;
@@ -6591,8 +6588,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                 !cur_checking_unit->snapshot_hydrated &&
                 instance.instance_args.size() == args.size()) {
                 for (size_t i = 0; i < args.size(); ++i) {
-                    if (!same_param_traits(same_param_traits, instance.instance_args[i],
-                                           args[i])) {
+                    if (!same_param_traits(same_param_traits, instance.instance_args[i], args[i])) {
                         ctx->snapshot_reclaim_failed = true;
                         break;
                     }
@@ -6609,8 +6605,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         }
         if (program.has_snapshot_hydrated && !program.root_rechecking && !instance.root_made &&
             instance.type.traits && instance.type.traits->parametric && cur_checking_unit &&
-            !cur_checking_unit->snapshot_hydrated &&
-            instance.instance_args.size() == args.size()) {
+            !cur_checking_unit->snapshot_hydrated && instance.instance_args.size() == args.size()) {
             for (size_t i = 0; i < args.size(); ++i) {
                 if (!same_param_traits(same_param_traits, instance.instance_args[i], args[i])) {
                     program.snapshot_reclaim_failed = true;
@@ -6645,8 +6640,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
             req.kind = structure ? DeferredInstanceRequest::Kind::StructureInstance
                                  : DeferredInstanceRequest::Kind::EnumerationInstance;
             req.canonical_key = std::move(name);
-            req.template_name =
-                (structure ? structure->type.name : enumeration->type.name).str();
+            req.template_name = (structure ? structure->type.name : enumeration->type.name).str();
             req.args = std::move(args);
             req.use_span = use_span;
             defer_instance_task(std::move(req));
@@ -7108,17 +7102,19 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                     return;
                 }
                 if (t.is_tuple_type()) {
-                    active_unit_source(unit).fail("E0609",
-                                                  "tuple type '" + display_diagnostic_type(program, t) +
-                                                      "' cannot be exposed in a C function pointer type; "
-                                                      "use a `c struct`",
-                                                  span);
+                    active_unit_source(unit).fail(
+                        "E0609",
+                        "tuple type '" + display_diagnostic_type(program, t) +
+                            "' cannot be exposed in a C function pointer type; "
+                            "use a `c struct`",
+                        span);
                 }
-                active_unit_source(unit).fail("E0609",
-                                              "native type '" + display_name(t.name.str()) +
-                                                  "' cannot be exposed in a C function pointer type; use "
-                                                  "C scalars, raw pointers or c struct",
-                                              span);
+                active_unit_source(unit).fail(
+                    "E0609",
+                    "native type '" + display_name(t.name.str()) +
+                        "' cannot be exposed in a C function pointer type; use "
+                        "C scalars, raw pointers or c struct",
+                    span);
             };
             for (size_t i = 0; i < params.size(); ++i) {
                 c_part(params[i], (*type.params)[i], false);
@@ -7150,9 +7146,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 span);
         }
         if (made.element->contains_borrow()) {
-            active_unit_source(unit).fail("E0901",
-                                          "a function pointer returning a borrow is not implemented",
-                                          span);
+            active_unit_source(unit).fail(
+                "E0901", "a function pointer returning a borrow is not implemented", span);
         }
         return made;
     }
@@ -7160,8 +7155,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         // H7.3 (spec SIMD rule 1): compiler-known, no import (like Slice / Result; D907).
         const auto& written = *type.args;
         if (written.size() != 2 || written[0].value || !written[1].value) {
-            active_unit_source(unit).fail("E0102", "Simd takes a lane type and a lane count: Simd<T, N>",
-                                          span);
+            active_unit_source(unit).fail(
+                "E0102", "Simd takes a lane type and a lane count: Simd<T, N>", span);
         }
         auto lane = resolve_type(program, unit, written[0].type, written[0].span, locals);
         Wide lanes = 0;
@@ -7266,9 +7261,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         if (!resolved.fn_pointer()) {
             return resolved;
         }
-        return Type::compose(
-            type.form,
-            Type::fn_interface_type(kind, *resolved.params, *resolved.element, transfer));
+        return Type::compose(type.form, Type::fn_interface_type(kind, *resolved.params,
+                                                                *resolved.element, transfer));
     }
     if (type.reference()) {
         // R4d d1 (spec 11 Object safety): `&I` / `&mut I` naming an interface is a fat
@@ -7303,12 +7297,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.contains_ref_struct()) {
-            diagnostic_rules::fail(active_unit_source(unit),
-                                   diagnostic_rules::storage_owned_ref_struct, span,
-                                   "a ref struct cannot be placed in owned storage" +
-                                       borrowed_instance_note(program, element),
-                                   "declare-owner",
-                                   "Store an owned value and borrow it locally when needed.");
+            diagnostic_rules::fail(
+                active_unit_source(unit), diagnostic_rules::storage_owned_ref_struct, span,
+                "a ref struct cannot be placed in owned storage" +
+                    borrowed_instance_note(program, element),
+                "declare-owner", "Store an owned value and borrow it locally when needed.");
         } else if (stores_borrow(element)) {
             diagnostic_rules::fail(active_unit_source(unit), diagnostic_rules::storage_owned_borrow,
                                    span, "owned storage cannot contain borrowed references",
@@ -7420,10 +7413,10 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             if (declared && parameter.type.form != Type::Parameter) {
                 // RF2.d.2 (F-030): an instance's field `B.Device` with B bound to its argument
                 // (instantiate binds the template's params to the args): the argument's type.
-                return project_associated(
-                    program, parameter, parameter.type,
-                    projection_type(Type{parameter.name}, name, borrows, copies, plain_proj,
-                                    share_proj, transfer_proj, reload_safe_proj));
+                return project_associated(program, parameter, parameter.type,
+                                          projection_type(Type{parameter.name}, name, borrows,
+                                                          copies, plain_proj, share_proj,
+                                                          transfer_proj, reload_safe_proj));
             }
             if (!declared) {
                 std::string message = "type parameter '" + parameter.name;
@@ -7449,11 +7442,10 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         target = selected->first;
         member = selected->second;
     } else if (member.find('.') != std::string::npos) {
-        active_unit_source(unit).fail(
-            "E0110",
-            "unknown module qualification '" + member +
-                "'; '::' selects modules and '.' selects type members",
-            span);
+        active_unit_source(unit).fail("E0110",
+                                      "unknown module qualification '" + member +
+                                          "'; '::' selects modules and '.' selects type members",
+                                      span);
     }
     if (TypeAlias* found_alias = find_alias(*target, member)) {
         TypeAlias& alias = *found_alias;
@@ -7519,9 +7511,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             throw Poisoned{};
         }
         if (!enumeration->second->generics.empty() && !program.navigating) {
-            active_unit_source(unit).fail("E0102",
-                                          "generic enum '" + type.name + "' needs type arguments",
-                                          span);
+            active_unit_source(unit).fail(
+                "E0102", "generic enum '" + type.name + "' needs type arguments", span);
         }
         return enumeration->second->type;
     }
@@ -7562,9 +7553,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         throw Poisoned{};
     }
     if (!found->second->generics.empty() && !program.navigating) {
-        active_unit_source(unit).fail("E0102",
-                                      "generic struct '" + type.name + "' needs type arguments",
-                                      span);
+        active_unit_source(unit).fail(
+            "E0102", "generic struct '" + type.name + "' needs type arguments", span);
     }
     return found->second->type;
 }
@@ -7662,12 +7652,11 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
         // R6a.7 slice 3 (spec 14): a `c opaque` type has no size or value; only `N*`.
         if (auto found = program.structures->find(resolved.name);
             found != program.structures->end() && found->second->c_opaque) {
-            active_unit_source(unit).fail(
-                "E0607",
-                "c opaque type '" + found->second->name +
-                    "' has no size or value; use it behind a pointer ('" + found->second->name +
-                    "*')",
-                span);
+            active_unit_source(unit).fail("E0607",
+                                          "c opaque type '" + found->second->name +
+                                              "' has no size or value; use it behind a pointer ('" +
+                                              found->second->name + "*')",
+                                          span);
         }
     }
     if (type_names_spent(program) > program.type_name_budget) {
@@ -7801,19 +7790,20 @@ bool async_requirement_borrows(Program& program, Unit* owner, const Interface& i
                        .contains_borrow();
         }
         if (t.form == Type::Tuple && t.params) {
-            return std::ranges::any_of(*t.params, [&](const Type& elem) { return self(self, elem); });
+            return std::ranges::any_of(*t.params,
+                                       [&](const Type& elem) { return self(self, elem); });
         }
         if (t.form == Type::Result) {
             return (t.element && self(self, *t.element)) || (t.error && self(self, *t.error));
         }
         return t.element && self(self, *t.element);
     };
-    return std::ranges::any_of(r.parameters,
-                               [&](const Parameter& rp) { return part_borrows(part_borrows, rp.type); });
+    return std::ranges::any_of(
+        r.parameters, [&](const Parameter& rp) { return part_borrows(part_borrows, rp.type); });
 }
-void append_async_op_projections(Program& program, GenericParam& owner_param,
-                                 const Type& self_type, Unit* owner, const Interface& interface,
-                                 Span span, const std::string& prefix) {
+void append_async_op_projections(Program& program, GenericParam& owner_param, const Type& self_type,
+                                 Unit* owner, const Interface& interface, Span span,
+                                 const std::string& prefix) {
     const auto* operation = program.lang_interface(LangItem::Operation);
     Unit* op_unit = nullptr;
     if (operation) {
@@ -8124,8 +8114,9 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                                                     return (*written)[gi];
                                                 }
                                                 if (interface->generics[gi].default_type) {
-                                                    return self(self,
-                                                                *interface->generics[gi].default_type);
+                                                    return self(
+                                                        self,
+                                                        *interface->generics[gi].default_type);
                                                 }
                                             }
                                         }
@@ -8138,8 +8129,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                                     }
                                     auto elem = self(self, *t.element);
                                     if (t.form == Type::Result) {
-                                        return Type::result(std::move(elem),
-                                                            self(self, *t.error));
+                                        return Type::result(std::move(elem), self(self, *t.error));
                                     }
                                     if (t.form == Type::Array) {
                                         return Type::array(std::move(elem), t.length,
@@ -8738,21 +8728,20 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
         }
         TypeFacts elem_ephemeral;
         TypeFacts err_ephemeral;
-        const TypeFacts* element =
-            type.element && type.form != Type::Named
-                ? &type_facts(program, *type.element, elem_ephemeral)
-                : nullptr;
-        const TypeFacts* error =
-            type.error && type.form == Type::Result
-                ? &type_facts(program, *type.error, err_ephemeral)
-                : nullptr;
+        const TypeFacts* element = type.element && type.form != Type::Named
+                                       ? &type_facts(program, *type.element, elem_ephemeral)
+                                       : nullptr;
+        const TypeFacts* error = type.error && type.form == Type::Result
+                                     ? &type_facts(program, *type.error, err_ephemeral)
+                                     : nullptr;
         TypeFacts facts;
         facts.name = type.name;
-        facts.caps = Caps::combine(type, element ? &element->caps : nullptr,
-                                   error ? &error->caps : nullptr);
-        facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
-                               (!error || error->parameter_free) &&
-                               !(type.form == Type::Named && type.traits && type.traits->parametric);
+        facts.caps =
+            Caps::combine(type, element ? &element->caps : nullptr, error ? &error->caps : nullptr);
+        facts.parameter_free =
+            type.form != Type::Parameter && (!element || element->parameter_free) &&
+            (!error || error->parameter_free) &&
+            !(type.form == Type::Named && type.traits && type.traits->parametric);
         if (!facts.parameter_free || ctx->instance_nesting > 0 || !program.traits_final) {
             ephemeral = std::move(facts);
             return ephemeral;
@@ -8765,18 +8754,16 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
     }
     TypeFacts elem_ephemeral;
     TypeFacts err_ephemeral;
-    const TypeFacts* element =
-        type.element && type.form != Type::Named
-            ? &type_facts(program, *type.element, elem_ephemeral)
-            : nullptr;
-    const TypeFacts* error =
-        type.error && type.form == Type::Result
-            ? &type_facts(program, *type.error, err_ephemeral)
-            : nullptr;
+    const TypeFacts* element = type.element && type.form != Type::Named
+                                   ? &type_facts(program, *type.element, elem_ephemeral)
+                                   : nullptr;
+    const TypeFacts* error = type.error && type.form == Type::Result
+                                 ? &type_facts(program, *type.error, err_ephemeral)
+                                 : nullptr;
     TypeFacts facts;
     facts.name = type.name;
-    facts.caps = Caps::combine(type, element ? &element->caps : nullptr,
-                               error ? &error->caps : nullptr);
+    facts.caps =
+        Caps::combine(type, element ? &element->caps : nullptr, error ? &error->caps : nullptr);
     facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
                            (!error || error->parameter_free) &&
                            !(type.form == Type::Named && type.traits && type.traits->parametric);
@@ -9591,8 +9578,9 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
         return "type " + shown + " is linear, which '" + param.name + "' does not admit";
     }
     if (param.owned_bound) {
-        const GenericParam* declared =
-            field_type.form == Type::Parameter ? scope_type_parameter(program, field_type) : nullptr;
+        const GenericParam* declared = field_type.form == Type::Parameter
+                                           ? scope_type_parameter(program, field_type)
+                                           : nullptr;
         if (!satisfies_owned(field_type, declared)) {
             return "type " + shown + " does not implement Owned";
         }
@@ -10347,8 +10335,8 @@ class Checker {
                 return false;
             }
             for (size_t i = 0; i < a.args->size(); ++i) {
-                if (!default_self_types_match((*a.args)[i].type, (*b.args)[i].type,
-                                              self_eq_params, matched_params)) {
+                if (!default_self_types_match((*a.args)[i].type, (*b.args)[i].type, self_eq_params,
+                                              matched_params)) {
                     return false;
                 }
             }
@@ -11900,7 +11888,8 @@ class Checker {
         expression(e.args[0]);
         const bool borrowed = e.args[0]->type.reference();
         const auto& type = borrowed ? *e.args[0]->type.element : e.args[0]->type;
-        if (std::ranges::any_of(e.arms, [](const auto& a) { return a && !a->alternatives.empty(); })) {
+        if (std::ranges::any_of(e.arms,
+                                [](const auto& a) { return a && !a->alternatives.empty(); })) {
             std::vector<AstPtr<MatchArm>> expanded;
             expanded.reserve(e.arms.size() * 2);
             uint32_t next_or_group = 1;
@@ -12193,8 +12182,7 @@ class Checker {
                     auto [git, inserted] = or_group_bindings.emplace(arm->or_group, cur_bindings);
                     if (!inserted) {
                         if (git->second.size() != cur_bindings.size()) {
-                            s.fail("E0102",
-                                   "alternative patterns in `|` must bind the same names",
+                            s.fail("E0102", "alternative patterns in `|` must bind the same names",
                                    arm->span);
                         }
                         for (const auto& [bname, bty] : cur_bindings) {
@@ -13709,8 +13697,8 @@ class Checker {
                 const auto method = std::string_view(name).substr(0, name.size() - 3);
                 for (const auto& r : bound->requirements) {
                     if (r.name == method && r.async_function && !r.generator) {
-                        return projection_type(self, name,
-                                               async_requirement_borrows(program, &owner, *bound, r));
+                        return projection_type(
+                            self, name, async_requirement_borrows(program, &owner, *bound, r));
                     }
                 }
             }
@@ -13826,8 +13814,7 @@ class Checker {
             }
         }
         if (!more.empty()) {
-            f.borrow_sources_more =
-                std::make_shared<const std::vector<size_t>>(std::move(more));
+            f.borrow_sources_more = std::make_shared<const std::vector<size_t>>(std::move(more));
         }
     }
     // `qualified` = "I.name" for a static `T.I.name(..)` call (R4-1): only bound I counts,
@@ -14144,8 +14131,7 @@ class Checker {
             return dyn_method(receiver, name, span);
         }
         if (is_owned_interface(receiver) && !receiver.owned_closure()) {
-            return dyn_method(Type::compose(Type::MutableReference, *receiver.element), name,
-                              span);
+            return dyn_method(Type::compose(Type::MutableReference, *receiver.element), name, span);
         }
         struct Restore {
             const Field**& probe;
@@ -14276,7 +14262,8 @@ class Checker {
             exclusive();
             same_signature(*bound.fn_signature->params, *bound.fn_signature->element);
             if (sig.fn_interface_transfer() && !bound.transfer_bound) {
-                s.fail("E0423", mismatch + ": parameter `" + concrete.name.str() + "` lacks `+ Transfer`",
+                s.fail("E0423",
+                       mismatch + ": parameter `" + concrete.name.str() + "` lacks `+ Transfer`",
                        e->span);
             }
             erased_cast({});
@@ -14390,7 +14377,9 @@ class Checker {
             struct Restore {
                 bool& slot;
                 bool prev;
-                ~Restore() { slot = prev; }
+                ~Restore() {
+                    slot = prev;
+                }
             } restore{owning_closure_context, prev_owning};
             expression(e->args[0], {}, callback_result);
         }
@@ -14438,17 +14427,16 @@ class Checker {
     void owned_interface_coercion(E& e, const Type& target) {
         const Type concrete = *e->type.element;
         if (concrete.contains_ref_struct()) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::storage_owned_ref_struct, e->span,
-                "a ref struct cannot be placed in owned interface storage" +
-                    borrowed_instance_note(program, concrete),
-                "allocate",
-                "Store an owned value and borrow it locally when needed.");
+            diagnostic_rules::fail(s, diagnostic_rules::storage_owned_ref_struct, e->span,
+                                   "a ref struct cannot be placed in owned interface storage" +
+                                       borrowed_instance_note(program, concrete),
+                                   "allocate",
+                                   "Store an owned value and borrow it locally when needed.");
         } else if (stores_borrow(concrete)) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::storage_owned_borrow, e->span,
-                "owned interface storage cannot contain borrowed references", "allocate",
-                "Store an owned value and borrow it locally when needed.");
+            diagnostic_rules::fail(s, diagnostic_rules::storage_owned_borrow, e->span,
+                                   "owned interface storage cannot contain borrowed references",
+                                   "allocate",
+                                   "Store an owned value and borrow it locally when needed.");
         }
         if (concrete.contains_linear()) {
             std::string message = "a linear value cannot be placed in owned interface storage";
@@ -14671,8 +14659,7 @@ class Checker {
                 bound[*index] = actual;
                 return true;
             }
-            return *bound[*index] == actual ||
-                   match_default_self_types(*bound[*index], actual);
+            return *bound[*index] == actual || match_default_self_types(*bound[*index], actual);
         }
         if (!mentions_parameter(pattern)) {
             return true; // checked against the argument by the ordinary rules
@@ -14908,8 +14895,8 @@ class Checker {
                         bound[slot] = written[wi].type;
                     } else {
                         const LocalNames locals = local_names();
-                        bound[slot] =
-                            const_type_argument(program, unit, param, e->text, written[wi], &locals);
+                        bound[slot] = const_type_argument(program, unit, param, e->text,
+                                                          written[wi], &locals);
                     }
                     ++wi;
                     continue;
@@ -15042,9 +15029,10 @@ class Checker {
                     iface_kind = parameter.element->name.str();
                 }
                 if (bound_sig && bound_sig->params) {
-                    const bool params_unbound = std::ranges::any_of(
-                        *bound_sig->params,
-                        [&](const Type& pt) { return mentions_unbound(f, pt, bound); });
+                    const bool params_unbound =
+                        std::ranges::any_of(*bound_sig->params, [&](const Type& pt) {
+                            return mentions_unbound(f, pt, bound);
+                        });
                     const bool output_unbound =
                         bound_sig->element && mentions_unbound(f, *bound_sig->element, bound);
                     const bool omits_result =
@@ -15069,9 +15057,9 @@ class Checker {
                         callback_result = *resolved_out;
                     }
                     if (any_param_bound || resolved_out || bound_sig->params->empty()) {
-                        Type sig_iface = Type::fn_interface_type(
-                            iface_kind, std::move(resolved_params),
-                            resolved_out.value_or(Type{""}));
+                        Type sig_iface =
+                            Type::fn_interface_type(iface_kind, std::move(resolved_params),
+                                                    resolved_out.value_or(Type{""}));
                         callback_result = std::move(sig_iface);
                         if (!output_unbound &&
                             (parameter.fn_pointer() ||
@@ -16459,8 +16447,7 @@ class Checker {
                 const bool should_deref =
                     elem.fn_pointer() || elem.owned_closure() || closure_referent(held) ||
                     elem.reference() || elem.form == Type::Owner ||
-                    (elem.interface_reference() && elem.element &&
-                     elem.element->fn_interface()) ||
+                    (elem.interface_reference() && elem.element && elem.element->fn_interface()) ||
                     fn_bounded(elem) != nullptr;
                 if (!should_deref) {
                     break;
@@ -16717,8 +16704,7 @@ class Checker {
                            display(sig) + "`",
                        e->args[0]->span);
             }
-            if (sig.fn_interface_once() && e->args[0]->is_place &&
-                e->args[0]->kind != Expr::Move) {
+            if (sig.fn_interface_once() && e->args[0]->is_place && e->args[0]->kind != Expr::Move) {
                 auto view = make_expr();
                 view->kind = Expr::Move;
                 view->text = "move";
@@ -17536,8 +17522,9 @@ class Checker {
         // Only a user parameter (or `self` -> inserted `$env` under `from self`) can supply a
         // closure's returned loan.
         const auto match_name = [&](const std::string& name, size_t i) {
-            return name == "self" ? f.parameters[i].name == "$env"
-                                  : (f.parameters[i].name != "$env" && f.parameters[i].name == name);
+            return name == "self"
+                       ? f.parameters[i].name == "$env"
+                       : (f.parameters[i].name != "$env" && f.parameters[i].name == name);
         };
         if (!f.borrow_source) {
             if (!f.borrow_from.empty()) {
@@ -17553,7 +17540,8 @@ class Checker {
                         "'from' must name a borrowed input", "declare-source",
                         "Name a borrowed parameter that can supply the returned reference.",
                         f.borrow_from,
-                        {{"declaration", f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
+                        {{"declaration",
+                          f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
                           "this parameter does not carry a borrow"}});
                 }
                 if (!f.borrow_from_more.empty()) {
@@ -17578,12 +17566,12 @@ class Checker {
                         }
                         if (*index == *f.borrow_source ||
                             std::find(more->begin(), more->end(), *index) != more->end()) {
-                            diagnostic_rules::fail(
-                                s, diagnostic_rules::borrow_duplicate_input, f.span,
-                                "'from' names an input more than once", "declare-source",
-                                "List each borrowed input only once.", name,
-                                {{"declaration", f.parameters[*index].span,
-                                  "this input was already listed"}});
+                            diagnostic_rules::fail(s, diagnostic_rules::borrow_duplicate_input,
+                                                   f.span, "'from' names an input more than once",
+                                                   "declare-source",
+                                                   "List each borrowed input only once.", name,
+                                                   {{"declaration", f.parameters[*index].span,
+                                                     "this input was already listed"}});
                         }
                         more->push_back(*index);
                     }
@@ -17636,8 +17624,7 @@ class Checker {
                                    "declare-result",
                                    "Return a shared view for read-only access or borrow "
                                    "from an exclusive input.",
-                                   std::move(place),
-                                   {{"contract", contract_span, contract_msg}});
+                                   std::move(place), {{"contract", contract_span, contract_msg}});
         }
     }
     void infer_closure(Function& f, ExpectedType output, bool force_body = false) {
@@ -18503,8 +18490,8 @@ class Checker {
             owned_closure_coercion(e, target);
             return;
         }
-        if (is_owned_interface(target) && !target.owned_closure() &&
-            e->type.form == Type::Owner && !is_owned_interface(e->type)) {
+        if (is_owned_interface(target) && !target.owned_closure() && e->type.form == Type::Owner &&
+            !is_owned_interface(e->type)) {
             owned_interface_coercion(e, target);
             return;
         }
@@ -18525,7 +18512,8 @@ class Checker {
                     reject_mismatch(e, target,
                                     "expected " + display(target) + ", found " + display(e->type));
                 }
-                if (target.form == Type::MutableReference && e->type.form != Type::MutableReference) {
+                if (target.form == Type::MutableReference &&
+                    e->type.form != Type::MutableReference) {
                     s.fail("E0102",
                            "expected " + display(target) + ", found " + display(e->type) +
                                ": a shared reference cannot give exclusive access",
@@ -21340,9 +21328,9 @@ class Checker {
         }
         if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
             const Function* g = e.instance_call->generic;
-            const bool meta_type_query =
-                g->builtin && program.builtin_family(*g) == BuiltinFamily::Meta &&
-                g->name.starts_with("Type.");
+            const bool meta_type_query = g->builtin &&
+                                         program.builtin_family(*g) == BuiltinFamily::Meta &&
+                                         g->name.starts_with("Type.");
             const bool parametric_arg =
                 std::ranges::any_of(e.instance_call->args,
                                     [](const Type& t) { return type_mentions_parameter(t); }) ||
@@ -23400,8 +23388,8 @@ class Checker {
             expr->type.element->form == Type::Named && opaque != program.structures->end() &&
             opaque->second->c_opaque) {
             s.fail("E0607",
-                   "dereferencing needs a sized pointee; c opaque type '" +
-                       opaque->second->name + "' has no size or value",
+                   "dereferencing needs a sized pointee; c opaque type '" + opaque->second->name +
+                       "' has no size or value",
                    span);
         }
         auto deref = make_expr();
@@ -25050,8 +25038,7 @@ class Checker {
                     s, diagnostic_rules::storage_boxed_ref_struct, e->span,
                     "a ref struct cannot be placed in owned storage (`new`)" +
                         borrowed_instance_note(program, e->args[0]->type),
-                    "allocate",
-                    "Store an owned value and borrow it locally when needed.", {},
+                    "allocate", "Store an owned value and borrow it locally when needed.", {},
                     {{"expression", e->args[0]->span, "this value carries a borrow"}});
             }
             // DF.4a (D-C319): an owner drops its payload, so a linear one could only leak.
@@ -25363,8 +25350,7 @@ class Checker {
                 if (named->closure) {
                     const ClosureContext ctx = closure_context_of(expected, callback_result);
                     const bool filled_params = fill_closure_context(*named, ctx, e->span);
-                    infer_closure(*named,
-                                  ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
+                    infer_closure(*named, ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
                                   filled_params);
                     if (named->async_function && !(expected && expected->fn_pointer()) &&
                         async_operation(*named).contains_borrow()) {
@@ -25417,8 +25403,8 @@ class Checker {
                         if (matched) {
                             matched = unify(*named, named->result, *sig->element, bound);
                         }
-                        if (matched &&
-                            std::ranges::all_of(bound, [](const auto& b) { return b.has_value(); })) {
+                        if (matched && std::ranges::all_of(
+                                           bound, [](const auto& b) { return b.has_value(); })) {
                             TypeArguments args;
                             args.reserve(bound.size());
                             for (const auto& b : bound) {
@@ -25525,8 +25511,8 @@ class Checker {
             }
             if (async_let_polls.contains(b.id) && !allow_async_let_await) {
                 s.fail("E0102",
-                       "`async let` binding '" + e->text +
-                           "' can only be consumed with `await " + e->text + "`",
+                       "`async let` binding '" + e->text + "' can only be consumed with `await " +
+                           e->text + "`",
                        e->span);
             }
             e->type = b.type;
@@ -26225,7 +26211,9 @@ class Checker {
                         env != program.structures->end() && env->second->closure) {
                         auto& closure = *env->second->closure;
                         const size_t expected_params =
-                            (!closure.parameters.empty() && closure.parameters[0].name == "$env") ? 2 : 1;
+                            (!closure.parameters.empty() && closure.parameters[0].name == "$env")
+                                ? 2
+                                : 1;
                         if (closure.parameters.size() == expected_params &&
                             closure.parameters.back().type.form == Type::SharedReference &&
                             closure.parameters.back().type.element &&
@@ -27261,8 +27249,8 @@ class Checker {
                 st.statements.back()->body && st.statements.back()->body->statements.size() >= 2 &&
                 st.statements.back()->body->statements[0]->kind == Stmt::Binding) {
                 auto is_nonneg_untyped_lit = [](const Expr* ex) {
-                    return ex && ex->kind == Expr::Integer && ex->literal == Expr::Literal::Number &&
-                           !ex->constant;
+                    return ex && ex->kind == Expr::Integer &&
+                           ex->literal == Expr::Literal::Number && !ex->constant;
                 };
                 if (is_nonneg_untyped_lit(st.statements[0]->expr.get()) &&
                     is_nonneg_untyped_lit(st.statements[1]->expr.get())) {
@@ -27341,8 +27329,7 @@ class Checker {
                             if (!arm) {
                                 continue;
                             }
-                            if (std::ranges::find(arm->bindings, loop_var) !=
-                                arm->bindings.end()) {
+                            if (std::ranges::find(arm->bindings, loop_var) != arm->bindings.end()) {
                                 continue;
                             }
                             if (expr_uses_idx(arm->guard.get()) || expr_uses_idx(arm->expr.get()) ||
@@ -27526,8 +27513,8 @@ class Checker {
                 }
                 st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
                 async_let_polls[st.symbol] = out_link;
-                st.condition = make_async_let_condition(
-                    std::move(out_type), std::move(out_link), std::move(out_call), st.span);
+                st.condition = make_async_let_condition(std::move(out_type), std::move(out_link),
+                                                        std::move(out_call), st.span);
                 break;
             }
             st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
@@ -29873,8 +29860,8 @@ class Checker {
                 return;
             }
         }
-        s.fail("E0862",
-               "static initializer: a `const fn` result holds a value no constant can", span);
+        s.fail("E0862", "static initializer: a `const fn` result holds a value no constant can",
+               span);
     }
     // Writes the constant `init` of `type` into `g.image` at `offset`, evaluating literals,
     // composite constants, and checked `const fn` initializers uniformly via `const_eval`.
@@ -30117,14 +30104,13 @@ class Checker {
             return true; // Checked at the literal, after rewriting any captures.
         }
         if (f.builtin && !unit.shipped_std) {
-            s.fail("E0801", "@runtime::builtin attaches to fn declarations in shipped std",
-                   f.span);
+            s.fail("E0801", "@runtime::builtin attaches to fn declarations in shipped std", f.span);
         }
         if (!unit.shipped_std) {
             for (const auto& a : f.annotations) {
                 if (a.space == "runtime" && a.name == "print") {
-                    s.fail("E0801",
-                           "@runtime::print attaches to fn declarations in shipped std", a.span);
+                    s.fail("E0801", "@runtime::print attaches to fn declarations in shipped std",
+                           a.span);
                 }
             }
         }
@@ -30192,13 +30178,12 @@ class Checker {
                                             non_replayable == 0 && report_delta == 0 && checked &&
                                             !summaries->capture_failed;
             if (untracked_registry && verify_incremental_mode()) {
-                throw std::logic_error(
-                    "internal error: untracked body effect in plain function '" + f.link_name + "'");
+                throw std::logic_error("internal error: untracked body effect in plain function '" +
+                                       f.link_name + "'");
             }
-            const bool committed =
-                !untracked_registry && non_replayable == 0 && report_delta == 0 && checked &&
-                !summaries->capture_failed &&
-                summaries->commit_pending_effects(summaries->current);
+            const bool committed = !untracked_registry && non_replayable == 0 &&
+                                   report_delta == 0 && checked && !summaries->capture_failed &&
+                                   summaries->commit_pending_effects(summaries->current);
             if (!committed) {
                 summaries->pending_effects.clear();
                 summaries->tainted[summaries->current] = 1;
@@ -30979,7 +30964,8 @@ class Checker {
             orig.partial_moves = std::move(out.draft->partial_moves);
             orig.default_needs_record = out.draft->default_needs_record;
             orig.default_needs_enum = out.draft->default_needs_enum;
-            for (size_t gi = 0; gi < orig.generics.size() && gi < out.draft->generics.size(); ++gi) {
+            for (size_t gi = 0; gi < orig.generics.size() && gi < out.draft->generics.size();
+                 ++gi) {
                 orig.generics[gi].requires_value = out.draft->generics[gi].requires_value;
             }
             const int32_t old_base = br.key.base_symbol;
@@ -31036,9 +31022,8 @@ class Checker {
             generic_call_edges.push_back(std::move(e));
         }
         if (!orig.generics.empty() && !program.navigating) {
-            value_requirements.record(
-                program, unit, orig,
-                std::span(generic_call_edges).subspan(first_edge));
+            value_requirements.record(program, unit, orig,
+                                      std::span(generic_call_edges).subspan(first_edge));
         }
         for (auto& v : out.void_calls_out) {
             void_calls.push_back(std::move(v));
@@ -31674,11 +31659,12 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 !program.is_lang_item(LangItem::Variant, root) &&
                 !program.is_lang_item(LangItem::Type, root) &&
                 !program.is_lang_item(LangItem::Method, root)) {
-                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size();
+                     ++i) {
                     if (root->generics[i].linear) {
                         std::string inner;
-                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                      open, inner)) {
+                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics,
+                                                      needs, open, inner)) {
                             cleanup_open();
                             why = inner;
                             return false;
@@ -31687,8 +31673,7 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 }
             }
             if (inst.instance_of && (root->promised_copy || root->promised_plain)) {
-                const auto& req_needs =
-                    root->promised_copy ? root->copy_needs : root->plain_needs;
+                const auto& req_needs = root->promised_copy ? root->copy_needs : root->plain_needs;
                 if (!req_needs.empty()) {
                     for (size_t i = 0; i < req_needs.size() && i < inst.instance_args.size(); ++i) {
                         const uint8_t req = req_needs[i];
@@ -31753,11 +31738,12 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 return false;
             }
             if (!root->ref_enum) {
-                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size();
+                     ++i) {
                     if (root->generics[i].linear) {
                         std::string inner;
-                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                      open, inner)) {
+                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics,
+                                                      needs, open, inner)) {
                             cleanup_open();
                             why = inner;
                             return false;
@@ -31819,11 +31805,11 @@ std::string verify_copy_promise(const Program& program, const Structure& decl) {
     if (decl.linear) {
         return "`" + decl.name + "` is linear";
     }
-    const bool ignore_linear_params =
-        decl.ref_struct || program.is_lang_item(LangItem::Field, &decl) ||
-        program.is_lang_item(LangItem::Variant, &decl) ||
-        program.is_lang_item(LangItem::Type, &decl) ||
-        program.is_lang_item(LangItem::Method, &decl);
+    const bool ignore_linear_params = decl.ref_struct ||
+                                      program.is_lang_item(LangItem::Field, &decl) ||
+                                      program.is_lang_item(LangItem::Variant, &decl) ||
+                                      program.is_lang_item(LangItem::Type, &decl) ||
+                                      program.is_lang_item(LangItem::Method, &decl);
     if (!ignore_linear_params) {
         for (const auto& p : decl.generics) {
             if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
@@ -31897,8 +31883,8 @@ std::string verify_copy_promise(const Program& program, const Enumeration& decl)
     for (const auto& variant : decl.variants) {
         for (const auto& field : variant.fields) {
             std::string inner;
-            if (!verify_copy_promise_type(program, field.type, decl.generics, decl.copy_needs,
-                                          open, inner)) {
+            if (!verify_copy_promise_type(program, field.type, decl.generics, decl.copy_needs, open,
+                                          inner)) {
                 return "variant `" + variant.name + "` payload `" +
                        display_diagnostic_type(program, field.type) + "`: " + inner;
             }
@@ -31921,12 +31907,10 @@ StorageLayout probe_finish_record(StorageLayout record) {
     return record;
 }
 
-std::optional<StorageLayout> probe_type_layout(const Program& program, const Type& t,
-                                               const std::vector<GenericParam>& generics,
-                                               const std::vector<StorageLayout>& param_layouts,
-                                               uint64_t symbolic_array_len,
-                                               std::set<std::string>& active,
-                                               std::string& pad_error) {
+std::optional<StorageLayout>
+probe_type_layout(const Program& program, const Type& t, const std::vector<GenericParam>& generics,
+                  const std::vector<StorageLayout>& param_layouts, uint64_t symbolic_array_len,
+                  std::set<std::string>& active, std::string& pad_error) {
     switch (t.form) {
     case Type::Parameter: {
         size_t idx = 0;
@@ -32054,9 +32038,9 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
     }
     active.erase(root->name);
     const bool bitfields = layout::has_bitfields(*root);
-    const StorageLayout natural =
-        bitfields ? layout::c_struct_places(*root, owns, *program.target).whole
-                  : probe_finish_record(running);
+    const StorageLayout natural = bitfields
+                                      ? layout::c_struct_places(*root, owns, *program.target).whole
+                                      : probe_finish_record(running);
     const StorageLayout whole =
         layout::aligned(natural, layout::record_alignment(root->annotations));
     if (bitfields) {
@@ -32135,8 +32119,8 @@ std::string check_probe_padding(const Program& program, const Structure& decl,
         }
         end = std::max(end, offset + owns[index].size);
     }
-    return "padding at offset " + std::to_string(end) + " (" +
-           std::to_string(whole.size - end) + " trailing bytes)";
+    return "padding at offset " + std::to_string(end) + " (" + std::to_string(whole.size - end) +
+           " trailing bytes)";
 }
 
 std::string generic_plain_padding_reason(const Program& program, const Structure& decl) {
@@ -32345,8 +32329,8 @@ bool verify_plain_promise_type(const Program& program, const Type& t,
         std::string inner;
         if (!verify_plain_promise_type(program, field.type, generics, needs, open, inner)) {
             cleanup_open();
-            why = "field `" + field.name + ": " +
-                  display_diagnostic_type(program, field.type) + "`: " + inner;
+            why = "field `" + field.name + ": " + display_diagnostic_type(program, field.type) +
+                  "`: " + inner;
             return false;
         }
     }
@@ -32379,8 +32363,8 @@ std::string verify_plain_promise(const Program& program, const Structure& decl) 
     }
     for (const auto& p : decl.generics) {
         if (p.linear && !param_assumed_plain(decl.generics, decl.plain_needs, p.name)) {
-            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
-                   p.name + ": Plain`";
+            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" + p.name +
+                   ": Plain`";
         }
     }
     if (decl.generics.empty()) {
@@ -32480,11 +32464,11 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
                 continue;
             }
             for (const auto& field : variant.fields) {
-                const Type ft = (!found->second->generics.empty() && target.params &&
-                                 !target.params->empty())
-                                    ? substitute_type_params(program, found->second->generics,
-                                                             *target.params, field.type)
-                                    : field.type;
+                const Type ft =
+                    (!found->second->generics.empty() && target.params && !target.params->empty())
+                        ? substitute_type_params(program, found->second->generics, *target.params,
+                                                 field.type)
+                        : field.type;
                 if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
                     source.fail("E0806",
                                 context_prefix + ": variant '" + variant.name + "' field '" +
@@ -32506,23 +32490,21 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
         if (!meta_field_visible(*found->second, field, site_mod)) {
             continue;
         }
-        const Type ft = (!found->second->generics.empty() && target.params &&
-                         !target.params->empty())
-                            ? substitute_type_params(program, found->second->generics,
-                                                     *target.params, field.type)
-                            : field.type;
+        const Type ft =
+            (!found->second->generics.empty() && target.params && !target.params->empty())
+                ? substitute_type_params(program, found->second->generics, *target.params,
+                                         field.type)
+                : field.type;
         if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
             source.fail("E0806",
-                        context_prefix + ": field '" + field.name + "' of " +
-                            display_type(target) + " does not satisfy `const for` bound '" +
-                            req.bound.name + "': " + why,
+                        context_prefix + ": field '" + field.name + "' of " + display_type(target) +
+                            " does not satisfy `const for` bound '" + req.bound.name + "': " + why,
                         span);
         }
     }
 }
 
-static std::unordered_map<const Function*, size_t>
-build_fn_unit_map(const Program& program) {
+static std::unordered_map<const Function*, size_t> build_fn_unit_map(const Program& program) {
     std::unordered_map<const Function*, size_t> map;
     for (size_t u = 0; u < program.units.size(); ++u) {
         if (!program.units[u]) {
@@ -32692,7 +32674,8 @@ struct VerdictBypassContext {
             const Structure* st = nullptr;
             const Enumeration* en = nullptr;
             const size_t owner = nominal_owner_unit(t, st, en);
-            if (owner == SIZE_MAX || !unit_unchanged(owner) || !impl_units_unchanged(t.name.str())) {
+            if (owner == SIZE_MAX || !unit_unchanged(owner) ||
+                !impl_units_unchanged(t.name.str())) {
                 return false;
             }
             if (st && !st->type.name.empty() && !impl_units_unchanged(st->type.name.str())) {
@@ -32743,10 +32726,10 @@ struct VerdictBypassContext {
         return true;
     }
 
-    bool cached_pass(
-        const Function& root_fn, const std::vector<Type>& root_args,
-        const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn)
-        const {
+    bool
+    cached_pass(const Function& root_fn, const std::vector<Type>& root_args,
+                const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>&
+                    edges_by_fn) const {
         if (program.verified_instance_verdicts.empty() || root_fn.link_name.empty()) {
             return false;
         }
@@ -32894,8 +32877,7 @@ static void check_concrete_calls_const_for(
                     if (const auto found_reqs = reqs_by_fn.find(fn);
                         found_reqs != reqs_by_fn.end()) {
                         for (const auto& req : found_reqs->second) {
-                            const Type target =
-                                substitute_generic(program, *fn, req.target, bound);
+                            const Type target = substitute_generic(program, *fn, req.target, bound);
                             if (type_mentions_parameter(target)) {
                                 continue;
                             }
@@ -32913,8 +32895,7 @@ static void check_concrete_calls_const_for(
                             std::vector<Type> next_args;
                             next_args.reserve(edge.args.size());
                             for (const auto& a : edge.args) {
-                                next_args.push_back(
-                                    substitute_generic(program, *fn, a, bound));
+                                next_args.push_back(substitute_generic(program, *fn, a, bound));
                             }
                             worklist.emplace_back(edge.callee, std::move(next_args));
                         }
@@ -32993,8 +32974,8 @@ static void check_concrete_calls_deferred_ref_results(
                     if (pos > 0 && deferred_fns.contains(fn)) {
                         const Type sub_res = substitute_generic(program, *fn, fn->result, bound);
                         if (!type_mentions_parameter(sub_res)) {
-                            validate_instantiated_borrow_result(
-                                program, *call.unit->source, call.call_span, *fn, sub_res);
+                            validate_instantiated_borrow_result(program, *call.unit->source,
+                                                                call.call_span, *fn, sub_res);
                         }
                     }
                     if (const auto found_edges = edges_by_fn.find(fn);
@@ -33262,8 +33243,8 @@ class Phases {
                 *unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
                 "a ref struct cannot be stored in a static" +
                     borrowed_instance_note(program, g.type),
-                "declare-static",
-                "Store an owned value and borrow it locally when needed.", g.name);
+                "declare-static", "Store an owned value and borrow it locally when needed.",
+                g.name);
         } else if (g.type.contains_borrow()) {
             diagnostic_rules::fail(
                 *unit.source, diagnostic_rules::storage_static_borrow, g.span,
@@ -33325,9 +33306,8 @@ class Phases {
     // Spec 14 allowed ABI elements (R6a.1 subset): fixed-width integers / floats, target C
     // scalars, `c_bool`, raw pointers; a void (or `never`) result. `written` = the parsed
     // parameter types then the result, before resolution: a written native `bool` is refused.
-    static void check_c_signature_type(Program& program, Unit& unit, Abi abi,
-                                       const Type& resolved, const Type& spelled, Span span,
-                                       bool result) {
+    static void check_c_signature_type(Program& program, Unit& unit, Abi abi, const Type& resolved,
+                                       const Type& spelled, Span span, bool result) {
         const bool native_bool = spells_native_bool(program, unit, spelled);
         const bool scalar = resolved.form == Type::Named && !resolved.character() &&
                             resolved.bits() != 0 && resolved.bits() <= 64;
@@ -35002,11 +34982,10 @@ class Phases {
                     // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
                     // referent's loans without needing a named-module special case.
                     const auto contract = program.contract_role(f);
-                    const bool sealed_carrier =
-                        contract == ContractRole::FreshLoan ||
-                        contract == ContractRole::CarriedView ||
-                        (program.builtin_family(f) == BuiltinFamily::Meta &&
-                         f.name.starts_with("Field."));
+                    const bool sealed_carrier = contract == ContractRole::FreshLoan ||
+                                                contract == ContractRole::CarriedView ||
+                                                (program.builtin_family(f) == BuiltinFamily::Meta &&
+                                                 f.name.starts_with("Field."));
                     bool has_borrowed_input = false;
                     for (const auto& parameter : f.parameters) {
                         if (parameter.type.contains_borrow()) {
@@ -35342,10 +35321,8 @@ class Phases {
                                 f.span);
                         }
                     }
-                    f.scoped_spawn =
-                        contract == ContractRole::ScopedSpawn || scoped_spawn_attr;
-                    f.scope_entry =
-                        contract == ContractRole::ScopeEntry || scope_entry_attr;
+                    f.scoped_spawn = contract == ContractRole::ScopedSpawn || scoped_spawn_attr;
+                    f.scope_entry = contract == ContractRole::ScopeEntry || scope_entry_attr;
                     // SA.12 (D-C314): stores into `&mut T` parameters, by signature.
                     f.store_into = store_plan(program, f);
                     // LC5: `ContractRole::StableStore` (`ArenaList.push`) stores `value` whole.
@@ -35359,7 +35336,8 @@ class Phases {
                         f.store_into =
                             std::make_shared<const std::vector<StoreInto>>(std::move(plan));
                     }
-                    // H9.2b / LC5: sealed dylib table loaders bound by `ContractRole::ForeignTable`.
+                    // H9.2b / LC5: sealed dylib table loaders bound by
+                    // `ContractRole::ForeignTable`.
                     f.foreign_table = contract == ContractRole::ForeignTable;
                     f.panic_hook = false;
                     for (const auto& a : f.annotations) {
@@ -35424,14 +35402,14 @@ class Phases {
                         }
                         return;
                     }
-                    if (f.closure &&
-                        (f.borrow_from == "self" ||
-                         std::ranges::find(f.borrow_from_more, "self") !=
-                             f.borrow_from_more.end() ||
-                         std::ranges::any_of(f.parameters, [](const Parameter& p) {
-                             return p.type.form == Type::Named && p.type.name.empty();
-                         }))) {
-                        return; // `$env` / omitted params are resolved in closure_value / infer_closure.
+                    if (f.closure && (f.borrow_from == "self" ||
+                                      std::ranges::find(f.borrow_from_more, "self") !=
+                                          f.borrow_from_more.end() ||
+                                      std::ranges::any_of(f.parameters, [](const Parameter& p) {
+                                          return p.type.form == Type::Named && p.type.name.empty();
+                                      }))) {
+                        return; // `$env` / omitted params are resolved in closure_value /
+                                // infer_closure.
                     }
                     if (f.borrow_from.empty() &&
                         ((program.builtin_family(f) == BuiltinFamily::Meta &&
@@ -35581,7 +35559,8 @@ class Phases {
                             (static_text_result(f.result) ||
                              (program.builtin_family(f) == BuiltinFamily::Meta &&
                               f.name == "Field.default"))) {
-                            // D776: no borrowed input -> only static text (or Field.default constants) can be returned.
+                            // D776: no borrowed input -> only static text (or Field.default
+                            // constants) can be returned.
                             return;
                         }
                         if (!f.borrow_source) {
@@ -35949,7 +35928,7 @@ class Phases {
             p.copy_bound = p.plain_bound = false;
             p.share_bound = p.transfer_bound = p.reload_safe_bound = false;
             p.record_bound = p.enum_bound = false;
-        p.no_drop_bound = p.owned_bound = false;
+            p.no_drop_bound = p.owned_bound = false;
             if (p.default_type) {
                 source.fail("E0102",
                             "type parameter '" + p.name +
@@ -37186,10 +37165,10 @@ class Phases {
                 const bool is_copy = path == "Copy";
                 const bool is_plain = path == "Plain";
                 const bool is_reload_safe = path == "ReloadSafe";
-                const char* cap_code = is_plain       ? "E0832"
-                                     : is_copy        ? "E0102"
-                                     : is_reload_safe ? "E0864"
-                                                      : "E0863";
+                const char* cap_code = is_plain         ? "E0832"
+                                       : is_copy        ? "E0102"
+                                       : is_reload_safe ? "E0864"
+                                                        : "E0863";
                 if (decl.interface_type.args) {
                     source.fail(cap_code, "'" + path + "' takes no type arguments",
                                 decl.interface_span);
@@ -37224,10 +37203,10 @@ class Phases {
                                 decl.span);
                 }
                 const uint8_t kind_id = path == "Share"        ? 0
-                                      : path == "Transfer"   ? 1
-                                      : path == "ReloadSafe" ? 2
-                                      : is_copy              ? 3
-                                                             : 4;
+                                        : path == "Transfer"   ? 1
+                                        : path == "ReloadSafe" ? 2
+                                        : is_copy              ? 3
+                                                               : 4;
                 const std::string target = decl.target.name.str();
                 Structure* structure = nullptr;
                 Enumeration* enumeration = nullptr;
@@ -37246,8 +37225,8 @@ class Phases {
                     if (decl.target.form != Type::Named || (!structure && !enumeration)) {
                         const bool is_builtin =
                             decl.target.form == Type::Named && !decl.target.args &&
-                            (decl.target.integer() || decl.target.floating() ||
-                             target == "bool" || target == "char" || target == "void");
+                            (decl.target.integer() || decl.target.floating() || target == "bool" ||
+                             target == "char" || target == "void");
                         if ((is_copy || is_plain) && !decl.negated && is_builtin) {
                             source.fail(cap_code,
                                         "'" + path + "' on primitive type '" + target +
@@ -37255,9 +37234,8 @@ class Phases {
                                         decl.target_span);
                         }
                         std::string message =
-                            decl.negated
-                                ? "a capability opt-out `" + qualifier_text(decl.target) +
-                                      " impl not " + path + ";`"
+                            decl.negated ? "a capability opt-out `" + qualifier_text(decl.target) +
+                                               " impl not " + path + ";`"
                             : (is_copy || is_plain)
                                 ? "a capability promise `" + qualifier_text(decl.target) +
                                       " impl " + path + ";`"
@@ -37292,9 +37270,9 @@ class Phases {
                     message += "' already declares ";
                     message += path;
                     message += "; at most one `";
-                    message += decl.negated   ? "impl not " + path
-                             : decl.unsafe_marker ? "impl unsafe " + path
-                                                  : "impl " + path;
+                    message += decl.negated         ? "impl not " + path
+                               : decl.unsafe_marker ? "impl unsafe " + path
+                                                    : "impl " + path;
                     message += "` per type (list or statement), and opt-in cannot conflict with "
                                "opt-out";
                     source.fail("E0418", message, decl.span);
@@ -37324,10 +37302,7 @@ class Phases {
                 const auto& generics = structure ? structure->generics : enumeration->generics;
                 std::vector<uint8_t> needs;
                 if (decl.statement) {
-                    const uint8_t need_mode = decl.negated ? 3
-                                            : is_copy      ? 1
-                                            : is_plain     ? 2
-                                                           : 0;
+                    const uint8_t need_mode = decl.negated ? 3 : is_copy ? 1 : is_plain ? 2 : 0;
                     needs = marker_needs(unit, decl, generics, need_mode);
                 }
                 const auto apply_target = [&](auto* item) {
@@ -37381,10 +37356,10 @@ class Phases {
                                       uint8_t need_mode = 0) {
         auto& source = *unit.source;
         const std::string& path = decl.interface_type.name;
-        const char* cond_code = need_mode == 1 ? "E0102"
-                              : need_mode == 2 ? "E0832"
-                              : path == "ReloadSafe" ? "E0864"
-                                                     : "E0863";
+        const char* cond_code = need_mode == 1         ? "E0102"
+                                : need_mode == 2       ? "E0832"
+                                : path == "ReloadSafe" ? "E0864"
+                                                       : "E0863";
         std::vector<uint8_t> needs;
         std::vector<std::pair<std::string, Span>> names;
         bool any = false;
@@ -38478,10 +38453,10 @@ class Phases {
         call->kind = Expr::Call;
         call->span = conformance_span;
         call->text = tmpl->name;
-        call->type = r.async_function && tmpl->async_op
-                         ? make_instance(program, tmpl->async_op, nullptr, ic_args, &unit,
-                                         conformance_span)
-                         : made->result;
+        call->type =
+            r.async_function && tmpl->async_op
+                ? make_instance(program, tmpl->async_op, nullptr, ic_args, &unit, conformance_span)
+                : made->result;
         auto ic = std::make_shared<InstanceCall>();
         ic->generic = tmpl;
         ic->args = ic_args;
@@ -39173,7 +39148,7 @@ class Phases {
                         continue;
                     }
                     const CapProp prop = path == "Share"      ? CapProp::Share
-                                       : path == "Transfer"   ? CapProp::Transfer
+                                         : path == "Transfer" ? CapProp::Transfer
                                                               : CapProp::ReloadSafe;
                     const std::string target = decl.target.name.str();
                     bool redundant = false;
@@ -39593,7 +39568,7 @@ class Phases {
                 }
                 const auto found = fns.find(link_name);
                 return found != fns.end() ? found->second
-                                         : std::pair<Function*, size_t>{nullptr, SIZE_MAX};
+                                          : std::pair<Function*, size_t>{nullptr, SIZE_MAX};
             }
 
             static std::optional<std::string_view> take_len_prefixed(std::string_view& cur) {
@@ -39753,8 +39728,8 @@ class Phases {
                             s->second->generics.size() != args->size()) {
                             return std::nullopt;
                         }
-                        return make_instance(program, s->second, nullptr, std::move(*args),
-                                             nullptr, s->second->span);
+                        return make_instance(program, s->second, nullptr, std::move(*args), nullptr,
+                                             s->second->span);
                     }
                     if (kind == 'E' && program.enumerations) {
                         const auto e = program.enumerations->find(*tpl_name);
@@ -39762,8 +39737,8 @@ class Phases {
                             e->second->generics.size() != args->size()) {
                             return std::nullopt;
                         }
-                        return make_instance(program, nullptr, e->second, std::move(*args),
-                                             nullptr, e->second->span);
+                        return make_instance(program, nullptr, e->second, std::move(*args), nullptr,
+                                             e->second->span);
                     }
                     return std::nullopt;
                 }
@@ -39777,13 +39752,12 @@ class Phases {
                     if (!elem) {
                         return std::nullopt;
                     }
-                    const Type::Form form =
-                        tag == '?'   ? Type::Optional
-                        : tag == '&' ? Type::SharedReference
-                        : tag == 'M' ? Type::MutableReference
-                        : tag == 'O' ? Type::Owner
-                        : tag == 'P' ? Type::Pointer
-                                     : Type::ConstPointer;
+                    const Type::Form form = tag == '?'   ? Type::Optional
+                                            : tag == '&' ? Type::SharedReference
+                                            : tag == 'M' ? Type::MutableReference
+                                            : tag == 'O' ? Type::Owner
+                                            : tag == 'P' ? Type::Pointer
+                                                         : Type::ConstPointer;
                     return Type::compose(form, std::move(*elem));
                 }
                 case 'R': {
@@ -39808,8 +39782,7 @@ class Phases {
                     }
                     const char c_abi_ch = cur[0];
                     const char var_ch = cur[1];
-                    if ((c_abi_ch != '0' && c_abi_ch != '1') ||
-                        (var_ch != '0' && var_ch != '1')) {
+                    if ((c_abi_ch != '0' && c_abi_ch != '1') || (var_ch != '0' && var_ch != '1')) {
                         return std::nullopt;
                     }
                     cur.remove_prefix(2);
@@ -39961,8 +39934,7 @@ class Phases {
                         if (!args) {
                             return false;
                         }
-                        const Type res =
-                            Type::result(std::move((*args)[0]), std::move((*args)[1]));
+                        const Type res = Type::result(std::move((*args)[0]), std::move((*args)[1]));
                         result_shape(program, *use_unit, res, Span{});
                         return true;
                     }
@@ -40030,8 +40002,7 @@ class Phases {
                             return false;
                         }
                         push_replayed_call(unit_idx, caller, callee, *args);
-                        if (!callee->builtin && unit_idx < checkers.size() &&
-                            checkers[unit_idx]) {
+                        if (!callee->builtin && unit_idx < checkers.size() && checkers[unit_idx]) {
                             checkers[unit_idx]->replay_concrete_generic_call(
                                 callee, std::move(*args), use_unit, callee->span);
                         }
@@ -40084,8 +40055,9 @@ class Phases {
         std::optional<SummaryReplayContext> replay_ctx;
         if (program.body_summaries) {
             replay_ctx.emplace(program, checkers);
-            program.body_summaries->replay_effect =
-                [ctx = &*replay_ctx](const RecordedEffect& fx) { return ctx->replay(fx); };
+            program.body_summaries->replay_effect = [ctx = &*replay_ctx](const RecordedEffect& fx) {
+                return ctx->replay(fx);
+            };
         }
         const auto order = units_in_order();
         progress::reset_counts(order.size());
@@ -40096,9 +40068,9 @@ class Phases {
                 break;
             }
         }
-        const bool allow_parallel =
-            !program.navigating && !any_focused && !program.resolutions && !thread_scopes_bound() &&
-            parallel_bodies_enabled() && frontend_workers(order.size() * 8 + 16) > 1;
+        const bool allow_parallel = !program.navigating && !any_focused && !program.resolutions &&
+                                    !thread_scopes_bound() && parallel_bodies_enabled() &&
+                                    frontend_workers(order.size() * 8 + 16) > 1;
         std::vector<BodyTaskKey> planned_tasks;
         size_t planned_workers = 1;
         if (allow_parallel) {
@@ -40296,499 +40268,506 @@ class Phases {
                 }
                 bool any_prefix_stopped = false;
                 for (size_t index : batch) {
-                const Visiting visiting(program, program.units[index].get());
-                auto& unit = *program.units[index];
-                const progress::Step step(&unit.module.name);
-                const size_t diag_start = unit.source->diagnostics.size();
-                const size_t warn_start = unit.source->warnings.size();
-                try {
-                    for (auto& structure : unit.module.structures) {
-                        if (!structure.generics.empty()) {
-                            each(*unit.source, structure, [&] {
-                                const auto* outer = program.type_parameters;
-                                program.type_parameters = &structure.generics;
-                                try {
-                                    for (const auto& field : structure.fields) {
-                                        reject_linear_arrays(program, *unit.source, field.type,
-                                                             field.span);
-                                    }
-                                } catch (...) {
-                                    program.type_parameters = outer;
-                                    throw;
-                                }
-                                program.type_parameters = outer;
-                            });
-                            continue;
-                        }
-                        each(*unit.source, structure, [&] {
-                            const UninitLinearArrayScope uninit_scope(
-                                structure.type.traits && structure.type.traits->never_drops);
-                            for (const auto& field : structure.fields) {
-                                validate_array_storage(program, *unit.source, field.type,
-                                                       field.span);
-                            }
-                            validate_array_storage(program, *unit.source, structure.type,
-                                                   structure.span);
-                        });
-                    }
-                    for (auto& enumeration : unit.module.enumerations) {
-                        if (!enumeration.generics.empty()) {
-                            each(*unit.source, enumeration, [&] {
-                                const auto* outer = program.type_parameters;
-                                program.type_parameters = &enumeration.generics;
-                                try {
-                                    for (const auto& variant : enumeration.variants) {
-                                        for (const auto& field : variant.fields) {
+                    const Visiting visiting(program, program.units[index].get());
+                    auto& unit = *program.units[index];
+                    const progress::Step step(&unit.module.name);
+                    const size_t diag_start = unit.source->diagnostics.size();
+                    const size_t warn_start = unit.source->warnings.size();
+                    try {
+                        for (auto& structure : unit.module.structures) {
+                            if (!structure.generics.empty()) {
+                                each(*unit.source, structure, [&] {
+                                    const auto* outer = program.type_parameters;
+                                    program.type_parameters = &structure.generics;
+                                    try {
+                                        for (const auto& field : structure.fields) {
                                             reject_linear_arrays(program, *unit.source, field.type,
                                                                  field.span);
                                         }
+                                    } catch (...) {
+                                        program.type_parameters = outer;
+                                        throw;
                                     }
-                                } catch (...) {
                                     program.type_parameters = outer;
-                                    throw;
-                                }
-                                program.type_parameters = outer;
-                            });
-                            continue;
-                        }
-                        each(*unit.source, enumeration, [&] {
-                            for (const auto& variant : enumeration.variants) {
-                                for (const auto& field : variant.fields) {
+                                });
+                                continue;
+                            }
+                            each(*unit.source, structure, [&] {
+                                const UninitLinearArrayScope uninit_scope(
+                                    structure.type.traits && structure.type.traits->never_drops);
+                                for (const auto& field : structure.fields) {
                                     validate_array_storage(program, *unit.source, field.type,
                                                            field.span);
                                 }
-                            }
-                            validate_array_storage(program, *unit.source, enumeration.type,
-                                                   enumeration.span);
-                        });
-                    }
-                    for (auto& function : unit.module.functions) {
-                        each(*unit.source, function, [&] {
-                            const TypeParameters scope(program, function);
-                            validate_array_storage(program, *unit.source, function.result,
-                                                   function.span);
-                            for (const auto& parameter : function.parameters) {
-                                validate_array_storage(program, *unit.source, parameter.type,
-                                                       parameter.span);
-                            }
-                        });
-                    }
-                    for (auto& fp : unit.module.synthesized_methods) {
-                        if (!fp->default_body_template) {
-                            continue;
+                                validate_array_storage(program, *unit.source, structure.type,
+                                                       structure.span);
+                            });
                         }
-                        each(*unit.source, *fp, [&] {
-                            const TypeParameters scope(program, *fp);
-                            validate_array_storage(program, *unit.source, fp->result, fp->span);
-                            for (const auto& parameter : fp->parameters) {
-                                validate_array_storage(program, *unit.source, parameter.type,
-                                                       parameter.span);
-                            }
-                        });
-                    }
-                    const auto check_result = [&](const Function& f) {
-                        if (f.result.form == Type::SharedReference &&
-                            f.result.element->form == Type::Named &&
-                            f.result.element->ref_struct() &&
-                            f.result.element->contains_mutable_borrow()) {
-                            diagnostic_rules::fail(
-                                *unit.source, diagnostic_rules::mutable_carrier, f.span,
-                                "a returned shared reference to a ref struct or ref "
-                                "enum cannot carry mutable borrows yet",
-                                "declare-result",
-                                "The checker cannot preserve exclusive access through a shared "
-                                "result. Return a shared view of just the data the caller needs.",
-                                {},
-                                {{"contract", diagnostic_rules::signature(f),
-                                  "the referenced result type contains a mutable borrow"}});
-                        }
-                        charge_nominal_results(program, *unit.source, f.result, f.span);
-                    };
-                    for (auto& function : unit.module.functions) {
-                        each(*unit.source, function, [&] {
-                            check_result(function);
-                            for (const auto& parameter : function.parameters) {
-                                charge_nominal_results(program, *unit.source, parameter.type,
-                                                       parameter.span);
-                            }
-                        });
-                    }
-                    for (auto& fp : unit.module.synthesized_methods) {
-                        if (!fp->default_body_template) {
-                            continue;
-                        }
-                        each(*unit.source, *fp, [&] {
-                            check_result(*fp);
-                            for (const auto& parameter : fp->parameters) {
-                                charge_nominal_results(program, *unit.source, parameter.type,
-                                                       parameter.span);
-                            }
-                        });
-                    }
-                    propagate();
-                    if (program.body_summaries) {
-                        program.body_summaries->enter_unit(program, index); // P2 b4
-                    }
-                    checkers[index]->run_serial_prefix(executable && index == 0);
-                    prefix_captures[index].entered = true;
-                    initial_base_symbol =
-                        std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
-                } catch (const Stop&) {
-                    prefix_captures[index].stopped = true;
-                    any_prefix_stopped = true;
-                }
-                if (unit.source->diagnostics.size() > diag_start) {
-                    prefix_captures[index].diags.assign(
-                        std::make_move_iterator(unit.source->diagnostics.begin() +
-                                                static_cast<std::ptrdiff_t>(diag_start)),
-                        std::make_move_iterator(unit.source->diagnostics.end()));
-                    unit.source->diagnostics.erase(unit.source->diagnostics.begin() +
-                                                   static_cast<std::ptrdiff_t>(diag_start));
-                }
-                if (unit.source->warnings.size() > warn_start) {
-                    prefix_captures[index].warns.assign(
-                        std::make_move_iterator(unit.source->warnings.begin() +
-                                                static_cast<std::ptrdiff_t>(warn_start)),
-                        std::make_move_iterator(unit.source->warnings.end()));
-                    unit.source->warnings.erase(unit.source->warnings.begin() +
-                                                static_cast<std::ptrdiff_t>(warn_start));
-                }
-                if (any_prefix_stopped) {
-                    break;
-                }
-            }
-
-            std::vector<size_t> active_units;
-            active_units.reserve(batch.size());
-            for (size_t index : batch) {
-                if (prefix_captures[index].entered && !prefix_captures[index].stopped) {
-                    active_units.push_back(index);
-                }
-            }
-            std::vector<BodyTaskKey> keys =
-                plan_body_tasks(program, active_units, initial_base_symbol, 1 << 16, true);
-            std::vector<Checker::WorkerOutcome> outcomes(keys.size());
-            std::vector<BodyResult> committed_results(keys.size());
-
-            auto slot_of = [&](const BodyTaskKey& key) -> size_t {
-                const auto it = std::lower_bound(keys.begin(), keys.end(), key);
-                return static_cast<size_t>(it - keys.begin());
-            };
-            auto fn_for_key = [&](const BodyTaskKey& key) -> Function& {
-                auto& u = *program.units[key.unit_index];
-                return key.is_synthesized ? *u.module.synthesized_methods[key.decl_index]
-                                          : u.module.functions[key.decl_index];
-            };
-
-            auto run_wave = [&](const std::vector<BodyTaskKey>& wave_keys,
-                                BodyCheckRunStats& stats_accum) {
-                if (wave_keys.empty()) {
-                    return;
-                }
-                std::vector<size_t> wave_diag_baseline(program.units.size(), 0);
-                std::vector<size_t> wave_warn_baseline(program.units.size(), 0);
-                for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                    if (program.units[ui] && program.units[ui]->source) {
-                        wave_diag_baseline[ui] = program.units[ui]->source->diagnostics.size();
-                        wave_warn_baseline[ui] = program.units[ui]->source->warnings.size();
-                    }
-                }
-                std::vector<BodyResult> wave_results;
-                const BodyMergeStats mstats = run_parallel_body_checks(
-                    program, wave_keys, 0,
-                    [&](BodyResult& br) {
-                        const size_t slot = slot_of(br.key);
-                        Function& orig = fn_for_key(br.key);
-                        outcomes[slot] = Checker::run_speculative_worker(
-                            *checkers[br.key.unit_index], orig, br.key.is_synthesized, br);
-                    },
-                    &wave_results);
-                stats_accum.unique_instances += mstats.unique_instances_committed;
-                stats_accum.deduped_instances += mstats.duplicate_instances_deduped;
-
-                // Detach diagnostics/warnings merged by run_parallel_body_checks per slot so
-                // Step 3 adopts diagnostics in exact topological `order` + `decl_index`.
-                std::vector<size_t> diag_cursor(program.units.size(), 0);
-                std::vector<size_t> warn_cursor(program.units.size(), 0);
-                for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                    diag_cursor[ui] = wave_diag_baseline[ui];
-                    warn_cursor[ui] = wave_warn_baseline[ui];
-                }
-                for (size_t wi = 0; wi < wave_results.size(); ++wi) {
-                    const size_t slot = slot_of(wave_results[wi].key);
-                    const size_t ui = wave_results[wi].key.unit_index;
-                    auto& u = *program.units[ui];
-                    auto& out = outcomes[slot];
-                    if (!out.deferred && !out.skipped) {
-                        committed_results[slot] = std::move(wave_results[wi]);
-                        if (u.source && out.diag_count > 0 &&
-                            diag_cursor[ui] + out.diag_count <= u.source->diagnostics.size()) {
-                            committed_results[slot].diagnostics.assign(
-                                std::make_move_iterator(u.source->diagnostics.begin() +
-                                                        static_cast<std::ptrdiff_t>(diag_cursor[ui])),
-                                std::make_move_iterator(u.source->diagnostics.begin() +
-                                                        static_cast<std::ptrdiff_t>(diag_cursor[ui] +
-                                                                                    out.diag_count)));
-                            diag_cursor[ui] += out.diag_count;
-                        }
-                        if (u.source && out.warn_count > 0 &&
-                            warn_cursor[ui] + out.warn_count <= u.source->warnings.size()) {
-                            committed_results[slot].warnings.assign(
-                                std::make_move_iterator(u.source->warnings.begin() +
-                                                        static_cast<std::ptrdiff_t>(warn_cursor[ui])),
-                                std::make_move_iterator(u.source->warnings.begin() +
-                                                        static_cast<std::ptrdiff_t>(warn_cursor[ui] +
-                                                                                    out.warn_count)));
-                            warn_cursor[ui] += out.warn_count;
-                        }
-                    }
-                }
-                for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                    if (program.units[ui] && program.units[ui]->source) {
-                        auto* src = program.units[ui]->source;
-                        if (src->diagnostics.size() > wave_diag_baseline[ui]) {
-                            src->diagnostics.resize(wave_diag_baseline[ui]);
-                        }
-                        if (src->warnings.size() > wave_warn_baseline[ui]) {
-                            src->warnings.resize(wave_warn_baseline[ui]);
-                        }
-                    }
-                }
-            };
-
-            // Index planned task slots by unit_index in exact decl order before deferred rounds
-            // so materialization runs in topological batch order and never unit_index order.
-            std::vector<std::vector<size_t>> unit_slots(program.units.size());
-            for (size_t slot = 0; slot < keys.size(); ++slot) {
-                unit_slots[keys[slot].unit_index].push_back(slot);
-            }
-
-            total_stats.tasks += keys.size();
-            const size_t batch_workers = body_check_workers(keys.size(), 0);
-            total_stats.workers = std::max(total_stats.workers, batch_workers);
-            const bool run_batch_serial = batch_workers <= 1;
-            if (!run_batch_serial) {
-                run_wave(keys, total_stats);
-
-                // Materialize unique safe DeferredInstanceRequests in topological batch + decl
-                // order across up to 4 rounds. Failed/diagnostic materializations roll back and
-                // defer to serial Step 3 so nothing leaks pre-commit or swallows Stop{}.
-                std::set<std::string> materialized_keys;
-                std::set<std::string> failed_keys;
-                std::vector<size_t> diag_mark(program.units.size(), 0);
-                std::vector<size_t> warn_mark(program.units.size(), 0);
-                for (size_t round = 0; round < 4; ++round) {
-                    std::vector<BodyTaskKey> next_keys;
-                    for (const size_t ui : batch) {
-                        for (const size_t slot : unit_slots[ui]) {
-                            auto& out = outcomes[slot];
-                            if (!out.deferred || out.defer_non_instance || !out.miss_request) {
+                        for (auto& enumeration : unit.module.enumerations) {
+                            if (!enumeration.generics.empty()) {
+                                each(*unit.source, enumeration, [&] {
+                                    const auto* outer = program.type_parameters;
+                                    program.type_parameters = &enumeration.generics;
+                                    try {
+                                        for (const auto& variant : enumeration.variants) {
+                                            for (const auto& field : variant.fields) {
+                                                reject_linear_arrays(program, *unit.source,
+                                                                     field.type, field.span);
+                                            }
+                                        }
+                                    } catch (...) {
+                                        program.type_parameters = outer;
+                                        throw;
+                                    }
+                                    program.type_parameters = outer;
+                                });
                                 continue;
                             }
-                            const std::string req_key = out.miss_request->canonical_key;
-                            if (failed_keys.contains(req_key)) {
-                                out.defer_non_instance = true;
-                                out.miss_request.reset();
+                            each(*unit.source, enumeration, [&] {
+                                for (const auto& variant : enumeration.variants) {
+                                    for (const auto& field : variant.fields) {
+                                        validate_array_storage(program, *unit.source, field.type,
+                                                               field.span);
+                                    }
+                                }
+                                validate_array_storage(program, *unit.source, enumeration.type,
+                                                       enumeration.span);
+                            });
+                        }
+                        for (auto& function : unit.module.functions) {
+                            each(*unit.source, function, [&] {
+                                const TypeParameters scope(program, function);
+                                validate_array_storage(program, *unit.source, function.result,
+                                                       function.span);
+                                for (const auto& parameter : function.parameters) {
+                                    validate_array_storage(program, *unit.source, parameter.type,
+                                                           parameter.span);
+                                }
+                            });
+                        }
+                        for (auto& fp : unit.module.synthesized_methods) {
+                            if (!fp->default_body_template) {
                                 continue;
                             }
-                            if (materialized_keys.insert(req_key).second) {
-                                const auto& req = *out.miss_request;
-                                auto& u = *program.units[ui];
-                                const Visiting visiting(program, &u);
-                                for (size_t k = 0; k < program.units.size(); ++k) {
-                                    const auto* src = program.units[k] ? program.units[k]->source
-                                                                       : nullptr;
-                                    diag_mark[k] = src ? src->diagnostics.size() : 0;
-                                    warn_mark[k] = src ? src->warnings.size() : 0;
+                            each(*unit.source, *fp, [&] {
+                                const TypeParameters scope(program, *fp);
+                                validate_array_storage(program, *unit.source, fp->result, fp->span);
+                                for (const auto& parameter : fp->parameters) {
+                                    validate_array_storage(program, *unit.source, parameter.type,
+                                                           parameter.span);
                                 }
-                                const size_t s_inst0 = program.structure_instances.size();
-                                const size_t e_inst0 = program.enumeration_instances.size();
-                                const size_t tup0 = program.tuple_structures.size();
-                                const size_t rshape0 = program.result_shapes.size();
-                                const size_t unsettled0 = program.unsettled_instances.size();
-                                const size_t ibc0 = program.instance_bound_checks.size();
-                                const size_t abc0 = program.alias_bound_checks.size();
-                                bool mat_failed = false;
-                                try {
-                                    switch (req.kind) {
-                                    case DeferredInstanceRequest::Kind::Tuple:
-                                        (void)make_tuple(program, &u, req.args, req.use_span);
-                                        break;
-                                    case DeferredInstanceRequest::Kind::ResultShape:
-                                        if (req.args.size() == 2) {
-                                            (void)result_shape(
-                                                program, u, Type::result(req.args[0], req.args[1]),
-                                                req.use_span);
-                                        }
-                                        break;
-                                    case DeferredInstanceRequest::Kind::StructureInstance: {
-                                        auto it = program.structures->find(req.template_name);
-                                        if (it != program.structures->end()) {
-                                            (void)make_instance(program, it->second, nullptr,
-                                                                req.args, &u, req.use_span);
-                                        }
-                                        break;
-                                    }
-                                    case DeferredInstanceRequest::Kind::EnumerationInstance: {
-                                        auto it = program.enumerations->find(req.template_name);
-                                        if (it != program.enumerations->end()) {
-                                            (void)make_instance(program, nullptr, it->second,
-                                                                req.args, &u, req.use_span);
-                                        }
-                                        break;
-                                    }
-                                    }
-                                } catch (...) {
-                                    mat_failed = true;
+                            });
+                        }
+                        const auto check_result = [&](const Function& f) {
+                            if (f.result.form == Type::SharedReference &&
+                                f.result.element->form == Type::Named &&
+                                f.result.element->ref_struct() &&
+                                f.result.element->contains_mutable_borrow()) {
+                                diagnostic_rules::fail(
+                                    *unit.source, diagnostic_rules::mutable_carrier, f.span,
+                                    "a returned shared reference to a ref struct or ref "
+                                    "enum cannot carry mutable borrows yet",
+                                    "declare-result",
+                                    "The checker cannot preserve exclusive access through a shared "
+                                    "result. Return a shared view of just the data the caller "
+                                    "needs.",
+                                    {},
+                                    {{"contract", diagnostic_rules::signature(f),
+                                      "the referenced result type contains a mutable borrow"}});
+                            }
+                            charge_nominal_results(program, *unit.source, f.result, f.span);
+                        };
+                        for (auto& function : unit.module.functions) {
+                            each(*unit.source, function, [&] {
+                                check_result(function);
+                                for (const auto& parameter : function.parameters) {
+                                    charge_nominal_results(program, *unit.source, parameter.type,
+                                                           parameter.span);
                                 }
-                                bool emitted = false;
-                                for (size_t k = 0; k < program.units.size(); ++k) {
-                                    const auto* src = program.units[k] ? program.units[k]->source
-                                                                       : nullptr;
-                                    if (src && (src->diagnostics.size() > diag_mark[k] ||
-                                                src->warnings.size() > warn_mark[k])) {
-                                        emitted = true;
-                                        break;
-                                    }
+                            });
+                        }
+                        for (auto& fp : unit.module.synthesized_methods) {
+                            if (!fp->default_body_template) {
+                                continue;
+                            }
+                            each(*unit.source, *fp, [&] {
+                                check_result(*fp);
+                                for (const auto& parameter : fp->parameters) {
+                                    charge_nominal_results(program, *unit.source, parameter.type,
+                                                           parameter.span);
                                 }
-                                if (mat_failed || emitted) {
-                                    for (size_t k = 0; k < program.units.size(); ++k) {
-                                        if (auto* src = program.units[k] ? program.units[k]->source
-                                                                         : nullptr) {
-                                            src->diagnostics.resize(diag_mark[k]);
-                                            src->warnings.resize(warn_mark[k]);
-                                        }
-                                    }
-                                    if (program.structures) {
-                                        for (size_t i = s_inst0;
-                                             i < program.structure_instances.size(); ++i) {
-                                            program.structures->erase(
-                                                program.structure_instances[i]->type.name.str());
-                                        }
-                                        for (size_t i = tup0; i < program.tuple_structures.size();
-                                             ++i) {
-                                            program.structures->erase(
-                                                program.tuple_structures[i]->type.name.str());
-                                        }
-                                    }
-                                    if (program.enumerations) {
-                                        for (size_t i = e_inst0;
-                                             i < program.enumeration_instances.size(); ++i) {
-                                            program.enumerations->erase(
-                                                program.enumeration_instances[i]->type.name.str());
-                                        }
-                                        for (size_t i = rshape0; i < program.result_shapes.size();
-                                             ++i) {
-                                            program.enumerations->erase(
-                                                program.result_shapes[i]->type.name.str());
-                                        }
-                                    }
-                                    program.structure_instances.resize(s_inst0);
-                                    program.enumeration_instances.resize(e_inst0);
-                                    program.tuple_structures.resize(tup0);
-                                    program.result_shapes.resize(rshape0);
-                                    program.unsettled_instances.resize(unsettled0);
-                                    program.instance_bound_checks.resize(ibc0);
-                                    program.alias_bound_checks.resize(abc0);
-                                    failed_keys.insert(req_key);
+                            });
+                        }
+                        propagate();
+                        if (program.body_summaries) {
+                            program.body_summaries->enter_unit(program, index); // P2 b4
+                        }
+                        checkers[index]->run_serial_prefix(executable && index == 0);
+                        prefix_captures[index].entered = true;
+                        initial_base_symbol =
+                            std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
+                    } catch (const Stop&) {
+                        prefix_captures[index].stopped = true;
+                        any_prefix_stopped = true;
+                    }
+                    if (unit.source->diagnostics.size() > diag_start) {
+                        prefix_captures[index].diags.assign(
+                            std::make_move_iterator(unit.source->diagnostics.begin() +
+                                                    static_cast<std::ptrdiff_t>(diag_start)),
+                            std::make_move_iterator(unit.source->diagnostics.end()));
+                        unit.source->diagnostics.erase(unit.source->diagnostics.begin() +
+                                                       static_cast<std::ptrdiff_t>(diag_start));
+                    }
+                    if (unit.source->warnings.size() > warn_start) {
+                        prefix_captures[index].warns.assign(
+                            std::make_move_iterator(unit.source->warnings.begin() +
+                                                    static_cast<std::ptrdiff_t>(warn_start)),
+                            std::make_move_iterator(unit.source->warnings.end()));
+                        unit.source->warnings.erase(unit.source->warnings.begin() +
+                                                    static_cast<std::ptrdiff_t>(warn_start));
+                    }
+                    if (any_prefix_stopped) {
+                        break;
+                    }
+                }
+
+                std::vector<size_t> active_units;
+                active_units.reserve(batch.size());
+                for (size_t index : batch) {
+                    if (prefix_captures[index].entered && !prefix_captures[index].stopped) {
+                        active_units.push_back(index);
+                    }
+                }
+                std::vector<BodyTaskKey> keys =
+                    plan_body_tasks(program, active_units, initial_base_symbol, 1 << 16, true);
+                std::vector<Checker::WorkerOutcome> outcomes(keys.size());
+                std::vector<BodyResult> committed_results(keys.size());
+
+                auto slot_of = [&](const BodyTaskKey& key) -> size_t {
+                    const auto it = std::lower_bound(keys.begin(), keys.end(), key);
+                    return static_cast<size_t>(it - keys.begin());
+                };
+                auto fn_for_key = [&](const BodyTaskKey& key) -> Function& {
+                    auto& u = *program.units[key.unit_index];
+                    return key.is_synthesized ? *u.module.synthesized_methods[key.decl_index]
+                                              : u.module.functions[key.decl_index];
+                };
+
+                auto run_wave = [&](const std::vector<BodyTaskKey>& wave_keys,
+                                    BodyCheckRunStats& stats_accum) {
+                    if (wave_keys.empty()) {
+                        return;
+                    }
+                    std::vector<size_t> wave_diag_baseline(program.units.size(), 0);
+                    std::vector<size_t> wave_warn_baseline(program.units.size(), 0);
+                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
+                        if (program.units[ui] && program.units[ui]->source) {
+                            wave_diag_baseline[ui] = program.units[ui]->source->diagnostics.size();
+                            wave_warn_baseline[ui] = program.units[ui]->source->warnings.size();
+                        }
+                    }
+                    std::vector<BodyResult> wave_results;
+                    const BodyMergeStats mstats = run_parallel_body_checks(
+                        program, wave_keys, 0,
+                        [&](BodyResult& br) {
+                            const size_t slot = slot_of(br.key);
+                            Function& orig = fn_for_key(br.key);
+                            outcomes[slot] = Checker::run_speculative_worker(
+                                *checkers[br.key.unit_index], orig, br.key.is_synthesized, br);
+                        },
+                        &wave_results);
+                    stats_accum.unique_instances += mstats.unique_instances_committed;
+                    stats_accum.deduped_instances += mstats.duplicate_instances_deduped;
+
+                    // Detach diagnostics/warnings merged by run_parallel_body_checks per slot so
+                    // Step 3 adopts diagnostics in exact topological `order` + `decl_index`.
+                    std::vector<size_t> diag_cursor(program.units.size(), 0);
+                    std::vector<size_t> warn_cursor(program.units.size(), 0);
+                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
+                        diag_cursor[ui] = wave_diag_baseline[ui];
+                        warn_cursor[ui] = wave_warn_baseline[ui];
+                    }
+                    for (size_t wi = 0; wi < wave_results.size(); ++wi) {
+                        const size_t slot = slot_of(wave_results[wi].key);
+                        const size_t ui = wave_results[wi].key.unit_index;
+                        auto& u = *program.units[ui];
+                        auto& out = outcomes[slot];
+                        if (!out.deferred && !out.skipped) {
+                            committed_results[slot] = std::move(wave_results[wi]);
+                            if (u.source && out.diag_count > 0 &&
+                                diag_cursor[ui] + out.diag_count <= u.source->diagnostics.size()) {
+                                committed_results[slot].diagnostics.assign(
+                                    std::make_move_iterator(
+                                        u.source->diagnostics.begin() +
+                                        static_cast<std::ptrdiff_t>(diag_cursor[ui])),
+                                    std::make_move_iterator(u.source->diagnostics.begin() +
+                                                            static_cast<std::ptrdiff_t>(
+                                                                diag_cursor[ui] + out.diag_count)));
+                                diag_cursor[ui] += out.diag_count;
+                            }
+                            if (u.source && out.warn_count > 0 &&
+                                warn_cursor[ui] + out.warn_count <= u.source->warnings.size()) {
+                                committed_results[slot].warnings.assign(
+                                    std::make_move_iterator(
+                                        u.source->warnings.begin() +
+                                        static_cast<std::ptrdiff_t>(warn_cursor[ui])),
+                                    std::make_move_iterator(u.source->warnings.begin() +
+                                                            static_cast<std::ptrdiff_t>(
+                                                                warn_cursor[ui] + out.warn_count)));
+                                warn_cursor[ui] += out.warn_count;
+                            }
+                        }
+                    }
+                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
+                        if (program.units[ui] && program.units[ui]->source) {
+                            auto* src = program.units[ui]->source;
+                            if (src->diagnostics.size() > wave_diag_baseline[ui]) {
+                                src->diagnostics.resize(wave_diag_baseline[ui]);
+                            }
+                            if (src->warnings.size() > wave_warn_baseline[ui]) {
+                                src->warnings.resize(wave_warn_baseline[ui]);
+                            }
+                        }
+                    }
+                };
+
+                // Index planned task slots by unit_index in exact decl order before deferred rounds
+                // so materialization runs in topological batch order and never unit_index order.
+                std::vector<std::vector<size_t>> unit_slots(program.units.size());
+                for (size_t slot = 0; slot < keys.size(); ++slot) {
+                    unit_slots[keys[slot].unit_index].push_back(slot);
+                }
+
+                total_stats.tasks += keys.size();
+                const size_t batch_workers = body_check_workers(keys.size(), 0);
+                total_stats.workers = std::max(total_stats.workers, batch_workers);
+                const bool run_batch_serial = batch_workers <= 1;
+                if (!run_batch_serial) {
+                    run_wave(keys, total_stats);
+
+                    // Materialize unique safe DeferredInstanceRequests in topological batch + decl
+                    // order across up to 4 rounds. Failed/diagnostic materializations roll back and
+                    // defer to serial Step 3 so nothing leaks pre-commit or swallows Stop{}.
+                    std::set<std::string> materialized_keys;
+                    std::set<std::string> failed_keys;
+                    std::vector<size_t> diag_mark(program.units.size(), 0);
+                    std::vector<size_t> warn_mark(program.units.size(), 0);
+                    for (size_t round = 0; round < 4; ++round) {
+                        std::vector<BodyTaskKey> next_keys;
+                        for (const size_t ui : batch) {
+                            for (const size_t slot : unit_slots[ui]) {
+                                auto& out = outcomes[slot];
+                                if (!out.deferred || out.defer_non_instance || !out.miss_request) {
+                                    continue;
+                                }
+                                const std::string req_key = out.miss_request->canonical_key;
+                                if (failed_keys.contains(req_key)) {
                                     out.defer_non_instance = true;
                                     out.miss_request.reset();
                                     continue;
                                 }
+                                if (materialized_keys.insert(req_key).second) {
+                                    const auto& req = *out.miss_request;
+                                    auto& u = *program.units[ui];
+                                    const Visiting visiting(program, &u);
+                                    for (size_t k = 0; k < program.units.size(); ++k) {
+                                        const auto* src =
+                                            program.units[k] ? program.units[k]->source : nullptr;
+                                        diag_mark[k] = src ? src->diagnostics.size() : 0;
+                                        warn_mark[k] = src ? src->warnings.size() : 0;
+                                    }
+                                    const size_t s_inst0 = program.structure_instances.size();
+                                    const size_t e_inst0 = program.enumeration_instances.size();
+                                    const size_t tup0 = program.tuple_structures.size();
+                                    const size_t rshape0 = program.result_shapes.size();
+                                    const size_t unsettled0 = program.unsettled_instances.size();
+                                    const size_t ibc0 = program.instance_bound_checks.size();
+                                    const size_t abc0 = program.alias_bound_checks.size();
+                                    bool mat_failed = false;
+                                    try {
+                                        switch (req.kind) {
+                                        case DeferredInstanceRequest::Kind::Tuple:
+                                            (void)make_tuple(program, &u, req.args, req.use_span);
+                                            break;
+                                        case DeferredInstanceRequest::Kind::ResultShape:
+                                            if (req.args.size() == 2) {
+                                                (void)result_shape(
+                                                    program, u,
+                                                    Type::result(req.args[0], req.args[1]),
+                                                    req.use_span);
+                                            }
+                                            break;
+                                        case DeferredInstanceRequest::Kind::StructureInstance: {
+                                            auto it = program.structures->find(req.template_name);
+                                            if (it != program.structures->end()) {
+                                                (void)make_instance(program, it->second, nullptr,
+                                                                    req.args, &u, req.use_span);
+                                            }
+                                            break;
+                                        }
+                                        case DeferredInstanceRequest::Kind::EnumerationInstance: {
+                                            auto it = program.enumerations->find(req.template_name);
+                                            if (it != program.enumerations->end()) {
+                                                (void)make_instance(program, nullptr, it->second,
+                                                                    req.args, &u, req.use_span);
+                                            }
+                                            break;
+                                        }
+                                        }
+                                    } catch (...) {
+                                        mat_failed = true;
+                                    }
+                                    bool emitted = false;
+                                    for (size_t k = 0; k < program.units.size(); ++k) {
+                                        const auto* src =
+                                            program.units[k] ? program.units[k]->source : nullptr;
+                                        if (src && (src->diagnostics.size() > diag_mark[k] ||
+                                                    src->warnings.size() > warn_mark[k])) {
+                                            emitted = true;
+                                            break;
+                                        }
+                                    }
+                                    if (mat_failed || emitted) {
+                                        for (size_t k = 0; k < program.units.size(); ++k) {
+                                            if (auto* src = program.units[k]
+                                                                ? program.units[k]->source
+                                                                : nullptr) {
+                                                src->diagnostics.resize(diag_mark[k]);
+                                                src->warnings.resize(warn_mark[k]);
+                                            }
+                                        }
+                                        if (program.structures) {
+                                            for (size_t i = s_inst0;
+                                                 i < program.structure_instances.size(); ++i) {
+                                                program.structures->erase(
+                                                    program.structure_instances[i]
+                                                        ->type.name.str());
+                                            }
+                                            for (size_t i = tup0;
+                                                 i < program.tuple_structures.size(); ++i) {
+                                                program.structures->erase(
+                                                    program.tuple_structures[i]->type.name.str());
+                                            }
+                                        }
+                                        if (program.enumerations) {
+                                            for (size_t i = e_inst0;
+                                                 i < program.enumeration_instances.size(); ++i) {
+                                                program.enumerations->erase(
+                                                    program.enumeration_instances[i]
+                                                        ->type.name.str());
+                                            }
+                                            for (size_t i = rshape0;
+                                                 i < program.result_shapes.size(); ++i) {
+                                                program.enumerations->erase(
+                                                    program.result_shapes[i]->type.name.str());
+                                            }
+                                        }
+                                        program.structure_instances.resize(s_inst0);
+                                        program.enumeration_instances.resize(e_inst0);
+                                        program.tuple_structures.resize(tup0);
+                                        program.result_shapes.resize(rshape0);
+                                        program.unsettled_instances.resize(unsettled0);
+                                        program.instance_bound_checks.resize(ibc0);
+                                        program.alias_bound_checks.resize(abc0);
+                                        failed_keys.insert(req_key);
+                                        out.defer_non_instance = true;
+                                        out.miss_request.reset();
+                                        continue;
+                                    }
+                                }
+                                next_keys.push_back(keys[slot]);
                             }
-                            next_keys.push_back(keys[slot]);
+                        }
+                        if (next_keys.empty()) {
+                            break;
+                        }
+                        std::stable_sort(next_keys.begin(), next_keys.end());
+                        ++total_stats.deferred_waves;
+                        run_wave(next_keys, total_stats);
+                    }
+                }
+
+                for (size_t index : batch) {
+                    const Visiting visiting(program, program.units[index].get());
+                    auto& unit = *program.units[index];
+                    if (program.body_summaries) {
+                        program.body_summaries->current = index;
+                    }
+                    const size_t unit_diag_start = unit.source->diagnostics.size();
+                    for (auto& d : prefix_captures[index].diags) {
+                        unit.source->diagnostics.push_back(std::move(d));
+                    }
+                    for (auto& w : prefix_captures[index].warns) {
+                        unit.source->warnings.push_back(std::move(w));
+                    }
+                    adopt_failures(*unit.source, unit_diag_start);
+                    if (prefix_captures[index].stopped) {
+                        set_last_body_check_run_stats(total_stats);
+                        throw Stop{};
+                    }
+                    if (!prefix_captures[index].entered) {
+                        continue;
+                    }
+                    const bool focused = checkers[index]->focused_cursor();
+                    for (const size_t slot : unit_slots[index]) {
+                        Function& fn = fn_for_key(keys[slot]);
+                        if (run_batch_serial) {
+                            if (!fn.const_fn && !fn.closure &&
+                                (!keys[slot].is_synthesized || fn.default_body_template)) {
+                                (void)checkers[index]->run_single_body_serial(fn, focused);
+                            }
+                            continue;
+                        }
+                        auto& out = outcomes[slot];
+                        auto& br = committed_results[slot];
+                        if (out.skipped) {
+                            continue;
+                        }
+                        if (out.deferred) {
+                            ++total_stats.fallbacks;
+                            (void)checkers[index]->run_single_body_serial(fn, focused);
+                            continue;
+                        }
+                        const size_t d0 = unit.source->diagnostics.size();
+                        for (auto& d : br.diagnostics) {
+                            unit.source->diagnostics.push_back(std::move(d));
+                        }
+                        for (auto& w : br.warnings) {
+                            unit.source->warnings.push_back(std::move(w));
+                        }
+                        adopt_failures(*unit.source, d0);
+                        checkers[index]->commit_worker_outcome(fn, out, br, true);
+                        if (out.stopped) {
+                            set_last_body_check_run_stats(total_stats);
+                            throw Stop{};
+                        }
+                        if (const size_t limit = error_limit();
+                            limit != 0 && unit.source->diagnostics.size() >= limit) {
+                            set_last_body_check_run_stats(total_stats);
+                            if (unit.source->diagnostics.back().code != "E0002") {
+                                unit.source->fail("E0002", error_limit_note(limit),
+                                                  unit.source->diagnostics.back().span);
+                            }
+                            throw Stop{};
                         }
                     }
-                    if (next_keys.empty()) {
-                        break;
+                    checkers[index]->run_post_bodies(focused);
+                    checkers[index]->check_void_calls();
+                    for (const auto& shape : program.result_shapes) {
+                        recover(*unit.source, [&] {
+                            active.clear();
+                            if (shape->module_name == unit.module.name) {
+                                layout(shape->type, *unit.source, shape->span);
+                            }
+                        });
                     }
-                    std::stable_sort(next_keys.begin(), next_keys.end());
-                    ++total_stats.deferred_waves;
-                    run_wave(next_keys, total_stats);
+                    initial_base_symbol =
+                        std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
                 }
-            }
-
-            for (size_t index : batch) {
-                const Visiting visiting(program, program.units[index].get());
-                auto& unit = *program.units[index];
-                if (program.body_summaries) {
-                    program.body_summaries->current = index;
-                }
-                const size_t unit_diag_start = unit.source->diagnostics.size();
-                for (auto& d : prefix_captures[index].diags) {
-                    unit.source->diagnostics.push_back(std::move(d));
-                }
-                for (auto& w : prefix_captures[index].warns) {
-                    unit.source->warnings.push_back(std::move(w));
-                }
-                adopt_failures(*unit.source, unit_diag_start);
-                if (prefix_captures[index].stopped) {
+                if (any_prefix_stopped) {
                     set_last_body_check_run_stats(total_stats);
                     throw Stop{};
                 }
-                if (!prefix_captures[index].entered) {
-                    continue;
-                }
-                const bool focused = checkers[index]->focused_cursor();
-                for (const size_t slot : unit_slots[index]) {
-                    Function& fn = fn_for_key(keys[slot]);
-                    if (run_batch_serial) {
-                        if (!fn.const_fn && !fn.closure &&
-                            (!keys[slot].is_synthesized || fn.default_body_template)) {
-                            (void)checkers[index]->run_single_body_serial(fn, focused);
-                        }
-                        continue;
-                    }
-                    auto& out = outcomes[slot];
-                    auto& br = committed_results[slot];
-                    if (out.skipped) {
-                        continue;
-                    }
-                    if (out.deferred) {
-                        ++total_stats.fallbacks;
-                        (void)checkers[index]->run_single_body_serial(fn, focused);
-                        continue;
-                    }
-                    const size_t d0 = unit.source->diagnostics.size();
-                    for (auto& d : br.diagnostics) {
-                        unit.source->diagnostics.push_back(std::move(d));
-                    }
-                    for (auto& w : br.warnings) {
-                        unit.source->warnings.push_back(std::move(w));
-                    }
-                    adopt_failures(*unit.source, d0);
-                    checkers[index]->commit_worker_outcome(fn, out, br, true);
-                    if (out.stopped) {
-                        set_last_body_check_run_stats(total_stats);
-                        throw Stop{};
-                    }
-                    if (const size_t limit = error_limit();
-                        limit != 0 && unit.source->diagnostics.size() >= limit) {
-                        set_last_body_check_run_stats(total_stats);
-                        if (unit.source->diagnostics.back().code != "E0002") {
-                            unit.source->fail("E0002", error_limit_note(limit),
-                                              unit.source->diagnostics.back().span);
-                        }
-                        throw Stop{};
-                    }
-                }
-                checkers[index]->run_post_bodies(focused);
-                checkers[index]->check_void_calls();
-                for (const auto& shape : program.result_shapes) {
-                    recover(*unit.source, [&] {
-                        active.clear();
-                        if (shape->module_name == unit.module.name) {
-                            layout(shape->type, *unit.source, shape->span);
-                        }
-                    });
-                }
-                initial_base_symbol =
-                    std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
-            }
-            if (any_prefix_stopped) {
-                set_last_body_check_run_stats(total_stats);
-                throw Stop{};
-            }
             } // for batch : batches
             set_last_body_check_run_stats(total_stats);
         }
@@ -41075,29 +41054,28 @@ class Phases {
             };
             // Fix MatchArm::body cloning for MatchPattern value lists and nested expressions if
             // MatchArm appears inside expr->arms of any statement's expr/condition/place:
-            std::function<void(Expr&, const Expr&, bool)> fix_match_bodies =
-                [&](Expr& dst, const Expr& src, bool keep_record) {
-                    for (size_t i = 0; i < src.args.size() && i < dst.args.size(); ++i) {
-                        if (src.args[i] && dst.args[i]) {
-                            fix_match_bodies(*dst.args[i], *src.args[i], keep_record);
+            std::function<void(Expr&, const Expr&, bool)> fix_match_bodies = [&](Expr& dst,
+                                                                                 const Expr& src,
+                                                                                 bool keep_record) {
+                for (size_t i = 0; i < src.args.size() && i < dst.args.size(); ++i) {
+                    if (src.args[i] && dst.args[i]) {
+                        fix_match_bodies(*dst.args[i], *src.args[i], keep_record);
+                    }
+                }
+                for (size_t i = 0; i < src.arms.size() && i < dst.arms.size(); ++i) {
+                    if (src.arms[i] && dst.arms[i]) {
+                        if (src.arms[i]->guard && dst.arms[i]->guard) {
+                            fix_match_bodies(*dst.arms[i]->guard, *src.arms[i]->guard, keep_record);
+                        }
+                        if (src.arms[i]->expr && dst.arms[i]->expr) {
+                            fix_match_bodies(*dst.arms[i]->expr, *src.arms[i]->expr, keep_record);
+                        }
+                        if (src.arms[i]->body && !dst.arms[i]->body) {
+                            dst.arms[i]->body = clone_stmt(*src.arms[i]->body, keep_record);
                         }
                     }
-                    for (size_t i = 0; i < src.arms.size() && i < dst.arms.size(); ++i) {
-                        if (src.arms[i] && dst.arms[i]) {
-                            if (src.arms[i]->guard && dst.arms[i]->guard) {
-                                fix_match_bodies(*dst.arms[i]->guard, *src.arms[i]->guard,
-                                                 keep_record);
-                            }
-                            if (src.arms[i]->expr && dst.arms[i]->expr) {
-                                fix_match_bodies(*dst.arms[i]->expr, *src.arms[i]->expr,
-                                                 keep_record);
-                            }
-                            if (src.arms[i]->body && !dst.arms[i]->body) {
-                                dst.arms[i]->body = clone_stmt(*src.arms[i]->body, keep_record);
-                            }
-                        }
-                    }
-                };
+                }
+            };
             std::function<void(Stmt&, const Stmt&, bool)> fix_stmt_matches =
                 [&](Stmt& dst, const Stmt& src, bool keep_record) {
                     if (src.expr && dst.expr) {
@@ -41160,12 +41138,11 @@ class Phases {
                             AstArenaScope arena_scope(ensure_arena(use.unit->module).get());
                             auto spec = std::make_unique<Function>();
                             spec->name = tmpl->name + (keep_record ? "$rec" : "$enum");
-                            spec->link_name = "crux_fn_" + use.unit->module.name + "$$spec$" +
-                                              (use.interface ? use.interface->module_name
-                                                             : std::string{}) +
-                                              '$' +
-                                              (use.interface ? use.interface->name : std::string{}) +
-                                              '.' + use.method + (keep_record ? "$rec" : "$enum");
+                            spec->link_name =
+                                "crux_fn_" + use.unit->module.name + "$$spec$" +
+                                (use.interface ? use.interface->module_name : std::string{}) + '$' +
+                                (use.interface ? use.interface->name : std::string{}) + '.' +
+                                use.method + (keep_record ? "$rec" : "$enum");
                             spec->public_symbol = true;
                             spec->unsafe_function = tmpl->unsafe_function;
                             spec->receiver = tmpl->receiver;
@@ -41195,8 +41172,7 @@ class Phases {
                                 auto orig_reqs = it->second;
                                 for (const auto& req : orig_reqs) {
                                     if (req.target.form == Type::Parameter &&
-                                        req.target.name == "Self" &&
-                                        req.is_enum != !keep_record) {
+                                        req.target.name == "Self" && req.is_enum != !keep_record) {
                                         continue;
                                     }
                                     Checker::ConstForReq sreq = req;
@@ -41241,9 +41217,9 @@ class Phases {
                         if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
                             use.synthesized->body->statements[0]->expr) {
                             auto& top = use.synthesized->body->statements[0]->expr;
-                            Expr& call =
-                                top->kind == Expr::Await && !top->args.empty() ? *top->args[0]
-                                                                               : *top;
+                            Expr& call = top->kind == Expr::Await && !top->args.empty()
+                                             ? *top->args[0]
+                                             : *top;
                             call.text = spec_slot->name;
                             if (call.instance_call) {
                                 auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
@@ -41274,8 +41250,8 @@ class Phases {
                     Expr& call =
                         top->kind == Expr::Await && !top->args.empty() ? *top->args[0] : *top;
                     if (call.instance_call && call.instance_call->generic) {
-                        Checker::GenericCallEdge edge{
-                            use.synthesized, call.instance_call->generic, call.instance_call->args};
+                        Checker::GenericCallEdge edge{use.synthesized, call.instance_call->generic,
+                                                      call.instance_call->args};
                         edges_by_fn[use.synthesized].push_back(edge);
                         if (!root_only && use.unit != program.units[0].get() && saved_non_root) {
                             saved_non_root->generic_edges.push_back(std::move(edge));
@@ -41416,19 +41392,18 @@ class Phases {
                 if ((e.kind == Expr::Call || e.kind == Expr::MethodCall) && e.instance_call &&
                     e.instance_call->generic) {
                     const Function& callee = *e.instance_call->generic;
-                    const size_t offset =
-                        (e.kind == Expr::MethodCall &&
-                         e.args.size() == callee.parameters.size() + 1)
-                            ? 1
-                            : 0;
-                    for (size_t i = 0;
-                         i + offset < e.args.size() && i < callee.parameters.size(); ++i) {
+                    const size_t offset = (e.kind == Expr::MethodCall &&
+                                           e.args.size() == callee.parameters.size() + 1)
+                                              ? 1
+                                              : 0;
+                    for (size_t i = 0; i + offset < e.args.size() && i < callee.parameters.size();
+                         ++i) {
                         if (!e.args[i + offset]) {
                             continue;
                         }
                         if (is_pure_pname(e.args[i + offset]->type)) {
-                            const Type expected = substitute_generic(
-                                program, callee, callee.parameters[i].type, [&] {
+                            const Type expected =
+                                substitute_generic(program, callee, callee.parameters[i].type, [&] {
                                     std::vector<std::optional<Type>> b;
                                     b.reserve(e.instance_call->args.size());
                                     for (const auto& a : e.instance_call->args) {
@@ -41444,16 +41419,14 @@ class Phases {
                     }
                 } else if (e.kind == Expr::Call || e.kind == Expr::MethodCall) {
                     if (const Function* callee = find_fn_by_link(e.link_name.str())) {
-                        const size_t offset =
-                            (e.kind == Expr::MethodCall &&
-                             e.args.size() == callee->parameters.size() + 1)
-                                ? 1
-                                : 0;
+                        const size_t offset = (e.kind == Expr::MethodCall &&
+                                               e.args.size() == callee->parameters.size() + 1)
+                                                  ? 1
+                                                  : 0;
                         for (size_t i = 0;
                              i + offset < e.args.size() && i < callee->parameters.size(); ++i) {
-                            if (e.args[i + offset] &&
-                                types_equate(e.args[i + offset]->type,
-                                             callee->parameters[i].type)) {
+                            if (e.args[i + offset] && types_equate(e.args[i + offset]->type,
+                                                                   callee->parameters[i].type)) {
                                 found = true;
                                 return;
                             }
@@ -41557,8 +41530,8 @@ class Phases {
                                     "E0413",
                                     display_type(use.target) + " impl " + use.interface->name +
                                         "<" + display_type(use.interface_args[k]) +
-                                        "> cannot inherit default '" + use.method +
-                                        "' (requires " + gp.name + " == Self); define `fn " +
+                                        "> cannot inherit default '" + use.method + "' (requires " +
+                                        gp.name + " == Self); define `fn " +
                                         display_type(use.target) + '.' + use.method +
                                         "` explicitly",
                                     use.span);
@@ -41609,7 +41582,8 @@ class Phases {
                                 use.unit->source->fail(
                                     "E0102",
                                     "in conformance " + display_type(use.target) + " impl " +
-                                        use.interface->name + ": type " + display_type(cur_args[0]) +
+                                        use.interface->name + ": type " +
+                                        display_type(cur_args[0]) +
                                         " does not implement meta::Record or meta::Enum (expected "
                                         "a `struct`, `c struct`, or `enum`)",
                                     use.span);
@@ -41619,9 +41593,10 @@ class Phases {
                                 !type_mentions_parameter(cur_args[0]) &&
                                 !is_meta_record(program, cur_args[0])) {
                                 use.unit->source->fail("E0102",
-                                                       "in conformance " + display_type(use.target) +
-                                                           " impl " + use.interface->name +
-                                                           ": type " + display_type(cur_args[0]) +
+                                                       "in conformance " +
+                                                           display_type(use.target) + " impl " +
+                                                           use.interface->name + ": type " +
+                                                           display_type(cur_args[0]) +
                                                            " does not implement meta::Record "
                                                            "(expected a `struct` or `c struct`)",
                                                        use.span);
@@ -41630,9 +41605,10 @@ class Phases {
                                 !type_mentions_parameter(cur_args[0]) &&
                                 !is_meta_enum(program, cur_args[0])) {
                                 use.unit->source->fail("E0102",
-                                                       "in conformance " + display_type(use.target) +
-                                                           " impl " + use.interface->name +
-                                                           ": type " + display_type(cur_args[0]) +
+                                                       "in conformance " +
+                                                           display_type(use.target) + " impl " +
+                                                           use.interface->name + ": type " +
+                                                           display_type(cur_args[0]) +
                                                            " does not implement meta::Enum "
                                                            "(expected an `enum`)",
                                                        use.span);
@@ -41827,18 +41803,16 @@ class Phases {
                 }
             }
         }
-        check_concrete_calls_const_for(
-            program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
-                for (size_t index : units_in_order()) {
-                    emit(checkers[index].get());
-                }
-            });
-        check_concrete_calls_deferred_ref_results(
-            program, edges_by_fn, [&](auto&& emit) {
-                for (size_t index : units_in_order()) {
-                    emit(checkers[index].get());
-                }
-            });
+        check_concrete_calls_const_for(program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+            for (size_t index : units_in_order()) {
+                emit(checkers[index].get());
+            }
+        });
+        check_concrete_calls_deferred_ref_results(program, edges_by_fn, [&](auto&& emit) {
+            for (size_t index : units_in_order()) {
+                emit(checkers[index].get());
+            }
+        });
         // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
         // uninstantiated ones cleanly with E0609.
         {
@@ -41901,8 +41875,7 @@ class Phases {
                                     sub_params.reserve(fn->parameters.size());
                                     bool all_concrete = true;
                                     for (const auto& p : fn->parameters) {
-                                        Type sub =
-                                            substitute_generic(program, *fn, p.type, bound);
+                                        Type sub = substitute_generic(program, *fn, p.type, bound);
                                         if (type_mentions_parameter(sub)) {
                                             all_concrete = false;
                                         } else {
@@ -43415,18 +43388,16 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                         }
                     }
                 }
-                check_concrete_calls_const_for(
-                    program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
-                        for (const auto& ch : dirty_checkers) {
-                            emit(ch.get());
-                        }
-                    });
-                check_concrete_calls_deferred_ref_results(
-                    program, edges_by_fn, [&](auto&& emit) {
-                        for (const auto& ch : dirty_checkers) {
-                            emit(ch.get());
-                        }
-                    });
+                check_concrete_calls_const_for(program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+                    for (const auto& ch : dirty_checkers) {
+                        emit(ch.get());
+                    }
+                });
+                check_concrete_calls_deferred_ref_results(program, edges_by_fn, [&](auto&& emit) {
+                    for (const auto& ch : dirty_checkers) {
+                        emit(ch.get());
+                    }
+                });
             }
         } catch (const Stop&) {
             check_stopped = true;
@@ -43440,24 +43411,22 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
 
     // Check if any global registry grew or transient queue is non-empty: if so, roll back cleanly
     // and let the caller fall back to a full check so global tables stay 100% parity-identical.
-    const bool global_grew = program.structure_instances.size() != saved_struct_insts ||
-                             program.enumeration_instances.size() != saved_enum_insts ||
-                             program.tuple_structures.size() != saved_tuples ||
-                             program.result_shapes.size() != saved_result_shapes ||
-                             program.closure_environments.size() != saved_closures ||
-                             program.async_polls.size() != saved_async_polls ||
-                             program.const_functions.size() != saved_const_fns_size ||
-                             program.conformances.size() != saved_conformances_size ||
-                             program.associated_types.size() != saved_assoc_types_size ||
-                             program.associated_consts.size() != saved_assoc_consts_size ||
-                             program.conformance_methods.size() != saved_conformance_methods_size ||
-                             program.conformance_homes.size() != saved_conformance_homes_size ||
-                             !program.instance_bound_checks.empty() ||
-                             !program.alias_bound_checks.empty() ||
-                             !program.deferred_copy.empty() ||
-                             !program.deferred_bounds.empty() ||
-                             !program.deferred_storage.empty() ||
-                             !program.unsettled_instances.empty();
+    const bool global_grew =
+        program.structure_instances.size() != saved_struct_insts ||
+        program.enumeration_instances.size() != saved_enum_insts ||
+        program.tuple_structures.size() != saved_tuples ||
+        program.result_shapes.size() != saved_result_shapes ||
+        program.closure_environments.size() != saved_closures ||
+        program.async_polls.size() != saved_async_polls ||
+        program.const_functions.size() != saved_const_fns_size ||
+        program.conformances.size() != saved_conformances_size ||
+        program.associated_types.size() != saved_assoc_types_size ||
+        program.associated_consts.size() != saved_assoc_consts_size ||
+        program.conformance_methods.size() != saved_conformance_methods_size ||
+        program.conformance_homes.size() != saved_conformance_homes_size ||
+        !program.instance_bound_checks.empty() || !program.alias_bound_checks.empty() ||
+        !program.deferred_copy.empty() || !program.deferred_bounds.empty() ||
+        !program.deferred_storage.empty() || !program.unsettled_instances.empty();
 
     bool any_dirty_diag = check_stopped;
     bool hit_budget = false;
@@ -44692,8 +44661,8 @@ static SplitSurfaceHash compute_unit_split_surface_hash(const Program& program, 
 
 static bool compute_module_replace_bit(const Module& module) {
     for (const auto& f : module.functions) {
-        if ((f.public_symbol || f.conformance_statement.has_value() ||
-             !f.also_implements.empty() || f.conformance_qualifier.has_value()) &&
+        if ((f.public_symbol || f.conformance_statement.has_value() || !f.also_implements.empty() ||
+             f.conformance_qualifier.has_value()) &&
             std::ranges::any_of(f.replaces_parameters, [](bool b) { return b; })) {
             return true;
         }
@@ -45576,12 +45545,14 @@ void collect_consumed_surfaces(const Program& program) {
             return it->second;
         }
         if (st_out && !st_out->type.name.empty()) {
-            if (const auto it = nominal_unit.find(st_out->type.name.str()); it != nominal_unit.end()) {
+            if (const auto it = nominal_unit.find(st_out->type.name.str());
+                it != nominal_unit.end()) {
                 return it->second;
             }
         }
         if (en_out && !en_out->type.name.empty()) {
-            if (const auto it = nominal_unit.find(en_out->type.name.str()); it != nominal_unit.end()) {
+            if (const auto it = nominal_unit.find(en_out->type.name.str());
+                it != nominal_unit.end()) {
                 return it->second;
             }
         }

@@ -43,10 +43,9 @@ CImportCachePaths c_import_cache_paths(const std::filesystem::path& cache_dir,
 // Verifies cached `.manifest.toml` (generator version, target, request key, options digest,
 // confined transitive `[[input]]` `text_digest()` checks) and `.cx` `output` `text_digest()`.
 // Returns nullopt on any miss or mismatch so the caller re-translates without trusting stale cache.
-std::optional<CImportCacheHit> probe_c_import_cache(const CImportCachePaths& paths,
-                                                    const CImportRequestKeyInput& input,
-                                                    std::string_view target_profile,
-                                                    std::string_view expected_module,
-                                                    const std::vector<std::filesystem::path>& roots);
+std::optional<CImportCacheHit>
+probe_c_import_cache(const CImportCachePaths& paths, const CImportRequestKeyInput& input,
+                     std::string_view target_profile, std::string_view expected_module,
+                     const std::vector<std::filesystem::path>& roots);
 
 } // namespace crux::bind_c

@@ -736,13 +736,12 @@ struct Machine {
                 return annotation_lookup(&fld.user_annotations, ann, method == "Field.has");
             }
             if (method == "Field.has_default" || method == "Field.default") {
-                const Structure* own =
-                    scope->structure
-                        ? (scope->structure->instance_of ? scope->structure->instance_of
-                                                         : scope->structure)
-                        : nullptr;
-                const bool has_def = scope->kind == MetaScope::Kind::StructField && own != nullptr &&
-                                     scope->index < own->fields.size() &&
+                const Structure* own = scope->structure ? (scope->structure->instance_of
+                                                               ? scope->structure->instance_of
+                                                               : scope->structure)
+                                                        : nullptr;
+                const bool has_def = scope->kind == MetaScope::Kind::StructField &&
+                                     own != nullptr && scope->index < own->fields.size() &&
                                      own->fields[scope->index].has_default;
                 if (method == "Field.has_default") {
                     return Value{Wide{has_def ? 1 : 0}};

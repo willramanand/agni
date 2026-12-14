@@ -1764,9 +1764,9 @@ class Instantiator {
         }
         if (method == "Field.has_default" || method == "Field.default") {
             const Structure* own =
-                scope.structure
-                    ? (scope.structure->instance_of ? scope.structure->instance_of : scope.structure)
-                    : nullptr;
+                scope.structure ? (scope.structure->instance_of ? scope.structure->instance_of
+                                                                : scope.structure)
+                                : nullptr;
             const bool has_def = scope.kind == MetaScope::Kind::StructField && own != nullptr &&
                                  scope.field_index < own->fields.size() &&
                                  own->fields[scope.field_index].has_default;
@@ -2025,8 +2025,8 @@ class Instantiator {
             current_unit < program.units.size() ? program.units[current_unit]->module.name
                                                 : std::string{}};
         const auto outcome = const_eval::expression(
-            *condition,
-            [this](const Expr& call) { return const_callee_of(program, call, false); }, &hooks);
+            *condition, [this](const Expr& call) { return const_callee_of(program, call, false); },
+            &hooks);
         std::string where = "in instance '";
         if (generic) {
             where += generic->name;
@@ -2767,12 +2767,13 @@ class Instantiator {
                     op_type.form == Type::Named ? find_structure(op_type.name) : nullptr) {
                 if (s->instance_of && s->instance_of->async_fn &&
                     s->instance_of->async_fn->async_poll && !s->instance_of->async_fn->generator) {
-                    auto call = std::make_shared<InstanceCall>();
-                    call->generic = s->instance_of->async_fn->async_poll;
-                    call->args = s->instance_args;
-                    c->link_name = instance_link_name(call->generic->link_name, call->args);
-                    c->instance_call = call;
-                    queue_callee(call, e.span);
+                    auto poll_call = std::make_shared<InstanceCall>();
+                    poll_call->generic = s->instance_of->async_fn->async_poll;
+                    poll_call->args = s->instance_args;
+                    c->link_name =
+                        instance_link_name(poll_call->generic->link_name, poll_call->args);
+                    c->instance_call = poll_call;
+                    queue_callee(poll_call, e.span);
                 } else if (s->async_fn && s->async_fn->async_poll) {
                     c->link_name = s->async_fn->async_poll->link_name;
                     note_callee(c->link_name);
@@ -2781,10 +2782,11 @@ class Instantiator {
                     probe.span = e.span;
                     probe.text = "poll";
                     probe.bound_interface = op_iface;
-                    if (auto call = template_method(probe, op_type)) {
-                        c->link_name = instance_link_name(call->generic->link_name, call->args);
-                        c->instance_call = call;
-                        queue_callee(call, e.span);
+                    if (auto op_call = template_method(probe, op_type)) {
+                        c->link_name =
+                            instance_link_name(op_call->generic->link_name, op_call->args);
+                        c->instance_call = op_call;
+                        queue_callee(op_call, e.span);
                     } else {
                         c->link_name = concrete_method(probe, op_type);
                         note_callee(c->link_name);

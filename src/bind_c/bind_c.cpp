@@ -933,7 +933,8 @@ class Generator {
         if (count > 1) {
             std::string joined;
             for (unsigned ti = 1; ti < count; ++ti) {
-                const std::string piece = text(clang_, clang_.clang_getTokenSpelling(unit_, tokens[ti]));
+                const std::string piece =
+                    text(clang_, clang_.clang_getTokenSpelling(unit_, tokens[ti]));
                 if (!joined.empty()) {
                     joined.push_back(' ');
                 }
@@ -3484,7 +3485,7 @@ class Generator {
     bool com_slot_ = false;   // mapping a COM slot / wrapper: unbound record pointee -> void
     bool uses_cstr_ = false;  // `#define` C string literals need `import std::ffi::CStr`
     std::map<std::string, std::string> string_macro_values_;
-    std::string com_this_;    // while mapping a vtable: its interface's Crux name
+    std::string com_this_; // while mapping a vtable: its interface's Crux name
     std::map<std::string, std::vector<ComSlot>> com_vtbls_; // vtable Crux name -> slots
     std::set<std::string> com_partial_;       // vtables with an untyped (unbound) slot
     std::vector<std::string> com_interfaces_; // in binding order
@@ -3987,9 +3988,8 @@ PreparedRequest prepare_request(Options& options) {
         throw Failure("--com-implement needs --com");
     }
     std::error_code error;
-    const fs::path base_caller_dir =
-        canonical_confined_path(options.caller_dir.empty() ? fs::current_path(error)
-                                                           : options.caller_dir);
+    const fs::path base_caller_dir = canonical_confined_path(
+        options.caller_dir.empty() ? fs::current_path(error) : options.caller_dir);
     for (const std::string& entry : options.env_includes) {
         std::string env_err;
         const auto resolved =
@@ -4157,9 +4157,17 @@ PreparedRequest prepare_request(Options& options) {
         arguments.push_back("-D" + define);
     }
     PreparedRequest req{
-        target, base_caller_dir, raw_header_spec, header, std::move(roots),
-        std::move(bound), std::move(system_roots), std::move(arguments),
-        options_digest(options), {}, {},
+        target,
+        base_caller_dir,
+        raw_header_spec,
+        header,
+        std::move(roots),
+        std::move(bound),
+        std::move(system_roots),
+        std::move(arguments),
+        options_digest(options),
+        {},
+        {},
     };
     if (!options.cache_dir.empty()) {
         const fs::path libclang_file = libclang_path();
@@ -4441,10 +4449,10 @@ int generate(Options options, const Overlay* overlay) {
              << "module = " << toml_quote(options.module) << "\n"
              << "clang = " << toml_quote(text(*clang, clang->clang_getClangVersion())) << "\n"
              << "key = "
-             << toml_quote(!cacheable
-                               ? std::string(64, '0')
-                               : (!request_key_override.empty() ? request_key_override
-                                                                : cache_key(options, roots, inputs)))
+             << toml_quote(!cacheable ? std::string(64, '0')
+                                      : (!request_key_override.empty()
+                                             ? request_key_override
+                                             : cache_key(options, roots, inputs)))
              << "\n"
              << "options = " << toml_quote(options_digest(options)) << "\n"
              << "output = " << toml_quote(text_digest(output)) << "\n";

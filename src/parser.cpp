@@ -1742,9 +1742,8 @@ class Parser {
         return idx + 1 < ts.size() && ts[idx].text == "@" && ts[idx + 1].text == "import_c";
     }
     bool is_const_import_c_at(size_t idx) const {
-        return idx + 4 < ts.size() && ts[idx].text == "const" &&
-               ts[idx + 1].kind == Token::Word && ts[idx + 2].text == "=" &&
-               ts[idx + 3].text == "@" && ts[idx + 4].text == "import_c";
+        return idx + 4 < ts.size() && ts[idx].text == "const" && ts[idx + 1].kind == Token::Word &&
+               ts[idx + 2].text == "=" && ts[idx + 3].text == "@" && ts[idx + 4].text == "import_c";
     }
     static bool valid_c_header_spec(std::string_view raw) {
         if (raw.empty()) {
@@ -1769,10 +1768,9 @@ class Parser {
         size_t pos_seg = 0;
         while (pos_seg < inner.size()) {
             const size_t next = inner.find('/', pos_seg);
-            const std::string_view seg =
-                next == std::string_view::npos
-                    ? inner.substr(pos_seg)
-                    : inner.substr(pos_seg, next - pos_seg);
+            const std::string_view seg = next == std::string_view::npos
+                                             ? inner.substr(pos_seg)
+                                             : inner.substr(pos_seg, next - pos_seg);
             if (seg.empty() || seg == "." || seg == "..") {
                 return false;
             }
@@ -3296,8 +3294,7 @@ class Parser {
         return p;
     }
     // One match arm's pattern (shared by `match` and the `if let` pattern form, D-C221).
-    template <typename Target>
-    void parse_variant_arm_pattern(Target& out) {
+    template <typename Target> void parse_variant_arm_pattern(Target& out) {
         out.span.start = peek().span.start;
         if (at("ok") || at("err")) {
             out.positional = true;
@@ -3415,7 +3412,8 @@ class Parser {
             arm.is_struct_pattern = true;
             arm.pattern = parse_match_pattern(arm.bindings);
             if (at("|")) {
-                s.fail("E0003", "alternative `|` patterns are not supported on tuple/struct patterns",
+                s.fail("E0003",
+                       "alternative `|` patterns are not supported on tuple/struct patterns",
                        peek().span);
             }
         } else {
@@ -4736,9 +4734,9 @@ class Parser {
                         take(); // `c`
                         Token header_tok;
                         const std::string header_spec = parse_c_header_spec(header_tok);
-                        std::string alias = eat("as")
-                                                ? identifier().text
-                                                : derive_c_import_alias(header_spec, header_tok.span);
+                        std::string alias =
+                            eat("as") ? identifier().text
+                                      : derive_c_import_alias(header_spec, header_tok.span);
                         auto end = need(";").span.end;
                         push_c_import(m, std::move(alias), header_spec, {declaration_start, end},
                                       std::move(conditions), public_import);

@@ -2302,7 +2302,8 @@ static bool same_package_units(const Program& program, size_t unit_a, size_t uni
 
 // L-OWN.8: unified call-site receiver-view resolution shared by borrow checking and diagnostics.
 // Same-package callers see package-inferred receiver views (falling back to explicit
-// `exported_receiver_view` when inactive); cross-package callers strictly see `exported_receiver_view`.
+// `exported_receiver_view` when inactive); cross-package callers strictly see
+// `exported_receiver_view`.
 static ResolvedCallReceiverView resolve_call_receiver_view(const Program& program,
                                                            const ReceiverViewLookup* receiver_views,
                                                            size_t current_unit, const Expr& call) {
@@ -2329,8 +2330,8 @@ static ResolvedCallReceiverView resolve_call_receiver_view(const Program& progra
     } else if (out.same_package && callee->inferred_receiver_view.active) {
         candidate = &callee->inferred_receiver_view;
     }
-    if (candidate && !(call.borrow_source == 0 && call.type.contains_borrow() &&
-                       candidate->entries.empty())) {
+    if (candidate &&
+        !(call.borrow_source == 0 && call.type.contains_borrow() && candidate->entries.empty())) {
         out.view = candidate;
     }
     return out;
@@ -2544,8 +2545,7 @@ class BorrowChecker {
     std::unordered_map<Root, int, RootHash>& root_scopes = tables.root_scopes;
     std::unordered_set<Root, RootHash>& temporary_resources = tables.temporary_resources;
     std::unordered_set<Root, RootHash>& temporary_roots = tables.temporary_roots;
-    std::unordered_map<Root, uint64_t, RootHash>& temporary_full_expr =
-        tables.temporary_full_expr;
+    std::unordered_map<Root, uint64_t, RootHash>& temporary_full_expr = tables.temporary_full_expr;
     uint64_t next_full_expr = 1;
     std::vector<uint64_t> active_full_exprs;
     std::unordered_map<Root, size_t, RootHash>& parameter_roots = tables.parameter_roots;
@@ -3258,8 +3258,8 @@ class BorrowChecker {
                     diagnostic_rules::fail(
                         source, diagnostic_rules::borrow_same_loan_store, span, rule,
                         "store-through-reference",
-                        "Keep the original borrow in this field or update the owner directly.",
-                        {}, {{"loan", *destination_loan, "the destination is borrowed here"}});
+                        "Keep the original borrow in this field or update the owner directly.", {},
+                        {{"loan", *destination_loan, "the destination is borrowed here"}});
                 }
                 diagnostic_rules::fail(
                     source, diagnostic_rules::borrow_same_loan_store, span, rule,
@@ -4412,9 +4412,9 @@ class BorrowChecker {
         Diagnostic diagnostic{"E0201", message, span, source.locate(span)};
         if (local.move_site.span.end > 0) {
             diagnostic.related.push_back(
-                {source.locate(local.move_site.span),
-                 local.move_site.inferred_capture ? "moved here (inferred move capture)"
-                                                  : "moved here"});
+                {source.locate(local.move_site.span), local.move_site.inferred_capture
+                                                          ? "moved here (inferred move capture)"
+                                                          : "moved here"});
         }
         source.fail(std::move(diagnostic));
     }
@@ -5149,8 +5149,7 @@ class BorrowChecker {
     }
     // Only the actual receiver's access can be attributed to the imported contract.
     // A nested expression inside an argument may fail for an unrelated reason.
-    void receiver_contract(Diagnostic& diagnostic, DiagnosticFacts& facts,
-                           const Expr* site) const {
+    void receiver_contract(Diagnostic& diagnostic, DiagnosticFacts& facts, const Expr* site) const {
         if (!site || !current_call || !receiver_views || current_call->dyn_slot != -1 ||
             current_call->args.empty() || !current_call->args.front()) {
             return;
@@ -5159,7 +5158,8 @@ class BorrowChecker {
         if (site != front && (front->args.empty() || site != front->args.front().get())) {
             return;
         }
-        const auto rv = resolve_call_receiver_view(program, receiver_views, current_unit, *current_call);
+        const auto rv =
+            resolve_call_receiver_view(program, receiver_views, current_unit, *current_call);
         const Function* method = rv.callee;
         const size_t unit = rv.callee_unit;
         if (!method || !method->receiver || rv.same_package || unit >= program.units.size() ||
@@ -5179,7 +5179,8 @@ class BorrowChecker {
             facts.origin.push_back({"contract", declaration->locate(span), contract_msg});
             diagnostic.related.emplace_back(declaration->locate(span), contract_msg);
         }
-        if (method->inferred_receiver_view.active && !method->inferred_receiver_view.entries.empty()) {
+        if (method->inferred_receiver_view.active &&
+            !method->inferred_receiver_view.entries.empty()) {
             const std::string suggested =
                 format_receiver_view(program, *method, method->inferred_receiver_view);
             if (!suggested.empty()) {
@@ -5187,9 +5188,9 @@ class BorrowChecker {
                                     suggested + "` on `self` of `" + method->name +
                                     "` to export its field-scoped borrow across packages";
                 facts.notes.push_back(fixit);
-                diagnostic.related.emplace_back(
-                    has_decl_loc ? declaration->locate(span) : source.locate(site->span),
-                    std::move(fixit));
+                diagnostic.related.emplace_back(has_decl_loc ? declaration->locate(span)
+                                                             : source.locate(site->span),
+                                                std::move(fixit));
             }
         }
     }
@@ -5310,14 +5311,17 @@ class BorrowChecker {
                     narrow_targets += info.borrowed_params[i];
                 }
             }
-            std::string note = "result may borrow " + all_inputs + " (default: every borrowed input); ";
+            std::string note =
+                "result may borrow " + all_inputs + " (default: every borrowed input); ";
             if (!narrow_targets.empty()) {
-                note += "write `from " + narrow_targets + "` on `" + info.callee_name + "` to narrow";
+                note +=
+                    "write `from " + narrow_targets + "` on `" + info.callee_name + "` to narrow";
             } else {
                 note += "write a `from` clause on `" + info.callee_name + "` to narrow";
             }
             facts.notes.push_back(std::move(note));
-            if (info.callee_unit < program.units.size() && program.units[info.callee_unit]->source) {
+            if (info.callee_unit < program.units.size() &&
+                program.units[info.callee_unit]->source) {
                 const auto* callee_src = program.units[info.callee_unit]->source;
                 if (info.callee_span.start < info.callee_span.end &&
                     info.callee_span.end <= callee_src->text.size()) {
@@ -6114,8 +6118,8 @@ class BorrowChecker {
                 {{"expression", e.span, "no tracked storage for this expression"}});
         }
     }
-    std::vector<Access> deref_places(const Expr& pointer_expr, const Type& referent_type,
-                                     Span span, State& state) {
+    std::vector<Access> deref_places(const Expr& pointer_expr, const Type& referent_type, Span span,
+                                     State& state) {
         auto value = expression(pointer_expr, state, true);
         std::vector<Access> result;
         // D1031: `*r` names only the pointer's own loans, not those its referent carries.
@@ -6127,9 +6131,10 @@ class BorrowChecker {
         }
         for (const auto& reference : value_refs) {
             const auto& loan = loans.at(static_cast<size_t>(reference.loan));
-            result.push_back({referent_path(loan, reference.loan), reference.permits,
-                              pointer_expr.type.form == Type::MutableReference && referent_mut(loan),
-                              value_refs.size() == 1});
+            result.push_back(
+                {referent_path(loan, reference.loan), reference.permits,
+                 pointer_expr.type.form == Type::MutableReference && referent_mut(loan),
+                 value_refs.size() == 1});
             add_parent(result.back(), reference.loan);
             if (loan.shared_record && referent_type.ref_struct()) {
                 deref_carried.emplace_back(result.back().path,
@@ -6788,8 +6793,9 @@ class BorrowChecker {
         const auto place = direct_field ? root->text + "." + e.text : root->text;
         const bool valid_span = e.span.start < e.span.end && e.span.end <= source.text.size();
         const std::string_view written =
-            valid_span ? std::string_view(source.text).substr(e.span.start, e.span.end - e.span.start)
-                       : std::string_view{};
+            valid_span
+                ? std::string_view(source.text).substr(e.span.start, e.span.end - e.span.start)
+                : std::string_view{};
         if (deref_root && written != place) {
             return;
         }
@@ -7584,19 +7590,22 @@ class BorrowChecker {
                     // D2.6 (L-OWN.3): canonicalize an implicit `&mut` place reborrow through
                     // `&mut` / `own` dereference (`self.conn`, `s.conn.bump()`) to `&mut *place`,
                     // evaluating the base once while keeping `arg->span` and receiver sites.
-                    const bool two_phase =
-                        argument_index + 1 < e.args.size() && !e.operands_first && !capture &&
-                        !e.store_into && !e.scoped_spawn && arg->type.element &&
-                        !arg->type.element->contains_borrow() &&
-                        !arg->type.element->contains_result();
+                    const bool two_phase = argument_index + 1 < e.args.size() &&
+                                           !e.operands_first && !capture && !e.store_into &&
+                                           !e.scoped_spawn && arg->type.element &&
+                                           !arg->type.element->contains_borrow() &&
+                                           !arg->type.element->contains_result();
                     ReborrowHolders holders{{}, argument_start, arg->span, arg.get()};
                     struct HolderScope {
                         ReborrowHolders*& active;
                         ReborrowHolders* previous;
-                        ~HolderScope() { active = previous; }
+                        ~HolderScope() {
+                            active = previous;
+                        }
                     } holder_scope{reborrow_holders, std::exchange(reborrow_holders, &holders)};
                     deref_carried.clear();
-                    const auto base_paths = deref_places(*arg, *arg->type.element, arg->span, state);
+                    const auto base_paths =
+                        deref_places(*arg, *arg->type.element, arg->span, state);
                     if (!state.reachable()) {
                         return result;
                     }
@@ -7631,8 +7640,8 @@ class BorrowChecker {
                             chain.push_back(at);
                         }
                         Path path{local_root(reborrow_root->symbol), {}};
-                        for (auto at = chain.rbegin();
-                             at != chain.rend() && !(*at)->union_member; ++at) {
+                        for (auto at = chain.rbegin(); at != chain.rend() && !(*at)->union_member;
+                             ++at) {
                             path.fields.push_back((*at)->field_indices[0]);
                         }
                         holder = Access{std::move(path), {}, true, true};
@@ -7743,8 +7752,9 @@ class BorrowChecker {
                     retain(state, narrowed);
                     argument = std::move(narrowed);
                     source_local = ignore_sym;
-                } else if (arg->type.interface_reference() && arg->type.element->fn_interface_once() &&
-                           arg->kind == Expr::Name && arg->link_name.empty()) {
+                } else if (arg->type.interface_reference() &&
+                           arg->type.element->fn_interface_once() && arg->kind == Expr::Name &&
+                           arg->link_name.empty()) {
                     // L7.4: passing `&mut FnOnce` moves its single-call right into the callee.
                     argument = expression(*arg, state, true);
                     if (state.reachable()) {
@@ -7910,8 +7920,8 @@ class BorrowChecker {
                         const size_t scope_param = function.parameters.size() - 1;
                         spawn_own_scope = true;
                         for (const auto& reference : scoped_receiver_refs) {
-                            const auto direct =
-                                direct_parameter(loans.at(static_cast<size_t>(reference.loan)).path);
+                            const auto direct = direct_parameter(
+                                loans.at(static_cast<size_t>(reference.loan)).path);
                             if (!direct || *direct != scope_param) {
                                 spawn_own_scope = false;
                                 break;
@@ -8157,8 +8167,7 @@ class BorrowChecker {
                         if (default_union_info) {
                             std::string source_param;
                             if (const auto src_it = loan_param_index.find(reference.loan);
-                                src_it != loan_param_index.end() &&
-                                src_it->second != SIZE_MAX) {
+                                src_it != loan_param_index.end() && src_it->second != SIZE_MAX) {
                                 const auto [callee_u, callee_fn] = receiver_views->callee(e);
                                 (void)callee_u;
                                 if (callee_fn && src_it->second < callee_fn->parameters.size() &&
@@ -8423,9 +8432,8 @@ class BorrowChecker {
             // R4d d1: `&T` -> `&I` keeps the operand's loans (the fat ref is the same borrow).
             // d4 slice 3 (D753): `own Env` -> `own Fn(..)` moves its operand in the same way.
             if (e.kind == Expr::Cast &&
-                (e.type.interface_reference() ||
-                 (e.type.form == Type::Owner && e.type.element &&
-                  e.type.element->form == Type::Interface))) {
+                (e.type.interface_reference() || (e.type.form == Type::Owner && e.type.element &&
+                                                  e.type.element->form == Type::Interface))) {
                 auto result = expression(*e.args[0], state);
                 if (state.reachable() && e.type.form == Type::MutableReference &&
                     e.type.interface_reference() && e.type.element->fn_interface_once() &&
@@ -8965,14 +8973,14 @@ class BorrowChecker {
                             const auto& field = s_it->second->fields[fi];
                             const Projection field_path{fi};
                             const auto mv = moved_at(local.moved_fields, field_path);
-                            const bool moved_out =
-                                mv != local.moved_fields.end() && mv->path == field_path &&
-                                mv->certain;
+                            const bool moved_out = mv != local.moved_fields.end() &&
+                                                   mv->path == field_path && mv->certain;
                             if (!moved_out && field.type.contains_linear()) {
-                                source.fail("E0208",
-                                            "'consume self;' cannot drop unconsumed linear field '" +
-                                                field.name + "'",
-                                            st.span);
+                                source.fail(
+                                    "E0208",
+                                    "'consume self;' cannot drop unconsumed linear field '" +
+                                        field.name + "'",
+                                    st.span);
                             }
                             if (!moved_out && field.type.contains_result()) {
                                 source.fail("E0301",
@@ -8998,7 +9006,8 @@ class BorrowChecker {
             }
             break;
         case Stmt::Defer:
-            // L7.7: registration executes nothing eagerly; body runs at exit edges in ForwardBuilder.
+            // L7.7: registration executes nothing eagerly; body runs at exit edges in
+            // ForwardBuilder.
             break;
         default:
             throw std::logic_error("internal error: control flow reached a simple statement");
@@ -9722,8 +9731,8 @@ class BorrowChecker {
     // including at overwrites and cancellation points.
     bool released_by_self_drop(int id, const Local& local) const {
         if (!function.linear_consumer || id != function.parameters.front().symbol ||
-            local.type.form != Type::Named || !local.type.traits || !local.type.traits->destructor ||
-            local.type.traits->enumeration) {
+            local.type.form != Type::Named || !local.type.traits ||
+            !local.type.traits->destructor || local.type.traits->enumeration) {
             return false;
         }
         const auto& fields = program.structures->at(local.type.name)->fields;

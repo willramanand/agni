@@ -21,7 +21,8 @@ struct Dependency {
     std::string git = {}, rev = {}, subdir = {};
     std::string git_rev_spec = {}, git_tag = {}, git_branch = {}, git_package = {},
                 resolved_tag = {};
-    // G0.2: registry dependency source fields (`foo = "^1.2"` or `{ version = ..., registry = ... }`).
+    // G0.2: registry dependency source fields (`foo = "^1.2"` or `{ version = ..., registry = ...
+    // }`).
     std::string registry = {}, registry_package = {}, archive_sha256 = {};
     // H5.3a slice 2: `features = [..]` / `default_features = false` of the requirement.
     std::vector<std::string> features = {};

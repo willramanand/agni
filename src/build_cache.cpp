@@ -334,7 +334,8 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
                 out += field.name + ':' + field.type.name.str();
                 if (field.has_default) {
                     out += "=default";
-                    const Structure* own = structure.instance_of ? structure.instance_of : &structure;
+                    const Structure* own =
+                        structure.instance_of ? structure.instance_of : &structure;
                     const std::string cname = default_constant_name(own->name, field.name);
                     for (const auto& u : program.units) {
                         if (u->module.name != own->module_name) {

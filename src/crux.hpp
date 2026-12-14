@@ -1171,8 +1171,9 @@ inline Caps Caps::combine(const Type& type, const Caps* element_caps, const Caps
             c.interior = type.traits->interior;
             c.borrows = type.traits->borrows;
             c.mutable_borrows = type.traits->mutable_borrows;
-            c.loan_drop = type.traits->borrows && (type.traits->destructor ||
-                                                   type.traits->loan_drop || type.traits->parametric);
+            c.loan_drop =
+                type.traits->borrows &&
+                (type.traits->destructor || type.traits->loan_drop || type.traits->parametric);
             c.share = type.traits->share;
             c.transfer = type.traits->transfer;
             c.reload_safe = type.traits->reload_safe;
@@ -2811,9 +2812,8 @@ struct Interface {
     Span doc = {};
     std::vector<BuiltinAnnotation> annotations = {};
     bool has_async_requirement() const {
-        return std::ranges::any_of(requirements, [](const Function& r) {
-            return r.async_function && !r.generator;
-        });
+        return std::ranges::any_of(
+            requirements, [](const Function& r) { return r.async_function && !r.generator; });
     }
 };
 // A module-level `static_assert(cond, "msg");` item: expr = the Call; span = annotations through

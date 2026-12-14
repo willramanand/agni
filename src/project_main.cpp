@@ -365,7 +365,8 @@ void check_c_import_lock(const cp::Package& package, const crux::TargetDescripti
     cp::record_c_import_lock(package.root, package, target.name, rows, true, extra_known_names);
 }
 
-// G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan (`import c` / `@import_c`),
+// G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan (`import c` /
+// `@import_c`),
 // `.clynx/cimport/` caching, and linker flags.
 struct ScannedCImportSite {
     std::string header_spec;
@@ -457,8 +458,7 @@ std::vector<fs::path> discover_vendor_stage_includes(const fs::path& pkg_root,
         push_stage(exe_dir / "vendor-stage");
         push_stage(exe_dir.parent_path() / "lib" / "crux" / "vendor");
     }
-    if (const auto env_stage = crux::clynx_env("VENDOR_STAGE");
-        env_stage && !env_stage->empty()) {
+    if (const auto env_stage = crux::clynx_env("VENDOR_STAGE"); env_stage && !env_stage->empty()) {
         push_stage(fs::path(*env_stage));
     }
     std::vector<fs::path> result;
@@ -518,8 +518,7 @@ std::vector<fs::path> collect_pkg_c_source_include_dirs(const cp::Package& pkg) 
         for (const auto& hdr : cs.headers) {
             crux::require_no_links(canon_base, hdr, "c-source header");
             const fs::path cand = crux::bind_c::canonical_confined_path(canon_base / hdr);
-            if (crux::bind_c::path_within_root(cand, canon_base) &&
-                fs::is_regular_file(cand, ec)) {
+            if (crux::bind_c::path_within_root(cand, canon_base) && fs::is_regular_file(cand, ec)) {
                 push_unique(cand.parent_path());
             }
         }
@@ -614,8 +613,8 @@ cp::CImportLock c_interop_lock_row(const std::string& lock_name, const fs::path&
     }
     const auto bytes = crux::read_bounded(cx_path, crux::bind_c::manifest_max_bytes);
     if (bytes.status != crux::BoundedRead::Ok) {
-        throw cp::Error("PKG0001", "[c-interop] cached module unreadable or too large: " +
-                                       cx_path.string());
+        throw cp::Error("PKG0001",
+                        "[c-interop] cached module unreadable or too large: " + cx_path.string());
     }
     return cp::CImportLock{
         lock_name,
@@ -695,63 +694,61 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
 
         // Enforce root-only pkg_config even if declared via target override.
         if (!is_root && !eff.pkg_config.empty()) {
-            throw cp::Error("PKG0001", "package " + pkg.name +
-                                           " [c-interop]: pkg_config is restricted to root package");
+            throw cp::Error("PKG0001",
+                            "package " + pkg.name +
+                                " [c-interop]: pkg_config is restricted to root package");
         }
 
         // Resolve package include_dirs, system_includes, library_dirs, overlay.
         // Only the resolved include/system-include subpaths are added to --confine (never full
         // ${ENV} roots, and never library_dirs or overlay).
-        auto resolve_paths_for_cfg = [&](const cp::CInteropConfig& cfg,
-                                         std::vector<fs::path>& inc_confine_out,
-                                         std::vector<fs::path>& inc_out,
-                                         std::vector<fs::path>& sys_inc_out,
-                                         std::vector<fs::path>& lib_dirs_out,
-                                         std::optional<fs::path>& overlay_out) {
-            auto push_confine_subpath = [&](const fs::path& sub) {
-                const fs::path canon = crux::bind_c::canonical_confined_path(sub);
-                if (!canon.empty() &&
-                    std::find(inc_confine_out.begin(), inc_confine_out.end(), canon) ==
-                        inc_confine_out.end()) {
-                    inc_confine_out.push_back(canon);
+        auto resolve_paths_for_cfg =
+            [&](const cp::CInteropConfig& cfg, std::vector<fs::path>& inc_confine_out,
+                std::vector<fs::path>& inc_out, std::vector<fs::path>& sys_inc_out,
+                std::vector<fs::path>& lib_dirs_out, std::optional<fs::path>& overlay_out) {
+                auto push_confine_subpath = [&](const fs::path& sub) {
+                    const fs::path canon = crux::bind_c::canonical_confined_path(sub);
+                    if (!canon.empty() && std::find(inc_confine_out.begin(), inc_confine_out.end(),
+                                                    canon) == inc_confine_out.end()) {
+                        inc_confine_out.push_back(canon);
+                    }
+                };
+                std::string rerr;
+                for (const auto& raw : cfg.include_dirs) {
+                    const auto resolved =
+                        crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
+                    if (!resolved) {
+                        throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                    }
+                    push_confine_subpath(*resolved);
+                    inc_out.push_back(*resolved);
+                }
+                for (const auto& raw : cfg.system_includes) {
+                    const auto resolved =
+                        crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
+                    if (!resolved) {
+                        throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                    }
+                    push_confine_subpath(*resolved);
+                    sys_inc_out.push_back(*resolved);
+                }
+                for (const auto& raw : cfg.library_dirs) {
+                    const auto resolved =
+                        crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
+                    if (!resolved) {
+                        throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                    }
+                    lib_dirs_out.push_back(*resolved);
+                }
+                if (!cfg.overlay.empty()) {
+                    const auto resolved = crux::bind_c::resolve_interop_path(
+                        pkg.root, cfg.overlay, is_root, rerr, nullptr);
+                    if (!resolved) {
+                        throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
+                    }
+                    overlay_out = *resolved;
                 }
             };
-            std::string rerr;
-            for (const auto& raw : cfg.include_dirs) {
-                const auto resolved =
-                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
-                if (!resolved) {
-                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
-                }
-                push_confine_subpath(*resolved);
-                inc_out.push_back(*resolved);
-            }
-            for (const auto& raw : cfg.system_includes) {
-                const auto resolved =
-                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
-                if (!resolved) {
-                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
-                }
-                push_confine_subpath(*resolved);
-                sys_inc_out.push_back(*resolved);
-            }
-            for (const auto& raw : cfg.library_dirs) {
-                const auto resolved =
-                    crux::bind_c::resolve_interop_path(pkg.root, raw, is_root, rerr, nullptr);
-                if (!resolved) {
-                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
-                }
-                lib_dirs_out.push_back(*resolved);
-            }
-            if (!cfg.overlay.empty()) {
-                const auto resolved = crux::bind_c::resolve_interop_path(
-                    pkg.root, cfg.overlay, is_root, rerr, nullptr);
-                if (!resolved) {
-                    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop]: " + rerr);
-                }
-                overlay_out = *resolved;
-            }
-        };
 
         auto resolve_links_for_cfg = [&](const cp::CInteropConfig& cfg,
                                          const std::vector<fs::path>& resolved_lib_dirs) {
@@ -900,10 +897,9 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                            prev.caller_dir == job.caller_dir);
                 if (!same_resolved || prev.cfg.defines != job.cfg.defines ||
                     prev.cfg.strip_prefix != job.cfg.strip_prefix ||
-                    prev.cfg.dylib_table != job.cfg.dylib_table ||
-                    prev.overlay != job.overlay) {
-                    throw cp::Error("PKG0001", "conflicting C import bindings for module '" +
-                                                   key + "' in package " + pkg.name);
+                    prev.cfg.dylib_table != job.cfg.dylib_table || prev.overlay != job.overlay) {
+                    throw cp::Error("PKG0001", "conflicting C import bindings for module '" + key +
+                                                   "' in package " + pkg.name);
                 }
                 return;
             }
@@ -971,10 +967,9 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                     }
                 }
             }
-            job.lock_name =
-                (is_root ? std::string("cinterop_")
-                         : ("cinterop_" + sanitize_pkg_id_for_dir(pkg_id) + "_")) +
-                alias;
+            job.lock_name = (is_root ? std::string("cinterop_")
+                                     : ("cinterop_" + sanitize_pkg_id_for_dir(pkg_id) + "_")) +
+                            alias;
             return job;
         };
 
@@ -989,8 +984,8 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                     sub_t = &tit->second;
                 }
             }
-            const cp::CInteropConfig merged_sub = merge_c_interop_config(
-                merge_c_interop_config(eff, &subcfg, true), sub_t, true);
+            const cp::CInteropConfig merged_sub =
+                merge_c_interop_config(merge_c_interop_config(eff, &subcfg, true), sub_t, true);
             if (!is_root && !merged_sub.pkg_config.empty()) {
                 throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop." + subname +
                                                "]: pkg_config is restricted to root package");
@@ -1025,8 +1020,8 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             }
         }
         for (const auto& site : scanned_sites) {
-            add_job(make_job(site.alias, "c::" + site.alias, site.header_spec, site.caller_dir,
-                             eff));
+            add_job(
+                make_job(site.alias, "c::" + site.alias, site.header_spec, site.caller_dir, eff));
         }
 
         // Execute / probe bind-c cache for each job and expose module to attach_c_imports.
@@ -1040,18 +1035,12 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
 
             // Construct bind-c argument list for request resolution and execution.
             std::vector<std::string> args{
-                "bind-c",
-                "--cimport",
-                "--header",
-                job.header_spec,
-                "--module",
-                cp::c_import_module_declaration(synth),
-                "--target",
-                target.name,
-                "--caller-dir",
-                job.caller_dir.string(),
-                "--cache-dir",
-                cache_dir.string(),
+                "bind-c",       "--cimport",
+                "--header",     job.header_spec,
+                "--module",     cp::c_import_module_declaration(synth),
+                "--target",     target.name,
+                "--caller-dir", job.caller_dir.string(),
+                "--cache-dir",  cache_dir.string(),
             };
             if (!is_root) {
                 args.emplace_back("--dependency");
@@ -1135,9 +1124,8 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             }
 
             if (locked && !allow_generate) {
-                hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
-                                                          req->target_profile, req->module,
-                                                          req->roots);
+                hit = crux::bind_c::probe_c_import_cache(
+                    req->paths, req->key_input, req->target_profile, req->module, req->roots);
                 if (!hit) {
                     throw cp::Error("PKG0007",
                                     "[c-interop] binding for '" + job.header_spec +
@@ -1165,11 +1153,11 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                     throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
                                                    job.header_spec + "' bind-c failed");
                 }
-                hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
-                                                          req->target_profile, req->module,
-                                                          req->roots);
+                hit = crux::bind_c::probe_c_import_cache(
+                    req->paths, req->key_input, req->target_profile, req->module, req->roots);
                 if (!hit) {
-                    throw cp::Error("PKG0002", "package " + pkg.name + " [c-interop] cache output "
+                    throw cp::Error("PKG0002", "package " + pkg.name +
+                                                   " [c-interop] cache output "
                                                    "missing after generation");
                 }
             }
@@ -1577,9 +1565,9 @@ struct Report {
         if (owners_listed) {
             std::cout << ",\"owners\":[";
             for (size_t i = 0; i < owners_list.size(); ++i) {
-                std::cout << (i ? "," : "") << "{\"github_login\":"
-                          << crux::json_string(owners_list[i].first) << ",\"added_at\":"
-                          << crux::json_string(owners_list[i].second) << '}';
+                std::cout << (i ? "," : "")
+                          << "{\"github_login\":" << crux::json_string(owners_list[i].first)
+                          << ",\"added_at\":" << crux::json_string(owners_list[i].second) << '}';
             }
             std::cout << ']';
         }
@@ -3224,8 +3212,7 @@ void help() {
         << title << " project tool " CRUX_COMPILER_VERSION "\n"
         << "  " << cli << " new DIRECTORY [--lib]\n"
         << "  " << cli << " migrate [--dry-run] [--manifest-path PATH] [--format json]\n"
-        << "  " << cli
-        << " add PKG[@VER] [VER] [--registry R] | ALIAS --path DIR | --git URL ...\n"
+        << "  " << cli << " add PKG[@VER] [VER] [--registry R] | ALIAS --path DIR | --git URL ...\n"
         << "  " << cli << " update [ALIAS] [--manifest-path PATH] [--offline]\n"
         << "  " << cli << " login [--registry R] [--device | --token [TOK]]\n"
         << "  " << cli << " logout [--registry R]\n"
@@ -3667,8 +3654,7 @@ int run_project(int argc, char** argv) {
         std::string git_url, git_rev, git_tag, git_branch, git_version, git_subdir, git_package;
         bool has_git_url = false, has_git_rev = false, has_git_tag = false, has_git_branch = false,
              has_git_version = false, has_git_subdir = false, has_git_package = false;
-        std::string registry_opt, login_token_val, yank_reason, owner_add_login,
-            owner_remove_login;
+        std::string registry_opt, login_token_val, yank_reason, owner_add_login, owner_remove_login;
         bool has_login_device = false, has_login_token = false, allow_dirty = false,
              yank_undo = false, owner_list = false;
         // RF2.d.5 (F-040): forwarded to cruxc; the flags win over `[lib]` deny-panic-from /
@@ -4129,8 +4115,8 @@ int run_project(int argc, char** argv) {
              report.command != "publish") ||
             (dry_run && apply_flag) ||
             (!registry_opt.empty() && report.command != "login" && report.command != "logout" &&
-             report.command != "publish" && report.command != "yank" &&
-             report.command != "owner" && report.command != "add") ||
+             report.command != "publish" && report.command != "yank" && report.command != "owner" &&
+             report.command != "add") ||
             ((has_login_device || has_login_token) && report.command != "login") ||
             (allow_dirty && report.command != "publish") ||
             ((yank_undo || !yank_reason.empty()) && report.command != "yank") ||
@@ -4176,9 +4162,9 @@ int run_project(int argc, char** argv) {
         if (report.offline &&
             (report.command == "login" || report.command == "yank" || report.command == "owner" ||
              (report.command == "publish" && !dry_run))) {
-            throw cp::Error("PKG0001", "--offline cannot be used with `" + report.command + "`" +
-                                           (report.command == "publish" ? " (without --dry-run)"
-                                                                        : ""));
+            throw cp::Error("PKG0001",
+                            "--offline cannot be used with `" + report.command + "`" +
+                                (report.command == "publish" ? " (without --dry-run)" : ""));
         }
         std::string effective_cache_dir = cache_dir;
         if (effective_cache_dir.empty()) {
@@ -4289,16 +4275,15 @@ int run_project(int argc, char** argv) {
         }
         if (report.command == "login") {
             if (!positional.empty() || (has_login_device && has_login_token)) {
-                throw cp::Error(
-                    "PKG0001", "login takes [--registry R] and at most one of --device | --token");
+                throw cp::Error("PKG0001",
+                                "login takes [--registry R] and at most one of --device | --token");
             }
             fs::path proj_root;
             try {
                 proj_root = cp::discover(manifest);
-            } catch (...) {
-            }
-            const auto cfg =
-                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            } catch (...) {}
+            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
+                                                         !report.offline);
             std::string who;
             if (has_login_token) {
                 std::string tok = login_token_val;
@@ -4332,8 +4317,7 @@ int run_project(int argc, char** argv) {
             fs::path proj_root;
             try {
                 proj_root = cp::discover(manifest);
-            } catch (...) {
-            }
+            } catch (...) {}
             const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, true, false);
             const bool removed = cp::remove_registry_token(cfg);
             if (!report.json && !report.quiet) {
@@ -4345,8 +4329,8 @@ int run_project(int argc, char** argv) {
         }
         if (report.command == "publish") {
             if (!positional.empty()) {
-                throw cp::Error("PKG0001",
-                                "publish takes no positional arguments (use [--dry-run] [--allow-dirty] [--registry R])");
+                throw cp::Error("PKG0001", "publish takes no positional arguments (use [--dry-run] "
+                                           "[--allow-dirty] [--registry R])");
             }
             const auto root = cp::discover(manifest);
             auto summary = cp::registry_publish(root, registry_opt, dry_run, allow_dirty);
@@ -4383,10 +4367,9 @@ int run_project(int argc, char** argv) {
             fs::path proj_root;
             try {
                 proj_root = cp::discover(manifest);
-            } catch (...) {
-            }
-            const auto cfg =
-                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            } catch (...) {}
+            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
+                                                         !report.offline);
             cp::registry_yank(cfg, pkg_name, ver, yank_undo, yank_reason);
             if (!report.json && !report.quiet) {
                 std::cout << (yank_undo ? "Unyanked " : "Yanked ") << pkg_name << "@" << ver
@@ -4440,10 +4423,9 @@ int run_project(int argc, char** argv) {
             fs::path proj_root;
             try {
                 proj_root = cp::discover(manifest);
-            } catch (...) {
-            }
-            const auto cfg =
-                cp::resolve_registry_config(proj_root, registry_opt, report.offline, !report.offline);
+            } catch (...) {}
+            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
+                                                         !report.offline);
             if (op == "list") {
                 report.owners_list = cp::registry_owners(cfg, pkg_name);
                 report.owners_listed = true;
@@ -4456,8 +4438,8 @@ int run_project(int argc, char** argv) {
             } else {
                 cp::registry_owner_mutate(cfg, pkg_name, target_login, op == "add");
                 if (!report.json && !report.quiet) {
-                    std::cout << (op == "add" ? "Added owner " : "Removed owner ")
-                              << target_login << " on " << pkg_name << "\n";
+                    std::cout << (op == "add" ? "Added owner " : "Removed owner ") << target_login
+                              << " on " << pkg_name << "\n";
                 }
             }
             report.emit(0);
@@ -4502,11 +4484,10 @@ int run_project(int argc, char** argv) {
                     {fs::path(), "", "", "", "", req_ver, "", pkg_spec, registry_opt, true},
                     report.locked, report.offline, logical_root);
             } else {
-                cp::add_dependency(
-                    root, positional[0],
-                    {path, git_url, git_rev, git_tag, git_branch, git_version, git_subdir,
-                     git_package, "", false},
-                    report.locked, report.offline, logical_root);
+                cp::add_dependency(root, positional[0],
+                                   {path, git_url, git_rev, git_tag, git_branch, git_version,
+                                    git_subdir, git_package, "", false},
+                                   report.locked, report.offline, logical_root);
             }
             report.graph = cp::resolve(root, report.locked, true, report.offline, logical_root);
             report.emit(0);
@@ -4665,10 +4646,10 @@ int run_project(int argc, char** argv) {
         const std::vector<std::string> eff_profile_chain =
             profile_chain.empty() ? std::vector<std::string>{release ? "release" : "dev"}
                                   : profile_chain;
-        const auto interop_build = prepare_c_interops(
-            *report.graph, *selected, feature_sets, eff_profile_chain, root, exe_dir,
-            interop_test_files, allow_interop_generate, report.locked, vendor,
-            report.command == "test");
+        const auto interop_build =
+            prepare_c_interops(*report.graph, *selected, feature_sets, eff_profile_chain, root,
+                               exe_dir, interop_test_files, allow_interop_generate, report.locked,
+                               vendor, report.command == "test");
         std::vector<cp::CImport> combined_synthetic_imports = cs_build.synthetic_c_imports;
         combined_synthetic_imports.insert(combined_synthetic_imports.end(),
                                           interop_build.entry_c_imports.begin(),
@@ -5822,8 +5803,8 @@ int run_project(int argc, char** argv) {
                         // features kept) that also depends on the root package under its package
                         // name, so a test imports the library by name (`import rhift;`) like a
                         // downstream consumer.
-                        auto graph = make_test_program_graph(*report.graph, file,
-                                                             import_alias, valid_import_alias);
+                        auto graph = make_test_program_graph(*report.graph, file, import_alias,
+                                                             valid_import_alias);
                         const auto destination =
                             tests_dir / (file.stem().string() + executable_suffix);
                         if (tty_progress) {
@@ -5991,8 +5972,8 @@ int run_project(int argc, char** argv) {
                     report.compiler.reset();
                 }
                 for (const auto& file : test_files) {
-                    auto test_graph = make_test_program_graph(*report.graph, file,
-                                                              import_alias, valid_import_alias);
+                    auto test_graph = make_test_program_graph(*report.graph, file, import_alias,
+                                                              valid_import_alias);
                     CompileResult res;
                     const int test_code = compile_into(test_graph, fs::path(), test_feature_sets,
                                                        false, false, false, res);
