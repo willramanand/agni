@@ -1,6 +1,8 @@
 # std::http async server (G5.1): single async-native transport over per-core shards
 
-> Status — proposed. Reviewed at `a1039fa80`.
+> Status — implemented. Reviewed at `6d5078379`.
+
+> **Shipped (G5.1 + G3.5 + G3.6):** Async-native `std::http::server` over per-core `OsReactor` + `LocalExecutor` shards (`AsyncHandler`, `AsyncWebSocket`, `std::http::client::AsyncClient`), cancel-safe async reads preserving the write half for graceful WebSocket `Close(1001)` (G3.5), and transport-derived per-request `Request.scheme` / `Request.is_secure` (G3.6) are implemented.
 
 Owner: G5.1 (`clynx-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6, G5.1). Builds directly on L10 / G5.A ([`async.md`](async.md), calls D1126-D1147) and supersedes the temporary hybrid compromises in [`http-perf.md`](http-perf.md) while keeping its zero-copy, coalesced-write, and sharded QUIC wins. Downstream consumer: `packages/weft` D14 (currently the sole framework consumer).
 

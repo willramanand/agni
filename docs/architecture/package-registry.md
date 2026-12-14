@@ -1,6 +1,8 @@
 # G0.2 Package Registry Service & Client Integration (`package-registry`)
 
-> Status — proposed. Reviewed at `6d79c3057`.
+> Status — implemented. Reviewed at `6d5078379`.
+
+> **Shipped:** Live at `https://pkg.willram.dev` (static index & archives at `https://static.pkg.willram.dev`). The Worker (`cairn/registry/`) runs **Hono + Drizzle ORM + D1 + R2** and serves a bundled **React 19 SPA** (`registry/web/`, Clynx Design System) via Cloudflare Workers Static Assets. See [registry/README.md](../../registry/README.md) for local dev, test, and deployment instructions.
 
 > Architecture and implementation specification for `cairn` toolchain G0.2 (`clynx` public package registry on Cloudflare Workers + R2 + D1, sparse index, scoped API tokens, `clynx publish` / `yank` / `owner` / `login`, and integration with the G0.1 SemVer resolver and `clynx.lock`).
 > Extends [tool-git-deps.md](tool-git-deps.md) (`src/git_source.{hpp,cpp}`, `src/project.{hpp,cpp}`, `src/project_main.cpp`).
@@ -19,23 +21,34 @@ G0.2 delivers an official Clynx package registry without putting application com
 ### 1.1 Subproject & R2 Object Layout
 
 ```text
-cairn/registry/                 # Cloudflare Worker project (TypeScript + Wrangler)
-  wrangler.toml                 # Worker routes, D1 binding DB, R2 binding STATIC_BUCKET
-  package.json                  # hono (or minimal typed router), fflate/streaming tar, vitest
+cairn/registry/                 # Cloudflare Worker (TypeScript + Hono + Drizzle ORM + Wrangler)
+  wrangler.jsonc                # Worker routes, D1 binding DB, R2 binding STATIC_BUCKET, ASSETS SPA
+  drizzle.config.ts             # Drizzle Kit config for D1 SQLite schema
+  package.json                  # hono, drizzle-orm, @noble/hashes, smol-toml, vitest
+  README.md                     # Local dev, test, and deploy workflow
   migrations/
     0001_init.sql               # D1 schema (users, tokens, packages, versions, owners, rate_limits, audit_log)
+    0002_oauth_client_state.sql # OAuth client state table
   src/
-    index.ts                    # Worker entry + routing
+    index.ts                    # Hono Worker entry + API/auth/web routing
+    schema.ts                   # Drizzle ORM D1 schema definitions
     auth.ts                     # GitHub OAuth + Device Flow + PKCE code exchange + Bearer SHA-256 verification
-    tar_validate.ts             # Bounded .tar.gz decompress + path/Windows/symlink checks + BLAKE3/SHA-256
-    sparse_index.ts             # D1 -> TS SemVer 2.0.0 sort + R2 head()/etagMatches CAS write
-    routes/
-      auth.ts                   # /auth/github/{start,callback}, /api/v1/auth/{exchange,device/*}
-      packages.ts               # PUT publish, POST yank/unyank, GET metadata
-      owners.ts                 # GET/POST/DELETE package owners
-      tokens.ts                 # OAuth-session-only POST/GET/DELETE API tokens + bearer self-revoke
+    publish.ts                  # Package publish, yank/unyank, and archive persistence
+    tar.ts                      # Bounded .tar.gz decompress + path/Windows/symlink checks
+    blake3.ts                   # Deterministic tree_checksum() BLAKE3 implementation
+    index_gen.ts                # D1 -> TS SemVer 2.0.0 sort + R2 head()/etagMatches CAS write
+    semver.ts                   # SemVer 2.0.0 parser & comparator
+    rate_limit.ts               # D1 fixed-window rate limiter
+    validate.ts                 # Package name, manifest, and input validation
+    web.ts                      # SPA browse/search/package-detail JSON API endpoints
+    types.ts                    # Worker Env & domain types
   test/
-    publish.test.ts             # @cloudflare/vitest-pool-workers Miniflare suite
+    auth.test.ts                # OAuth, PKCE, Device Flow, scoped bearer token tests
+    cli_parity.test.ts          # CLI/Worker hash and wire-format parity tests
+    lifecycle.test.ts           # Yank, unyank, and owner lifecycle tests
+    publish.test.ts             # @cloudflare/vitest-pool-workers Miniflare publish suite
+    web.test.ts                 # Web browse/search API tests
+  web/                          # React 19 SPA (Vite + Tailwind CSS + Clynx Design System)
 ```
 
 R2 bucket `clynx-pkg-static` (`https://static.pkg.willram.dev`) object keys:

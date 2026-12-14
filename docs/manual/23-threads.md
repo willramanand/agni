@@ -1,7 +1,10 @@
 # Threads: `std::thread`
 
 `thread::start(f)` runs the closure `f` on a new OS thread and returns a `JoinHandle<R>`;
-`(move handle).join()` waits for the thread and returns what `f` returned. `std::time::Duration`
+`(move handle).join()` waits for the thread and returns what `f` returned. For fire-and-forget or
+void-returning closures (`FnOnce(): void + Transfer`), `thread::spawn_void(f)` (alias for
+`thread::start_void(f)`, also on `thread::Builder.start_void(f)`) returns a `VoidJoinHandle` whose
+`.join()` waits without a dummy return value. `std::time::Duration`
 says how long `thread::sleep` blocks. Nothing here is linked unless a program imports it.
 
 ```crux run expect-exit=42
@@ -415,9 +418,13 @@ fn main(): u64 {
 ## Locks: `std::sync`
 
 `Mutex<T>` owns a `T` and lets one thread at a time reach it. `m.lock()` blocks until the
-calling thread holds the lock and returns a `MutexGuard<T>`: `get()` / `get_mut()` give the `T`,
-and dropping the guard unlocks. `m.with(f)` runs `f(&mut T)` under the lock. Threads share the
-mutex by borrowing it (a scoped thread) and need no `unsafe`:
+calling thread holds the lock and returns a `MutexGuard<T>`. `MutexGuard<T>` implements `Deref` and
+`DerefMut` (`Target = T`), so field access (`g.field`) and method calls (`g.method()`) dereference
+through the guard directly (`get()` / `get_mut()` give `&T` / `&mut T`, e.g. for primitive values),
+and dropping the guard unlocks. `RwLock<T>` allows concurrent readers (`read()` returning
+`RwLockReadGuard<T>`, implementing `Deref`) or one exclusive writer (`write()` returning
+`RwLockWriteGuard<T>`, implementing `Deref` and `DerefMut`). `m.with(f)` runs `f(&mut T)` under the
+lock. Threads share a lock by borrowing it (a scoped thread) and need no `unsafe`:
 
 ```crux run expect-exit=42
 module manual::threads_mutex;
@@ -457,6 +464,34 @@ fn main(): i32 {
 - Locking a mutex again on the thread that holds it deadlocks. There is no poisoning: a panic
   ends the whole program.
 - A guard borrows its mutex, so it cannot outlive it (`E0204`).
+
+```crux run expect-exit=42
+module manual::threads_rwlock_and_spawn_void;
+
+import std::sync::RwLock;
+import std::sync::arc::AtomicShared;
+import std::thread;
+
+struct Counter {
+    pub value: i32;
+}
+
+fn Counter.add(self: &mut Self, delta: i32) {
+    self.value += delta;
+}
+
+fn main(): i32 {
+    let shared = AtomicShared<RwLock<Counter>>.new(RwLock<Counter>.new(Counter { value: 10 }));
+    let writer = shared.clone();
+    let handle = thread::spawn_void(fn [move writer]() {
+        var w = writer.get().write();
+        w.add(32); // auto-derefs through `RwLockWriteGuard` (`DerefMut`)
+    });
+    (move handle).join();
+    let r = shared.get().read();
+    return r.value; // auto-derefs through `RwLockReadGuard` (`Deref`)
+}
+```
 
 `Condvar` lets a thread sleep until another changes the locked state. `cv.wait(&mut guard)`
 unlocks the guard's mutex, sleeps until `notify_one` / `notify_all`, and locks it again before it

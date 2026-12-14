@@ -144,7 +144,10 @@ fn main(): u32 {
 ```
 
 - `&array` where a `Slice<T>` is expected forms a shared view of the whole array; `&mut array` (of a `var`)
-  forms a `SliceMut<T>`.
+  forms a `SliceMut<T>`. The same view coercion applies to standard owned containers: `&ArrayList<T>`
+  coerces to `Slice<T>`, `&mut ArrayList<T>` coerces to `SliceMut<T>` (or `Slice<T>`), and `&String` /
+  `&mut String` coerce to `StringView`. Every coerced view borrows its container under the usual loan
+  rules (`E0202` if mutated while the view is live).
 - `x[start..end]` is the half-open subview `start..end` of an array or view; it traps (`P0006`) unless
   `start <= end <= len`. On a `var` array it gives a `SliceMut<T>`, which also passes where a `Slice<T>` is
   expected.

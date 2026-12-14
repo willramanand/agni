@@ -1,6 +1,8 @@
 # G0.3 Automatic C Header Interop (`c-import`)
 
-> Status — proposed. Reviewed at `5421a2f12`.
+> Status — implemented. Reviewed at `6d5078379`.
+
+> **Shipped (G0.3):** Native parser grammar for `import c "<header>" [as <alias>];` and `const <alias> = @import_c("<header>");` (`Import.c_header`, `ast_codec_version = 4`), declarative `[c-interop]` manifest configuration in `clynx.toml`, deterministic `.clynx/cimport/` caching, runtime `libclang` + `clang` AST fallback, and unified C-import scanning across `check`, `build`, `test`, and `clynx-lsp` are implemented.
 
 > Architecture and migration plan for source-level C header imports (`import c "header.h" as alias;` / `@import_c("header.h")`), declarative `[c-interop]` configuration in `clynx.toml`, Tier 1 `libclang` / AST translation, deterministic `.clynx/cimport/` caching, and migration of `stdlib` and `clynx-packages` C-FFI bindings.
 

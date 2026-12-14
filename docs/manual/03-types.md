@@ -647,7 +647,7 @@ fails `FormatOverflow` (D842). A hole is `{expr[,alignment][:format]}`:
 format is checked at compile time (`E0125`: unknown specifier, bad digits or alignment, a specifier on
 a hole of the wrong type). Integer output is .NET invariant-culture compatible
 (`tests/vectors/fmt_int.json`); float holes are covered in [Formatting](29-formatting.md).
-`std::string::String` also implements `fmt::Handler`, so `s.try_write($"...")` formats holes directly into a growable `String` (`fails AllocError`, with no fixed stack buffer ceiling or UTF-8 revalidation). User types opt into zero-allocation writer formatting via `fmt::Display` (`fn fmt(self: &Self, out: &mut Formatter): bool`), streaming directly into a `fmt::Buffer` (`buf.try_display(&v)`) or a `String` (`fmt::display_to(&v, &mut sink)`).
+`std::string::String` also implements `fmt::Handler`, so `s.try_write($"...")` formats holes directly into a growable `String` (`fails AllocError`, with no fixed stack buffer ceiling or UTF-8 revalidation), and `String.format($"...")` builds and returns a fresh `String` in one expression. User types opt into zero-allocation writer formatting via `fmt::Display` (`fn fmt(self: &Self, out: &mut Formatter): bool`), streaming directly into a `fmt::Buffer` (`buf.try_display(&v)`) or a `String` (`fmt::display_to(&v, &mut sink)`).
 
 ```crux run expect-exit=42
 module types::string_and_display;
@@ -674,13 +674,14 @@ fn Port.fmt(self: &Self, out: &mut Formatter): bool {
 fn main(): i32 {
     let ep = Port { host: String.from("db"), port: 5432 };
 
-    // 1. Direct interpolation into String (`String impl fmt::Handler`).
+    // 1. Direct interpolation into String (`String impl fmt::Handler` and `String.format`).
     var s = String.new();
     match s.try_write($"target={ep.host}:{ep.port,1}") {
         ok() => {},
         err(_) => { return 1; },
     }
-    if (s != "target=db:5432") { return 2; }
+    let formatted = String.format($"target={ep.host}:{ep.port,1}");
+    if (s != "target=db:5432" || formatted != s) { return 2; }
 
     // 2. Writer-based `Display` into `String` (zero intermediate buffer) and `fmt::Buffer`.
     var rendered = String.new();
@@ -823,7 +824,9 @@ operation appends whole scalars or validated bytes and `view()` never has to re-
 | `==` | with a view | with a view or another `String` |
 
 Functions that only read text (`String.from`, `push_str`, `env::var_os`, `out.write_str`, ..) accept any
-`Text`: a `StringView`, a literal or a `&String`, so `s.push_str(&other)` needs no `.view()`.
+`Text`: a `StringView`, a literal or a `&String`, so `s.push_str(&other)` needs no `.view()`. Likewise,
+`&String` and `&mut String` coerce directly to `StringView` wherever a `StringView` is expected,
+borrowing the string for the life of the view (`width(&s)` works without calling `.view()`).
 
 Allocation follows `ArrayList`: `String.new()` and `String.from(..)` use the system heap and `String.using(alloc)`
 takes an `AllocRef`. `new()` allocates nothing until the first push; `with_capacity(n)` and `reserve(n)` make room
@@ -847,7 +850,10 @@ fn main(): i32 {
     if (s != "h\u{e9}llo \u{1F600}" || s.len() != 11) {
         return 1;
     }
-    return (width(s.view()) as i32) + 31;   // `view()` borrows the string, no copy
+    if (width(&s) != s.view().byte_len()) {
+        return 2;
+    }
+    return (width(&s) as i32) + 31;         // `&String` coerces to `StringView`, no copy
 }
 ```
 

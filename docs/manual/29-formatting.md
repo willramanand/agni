@@ -1,9 +1,11 @@
 # Formatting text: `$".."` holes and `std::fmt`
 
 An interpolated literal `$"..{expr}.."` formats straight into a target: `io::println($"..")` writes to
-standard output, `buf.try_write($"..")` into a `std::fmt::Buffer` over caller storage. Nothing is
-allocated and no intermediate string is built: the compiler lowers each literal piece and each hole to
-one call on the target, left to right (spec: `docs/Crux_Language_Spec.md`).
+standard output, `buf.try_write($"..")` into a `std::fmt::Buffer` over caller storage, `s.try_write($"..")`
+appends into an existing `std::string::String`, and `String.format($"..")` allocates and returns a new
+`String`. For `io::println` and `Buffer`, nothing is allocated and no intermediate string is built: the
+compiler lowers each literal piece and each hole to one call on the target, left to right (spec:
+`docs/Crux_Language_Spec.md`).
 
 ## Holes
 
@@ -16,6 +18,9 @@ never reaches run time.
 | `f64`, `f32` | none = shortest round trip; `F[n]` = fixed, `n` fraction digits (`F` alone = `F2`) | `{x:F3}` | `3.142` |
 | `bool` | none | `{ok}` | `true` |
 | `char`, `StringView`, `String`, `fmt::Describe` types | none | `{name}` | the text |
+
+User types can also implement `std::fmt::Display` (`fn fmt(self: &Self, out: &mut Formatter): bool`)
+to stream directly into a `fmt::Buffer` (`buf.try_display(&v)`) or sink (`fmt::display_to(&v, &mut sink)`).
 
 `,n` pads with spaces to `n` characters, right-aligned; `,-n` left-aligns; nothing is ever truncated.
 
@@ -134,3 +139,32 @@ fn main(): i32 {
 The free functions behind the holes live in `std::string::float`: `format_f64` / `format_f32`
 (shortest, finite values) and `format_f64_fixed` / `format_f32_fixed` (`out` holds at least
 `fixed_len_bound(digits)` bytes).
+
+## Formatting into a `String`
+
+`String.format($"..")` returns a freshly allocated `String` directly from an interpolated literal, and
+`s.try_write($"..")` appends into an existing `String` (`fails AllocError`):
+
+```crux run expect-exit=42
+module formatting::string_format;
+
+import std::string::String;
+
+fn main(): i32 {
+    let host = "api";
+    let port: u16 = 8080;
+    let url = String.format($"https://{host}:{port}");
+    if (url != "https://api:8080") {
+        return 1;
+    }
+    var out = String.from("addr=");
+    match out.try_write($"{url}") {
+        ok() => {},
+        err(_) => { return 2; },
+    }
+    if (out != "addr=https://api:8080") {
+        return 3;
+    }
+    return 42;
+}
+```

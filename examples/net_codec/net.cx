@@ -11,22 +11,22 @@ pub enum DecodeError {
 }
 
 @meta::annotation("field")
-pub struct Bits {
+pub struct Bits impl Copy {
     pub bits: u8;
 }
 
 @meta::annotation("field")
-pub struct Quant {
+pub struct Quant impl Copy {
     pub bits: u8;
     pub min: f32;
     pub max: f32;
 }
 
 @meta::annotation("field")
-pub struct Skip {}
+pub struct Skip impl Copy {}
 
 @meta::annotation("field", "struct")
-pub struct Since {
+pub struct Since impl Copy {
     pub version: u16;
 }
 

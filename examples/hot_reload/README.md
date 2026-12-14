@@ -6,8 +6,8 @@ Demonstrates live dev-only code hot-reloading using `--lib reloadable` (`[lib] k
 ## Running
 
 ```powershell
-cruxc build guest.cx --lib reloadable --debug=full -o guest.dll
-cruxc build host.cx -o host.exe
+clynxc build guest.cx --lib reloadable --debug=full -o guest.dll
+clynxc build host.cx -o host.exe
 .\host.exe guest.dll
 ```
 

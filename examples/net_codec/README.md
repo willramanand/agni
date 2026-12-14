@@ -5,7 +5,7 @@ Demonstrates compile-time field iteration (`const for` over `meta::fields<T>()`)
 ## Building & Running
 
 ```powershell
-cruxc build main.cx -o net_codec.exe
+clynxc build main.cx -o net_codec.exe
 .\net_codec.exe
 ```
 

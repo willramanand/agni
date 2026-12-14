@@ -15,7 +15,7 @@ its block without checking what the allocator returned, which is why your own al
 | make room | `reserve(n)`, `try_reserve(n)`, `shrink_to_fit()` |
 | take out | `pop(): T?`, `remove(i): T`, `swap_remove(i): T`, `truncate(n)`, `clear()` |
 | read / write | `list[i]`, `list[i] = v`, `&mut list[i]` (bounds-checked, `P0006`) |
-| views, bulk | `list.as_slice()`, `list.as_mut_slice()` (any `T`), `extend_from_slice(&mut list, view)` (`T: Copy`) |
+| views, bulk | `&list` / `list.as_slice()`, `&mut list` / `list.as_mut_slice()` (any `T`), `extend_from_slice(&mut list, view)` (`T: Copy`) |
 | compare | `a == b`, `a != b` (`T: ops::Eq`) |
 
 The operations that grow the block come in pairs: the plain form stops the program when the allocator
@@ -35,7 +35,8 @@ allocator as an `AllocRef` (chapter 14): `ArrayList.new()` uses the system heap,
 - `reserve(n)` / `try_reserve(n)` make room for `n` more, so a loop of pushes after it allocates
   nothing. `pop()` gives the last element back, or `null`.
 - `list[i]` / `list[i] = v` / `&mut list[i]` are bounds-checked (`P0006`). `list.as_slice()` /
-  `list.as_mut_slice()` give a view of all of them, for any element type.
+  `list.as_mut_slice()` give a view of all of them, for any element type; `&list` and `&mut list`
+  also coerce directly to `Slice<T>` and `SliceMut<T>` where a slice view is expected.
 - A view or element borrow borrows the list, so a push while one lives is `E0202` (the push may
   move the block).
 - Dropping the list drops each element once, first to last, then frees the block. A zero-sized
@@ -70,7 +71,7 @@ fn main(): i32 {
     if (xs.len() != 7 || last != 8) {
         return 1;
     }
-    return total(xs.as_slice()) + 5;
+    return total(&xs) + 5;                  // `&ArrayList<T>` coerces to `Slice<T>`
 }
 ```
 

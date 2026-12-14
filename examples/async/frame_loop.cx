@@ -137,15 +137,15 @@ ref struct CounterWait {
     registration: task::Registration?;
 }
 
-fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
+fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
     if (self.counter.load() >= self.target) {
         self.registration = null;
-        return task::Poll<io::Error?>.ready { value: null };
+        return task::Poll<io::IoError?>.ready { value: null };
     }
     reset(self.event);
     if (self.counter.load() >= self.target) {
         self.registration = null;
-        return task::Poll<io::Error?>.ready { value: null };
+        return task::Poll<io::IoError?>.ready { value: null };
     }
     // A fired registration is spent; drop it before watching again (epoll refuses a second add).
     self.registration = null;
@@ -159,18 +159,18 @@ fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> 
             self.registration = move r;
         },
         err(error) => {
-            return task::Poll<io::Error?>.ready { value: error };
+            return task::Poll<io::IoError?>.ready { value: error };
         },
     }
-    return task::Poll<io::Error?>.pending;
+    return task::Poll<io::IoError?>.pending;
 }
 
 /// Rhift `FenceWait`: ready once the GPU finished submission `target`.
 ref struct FenceWait impl task::Operation {
     wait: CounterWait;
 }
-type FenceWait.Output = io::Error?;
-fn FenceWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
+type FenceWait.Output = io::IoError?;
+fn FenceWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
     return self.wait.poll(cx);
 }
 
@@ -190,8 +190,8 @@ fn fence_wait(timeline: &Timeline, event: &wait::WaitHandle, target: u64): Fence
 ref struct PresentWait impl task::Operation {
     wait: CounterWait;
 }
-type PresentWait.Output = io::Error?;
-fn PresentWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {
+type PresentWait.Output = io::IoError?;
+fn PresentWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
     return self.wait.poll(cx);
 }
 
