@@ -373,7 +373,7 @@ uses that lock and builds only that member and what it depends on.
 
 ### Package Registry (`[registries]`)
 
-Dependencies can also resolve from a sparse HTTP package registry (default `https://pkg.willram.dev`, configurable under `[registries]` in `<config_dir>/config.toml` or `.clynx/config.toml`; see [package-registry.md](../architecture/package-registry.md)):
+Dependencies can also resolve from a sparse HTTP package registry (default `https://pkg.willram.dev`, configurable under `[registries]` in `<config_dir>/config.toml` or `.clynx/config.toml`; see `docs/architecture/package-registry.md`):
 
 ```toml
 [registries]
