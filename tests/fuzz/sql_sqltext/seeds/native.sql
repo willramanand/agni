@@ -1,1 +1,0 @@
-SELECT $1, $2 FROM t WHERE x = $1 AND y = $12

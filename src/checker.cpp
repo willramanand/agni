@@ -14643,11 +14643,11 @@ class Checker {
         if (t.form != Type::Named || !program.structures) {
             return nullptr;
         }
-        const auto s = program.structures->find(t.name);
-        if (s == program.structures->end()) {
+        const auto it = program.structures->find(t.name);
+        if (it == program.structures->end()) {
             return nullptr;
         }
-        const Structure* st = s->second;
+        const Structure* st = it->second;
         const Structure* root = st->instance_of ? st->instance_of : st;
         if (root->module_name == "std.collection.array_list" && root->name == "ArrayList" &&
             st->instance_args.size() == 1) {
