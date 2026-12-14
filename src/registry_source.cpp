@@ -5,12 +5,14 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+// clang-format off
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
 #include <aclapi.h>
 #include <bcrypt.h>
 #include <shellapi.h>
-#include <windows.h>
-#include <winsock2.h>
-#include <ws2tcpip.h>
+// clang-format on
 #else
 #include <arpa/inet.h>
 #include <cerrno>
