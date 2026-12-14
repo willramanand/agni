@@ -2003,6 +2003,25 @@ class X64Asm {
         emit8(0x5AU);
         modrm_rr(dst, src);
     }
+    // x87 FPU load/store for 3- and 4-float aggregate returns (LLVM RetCC_X86_64_C ST0/ST1).
+    void x87_fld(bool is_f64, Reg base, int32_t disp) {
+        rex(false, 0, 0, base);
+        emit8(is_f64 ? 0xDDU : 0xD9U);
+        modrm_mem(0, base, disp);
+    }
+    void x87_fstp(bool is_f64, Reg base, int32_t disp) {
+        rex(false, 0, 0, base);
+        emit8(is_f64 ? 0xDDU : 0xD9U);
+        modrm_mem(3, base, disp);
+    }
+    void x87_fldz() {
+        emit8(0xD9U);
+        emit8(0xEEU);
+    }
+    void x87_fstp_st0() {
+        emit8(0xDDU);
+        emit8(0xD8U);
+    }
 
   private:
     struct Fixup {
@@ -2197,46 +2216,61 @@ AbiReturnPlan plan_return_abi(const IrTypes& types, const Callee& callee) {
         plan.leaves.push_back({callee.result, 0, is_fp_type(callee.result), 0});
         return plan;
     }
-    if (callee.result->kind == IrTypeNode::Struct) {
-        const auto* fields = types.fields(callee.result);
-        if (!fields) {
-            unsupported("opaque struct return");
-        }
-        if (fields->empty()) {
-            plan.is_void = true;
-            return plan;
-        }
+    if (callee.result->kind == IrTypeNode::Struct || callee.result->kind == IrTypeNode::Array) {
         plan.is_void = false;
         plan.is_struct = true;
         uint8_t int_idx = 0;
         uint8_t fp_idx = 0;
-        for (size_t i = 0; i < fields->size(); ++i) {
-            const IrType ft = (*fields)[i];
-            if (IrTypes::is_align_marker(ft)) {
-                continue;
+        auto collect_ret = [&](auto& self, IrType t, uint64_t base_off) -> void {
+            if (IrTypes::is_align_marker(t)) {
+                return;
             }
-            if (!is_scalar_type(ft)) {
-                unsupported("nested aggregate return not supported in fast_x64");
-            }
-            const uint64_t off = physical_field_offset(types, callee.result, i);
-            if (is_i128(ft)) {
+            if (is_i128(t)) {
                 if (int_idx + 2 > 3) {
                     unsupported("aggregate return with >3 int leaves -> LLVM fallback");
                 }
-                plan.leaves.push_back({types.i64(), off, false, int_idx++});
-                plan.leaves.push_back({types.i64(), off + 8, false, int_idx++});
-            } else if (is_fp_type(ft)) {
-                if (fp_idx >= 2) {
-                    unsupported("aggregate return with >2 float leaves -> LLVM fallback");
-                }
-                plan.leaves.push_back({ft, off, true, fp_idx++});
-            } else {
-                if (int_idx >= 3) {
-                    unsupported("aggregate return with >3 int leaves -> LLVM fallback");
-                }
-                plan.leaves.push_back({ft, off, false, int_idx++});
+                plan.leaves.push_back({types.i64(), base_off, false, int_idx++});
+                plan.leaves.push_back({types.i64(), base_off + 8, false, int_idx++});
+                return;
             }
-        }
+            if (is_scalar_type(t)) {
+                if (is_fp_type(t)) {
+                    if (fp_idx >= 4) {
+                        unsupported("aggregate return with >4 float leaves -> LLVM fallback");
+                    }
+                    plan.leaves.push_back({t, base_off, true, fp_idx++});
+                } else {
+                    if (int_idx >= 3) {
+                        unsupported("aggregate return with >3 int leaves -> LLVM fallback");
+                    }
+                    plan.leaves.push_back({t, base_off, false, int_idx++});
+                }
+                return;
+            }
+            if (t->kind == IrTypeNode::Struct) {
+                const auto* fields = types.fields(t);
+                if (!fields) {
+                    unsupported("opaque struct return");
+                }
+                for (size_t i = 0; i < fields->size(); ++i) {
+                    const IrType ft = (*fields)[i];
+                    if (IrTypes::is_align_marker(ft)) {
+                        continue;
+                    }
+                    self(self, ft, base_off + physical_field_offset(types, t, i));
+                }
+                return;
+            }
+            if (t->kind == IrTypeNode::Array) {
+                const uint64_t elem_sz = types.alloc_size(t->element);
+                for (uint64_t i = 0; i < t->length; ++i) {
+                    self(self, t->element, base_off + i * elem_sz);
+                }
+                return;
+            }
+            unsupported("unsupported return type in fast_x64");
+        };
+        collect_ret(collect_ret, callee.result, 0);
         if (plan.leaves.empty()) {
             plan.is_void = true;
         }
@@ -2266,10 +2300,6 @@ struct AbiCallPlan {
 
 // Plan register/stack assignments for all incoming/outgoing parameters of `callee`.
 AbiCallPlan plan_call_abi(const IrTypes& types, const Callee& callee, bool is_windows) {
-    if (callee.variadic && is_windows) {
-        // Win64 also needs floating-point arguments in the corresponding integer registers.
-        unsupported("Win64 variadic call not supported in fast_x64");
-    }
     AbiCallPlan plan;
     uint32_t p_idx = 0;
     auto expand_param = [&](IrType pt, const Attributes* attrs) {
@@ -2296,31 +2326,48 @@ AbiCallPlan plan_call_abi(const IrTypes& types, const Callee& callee, bool is_wi
             ++p_idx;
             return;
         }
-        if (pt->kind == IrTypeNode::Struct) {
-            const auto* fields = types.fields(pt);
-            if (!fields || fields->empty()) {
-                unsupported("empty/opaque struct parameter in fast_x64");
-            }
-            for (size_t i = 0; i < fields->size(); ++i) {
-                const IrType ft = (*fields)[i];
-                if (IrTypes::is_align_marker(ft)) {
-                    continue;
+        if (pt->kind == IrTypeNode::Struct || pt->kind == IrTypeNode::Array) {
+            auto collect_param = [&](auto& self, IrType t, uint64_t base_off) -> void {
+                if (IrTypes::is_align_marker(t)) {
+                    return;
                 }
-                if (!is_scalar_type(ft)) {
-                    unsupported("nested struct parameter in fast_x64");
-                }
-                const uint64_t off = physical_field_offset(types, pt, i);
-                if (is_i128(ft)) {
+                if (is_i128(t)) {
                     plan.leaves.push_back(
-                        {p_idx, off, types.i64(), false, false, false, false, 0, 0, 1});
+                        {p_idx, base_off, types.i64(), false, false, false, false, 0, 0, 1});
                     plan.leaves.push_back(
-                        {p_idx, off + 8, types.i64(), false, false, false, false, 0, 0, 2});
-                } else {
-                    plan.leaves.push_back({p_idx, off, ft, is_fp_type(ft),
-                                           ft->kind == IrTypeNode::Int && ft->bits == 1, false,
-                                           false, 0, 0, 0});
+                        {p_idx, base_off + 8, types.i64(), false, false, false, false, 0, 0, 2});
+                    return;
                 }
-            }
+                if (is_scalar_type(t)) {
+                    plan.leaves.push_back({p_idx, base_off, t, is_fp_type(t),
+                                           t->kind == IrTypeNode::Int && t->bits == 1, false, false,
+                                           0, 0, 0});
+                    return;
+                }
+                if (t->kind == IrTypeNode::Struct) {
+                    const auto* fields = types.fields(t);
+                    if (!fields) {
+                        unsupported("opaque struct parameter in fast_x64");
+                    }
+                    for (size_t i = 0; i < fields->size(); ++i) {
+                        const IrType ft = (*fields)[i];
+                        if (IrTypes::is_align_marker(ft)) {
+                            continue;
+                        }
+                        self(self, ft, base_off + physical_field_offset(types, t, i));
+                    }
+                    return;
+                }
+                if (t->kind == IrTypeNode::Array) {
+                    const uint64_t elem_sz = types.alloc_size(t->element);
+                    for (uint64_t i = 0; i < t->length; ++i) {
+                        self(self, t->element, base_off + i * elem_sz);
+                    }
+                    return;
+                }
+                unsupported("unsupported parameter type in fast_x64");
+            };
+            collect_param(collect_param, pt, 0);
             ++p_idx;
             return;
         }
@@ -3653,7 +3700,9 @@ class FastX64Sink final : public Sink {
             sym == "llvm.ctpop.i64" || sym == "llvm.ctpop.i128" || sym == "llvm.fshl.i8" ||
             sym == "llvm.fshl.i16" || sym == "llvm.fshl.i32" || sym == "llvm.fshl.i64" ||
             sym == "llvm.fshl.i128" || sym == "llvm.fshr.i8" || sym == "llvm.fshr.i16" ||
-            sym == "llvm.fshr.i32" || sym == "llvm.fshr.i64" || sym == "llvm.fshr.i128") {
+            sym == "llvm.fshr.i32" || sym == "llvm.fshr.i64" || sym == "llvm.fshr.i128" ||
+            sym == "llvm.abs.i8" || sym == "llvm.abs.i16" || sym == "llvm.abs.i32" ||
+            sym == "llvm.abs.i64" || sym == "llvm.abs.i128") {
             return;
         }
         unsupported("unsupported intrinsic: " + std::string(sym));
@@ -5104,6 +5153,30 @@ class FastX64Sink final : public Sink {
                 store_slot_gpr(inst.result, inst.type, RAX);
                 return;
             }
+            if (sym.starts_with("llvm.abs.i")) {
+                if (is_i128(inst.type)) {
+                    load_i128(inst.args[0], RAX, RDX);
+                    a.test_rr(8, RDX, RDX);
+                    const uint32_t done = a.new_label();
+                    a.jcc(CC_NS, done);
+                    a.xor_r32_r32(RCX, RCX);
+                    a.neg_r(8, RAX);
+                    a.adc_r64_r64(RDX, RCX);
+                    a.neg_r(8, RDX);
+                    a.bind(done);
+                    store_slot_i128(inst.result, RAX, RDX);
+                } else {
+                    const unsigned b = val_bytes(inst.type);
+                    load_scalar_gpr(inst.args[0], inst.type, RAX);
+                    a.test_rr(b, RAX, RAX);
+                    const uint32_t done = a.new_label();
+                    a.jcc(CC_NS, done);
+                    a.neg_r(b, RAX);
+                    a.bind(done);
+                    store_slot_gpr(inst.result, inst.type, RAX);
+                }
+                return;
+            }
             unsupported("unhandled intrinsic in emit: " + sym);
         };
 
@@ -5129,7 +5202,7 @@ class FastX64Sink final : public Sink {
                     (inst.callee.sret && leaf.param_index == 0)
                         ? types_.ptr()
                         : inst.callee.params[leaf.param_index - (inst.callee.sret ? 1 : 0)];
-                if (orig_ty->kind == IrTypeNode::Struct) {
+                if (orig_ty->kind == IrTypeNode::Struct || orig_ty->kind == IrTypeNode::Array) {
                     const auto& fv = fn.vals[decode_idx(arg)];
                     if (fv.kind == ValKind::Poison) {
                         a.xor_r32_r32(dst, dst);
@@ -5176,7 +5249,7 @@ class FastX64Sink final : public Sink {
                         ? types_.ptr()
                         : inst.callee.params[leaf.param_index - (inst.callee.sret ? 1 : 0)];
                 const bool is_f64 = leaf.type->kind == IrTypeNode::Double;
-                if (orig_ty->kind == IrTypeNode::Struct) {
+                if (orig_ty->kind == IrTypeNode::Struct || orig_ty->kind == IrTypeNode::Array) {
                     const auto& fv = fn.vals[decode_idx(arg)];
                     if (fv.kind == ValKind::Poison) {
                         a.xor_r32_r32(RAX, RAX);
@@ -5222,10 +5295,22 @@ class FastX64Sink final : public Sink {
                 }
             }
 
-            // 4. SysV variadic calls pass the XMM count in AL. Set it after all argument
-            // loads that can use RAX as scratch. An indirect target is already safe in R11.
+            // 4. Variadic call ABI fixups after all argument loads that can use RAX as scratch.
+            // An indirect target is already safe in R11.
             if (inst.callee.variadic) {
-                a.mov_imm64(RAX, call_plan.xmm_args);
+                if (is_windows_) {
+                    // Win64 variadic calls require FP register args in slots 0..3 to also be
+                    // mirrored into the corresponding integer registers (RCX, RDX, R8, R9).
+                    static constexpr Reg kWinInt[4] = {RCX, RDX, R8, R9};
+                    for (const auto& leaf : call_plan.leaves) {
+                        if (leaf.in_reg && leaf.is_fp && leaf.reg < 4) {
+                            a.mov_gpr_xmm(true, kWinInt[leaf.reg], static_cast<Xmm>(leaf.reg));
+                        }
+                    }
+                } else {
+                    // SysV variadic calls pass the XMM count in AL.
+                    a.mov_imm64(RAX, call_plan.xmm_args);
+                }
             }
             if (is_indirect) {
                 a.call_r(R11);
@@ -5233,22 +5318,36 @@ class FastX64Sink final : public Sink {
                 a.call_sym(lowering::symbol_of(inst.callee));
             }
 
-            // 5. Store return value into result slot
-            if (!call_ret_plan.is_void && inst.result != 0) {
-                static constexpr Reg kRetInt[3] = {RAX, RDX, RCX};
-                static constexpr Xmm kRetFp[2] = {XMM0, XMM1};
-                const int32_t base_disp = -fn.vals[inst.result].rbp_off;
-                for (const auto& leaf : call_ret_plan.leaves) {
-                    const int32_t d = base_disp + static_cast<int32_t>(leaf.offset);
-                    if (leaf.is_fp) {
-                        a.movfp_store(leaf.type->kind == IrTypeNode::Double, RBP, d,
-                                      kRetFp[leaf.reg_idx]);
-                    } else {
-                        const Reg r = kRetInt[leaf.reg_idx];
-                        if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 1) {
-                            a.and_r64_imm32(r, 1);
+            // 5. Store return value into result slot (and always pop any x87 return leaves).
+            if (!call_ret_plan.is_void) {
+                if (inst.result != 0) {
+                    static constexpr Reg kRetInt[3] = {RAX, RDX, RCX};
+                    static constexpr Xmm kRetFp[2] = {XMM0, XMM1};
+                    const int32_t base_disp = -fn.vals[inst.result].rbp_off;
+                    for (const auto& leaf : call_ret_plan.leaves) {
+                        const int32_t d = base_disp + static_cast<int32_t>(leaf.offset);
+                        if (leaf.is_fp) {
+                            if (leaf.reg_idx < 2) {
+                                a.movfp_store(leaf.type->kind == IrTypeNode::Double, RBP, d,
+                                              kRetFp[leaf.reg_idx]);
+                            } else {
+                                // reg_idx 2 = ST(0), reg_idx 3 = ST(1); forward iteration pops
+                                // ST(0) first, then ST(1).
+                                a.x87_fstp(leaf.type->kind == IrTypeNode::Double, RBP, d);
+                            }
+                        } else {
+                            const Reg r = kRetInt[leaf.reg_idx];
+                            if (leaf.type->kind == IrTypeNode::Int && leaf.type->bits == 1) {
+                                a.and_r64_imm32(r, 1);
+                            }
+                            a.store_mem(val_bytes(leaf.type), RBP, d, r);
                         }
-                        a.store_mem(val_bytes(leaf.type), RBP, d, r);
+                    }
+                } else {
+                    for (const auto& leaf : call_ret_plan.leaves) {
+                        if (leaf.is_fp && leaf.reg_idx >= 2) {
+                            a.x87_fstp_st0();
+                        }
                     }
                 }
             }
@@ -6236,13 +6335,15 @@ class FastX64Sink final : public Sink {
                             for (const auto& leaf : ret_plan.leaves) {
                                 const int32_t d = -fv.rbp_off + static_cast<int32_t>(leaf.offset);
                                 if (leaf.is_fp) {
-                                    if (fv.kind == ValKind::Poison) {
-                                        a.xor_r32_r32(R10, R10);
-                                        a.mov_xmm_gpr(leaf.type->kind == IrTypeNode::Double,
-                                                      kRetFp[leaf.reg_idx], R10);
-                                    } else {
-                                        a.movfp_load(leaf.type->kind == IrTypeNode::Double,
-                                                     kRetFp[leaf.reg_idx], RBP, d);
+                                    if (leaf.reg_idx < 2) {
+                                        if (fv.kind == ValKind::Poison) {
+                                            a.xor_r32_r32(R10, R10);
+                                            a.mov_xmm_gpr(leaf.type->kind == IrTypeNode::Double,
+                                                          kRetFp[leaf.reg_idx], R10);
+                                        } else {
+                                            a.movfp_load(leaf.type->kind == IrTypeNode::Double,
+                                                         kRetFp[leaf.reg_idx], RBP, d);
+                                        }
                                     }
                                 } else {
                                     const Reg dst = kRetInt[leaf.reg_idx];
@@ -6254,6 +6355,20 @@ class FastX64Sink final : public Sink {
                                             leaf.type->bits == 1) {
                                             a.and_r64_imm32(dst, 1);
                                         }
+                                    }
+                                }
+                            }
+                            // Push x87 return leaves in reverse order (reg_idx 3 -> ST(1),
+                            // then reg_idx 2 -> ST(0)) to match LLVM RetCC_X86_64_C.
+                            for (auto it = ret_plan.leaves.rbegin(); it != ret_plan.leaves.rend();
+                                 ++it) {
+                                if (it->is_fp && it->reg_idx >= 2) {
+                                    if (fv.kind == ValKind::Poison) {
+                                        a.x87_fldz();
+                                    } else {
+                                        const int32_t d =
+                                            -fv.rbp_off + static_cast<int32_t>(it->offset);
+                                        a.x87_fld(it->type->kind == IrTypeNode::Double, RBP, d);
                                     }
                                 }
                             }
