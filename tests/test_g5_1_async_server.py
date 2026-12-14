@@ -157,9 +157,15 @@ async fn AppHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response
     discard self.req_count.get().fetch_add_wrapping(1);
     let path = (*ex).req.uri.path.view();
     if (path == "/hello") {
+        if ((*ex).req.scheme != .http || (*ex).req.is_secure) {
+            return http::Response.text(500, "bad-plain-h1-scheme");
+        }
         return http::Response.text(200, "hello-async");
     }
     if (path == "/proto") {
+        if ((*ex).req.scheme != .https || !(*ex).req.is_secure) {
+            return http::Response.text(500, "bad-tls-scheme");
+        }
         if ((*ex).req.version_major == 2) {
             return http::Response.text(200, "h2");
         }
@@ -527,6 +533,7 @@ fn test_async_tls_h1_and_h2_client() {
 
 struct AsyncWsEchoHandler impl http::AsyncHandler {
     entered: sync::AtomicShared<Atomic<bool>>;
+    expect_tls: bool;
     server_limits: http::ServerLimits;
 }
 
@@ -537,6 +544,11 @@ async fn AsyncWsEchoHandler.handle(self: &Self, ex: &mut http::Exchange): http::
             return http::Response.problem(400, "Bad Request", e.description());
         },
     };
+    assert((*ex).req.is_secure == self.expect_tls, "ws req.is_secure");
+    assert(
+        (*ex).req.scheme == if (self.expect_tls) { http::Scheme.wss } else { http::Scheme.ws },
+        "ws req.scheme"
+    );
     self.entered.get().store_explicit(true, .release);
 
     while (true) {
@@ -606,6 +618,7 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
     let app = sync::AtomicShared.new(
         AsyncWsEchoHandler {
             entered: entered.clone(),
+            expect_tls: use_tls,
             server_limits: lim,
         }
     );

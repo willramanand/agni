@@ -1461,6 +1461,50 @@ if(BUILD_TESTING)
   add_test(NAME l7-2-deref COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_2_deref.py"
     "$<TARGET_FILE:clynxc>" "$<TARGET_FILE:clynx>")
   set_tests_properties(l7-2-deref PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g0-14-16-2-6-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_14_g0_16_g2_6_std.py")
+  set_tests_properties(g0-14-16-2-6-std PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BIN=$<TARGET_FILE:clynxc>")
+  add_test(NAME g2-7-data-formats COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g2_7_data_formats.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g2-7-data-formats PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g5-1-http-core COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g5_1_http_core.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g5-1-http-core PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g5-1-async-server COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g5_1_async_server.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g5-1-async-server PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g0-3-c-import COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_c_import.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g0-3-c-import PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g0-3-c-import-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_c_import_project.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g0-3-c-import-project PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g0-3-vendor-bindings COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_vendor_bindings.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g0-3-vendor-bindings PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME registry-cli COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_cli.py")
+  set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME p1-deferred-static-assert COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p1_deferred_static_assert.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(p1-deferred-static-assert PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME fable-std-ergonomics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_ergonomics.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(fable-std-ergonomics PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME fable-std-clone COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_clone.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(fable-std-clone PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME fable-std-display COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_display.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(fable-std-display PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME fable-lang-ergonomics-1 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_lang_ergonomics_1.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(fable-lang-ergonomics-1 PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME g0-compiler-batch2-bugs COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_batch2_bugs.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(g0-compiler-batch2-bugs PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME fable-lang-ergonomics-3 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_lang_ergonomics_3.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(fable-lang-ergonomics-3 PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

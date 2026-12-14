@@ -530,9 +530,11 @@ async fn run_case_b(pair: &TlsCtxPair, canceller: task::Canceller): i32 {
     let core = PipeCore.new();
     let cli_pipe = PipeStream { core: core.clone(), is_client: true };
     let srv_pipe = PipeStream { core: core.clone(), is_client: false };
+    // Run the server task under `task::shield` so cancelling the client's scope doesn't abort
+    // `srv.read` via G3.5 cancel-safe reads before the client's shielded `close_notify` lands.
     let (cr, sr) = await task::join(
         run_client_cancelled_shielded(&pair.cli, move cli_pipe, move canceller),
-        server_expect_clean_eof(&pair.srv, move srv_pipe, 4, 112),
+        task::shield(server_expect_clean_eof(&pair.srv, move srv_pipe, 4, 112)),
     );
     if (cr != 0) { return cr; }
     if (sr != 0) { return 200 + sr; }

@@ -1947,5 +1947,11 @@ pub async fn AsyncClient.post_json<T: json_typed::Encode>(
     url: StringView,
     val: &T
 ): ClientResponse fails HttpError {
-    return await self.send(ClientRequest.post(url).body_json<T>(val));
+    let req = match ClientRequest.post(url).body_json<T>(val) {
+        ok(r) => move r,
+        err(e) => {
+            return err(HttpError.with_detail(.invalid_request, e.description()));
+        },
+    };
+    return await self.send(move req);
 }

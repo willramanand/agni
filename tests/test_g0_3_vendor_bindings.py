@@ -57,13 +57,107 @@ def find_vendor_cache() -> Path:
     raise RuntimeError("vendor-cache directory not found")
 
 
+def find_existing_stage() -> Path | None:
+    cands: list[Path] = []
+    if env_root := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT"):
+        cands.append(Path(env_root))
+    cands.extend(
+        (
+            REPO / "build-release" / "vendor-stage",
+            Path("C:/repos/cairn/build-release/vendor-stage"),
+        )
+    )
+    for cand in cands:
+        if cand.is_dir() and all((cand / lib / "ARCHIVES").is_file() for lib in STD_VENDOR_LIBS):
+            return cand
+    return None
+
+
+def stage_headers_from_stage(stage_root: Path, cache: Path, built: Path) -> Path:
+    import re
+    nm = vendor_c.find_tool(None, ["llvm-nm"])
+    windows = os.name == "nt"
+    for lib in STD_VENDOR_LIBS:
+        include = built / lib / "include"
+        if include.is_dir():
+            continue
+        directory = vendor_c.lib_dir(lib)
+        manifest = vendor_c.read_manifest(directory)
+        recipe = vendor_c.read_recipe(directory)
+        tarball = vendor_c.cached_tarball(cache, manifest)
+        if not vendor_c.verified_cache_hit(tarball, manifest):
+            raise RuntimeError(f"{lib} missing from vendor-cache {cache}")
+        src = built / lib / "src"
+        vendor_c.safe_extract(tarball, src, manifest["archive_root"], only_paths=recipe.get("extract_paths"))
+        vendor_c.generate(recipe, src, windows)
+        prefix = vendor_c.symbol_prefix(manifest)
+        archives = [
+            line.strip()
+            for line in (stage_root / lib / "ARCHIVES").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        globals_: set[str] = set()
+        for ar_name in archives:
+            for sym in vendor_c.archive_symbols(nm, stage_root / lib / ar_name, "--defined-only"):
+                if sym.startswith(prefix):
+                    globals_.add(sym.removeprefix(prefix))
+                elif (
+                    vendor_c.CXX_SYMBOL.match(sym)
+                    and not vendor_c.STD_DEFINED.match(sym)
+                    and not vendor_c.CXX_ABI_HELPER.match(sym)
+                ):
+                    ident = vendor_c.cxx_global_identifier(sym)
+                    if ident and ident.startswith(prefix):
+                        globals_.add(ident.removeprefix(prefix))
+        public_paths = vendor_c.public_headers(recipe, src)
+        public_names = vendor_c.public_symbols(globals_, [path for path, _ in public_paths])
+        patterns = [re.compile(p) for p in recipe.get("public_symbol_patterns", [])]
+        public_names |= {name for name in globals_ if any(p.match(name) for p in patterns)}
+        tag = manifest["name"].replace("-", "_")
+        header_name = f"crux_{tag}_prefix.h"
+        include.mkdir(parents=True, exist_ok=True)
+        (include / header_name).write_text(
+            vendor_c.prefix_header(public_names, prefix, f"CRUX_{tag.upper()}_PREFIX_H"),
+            encoding="utf-8",
+            newline="\n",
+        )
+        for path, installed in public_paths:
+            text = path.read_text(encoding="utf-8")
+            text = re.sub(
+                r"(?m)^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(\w+)[ \t]*$",
+                lambda m: f"/* crux: {m.group(1)} renamed by {header_name} */"
+                if m.group(1) == m.group(2) and m.group(1) in public_names
+                else m.group(0),
+                text,
+            )
+            dst = include / installed
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(f'#include "{header_name}"\n' + text, encoding="utf-8", newline="\n")
+    return built
+
+
 def find_built_root(work: Path) -> Path:
-    local = REPO / "build-release" / "vendor-built"
-    if local.is_dir() and all((local / lib / "include").is_dir() for lib in STD_VENDOR_LIBS):
-        return local
+    cands: list[Path] = []
+    if env_root := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT"):
+        p = Path(env_root)
+        # Accept either a vendor-built root or a sibling directory under build-release.
+        cands.append(p)
+        if p.name == "vendor-stage":
+            cands.append(p.parent / "vendor-built")
+    cands.extend(
+        (
+            REPO / "build-release" / "vendor-built",
+            Path("C:/repos/cairn/build-release/vendor-built"),
+        )
+    )
+    for cand in cands:
+        if cand.is_dir() and all((cand / lib / "include").is_dir() for lib in STD_VENDOR_LIBS):
+            return cand
     cache = find_vendor_cache()
     built = work / "vendor-built"
     built.mkdir(parents=True, exist_ok=True)
+    if existing_stage := find_existing_stage():
+        return stage_headers_from_stage(existing_stage, cache, built)
     env = vendor_c.msvc_environment()
     for lib in STD_VENDOR_LIBS:
         if not (built / lib / "include").is_dir():
@@ -76,12 +170,8 @@ def find_built_root(work: Path) -> Path:
 
 
 def find_vendor_stage(built_root: Path, work: Path) -> Path:
-    for cand in (
-        REPO / "build-release" / "vendor-stage",
-        Path("C:/repos/cairn/build-release/vendor-stage"),
-    ):
-        if cand.is_dir() and all((cand / lib / "ARCHIVES").is_file() for lib in STD_VENDOR_LIBS):
-            return cand
+    if existing := find_existing_stage():
+        return existing
     stage = work / "vendor-stage"
     stage.mkdir(parents=True, exist_ok=True)
     for lib in STD_VENDOR_LIBS:

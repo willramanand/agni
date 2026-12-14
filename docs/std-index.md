@@ -19,17 +19,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::archive::zip` (31 items, `stdlib/std/archive/zip.cx`)
 - `std::atomic` (9 items, `stdlib/std/atomic.cx`)
 - `std::cell` (7 items, `stdlib/std/cell.cx`)
-- `std::collection` (71 items, `stdlib/std/collection.cx`)
-- `std::collection::array_list` (87 items, `stdlib/std/collection/array_list.cx`)
+- `std::collection` (72 items, `stdlib/std/collection.cx`)
+- `std::collection::array_list` (89 items, `stdlib/std/collection/array_list.cx`)
 - `std::collection::binary_heap` (29 items, `stdlib/std/collection/binary_heap.cx`)
 - `std::collection::bit_set` (39 items, `stdlib/std/collection/bit_set.cx`)
 - `std::collection::deque` (52 items, `stdlib/std/collection/deque.cx`)
 - `std::collection::fixed_bit_set` (29 items, `stdlib/std/collection/fixed_bit_set.cx`)
 - `std::collection::frozen` (41 items, `stdlib/std/collection/frozen.cx`)
-- `std::collection::hash_map` (69 items, `stdlib/std/collection/hash_map.cx`)
-- `std::collection::hash_set` (50 items, `stdlib/std/collection/hash_set.cx`)
+- `std::collection::hash_map` (76 items, `stdlib/std/collection/hash_map.cx`)
+- `std::collection::hash_set` (54 items, `stdlib/std/collection/hash_set.cx`)
 - `std::collection::inline_list` (30 items, `stdlib/std/collection/inline_list.cx`)
-- `std::collection::ordered_map` (60 items, `stdlib/std/collection/ordered_map.cx`)
+- `std::collection::ordered_map` (61 items, `stdlib/std/collection/ordered_map.cx`)
 - `std::collection::ordered_set` (47 items, `stdlib/std/collection/ordered_set.cx`)
 - `std::collection::small_list` (37 items, `stdlib/std/collection/small_list.cx`)
 - `std::collection::store` (43 items, `stdlib/std/collection/store.cx`)
@@ -66,6 +66,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::crypto::x509::error` (11 items, `stdlib/std/crypto/x509/error.cx`)
 - `std::crypto::x509::generate` (16 items, `stdlib/std/crypto/x509/generate.cx`)
 - `std::crypto::x509::verify` (15 items, `stdlib/std/crypto/x509/verify.cx`)
+- `std::csv` (135 items, `stdlib/std/csv.cx`)
 - `std::diag` (35 items, `stdlib/std/diag.cx`)
 - `std::diag::listener` (8 items, `stdlib/std/diag/listener.cx`)
 - `std::diag::metric` (38 items, `stdlib/std/diag/metric.cx`)
@@ -73,47 +74,40 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::diag::value` (35 items, `stdlib/std/diag/value.cx`)
 - `std::dylib` (15 items, `stdlib/std/dylib.cx`)
 - `std::dylib::reload` (10 items, `stdlib/std/dylib/reload.cx`)
-- `std::encoding` (45 items, `stdlib/std/encoding.cx`)
+- `std::encoding` (22 items, `stdlib/std/encoding.cx`)
 - `std::encoding::base32` (25 items, `stdlib/std/encoding/base32.cx`)
 - `std::encoding::base64` (15 items, `stdlib/std/encoding/base64.cx`)
-- `std::encoding::csv` (124 items, `stdlib/std/encoding/csv.cx`)
-- `std::encoding::escape` (15 items, `stdlib/std/encoding/escape.cx`)
+- `std::encoding::escape` (17 items, `stdlib/std/encoding/escape.cx`)
 - `std::encoding::hex` (12 items, `stdlib/std/encoding/hex.cx`)
 - `std::encoding::pem` (26 items, `stdlib/std/encoding/pem.cx`)
-- `std::encoding::toml` (44 items, `stdlib/std/encoding/toml.cx`)
-- `std::encoding::toml::error` (17 items, `stdlib/std/encoding/toml/error.cx`)
-- `std::encoding::toml::parser` (4 items, `stdlib/std/encoding/toml/parser.cx`)
-- `std::encoding::toml::typed` (91 items, `stdlib/std/encoding/toml/typed.cx`)
-- `std::encoding::toml::value` (79 items, `stdlib/std/encoding/toml/value.cx`)
-- `std::encoding::toml::writer` (6 items, `stdlib/std/encoding/toml/writer.cx`)
-- `std::encoding::xml` (25 items, `stdlib/std/encoding/xml.cx`)
-- `std::encoding::xml::error` (17 items, `stdlib/std/encoding/xml/error.cx`)
-- `std::encoding::xml::event` (8 items, `stdlib/std/encoding/xml/event.cx`)
-- `std::encoding::xml::reader` (23 items, `stdlib/std/encoding/xml/reader.cx`)
-- `std::encoding::xml::writer` (19 items, `stdlib/std/encoding/xml/writer.cx`)
 - `std::env` (9 items, `stdlib/std/env.cx`)
 - `std::ffi` (46 items, `stdlib/std/ffi.cx`)
 - `std::ffi::callback` (29 items, `stdlib/std/ffi/callback.cx`)
 - `std::ffi::cstr` (13 items, `stdlib/std/ffi/cstr.cx`)
 - `std::flags` (14 items, `stdlib/std/flags.cx`)
-- `std::fmt` (30 items, `stdlib/std/fmt.cx`)
+- `std::fmt` (63 items, `stdlib/std/fmt.cx`)
 - `std::fs` (54 items, `stdlib/std/fs.cx`)
 - `std::fs::debounce` (6 items, `stdlib/std/fs/debounce.cx`)
 - `std::fs::watch` (13 items, `stdlib/std/fs/watch.cx`)
 - `std::hash` (36 items, `stdlib/std/hash.cx`)
 - `std::hash::crc32` (2 items, `stdlib/std/hash/crc32.cx`)
 - `std::hint` (1 items, `stdlib/std/hint.cx`)
-- `std::http` (49 items, `stdlib/std/http.cx`)
+- `std::http` (55 items, `stdlib/std/http.cx`)
+- `std::http::async_client` (4 items, `stdlib/std/http/async_client.cx`)
 - `std::http::client` (25 items, `stdlib/std/http/client.cx`)
 - `std::http::compress` (3 items, `stdlib/std/http/compress.cx`)
 - `std::http::cookie` (14 items, `stdlib/std/http/cookie.cx`)
+- `std::http::core` (18 items, `stdlib/std/http/core.cx`)
+- `std::http::core::h1` (23 items, `stdlib/std/http/core/h1.cx`)
+- `std::http::core::h2` (26 items, `stdlib/std/http/core/h2.cx`)
+- `std::http::core::ws` (14 items, `stdlib/std/http/core/ws.cx`)
 - `std::http::events` (6 items, `stdlib/std/http/events.cx`)
 - `std::http::h2` (4 items, `stdlib/std/http/h2.cx`)
-- `std::http::message` (47 items, `stdlib/std/http/message.cx`)
+- `std::http::message` (52 items, `stdlib/std/http/message.cx`)
 - `std::http::multipart` (17 items, `stdlib/std/http/multipart.cx`)
 - `std::http::parser` (6 items, `stdlib/std/http/parser.cx`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.cx`)
-- `std::http::server` (61 items, `stdlib/std/http/server.cx`)
+- `std::http::server` (80 items, `stdlib/std/http/server.cx`)
 - `std::http::types` (56 items, `stdlib/std/http/types.cx`)
 - `std::http::websocket` (33 items, `stdlib/std/http/websocket.cx`)
 - `std::http::websocket::client` (15 items, `stdlib/std/http/websocket/client.cx`)
@@ -129,13 +123,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::io::stdio` (33 items, `stdlib/std/io/stdio.cx`)
 - `std::io::stream` (26 items, `stdlib/std/io/stream.cx`)
 - `std::iter` (75 items, `stdlib/std/iter.cx`)
-- `std::json` (45 items, `stdlib/std/json.cx`)
-- `std::json::document` (27 items, `stdlib/std/json/document.cx`)
-- `std::json::error` (13 items, `stdlib/std/json/error.cx`)
-- `std::json::file` (6 items, `stdlib/std/json/file.cx`)
-- `std::json::reader` (23 items, `stdlib/std/json/reader.cx`)
-- `std::json::typed` (101 items, `stdlib/std/json/typed.cx`)
-- `std::json::writer` (29 items, `stdlib/std/json/writer.cx`)
+- `std::json` (41 items, `stdlib/std/json.cx`)
+- `std::json::document` (29 items, `stdlib/std/json/document.cx`)
+- `std::json::error` (17 items, `stdlib/std/json/error.cx`)
+- `std::json::file` (4 items, `stdlib/std/json/file.cx`)
+- `std::json::reader` (29 items, `stdlib/std/json/reader.cx`)
+- `std::json::typed` (99 items, `stdlib/std/json/typed.cx`)
+- `std::json::writer` (25 items, `stdlib/std/json/writer.cx`)
 - `std::log` (3 items, `stdlib/std/log.cx`)
 - `std::log::json_logger` (16 items, `stdlib/std/log/json_logger.cx`)
 - `std::math` (421 items, `stdlib/std/math.cx`)
@@ -152,7 +146,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::memory::core` (54 items, `stdlib/std/memory/core.cx`)
 - `std::memory::secret` (24 items, `stdlib/std/memory/secret.cx`)
 - `std::memory::testing` (19 items, `stdlib/std/memory/testing.cx`)
-- `std::meta` (46 items, `stdlib/std/meta.cx`)
+- `std::meta` (48 items, `stdlib/std/meta.cx`)
 - `std::net` (42 items, `stdlib/std/net.cx`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.cx`)
 - `std::net::async_tcp` (45 items, `stdlib/std/net/async_tcp.cx`)
@@ -163,14 +157,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net::dns::hosts` (3 items, `stdlib/std/net/dns/hosts.cx`)
 - `std::net::dns::resolver` (17 items, `stdlib/std/net/dns/resolver.cx`)
 - `std::net::dns::wire` (15 items, `stdlib/std/net/dns/wire.cx`)
-- `std::net::tcp` (40 items, `stdlib/std/net/tcp.cx`)
+- `std::net::tcp` (42 items, `stdlib/std/net/tcp.cx`)
 - `std::net::tls` (86 items, `stdlib/std/net/tls.cx`)
 - `std::net::udp` (28 items, `stdlib/std/net/udp.cx`)
 - `std::net::unix` (36 items, `stdlib/std/net/unix.cx`)
 - `std::net::url` (25 items, `stdlib/std/net/url.cx`)
 - `std::net::wait` (22 items, `stdlib/std/net/wait.cx`)
-- `std::ops` (41 items, `stdlib/std/ops.cx`)
-- `std::option` (10 items, `stdlib/std/option.cx`)
+- `std::ops` (45 items, `stdlib/std/ops.cx`)
+- `std::option` (11 items, `stdlib/std/option.cx`)
 - `std::os` (8 items, `stdlib/std/os.cx`)
 - `std::os::signal` (12 items, `stdlib/std/os/signal.cx`)
 - `std::os::systemd` (6 items, `stdlib/std/os/systemd.cx`)
@@ -195,9 +189,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::random::xoshiro` (6 items, `stdlib/std/random/xoshiro.cx`)
 - `std::reflect` (44 items, `stdlib/std/reflect.cx`)
 - `std::regex` (22 items, `stdlib/std/regex.cx`)
-- `std::result` (8 items, `stdlib/std/result.cx`)
+- `std::result` (11 items, `stdlib/std/result.cx`)
+- `std::serial` (15 items, `stdlib/std/serial.cx`)
 - `std::shared` (12 items, `stdlib/std/shared.cx`)
-- `std::slice` (100 items, `stdlib/std/slice.cx`)
+- `std::slice` (106 items, `stdlib/std/slice.cx`)
 - `std::slice::sort` (9 items, `stdlib/std/slice/sort.cx`)
 - `std::source` (10 items, `stdlib/std/source.cx`)
 - `std::sql` (55 items, `stdlib/std/sql.cx`)
@@ -207,7 +202,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::control` (29 items, `stdlib/std/sql/control.cx`)
 - `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.cx`)
 - `std::sql::error` (19 items, `stdlib/std/sql/error.cx`)
-- `std::sql::pool` (30 items, `stdlib/std/sql/pool.cx`)
+- `std::sql::pool` (31 items, `stdlib/std/sql/pool.cx`)
 - `std::sql::testing` (18 items, `stdlib/std/sql/testing.cx`)
 - `std::sql::types` (21 items, `stdlib/std/sql/types.cx`)
 - `std::sql::value` (151 items, `stdlib/std/sql/value.cx`)
@@ -215,20 +210,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.cx`)
 - `std::sql::wire::driver` (38 items, `stdlib/std/sql/wire/driver.cx`)
 - `std::sql::wire::transport` (17 items, `stdlib/std/sql/wire/transport.cx`)
-- `std::string` (79 items, `stdlib/std/string.cx`)
-- `std::string::ascii` (23 items, `stdlib/std/string/ascii.cx`)
+- `std::string` (94 items, `stdlib/std/string.cx`)
+- `std::string::ascii` (30 items, `stdlib/std/string/ascii.cx`)
 - `std::string::float` (10 items, `stdlib/std/string/float.cx`)
 - `std::string::unicode` (15 items, `stdlib/std/string/unicode.cx`)
 - `std::string::utf16` (26 items, `stdlib/std/string/utf16.cx`)
 - `std::string::utf8` (11 items, `stdlib/std/string/utf8.cx`)
-- `std::string::view` (30 items, `stdlib/std/string/view.cx`)
+- `std::string::view` (33 items, `stdlib/std/string/view.cx`)
 - `std::sync` (17 items, `stdlib/std/sync.cx`)
 - `std::sync::arc` (15 items, `stdlib/std/sync/arc.cx`)
 - `std::sync::barrier` (3 items, `stdlib/std/sync/barrier.cx`)
 - `std::sync::mpsc` (15 items, `stdlib/std/sync/mpsc.cx`)
-- `std::sync::mutex` (17 items, `stdlib/std/sync/mutex.cx`)
+- `std::sync::mutex` (19 items, `stdlib/std/sync/mutex.cx`)
 - `std::sync::once` (10 items, `stdlib/std/sync/once.cx`)
-- `std::sync::rwlock` (15 items, `stdlib/std/sync/rwlock.cx`)
+- `std::sync::rwlock` (18 items, `stdlib/std/sync/rwlock.cx`)
 - `std::sys::posix` (10 items, `stdlib/std/sys/posix.cx`)
 - `std::sys::vendor::argon2` (7 items, `stdlib/std/sys/vendor/argon2.cx`)
 - `std::sys::vendor::awslc` (65 items, `stdlib/std/sys/vendor/awslc.cx`)
@@ -240,7 +235,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows` (4 items, `stdlib/std/sys/windows.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (104 items, `stdlib/std/task.cx`)
+- `std::task` (110 items, `stdlib/std/task.cx`)
 - `std::task::blocking` (8 items, `stdlib/std/task/blocking.cx`)
 - `std::task::channel` (21 items, `stdlib/std/task/channel.cx`)
 - `std::task::erased` (11 items, `stdlib/std/task/erased.cx`)
@@ -249,7 +244,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::task::notify` (8 items, `stdlib/std/task/notify.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (11 items, `stdlib/std/task/reactor.cx`)
-- `std::task::scope` (31 items, `stdlib/std/task/scope.cx`)
+- `std::task::scope` (34 items, `stdlib/std/task/scope.cx`)
 - `std::task::timer` (3 items, `stdlib/std/task/timer.cx`)
 - `std::task::waker` (7 items, `stdlib/std/task/waker.cx`)
 - `std::term` (39 items, `stdlib/std/term.cx`)
@@ -257,18 +252,32 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::term::style` (30 items, `stdlib/std/term/style.cx`)
 - `std::term::tty` (22 items, `stdlib/std/term/tty.cx`)
 - `std::test` (4 items, `stdlib/std/test.cx`)
-- `std::thread` (23 items, `stdlib/std/thread.cx`)
+- `std::thread` (28 items, `stdlib/std/thread.cx`)
 - `std::time` (21 items, `stdlib/std/time.cx`)
 - `std::time::civil` (104 items, `stdlib/std/time/civil.cx`)
 - `std::time::clock` (17 items, `stdlib/std/time/clock.cx`)
-- `std::time::duration` (26 items, `stdlib/std/time/duration.cx`)
+- `std::time::duration` (34 items, `stdlib/std/time/duration.cx`)
 - `std::time::instant` (8 items, `stdlib/std/time/instant.cx`)
 - `std::time::system` (50 items, `stdlib/std/time/system.cx`)
 - `std::time::zone` (11 items, `stdlib/std/time/zone.cx`)
 - `std::time::zone::tzdb` (1 items, `stdlib/std/time/zone/tzdb.cx`)
 - `std::time::zone::tzif` (12 items, `stdlib/std/time/zone/tzif.cx`)
 - `std::time::zone::zoned` (68 items, `stdlib/std/time/zone/zoned.cx`)
+- `std::toml` (36 items, `stdlib/std/toml.cx`)
+- `std::toml::document` (11 items, `stdlib/std/toml/document.cx`)
+- `std::toml::error` (12 items, `stdlib/std/toml/error.cx`)
+- `std::toml::parser` (3 items, `stdlib/std/toml/parser.cx`)
+- `std::toml::typed` (87 items, `stdlib/std/toml/typed.cx`)
+- `std::toml::value` (72 items, `stdlib/std/toml/value.cx`)
+- `std::toml::writer` (4 items, `stdlib/std/toml/writer.cx`)
 - `std::uuid` (44 items, `stdlib/std/uuid.cx`)
+- `std::xml` (43 items, `stdlib/std/xml.cx`)
+- `std::xml::document` (35 items, `stdlib/std/xml/document.cx`)
+- `std::xml::error` (12 items, `stdlib/std/xml/error.cx`)
+- `std::xml::event` (8 items, `stdlib/std/xml/event.cx`)
+- `std::xml::reader` (27 items, `stdlib/std/xml/reader.cx`)
+- `std::xml::typed` (142 items, `stdlib/std/xml/typed.cx`)
+- `std::xml::writer` (26 items, `stdlib/std/xml/writer.cx`)
 
 ## `std::any`
 
@@ -491,6 +500,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenSet` | re-export | `pub import std::collection::frozen::FrozenSet` |  |
 | `FrozenSetIter` | re-export | `pub import std::collection::frozen::FrozenSetIter` |  |
 | `FrozenMapValues` | re-export | `pub import std::collection::frozen::FrozenMapValues` |  |
+| `FromStrKey` | re-export | `pub import std::collection::hash_map::FromStrKey` |  |
 | `Map` | re-export | `pub import std::collection::hash_map::Map` |  |
 | `KeyValue` | re-export | `pub import std::collection::hash_map::KeyValue` |  |
 | `KeyValueMut` | re-export | `pub import std::collection::hash_map::KeyValueMut` |  |
@@ -560,6 +570,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.capacity` | fn | `pub fn ArrayList.capacity(self: &Self): usize` | The number of elements the current block holds without growing. |
 | `ArrayList.is_empty` | fn | `pub fn ArrayList.is_empty(self: &Self): bool` | True when the list holds no element. |
 | `ArrayList.allocator` | fn | `pub fn ArrayList.allocator(self: &Self): &AllocRef` | The allocator the list uses. |
+| `ArrayList.clone` | fn | `pub fn ArrayList<T: ops::Clone>.clone(self: &Self): Self` | Returns a deep clone of `self` using a cloned allocator (`ops::Clone`). |
 | `ArrayList.try_reserve` | fn | `pub fn ArrayList.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Makes room for at least `additional` more elements (capacity grows to at least double). |
 | `ArrayList.reserve` | fn | `pub fn ArrayList.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
 | `ArrayList.push_within_capacity` | fn | `pub fn ArrayList.push_within_capacity(self: &mut Self, value: T)` | Appends `value` without allocating. |
@@ -601,6 +612,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.try_resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails AllocError` | Sets the length to `n`: drops the tail when shorter, else appends all-zero elements (a buffer a C call fills: `VkExtensionProperties[count]`). |
 | `ArrayList.resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.resize_zeroed(self: &mut Self, n: usize)` | `try_resize_zeroed`; stops the program when the allocator fails (D830). |
 | `ArrayList.eq` | fn | `pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b`: both lists hold equal elements in the same order (`ops::Eq` per element; the allocators and capacities are not compared). |
+| `ArrayList.contains` | fn | `pub fn ArrayList<T: ops::Eq>.contains(self: &Self, value: &T): bool` | True when `self` contains an element equal to `value` (`ops::Eq`). |
 | `ArrayList.hash` | fn | `pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds length followed by each element's hash into `state` (Rust `Vec::hash` parity). |
 | `ArrayList.as_slice` | fn | `pub fn ArrayList<T>.as_slice(self: &Self): Slice<T>` | A view of the elements, borrowing the list (any non-linear `T`; views of linear elements are staged, spec section 9): `list.as_slice()`. |
 | `ArrayList.try_extend_with` | fn | `pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F ) fails AllocError` | Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails. |
@@ -858,6 +870,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `KeyValue` | struct | `pub struct KeyValue<K, V>` | One stored entry. |
 | `Map` | struct | `pub struct Map<K: hash::Hash + ops::Eq, V>` | A hash map (see the module doc). |
+| `Map.clone` | fn | `pub fn Map<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self` | Deep-clones each key-value pair into a new map using a cloned allocator (`ops::Clone`). |
 | `Map.new` | fn | `pub fn Map.new(): Self` | An empty map on the global heap with a per-process random SipHash-1-3 key; nothing is allocated yet. |
 | `Map.using` | fn | `pub fn Map.using(allocator: AllocRef): Self` | An empty map whose blocks come from `allocator` (moved in), per-process random SipHash-1-3 key. |
 | `Map.seed` | fn | `pub fn Map.seed(self: &Self): (u64, u64)` | Returns the SipHash-1-3 key pair `(k0, k1)` configured for this map. |
@@ -893,6 +906,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Map.get_entry_str` | fn | `pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>?` | Returns the stored entry matching borrowed `Text` `key`, or `null`. |
 | `Map.remove_str` | fn | `pub fn Map<K: Text, V>.remove_str<ref Q: Text>(self: &mut Self, key: Q): V?` | Removes the entry matching borrowed `Text` `key`, returning its value or `null`. |
 | `Map.remove_entry_str` | fn | `pub fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(self: &mut Self, key: Q): KeyValue<K, V>?` | Removes the entry matching borrowed `Text` `key`, returning its key and value or `null`. |
+| `FromStrKey` | interface | `pub interface FromStrKey` | Key types constructible from a borrowed `StringView` (`std::string::String`). |
+| `std::string::String.from_str_key` | fn | `pub fn std::string::String.from_str_key(key: StringView): std::string::String fails AllocError` | Allocates an owned `String` from borrowed `key` (`FromStrKey`). |
+| `Map.try_get_or_insert_str` | fn | `pub fn Map<K: Text + FromStrKey, V>.try_get_or_insert_str(self: &mut Self, key: StringView, value: V ): &mut V fails AllocError` | Fallible `get_or_insert_str`: probes once with `key` (zero allocation on hit) and inserts `(K.from_str_key(key), value)` on miss; returns `AllocError` if allocation fails. |
+| `Map.try_get_or_insert_str_with` | fn | `pub fn Map<K: Text + FromStrKey, V>.try_get_or_insert_str_with<F: FnOnce(): V>(self: &mut Self, key: StringView, make: F ): &mut V fails AllocError` | Fallible `get_or_insert_str_with`: allocates the key and evaluates `make()` only on a miss. |
+| `Map.get_or_insert_str` | fn | `pub fn Map<K: Text + FromStrKey, V>.get_or_insert_str(self: &mut Self, key: StringView, value: V): &mut V` | The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without double-hashing or allocating a `String` on a hit (`value` is dropped on a hit). |
+| `Map.get_or_insert_str_with` | fn | `pub fn Map<K: Text + FromStrKey, V>.get_or_insert_str_with<F: FnOnce(): V>(self: &mut Self, key: StringView, make: F ): &mut V` | The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs and `key` allocates only on a miss). |
 | `Map.clear` | fn | `pub fn Map.clear(self: &mut Self)` | Drops every entry (slot order); the capacity is kept. |
 | `Map.iter` | fn | `pub fn Map.iter(self: &Self): MapIter<K, V>` | The entries in slot order (unspecified, stable while the map is unchanged), borrowing the map: `for (kv in map) { .. |
 | `Map.keys` | fn | `pub fn Map.keys(self: &Self): MapKeys<K, V>` | The keys in `iter` order, borrowing the map. |
@@ -930,8 +949,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Present` | struct | `pub struct Present impl Copy` | The zero-sized map value of a set entry. |
+| `Present` | struct | `pub struct Present impl Copy, ops::Clone` | The zero-sized map value of a set entry. |
 | `Set` | struct | `pub struct Set<T: hash::Hash + ops::Eq>` | A hash set (see the module doc). |
+| `Set.clone` | fn | `pub fn Set<T: ops::Clone>.clone(self: &Self): Self` | Deep-clones all elements into a new set (`ops::Clone`). |
 | `Set.new` | fn | `pub fn Set.new(): Self` | An empty set on the global heap with the default key; nothing is allocated yet. |
 | `Set.using` | fn | `pub fn Set.using(allocator: AllocRef): Self` | An empty set whose table comes from `allocator` (moved in), default key. |
 | `Set.try_with_capacity_in` | fn | `pub fn Set.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError` | An empty set backed by `allocator` pre-sized for at least `cap` elements without rebuilding. |
@@ -966,6 +986,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Set.difference` | fn | `pub fn Set.difference(self: &Self, other: &Set<T>): Difference<T> from self, other` | The values of `self` that are not in `other` (Rust `difference`), borrowing both sets. |
 | `Set.union` | fn | `pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other` | The values of `self` followed by values of `other` not in `self` (lazy; Rust `union`). |
 | `Set.symmetric_difference` | fn | `pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifference<T> from self, other` | The values in `self` or `other` but not both (lazy; Rust `symmetric_difference`). |
+| `Set.union_set` | fn | `pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T>` | Allocates a new set holding cloned elements present in either `self` or `other`. |
+| `Set.intersection_set` | fn | `pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T>` | Allocates a new set holding cloned elements present in both `self` and `other`. |
+| `Set.difference_set` | fn | `pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T>` | Allocates a new set holding cloned elements of `self` not present in `other`. |
 | `Set.try_freeze` | fn | `pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError` | Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation fails (leaving all elements owned and dropped safely on error). |
 | `Set.freeze` | fn | `pub fn Set.freeze(self: Self): FrozenSet<T>` | Consumes `self` and builds an immutable `FrozenSet<T>`. |
 | `SetIter` | ref struct | `pub ref struct SetIter<T> impl iter::Iterator, Copy` | Iterator over a set's values (`Set.iter`); items borrow the set. |
@@ -1021,6 +1044,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `OrderedMap` | struct | `pub struct OrderedMap<K: ops::Eq + ops::Order, V>` | An ordered map from keys `K: ops::Eq + ops::Order` to values `V` backed by a B-tree. |
+| `OrderedMap.clone` | fn | `pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self` | Deep-clones all key-value pairs into a new ordered map (`ops::Clone`). |
 | `OrderedMap.new` | fn | `pub fn OrderedMap.new(): Self` | An empty map on the global heap; allocates nothing until the first insertion. |
 | `OrderedMap.using` | fn | `pub fn OrderedMap.using(allocator: AllocRef): Self` | An empty map using `allocator`; allocates nothing until the first insertion. |
 | `OrderedMap.len` | fn | `pub fn OrderedMap.len(self: &Self): usize` | The number of stored entries. |
@@ -1826,6 +1850,146 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `VerifyOptions.with_max_depth` | fn | `pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions` | Sets `max_depth` on `self`. |
 | `verify_chain` | fn | `pub fn verify_chain(leaf: &Certificate, intermediates: Slice<Certificate>, store: &TrustStore, options: &VerifyOptions ) fails X509Error` | Verifies `leaf` against `store` using `intermediates` and `options`. |
 
+## `std::csv`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Options` | struct | `pub struct Options impl Eq, Copy` | Configuration and trust-boundary limits for `Reader`, `Writer`, and `parse`. |
+| `Options.Eq.eq` | fn | `pub fn Options.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Options`. |
+| `Options.default` | fn | `pub fn Options.default(): Self` | Strict RFC 4180 configuration (`','`, `'"'`, headers enabled, uniform columns, CRLF output, conservative DoS bounds). |
+| `Options.no_headers` | fn | `pub fn Options.no_headers(): Self` | Default configuration with `has_headers` set to `false` (for headerless / positional CSV). |
+| `Options.tsv` | fn | `pub fn Options.tsv(): Self` | Tab-separated configuration (`delimiter: b'\t'`, headers enabled). |
+| `ErrorKind` | enum | `pub enum ErrorKind impl Eq, fmt::Describe, Copy` | Reason a CSV read, write, or typed row decode/encode failed. |
+| `ErrorKind.Eq.eq` | fn | `pub fn ErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ErrorKind`. |
+| `ErrorKind.class` | fn | `pub fn ErrorKind.class(self: &Self): serial::ErrorClass` | Broad shared classification of a CSV `ErrorKind`. |
+| `ErrorKind.description` | fn | `pub fn ErrorKind.description(self: &Self): StringView` | Human-readable description of an `ErrorKind`. |
+| `Error` | struct | `pub struct Error impl Eq, fmt::Describe, Copy` | CSV error with line, column, record, field, and optional underlying I/O error context. |
+| `Error.from_kind` | fn | `pub fn Error.from_kind(kind: ErrorKind): Self` | Creates a `Error` with `kind` and zeroed location metadata. |
+| `Error.Eq.eq` | fn | `pub fn Error.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Error`. |
+| `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a `Error`. |
+| `Error.from_io` | fn | `pub fn Error.from_io(io: IoError): Self` | Creates an `Error` wrapping an underlying `std::io::IoError`. |
+| `Record` | struct | `pub struct Record impl Eq` | A single decoded CSV record storing all field bytes contiguously with zero per-field allocations. |
+| `Record.new` | fn | `pub fn Record.new(): Self` | Creates an empty `Record`. |
+| `Record.clear` | fn | `pub fn Record.clear(self: &mut Self)` | Clears all fields from the record while retaining allocated buffer capacity for reuse. |
+| `Record.len` | fn | `pub fn Record.len(self: &Self): usize` | Number of fields in this record. |
+| `Record.is_empty` | fn | `pub fn Record.is_empty(self: &Self): bool` | Returns `true` when the record contains zero fields. |
+| `Record.get` | fn | `pub fn Record.get(self: &Self, idx: usize): StringView?` | Returns a zero-copy `StringView` of field `idx`, or `null` if out of bounds. |
+| `Record.try_push_field` | fn | `pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails Error` | Appends a field `text` to the record, failing `.out_of_memory` if allocation fails. |
+| `Record.push_field` | fn | `pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T)` | Appends a field `text` to the record; panics on allocation failure. |
+| `Record.try_clone` | fn | `pub fn Record.try_clone(self: &Self): Self fails Error` | Returns a deep copy of this record. |
+| `Record.Eq.eq` | fn | `pub fn Record.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Record` (compares field count and each field's exact string contents). |
+| `RecordFields` | ref struct | `pub ref struct RecordFields impl Iterator, Copy` | Iterator over the `StringView` fields of a `Record`. |
+| `RecordFields.next` | fn | `pub fn RecordFields.next(self: &mut Self): StringView? from self.rec` | Yields the next field `StringView`, or `null` when all fields have been visited. |
+| `Record.fields` | fn | `pub fn Record.fields(self: &Self): RecordFields` | Returns an iterator over the fields of this record. |
+| `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming RFC 4180 CSV reader over any `std::io::Read` byte source. |
+| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming CSV `Reader` with `Options.default()`. |
+| `Reader.with_options` | fn | `pub fn Reader.with_options(inner: R, options: Options): Self fails Error` | Creates a streaming CSV `Reader` with validated `options`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `src` with `Options.default()`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `bytes` with `Options.default()`. |
+| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: Options): Reader<SliceReader> fails Error` | Creates a CSV `Reader` borrowing `src` with validated `options`. |
+| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceReader> fails Error` | Creates a CSV `Reader` borrowing `bytes` with validated `options`. |
+| `Reader.headers` | fn | `pub fn Reader.headers(self: &mut Self): (&Record)? fails Error` | Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty. |
+| `Reader.read_record` | fn | `pub fn Reader.read_record(self: &mut Self, out: &mut Record): bool fails Error` | Reads the next data record into `out`, reusing `out`'s buffers; returns `false` at EOF. |
+| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Record? fails Error` | Reads and allocates the next data `Record`, or returns `null` at EOF. |
+| `Reader.line` | fn | `pub fn Reader.line(self: &Self): u64` | Current 1-based physical line number of the reader. |
+| `Reader.record_count` | fn | `pub fn Reader.record_count(self: &Self): u64` | Current 1-based logical record number read so far. |
+| `Document` | struct | `pub struct Document impl Eq` | Parsed CSV document separating optional `headers` from data `records`. |
+| `Document.Eq.eq` | fn | `pub fn Document.Eq.eq(self: &Self, other: &Self): bool` | Structural equality on `Document`. |
+| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error` | Parses CSV UTF-8 `bytes` into a `Document` using `options`, splitting headers when `options.has_headers` is `true`. |
+| `parse` | fn | `pub fn parse(src: StringView): Document fails Error` | Parses CSV `src` into a `Document` using `Options.default()` (`has_headers = true`). |
+| `parse_with` | fn | `pub fn parse_with(src: StringView, options: &Options): Document fails Error` | Parses CSV `src` into a `Document` using `options`. |
+| `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming RFC 4180 CSV writer targeting any `std::io::Write` byte sink. |
+| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming CSV `Writer` with `Options.default()`. |
+| `Writer.with_options` | fn | `pub fn Writer.with_options(inner: W, config: Options): Self fails Error` | Creates a streaming CSV `Writer` with validated `config`. |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, config: Options): Writer<WriteRef> fails Error` | Creates a streaming CSV `Writer` borrowing `out` with validated `config`. |
+| `Writer.write_field_view` | fn | `pub fn Writer.write_field_view(self: &mut Self, text: StringView) fails Error` | Appends a single field `text` to the pending record, quoting if required by RFC 4180. |
+| `Writer.write_field` | fn | `pub fn Writer.write_field<ref T: Text>(self: &mut Self, text: T) fails Error` | Appends a single field `text` (any `Text`) to the pending record. |
+| `Writer.end_record` | fn | `pub fn Writer.end_record(self: &mut Self) fails Error` | Terminates the pending record with CRLF or LF and flushes the full row to the underlying sink. |
+| `Writer.write_record` | fn | `pub fn Writer.write_record(self: &mut Self, fields: Slice<StringView>) fails Error` | Writes an entire record from a slice of `StringView` fields. |
+| `Writer.write_record_of` | fn | `pub fn Writer.write_record_of(self: &mut Self, rec: &Record) fails Error` | Writes an entire `Record`. |
+| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails Error` | Verifies no partial unterminated record remains buffered. |
+| `to_string` | fn | `pub fn to_string(records: Slice<Record>): String fails Error` | Serializes `records` into an owned CSV `String` using `Options.default()`. |
+| `write_records_to` | fn | `pub fn write_records_to<ref W: Write>(records: Slice<Record>, out: &mut W) fails Error` | Writes `records` as RFC 4180 CSV into `out` using `Options.default()`. |
+| `write_document` | fn | `pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error` | Writes `doc` (`headers` if present followed by `records`) into `out`. |
+| `Document.to_string` | fn | `pub fn Document.to_string(self: &Self): String fails Error` | Serializes `doc` into an owned RFC 4180 CSV `String`. |
+| `to_string_with` | fn | `pub fn to_string_with(records: Slice<Record>, config: &Options): String fails Error` | Serializes `records` into an owned CSV `String` using `config`. |
+| `Column` | ref struct | `pub ref struct Column impl Copy` | CSV-only override for the column header name of an annotated struct field (beats `@serial::Rename`). |
+| `ColumnMap` | struct | `pub struct ColumnMap` | Precomputed mapping from struct field indices to CSV column indices. |
+| `DecodeField` | interface | `pub interface DecodeField` | Decodes a single CSV cell into a field type (`bool`, integers, floats, `String`, `Option<T>`). |
+| `EncodeField` | interface | `pub interface EncodeField` | Encodes a field type (`bool`, integers, floats, `String`, `Option<T>`) into a byte buffer for a CSV cell. |
+| `Decode` | interface | `pub interface Decode` | Typed CSV row decoder; structs implementing `Decode` without custom methods derive a `const for` decoder supporting both header-mapped and positional rows and `@serial::{Rename, Skip, Default, Deny... |
+| `Encode` | interface | `pub interface Encode` | Typed CSV row encoder; structs implementing `Encode` without custom methods derive a `const for` encoder honoring `@serial::{Rename, Skip}` and `@csv::Column`. |
+| `bool.default_csv` | fn | `pub fn bool.default_csv(): bool` | Returns `false`. |
+| `bool.decode_csv_field` | fn | `pub fn bool.decode_csv_field(cell: StringView): bool fails Error` | Parses `"true"` or `"false"`. |
+| `bool.encode_csv_field` | fn | `pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Writes `"true"` or `"false"`. |
+| `i8.default_csv` | fn | `pub fn i8.default_csv(): i8` | Returns `0`. |
+| `i8.is_numeric_csv` | fn | `pub fn i8.is_numeric_csv(): bool` |  |
+| `i8.decode_csv_field` | fn | `pub fn i8.decode_csv_field(cell: StringView): i8 fails Error` | Parses an `i8` decimal integer. |
+| `i8.encode_csv_field` | fn | `pub fn i8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i8` as decimal text. |
+| `i16.default_csv` | fn | `pub fn i16.default_csv(): i16` | Returns `0`. |
+| `i16.is_numeric_csv` | fn | `pub fn i16.is_numeric_csv(): bool` |  |
+| `i16.decode_csv_field` | fn | `pub fn i16.decode_csv_field(cell: StringView): i16 fails Error` | Parses an `i16` decimal integer. |
+| `i16.encode_csv_field` | fn | `pub fn i16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i16` as decimal text. |
+| `i32.default_csv` | fn | `pub fn i32.default_csv(): i32` | Returns `0`. |
+| `i32.is_numeric_csv` | fn | `pub fn i32.is_numeric_csv(): bool` |  |
+| `i32.decode_csv_field` | fn | `pub fn i32.decode_csv_field(cell: StringView): i32 fails Error` | Parses an `i32` decimal integer. |
+| `i32.encode_csv_field` | fn | `pub fn i32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i32` as decimal text. |
+| `i64.default_csv` | fn | `pub fn i64.default_csv(): i64` | Returns `0`. |
+| `i64.is_numeric_csv` | fn | `pub fn i64.is_numeric_csv(): bool` |  |
+| `i64.decode_csv_field` | fn | `pub fn i64.decode_csv_field(cell: StringView): i64 fails Error` | Parses an `i64` decimal integer. |
+| `i64.encode_csv_field` | fn | `pub fn i64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i64` as decimal text. |
+| `isize.default_csv` | fn | `pub fn isize.default_csv(): isize` | Returns `0`. |
+| `isize.is_numeric_csv` | fn | `pub fn isize.is_numeric_csv(): bool` |  |
+| `isize.decode_csv_field` | fn | `pub fn isize.decode_csv_field(cell: StringView): isize fails Error` | Parses an `isize` decimal integer. |
+| `isize.encode_csv_field` | fn | `pub fn isize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `isize` as decimal text. |
+| `u8.default_csv` | fn | `pub fn u8.default_csv(): u8` | Returns `0`. |
+| `u8.is_numeric_csv` | fn | `pub fn u8.is_numeric_csv(): bool` |  |
+| `u8.decode_csv_field` | fn | `pub fn u8.decode_csv_field(cell: StringView): u8 fails Error` | Parses a `u8` decimal integer. |
+| `u8.encode_csv_field` | fn | `pub fn u8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u8` as decimal text. |
+| `u16.default_csv` | fn | `pub fn u16.default_csv(): u16` | Returns `0`. |
+| `u16.is_numeric_csv` | fn | `pub fn u16.is_numeric_csv(): bool` |  |
+| `u16.decode_csv_field` | fn | `pub fn u16.decode_csv_field(cell: StringView): u16 fails Error` | Parses a `u16` decimal integer. |
+| `u16.encode_csv_field` | fn | `pub fn u16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u16` as decimal text. |
+| `u32.default_csv` | fn | `pub fn u32.default_csv(): u32` | Returns `0`. |
+| `u32.is_numeric_csv` | fn | `pub fn u32.is_numeric_csv(): bool` |  |
+| `u32.decode_csv_field` | fn | `pub fn u32.decode_csv_field(cell: StringView): u32 fails Error` | Parses a `u32` decimal integer. |
+| `u32.encode_csv_field` | fn | `pub fn u32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u32` as decimal text. |
+| `u64.default_csv` | fn | `pub fn u64.default_csv(): u64` | Returns `0`. |
+| `u64.is_numeric_csv` | fn | `pub fn u64.is_numeric_csv(): bool` |  |
+| `u64.decode_csv_field` | fn | `pub fn u64.decode_csv_field(cell: StringView): u64 fails Error` | Parses a `u64` decimal integer. |
+| `u64.encode_csv_field` | fn | `pub fn u64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u64` as decimal text. |
+| `usize.default_csv` | fn | `pub fn usize.default_csv(): usize` | Returns `0`. |
+| `usize.is_numeric_csv` | fn | `pub fn usize.is_numeric_csv(): bool` |  |
+| `usize.decode_csv_field` | fn | `pub fn usize.decode_csv_field(cell: StringView): usize fails Error` | Parses a `usize` decimal integer. |
+| `usize.encode_csv_field` | fn | `pub fn usize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `usize` as decimal text. |
+| `f32.default_csv` | fn | `pub fn f32.default_csv(): f32` | Returns `0.0`. |
+| `f32.is_numeric_csv` | fn | `pub fn f32.is_numeric_csv(): bool` |  |
+| `f32.decode_csv_field` | fn | `pub fn f32.decode_csv_field(cell: StringView): f32 fails Error` | Parses an `f32` decimal floating-point number. |
+| `f32.encode_csv_field` | fn | `pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a finite `f32` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf. |
+| `f64.default_csv` | fn | `pub fn f64.default_csv(): f64` | Returns `0.0`. |
+| `f64.is_numeric_csv` | fn | `pub fn f64.is_numeric_csv(): bool` |  |
+| `f64.decode_csv_field` | fn | `pub fn f64.decode_csv_field(cell: StringView): f64 fails Error` | Parses an `f64` decimal floating-point number. |
+| `f64.encode_csv_field` | fn | `pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a finite `f64` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf. |
+| `std::string::String.default_csv` | fn | `pub fn std::string::String.default_csv(): String` | Returns an empty `String`. |
+| `std::string::String.decode_csv_field` | fn | `pub fn std::string::String.decode_csv_field(cell: StringView): String fails Error` | Clones a CSV cell into an owned `String`. |
+| `std::string::String.encode_csv_field` | fn | `pub fn std::string::String.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Appends the UTF-8 bytes of `self` to `out`. |
+| `Option.is_optional_csv` | fn | `pub fn Option<T: DecodeField>.is_optional_csv(): bool` | Reports that missing columns and empty cells decode as `null`. |
+| `Option.is_numeric_csv` | fn | `pub fn Option<T: DecodeField>.is_numeric_csv(): bool` | Forwards numeric classification from `T`. |
+| `Option.default_csv` | fn | `pub fn Option<T: DecodeField>.default_csv(): Self` | Returns `null`. |
+| `Option.decode_csv_field` | fn | `pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails Error` | Decodes an empty cell `""` as `null`, otherwise delegates to `T.decode_csv_field`. |
+| `Option.encode_csv_field` | fn | `pub fn Option<T: EncodeField>.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Encodes `null` as an empty cell `""`, otherwise delegates to `T.encode_csv_field`. |
+| `Reader.decode_row` | fn | `pub fn Reader.decode_row<T: Decode>(self: &mut Self): T? fails Error` | Decodes the next CSV row as a typed struct `T`, or returns `null` at EOF. |
+| `Reader.decode_all` | fn | `pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error` | Decodes all remaining CSV rows into an `ArrayList<T>`. |
+| `Writer.encode_headers` | fn | `pub fn Writer.encode_headers<T: Encode>(self: &mut Self) fails Error` | Writes the header row for typed struct `T` (honoring `@serial::{Rename, Skip}` and `@csv::Column`). |
+| `Writer.encode_row` | fn | `pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails Error` | Encodes a single typed struct `row` as a CSV record. |
+| `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): ArrayList<T> fails Error` | Decodes all CSV rows from UTF-8 `bytes` as `ArrayList<T>` using `options`. |
+| `decode` | fn | `pub fn decode<T: Decode>(src: StringView): ArrayList<T> fails Error` | Decodes all CSV rows from `src` as `ArrayList<T>` using `Options.default()` (header-mapped RFC 4180). |
+| `decode_with` | fn | `pub fn decode_with<T: Decode>(src: StringView, options: &Options): ArrayList<T> fails Error` | Decodes all CSV rows from `src` as `ArrayList<T>` using `options`. |
+| `encode_to` | fn | `pub fn encode_to<T: Encode, ref W: Write>(w: &mut Writer<W>, rows: Slice<T>) fails Error` | Encodes `rows` into `w`, emitting the header row first when `w`'s `Options.has_headers` is `true`. |
+| `encode` | fn | `pub fn encode<T: Encode>(rows: Slice<T>): String fails Error` | Encodes `rows` into an owned RFC 4180 CSV `String` with headers. |
+| `encode_with` | fn | `pub fn encode_with<T: Encode>(rows: Slice<T>, config: &Options): String fails Error` | Encodes `rows` into an owned CSV `String` using `config`. |
+
 ## `std::diag`
 
 | Item | Kind | Signature | Doc |
@@ -2091,12 +2255,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `encode_url_to` | re-export | `pub import std::encoding::base64::encode_url_to` |  |
 | `encode_url_nopad` | re-export | `pub import std::encoding::base64::encode_url_nopad` |  |
 | `encode_url_nopad_to` | re-export | `pub import std::encoding::base64::encode_url_nopad_to` |  |
-| `CsvConfig` | re-export | `pub import std::encoding::csv::CsvConfig` |  |
-| `CsvError` | re-export | `pub import std::encoding::csv::CsvError` |  |
-| `CsvErrorKind` | re-export | `pub import std::encoding::csv::CsvErrorKind` |  |
-| `CsvReader` | re-export | `pub import std::encoding::csv::Reader as CsvReader` |  |
-| `CsvRecord` | re-export | `pub import std::encoding::csv::Record as CsvRecord` |  |
-| `CsvWriter` | re-export | `pub import std::encoding::csv::Writer as CsvWriter` |  |
 | `EscapeError` | re-export | `pub import std::encoding::escape::EscapeError` |  |
 | `escape_attr` | re-export | `pub import std::encoding::escape::escape_attr` |  |
 | `escape_text` | re-export | `pub import std::encoding::escape::escape_text` |  |
@@ -2105,23 +2263,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `HexError` | re-export | `pub import std::encoding::hex::HexError` |  |
 | `PemBlock` | re-export | `pub import std::encoding::pem::PemBlock` |  |
 | `PemError` | re-export | `pub import std::encoding::pem::PemError` |  |
-| `TomlDate` | re-export | `pub import std::encoding::toml::Date as TomlDate` |  |
-| `TomlDateTime` | re-export | `pub import std::encoding::toml::DateTime as TomlDateTime` |  |
-| `TomlDocument` | re-export | `pub import std::encoding::toml::Document as TomlDocument` |  |
-| `TomlTable` | re-export | `pub import std::encoding::toml::Table as TomlTable` |  |
-| `TomlTime` | re-export | `pub import std::encoding::toml::Time as TomlTime` |  |
-| `TomlError` | re-export | `pub import std::encoding::toml::TomlError` |  |
-| `TomlErrorKind` | re-export | `pub import std::encoding::toml::TomlErrorKind` |  |
-| `TomlOptions` | re-export | `pub import std::encoding::toml::TomlOptions` |  |
-| `TomlValue` | re-export | `pub import std::encoding::toml::Value as TomlValue` |  |
-| `XmlAttribute` | re-export | `pub import std::encoding::xml::Attribute as XmlAttribute` |  |
-| `XmlEvent` | re-export | `pub import std::encoding::xml::Event as XmlEvent` |  |
-| `XmlEventKind` | re-export | `pub import std::encoding::xml::EventKind as XmlEventKind` |  |
-| `XmlReader` | re-export | `pub import std::encoding::xml::Reader as XmlReader` |  |
-| `XmlWriter` | re-export | `pub import std::encoding::xml::Writer as XmlWriter` |  |
-| `XmlError` | re-export | `pub import std::encoding::xml::XmlError` |  |
-| `XmlErrorKind` | re-export | `pub import std::encoding::xml::XmlErrorKind` |  |
-| `XmlOptions` | re-export | `pub import std::encoding::xml::XmlOptions` |  |
 
 ## `std::encoding::base32`
 
@@ -2173,135 +2314,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `decode_url` | fn | `pub fn decode_url(src: StringView): ArrayList<u8> fails Base64Error` | Decodes `src` using strict padded Base64URL (RFC 4648 section 5). |
 | `decode_url_nopad` | fn | `pub fn decode_url_nopad(src: StringView): ArrayList<u8> fails Base64Error` | Decodes `src` using strict unpadded Base64URL (RFC 4648 section 5). |
 
-## `std::encoding::csv`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `DEFAULT_MAX_FIELD_BYTES:` | const | `pub const DEFAULT_MAX_FIELD_BYTES: usize = 1048576` | Default maximum decoded byte length of a single CSV field (1 MiB). |
-| `DEFAULT_MAX_RECORD_BYTES:` | const | `pub const DEFAULT_MAX_RECORD_BYTES: usize = 4194304` | Default maximum raw input byte length consumed by a single CSV record (4 MiB). |
-| `DEFAULT_MAX_FIELDS:` | const | `pub const DEFAULT_MAX_FIELDS: usize = 4096` | Default maximum number of fields allowed in a single CSV record. |
-| `CsvConfig` | struct | `pub struct CsvConfig impl Eq, Copy` | Configuration and trust-boundary limits for `Reader` and `Writer`. |
-| `CsvConfig.Eq.eq` | fn | `pub fn CsvConfig.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvConfig`. |
-| `CsvConfig.defaults` | fn | `pub fn CsvConfig.defaults(): Self` | Strict RFC 4180 configuration (`','`, `'"'`, headers enabled, uniform columns, CRLF output, conservative DoS bounds). |
-| `CsvConfig.no_headers` | fn | `pub fn CsvConfig.no_headers(): Self` | Default configuration with `has_headers` set to `false` (for headerless / positional CSV). |
-| `CsvConfig.tsv` | fn | `pub fn CsvConfig.tsv(): Self` | Tab-separated configuration (`delimiter: b'\t'`, headers enabled). |
-| `CsvErrorKind` | enum | `pub enum CsvErrorKind impl Eq, fmt::Describe, Copy` | Reason a CSV read, write, or typed row decode/encode failed. |
-| `CsvErrorKind.Eq.eq` | fn | `pub fn CsvErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvErrorKind`. |
-| `CsvErrorKind.description` | fn | `pub fn CsvErrorKind.description(self: &Self): StringView` | Human-readable description of a `CsvErrorKind`. |
-| `CsvError` | struct | `pub struct CsvError impl Eq, fmt::Describe, Copy` | CSV error with line, column, record, field, and optional underlying I/O error context. |
-| `CsvError.from_kind` | fn | `pub fn CsvError.from_kind(kind: CsvErrorKind): Self` | Creates a `CsvError` with `kind` and zeroed location metadata. |
-| `CsvError.Eq.eq` | fn | `pub fn CsvError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvError`. |
-| `CsvError.description` | fn | `pub fn CsvError.description(self: &Self): StringView` | Human-readable description of a `CsvError`. |
-| `Record` | struct | `pub struct Record impl Eq` | A single decoded CSV record storing all field bytes contiguously with zero per-field allocations. |
-| `Record.new` | fn | `pub fn Record.new(): Self` | Creates an empty `Record`. |
-| `Record.clear` | fn | `pub fn Record.clear(self: &mut Self)` | Clears all fields from the record while retaining allocated buffer capacity for reuse. |
-| `Record.len` | fn | `pub fn Record.len(self: &Self): usize` | Number of fields in this record. |
-| `Record.is_empty` | fn | `pub fn Record.is_empty(self: &Self): bool` | Returns `true` when the record contains zero fields. |
-| `Record.get` | fn | `pub fn Record.get(self: &Self, idx: usize): StringView?` | Returns a zero-copy `StringView` of field `idx`, or `null` if out of bounds. |
-| `Record.try_push_field` | fn | `pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails CsvError` | Appends a field `text` to the record, failing `.out_of_memory` if allocation fails. |
-| `Record.push_field` | fn | `pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T)` | Appends a field `text` to the record; panics on allocation failure. |
-| `Record.try_clone` | fn | `pub fn Record.try_clone(self: &Self): Self fails CsvError` | Returns a deep copy of this record. |
-| `Record.Eq.eq` | fn | `pub fn Record.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Record` (compares field count and each field's exact string contents). |
-| `RecordFields` | ref struct | `pub ref struct RecordFields impl Iterator, Copy` | Iterator over the `StringView` fields of a `Record`. |
-| `RecordFields.next` | fn | `pub fn RecordFields.next(self: &mut Self): StringView? from self.rec` | Yields the next field `StringView`, or `null` when all fields have been visited. |
-| `Record.fields` | fn | `pub fn Record.fields(self: &Self): RecordFields` | Returns an iterator over the fields of this record. |
-| `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming RFC 4180 CSV reader over any `std::io::Read` byte source. |
-| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming CSV `Reader` with `CsvConfig.defaults()`. |
-| `Reader.with_config` | fn | `pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError` | Creates a streaming CSV `Reader` with validated `config`. |
-| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
-| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
-| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
-| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
-| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
-| `from_str_with` | fn | `pub fn from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
-| `Reader.headers` | fn | `pub fn Reader.headers(self: &mut Self): (&Record)? fails CsvError` | Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty. |
-| `Reader.read_record` | fn | `pub fn Reader.read_record(self: &mut Self, out: &mut Record): bool fails CsvError` | Reads the next data record into `out`, reusing `out`'s buffers; returns `false` at EOF. |
-| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Record? fails CsvError` | Reads and allocates the next data `Record`, or returns `null` at EOF. |
-| `Reader.line` | fn | `pub fn Reader.line(self: &Self): u64` | Current 1-based physical line number of the reader. |
-| `Reader.record_count` | fn | `pub fn Reader.record_count(self: &Self): u64` | Current 1-based logical record number read so far. |
-| `parse_all` | fn | `pub fn parse_all(src: StringView): ArrayList<Record> fails CsvError` | Parses all records from `src` (with `has_headers = false` so every row is returned). |
-| `parse_all_with` | fn | `pub fn parse_all_with(src: StringView, config: &CsvConfig): ArrayList<Record> fails CsvError` | Parses all records from `src` using `config` (respecting `config.has_headers` and bounds). |
-| `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming RFC 4180 CSV writer targeting any `std::io::Write` byte sink. |
-| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming CSV `Writer` with `CsvConfig.defaults()`. |
-| `Writer.with_config` | fn | `pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError` | Creates a streaming CSV `Writer` with validated `config`. |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
-| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, config: CsvConfig): Writer<WriteRef> fails CsvError` | Creates a streaming CSV `Writer` borrowing `out` with validated `config`. |
-| `Writer.write_field_view` | fn | `pub fn Writer.write_field_view(self: &mut Self, text: StringView) fails CsvError` | Appends a single field `text` to the pending record, quoting if required by RFC 4180. |
-| `Writer.write_field` | fn | `pub fn Writer.write_field<ref T: Text>(self: &mut Self, text: T) fails CsvError` | Appends a single field `text` (any `Text`) to the pending record. |
-| `Writer.end_record` | fn | `pub fn Writer.end_record(self: &mut Self) fails CsvError` | Terminates the pending record with CRLF or LF and flushes the full row to the underlying sink. |
-| `Writer.write_record` | fn | `pub fn Writer.write_record(self: &mut Self, fields: Slice<StringView>) fails CsvError` | Writes an entire record from a slice of `StringView` fields. |
-| `Writer.write_record_of` | fn | `pub fn Writer.write_record_of(self: &mut Self, rec: &Record) fails CsvError` | Writes an entire `Record`. |
-| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails CsvError` | Verifies no partial unterminated record remains buffered. |
-| `to_string` | fn | `pub fn to_string(records: Slice<Record>): String fails CsvError` | Serializes `records` into an owned CSV `String` using `CsvConfig.defaults()`. |
-| `write_records_to` | fn | `pub fn write_records_to<ref W: Write>(records: Slice<Record>, out: &mut W) fails CsvError` | Writes `records` as RFC 4180 CSV into `out` using `CsvConfig.defaults()`. |
-| `to_string_with` | fn | `pub fn to_string_with(records: Slice<Record>, config: &CsvConfig): String fails CsvError` | Serializes `records` into an owned CSV `String` using `config`. |
-| `Column` | ref struct | `pub ref struct Column impl Copy` | Overrides the CSV column header name for an annotated struct field. |
-| `Skip` | struct | `pub struct Skip impl Copy` | Omits an annotated struct field from CSV encoding and populates it with its default during decoding. |
-| `Default` | struct | `pub struct Default impl Copy` | Marks a struct field to be populated with its default value when its header column is missing. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown CSV columns on the annotated struct with `CsvErrorKind.unknown_field`. |
-| `ColumnMap` | struct | `pub struct ColumnMap` | Precomputed mapping from struct field indices to CSV column indices. |
-| `DecodeField` | interface | `pub interface DecodeField` | Decodes a single CSV cell into a field type (`bool`, integers, floats, `String`, `Option<T>`). |
-| `EncodeField` | interface | `pub interface EncodeField` | Encodes a field type (`bool`, integers, floats, `String`, `Option<T>`) into a byte buffer for a CSV cell. |
-| `Decode` | interface | `pub interface Decode` | Typed CSV row decoder; structs implementing `Decode` without custom methods derive a `const for` decoder supporting both header-mapped and positional rows and `@csv::{Column, Skip, Default, DenyUnk... |
-| `Encode` | interface | `pub interface Encode` | Typed CSV row encoder; structs implementing `Encode` without custom methods derive a `const for` encoder honoring `@csv::{Column, Skip}`. |
-| `bool.default_csv` | fn | `pub fn bool.default_csv(): bool` | Returns `false`. |
-| `bool.decode_csv_field` | fn | `pub fn bool.decode_csv_field(cell: StringView): bool fails CsvError` | Parses `"true"` or `"false"`. |
-| `bool.encode_csv_field` | fn | `pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Writes `"true"` or `"false"`. |
-| `i8.default_csv` | fn | `pub fn i8.default_csv(): i8` | Returns `0`. |
-| `i8.decode_csv_field` | fn | `pub fn i8.decode_csv_field(cell: StringView): i8 fails CsvError` | Parses an `i8` decimal integer. |
-| `i8.encode_csv_field` | fn | `pub fn i8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats an `i8` as decimal text. |
-| `i16.default_csv` | fn | `pub fn i16.default_csv(): i16` | Returns `0`. |
-| `i16.decode_csv_field` | fn | `pub fn i16.decode_csv_field(cell: StringView): i16 fails CsvError` | Parses an `i16` decimal integer. |
-| `i16.encode_csv_field` | fn | `pub fn i16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats an `i16` as decimal text. |
-| `i32.default_csv` | fn | `pub fn i32.default_csv(): i32` | Returns `0`. |
-| `i32.decode_csv_field` | fn | `pub fn i32.decode_csv_field(cell: StringView): i32 fails CsvError` | Parses an `i32` decimal integer. |
-| `i32.encode_csv_field` | fn | `pub fn i32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats an `i32` as decimal text. |
-| `i64.default_csv` | fn | `pub fn i64.default_csv(): i64` | Returns `0`. |
-| `i64.decode_csv_field` | fn | `pub fn i64.decode_csv_field(cell: StringView): i64 fails CsvError` | Parses an `i64` decimal integer. |
-| `i64.encode_csv_field` | fn | `pub fn i64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats an `i64` as decimal text. |
-| `isize.default_csv` | fn | `pub fn isize.default_csv(): isize` | Returns `0`. |
-| `isize.decode_csv_field` | fn | `pub fn isize.decode_csv_field(cell: StringView): isize fails CsvError` | Parses an `isize` decimal integer. |
-| `isize.encode_csv_field` | fn | `pub fn isize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats an `isize` as decimal text. |
-| `u8.default_csv` | fn | `pub fn u8.default_csv(): u8` | Returns `0`. |
-| `u8.decode_csv_field` | fn | `pub fn u8.decode_csv_field(cell: StringView): u8 fails CsvError` | Parses a `u8` decimal integer. |
-| `u8.encode_csv_field` | fn | `pub fn u8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a `u8` as decimal text. |
-| `u16.default_csv` | fn | `pub fn u16.default_csv(): u16` | Returns `0`. |
-| `u16.decode_csv_field` | fn | `pub fn u16.decode_csv_field(cell: StringView): u16 fails CsvError` | Parses a `u16` decimal integer. |
-| `u16.encode_csv_field` | fn | `pub fn u16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a `u16` as decimal text. |
-| `u32.default_csv` | fn | `pub fn u32.default_csv(): u32` | Returns `0`. |
-| `u32.decode_csv_field` | fn | `pub fn u32.decode_csv_field(cell: StringView): u32 fails CsvError` | Parses a `u32` decimal integer. |
-| `u32.encode_csv_field` | fn | `pub fn u32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a `u32` as decimal text. |
-| `u64.default_csv` | fn | `pub fn u64.default_csv(): u64` | Returns `0`. |
-| `u64.decode_csv_field` | fn | `pub fn u64.decode_csv_field(cell: StringView): u64 fails CsvError` | Parses a `u64` decimal integer. |
-| `u64.encode_csv_field` | fn | `pub fn u64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a `u64` as decimal text. |
-| `usize.default_csv` | fn | `pub fn usize.default_csv(): usize` | Returns `0`. |
-| `usize.decode_csv_field` | fn | `pub fn usize.decode_csv_field(cell: StringView): usize fails CsvError` | Parses a `usize` decimal integer. |
-| `usize.encode_csv_field` | fn | `pub fn usize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a `usize` as decimal text. |
-| `f32.default_csv` | fn | `pub fn f32.default_csv(): f32` | Returns `0.0`. |
-| `f32.decode_csv_field` | fn | `pub fn f32.decode_csv_field(cell: StringView): f32 fails CsvError` | Parses an `f32` decimal floating-point number. |
-| `f32.encode_csv_field` | fn | `pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a finite `f32` in shortest round-trip notation; fails `.type_mismatch` on NaN/Inf. |
-| `f64.default_csv` | fn | `pub fn f64.default_csv(): f64` | Returns `0.0`. |
-| `f64.decode_csv_field` | fn | `pub fn f64.decode_csv_field(cell: StringView): f64 fails CsvError` | Parses an `f64` decimal floating-point number. |
-| `f64.encode_csv_field` | fn | `pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Formats a finite `f64` in shortest round-trip notation; fails `.type_mismatch` on NaN/Inf. |
-| `std::string::String.default_csv` | fn | `pub fn std::string::String.default_csv(): String` | Returns an empty `String`. |
-| `std::string::String.decode_csv_field` | fn | `pub fn std::string::String.decode_csv_field(cell: StringView): String fails CsvError` | Clones a CSV cell into an owned `String`. |
-| `std::string::String.encode_csv_field` | fn | `pub fn std::string::String.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Appends the UTF-8 bytes of `self` to `out`. |
-| `Option.is_optional_csv` | fn | `pub fn Option<T: DecodeField>.is_optional_csv(): bool` | Reports that missing columns and empty cells decode as `null`. |
-| `Option.default_csv` | fn | `pub fn Option<T: DecodeField>.default_csv(): Self` | Returns `null`. |
-| `Option.decode_csv_field` | fn | `pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails CsvError` | Decodes an empty cell `""` as `null`, otherwise delegates to `T.decode_csv_field`. |
-| `Option.encode_csv_field` | fn | `pub fn Option<T: EncodeField>.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails CsvError` | Encodes `null` as an empty cell `""`, otherwise delegates to `T.encode_csv_field`. |
-| `Reader.decode_row` | fn | `pub fn Reader.decode_row<T: Decode>(self: &mut Self): T? fails CsvError` | Decodes the next CSV row as a typed struct `T`, or returns `null` at EOF. |
-| `Reader.decode_all` | fn | `pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails CsvError` | Decodes all remaining CSV rows into an `ArrayList<T>`. |
-| `Writer.encode_headers` | fn | `pub fn Writer.encode_headers<T: Encode>(self: &mut Self) fails CsvError` | Writes the header row for typed struct `T` (honoring `@csv::Column` and `@csv::Skip`). |
-| `Writer.encode_row` | fn | `pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails CsvError` | Encodes a single typed struct `row` as a CSV record. |
-| `decode` | fn | `pub fn decode<T: Decode>(src: StringView): ArrayList<T> fails CsvError` | Decodes all CSV rows from `src` as `ArrayList<T>` using `CsvConfig.defaults()` (header-mapped RFC 4180). |
-| `decode_with` | fn | `pub fn decode_with<T: Decode>(src: StringView, config: &CsvConfig): ArrayList<T> fails CsvError` | Decodes all CSV rows from `src` as `ArrayList<T>` using `config`. |
-| `encode_to` | fn | `pub fn encode_to<T: Encode, ref W: Write>(w: &mut Writer<W>, rows: Slice<T>) fails CsvError` | Encodes `rows` into `w`, emitting the header row first when `w`'s `CsvConfig.has_headers` is `true`. |
-| `encode` | fn | `pub fn encode<T: Encode>(rows: Slice<T>): String fails CsvError` | Encodes `rows` into an owned RFC 4180 CSV `String` with headers. |
-| `encode_with` | fn | `pub fn encode_with<T: Encode>(rows: Slice<T>, config: &CsvConfig): String fails CsvError` | Encodes `rows` into an owned CSV `String` using `config`. |
-
 ## `std::encoding::escape`
 
 | Item | Kind | Signature | Doc |
@@ -2321,6 +2333,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_escaped_xml_attr` | fn | `pub fn write_escaped_xml_attr<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` with `&`, `<`, `>`, `"`, `'` (`&apos;`) escaped directly to `w` without heap allocation. |
 | `write_unescaped` | fn | `pub fn write_unescaped<ref T: Text>(w: &mut Write, src: T) fails EscapeError` | Streams single-pass unescaped text to `w` (supports `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#D;`, `&#xH;`). |
 | `unescape` | fn | `pub fn unescape<ref T: Text>(src: T): String fails EscapeError` | Unescapes XML 1.0 predefined entities and valid numeric character references in a single non-recursive pass. |
+| `escape_js_string` | fn | `pub fn escape_js_string<ref T: Text>(src: T): String` | Escapes `src` for safe embedding inside an inline HTML `<script>` JavaScript string literal. |
+| `write_escaped_js_string` | fn | `pub fn write_escaped_js_string<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`. |
 
 ## `std::encoding::hex`
 
@@ -2369,394 +2383,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_to` | fn | `pub fn write_to<ref T: Text>(w: &mut Write, label: T, data: Slice<u8>) fails PemWriteError` | Streams a single RFC 7468 PEM block (64-char Base64 lines, LF endings) to `w` without heap allocation. |
 | `encode` | fn | `pub fn encode<ref T: Text>(label: T, data: Slice<u8>): String fails PemError` | Encodes `data` as an RFC 7468 PEM block with validated `label`, 64-char Base64 lines, and LF endings. |
 | `encode_to` | fn | `pub fn encode_to<ref T: Text>(out: &mut String, label: T, data: Slice<u8>) fails PemError` | Encodes `data` as an RFC 7468 PEM block and appends it directly onto `out`. |
-
-## `std::encoding::toml`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `DEFAULT_MAX_DEPTH` | re-export | `pub import std::encoding::toml::error::DEFAULT_MAX_DEPTH` |  |
-| `DEFAULT_MAX_INPUT_BYTES` | re-export | `pub import std::encoding::toml::error::DEFAULT_MAX_INPUT_BYTES` |  |
-| `DEFAULT_MAX_KEYS` | re-export | `pub import std::encoding::toml::error::DEFAULT_MAX_KEYS` |  |
-| `DEFAULT_MAX_NUMBER_BYTES` | re-export | `pub import std::encoding::toml::error::DEFAULT_MAX_NUMBER_BYTES` |  |
-| `DEFAULT_MAX_STRING_BYTES` | re-export | `pub import std::encoding::toml::error::DEFAULT_MAX_STRING_BYTES` |  |
-| `TomlError` | re-export | `pub import std::encoding::toml::error::TomlError` |  |
-| `TomlErrorKind` | re-export | `pub import std::encoding::toml::error::TomlErrorKind` |  |
-| `TomlOptions` | re-export | `pub import std::encoding::toml::error::TomlOptions` |  |
-| `Date` | re-export | `pub import std::encoding::toml::value::Date` |  |
-| `DateTime` | re-export | `pub import std::encoding::toml::value::DateTime` |  |
-| `Document` | re-export | `pub import std::encoding::toml::value::Document` |  |
-| `Table` | re-export | `pub import std::encoding::toml::value::Table` |  |
-| `TableEntry` | re-export | `pub import std::encoding::toml::value::TableEntry` |  |
-| `TableIter` | re-export | `pub import std::encoding::toml::value::TableIter` |  |
-| `Time` | re-export | `pub import std::encoding::toml::value::Time` |  |
-| `Value` | re-export | `pub import std::encoding::toml::value::Value` |  |
-| `ValueKind` | re-export | `pub import std::encoding::toml::value::ValueKind` |  |
-| `days_in_month` | re-export | `pub import std::encoding::toml::value::days_in_month` |  |
-| `is_leap_year` | re-export | `pub import std::encoding::toml::value::is_leap_year` |  |
-| `parse` | re-export | `pub import std::encoding::toml::parser::parse` |  |
-| `parse_bytes` | re-export | `pub import std::encoding::toml::parser::parse_bytes` |  |
-| `parse_bytes_with` | re-export | `pub import std::encoding::toml::parser::parse_bytes_with` |  |
-| `parse_with` | re-export | `pub import std::encoding::toml::parser::parse_with` |  |
-| `document_to_string` | re-export | `pub import std::encoding::toml::writer::document_to_string` |  |
-| `table_to_string` | re-export | `pub import std::encoding::toml::writer::table_to_string` |  |
-| `value_to_string` | re-export | `pub import std::encoding::toml::writer::value_to_string` |  |
-| `write_table` | re-export | `pub import std::encoding::toml::writer::write_table` |  |
-| `write_to` | re-export | `pub import std::encoding::toml::writer::write_to` |  |
-| `write_value` | re-export | `pub import std::encoding::toml::writer::write_value` |  |
-| `Decode` | re-export | `pub import std::encoding::toml::typed::Decode` |  |
-| `Default` | re-export | `pub import std::encoding::toml::typed::Default` |  |
-| `DenyUnknown` | re-export | `pub import std::encoding::toml::typed::DenyUnknown` |  |
-| `Encode` | re-export | `pub import std::encoding::toml::typed::Encode` |  |
-| `Rename` | re-export | `pub import std::encoding::toml::typed::Rename` |  |
-| `Skip` | re-export | `pub import std::encoding::toml::typed::Skip` |  |
-| `SkipIfNull` | re-export | `pub import std::encoding::toml::typed::SkipIfNull` |  |
-| `TomlKey` | re-export | `pub import std::encoding::toml::typed::TomlKey` |  |
-| `encode_to` | re-export | `pub import std::encoding::toml::typed::encode_to` |  |
-| `from_bytes` | re-export | `pub import std::encoding::toml::typed::from_bytes` |  |
-| `from_str` | re-export | `pub import std::encoding::toml::typed::from_str` |  |
-| `from_str_with` | re-export | `pub import std::encoding::toml::typed::from_str_with` |  |
-| `from_table` | re-export | `pub import std::encoding::toml::typed::from_table` |  |
-| `from_value` | re-export | `pub import std::encoding::toml::typed::from_value` |  |
-| `to_string` | re-export | `pub import std::encoding::toml::typed::to_string` |  |
-
-## `std::encoding::toml::error`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `DEFAULT_MAX_INPUT_BYTES:` | const | `pub const DEFAULT_MAX_INPUT_BYTES: usize = 16777216` | Default maximum input size in bytes accepted by TOML parsers (16 MiB). |
-| `DEFAULT_MAX_DEPTH:` | const | `pub const DEFAULT_MAX_DEPTH: u32 = 128` | Default maximum nesting depth for tables, dotted keys, arrays, and inline tables. |
-| `DEFAULT_MAX_KEYS:` | const | `pub const DEFAULT_MAX_KEYS: usize = 65536` | Default maximum total key-value entries and array elements across a document. |
-| `DEFAULT_MAX_STRING_BYTES:` | const | `pub const DEFAULT_MAX_STRING_BYTES: usize = 4194304` | Default maximum decoded byte length of a single key or string value (4 MiB). |
-| `DEFAULT_MAX_NUMBER_BYTES:` | const | `pub const DEFAULT_MAX_NUMBER_BYTES: usize = 4096` | Default maximum raw byte length of a single numeric or temporal literal. |
-| `TomlOptions` | struct | `pub struct TomlOptions impl ops::Eq, Copy` | Trust-boundary bounds and options for TOML parsing. |
-| `TomlOptions.defaults` | fn | `pub fn TomlOptions.defaults(): Self` | Default TOML v1.0.0 parser options with conservative trust-boundary limits. |
-| `TomlOptions.new` | fn | `pub fn TomlOptions.new(): Self` | Alias for `TomlOptions.defaults()`. |
-| `TomlOptions.eq` | fn | `pub fn TomlOptions.eq(self: &Self, other: &Self): bool` | Equality check for `TomlOptions`. |
-| `TomlErrorKind` | enum | `pub enum TomlErrorKind impl ops::Eq, fmt::Describe, Copy` | Reason a TOML parse, serialization, or typed decode/encode failed. |
-| `TomlErrorKind.eq` | fn | `pub fn TomlErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `TomlErrorKind`. |
-| `TomlErrorKind.description` | fn | `pub fn TomlErrorKind.description(self: &Self): StringView` | Human-readable description of a `TomlErrorKind`. |
-| `TomlError` | struct | `pub struct TomlError impl ops::Eq, fmt::Describe, Copy` | TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error. |
-| `TomlError.from_kind` | fn | `pub fn TomlError.from_kind(kind: TomlErrorKind): Self` | Creates a `TomlError` with `kind` and zeroed location fields. |
-| `TomlError.from_io` | fn | `pub fn TomlError.from_io(io: IoError): Self` | Creates a `TomlError` wrapping an underlying `std::io::IoError`. |
-| `TomlError.eq` | fn | `pub fn TomlError.eq(self: &Self, other: &Self): bool` | Equality check for `TomlError`. |
-| `TomlError.description` | fn | `pub fn TomlError.description(self: &Self): StringView` | Human-readable description of a `TomlError`. |
-
-## `std::encoding::toml::parser`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `parse_bytes_with` | fn | `pub fn parse_bytes_with(bytes: Slice<u8>, options: &TomlOptions): Document fails TomlError` | Parses UTF-8 TOML v1.0.0 bytes using `options`. |
-| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>): Document fails TomlError` | Parses UTF-8 TOML v1.0.0 bytes using `TomlOptions.defaults()`. |
-| `parse_with` | fn | `pub fn parse_with<ref T: Text>(src: T, options: &TomlOptions): Document fails TomlError` | Parses TOML v1.0.0 text (`StringView` or `&String`) using `options`. |
-| `parse` | fn | `pub fn parse<ref T: Text>(src: T): Document fails TomlError` | Parses TOML v1.0.0 text (`StringView` or `&String`) using `TomlOptions.defaults()`. |
-
-## `std::encoding::toml::typed`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `Rename` | ref struct | `pub ref struct Rename impl Copy` | Overrides the TOML key name for a struct field or enum variant. |
-| `Skip` | struct | `pub struct Skip impl Copy` | Omits a struct field from TOML encoding and populates it with `Default` during decoding. |
-| `SkipIfNull` | struct | `pub struct SkipIfNull impl Copy` | Omits a struct field from TOML encoding when absent (e.g., `Option<T>` when `null`). |
-| `Default` | struct | `pub struct Default impl Copy` | Marks a missing non-optional field to be populated with its `Decode.default_toml` value. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown TOML table keys on the annotated struct with `TomlErrorKind.unknown_field`. |
-| `Decode` | interface | `pub interface Decode` | Typed TOML decoder. |
-| `Encode` | interface | `pub interface Encode` | Typed TOML encoder. |
-| `bool.default_toml` | fn | `pub fn bool.default_toml(): bool fails TomlError` | Returns `false`. |
-| `bool.decode_toml` | fn | `pub fn bool.decode_toml(val: &Value): bool fails TomlError` | Decodes a TOML boolean value. |
-| `bool.encode_toml` | fn | `pub fn bool.encode_toml(self: &Self): Value fails TomlError` | Encodes a `bool` as `Value.boolean`. |
-| `i8.default_toml` | fn | `pub fn i8.default_toml(): i8 fails TomlError` | Returns `0`. |
-| `i8.decode_toml` | fn | `pub fn i8.decode_toml(val: &Value): i8 fails TomlError` | Decodes a TOML integer in `-128..=127`. |
-| `i8.encode_toml` | fn | `pub fn i8.encode_toml(self: &Self): Value fails TomlError` | Encodes an `i8` as `Value.integer`. |
-| `i16.default_toml` | fn | `pub fn i16.default_toml(): i16 fails TomlError` | Returns `0`. |
-| `i16.decode_toml` | fn | `pub fn i16.decode_toml(val: &Value): i16 fails TomlError` | Decodes a TOML integer in `-32768..=32767`. |
-| `i16.encode_toml` | fn | `pub fn i16.encode_toml(self: &Self): Value fails TomlError` | Encodes an `i16` as `Value.integer`. |
-| `i32.default_toml` | fn | `pub fn i32.default_toml(): i32 fails TomlError` | Returns `0`. |
-| `i32.decode_toml` | fn | `pub fn i32.decode_toml(val: &Value): i32 fails TomlError` | Decodes a TOML integer in `-2147483648..=2147483647`. |
-| `i32.encode_toml` | fn | `pub fn i32.encode_toml(self: &Self): Value fails TomlError` | Encodes an `i32` as `Value.integer`. |
-| `i64.default_toml` | fn | `pub fn i64.default_toml(): i64 fails TomlError` | Returns `0`. |
-| `i64.decode_toml` | fn | `pub fn i64.decode_toml(val: &Value): i64 fails TomlError` | Decodes a TOML `i64` integer. |
-| `i64.encode_toml` | fn | `pub fn i64.encode_toml(self: &Self): Value fails TomlError` | Encodes an `i64` as `Value.integer`. |
-| `isize.default_toml` | fn | `pub fn isize.default_toml(): isize fails TomlError` | Returns `0`. |
-| `isize.decode_toml` | fn | `pub fn isize.decode_toml(val: &Value): isize fails TomlError` | Decodes a TOML integer as `isize`. |
-| `isize.encode_toml` | fn | `pub fn isize.encode_toml(self: &Self): Value fails TomlError` | Encodes an `isize` as `Value.integer`. |
-| `u8.default_toml` | fn | `pub fn u8.default_toml(): u8 fails TomlError` | Returns `0`. |
-| `u8.decode_toml` | fn | `pub fn u8.decode_toml(val: &Value): u8 fails TomlError` | Decodes a TOML integer in `0..=255`. |
-| `u8.encode_toml` | fn | `pub fn u8.encode_toml(self: &Self): Value fails TomlError` | Encodes a `u8` as `Value.integer`. |
-| `u16.default_toml` | fn | `pub fn u16.default_toml(): u16 fails TomlError` | Returns `0`. |
-| `u16.decode_toml` | fn | `pub fn u16.decode_toml(val: &Value): u16 fails TomlError` | Decodes a TOML integer in `0..=65535`. |
-| `u16.encode_toml` | fn | `pub fn u16.encode_toml(self: &Self): Value fails TomlError` | Encodes a `u16` as `Value.integer`. |
-| `u32.default_toml` | fn | `pub fn u32.default_toml(): u32 fails TomlError` | Returns `0`. |
-| `u32.decode_toml` | fn | `pub fn u32.decode_toml(val: &Value): u32 fails TomlError` | Decodes a TOML integer in `0..=4294967295`. |
-| `u32.encode_toml` | fn | `pub fn u32.encode_toml(self: &Self): Value fails TomlError` | Encodes a `u32` as `Value.integer`. |
-| `u64.default_toml` | fn | `pub fn u64.default_toml(): u64 fails TomlError` | Returns `0`. |
-| `u64.decode_toml` | fn | `pub fn u64.decode_toml(val: &Value): u64 fails TomlError` | Decodes a non-negative TOML integer (`0..=i64::MAX`) as `u64`. |
-| `u64.encode_toml` | fn | `pub fn u64.encode_toml(self: &Self): Value fails TomlError` | Encodes a `u64` as `Value.integer` (`<= i64::MAX`). |
-| `usize.default_toml` | fn | `pub fn usize.default_toml(): usize fails TomlError` | Returns `0`. |
-| `usize.decode_toml` | fn | `pub fn usize.decode_toml(val: &Value): usize fails TomlError` | Decodes a non-negative TOML integer (`0..=i64::MAX`) as `usize`. |
-| `usize.encode_toml` | fn | `pub fn usize.encode_toml(self: &Self): Value fails TomlError` | Encodes a `usize` as `Value.integer` (`<= i64::MAX`). |
-| `f32.default_toml` | fn | `pub fn f32.default_toml(): f32 fails TomlError` | Returns `0.0`. |
-| `f32.decode_toml` | fn | `pub fn f32.decode_toml(val: &Value): f32 fails TomlError` | Decodes a TOML float into `f32`. |
-| `f32.encode_toml` | fn | `pub fn f32.encode_toml(self: &Self): Value fails TomlError` | Encodes an `f32` as `Value.float`. |
-| `f64.default_toml` | fn | `pub fn f64.default_toml(): f64 fails TomlError` | Returns `0.0`. |
-| `f64.decode_toml` | fn | `pub fn f64.decode_toml(val: &Value): f64 fails TomlError` | Decodes a TOML `f64` float. |
-| `f64.encode_toml` | fn | `pub fn f64.encode_toml(self: &Self): Value fails TomlError` | Encodes an `f64` as `Value.float`. |
-| `std::string::String.default_toml` | fn | `pub fn std::string::String.default_toml(): String fails TomlError` | Returns an empty `String`. |
-| `std::string::String.decode_toml` | fn | `pub fn std::string::String.decode_toml(val: &Value): String fails TomlError` | Decodes a TOML `.string` into an owned `String`. |
-| `std::string::String.encode_toml` | fn | `pub fn std::string::String.encode_toml(self: &Self): Value fails TomlError` | Encodes a `String` as `Value.string`. |
-| `value::Date.decode_toml` | fn | `pub fn value::Date.decode_toml(val: &Value): Date fails TomlError` | Decodes a TOML local date. |
-| `value::Date.encode_toml` | fn | `pub fn value::Date.encode_toml(self: &Self): Value fails TomlError` | Encodes a `Date` as `Value.local_date`. |
-| `value::Time.decode_toml` | fn | `pub fn value::Time.decode_toml(val: &Value): Time fails TomlError` | Decodes a TOML local time. |
-| `value::Time.encode_toml` | fn | `pub fn value::Time.encode_toml(self: &Self): Value fails TomlError` | Encodes a `Time` as `Value.local_time`. |
-| `value::DateTime.decode_toml` | fn | `pub fn value::DateTime.decode_toml(val: &Value): DateTime fails TomlError` | Decodes a TOML offset or local date-time. |
-| `value::DateTime.encode_toml` | fn | `pub fn value::DateTime.encode_toml(self: &Self): Value fails TomlError` | Encodes a `DateTime` as `Value.offset_datetime` or `Value.local_datetime`. |
-| `value::Value.decode_toml` | fn | `pub fn value::Value.decode_toml(val: &Value): Value fails TomlError` | Decodes any TOML `Value` (deep copy). |
-| `value::Value.encode_toml` | fn | `pub fn value::Value.encode_toml(self: &Self): Value fails TomlError` | Encodes `self` by deep-copying the `Value`. |
-| `value::Value.write_toml` | fn | `pub fn value::Value.write_toml(self: &Self, out: &mut WriteRef) fails TomlError` | Writes `self` to `out` (table as TOML sections, non-table as inline literal). |
-| `value::Table.default_toml` | fn | `pub fn value::Table.default_toml(): Table fails TomlError` | Returns an empty `Table`. |
-| `value::Table.decode_toml` | fn | `pub fn value::Table.decode_toml(val: &Value): Table fails TomlError` | Decodes a TOML `Value.table` into `Table` (deep copy). |
-| `value::Table.encode_toml` | fn | `pub fn value::Table.encode_toml(self: &Self): Value fails TomlError` | Encodes `self` as `Value.table`. |
-| `value::Table.write_toml` | fn | `pub fn value::Table.write_toml(self: &Self, out: &mut WriteRef) fails TomlError` | Writes `self` directly to `out` with zero intermediate cloning. |
-| `value::Document.default_toml` | fn | `pub fn value::Document.default_toml(): Document fails TomlError` | Returns an empty `Document`. |
-| `value::Document.decode_toml` | fn | `pub fn value::Document.decode_toml(val: &Value): Document fails TomlError` | Decodes a TOML `Value.table` into `Document` (deep copy). |
-| `value::Document.encode_toml` | fn | `pub fn value::Document.encode_toml(self: &Self): Value fails TomlError` | Encodes `self` as `Value.table`. |
-| `value::Document.write_toml` | fn | `pub fn value::Document.write_toml(self: &Self, out: &mut WriteRef) fails TomlError` | Writes `self` directly to `out` with zero intermediate cloning. |
-| `Option.is_optional_toml` | fn | `pub fn Option<T: Decode>.is_optional_toml(): bool` | Reports that absent TOML keys decode to `null`. |
-| `Option.default_toml` | fn | `pub fn Option<T: Decode>.default_toml(): Self fails TomlError` | Returns `null`. |
-| `Option.decode_toml` | fn | `pub fn Option<T: Decode>.decode_toml(val: &Value): Self fails TomlError` | Decodes a present TOML `Value` via `T.decode_toml`. |
-| `Option.should_skip_toml` | fn | `pub fn Option<T: Encode>.should_skip_toml(self: &Self): bool` | Reports `true` when `self` is `null` so derived encoders omit the key. |
-| `Option.is_null_toml` | fn | `pub fn Option<T: Encode>.is_null_toml(self: &Self): bool` | Reports `true` when `self` is `null`. |
-| `Option.encode_toml` | fn | `pub fn Option<T: Encode>.encode_toml(self: &Self): Value fails TomlError` | Encodes the inner `T` when present; fails `.type_mismatch` when `null`. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.default_toml(): Self fails TomlError` | Returns an empty `ArrayList<T>`. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.decode_toml(val: &Value): Self fails TomlError` | Decodes a TOML array (or array of tables) into `ArrayList<T>`. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Encode>.encode_toml(self: &Self): Value fails TomlError` | Encodes `ArrayList<T>` as `Value.array`. |
-| `TomlKey` | interface | `pub interface TomlKey` | Table-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` TOML `Decode` / `Encode`. |
-| `std::string::String.from_toml_key` | fn | `pub fn std::string::String.from_toml_key(key: String): String` | Converts an owned `String` key without copying. |
-| `std::string::String.as_toml_key` | fn | `pub fn std::string::String.as_toml_key(self: &Self): StringView` | Borrows `self` as a `StringView`. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.default_toml(): Self fails TomlError` | Returns an empty `Map<K, V>`. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.decode_toml(val: &Value): Self fails TomlError` | Decodes a TOML table into `Map<K, V>`. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Encode>.encode_toml(self: &Self): Value fails TomlError` | Encodes `Map<K, V>` as `Value.table` (omitting entries where `value.should_skip_toml()` is true). |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode>.default_toml(): Self fails TomlError` | Returns an empty `OrderedMap<K, V>`. |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode>.decode_toml(val: &Value ): Self fails TomlError` | Decodes a TOML table into `OrderedMap<K, V>` in ascending key order. |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Encode>.encode_toml(self: &Self ): Value fails TomlError` | Encodes `OrderedMap<K, V>` as `Value.table` in ascending key order. |
-| `from_value` | fn | `pub fn from_value<T: Decode>(val: &Value): T fails TomlError` | Decodes `T` from an already-parsed TOML `Value`. |
-| `from_table` | fn | `pub fn from_table<T: Decode>(table: &Table): T fails TomlError` | Decodes `T` from an already-parsed TOML `Table`. |
-| `from_bytes` | fn | `pub fn from_bytes<T: Decode>(bytes: Slice<u8>, options: &TomlOptions): T fails TomlError` | Parses TOML v1.0.0 UTF-8 `bytes` with `options` and decodes the root table into `T`. |
-| `from_str_with` | fn | `pub fn from_str_with<T: Decode>(src: StringView, options: &TomlOptions): T fails TomlError` | Parses TOML v1.0.0 text `src` with `options` and decodes the root table into `T`. |
-| `from_str` | fn | `pub fn from_str<T: Decode>(src: StringView): T fails TomlError` | Parses TOML v1.0.0 text `src` with default options and decodes the root table into `T`. |
-| `encode_to` | fn | `pub fn encode_to<T: Encode, ref W: Write>(value: &T, out: &mut W) fails TomlError` | Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into `out`. |
-| `to_string` | fn | `pub fn to_string<T: Encode>(value: &T): String fails TomlError` | Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into a TOML `String`. |
-
-## `std::encoding::toml::value`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `is_leap_year` | fn | `pub fn is_leap_year(year: i32): bool` | Returns `true` if `year` is a leap year in the proleptic Gregorian calendar. |
-| `days_in_month` | fn | `pub fn days_in_month(year: i32, month: u8): u8` | Returns the number of days in `month` (`1..=12`) of `year`, or `0` if `month` is invalid. |
-| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order, Copy` | TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`). |
-| `Date.new` | fn | `pub fn Date.new(year: i32, month: u8, day: u8): Date fails TomlError` | Constructs a validated TOML `Date`. |
-| `Date.parse` | fn | `pub fn Date.parse(text: StringView): Date fails TomlError` | Parses a TOML local date (`YYYY-MM-DD`). |
-| `Date.to_string` | fn | `pub fn Date.to_string(self: &Self): String` | Formats this `Date` as `YYYY-MM-DD`. |
-| `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Self): bool` | Equality check for `Date`. |
-| `Date.compare` | fn | `pub fn Date.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Date`. |
-| `Time` | struct | `pub struct Time impl ops::Eq, ops::Order, Copy` | TOML local wall-clock time (`HH:MM:SS[.frac]`). |
-| `Time.new` | fn | `pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails TomlError` | Constructs a validated TOML `Time`. |
-| `Time.parse` | fn | `pub fn Time.parse(text: StringView): Time fails TomlError` | Parses a TOML local time (`HH:MM:SS[.frac]`). |
-| `Time.to_string` | fn | `pub fn Time.to_string(self: &Self): String` | Formats this `Time` as `HH:MM:SS` (with minimal fractional seconds if non-zero). |
-| `Time.eq` | fn | `pub fn Time.eq(self: &Self, other: &Self): bool` | Equality check for `Time`. |
-| `Time.compare` | fn | `pub fn Time.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Time`. |
-| `DateTime` | struct | `pub struct DateTime impl ops::Eq, Copy` | TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`). |
-| `DateTime.local` | fn | `pub fn DateTime.local(date: Date, time: Time): DateTime` | Constructs a TOML local date-time (`offset_minutes = null`). |
-| `DateTime.utc` | fn | `pub fn DateTime.utc(date: Date, time: Time): DateTime` | Constructs a UTC offset date-time (`offset_minutes = 0`). |
-| `DateTime.with_offset` | fn | `pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails TomlError` | Constructs an offset date-time with `offset_minutes` in `-1439..=1439`. |
-| `DateTime.is_offset` | fn | `pub fn DateTime.is_offset(self: &Self): bool` | Returns `true` when this `DateTime` carries a UTC offset (TOML offset date-time). |
-| `DateTime.is_local` | fn | `pub fn DateTime.is_local(self: &Self): bool` | Returns `true` when this `DateTime` has no UTC offset (TOML local date-time). |
-| `DateTime.parse` | fn | `pub fn DateTime.parse(text: StringView): DateTime fails TomlError` | Parses a TOML offset or local date-time (`YYYY-MM-DD[T\|t\| ]HH:MM:SS[.frac][Z\|z\|[+-]HH:MM]`). |
-| `DateTime.to_string` | fn | `pub fn DateTime.to_string(self: &Self): String` | Formats this `DateTime` in RFC 3339 notation. |
-| `DateTime.eq` | fn | `pub fn DateTime.eq(self: &Self, other: &Self): bool` | Equality check for `DateTime`. |
-| `ValueKind` | enum | `pub enum ValueKind impl ops::Eq, Copy` | Discriminator for a TOML `Value`. |
-| `ValueKind.eq` | fn | `pub fn ValueKind.eq(self: &Self, other: &Self): bool` | Equality check for `ValueKind`. |
-| `TableEntry` | struct | `pub struct TableEntry impl ops::Eq` | Key-value pair stored inside a TOML `Table`. |
-| `TableEntry.eq` | fn | `pub fn TableEntry.eq(self: &Self, other: &Self): bool` | Equality check for `TableEntry` (compares `key` and `value`). |
-| `Table` | struct | `pub struct Table impl ops::Eq` | Ordered-insertion TOML table mapping string keys to `Value`s with O(1) lookup on large tables. |
-| `Value` | enum | `pub enum Value impl ops::Eq` | Dynamically typed TOML value covering all TOML v1.0.0 types. |
-| `Table.new` | fn | `pub fn Table.new(): Self` | Creates an empty `Table`. |
-| `Table.len` | fn | `pub fn Table.len(self: &Self): usize` | Number of entries in this `Table`. |
-| `Table.is_empty` | fn | `pub fn Table.is_empty(self: &Self): bool` | Returns `true` when this `Table` contains zero entries. |
-| `Table.contains_key` | fn | `pub fn Table.contains_key<ref T: Text>(self: &Self, key: T): bool` | Returns `true` when `key` is present in this `Table`. |
-| `Table.get` | fn | `pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value?` | Returns a reference to the `Value` for `key`, or `null` when absent. |
-| `Table.get_mut` | fn | `pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value?` | Returns a mutable reference to the `Value` for `key`, or `null` when absent. |
-| `Table.get_str` | fn | `pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView?` | Returns the string view for `key` if present and `.string`, else `null`. |
-| `Table.get_i64` | fn | `pub fn Table.get_i64<ref T: Text>(self: &Self, key: T): i64?` | Returns the `i64` for `key` if present and `.integer`, else `null`. |
-| `Table.get_f64` | fn | `pub fn Table.get_f64<ref T: Text>(self: &Self, key: T): f64?` | Returns the `f64` for `key` if present and `.float`, else `null`. |
-| `Table.get_bool` | fn | `pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool?` | Returns the `bool` for `key` if present and `.boolean`, else `null`. |
-| `Table.get_table` | fn | `pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table?` | Returns a reference to the sub-table for `key` if present and `.table`, else `null`. |
-| `Table.get_array` | fn | `pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>?` | Returns a reference to the array for `key` if present and `.array`, else `null`. |
-| `Table.try_insert` | fn | `pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails TomlError` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed. |
-| `Table.insert` | fn | `pub fn Table.insert(self: &mut Self, key: String, value: Value): Value?` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM. |
-| `Table.remove` | fn | `pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value?` | Removes `key` from the table and returns its value, or `null` when absent. |
-| `TableIter` | ref struct | `pub ref struct TableIter impl Iterator, Copy` | Iterator yielding `&TableEntry` references in insertion order. |
-| `TableIter.next` | fn | `pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl` | Yields the next `&TableEntry`, or `null` when finished. |
-| `Table.iter` | fn | `pub fn Table.iter(self: &Self): TableIter` | Returns an iterator over this table's entries in insertion order. |
-| `Table.eq` | fn | `pub fn Table.eq(self: &Self, other: &Self): bool` | Equality check for `Table` (order-independent key-value comparison). |
-| `Value.kind` | fn | `pub fn Value.kind(self: &Self): ValueKind` | Returns the `ValueKind` discriminator of this `Value`. |
-| `Value.is_str` | fn | `pub fn Value.is_str(self: &Self): bool` | Returns `true` when this value is a string. |
-| `Value.is_i64` | fn | `pub fn Value.is_i64(self: &Self): bool` | Returns `true` when this value is an integer. |
-| `Value.is_f64` | fn | `pub fn Value.is_f64(self: &Self): bool` | Returns `true` when this value is a float. |
-| `Value.is_bool` | fn | `pub fn Value.is_bool(self: &Self): bool` | Returns `true` when this value is a boolean. |
-| `Value.is_datetime` | fn | `pub fn Value.is_datetime(self: &Self): bool` | Returns `true` when this value is an offset or local date-time. |
-| `Value.is_date` | fn | `pub fn Value.is_date(self: &Self): bool` | Returns `true` when this value is a local date. |
-| `Value.is_time` | fn | `pub fn Value.is_time(self: &Self): bool` | Returns `true` when this value is a local time. |
-| `Value.is_array` | fn | `pub fn Value.is_array(self: &Self): bool` | Returns `true` when this value is an array. |
-| `Value.is_table` | fn | `pub fn Value.is_table(self: &Self): bool` | Returns `true` when this value is a table. |
-| `Value.as_str` | fn | `pub fn Value.as_str(self: &Self): StringView?` | Returns a `StringView` if this value is `.string`, else `null`. |
-| `Value.as_i64` | fn | `pub fn Value.as_i64(self: &Self): i64?` | Returns the `i64` payload if this value is `.integer`, else `null`. |
-| `Value.as_f64` | fn | `pub fn Value.as_f64(self: &Self): f64?` | Returns the `f64` payload if this value is `.float`, else `null`. |
-| `Value.as_bool` | fn | `pub fn Value.as_bool(self: &Self): bool?` | Returns the `bool` payload if this value is `.boolean`, else `null`. |
-| `Value.as_datetime` | fn | `pub fn Value.as_datetime(self: &Self): &DateTime?` | Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`. |
-| `Value.as_date` | fn | `pub fn Value.as_date(self: &Self): &Date?` | Returns a reference to the `Date` if this value is `.local_date`, else `null`. |
-| `Value.as_time` | fn | `pub fn Value.as_time(self: &Self): &Time?` | Returns a reference to the `Time` if this value is `.local_time`, else `null`. |
-| `Value.as_array` | fn | `pub fn Value.as_array(self: &Self): &ArrayList<Value>?` | Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
-| `Value.as_array_mut` | fn | `pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>?` | Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
-| `Value.as_table` | fn | `pub fn Value.as_table(self: &Self): &Table?` | Returns a reference to the inner `Table` if this value is `.table`, else `null`. |
-| `Value.as_table_mut` | fn | `pub fn Value.as_table_mut(self: &mut Self): &mut Table?` | Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`. |
-| `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value?` | Looks up `key` if this value is a table, else returns `null`. |
-| `Value.at` | fn | `pub fn Value.at(self: &Self, index: usize): &Value?` | Indexes element `index` if this value is an array, else returns `null`. |
-| `Value.eq` | fn | `pub fn Value.eq(self: &Self, other: &Self): bool` | Equality check for `Value`. |
-| `Document` | struct | `pub struct Document impl ops::Eq` | Owned TOML v1.0.0 document wrapping the root `Table`. |
-| `Document.new` | fn | `pub fn Document.new(): Self` | Creates an empty `Document`. |
-| `Document.root` | fn | `pub fn Document.root(self: &Self): &Table` | Returns a reference to the root `Table`. |
-| `Document.root_mut` | fn | `pub fn Document.root_mut(self: &mut Self): &mut Table` | Returns a mutable reference to the root `Table`. |
-| `Document.get` | fn | `pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value?` | Looks up a top-level `key` on the root table. |
-| `Document.get_path` | fn | `pub fn Document.get_path(self: &Self, path: StringView): &Value?` | Looks up a simple dot-separated path (such as `"package.name"`) from the root table. |
-| `Document.eq` | fn | `pub fn Document.eq(self: &Self, other: &Self): bool` | Equality check for `Document`. |
-
-## `std::encoding::toml::writer`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `write_table` | fn | `pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails TomlError` | Serializes `table` as a TOML v1.0.0 table into any `std::io::Write` sink. |
-| `table_to_string` | fn | `pub fn table_to_string(table: &Table): String fails TomlError` | Serializes `table` into a TOML v1.0.0 `String`. |
-| `write_to` | fn | `pub fn write_to<ref W: Write>(doc: &Document, out: &mut W) fails TomlError` | Serializes `doc` in TOML v1.0.0 format directly to `out`. |
-| `document_to_string` | fn | `pub fn document_to_string(doc: &Document): String fails TomlError` | Serializes `doc` into a TOML v1.0.0 `String`. |
-| `value_to_string` | fn | `pub fn value_to_string(val: &Value): String fails TomlError` | Serializes a standalone `Value` in TOML inline literal syntax into `String`. |
-| `write_value` | fn | `pub fn write_value<ref W: Write>(val: &Value, out: &mut W) fails TomlError` | Serializes a standalone `Value` in TOML inline literal syntax directly to `out`. |
-
-## `std::encoding::xml`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `escape_text` | re-export | `pub import std::encoding::escape::escape_text` |  |
-| `escape_attr` | re-export | `pub import std::encoding::escape::escape_xml_attr as escape_attr` |  |
-| `write_escaped_text` | re-export | `pub import std::encoding::escape::write_escaped_text` |  |
-| `write_escaped_attr` | re-export | `pub import std::encoding::escape::write_escaped_xml_attr as write_escaped_attr` |  |
-| `DEFAULT_MAX_ATTRIBUTES` | re-export | `pub import std::encoding::xml::error::DEFAULT_MAX_ATTRIBUTES` |  |
-| `DEFAULT_MAX_DEPTH` | re-export | `pub import std::encoding::xml::error::DEFAULT_MAX_DEPTH` |  |
-| `DEFAULT_MAX_INPUT_BYTES` | re-export | `pub import std::encoding::xml::error::DEFAULT_MAX_INPUT_BYTES` |  |
-| `DEFAULT_MAX_NAME_BYTES` | re-export | `pub import std::encoding::xml::error::DEFAULT_MAX_NAME_BYTES` |  |
-| `DEFAULT_MAX_TOKEN_BYTES` | re-export | `pub import std::encoding::xml::error::DEFAULT_MAX_TOKEN_BYTES` |  |
-| `XmlError` | re-export | `pub import std::encoding::xml::error::XmlError` |  |
-| `XmlErrorKind` | re-export | `pub import std::encoding::xml::error::XmlErrorKind` |  |
-| `XmlOptions` | re-export | `pub import std::encoding::xml::error::XmlOptions` |  |
-| `Attribute` | re-export | `pub import std::encoding::xml::event::Attribute` |  |
-| `Event` | re-export | `pub import std::encoding::xml::event::Event` |  |
-| `EventKind` | re-export | `pub import std::encoding::xml::event::EventKind` |  |
-| `Reader` | re-export | `pub import std::encoding::xml::reader::Reader` |  |
-| `Writer` | re-export | `pub import std::encoding::xml::writer::Writer` |  |
-| `to_string` | re-export | `pub import std::encoding::xml::writer::to_string` |  |
-| `to_string_with` | re-export | `pub import std::encoding::xml::writer::to_string_with` |  |
-| `writer_to` | re-export | `pub import std::encoding::xml::writer::writer_to` |  |
-| `writer_to_with` | re-export | `pub import std::encoding::xml::writer::writer_to_with` |  |
-| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader>` | Creates a streaming XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a streaming XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
-| `from_str_with` | fn | `pub fn from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates a streaming XML `Reader` borrowing `src` with validated `options`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates a streaming XML `Reader` borrowing `bytes` with validated `options`. |
-
-## `std::encoding::xml::error`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `DEFAULT_MAX_DEPTH:` | const | `pub const DEFAULT_MAX_DEPTH: u32 = 128` | Default maximum element nesting depth (128). |
-| `DEFAULT_MAX_ATTRIBUTES:` | const | `pub const DEFAULT_MAX_ATTRIBUTES: usize = 256` | Default maximum number of attributes allowed on a single element (256). |
-| `DEFAULT_MAX_TOKEN_BYTES:` | const | `pub const DEFAULT_MAX_TOKEN_BYTES: usize = 4194304` | Default maximum decoded byte length of a single text, CDATA, comment, PI data, or attribute value token (4 MiB). |
-| `DEFAULT_MAX_INPUT_BYTES:` | const | `pub const DEFAULT_MAX_INPUT_BYTES: usize = 67108864` | Default maximum raw input byte length consumed by `Reader` (64 MiB). |
-| `DEFAULT_MAX_NAME_BYTES:` | const | `pub const DEFAULT_MAX_NAME_BYTES: usize = 4096` | Default maximum byte length of an element, attribute, or PI target name (4 KiB). |
-| `XmlOptions` | struct | `pub struct XmlOptions impl ops::Eq, Copy` | Trust-boundary bounds and parsing/writing options for `std::encoding::xml`. |
-| `XmlOptions.defaults` | fn | `pub fn XmlOptions.defaults(): Self` | Default `XmlOptions` with strict security and DoS limits (`allow_empty_doctype: false`). |
-| `XmlOptions.new` | fn | `pub fn XmlOptions.new(): Self` | Alias for `XmlOptions.defaults()`. |
-| `XmlOptions.eq` | fn | `pub fn XmlOptions.eq(self: &Self, other: &Self): bool` | Equality check for `XmlOptions`. |
-| `XmlErrorKind` | enum | `pub enum XmlErrorKind impl ops::Eq, fmt::Describe, Copy` | Classification of an XML read or write failure. |
-| `XmlErrorKind.eq` | fn | `pub fn XmlErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `XmlErrorKind`. |
-| `XmlErrorKind.description` | fn | `pub fn XmlErrorKind.description(self: &Self): StringView` | Human-readable description of an `XmlErrorKind`. |
-| `XmlError` | struct | `pub struct XmlError impl ops::Eq, fmt::Describe, Copy` | XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error. |
-| `XmlError.from_kind` | fn | `pub fn XmlError.from_kind(kind: XmlErrorKind): Self` | Creates an `XmlError` with `kind` and zeroed location fields. |
-| `XmlError.from_io` | fn | `pub fn XmlError.from_io(io: IoError): Self` | Creates an `XmlError` wrapping an underlying `std::io::IoError`. |
-| `XmlError.eq` | fn | `pub fn XmlError.eq(self: &Self, other: &Self): bool` | Equality check for `XmlError`. |
-| `XmlError.description` | fn | `pub fn XmlError.description(self: &Self): StringView` | Human-readable description of an `XmlError`. |
-
-## `std::encoding::xml::event`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `Attribute` | struct | `pub struct Attribute impl ops::Eq` | Owned XML element attribute (`name="value"`). |
-| `Attribute.eq` | fn | `pub fn Attribute.eq(self: &Self, other: &Self): bool` | Equality check for `Attribute`. |
-| `EventKind` | enum | `pub enum EventKind impl ops::Eq, Copy` | Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`. |
-| `EventKind.eq` | fn | `pub fn EventKind.eq(self: &Self, other: &Self): bool` | Equality check for `EventKind`. |
-| `Event` | enum | `pub enum Event impl ops::Eq` | Owned event yielded by `Reader.next()`. |
-| `Event.kind` | fn | `pub fn Event.kind(self: &Self): EventKind` | Returns the `EventKind` tag of this `Event`. |
-| `Event.is_eof` | fn | `pub fn Event.is_eof(self: &Self): bool` | Returns `true` when this event is `Event.eof`. |
-| `Event.eq` | fn | `pub fn Event.eq(self: &Self, other: &Self): bool` | Equality check for `Event`. |
-
-## `std::encoding::xml::reader`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming XML 1.0 pull reader over any `std::io::Read` byte source. |
-| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming XML `Reader` over `inner` with `XmlOptions.defaults()`. |
-| `Reader.with_options` | fn | `pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError` | Creates a streaming XML `Reader` over `inner` with validated `options`. |
-| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates an XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
-| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates an XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
-| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates an XML `Reader` borrowing `src` with validated `options`. |
-| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates an XML `Reader` borrowing `bytes` with validated `options`. |
-| `Reader.next_event` | fn | `pub fn Reader.next_event(self: &mut Self): EventKind fails XmlError` | Advances to the next XML event in-place without allocating in steady state, returning its `EventKind`. |
-| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Event fails XmlError` | Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document). |
-| `Reader.name` | fn | `pub fn Reader.name(self: &Self): StringView` | Zero-copy `StringView` of the current element name or PI target (empty if not applicable). |
-| `Reader.text` | fn | `pub fn Reader.text(self: &Self): StringView` | Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data. |
-| `Reader.attr_count` | fn | `pub fn Reader.attr_count(self: &Self): usize` | Number of attributes on the current `start_element` event (`0` otherwise). |
-| `Reader.attr_name` | fn | `pub fn Reader.attr_name(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds. |
-| `Reader.attr_value` | fn | `pub fn Reader.attr_value(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds. |
-| `Reader.attr` | fn | `pub fn Reader.attr(self: &Self, name: StringView): StringView?` | Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`. |
-| `Reader.decl_version` | fn | `pub fn Reader.decl_version(self: &Self): StringView` | Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event. |
-| `Reader.decl_encoding` | fn | `pub fn Reader.decl_encoding(self: &Self): StringView?` | Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event. |
-| `Reader.decl_standalone` | fn | `pub fn Reader.decl_standalone(self: &Self): bool?` | Optional `standalone` flag (`true` = `"yes"`, `false` = `"no"`) on the current `xml_decl` event. |
-| `Reader.is_empty_element` | fn | `pub fn Reader.is_empty_element(self: &Self): bool` | Returns `true` when the current `start_element` came from a self-closing tag (`<name .../>`). |
-| `Reader.depth` | fn | `pub fn Reader.depth(self: &Self): usize` | Current element nesting depth (number of open elements on the stack). |
-| `Reader.line` | fn | `pub fn Reader.line(self: &Self): u64` | Current 1-based physical line number. |
-| `Reader.column` | fn | `pub fn Reader.column(self: &Self): u64` | Current 1-based byte column on the current line. |
-| `Reader.offset` | fn | `pub fn Reader.offset(self: &Self): usize` | Total raw input bytes consumed so far. |
-
-## `std::encoding::xml::writer`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming XML 1.0 writer targeting any `std::io::Write` byte sink. |
-| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming XML `Writer` targeting `inner` with `XmlOptions.defaults()`. |
-| `Writer.with_options` | fn | `pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError` | Creates a streaming XML `Writer` targeting `inner` with validated `options`. |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
-| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, options: XmlOptions): Writer<WriteRef> fails XmlError` | Creates a streaming XML `Writer` borrowing `out` with validated `options`. |
-| `Writer.write_decl` | fn | `pub fn Writer.write_decl(self: &mut Self, version: StringView, encoding: StringView?, standalone: bool? ) fails XmlError` | Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes\|no"?>`) at document start. |
-| `Writer.start_element` | fn | `pub fn Writer.start_element<ref T: Text>(self: &mut Self, name: T) fails XmlError` | Opens a new XML element `<name`, allowing subsequent `attr()` calls before closing or writing content. |
-| `Writer.attr` | fn | `pub fn Writer.attr<ref K: Text, ref V: Text>(self: &mut Self, name: K, value: V) fails XmlError` | Appends an attribute `name="escaped_value"` to the currently open `start_element`. |
-| `Writer.end_element` | fn | `pub fn Writer.end_element(self: &mut Self) fails XmlError` | Closes the innermost open element (emitting `/>` if empty or `</name>` otherwise). |
-| `Writer.end_element_named` | fn | `pub fn Writer.end_element_named<ref T: Text>(self: &mut Self, expected: T) fails XmlError` | Verifies the innermost open element matches `expected` and closes it. |
-| `Writer.write_text` | fn | `pub fn Writer.write_text<ref T: Text>(self: &mut Self, text: T) fails XmlError` | Writes escaped element text content inside an open element via `std::encoding::escape`. |
-| `Writer.write_cdata` | fn | `pub fn Writer.write_cdata<ref T: Text>(self: &mut Self, text: T) fails XmlError` | Writes a CDATA section `<![CDATA[...]]>` inside an open element, rejecting embedded `]]>`. |
-| `Writer.write_comment` | fn | `pub fn Writer.write_comment<ref T: Text>(self: &mut Self, text: T) fails XmlError` | Writes an XML comment `<!--...-->`, rejecting `--` or trailing `-`. |
-| `Writer.write_pi` | fn | `pub fn Writer.write_pi<ref K: Text, ref V: Text>(self: &mut Self, target: K, data: V) fails XmlError` | Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty). |
-| `Writer.write_event` | fn | `pub fn Writer.write_event(self: &mut Self, ev: &Event) fails XmlError` | Writes a single `Event` to the stream (ignores `.eof`). |
-| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails XmlError` | Verifies a root element was written and all opened elements have been closed. |
-| `to_string` | fn | `pub fn to_string(events: Slice<Event>): String fails XmlError` | Serializes a slice of `Event` values into an owned XML `String` with `XmlOptions.defaults()`. |
-| `write_to` | fn | `pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails XmlError` | Writes `events` as XML into `out` using `XmlOptions.defaults()`. |
-| `to_string_with` | fn | `pub fn to_string_with(events: Slice<Event>, options: &XmlOptions): String fails XmlError` | Serializes a slice of `Event` values into an owned XML `String` using `options`. |
 
 ## `std::env`
 
@@ -2900,8 +2526,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Handler` | interface | `pub interface Handler` | Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`; history.md#string-format Handlers). |
 | `Describe` | interface | `pub interface Describe` | Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as `description()`, the way `main(): .. |
-| `FormatOverflow` | enum | `pub enum FormatOverflow impl Describe, Copy` | A write did not fit in a `Buffer`. |
+| `FormatOverflow` | enum | `pub enum FormatOverflow impl Describe, Copy, Display` | A write did not fit in a `Buffer`. |
 | `FormatOverflow.description` | fn | `pub fn FormatOverflow.description(self: &Self): StringView` | Human-readable description of a buffer overflow (`Describe`). |
+| `FormatOverflow.fmt` | fn | `pub fn FormatOverflow.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` into `out` (`Display`). |
 | `memory::AllocError.Describe.description` | fn | `pub fn memory::AllocError.Describe.description(self: &Self): StringView` | Human-readable description of an allocation failure (`Describe`). |
 | `float::ParseFloatError.Describe.description` | fn | `pub fn float::ParseFloatError.Describe.description(self: &Self): StringView` | Human-readable description of a float parse failure (`Describe`). |
 | `utf8::Utf8Error.Describe.description` | fn | `pub fn utf8::Utf8Error.Describe.description(self: &Self): StringView` | Human-readable description of a UTF-8 validation error (`Describe`). |
@@ -2914,6 +2541,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Buffer.write_bytes` | fn | `pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflow` | Appends `bytes` whole, or fails and writes nothing. |
 | `Buffer.fmt_begin` | fn | `pub fn Buffer.fmt_begin(self: &mut Self): bool` | Starts one `try_write`. |
 | `Buffer.fmt_finish` | fn | `pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow` | Ends one `try_write` after its `steps` (one per segment / hole, all already run): on overflow the buffer goes back to where the call started. |
+| `lead_spaces` | fn | `pub fn lead_spaces(align: i64, width: u64): u64` |  |
+| `trail_spaces` | fn | `pub fn trail_spaces(align: i64, width: u64): u64` | Trailing spaces after a value of `width` scalars for alignment `align` (+n right, -n left). |
+| `write_uint_digits` | fn | `pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize` | Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`) and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits). |
 | `Buffer.fmt_literal` | fn | `pub fn Buffer.fmt_literal(self: &mut Self, text: StringView): bool` | A literal segment (no alignment). |
 | `Buffer.fmt_text` | fn | `pub fn Buffer.fmt_text(self: &mut Self, text: StringView, align: i64): bool` | A text hole. |
 | `Buffer.fmt_bool` | fn | `pub fn Buffer.fmt_bool(self: &mut Self, value: bool, align: i64): bool` | A `bool` hole: `true` / `false` (D612). |
@@ -2928,6 +2558,35 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `special_text` | fn | `pub fn special_text(value: f64, out: SliceMut<u8>): usize` | The text of a non-finite float hole (`NaN`, `Infinity`, `-Infinity`; .NET invariant, D1117) into `out` (at least 9 bytes); 0 for a finite value. |
 | `shortest_text` | fn | `pub fn shortest_text(value: f64, bits: u64, out: SliceMut<u8>): usize` | The shortest round-trip text of a float hole into `out` (at least 32 bytes): `f32` digits when `bits` is 32. |
 | `fixed_text` | fn | `pub fn fixed_text(value: f64, digits: u64, out: SliceMut<u8>): (usize, u64)` | The fixed text of a finite float hole with `digits` fraction digits into `out` (at least `float::fixed_len_bound(float::FIXED_EXACT_DIGITS)` bytes), and how many zeros follow it: digits past `FIXED... |
+| `Formatter` | ref struct | `pub ref struct Formatter impl Handler` | Non-allocating streaming formatting sink (`Formatter.over`, `Buffer.try_display`). |
+| `Display` | interface | `pub interface Display` | User-facing text formatting contract (`Rust fmt::Display`): formats `self` into `out` without intermediate heap allocation. |
+| `Formatter.over` | fn | `pub fn Formatter.over(write_cb: &mut FnMut(StringView): bool): Self` | Wraps a borrowed streaming write closure as a `Formatter`. |
+| `Formatter.ok` | fn | `pub fn Formatter.ok(self: &Self): bool` | Returns `true` if all writes so far succeeded. |
+| `Formatter.write_str` | fn | `pub fn Formatter.write_str(self: &mut Self, text: StringView): bool` | Writes UTF-8 text `text` directly to the sink, returning `false` on overflow or write failure. |
+| `Formatter.fmt_begin` | fn | `pub fn Formatter.fmt_begin(self: &mut Self): bool` | Starts one `try_write($"...")` formatting sequence on `self`. |
+| `Formatter.fmt_finish` | fn | `pub fn Formatter.fmt_finish(self: &mut Self, steps: Slice<bool>) fails FormatOverflow` | Completes one `try_write($"...")` formatting sequence on `self`. |
+| `Formatter.fmt_literal` | fn | `pub fn Formatter.fmt_literal(self: &mut Self, text: StringView): bool` | Literal segment (`fmt::Handler`). |
+| `Formatter.fmt_text` | fn | `pub fn Formatter.fmt_text(self: &mut Self, text: StringView, align: i64): bool` | Text hole (`fmt::Handler`). |
+| `Formatter.fmt_bool` | fn | `pub fn Formatter.fmt_bool(self: &mut Self, value: bool, align: i64): bool` | Bool hole (`fmt::Handler`). |
+| `Formatter.fmt_char` | fn | `pub fn Formatter.fmt_char(self: &mut Self, value: char, align: i64): bool` | Char hole (`fmt::Handler`). |
+| `Formatter.fmt_unsigned` | fn | `pub fn Formatter.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, digits: u64 ): bool` | Unsigned integer hole (`fmt::Handler`). |
+| `Formatter.fmt_signed` | fn | `pub fn Formatter.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spec: u8, digits: u64 ): bool` | Signed integer hole (`fmt::Handler`). |
+| `Formatter.fmt_float` | fn | `pub fn Formatter.fmt_float(self: &mut Self, value: f64, bits: u64, align: i64, spec: u8, digits: u64 ): bool` | Floating-point hole (`fmt::Handler`). |
+| `Buffer.try_display` | fn | `pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails FormatOverflow` | Writes `value` using `Display` into `self` atomically (rolls back on overflow). |
+| `display_to` | fn | `pub fn display_to<ref T: Display>(value: &T, write_cb: &mut FnMut(StringView): bool ): bool` | Writes `value` using `Display` directly through `write_cb` without heap allocation. |
+| `Formatter.write_u64` | fn | `pub fn Formatter.write_u64(self: &mut Self, value: u64): bool` | Appends decimal `value` directly to `self`. |
+| `Formatter.write_i64` | fn | `pub fn Formatter.write_i64(self: &mut Self, value: i64): bool` | Appends decimal `value` directly to `self`. |
+| `Formatter.write_f64` | fn | `pub fn Formatter.write_f64(self: &mut Self, value: f64): bool` | Appends shortest round-trip `value` directly to `self`. |
+| `Formatter.write_bool` | fn | `pub fn Formatter.write_bool(self: &mut Self, value: bool): bool` | Appends `bool` text (`true` / `false`) directly to `self`. |
+| `Formatter.write_char` | fn | `pub fn Formatter.write_char(self: &mut Self, value: char): bool` | Appends `char` UTF-8 bytes directly to `self`. |
+| `bool.fmt` | fn | `pub fn bool.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` (`true` / `false`). |
+| `char.fmt` | fn | `pub fn char.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` as UTF-8. |
+| `i32.fmt` | fn | `pub fn i32.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `i64.fmt` | fn | `pub fn i64.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `u32.fmt` | fn | `pub fn u32.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `u64.fmt` | fn | `pub fn u64.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `usize.fmt` | fn | `pub fn usize.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `f64.fmt` | fn | `pub fn f64.fmt(self: &Self, out: &mut Formatter): bool` | Formats `self` using shortest round-trip decimal. |
 
 ## `std::fs`
 
@@ -3075,6 +2734,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `AsyncClient` | re-export | `pub import std::http::async_client::AsyncClient` |  |
 | `Client` | re-export | `pub import std::http::client::Client` |  |
 | `ClientConfig` | re-export | `pub import std::http::client::ClientConfig` |  |
 | `ClientRequest` | re-export | `pub import std::http::client::ClientRequest` |  |
@@ -3088,6 +2748,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ServerEventFn` | re-export | `pub import std::http::events::ServerEventFn` |  |
 | `ServerEventKind` | re-export | `pub import std::http::events::ServerEventKind` |  |
 | `ChunkPoll` | re-export | `pub import std::http::message::ChunkPoll` |  |
+| `Scheme` | re-export | `pub import std::http::message::Scheme` |  |
 | `TransferChunkProducer` | re-export | `pub import std::http::message::TransferChunkProducer` |  |
 | `TransferUpgradeCallback` | re-export | `pub import std::http::message::TransferUpgradeCallback` |  |
 | `UpgradeCallback` | re-export | `pub import std::http::message::UpgradeCallback` |  |
@@ -3101,6 +2762,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `sanitize_filename` | re-export | `pub import std::http::multipart::sanitize_filename` |  |
 | `HttpReader` | re-export | `pub import std::http::parser::HttpReader` |  |
 | `ParsedHead` | re-export | `pub import std::http::parser::ParsedHead` |  |
+| `AsyncBodyReader` | re-export | `pub import std::http::server::AsyncBodyReader` |  |
+| `AsyncHandler` | re-export | `pub import std::http::server::AsyncHandler` |  |
+| `AsyncWebSocket` | re-export | `pub import std::http::server::AsyncWebSocket` |  |
 | `BodySource` | re-export | `pub import std::http::server::BodySource` |  |
 | `BodyStream` | re-export | `pub import std::http::server::BodyStream` |  |
 | `Exchange` | re-export | `pub import std::http::server::Exchange` |  |
@@ -3109,6 +2773,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ReloadableTls` | re-export | `pub import std::http::server::ReloadableTls` |  |
 | `Server` | re-export | `pub import std::http::server::Server` |  |
 | `Service` | re-export | `pub import std::http::server::Service` |  |
+| `SyncHandler` | re-export | `pub import std::http::server::SyncHandler` |  |
 | `Header` | re-export | `pub import std::http::types::Header` |  |
 | `Headers` | re-export | `pub import std::http::types::Headers` |  |
 | `HttpError` | re-export | `pub import std::http::types::HttpError` |  |
@@ -3125,6 +2790,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `percent_decode` | re-export | `pub import std::http::types::percent_decode` |  |
 | `percent_encode` | re-export | `pub import std::http::types::percent_encode` |  |
 
+## `std::http::async_client`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `AsyncClient` | struct | `pub struct AsyncClient` | Async-native HTTP/1.1 and HTTP/2 (`h2` over TLS ALPN) client with connection pooling, redirect handling, timeouts, and ambient `task::Scope` / `&Context` cancellation. |
+| `AsyncClient.new` | fn | `pub fn AsyncClient.new(): Self fails tls::TlsError` | Creates an `AsyncClient` using `ClientConfig.default()` and system root certificates. |
+| `AsyncClient.with_config` | fn | `pub fn AsyncClient.with_config(cfg: ClientConfig): Self fails tls::TlsError` | Creates an `AsyncClient` with `cfg` and system root certificates. |
+| `AsyncClient.with_tls` | fn | `pub fn AsyncClient.with_tls(cfg: ClientConfig, tls_cfg: tls::ClientConfig): Self fails tls::TlsError` | Creates an `AsyncClient` with `cfg` and custom `tls_cfg` (for custom CAs or cert pinning). |
+
 ## `std::http::client`
 
 | Item | Kind | Signature | Doc |
@@ -3140,12 +2814,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ClientRequest.bearer_auth` | fn | `pub fn ClientRequest.bearer_auth(self: Self, token: StringView): Self fails HttpError` | Sets `Authorization: Bearer <token>` on the request. |
 | `ClientRequest.body_bytes` | fn | `pub fn ClientRequest.body_bytes(self: Self, data: Slice<u8>): Self` | Replaces the request body with `data`. |
 | `ClientRequest.body_text` | fn | `pub fn ClientRequest.body_text(self: Self, text: StringView): Self` | Replaces the request body with UTF-8 `text`. |
-| `ClientRequest.body_json` | fn | `pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self` | Encodes `val` as compact JSON and sets `Content-Type: application/json`. |
+| `ClientRequest.body_json` | fn | `pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self fails json_error::Error` | Encodes `val` as compact JSON and sets `Content-Type: application/json`. |
 | `ClientRequest.body_raw_form` | fn | `pub fn ClientRequest.body_raw_form(self: Self, form_body: StringView): Self` | Sets the request body to pre-encoded `form_body` and sets `Content-Type: application/x-www-form-urlencoded`. |
 | `ClientRequest.body_form` | fn | `pub fn ClientRequest.body_form(self: Self, pairs: Slice<QueryParam>): Self` | URL-encodes `pairs` as `application/x-www-form-urlencoded` and sets the request body and `Content-Type`. |
 | `ClientResponse` | struct | `pub struct ClientResponse` | HTTP response returned by `Client.send` and its convenience helpers. |
 | `ClientResponse.text` | fn | `pub fn ClientResponse.text(self: &Self): StringView fails HttpError` | Borrows the response body as a validated UTF-8 `StringView`. |
-| `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::JsonError` | Decodes the JSON response body into `T`. |
+| `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error` | Decodes the JSON response body into `T`. |
 | `Client` | struct | `pub struct Client` | Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support. |
 | `Client.new` | fn | `pub fn Client.new(): Self fails tls::TlsError` | Creates a `Client` using `ClientConfig.default()` and OS root certificates (`ALPN ["h2", "http/1.1"]`). |
 | `Client.with_config` | fn | `pub fn Client.with_config(cfg: ClientConfig): Self fails tls::TlsError` | Creates a `Client` with `cfg` and OS root certificates. |
@@ -3182,6 +2856,107 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SetCookie.same_site` | fn | `pub fn SetCookie.same_site(self: Self, same_site: SameSite): Self` | Sets the `SameSite` attribute on `self`. |
 | `SetCookie.to_header_value` | fn | `pub fn SetCookie.to_header_value(self: &Self): String fails HttpError` | Validates and serializes `self` into an RFC 6265 `Set-Cookie` header value. |
 
+## `std::http::core`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `H1ClientCore` | re-export | `pub import std::http::core::h1::H1ClientCore` |  |
+| `H1ResponseHead` | re-export | `pub import std::http::core::h1::H1ResponseHead` |  |
+| `H1ServerCore` | re-export | `pub import std::http::core::h1::H1ServerCore` |  |
+| `encode_chunk_end` | re-export | `pub import std::http::core::h1::encode_chunk_end` |  |
+| `encode_chunk_frame` | re-export | `pub import std::http::core::h1::encode_chunk_frame` |  |
+| `encode_request_head` | re-export | `pub import std::http::core::h1::encode_request_head` |  |
+| `encode_response_head` | re-export | `pub import std::http::core::h1::encode_response_head` |  |
+| `H2ClosedEvent` | re-export | `pub import std::http::core::h2::H2ClosedEvent` |  |
+| `H2Config` | re-export | `pub import std::http::core::h2::H2Config` |  |
+| `H2DataEvent` | re-export | `pub import std::http::core::h2::H2DataEvent` |  |
+| `H2HeadEvent` | re-export | `pub import std::http::core::h2::H2HeadEvent` |  |
+| `H2Role` | re-export | `pub import std::http::core::h2::H2Role` |  |
+| `H2SessionCore` | re-export | `pub import std::http::core::h2::H2SessionCore` |  |
+| `H2_DEFAULT_CONN_WINDOW` | re-export | `pub import std::http::core::h2::H2_DEFAULT_CONN_WINDOW` |  |
+| `H2_DEFAULT_FLUSH_CAP` | re-export | `pub import std::http::core::h2::H2_DEFAULT_FLUSH_CAP` |  |
+| `H2_DEFAULT_STREAM_WINDOW` | re-export | `pub import std::http::core::h2::H2_DEFAULT_STREAM_WINDOW` |  |
+| `WsConnCore` | re-export | `pub import std::http::core::ws::WsConnCore` |  |
+| `WsCoreEvent` | re-export | `pub import std::http::core::ws::WsCoreEvent` |  |
+
+## `std::http::core::h1`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `encode_response_head` | fn | `pub fn encode_response_head(dst: &mut ArrayList<u8>, status: Status, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool ) fails HttpError` | Encodes an HTTP/1.1 response status line and headers into `dst`. |
+| `encode_chunk_frame` | fn | `pub fn encode_chunk_frame(dst: &mut ArrayList<u8>, data: Slice<u8>)` | Encodes one non-empty HTTP/1.1 chunked transfer-encoding data frame (`<hex-len>\r\n<data>\r\n`) into `dst`. |
+| `encode_chunk_end` | fn | `pub fn encode_chunk_end(dst: &mut ArrayList<u8>)` | Encodes the terminating HTTP/1.1 zero-length chunk (`0\r\n\r\n`) into `dst`. |
+| `encode_request_head` | fn | `pub fn encode_request_head(dst: &mut ArrayList<u8>, method: Method, target: StringView, host: StringView, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool ) fails HttpError` |  |
+| `H1ServerCore` | struct | `pub struct H1ServerCore` | Sans-IO HTTP/1.1 server parser wrapping `HttpReader` (`llhttp`) with zero socket I/O. |
+| `H1ServerCore.new` | fn | `pub fn H1ServerCore.new(limits: ServerLimits): Self` | Creates a sans-IO `H1ServerCore` enforcing `limits`. |
+| `H1ServerCore.feed` | fn | `pub fn H1ServerCore.feed(self: &mut Self, bytes: Slice<u8>)` | Appends received wire bytes into the server parser buffer without performing I/O. |
+| `H1ServerCore.poll_head` | fn | `pub fn H1ServerCore.poll_head(self: &mut Self, remote_addr: StringView): ParsedHead? fails HttpError` | Advances request-head parsing over fed bytes; returns `null` when more wire bytes are required. |
+| `H1ServerCore.poll_body_chunk` | fn | `pub fn H1ServerCore.poll_body_chunk(self: &mut Self, out: SliceMut<u8>, max_total: usize ): (usize, bool) fails HttpError` | Decodes body bytes into `out`, returning `(bytes_copied, is_body_eof)`. |
+| `H1ServerCore.finish_eof` | fn | `pub fn H1ServerCore.finish_eof(self: &mut Self): HttpError?` | Signals clean transport EOF and checks whether the active message finished completely. |
+| `H1ServerCore.reset_for_next` | fn | `pub fn H1ServerCore.reset_for_next(self: &mut Self)` | Resets parser state cleanly for the next keep-alive request while preserving pipelined bytes. |
+| `H1ServerCore.has_pending_bytes` | fn | `pub fn H1ServerCore.has_pending_bytes(self: &Self): bool` | Returns `true` when unparsed trailing bytes (such as pipelined frames) remain buffered. |
+| `H1ServerCore.is_body_complete` | fn | `pub fn H1ServerCore.is_body_complete(self: &Self): bool` | Returns `true` when the active request's body has been completely consumed. |
+| `H1ServerCore.take_pending` | fn | `pub fn H1ServerCore.take_pending(self: &mut Self): ArrayList<u8>` | Extracts all remaining unparsed bytes after an HTTP/1.1 protocol upgrade (`101`). |
+| `H1ResponseHead` | struct | `pub struct H1ResponseHead` | Parsed HTTP/1.x response head produced by `H1ClientCore.poll_head`. |
+| `H1ClientCore` | struct | `pub struct H1ClientCore` | Sans-IO HTTP/1.x client response parser (`llhttp` `HTTP_RESPONSE`) for `Client` & `AsyncClient`. |
+| `H1ClientCore.new` | fn | `pub fn H1ClientCore.new(max_header_bytes: usize, max_header_count: usize, max_body_bytes: usize ): Self` | Creates a sans-IO `H1ClientCore` parser enforcing header and body size bounds. |
+| `H1ClientCore.reset_for_next` | fn | `pub fn H1ClientCore.reset_for_next(self: &mut Self, is_head: bool)` | Resets client response parser state for the next request-response exchange. |
+| `H1ClientCore.feed` | fn | `pub fn H1ClientCore.feed(self: &mut Self, bytes: Slice<u8>)` | Feeds incoming server bytes into `H1ClientCore` without performing I/O. |
+| `H1ClientCore.poll_head` | fn | `pub fn H1ClientCore.poll_head(self: &mut Self, is_head: bool): H1ResponseHead? fails HttpError` | Parses response status and headers from fed bytes; returns `null` if more bytes are required. |
+| `H1ClientCore.poll_body_chunk` | fn | `pub fn H1ClientCore.poll_body_chunk(self: &mut Self, out: SliceMut<u8>): (usize, bool) fails HttpError` | Decodes response body bytes into `out`, returning `(bytes_copied, is_body_eof)`. |
+| `H1ClientCore.finish_eof` | fn | `pub fn H1ClientCore.finish_eof(self: &mut Self): HttpError?` | Signals clean EOF on the response stream (completes close-delimited HTTP/1.0/1.1 bodies). |
+| `H1ClientCore.has_pending_bytes` | fn | `pub fn H1ClientCore.has_pending_bytes(self: &Self): bool` | Returns `true` when unconsumed wire or body bytes remain buffered in `H1ClientCore`. |
+
+## `std::http::core::h2`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `H2_DEFAULT_STREAM_WINDOW:` | const | `pub const H2_DEFAULT_STREAM_WINDOW: u32 = 1048576` | Default H2 initial stream flow-control window (1 MiB, prevents 64 KiB echo stalls). |
+| `H2_DEFAULT_CONN_WINDOW:` | const | `pub const H2_DEFAULT_CONN_WINDOW: i32 = 4194304` | Default H2 connection flow-control window (4 MiB). |
+| `H2_DEFAULT_FLUSH_CAP:` | const | `pub const H2_DEFAULT_FLUSH_CAP: usize = 262144` | Default per-flush outbound frame gather cap (256 KiB). |
+| `H2Role:` | enum | `pub enum H2Role: u8 impl Eq, Copy` | Endpoint role of an `H2SessionCore`. |
+| `H2Config` | struct | `pub struct H2Config impl Copy` | Configuration for `H2SessionCore`. |
+| `H2Config.default` | fn | `pub fn H2Config.default(is_secure: bool): Self` | Default hardened `H2Config` tuned for shard throughput without 64 KiB window stalls. |
+| `H2HeadEvent` | struct | `pub struct H2HeadEvent` | Complete request/response header block received on one HTTP/2 stream. |
+| `H2DataEvent` | struct | `pub struct H2DataEvent` | Data chunk or end-of-stream event received for an HTTP/2 stream. |
+| `H2ClosedEvent` | struct | `pub struct H2ClosedEvent impl Copy` | Stream close or reset notification emitted by `nghttp2`. |
+| `H2SessionCore` | struct | `pub struct H2SessionCore` | Sans-IO multiplexed HTTP/2 session core over `nghttp2` with zero OS threads or locks. |
+| `H2SessionCore.server` | fn | `pub fn H2SessionCore.server(cfg: H2Config): Self fails HttpError` | Creates a server-side sans-IO `H2SessionCore`. |
+| `H2SessionCore.client` | fn | `pub fn H2SessionCore.client(cfg: H2Config): Self fails HttpError` | Creates a client-side sans-IO `H2SessionCore`. |
+| `H2SessionCore.feed` | fn | `pub fn H2SessionCore.feed(self: &mut Self, bytes: Slice<u8>): usize fails HttpError` | Feeds incoming TLS/socket HTTP/2 wire bytes into `nghttp2_session_mem_recv2` and returns consumed bytes. |
+| `H2SessionCore.drain_tx` | fn | `pub fn H2SessionCore.drain_tx(self: &mut Self, dst: &mut ArrayList<u8>, max_bytes: usize ): usize fails HttpError` | Coalesces queued outbound HTTP/2 frames into `dst` up to `max_bytes` (0 = unlimited). |
+| `H2SessionCore.wants_write` | fn | `pub fn H2SessionCore.wants_write(self: &Self): bool` | Returns `true` when `nghttp2` has pending control, header, or data frames to send. |
+| `H2SessionCore.wants_read` | fn | `pub fn H2SessionCore.wants_read(self: &Self): bool` | Returns `true` while the session still expects inbound frames (`!GOAWAY` complete). |
+| `H2SessionCore.pop_head` | fn | `pub fn H2SessionCore.pop_head(self: &mut Self): H2HeadEvent?` | Pops the next completed request/response header block, or `null` if none ready. |
+| `H2SessionCore.pop_data` | fn | `pub fn H2SessionCore.pop_data(self: &mut Self): H2DataEvent?` | Pops the next inbound `DATA` / `END_STREAM` event, or `null` if none ready. |
+| `H2SessionCore.pop_closed` | fn | `pub fn H2SessionCore.pop_closed(self: &mut Self): H2ClosedEvent?` | Pops the next closed/reset stream notification, or `null` if none ready. |
+| `H2SessionCore.goaway_last_stream_id` | fn | `pub fn H2SessionCore.goaway_last_stream_id(self: &Self): i32?` | Returns peer `GOAWAY.last_stream_id` if a `GOAWAY` frame has been received. |
+| `H2SessionCore.consume_recv` | fn | `pub fn H2SessionCore.consume_recv(self: &mut Self, stream_id: i32, len: usize)` | Accounts for `len` consumed inbound bytes so `nghttp2` can emit `WINDOW_UPDATE` frames cleanly. |
+| `H2SessionCore.submit_response` | fn | `pub fn H2SessionCore.submit_response(self: &mut Self, stream_id: i32, status: u16, headers: &Headers, body: Slice<u8>, end_stream: bool ) fails HttpError` | Submits an HTTP/2 response on `stream_id`. |
+| `H2SessionCore.write_stream_data` | fn | `pub fn H2SessionCore.write_stream_data(self: &mut Self, stream_id: i32, data: Slice<u8>, end_stream: bool ): usize fails HttpError` | Appends outbound DATA bytes onto shard-local stream `stream_id` and resumes deferred sending. |
+| `H2SessionCore.submit_request` | fn | `pub fn H2SessionCore.submit_request(self: &mut Self, method: StringView, scheme: StringView, authority: StringView, path: StringView, headers: &Headers, body: Slice<u8>, end_stream: bool ): i32 fails HttpError` | Submits a client request on the HTTP/2 session and returns the allocated `stream_id`. |
+| `H2SessionCore.submit_goaway` | fn | `pub fn H2SessionCore.submit_goaway(self: &mut Self, last_stream_id: i32, error_code: u32) fails HttpError` | Queues an HTTP/2 `GOAWAY` frame for graceful connection drain. |
+| `H2SessionCore.submit_rst_stream` | fn | `pub fn H2SessionCore.submit_rst_stream(self: &mut Self, stream_id: i32, error_code: u32) fails HttpError` | Queues an HTTP/2 `RST_STREAM` frame for stream `stream_id`. |
+
+## `std::http::core::ws`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `WsCoreEvent` | enum | `pub enum WsCoreEvent` | Decoded WebSocket message or control frame yielded by `WsConnCore.poll_event`. |
+| `WsConnCore` | struct | `pub struct WsConnCore` | Sans-IO RFC 6455 framing, reassembly, and wire encoder state machine. |
+| `WsConnCore.new` | fn | `pub fn WsConnCore.new(role: Role): Self` | Creates a `WsConnCore` with hardened RFC 6455 default limits. |
+| `WsConnCore.with_limits` | fn | `pub fn WsConnCore.with_limits(role: Role, max_frame_bytes: usize, max_message_bytes: usize, max_fragments: usize ): Self` | Creates a `WsConnCore` with explicit frame, message, and fragment caps. |
+| `WsConnCore.is_close_sent` | fn | `pub fn WsConnCore.is_close_sent(self: &Self): bool` | True once a wire Close frame has been encoded via `encode_close`. |
+| `WsConnCore.is_close_received` | fn | `pub fn WsConnCore.is_close_received(self: &Self): bool` | True once an incoming Close frame has been decoded via `poll_event`. |
+| `WsConnCore.buffered_bytes` | fn | `pub fn WsConnCore.buffered_bytes(self: &Self): usize` | Number of buffered unparsed wire bytes currently inside `WsConnCore`. |
+| `WsConnCore.feed` | fn | `pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>)` | Appends incoming wire bytes for incremental frame decoding. |
+| `WsConnCore.poll_event` | fn | `pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError` | Attempts to decode one complete WebSocket control frame or reassembled message from fed bytes. |
+| `WsConnCore.encode_text` | fn | `pub fn WsConnCore.encode_text(self: &Self, dst: &mut ArrayList<u8>, text: StringView, mask_key: u8[4] ) fails WsError` | Encodes a complete UTF-8 text frame into `dst`. |
+| `WsConnCore.encode_binary` | fn | `pub fn WsConnCore.encode_binary(self: &Self, dst: &mut ArrayList<u8>, data: Slice<u8>, mask_key: u8[4] ) fails WsError` | Encodes a complete binary frame into `dst`. |
+| `WsConnCore.encode_ping` | fn | `pub fn WsConnCore.encode_ping(self: &Self, dst: &mut ArrayList<u8>, data: Slice<u8>, mask_key: u8[4] ) fails WsError` | Encodes a Ping control frame into `dst` (fails if `data.len() > 125`). |
+| `WsConnCore.encode_pong` | fn | `pub fn WsConnCore.encode_pong(self: &Self, dst: &mut ArrayList<u8>, data: Slice<u8>, mask_key: u8[4] ) fails WsError` | Encodes a Pong control frame into `dst` (fails if `data.len() > 125`). |
+| `WsConnCore.encode_close` | fn | `pub fn WsConnCore.encode_close(self: &mut Self, dst: &mut ArrayList<u8>, code: u16?, reason: StringView, mask_key: u8[4] ) fails WsError` | Encodes a Close control frame (`code` + UTF-8 `reason`) into `dst` and records `close_sent`. |
+
 ## `std::http::events`
 
 | Item | Kind | Signature | Doc |
@@ -3206,9 +2981,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Scheme:` | enum | `pub enum Scheme: u8 impl Copy, Eq` | Validated URL / transport scheme of an HTTP request (G3.6). |
+| `Scheme.as_str` | fn | `pub fn Scheme.as_str(self: Self): StringView` | Canonical lowercase scheme text (`"http"`, `"https"`, `"ws"`, `"wss"`). |
+| `Scheme.is_secure` | fn | `pub fn Scheme.is_secure(self: Self): bool` | True when the scheme mandates TLS / QUIC transport (`https` or `wss`). |
 | `Request` | struct | `pub struct Request` | Incoming HTTP/1.1 request message (head, URI, headers, path params, remote peer, and body buffer). |
 | `Request.new` | fn | `pub fn Request.new(method: Method, target: StringView): Self fails HttpError` | Constructs an HTTP/1.1 `Request` targeting `target` (for tests and `app.dispatch`). |
 | `Request.with_header` | fn | `pub fn Request.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError` | Appends header `(name, value)` to the request builder. |
+| `Request.with_scheme` | fn | `pub fn Request.with_scheme(self: Self, scheme: Scheme): Self` | Sets `scheme` and synchronizes `is_secure` via `scheme.is_secure()` (for tests and dispatch). |
+| `Request.with_secure` | fn | `pub fn Request.with_secure(self: Self, is_secure: bool): Self` | Explicitly sets `is_secure` (for trusted transport/test setup). |
 | `Request.with_bytes_body` | fn | `pub fn Request.with_bytes_body(self: Self, data: Slice<u8>): Self` | Attaches raw bytes as the request body (marks `body_loaded = true`). |
 | `Request.with_json_body` | fn | `pub fn Request.with_json_body(self: Self, json_text: StringView): Self fails HttpError` | Attaches a UTF-8 JSON body and sets `Content-Type: application/json` if unset. |
 | `Request.path_param` | fn | `pub fn Request.path_param(self: &Self, name: StringView): StringView?` | Returns the matched route path parameter `name`, or `null`. |
@@ -3237,8 +3017,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.text` | fn | `pub fn Response.text(code: u16, body: StringView): Self` | Creates a `text/plain; charset=utf-8` response. |
 | `Response.bytes` | fn | `pub fn Response.bytes(code: u16, content_type: StringView, data: ArrayList<u8>): Self` | Creates a binary response with an explicit `Content-Type`. |
 | `Response.json_raw` | fn | `pub fn Response.json_raw(code: u16, json_text: StringView): Self` | Creates an `application/json` response from raw JSON text. |
-| `Response.json` | fn | `pub fn Response.json<T: Encode>(code: u16, value: &T): Self` | Encodes `value` using `std::json::typed::encode` into an `application/json` response. |
-| `Response.created_json` | fn | `pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self` | Creates a `201 Created` JSON response with a safe `Location` header. |
+| `Response.json` | fn | `pub fn Response.json<T: Encode>(code: u16, value: &T): Self fails json_error::Error` | Encodes `value` using `std::json::typed::encode` into an `application/json` response. |
+| `Response.created_json` | fn | `pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self fails json_error::Error` | Creates a `201 Created` JSON response with a safe `Location` header. |
 | `Response.no_content` | fn | `pub fn Response.no_content(): Self` | Creates an empty `204 No Content` response. |
 | `Response.problem` | fn | `pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self` | Creates an RFC 7807 `application/problem+json` response from `(code, title, detail)`. |
 | `Response.problem_json` | fn | `pub fn Response.problem_json(code: u16, raw_problem_json: String): Self` | Creates an `application/problem+json` response from pre-serialized JSON. |
@@ -3312,67 +3092,86 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `BodySource` | ref struct | `pub ref struct BodySource` | Lazy request-body state of one request: a borrow of the connection's HTTP/1.1 reader, byte source and pending `100 Continue` writer, plus the body size limit. |
-| `BodySource.detached` | fn | `pub fn BodySource.detached(max_body_bytes: usize): Self` | A body source with no connection behind it: the body is whatever `Request.body_buf` holds. |
-| `BodySource.max_body_bytes` | fn | `pub fn BodySource.max_body_bytes(self: &Self): usize` | The body size limit (`ServerLimits.max_body_bytes` of the serving server). |
-| `BodySource.body_was_read` | fn | `pub fn BodySource.body_was_read(self: &Self): bool` | True once `read_body` or `stream` succeeded. |
-| `BodySource.read_body` | fn | `pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails HttpError from req` | Lazily decodes the body of `req` into `req.body_buf` on first call and returns it, enforcing `max_body_bytes`; sends `100 Continue` first when the client asked for it. |
-| `BodySource.stream` | fn | `pub fn BodySource.stream(self: &mut Self, req: &mut Request, max_bytes: usize): BodyStream fails HttpError from self, req` | Returns a pull-based `BodyStream` over the body of `req` enforcing `max_bytes`; sends `100 Continue` first when the client asked for it. |
-| `BodyStream` | ref struct | `pub ref struct BodyStream impl io_stream::Read` | Pull-based streaming request body reader borrowing the request and its connection. |
-| `BodyStream.bytes_read` | fn | `pub fn BodyStream.bytes_read(self: &Self): usize` | Returns the total number of decoded body bytes read through this stream so far. |
-| `BodyStream.read_chunk` | fn | `pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError` | Reads the next chunk of decoded request body bytes into `buf` (`0` on EOF), enforcing `max_bytes`. |
-| `BodyStream.read` | fn | `pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, mapping `HttpError` to `std::io::IoError`. |
-| `Exchange` | ref struct | `pub ref struct Exchange` | One request as a handler sees it: the parsed `Request` (body still on the wire until `read_body` / `body_stream` pulls it) and the lazy body state. |
-| `Exchange.from_request` | fn | `pub fn Exchange.from_request(req: Request, max_body_bytes: usize): Self` | An exchange over an in-memory `Request` (its body is `req.body_buf`), as HTTP/2 and `dispatch_request` build it. |
-| `Exchange.from_parts` | fn | `pub fn Exchange.from_parts(req: Request, body: BodySource, ctx: Context): Self` | Reassembles an exchange from the parts `into_parts` returned (pass `Context.none()` for an exchange with no serving context). |
-| `Exchange.into_parts` | fn | `pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context)` | Splits the exchange into the request, its body state and its serving context, so a framework can wrap them in its own (`ref struct`) context. |
-| `Exchange.context` | fn | `pub fn Exchange.context(self: &Self): &Context` | Returns the serving context for this request (cancelled when the server shuts down, bounded by any configured deadline; `Context.none()` for detached / in-memory `Exchange.from_request`). |
-| `Exchange.body_was_read` | fn | `pub fn Exchange.body_was_read(self: &Self): bool` | True once `read_body()` or `body_stream*()` succeeded for this request. |
-| `Exchange.max_body_bytes` | fn | `pub fn Exchange.max_body_bytes(self: &Self): usize` | The body size limit (`ServerLimits.max_body_bytes`). |
-| `Exchange.read_body` | fn | `pub fn Exchange.read_body(self: &mut Self): Slice<u8> fails HttpError` | Lazily decodes and returns the request body bytes on first call, enforcing `ServerLimits.max_body_bytes`; sends `100 Continue` first when the client asked for it. |
-| `Exchange.body_stream` | fn | `pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError` | Returns a pull-based `BodyStream` enforcing `ServerLimits.max_body_bytes`. |
-| `Exchange.body_stream_with_limit` | fn | `pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError` | Returns a pull-based `BodyStream` enforcing an explicit `max_bytes` limit (allowing streaming uploads larger than `ServerLimits.max_body_bytes` over HTTP/1.1; HTTP/2 buffers request frames up to `S... |
-| `ExchangeHandler` | interface | `pub interface ExchangeHandler` | What the HTTP/1.1 and HTTP/2 transport runs: `Server`, and frameworks such as `Server` and external frameworks. |
-| `dispatch_request` | fn | `pub fn dispatch_request<H: ExchangeHandler>(h: &H, req: Request): Response` | Runs `h` on an in-memory `Request` without sockets (body = `req.body_buf`). |
-| `Service` | interface | `pub interface Service` | Anything that answers an in-memory `Request` under some `ServerLimits`: `Server`, and external routers/frameworks. |
-| `ExchangeFn` | type | `pub type ExchangeFn = own Fn(&mut Exchange): Response` | Boxed `Server` request handler. |
-| `Server` | struct | `pub struct Server impl unsafe Share, unsafe Transfer, Service, ExchangeHandler` | HTTP/1.1 + HTTP/2 server: one handler, `ServerLimits`, and transport event callbacks. |
-| `Server.new` | fn | `pub fn Server.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F): Self` | A server running `handler` for every request, with hardened default `ServerLimits`. |
-| `Server.with_limits` | fn | `pub fn Server.with_limits(self: Self, limits: ServerLimits): Self` | Sets resource limits (`max_header_bytes`, `max_body_bytes`, timeouts, `max_connections`, ...). |
+| `error_response_for_http` | fn | `pub fn error_response_for_http(e: &HttpError): Response` | Maps a request-parse `HttpError` to the HTTP problem response the server sends before closing: `431` (header too large), `413` (body too large), `408` (timeout), `415`, else `400`. |
+| `AsyncWebSocket` | struct | `pub struct AsyncWebSocket impl not Transfer, not Share` | Asynchronous bidirectional RFC 6455 / RFC 8441 WebSocket connection returned by `await ex.upgrade_ws(cfg)`. |
+| `AsyncWebSocket.subprotocol` | fn | `pub fn AsyncWebSocket.subprotocol(self: &Self): StringView?` | Returns the negotiated `Sec-WebSocket-Protocol` subprotocol, or `null` if none. |
+| `AsyncWebSocket.is_closed` | fn | `pub fn AsyncWebSocket.is_closed(self: &Self): bool` | Returns `true` if a Close frame has been sent or received on this WebSocket. |
+| `AsyncWebSocket.received_close` | fn | `pub fn AsyncWebSocket.received_close(self: &Self): (&CloseFrame)?` | Returns the peer's Close frame payload if one was received, or `null`. |
+| `AsyncBodyReader` | ref struct | `pub ref struct AsyncBodyReader` | Asynchronous request body stream returned by `Exchange.async_body()`. |
+| `AsyncBodyReader.bytes_read` | fn | `pub fn AsyncBodyReader.bytes_read(self: &Self): usize` | Returns total decoded request body bytes read through this reader so far. |
+| `BodySource` | ref struct | `pub ref struct BodySource` | Request body source carried inside `Exchange`, supporting both async `async_body()` / `read_body_async()` and synchronous `read_body()` / `stream()`. |
+| `BodySource.detached` | fn | `pub fn BodySource.detached(max_body_bytes: usize): Self` | Creates a detached `BodySource` reading solely from `Request.body_buf`. |
+| `BodySource.max_body_bytes` | fn | `pub fn BodySource.max_body_bytes(self: &Self): usize` | Configured `ServerLimits.max_body_bytes` enforced on this body source. |
+| `BodySource.body_was_read` | fn | `pub fn BodySource.body_was_read(self: &Self): bool` | Returns `true` once the body has been read or a stream reader was acquired. |
+| `BodySource.read_body` | fn | `pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails HttpError from req` | Synchronously reads the full body of `req` into `req.body_buf` on first call, sending lazy `100 Continue` if requested. |
+| `BodySource.stream` | fn | `pub fn BodySource.stream(self: &mut Self, req: &mut Request, max_bytes: usize ): BodyStream fails HttpError from self, req` | Synchronously acquires a pull-based `BodyStream` reading decoded request body chunks in O(1) memory. |
+| `BodyStream` | ref struct | `pub ref struct BodyStream impl io_stream::Read` | Pull-based synchronous streaming request body reader implementing `std::io::Read`. |
+| `BodyStream.bytes_read` | fn | `pub fn BodyStream.bytes_read(self: &Self): usize` | Returns total decoded request body bytes read so far. |
+| `BodyStream.read_chunk` | fn | `pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError` | Synchronously reads the next decoded body chunk into `buf` (`0` on EOF), enforcing `max_bytes`. |
+| `BodyStream.read` | fn | `pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read` over `BodyStream.read_chunk`. |
+| `Exchange` | ref struct | `pub ref struct Exchange` | Per-request server exchange carrying parsed `Request`, lazy sync/async body readers, per-request `Context`, and async WebSocket upgrade (`upgrade_ws`). |
+| `Exchange.from_request` | fn | `pub fn Exchange.from_request(req: Request, max_body_bytes: usize): Self` | Creates a detached in-memory `Exchange` from `req` and `max_body_bytes`. |
+| `Exchange.from_parts` | fn | `pub fn Exchange.from_parts(req: Request, body: BodySource, ctx: Context): Self` | Reassembles an `Exchange` from the parts returned by `into_parts`. |
+| `Exchange.into_parts` | fn | `pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context)` | Consumes `self` and returns `(Request, BodySource, Context)` for framework routers. |
+| `Exchange.context` | fn | `pub fn Exchange.context(self: &Self): &Context` | Returns the serving `Context` (cancelled on shutdown/reset/deadline; mirrored into `task::Scope`). |
+| `Exchange.body_was_read` | fn | `pub fn Exchange.body_was_read(self: &Self): bool` | Returns `true` once the request body has been read or streamed. |
+| `Exchange.max_body_bytes` | fn | `pub fn Exchange.max_body_bytes(self: &Self): usize` | Configured `ServerLimits.max_body_bytes`. |
+| `Exchange.read_body` | fn | `pub fn Exchange.read_body(self: &mut Self): Slice<u8> fails HttpError` | Synchronously decodes and returns the request body bytes, sending lazy `100 Continue` if requested. |
+| `Exchange.body_stream` | fn | `pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError` | Synchronously acquires a pull-based `BodyStream` bounded by `ServerLimits.max_body_bytes`. |
+| `Exchange.body_stream_with_limit` | fn | `pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError` | Synchronously acquires a pull-based `BodyStream` bounded by `max_bytes`. |
+| `Exchange.async_body` | fn | `pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError from self` | Acquires an `AsyncBodyReader` streaming decoded body chunks asynchronously within `max_body_bytes`. |
+| `Exchange.async_body_with_limit` | fn | `pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError from self` | Acquires an `AsyncBodyReader` enforcing `max_bytes`. |
+| `AsyncHandler` | interface | `pub interface AsyncHandler` | Asynchronous HTTP server handler contract: `handle` executes natively on shard event loops (`OsReactor` + `LocalExecutor`) with `!Transfer` / `!Share` request futures and automatic `std::task::Scop... |
+| `ExchangeHandler` | interface | `pub interface ExchangeHandler` | Synchronous HTTP server handler interface (`fn(Exchange): Response`) implemented by `Server` and external routers. |
+| `Service` | interface | `pub interface Service` | In-memory dispatcher interface (`fn dispatch(Request): Response`) used by HTTP/3 endpoints and tests. |
+| `dispatch_request` | fn | `pub fn dispatch_request<H: ExchangeHandler>(h: &H, req: Request): Response` | Runs `h` on an in-memory `Request` without sockets (`body = req.body_buf`). |
+| `ExchangeFn` | type | `pub type ExchangeFn = own Fn(&mut Exchange): Response` | Boxed `Server` synchronous handler function type. |
+| `SyncHandler` | struct | `pub struct SyncHandler impl unsafe Share, unsafe Transfer, AsyncHandler` | Zero-ceremony adapter wrapping a `Fn(&mut Exchange): Response + Share + Transfer` callback into an `AsyncHandler` whose zero-await `handle` finishes in one ready poll. |
+| `SyncHandler.new` | fn | `pub fn SyncHandler.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F): Self` | Creates a `SyncHandler` wrapping `handler` with default `ServerLimits`. |
+| `SyncHandler.with_limits` | fn | `pub fn SyncHandler.with_limits(self: Self, limits: ServerLimits): Self` | Configures `limits` on `self`. |
+| `SyncHandler.on_server_event` | fn | `pub fn SyncHandler.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(self: &mut Self, cb: F )` | Registers a diagnostic transport event callback on `self`. |
+| `SyncHandler.limits` | fn | `pub fn SyncHandler.limits(self: &Self): ServerLimits` | Returns the configured `ServerLimits`. |
+| `SyncHandler.has_server_events` | fn | `pub fn SyncHandler.has_server_events(self: &Self): bool` | Returns `true` when event callbacks are registered. |
+| `SyncHandler.emit_server_event` | fn | `pub fn SyncHandler.emit_server_event(self: &Self, event: &ServerEvent)` | Invokes all registered event callbacks. |
+| `Server` | struct | `pub struct Server impl unsafe Share, unsafe Transfer, Service, ExchangeHandler, AsyncHandler` | HTTP/1.1 + HTTP/2 server: handler closure, `ServerLimits`, and transport event callbacks. |
+| `Server.new` | fn | `pub fn Server.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F): Self` | Creates a `Server` running `handler` for every request with default hardened `ServerLimits`. |
+| `Server.with_limits` | fn | `pub fn Server.with_limits(self: Self, limits: ServerLimits): Self` | Sets resource limits (`max_header_bytes`, `max_body_bytes`, timeouts, `max_connections`, `workers`). |
 | `Server.limits` | fn | `pub fn Server.limits(self: &Self): ServerLimits` | Returns the configured `ServerLimits`. |
-| `Server.on_server_event` | fn | `pub fn Server.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(self: &mut Self, cb: F )` | Registers a transport observability callback invoked on connection, timeout, TLS handshake, saturation (`503`), write, and HTTP/2 protocol events. |
-| `Server.has_server_events` | fn | `pub fn Server.has_server_events(self: &Self): bool` | True when at least one `on_server_event` callback is registered. |
-| `Server.emit_server_event` | fn | `pub fn Server.emit_server_event(self: &Self, event: &ServerEvent)` | Emits a `ServerEvent` to every registered `on_server_event` callback (no-op when none registered). |
-| `Server.handle` | fn | `pub fn Server.handle(self: &Self, ex: Exchange): Response` | Runs the handler on `ex`. |
-| `Server.dispatch` | fn | `pub fn Server.dispatch(self: &Self, req: Request): Response` | Runs the handler on an in-memory `Request` without sockets (body = `req.body_buf`). |
-| `error_response_for_http` | fn | `pub fn error_response_for_http(e: &HttpError): Response` | Maps a request-parse `HttpError` to the problem response the server writes before closing: 431 (header too large), 413 (body too large), 408 (timeout), 415, else 400. |
-| `serve_conn` | fn | `pub fn serve_conn<ref S: io_stream::Read + io_stream::Write>(h: &ExchangeHandler, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), lazily reading request bodies only when the handler calls `ex.read_body()` / `ex.body_stream()`,... |
-| `serve_h2_conn` | fn | `pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io_stream::Read + io_stream::Write>(h: &H, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
-| `serve_one` | fn | `pub fn serve_one<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context ) fails IoError` | Accepts and serves one plaintext TCP connection (ideal for deterministic integration tests), bounded by `ctx`. |
-| `serve_one_tls` | fn | `pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS/HTTPS connection using `tls_ctx` and shuts down TLS cleanly, bounded by `ctx`. |
-| `ReloadableTls` | struct | `pub struct ReloadableTls` | Live-reloadable TLS server context holder shared across acceptors and worker threads. |
+| `Server.on_server_event` | fn | `pub fn Server.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(self: &mut Self, cb: F )` | Registers a diagnostic callback invoked on transport lifecycle events. |
+| `Server.has_server_events` | fn | `pub fn Server.has_server_events(self: &Self): bool` | Returns `true` when at least one `on_server_event` listener is registered. |
+| `Server.emit_server_event` | fn | `pub fn Server.emit_server_event(self: &Self, event: &ServerEvent)` | Emits `event` to all registered listeners. |
+| `Server.handle` | fn | `pub fn Server.handle(self: &Self, ex: Exchange): Response` | Runs `self`'s handler synchronously on `ex`. |
+| `Server.dispatch` | fn | `pub fn Server.dispatch(self: &Self, req: Request): Response` | Runs `self`'s handler on an in-memory `Request`. |
+| `ReloadableTls` | struct | `pub struct ReloadableTls` | Live-reloadable TLS server context holder shared across acceptors and shard threads. |
 | `ReloadableTls.new` | fn | `pub fn ReloadableTls.new(ctx: ServerContext): Self` | Creates a `ReloadableTls` holder initialized with `ctx`. |
-| `ReloadableTls.clone` | fn | `pub fn ReloadableTls.clone(self: &Self): Self` | Clones a handle referring to the same underlying `ReloadableTls` state. |
-| `ReloadableTls.reload` | fn | `pub fn ReloadableTls.reload(self: &Self, new_ctx: ServerContext)` | Atomically swaps the active TLS `ServerContext` for new connections; in-flight connections keep running with the context from their handshake. |
-| `ReloadableTls.current` | fn | `pub fn ReloadableTls.current(self: &Self): AtomicShared<ServerContext>` | Returns a reference-counted handle to the active `ServerContext`. |
-| `serve_with_drain` | fn | `pub fn serve_with_drain<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent plaintext HTTP/1.1 accept loop (h1 shards when the platform has a poller, else a connection worker pool) until `ctx` is done, then waits up to `drain_timeout` for active c... |
-| `serve` | fn | `pub fn serve<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, ctx: &Context )` | Runs a bounded concurrent plaintext HTTP/1.1 server loop until `ctx` is done, draining in-flight connections for up to 10 seconds. |
-| `serve_tls_with_drain` | fn | `pub fn serve_tls_with_drain<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent HTTPS accept loop (ALPN `h2` / `http/1.1`) until `ctx` is done, then waits up to `drain_timeout` for active connections to finish. |
-| `serve_tls` | fn | `pub fn serve_tls<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context )` | Runs a bounded concurrent HTTPS server loop until `ctx` is done, draining in-flight connections for up to 10 seconds. |
-| `serve_tls_reloadable` | fn | `pub fn serve_tls_reloadable<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent HTTPS accept loop reading the latest `ServerContext` from `tls_holder` on each accepted connection until `ctx` is done, draining up to `drain_timeout`. |
-| `serve_listener` | fn | `pub fn serve_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context )` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` is done or accept fails. |
-| `serve_tls_listener` | fn | `pub fn serve_tls_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context )` | Runs a sequential accept loop over TLS `listener` using `tls_ctx` until `ctx` is done or accept fails. |
-| `Server.serve_conn` | fn | `pub fn Server.serve_conn<ref S: io_stream::Read + io_stream::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves HTTP/1.1 requests over `stream` (persistent keep-alive up to `limits.max_requests_per_conn`), stopping keep-alive transitions once `ctx` is done. |
-| `Server.serve_h2_conn` | fn | `pub fn Server.serve_h2_conn<S: io_stream::Read + io_stream::Write>(self: &Self, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
-| `Server.serve_one` | fn | `pub fn Server.serve_one(self: &Self, listener: &TcpListener, ctx: &Context) fails IoError` | Accepts one plaintext TCP connection from `listener` and serves it to completion, bounded by `ctx`. |
-| `Server.serve_one_tls` | fn | `pub fn Server.serve_one_tls(self: &Self, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts one TLS connection from `listener`, negotiates ALPN (`h2` / `http/1.1`) and serves it, bounded by `ctx`. |
-| `Server.serve_listener` | fn | `pub fn Server.serve_listener(self: &Self, listener: &TcpListener, ctx: &Context)` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` is done. |
-| `Server.serve_tls_listener` | fn | `pub fn Server.serve_tls_listener(self: &Self, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context )` | Runs a sequential accept loop over TLS `listener` using `tls_ctx` until `ctx` is done. |
-| `Server.serve_with_drain` | fn | `pub fn Server.serve_with_drain(server: &AtomicShared<Server>, listener: &TcpListener, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent plaintext HTTP/1.1 accept loop until `ctx` is done, then waits up to `drain_timeout` for active connections. |
-| `Server.serve` | fn | `pub fn Server.serve(server: &AtomicShared<Server>, listener: &TcpListener, ctx: &Context )` | Runs a bounded concurrent plaintext HTTP/1.1 server loop until `ctx` is done, draining in-flight connections for up to 10 seconds. |
-| `Server.serve_tls_with_drain` | fn | `pub fn Server.serve_tls_with_drain(server: &AtomicShared<Server>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent HTTPS accept loop (ALPN `h2` / `http/1.1`) until `ctx` is done, then waits up to `drain_timeout`. |
-| `Server.serve_tls` | fn | `pub fn Server.serve_tls(server: &AtomicShared<Server>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context )` | Runs a bounded concurrent HTTPS server loop until `ctx` is done, draining in-flight connections for up to 10 seconds. |
-| `Server.serve_tls_reloadable` | fn | `pub fn Server.serve_tls_reloadable(server: &AtomicShared<Server>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs a bounded concurrent HTTPS accept loop reading the latest `ServerContext` from `tls_holder` per connection until `ctx` is done, draining up to `drain_timeout`. |
+| `ReloadableTls.clone` | fn | `pub fn ReloadableTls.clone(self: &Self): Self` | Clones a handle referring to the same `ReloadableTls` holder. |
+| `ReloadableTls.reload` | fn | `pub fn ReloadableTls.reload(self: &Self, new_ctx: ServerContext)` | Atomically replaces the active `ServerContext` for newly accepted TLS connections. |
+| `ReloadableTls.current` | fn | `pub fn ReloadableTls.current(self: &Self): AtomicShared<ServerContext>` | Returns a reference-counted handle to the current `ServerContext`. |
+| `serve_async_with_drain` | fn | `pub fn serve_async_with_drain<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, ctx: &Context, drain_timeout: Duration ): bool` | Runs an async-native sharded plaintext HTTP/1.1 server until `ctx` completes, then drains active connections up to `drain_timeout`. |
+| `serve_async` | fn | `pub fn serve_async<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, ctx: &Context )` | Runs an async-native sharded plaintext HTTP/1.1 server until `ctx` completes, draining up to 10s. |
+| `serve_async_tls_with_drain` | fn | `pub fn serve_async_tls_with_drain<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context, drain_timeout: Duration ): bool` | Runs an async-native sharded HTTPS (ALPN `h2` / `http/1.1`) server until `ctx` completes, draining up to `drain_timeout`. |
+| `serve_async_tls` | fn | `pub fn serve_async_tls<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context )` | Runs an async-native sharded HTTPS server until `ctx` completes, draining up to 10s. |
+| `serve_async_tls_reloadable` | fn | `pub fn serve_async_tls_reloadable<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs an async-native sharded HTTPS server reading fresh TLS contexts from `tls_holder`. |
+| `serve_async_one` | fn | `pub fn serve_async_one<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, ctx: &Context ) fails IoError` | Accepts and serves one plaintext HTTP/1.1 connection using `AsyncHandler`. |
+| `serve_async_one_tls` | fn | `pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(handler: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS connection (ALPN `h2` / `http/1.1`) using `AsyncHandler`. |
+| `serve_with_drain` | fn | `pub fn serve_with_drain<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, ctx: &Context, drain_timeout: Duration ): bool` | Runs a concurrent sharded plaintext HTTP/1.1 server until `ctx` completes, then drains connections for up to `drain_timeout`. |
+| `serve` | fn | `pub fn serve<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, ctx: &Context )` | Runs a concurrent sharded plaintext HTTP/1.1 server until `ctx` completes (10s drain). |
+| `serve_tls_with_drain` | fn | `pub fn serve_tls_with_drain<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context, drain_timeout: Duration ): bool` | Runs a concurrent sharded HTTPS (ALPN `h2` / `http/1.1`) server until `ctx` completes, draining up to `drain_timeout`. |
+| `serve_tls` | fn | `pub fn serve_tls<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context )` | Runs a concurrent sharded HTTPS server until `ctx` completes (10s drain). |
+| `serve_tls_reloadable` | fn | `pub fn serve_tls_reloadable<H: ExchangeHandler + Share + Transfer>(server: &AtomicShared<H>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs a concurrent sharded HTTPS server reading fresh TLS contexts from `tls_holder`. |
+| `serve_one` | fn | `pub fn serve_one<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context ) fails IoError` | Accepts and serves one plaintext HTTP/1.1 connection from `listener` using `h`. |
+| `serve_one_tls` | fn | `pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS connection (ALPN `h2` / `http/1.1`) from `listener` using `h`. |
+| `serve_listener` | fn | `pub fn serve_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context )` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` completes or accept fails. |
+| `serve_tls_listener` | fn | `pub fn serve_tls_listener<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context )` | Runs a sequential accept loop over TLS `listener` until `ctx` completes or accept fails. |
+| `Server.serve_one` | fn | `pub fn Server.serve_one(self: &Self, listener: &TcpListener, ctx: &Context) fails IoError` | Accepts and serves one plaintext TCP connection cleanly bounded by `ctx`. |
+| `Server.serve_one_tls` | fn | `pub fn Server.serve_one_tls(self: &Self, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS connection (ALPN `h2` / `http/1.1`) bounded by `ctx`. |
+| `Server.serve_listener` | fn | `pub fn Server.serve_listener(self: &Self, listener: &TcpListener, ctx: &Context)` | Runs a sequential accept loop over plaintext TCP `listener` until `ctx` completes. |
+| `Server.serve_tls_listener` | fn | `pub fn Server.serve_tls_listener(self: &Self, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context )` | Runs a sequential accept loop over TLS `listener` using `tls_ctx` until `ctx` completes. |
+| `Server.serve_with_drain` | fn | `pub fn Server.serve_with_drain(server: &AtomicShared<Server>, listener: &TcpListener, ctx: &Context, drain_timeout: Duration ): bool` | Runs a sharded async plaintext HTTP/1.1 accept loop until `ctx` completes, draining up to `drain_timeout`. |
+| `Server.serve` | fn | `pub fn Server.serve(server: &AtomicShared<Server>, listener: &TcpListener, ctx: &Context )` | Runs a sharded async plaintext HTTP/1.1 server loop until `ctx` completes (10s drain). |
+| `Server.serve_tls_with_drain` | fn | `pub fn Server.serve_tls_with_drain(server: &AtomicShared<Server>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context, drain_timeout: Duration ): bool` | Runs a sharded async HTTPS (ALPN `h2` / `http/1.1`) server until `ctx` completes, draining up to `drain_timeout`. |
+| `Server.serve_tls` | fn | `pub fn Server.serve_tls(server: &AtomicShared<Server>, listener: &TcpListener, tls_ctx: &AtomicShared<ServerContext>, ctx: &Context )` | Runs a sharded async HTTPS server until `ctx` completes (10s drain). |
+| `Server.serve_tls_reloadable` | fn | `pub fn Server.serve_tls_reloadable(server: &AtomicShared<Server>, listener: &TcpListener, tls_holder: &ReloadableTls, ctx: &Context, drain_timeout: Duration ): bool` | Runs a sharded async HTTPS server reading updated `ServerContext`s from `tls_holder`. |
 
 ## `std::http::types`
 
@@ -3895,8 +3694,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Error` | re-export | `pub import std::json::error::Error` |  |
 | `ErrorKind` | re-export | `pub import std::json::error::ErrorKind` |  |
-| `JsonError` | re-export | `pub import std::json::error::JsonError` |  |
 | `Duplicates` | re-export | `pub import std::json::error::Duplicates` |  |
 | `Surrogates` | re-export | `pub import std::json::error::Surrogates` |  |
 | `Options` | re-export | `pub import std::json::error::Options` |  |
@@ -3904,63 +3703,61 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Str` | re-export | `pub import std::json::reader::Str` |  |
 | `Number` | re-export | `pub import std::json::reader::Number` |  |
 | `Reader` | re-export | `pub import std::json::reader::Reader` |  |
-| `Kind` | re-export | `pub import std::json::document::Kind` |  |
+| `ValueKind` | re-export | `pub import std::json::document::ValueKind` |  |
 | `Document` | re-export | `pub import std::json::document::Document` |  |
 | `Value` | re-export | `pub import std::json::document::Value` |  |
 | `Members` | re-export | `pub import std::json::document::Members` |  |
 | `Items` | re-export | `pub import std::json::document::Items` |  |
 | `parse` | re-export | `pub import std::json::document::parse` |  |
 | `parse_bytes` | re-export | `pub import std::json::document::parse_bytes` |  |
+| `parse_with` | re-export | `pub import std::json::document::parse_with` |  |
 | `Format` | re-export | `pub import std::json::writer::Format` |  |
-| `WriteError` | re-export | `pub import std::json::writer::WriteError` |  |
 | `Writer` | re-export | `pub import std::json::writer::Writer` |  |
 | `write_value` | re-export | `pub import std::json::writer::write_value` |  |
 | `write_document` | re-export | `pub import std::json::writer::write_document` |  |
 | `value_to_string` | re-export | `pub import std::json::writer::value_to_string` |  |
-| `try_to_string` | re-export | `pub import std::json::writer::try_to_string` |  |
 | `to_string` | re-export | `pub import std::json::writer::to_string` |  |
-| `try_to_compact_string` | re-export | `pub import std::json::writer::try_to_compact_string` |  |
 | `to_compact_string` | re-export | `pub import std::json::writer::to_compact_string` |  |
-| `Member` | re-export | `pub import std::json::typed::Member` |  |
-| `Skip` | re-export | `pub import std::json::typed::Skip` |  |
+| `Rename` | re-export | `pub import std::json::typed::Rename` |  |
 | `SkipIfNull` | re-export | `pub import std::json::typed::SkipIfNull` |  |
-| `Default` | re-export | `pub import std::json::typed::Default` |  |
-| `DenyUnknown` | re-export | `pub import std::json::typed::DenyUnknown` |  |
 | `JsonKey` | re-export | `pub import std::json::typed::JsonKey` |  |
 | `JsonScalar` | re-export | `pub import std::json::typed::JsonScalar` |  |
 | `Patch` | re-export | `pub import std::json::typed::Patch` |  |
 | `Decode` | re-export | `pub import std::json::typed::Decode` |  |
 | `Encode` | re-export | `pub import std::json::typed::Encode` |  |
 | `encode_enum` | re-export | `pub import std::json::typed::encode_enum` |  |
+| `decode_reader` | re-export | `pub import std::json::typed::decode_reader` |  |
 | `decode_value` | re-export | `pub import std::json::typed::decode_value` |  |
 | `decode` | re-export | `pub import std::json::typed::decode` |  |
 | `decode_with` | re-export | `pub import std::json::typed::decode_with` |  |
 | `decode_text` | re-export | `pub import std::json::typed::decode_text` |  |
 | `decode_bytes` | re-export | `pub import std::json::typed::decode_bytes` |  |
 | `encode_to` | re-export | `pub import std::json::typed::encode_to` |  |
-| `try_encode` | re-export | `pub import std::json::typed::try_encode` |  |
+| `encode_with` | re-export | `pub import std::json::typed::encode_with` |  |
 | `encode` | re-export | `pub import std::json::typed::encode` |  |
 
 ## `std::json::document`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Kind` | enum | `pub enum Kind impl ops::Eq, Copy` | JSON value discriminator (`Value.kind()`). |
-| `Kind.eq` | fn | `pub fn Kind.eq(self: &Self, other: &Self): bool` | Equality on `Kind`. |
+| `ValueKind` | enum | `pub enum ValueKind impl ops::Eq, Copy` | JSON value discriminator (`Value.kind()`). |
+| `ValueKind.eq` | fn | `pub fn ValueKind.eq(self: &Self, other: &Self): bool` | Equality on `ValueKind`. |
 | `Document` | struct | `pub struct Document` | Owned flat-tape JSON document (two backing allocations: input bytes + flat node tape). |
-| `Value` | ref struct | `pub ref struct Value impl Copy` | Borrowed cursor into a parsed `Document` (`Kind.missing` when lookup missed). |
+| `Value` | ref struct | `pub ref struct Value impl Copy` | Borrowed cursor into a parsed `Document` (`ValueKind.missing` when lookup missed). |
 | `Member` | ref struct | `pub ref struct Member impl Copy` | One object member `{ key, value }` yielded by `Value.members()`. |
 | `Members` | ref struct | `pub ref struct Members impl iter::Iterator, Copy` | Iterator over an object value's members in source order (`Value.members()`). |
 | `Members.next` | fn | `pub fn Members.next(self: &mut Self): Member? from self.doc` | Next object member, or `null` at the end. |
 | `Items` | ref struct | `pub ref struct Items impl iter::Iterator, Copy` | Iterator over an array value's elements in source order (`Value.items()`). |
 | `Items.next` | fn | `pub fn Items.next(self: &mut Self): Value? from self.doc` | Next array element, or `null` at the end. |
 | `MAX_DOCUMENT_BYTES:` | const | `pub const MAX_DOCUMENT_BYTES: usize = 0xFFFFFFFF` | Largest input a `Document` holds: each tape node packs a byte offset and a length (or a member count) into 32 + 32 bits, so a longer input could not be addressed. |
-| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails JsonError` | Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`. |
-| `parse` | fn | `pub fn parse<ref T: Text>(text: T): Document fails JsonError` | Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.new()`). |
-| `Document.from_bytes` | fn | `pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails JsonError` | Builds a `Document` taking ownership of `bytes` directly without copying the input buffer, using `bytes`'s allocator for the parsed node tape. |
-| `Document.using` | fn | `pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails JsonError` | Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`. |
+| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error` | Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`. |
+| `parse` | fn | `pub fn parse<ref T: Text>(text: T): Document fails Error` | Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.default()`). |
+| `parse_with` | fn | `pub fn parse_with<ref T: Text>(text: T, options: &Options): Document fails Error` | Parses any `Text` (`StringView`, `&String`) using custom `options`. |
+| `Document.from_bytes` | fn | `pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error` | Builds a `Document` taking ownership of `bytes` directly without copying the input buffer, using `bytes`'s allocator for the parsed node tape. |
+| `Document.using` | fn | `pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails Error` | Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`. |
 | `Document.root` | fn | `pub fn Document.root(self: &Self): Value` | Returns the root `Value` of this `Document`. |
-| `Value.kind` | fn | `pub fn Value.kind(self: Self): Kind` | Returns the `Kind` of this `Value`. |
+| `Document.to_string` | fn | `pub fn Document.to_string(self: &Self): String fails Error` | Serializes this `Document` into a compact JSON `String`. |
+| `Value.kind` | fn | `pub fn Value.kind(self: Self): ValueKind` | Returns the `ValueKind` of this `Value`. |
 | `Value.len` | fn | `pub fn Value.len(self: Self): usize` | Returns number of elements (array) or members (object), or `0` otherwise. |
 | `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: Self, key: T): Value` | Looks up `key` on an object `Value`; returns `.missing` when absent or not an object. |
 | `Value.at` | fn | `pub fn Value.at(self: Self, index: usize): Value` | Indexes element `index` of an array `Value`; returns `.missing` if out of bounds or not an array. |
@@ -3977,17 +3774,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq, Copy` | Reason a JSON read or typed decode failed. |
+| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq, Copy` | Reason a JSON read, write, or typed decode/encode failed. |
 | `ErrorKind.eq` | fn | `pub fn ErrorKind.eq(self: &Self, other: &Self): bool` | Equality on `ErrorKind`. |
-| `JsonError` | struct | `pub struct JsonError impl fmt::Describe, ops::Eq, Copy` | JSON error with kind, byte offset, and 1-based line/column. |
-| `JsonError.eq` | fn | `pub fn JsonError.eq(self: &Self, other: &Self): bool` | Equality on `JsonError`. |
-| `JsonError.description` | fn | `pub fn JsonError.description(self: &Self): StringView` | Readable kind description for `$"{err}"` and `main(): .. |
+| `ErrorKind.class` | fn | `pub fn ErrorKind.class(self: &Self): serial::ErrorClass` | Broad shared classification of a JSON `ErrorKind`. |
+| `Error` | struct | `pub struct Error impl fmt::Describe, ops::Eq, Copy` | JSON error with kind, 1-based line/column, byte offset, and optional underlying I/O error. |
+| `Error.from_kind` | fn | `pub fn Error.from_kind(kind: ErrorKind): Self` | Creates an `Error` with `kind` and zeroed location fields. |
+| `Error.from_io` | fn | `pub fn Error.from_io(io: IoError): Self` | Creates an `Error` wrapping an underlying `std::io::IoError`. |
+| `Error.eq` | fn | `pub fn Error.eq(self: &Self, other: &Self): bool` | Equality on `Error`. |
+| `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Readable kind description for `$"{err}"` and `main(): .. |
 | `Duplicates` | enum | `pub enum Duplicates impl ops::Eq, Copy` | How `Document` handles repeated object keys (`D-GX.20`). |
 | `Duplicates.eq` | fn | `pub fn Duplicates.eq(self: &Self, other: &Self): bool` | Equality on `Duplicates`. |
 | `Surrogates` | enum | `pub enum Surrogates impl ops::Eq, Copy` | How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`, `D-GX.22`). |
 | `Surrogates.eq` | fn | `pub fn Surrogates.eq(self: &Self, other: &Self): bool` | Equality on `Surrogates`. |
-| `Options` | struct | `pub struct Options impl Copy` | Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`). |
-| `Options.new` | fn | `pub fn Options.new(): Self` | Strict RFC 8259 options with trust-boundary defaults (depth 128, 1 GiB input, 64 MiB string, 4096-byte number, duplicate keys rejected, lone surrogates rejected). |
+| `Options` | struct | `pub struct Options impl ops::Eq, Copy` | Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`). |
+| `Options.eq` | fn | `pub fn Options.eq(self: &Self, other: &Self): bool` | Structural equality on `Options`. |
+| `Options.default` | fn | `pub fn Options.default(): Self` | Strict RFC 8259 options with trust-boundary defaults (depth 128, 1 GiB input, 64 MiB string, 4096-byte number, 16M items, duplicate keys rejected, lone surrogates rejected). |
 | `Options.jsonc` | fn | `pub fn Options.jsonc(): Self` | Lenient JSONC options (adds `//` + `/* */` comments and trailing commas, `D-GX.30`). |
 | `Options.i_json` | fn | `pub fn Options.i_json(): Self` | Strict RFC 7493 I-JSON options (also rejects noncharacters and integers beyond +-(2^53 - 1)). |
 
@@ -3995,12 +3796,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `LoadError` | enum | `pub enum LoadError impl fmt::Describe, Copy` | Error returned when loading and parsing a JSON file from disk. |
-| `LoadError.description` | fn | `pub fn LoadError.description(self: &Self): StringView` | Readable description of a file load/parse error (`fmt::Describe`). |
-| `load_reader` | fn | `pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options): Document fails LoadError` | Reads from any `io::Read` stream using the global heap allocator and parses it as JSON under `options`. |
-| `load_reader_in` | fn | `pub fn load_reader_in<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError` | Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`. |
-| `load_file` | fn | `pub fn load_file<ref P: PathLike>(path: P, options: &Options): Document fails LoadError` | Opens and reads `path` using the global heap allocator and parses it as JSON under `options`. |
-| `load_file_in` | fn | `pub fn load_file_in<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails LoadError` | Opens and reads `path` using `allocator` and parses it as JSON under `options`. |
+| `load_reader` | fn | `pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options): Document fails Error` | Reads from any `io::Read` stream using the global heap allocator and parses it as JSON under `options`. |
+| `load_reader_in` | fn | `pub fn load_reader_in<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails Error` | Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`. |
+| `load_file` | fn | `pub fn load_file<ref P: PathLike>(path: P, options: &Options): Document fails Error` | Opens and reads `path` using the global heap allocator and parses it as JSON under `options`. |
+| `load_file_in` | fn | `pub fn load_file_in<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails Error` | Opens and reads `path` using `allocator` and parses it as JSON under `options`. |
 
 ## `std::json::reader`
 
@@ -4012,94 +3811,97 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Str.raw` | fn | `pub fn Str.raw(self: Self): StringView` | Raw encoded bytes inside quotes (without surrounding quotes). |
 | `Str.raw_len` | fn | `pub fn Str.raw_len(self: Self): usize` | Length in bytes of the raw encoded token payload (`decode_to` buffer >= `raw_len()` always fits). |
 | `Str.view` | fn | `pub fn Str.view(self: Self): StringView?` | Zero-copy `StringView` if the string held no backslash escapes; otherwise `null`. |
-| `Str.decode_to` | fn | `pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails JsonError from buf` | Unescapes `self` into `buf` (`buf.len() >= self.raw_len()` always fits). |
+| `Str.decode_to` | fn | `pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from buf` | Unescapes `self` into `buf` (`buf.len() >= self.raw_len()` always fits). |
 | `Number` | ref struct | `pub ref struct Number impl Copy` | Borrowed JSON number token payload. |
 | `Number.raw` | fn | `pub fn Number.raw(self: Self): StringView` | Exact raw JSON number slice. |
 | `Number.is_integer` | fn | `pub fn Number.is_integer(self: Self): bool` | True when the token had neither a fraction (`.`) nor an exponent (`e`/`E`). |
-| `Number.as_i64` | fn | `pub fn Number.as_i64(self: Self): i64 fails JsonError` | Parses an integer token strictly as signed `i64`; rejects fractional/exponent or out-of-range values. |
-| `Number.as_u64` | fn | `pub fn Number.as_u64(self: Self): u64 fails JsonError` | Parses a non-negative integer token strictly as `u64`. |
-| `Number.as_f64` | fn | `pub fn Number.as_f64(self: Self): f64 fails JsonError` | Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf). |
+| `Number.as_i64` | fn | `pub fn Number.as_i64(self: Self): i64 fails Error` | Parses an integer token strictly as signed `i64`; rejects fractional/exponent or out-of-range values. |
+| `Number.as_u64` | fn | `pub fn Number.as_u64(self: Self): u64 fails Error` | Parses a non-negative integer token strictly as `u64`. |
+| `Number.as_f64` | fn | `pub fn Number.as_f64(self: Self): f64 fails Error` | Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf). |
 | `Reader` | ref struct | `pub ref struct Reader impl Copy` | Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack). |
 | `Reader.new` | fn | `pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with `options`. |
+| `Reader.with_options` | fn | `pub fn Reader.with_options(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with custom `options`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Self from bytes` | Creates a `Reader` borrowing `bytes` with `Options.default()`. |
+| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: &Options): Self from bytes` | Creates a `Reader` borrowing `bytes` with `options`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Self from src` | Creates a `Reader` borrowing `src` with `Options.default()`. |
+| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: &Options): Self from src` | Creates a `Reader` borrowing `src` with `options`. |
 | `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options` | Returns the active `Options` configured on this `Reader`. |
-| `Reader.error_at_token` | fn | `pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): JsonError` | Constructs a structured `JsonError` anchored at the start of the most recent token. |
+| `Reader.note_item` | fn | `pub fn Reader.note_item(self: &mut Self) fails Error` | Increments the cumulative decoded container item count and checks `options.limits.max_items`. |
+| `Reader.error_at_token` | fn | `pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): Error` | Constructs a structured `Error` anchored at the start of the most recent token. |
 | `Reader.str` | fn | `pub fn Reader.str(self: &Self): Str` | Returns the string payload after `.key` or `.string`. |
 | `Reader.number` | fn | `pub fn Reader.number(self: &Self): Number` | Returns the number payload after `.number`. |
 | `Reader.boolean` | fn | `pub fn Reader.boolean(self: &Self): bool` | Returns the boolean payload after `.boolean`. |
-| `Reader.peek` | fn | `pub fn Reader.peek(self: &mut Self): Token fails JsonError` | Peeks at the next structural or scalar JSON `Token` without consuming it. |
-| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Token fails JsonError` | Advances to and returns the next structural or scalar JSON `Token`. |
-| `Reader.skip` | fn | `pub fn Reader.skip(self: &mut Self) fails JsonError` | Skips the complete next JSON value (including nested arrays and objects). |
+| `Reader.peek` | fn | `pub fn Reader.peek(self: &mut Self): Token fails Error` | Peeks at the next structural or scalar JSON `Token` without consuming it. |
+| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Token fails Error` | Advances to and returns the next structural or scalar JSON `Token`. |
+| `Reader.skip` | fn | `pub fn Reader.skip(self: &mut Self) fails Error` | Skips the complete next JSON value (including nested arrays and objects). |
 
 ## `std::json::typed`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Member` | ref struct | `pub ref struct Member impl Copy` | Overrides the JSON member or variant wire name for a field or enum variant. |
-| `Skip` | struct | `pub struct Skip impl Copy` | Omits a struct field from JSON encoding and populates it with `Default` during decoding. |
+| `Rename` | ref struct | `pub ref struct Rename impl Copy` | JSON-only override for a struct field or enum variant wire name (takes precedence over `@serial::Rename`). |
 | `SkipIfNull` | struct | `pub struct SkipIfNull impl Copy` | Omits a struct or enum-variant field from JSON encoding when its value encodes as `null` (such as an absent `T?`). |
-| `Default` | struct | `pub struct Default impl Copy` | Marks a missing non-optional field to be populated with its `Decode.default_json` value. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown JSON object keys on the annotated struct with `ErrorKind.unknown_field`. |
 | `Decode` | interface | `pub interface Decode` | Typed JSON decoder. |
 | `Encode` | interface | `pub interface Encode` | Typed JSON encoder. |
-| `bool.default_json` | fn | `pub fn bool.default_json(r: &Reader): bool fails JsonError` | Returns the value used when a JSON member is absent. |
-| `bool.decode_json` | fn | `pub fn bool.decode_json(r: &mut Reader): bool fails JsonError` | Decodes a boolean from the next JSON value. |
-| `bool.encode_json` | fn | `pub fn bool.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a boolean as a JSON value. |
-| `i8.default_json` | fn | `pub fn i8.default_json(r: &Reader): i8 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `i8.decode_json` | fn | `pub fn i8.decode_json(r: &mut Reader): i8 fails JsonError` | Decodes an 8-bit signed integer from the next JSON value. |
-| `i8.encode_json` | fn | `pub fn i8.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes an 8-bit signed integer as a JSON value. |
-| `i16.default_json` | fn | `pub fn i16.default_json(r: &Reader): i16 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `i16.decode_json` | fn | `pub fn i16.decode_json(r: &mut Reader): i16 fails JsonError` | Decodes a 16-bit signed integer from the next JSON value. |
-| `i16.encode_json` | fn | `pub fn i16.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 16-bit signed integer as a JSON value. |
-| `i32.default_json` | fn | `pub fn i32.default_json(r: &Reader): i32 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `i32.decode_json` | fn | `pub fn i32.decode_json(r: &mut Reader): i32 fails JsonError` | Decodes a 32-bit signed integer from the next JSON value. |
-| `i32.encode_json` | fn | `pub fn i32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 32-bit signed integer as a JSON value. |
-| `i64.default_json` | fn | `pub fn i64.default_json(r: &Reader): i64 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `i64.decode_json` | fn | `pub fn i64.decode_json(r: &mut Reader): i64 fails JsonError` | Decodes a 64-bit signed integer from the next JSON value. |
-| `i64.encode_json` | fn | `pub fn i64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 64-bit signed integer as a JSON value. |
-| `isize.default_json` | fn | `pub fn isize.default_json(r: &Reader): isize fails JsonError` | Returns the value used when a JSON member is absent. |
-| `isize.decode_json` | fn | `pub fn isize.decode_json(r: &mut Reader): isize fails JsonError` | Decodes a pointer-sized signed integer from the next JSON value. |
-| `isize.encode_json` | fn | `pub fn isize.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a pointer-sized signed integer as a JSON value. |
-| `u8.default_json` | fn | `pub fn u8.default_json(r: &Reader): u8 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `u8.decode_json` | fn | `pub fn u8.decode_json(r: &mut Reader): u8 fails JsonError` | Decodes an 8-bit unsigned integer from the next JSON value. |
-| `u8.encode_json` | fn | `pub fn u8.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes an 8-bit unsigned integer as a JSON value. |
-| `u16.default_json` | fn | `pub fn u16.default_json(r: &Reader): u16 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `u16.decode_json` | fn | `pub fn u16.decode_json(r: &mut Reader): u16 fails JsonError` | Decodes a 16-bit unsigned integer from the next JSON value. |
-| `u16.encode_json` | fn | `pub fn u16.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 16-bit unsigned integer as a JSON value. |
-| `u32.default_json` | fn | `pub fn u32.default_json(r: &Reader): u32 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `u32.decode_json` | fn | `pub fn u32.decode_json(r: &mut Reader): u32 fails JsonError` | Decodes a 32-bit unsigned integer from the next JSON value. |
-| `u32.encode_json` | fn | `pub fn u32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 32-bit unsigned integer as a JSON value. |
-| `u64.default_json` | fn | `pub fn u64.default_json(r: &Reader): u64 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `u64.decode_json` | fn | `pub fn u64.decode_json(r: &mut Reader): u64 fails JsonError` | Decodes a 64-bit unsigned integer from the next JSON value. |
-| `u64.encode_json` | fn | `pub fn u64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 64-bit unsigned integer as a JSON value. |
-| `usize.default_json` | fn | `pub fn usize.default_json(r: &Reader): usize fails JsonError` | Returns the value used when a JSON member is absent. |
-| `usize.decode_json` | fn | `pub fn usize.decode_json(r: &mut Reader): usize fails JsonError` | Decodes a pointer-sized unsigned integer from the next JSON value. |
-| `usize.encode_json` | fn | `pub fn usize.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a pointer-sized unsigned integer as a JSON value. |
-| `f32.default_json` | fn | `pub fn f32.default_json(r: &Reader): f32 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `f32.decode_json` | fn | `pub fn f32.decode_json(r: &mut Reader): f32 fails JsonError` | Decodes a 32-bit float from the next JSON value. |
-| `f32.encode_json` | fn | `pub fn f32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 32-bit float as a JSON value. |
-| `f64.default_json` | fn | `pub fn f64.default_json(r: &Reader): f64 fails JsonError` | Returns the value used when a JSON member is absent. |
-| `f64.decode_json` | fn | `pub fn f64.decode_json(r: &mut Reader): f64 fails JsonError` | Decodes a 64-bit float from the next JSON value. |
-| `f64.encode_json` | fn | `pub fn f64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a 64-bit float as a JSON value. |
-| `std::string::String.default_json` | fn | `pub fn std::string::String.default_json(r: &Reader): String fails JsonError` | Returns the value used when a JSON member is absent. |
-| `std::string::String.decode_json` | fn | `pub fn std::string::String.decode_json(r: &mut Reader): String fails JsonError` | Decodes an owned string from the next JSON value. |
-| `std::string::String.encode_json` | fn | `pub fn std::string::String.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes an owned string as a JSON value. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.default_json(r: &Reader): Self fails JsonError` | Returns the value used when a JSON member is absent. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError` | Decodes a list from the next JSON value. |
-| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes a list as a JSON value. |
+| `bool.default_json` | fn | `pub fn bool.default_json(r: &Reader): bool fails Error` | Returns the value used when a JSON member is absent. |
+| `bool.decode_json` | fn | `pub fn bool.decode_json(r: &mut Reader): bool fails Error` | Decodes a boolean from the next JSON value. |
+| `bool.encode_json` | fn | `pub fn bool.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a boolean as a JSON value. |
+| `i8.default_json` | fn | `pub fn i8.default_json(r: &Reader): i8 fails Error` | Returns the value used when a JSON member is absent. |
+| `i8.decode_json` | fn | `pub fn i8.decode_json(r: &mut Reader): i8 fails Error` | Decodes an 8-bit signed integer from the next JSON value. |
+| `i8.encode_json` | fn | `pub fn i8.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes an 8-bit signed integer as a JSON value. |
+| `i16.default_json` | fn | `pub fn i16.default_json(r: &Reader): i16 fails Error` | Returns the value used when a JSON member is absent. |
+| `i16.decode_json` | fn | `pub fn i16.decode_json(r: &mut Reader): i16 fails Error` | Decodes a 16-bit signed integer from the next JSON value. |
+| `i16.encode_json` | fn | `pub fn i16.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 16-bit signed integer as a JSON value. |
+| `i32.default_json` | fn | `pub fn i32.default_json(r: &Reader): i32 fails Error` | Returns the value used when a JSON member is absent. |
+| `i32.decode_json` | fn | `pub fn i32.decode_json(r: &mut Reader): i32 fails Error` | Decodes a 32-bit signed integer from the next JSON value. |
+| `i32.encode_json` | fn | `pub fn i32.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 32-bit signed integer as a JSON value. |
+| `i64.default_json` | fn | `pub fn i64.default_json(r: &Reader): i64 fails Error` | Returns the value used when a JSON member is absent. |
+| `i64.decode_json` | fn | `pub fn i64.decode_json(r: &mut Reader): i64 fails Error` | Decodes a 64-bit signed integer from the next JSON value. |
+| `i64.encode_json` | fn | `pub fn i64.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 64-bit signed integer as a JSON value. |
+| `isize.default_json` | fn | `pub fn isize.default_json(r: &Reader): isize fails Error` | Returns the value used when a JSON member is absent. |
+| `isize.decode_json` | fn | `pub fn isize.decode_json(r: &mut Reader): isize fails Error` | Decodes a pointer-sized signed integer from the next JSON value. |
+| `isize.encode_json` | fn | `pub fn isize.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a pointer-sized signed integer as a JSON value. |
+| `u8.default_json` | fn | `pub fn u8.default_json(r: &Reader): u8 fails Error` | Returns the value used when a JSON member is absent. |
+| `u8.decode_json` | fn | `pub fn u8.decode_json(r: &mut Reader): u8 fails Error` | Decodes an 8-bit unsigned integer from the next JSON value. |
+| `u8.encode_json` | fn | `pub fn u8.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes an 8-bit unsigned integer as a JSON value. |
+| `u16.default_json` | fn | `pub fn u16.default_json(r: &Reader): u16 fails Error` | Returns the value used when a JSON member is absent. |
+| `u16.decode_json` | fn | `pub fn u16.decode_json(r: &mut Reader): u16 fails Error` | Decodes a 16-bit unsigned integer from the next JSON value. |
+| `u16.encode_json` | fn | `pub fn u16.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 16-bit unsigned integer as a JSON value. |
+| `u32.default_json` | fn | `pub fn u32.default_json(r: &Reader): u32 fails Error` | Returns the value used when a JSON member is absent. |
+| `u32.decode_json` | fn | `pub fn u32.decode_json(r: &mut Reader): u32 fails Error` | Decodes a 32-bit unsigned integer from the next JSON value. |
+| `u32.encode_json` | fn | `pub fn u32.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 32-bit unsigned integer as a JSON value. |
+| `u64.default_json` | fn | `pub fn u64.default_json(r: &Reader): u64 fails Error` | Returns the value used when a JSON member is absent. |
+| `u64.decode_json` | fn | `pub fn u64.decode_json(r: &mut Reader): u64 fails Error` | Decodes a 64-bit unsigned integer from the next JSON value. |
+| `u64.encode_json` | fn | `pub fn u64.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 64-bit unsigned integer as a JSON value. |
+| `usize.default_json` | fn | `pub fn usize.default_json(r: &Reader): usize fails Error` | Returns the value used when a JSON member is absent. |
+| `usize.decode_json` | fn | `pub fn usize.decode_json(r: &mut Reader): usize fails Error` | Decodes a pointer-sized unsigned integer from the next JSON value. |
+| `usize.encode_json` | fn | `pub fn usize.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a pointer-sized unsigned integer as a JSON value. |
+| `f32.default_json` | fn | `pub fn f32.default_json(r: &Reader): f32 fails Error` | Returns the value used when a JSON member is absent. |
+| `f32.decode_json` | fn | `pub fn f32.decode_json(r: &mut Reader): f32 fails Error` | Decodes a 32-bit float from the next JSON value. |
+| `f32.encode_json` | fn | `pub fn f32.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 32-bit float as a JSON value. |
+| `f64.default_json` | fn | `pub fn f64.default_json(r: &Reader): f64 fails Error` | Returns the value used when a JSON member is absent. |
+| `f64.decode_json` | fn | `pub fn f64.decode_json(r: &mut Reader): f64 fails Error` | Decodes a 64-bit float from the next JSON value. |
+| `f64.encode_json` | fn | `pub fn f64.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a 64-bit float as a JSON value. |
+| `std::string::String.default_json` | fn | `pub fn std::string::String.default_json(r: &Reader): String fails Error` | Returns the value used when a JSON member is absent. |
+| `std::string::String.decode_json` | fn | `pub fn std::string::String.decode_json(r: &mut Reader): String fails Error` | Decodes an owned string from the next JSON value. |
+| `std::string::String.encode_json` | fn | `pub fn std::string::String.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes an owned string as a JSON value. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.default_json(r: &Reader): Self fails Error` | Returns the value used when a JSON member is absent. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails Error` | Decodes a list from the next JSON value. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes a list as a JSON value. |
 | `Option.is_optional_json` | fn | `pub fn Option<T: Decode>.is_optional_json(): bool` | Reports that this type may be absent in JSON. |
-| `Option.default_json` | fn | `pub fn Option<T: Decode>.default_json(r: &Reader): Self fails JsonError` | Returns null when a JSON member is absent. |
-| `Option.decode_json` | fn | `pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError` | Decodes null as absent, otherwise the inner value. |
+| `Option.default_json` | fn | `pub fn Option<T: Decode>.default_json(r: &Reader): Self fails Error` | Returns null when a JSON member is absent. |
+| `Option.decode_json` | fn | `pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails Error` | Decodes null as absent, otherwise the inner value. |
 | `Option.is_null_json` | fn | `pub fn Option<T: Encode>.is_null_json(self: &Self): bool` | Reports whether this optional value is absent (`null`). |
-| `Option.encode_json` | fn | `pub fn Option<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes the inner value, or null when absent. |
+| `Option.encode_json` | fn | `pub fn Option<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes the inner value, or null when absent. |
 | `JsonKey` | interface | `pub interface JsonKey` | Object-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` JSON `Decode` / `Encode`. |
 | `std::string::String.from_json_key` | fn | `pub fn std::string::String.from_json_key(key: String): String` | Converts an owned JSON object key `String` into `String` without copying. |
 | `std::string::String.as_json_key` | fn | `pub fn std::string::String.as_json_key(self: &Self): StringView` | Borrows this `String` as a `StringView` JSON object key. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails JsonError` | Returns an empty map when a `@json::Default` / `@json::Skip` map field is absent. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails JsonError` | Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`. |
-| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode>.encode_json(self: &Self, w: &mut Writer ): void fails WriteError<IoError>` | Writes a `Map<K, V>` as a JSON object. |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.default_json(r: &Reader ): Self fails JsonError` | Returns an empty ordered map when a `@json::Default` / `@json::Skip` map field is absent. |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.decode_json(r: &mut Reader ): Self fails JsonError` | Decodes a JSON object into an `OrderedMap<K, V>`, honoring `Options.duplicates`. |
-| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Encode>.encode_json(self: &Self, w: &mut Writer ): void fails WriteError<IoError>` | Writes an `OrderedMap<K, V>` as a JSON object in ascending key order. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails Error` | Returns an empty map when a `@serial::Default` / `@serial::Skip` map field is absent. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails Error` | Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode>.encode_json(self: &Self, w: &mut Writer ): void fails Error` | Writes a `Map<K, V>` as a JSON object. |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.default_json(r: &Reader ): Self fails Error` | Returns an empty ordered map when a `@serial::Default` / `@serial::Skip` map field is absent. |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.decode_json(r: &mut Reader ): Self fails Error` | Decodes a JSON object into an `OrderedMap<K, V>`, honoring `Options.duplicates`. |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Encode>.encode_json(self: &Self, w: &mut Writer ): void fails Error` | Writes an `OrderedMap<K, V>` as a JSON object in ascending key order. |
 | `JsonScalar` | enum | `pub enum JsonScalar impl ops::Eq, Decode, Encode` | Dynamic JSON scalar leaf (`null`, `bool`, `i64`, `u64`, `f64`, or `String`). |
 | `JsonScalar.is_null` | fn | `pub fn JsonScalar.is_null(self: &Self): bool` | Returns `true` when this scalar is `null_value`. |
 | `JsonScalar.as_bool` | fn | `pub fn JsonScalar.as_bool(self: &Self): bool?` | Returns the boolean payload if this scalar is `boolean`, else `null`. |
@@ -4108,10 +3910,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `JsonScalar.as_f64` | fn | `pub fn JsonScalar.as_f64(self: &Self): f64?` | Returns a `f64` if this scalar is numeric, else `null`. |
 | `JsonScalar.as_str` | fn | `pub fn JsonScalar.as_str(self: &Self): StringView?` | Returns a borrowed `StringView` if this scalar is `string`, else `null`. |
 | `JsonScalar.eq` | fn | `pub fn JsonScalar.eq(self: &Self, other: &Self): bool` | Equality on `JsonScalar`. |
-| `JsonScalar.default_json` | fn | `pub fn JsonScalar.default_json(r: &Reader): Self fails JsonError` | Returns `JsonScalar.null_value` when a `@json::Default` / `@json::Skip` field is absent. |
-| `JsonScalar.decode_json` | fn | `pub fn JsonScalar.decode_json(r: &mut Reader): Self fails JsonError` | Decodes a JSON scalar value (`null`, `bool`, `i64`/`u64`/`f64`, or `String`); rejects arrays/objects with `.wrong_type`. |
+| `JsonScalar.default_json` | fn | `pub fn JsonScalar.default_json(r: &Reader): Self fails Error` | Returns `JsonScalar.null_value` when a `@serial::Default` / `@serial::Skip` field is absent. |
+| `JsonScalar.decode_json` | fn | `pub fn JsonScalar.decode_json(r: &mut Reader): Self fails Error` | Decodes a JSON scalar value (`null`, `bool`, `i64`/`u64`/`f64`, or `String`); rejects arrays/objects with `.type_mismatch`. |
 | `JsonScalar.is_null_json` | fn | `pub fn JsonScalar.is_null_json(self: &Self): bool` | Reports whether this scalar is JSON `null`. |
-| `JsonScalar.encode_json` | fn | `pub fn JsonScalar.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes this `JsonScalar` to `w`. |
+| `JsonScalar.encode_json` | fn | `pub fn JsonScalar.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes this `JsonScalar` to `w`. |
 | `Patch` | enum | `pub enum Patch<T>` | Tri-state JSON patch field distinguishing omitted (`absent`), explicit JSON `null` (`null_value`), and a present `value`. |
 | `Patch.is_absent` | fn | `pub fn Patch.is_absent(self: &Self): bool` | Returns `true` when the field was omitted (`absent`). |
 | `Patch.is_null` | fn | `pub fn Patch.is_null(self: &Self): bool` | Returns `true` when the field was explicitly set to JSON `null` (`null_value`). |
@@ -4121,20 +3923,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Patch.unwrap_or` | fn | `pub fn Patch.unwrap_or(self: Self, fallback: T): T` | Returns the inner value if present, otherwise `fallback`. |
 | `Patch.eq` | fn | `pub fn Patch<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | Equality on `Patch<T>`. |
 | `Patch.is_optional_json` | fn | `pub fn Patch<T: Decode>.is_optional_json(): bool` | Reports that a missing JSON member decodes to `Patch.absent`. |
-| `Patch.default_json` | fn | `pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails JsonError` | Returns `Patch.absent` when the JSON member is missing. |
-| `Patch.decode_json` | fn | `pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError` | Decodes `null` as `Patch.null_value` and any other value as `Patch.value`. |
+| `Patch.default_json` | fn | `pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails Error` | Returns `Patch.absent` when the JSON member is missing. |
+| `Patch.decode_json` | fn | `pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails Error` | Decodes `null` as `Patch.null_value` and any other value as `Patch.value`. |
 | `Patch.should_skip_json` | fn | `pub fn Patch<T: Encode>.should_skip_json(self: &Self): bool` | Reports `true` for `Patch.absent` so derived encoders omit the member completely. |
 | `Patch.is_null_json` | fn | `pub fn Patch<T: Encode>.is_null_json(self: &Self): bool` | Reports `true` for `Patch.absent` and `Patch.null_value`. |
-| `Patch.encode_json` | fn | `pub fn Patch<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes the inner value when present, or `null` otherwise. |
-| `encode_enum` | fn | `pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails WriteError<IoError>` | Serializes an enum value using `meta::variants<E>()`: unit variants become strings (`"variant"`), and payload variants become single-key objects (`{"variant":{...}}`), honoring `@json::Member`, `@j... |
-| `decode_value` | fn | `pub fn decode_value<T: Decode>(r: &mut Reader): T fails JsonError` | Decodes `T` from an active streaming `Reader` (useful inside custom `Decode` implementations). |
-| `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails JsonError` | Decodes `T` directly from raw UTF-8 JSON bytes using custom `options`, rejecting trailing content. |
-| `decode_with` | fn | `pub fn decode_with<T: Decode>(text: StringView, options: &Options): T fails JsonError` | Decodes `T` from a `StringView` (or string literal) using custom `options`. |
-| `decode` | fn | `pub fn decode<T: Decode>(text: StringView): T fails JsonError` | Decodes `T` from a `StringView` (or string literal) using strict RFC 8259 `Options.new()`. |
-| `decode_text` | fn | `pub fn decode_text<T: Decode, ref S: Text>(text: S, options: &Options): T fails JsonError` | Decodes `T` from any `Text` input (requiring both `<T, S>` type arguments or via inference). |
-| `encode_to` | fn | `pub fn encode_to<T: Encode>(value: &T, out: &mut Write, format: Format) fails WriteError<IoError>` | Serializes `value` directly to any `std::io::Write` destination using `format`. |
-| `try_encode` | fn | `pub fn try_encode<T: Encode>(value: &T, format: Format): String fails WriteError<IoError>` | Serializes `value` into an owned JSON `String` using `format`. |
-| `encode` | fn | `pub fn encode<T: Encode>(value: &T, format: Format): String` | Serializes `value` into an owned JSON `String` using `format`; panics on allocation or non-finite float error. |
+| `Patch.encode_json` | fn | `pub fn Patch<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error` | Writes the inner value when present, or `null` otherwise. |
+| `encode_enum` | fn | `pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails Error` | Serializes an enum value using `meta::variants<E>()`: unit variants become strings (`"variant"`), and payload variants become single-key objects (`{"variant":{...}}`), honoring `@serial::{Rename, S... |
+| `decode_reader` | fn | `pub fn decode_reader<T: Decode>(r: &mut Reader): T fails Error` | Decodes `T` from an active streaming `Reader` (alias for `decode_value`). |
+| `decode_value` | fn | `pub fn decode_value<T: Decode>(r: &mut Reader): T fails Error` | Decodes `T` from an active streaming `Reader` (useful inside custom `Decode` implementations). |
+| `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error` | Decodes `T` directly from raw UTF-8 JSON bytes using custom `options`, rejecting trailing content. |
+| `decode_with` | fn | `pub fn decode_with<T: Decode>(text: StringView, options: &Options): T fails Error` | Decodes `T` from a `StringView` (or string literal) using custom `options`. |
+| `decode` | fn | `pub fn decode<T: Decode>(text: StringView): T fails Error` | Decodes `T` from a `StringView` (or string literal) using strict RFC 8259 `Options.default()`. |
+| `decode_text` | fn | `pub fn decode_text<T: Decode, ref S: Text>(text: S, options: &Options): T fails Error` | Decodes `T` from any `Text` input (requiring both `<T, S>` type arguments or via inference). |
+| `encode_to` | fn | `pub fn encode_to<T: Encode>(value: &T, out: &mut Write, format: Format) fails Error` | Serializes `value` directly to any `std::io::Write` destination using `format`. |
+| `encode_with` | fn | `pub fn encode_with<T: Encode>(value: &T, format: Format): String fails Error` | Serializes `value` into an owned JSON `String` using custom `format`. |
+| `encode` | fn | `pub fn encode<T: Encode>(value: &T): String fails Error` | Serializes `value` into a compact JSON `String`. |
 
 ## `std::json::writer`
 
@@ -4143,32 +3946,28 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Format` | struct | `pub struct Format impl Copy` | JSON serialization formatting options. |
 | `Format.compact` | fn | `pub fn Format.compact(): Self` | Compact JSON formatting (no extra whitespace, minimal escapes). |
 | `Format.pretty` | fn | `pub fn Format.pretty(): Self` | Indented JSON formatting (2 spaces per nesting level, LF newlines). |
-| `WriteError` | enum | `pub enum WriteError<E> impl fmt::Describe` | Error returned by streaming JSON `Writer` methods. |
-| `WriteError.description` | fn | `pub fn WriteError.description(self: &Self): StringView` | Readable description of a `WriteError`. |
 | `Writer` | ref struct | `pub ref struct Writer` | Streaming RFC 8259 JSON serializer writing to any `std::io::Write` sink. |
 | `Writer.new` | fn | `pub fn Writer.new(out: &mut Write, format: Format): Self` | Creates a JSON `Writer` writing to `out` with `format`. |
-| `Writer.begin_object` | fn | `pub fn Writer.begin_object(self: &mut Self) fails WriteError<IoError>` | Begins a JSON object (`{`). |
-| `Writer.end_object` | fn | `pub fn Writer.end_object(self: &mut Self) fails WriteError<IoError>` | Ends the current JSON object (`}`). |
-| `Writer.key` | fn | `pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails WriteError<IoError>` | Writes an object member key `name` followed by `:` (and space in pretty mode). |
-| `Writer.key_view` | fn | `pub fn Writer.key_view(self: &mut Self, name: StringView) fails WriteError<IoError>` | Writes an object member key `name` from a `StringView` followed by `:` (no store-into borrow check). |
-| `Writer.begin_array` | fn | `pub fn Writer.begin_array(self: &mut Self) fails WriteError<IoError>` | Begins a JSON array (`[`). |
-| `Writer.end_array` | fn | `pub fn Writer.end_array(self: &mut Self) fails WriteError<IoError>` | Ends the current JSON array (`]`). |
-| `Writer.null_value` | fn | `pub fn Writer.null_value(self: &mut Self) fails WriteError<IoError>` | Writes JSON `null`. |
-| `Writer.boolean` | fn | `pub fn Writer.boolean(self: &mut Self, value: bool) fails WriteError<IoError>` | Writes JSON `true` or `false`. |
-| `Writer.int` | fn | `pub fn Writer.int(self: &mut Self, value: i64) fails WriteError<IoError>` | Writes a signed `i64` JSON integer. |
-| `Writer.uint` | fn | `pub fn Writer.uint(self: &mut Self, value: u64) fails WriteError<IoError>` | Writes an unsigned `u64` JSON integer. |
-| `Writer.float` | fn | `pub fn Writer.float(self: &mut Self, value: f64) fails WriteError<IoError>` | Writes a finite `f64` JSON number; fails with `.non_finite` for NaN/Inf. |
-| `Writer.string` | fn | `pub fn Writer.string<ref T: Text>(self: &mut Self, text: T) fails WriteError<IoError>` | Writes a JSON string, escaping control characters and delimiters per RFC 8259. |
-| `Writer.string_view` | fn | `pub fn Writer.string_view(self: &mut Self, view: StringView) fails WriteError<IoError>` | Writes a JSON string from a `StringView`, escaping control characters and delimiters per RFC 8259. |
-| `Writer.value` | fn | `pub fn Writer.value(self: &mut Self, val: Value) fails WriteError<IoError>` | Serializes a parsed DOM `Value` subtree into the writer. |
-| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails WriteError<IoError>` | Verifies the JSON root value is complete and all containers are closed. |
-| `write_value` | fn | `pub fn write_value(val: Value, out: &mut Write, format: Format) fails WriteError<IoError>` | Serializes a DOM `Value` directly to any `std::io::Write` sink with `format`. |
-| `write_document` | fn | `pub fn write_document(doc: &Document, out: &mut Write, format: Format) fails WriteError<IoError>` | Serializes a `Document` directly to any `std::io::Write` sink with `format`. |
-| `value_to_string` | fn | `pub fn value_to_string(val: Value, format: Format): String fails WriteError<IoError>` | Serializes a DOM `Value` into an owned `String` with `format`. |
-| `try_to_string` | fn | `pub fn try_to_string(doc: &Document, format: Format): String fails WriteError<IoError>` | Serializes a `Document` into an owned `String` with `format`. |
-| `to_string` | fn | `pub fn to_string(doc: &Document, format: Format): String` | Serializes a `Document` into an owned `String` with `format`; panics if allocation fails. |
-| `try_to_compact_string` | fn | `pub fn try_to_compact_string<F: FnOnce(&mut Writer): Result<void, WriteError<IoError>>>(build: F): String fails WriteError<IoError>` | Runs `build(&mut writer)` with compact formatting, finishes the root value, and returns the owned `String`. |
-| `to_compact_string` | fn | `pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, WriteError<IoError>>>(build: F): String` | Runs `build(&mut writer)` with compact formatting into an owned `String`; panics on error. |
+| `Writer.begin_object` | fn | `pub fn Writer.begin_object(self: &mut Self) fails Error` | Begins a JSON object (`{`). |
+| `Writer.end_object` | fn | `pub fn Writer.end_object(self: &mut Self) fails Error` | Ends the current JSON object (`}`). |
+| `Writer.key` | fn | `pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails Error` | Writes an object member key `name` followed by `:` (and space in pretty mode). |
+| `Writer.key_view` | fn | `pub fn Writer.key_view(self: &mut Self, name: StringView) fails Error` | Writes an object member key `name` from a `StringView` followed by `:` (no store-into borrow check). |
+| `Writer.begin_array` | fn | `pub fn Writer.begin_array(self: &mut Self) fails Error` | Begins a JSON array (`[`). |
+| `Writer.end_array` | fn | `pub fn Writer.end_array(self: &mut Self) fails Error` | Ends the current JSON array (`]`). |
+| `Writer.null_value` | fn | `pub fn Writer.null_value(self: &mut Self) fails Error` | Writes JSON `null`. |
+| `Writer.boolean` | fn | `pub fn Writer.boolean(self: &mut Self, value: bool) fails Error` | Writes JSON `true` or `false`. |
+| `Writer.int` | fn | `pub fn Writer.int(self: &mut Self, value: i64) fails Error` | Writes a signed `i64` JSON integer. |
+| `Writer.uint` | fn | `pub fn Writer.uint(self: &mut Self, value: u64) fails Error` | Writes an unsigned `u64` JSON integer. |
+| `Writer.float` | fn | `pub fn Writer.float(self: &mut Self, value: f64) fails Error` | Writes a finite `f64` JSON number; fails with `.non_finite_float` for NaN/Inf. |
+| `Writer.string` | fn | `pub fn Writer.string<ref T: Text>(self: &mut Self, text: T) fails Error` | Writes a JSON string, escaping control characters and delimiters per RFC 8259. |
+| `Writer.string_view` | fn | `pub fn Writer.string_view(self: &mut Self, view: StringView) fails Error` | Writes a JSON string from a `StringView`, escaping control characters and delimiters per RFC 8259. |
+| `Writer.value` | fn | `pub fn Writer.value(self: &mut Self, val: Value) fails Error` | Serializes a parsed DOM `Value` subtree into the writer. |
+| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails Error` | Verifies the JSON root value is complete and all containers are closed. |
+| `write_value` | fn | `pub fn write_value(val: Value, out: &mut Write, format: Format) fails Error` | Serializes a DOM `Value` directly to any `std::io::Write` sink with `format`. |
+| `write_document` | fn | `pub fn write_document(doc: &Document, out: &mut Write, format: Format) fails Error` | Serializes a `Document` directly to any `std::io::Write` sink with `format`. |
+| `value_to_string` | fn | `pub fn value_to_string(val: Value, format: Format): String fails Error` | Serializes a DOM `Value` into an owned `String` with `format`. |
+| `to_string` | fn | `pub fn to_string(doc: &Document, format: Format): String fails Error` | Serializes a `Document` into an owned `String` with `format`. |
+| `to_compact_string` | fn | `pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F): String fails Error` | Runs `build(&mut writer)` with compact formatting, finishes the root value, and returns the owned `String`. |
 
 ## `std::log`
 
@@ -5520,6 +5319,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Field.annotation` | fn | `pub fn Field.annotation<ref A>(self: Self): A?` | Returns the attached user annotation value of type `A`, or `nil` if absent. |
 | `Field.has` | fn | `pub fn Field.has<ref A>(self: Self): bool` | Returns `true` if the field carries a user annotation of type `A`. |
 | `Field.is` | fn | `pub fn Field.is<ref X>(self: Self): bool` | Returns `true` if the field's type `F` is identical to `X`. |
+| `Field.has_default` | fn | `pub fn Field.has_default(self: Self): bool` | Returns `true` if the struct field declares a default value. |
+| `Field.default` | fn | `pub fn Field.default(self: Self): F` | Returns the field's declared default value, failing compilation if none is declared. |
 | `Field.get` | fn | `pub fn Field.get(self: Self, v: &T): &F` | Projects a shared reference to this field from `&T`. |
 | `Field.get_mut` | fn | `pub fn Field.get_mut(self: Self, v: &mut T): &mut F` | Projects a mutable reference to this field from `&mut T`. |
 | `Field.get_if` | fn | `pub fn Field.get_if<ref X>(self: Self, v: &T): &X?` | Projects a shared reference when `F` is `X`, or `nil` otherwise. |
@@ -5683,8 +5484,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self)` | Drops any pending read reactor registration on this stream. |
 | `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
-| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Flushes kernel TCP socket (immediate no-op). |
-| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Shuts down the write half of the TCP stream. |
+| `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Flushes kernel TCP socket (immediate no-op). |
+| `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Shuts down the write half of the TCP stream. |
 | `AsyncTcpStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTcpStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Drops any pending write reactor registration on this stream. |
 | `TcpConnectOp` | struct | `pub struct TcpConnectOp impl task::Operation` | Operation leaf for a non-blocking TCP connect to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.new` | fn | `pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self` | Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`. |
@@ -5916,6 +5717,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpStream.set_nodelay` | fn | `pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::IoError` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
 | `TcpStream.set_context` | fn | `pub fn TcpStream.set_context(self: &mut Self, ctx: &Context) fails io_error::IoError` | Binds `ctx` to this stream for subsequent blocking I/O (`read`, `write`, `peek`). |
 | `TcpStream.clear_context` | fn | `pub fn TcpStream.clear_context(self: &mut Self)` | Detaches any bound `Context` from this stream and restores its configured socket timeouts. |
+| `TcpStream.set_read_context` | fn | `pub fn TcpStream.set_read_context(self: &mut Self, ctx: &Context) fails io_error::IoError` | Binds `ctx` for read-only cancellation (`read`, `peek`) without installing a destructive bidirectional `shutdown(2)` abort hook, preserving the write half cleanly (G3.5). |
+| `TcpStream.clear_read_context` | fn | `pub fn TcpStream.clear_read_context(self: &mut Self)` | Detaches any context previously bound via `set_read_context`. |
 | `TcpStream.set_read_timeout` | fn | `pub fn TcpStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::IoError` | Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`. |
 | `TcpStream.set_write_timeout` | fn | `pub fn TcpStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::IoError` | Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`. |
 | `TcpStream.set_nonblocking` | fn | `pub fn TcpStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError` | Toggles non-blocking mode on this stream. |
@@ -6169,7 +5972,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitNot` | interface | `pub interface BitNot` | Unary `~a`. |
 | `Eq` | interface | `pub interface Eq<Rhs = Self>` | `a == b` and `a != b` (`!=` is `!a.eq(&b)`). |
 | `sv::StringView.eq` | fn | `pub fn sv::StringView.eq(self: &sv::StringView, other: &sv::StringView): bool` | `a == b` on borrowed text views: byte equality (no normalization, spec section 10). |
-| `Ordering` | enum | `pub enum Ordering impl Eq, Copy` | The result of `Order.compare`: how the receiver sorts against the other value. |
+| `Ordering` | enum | `pub enum Ordering impl Eq, Copy, Clone` | The result of `Order.compare`: how the receiver sorts against the other value. |
 | `Ordering.eq` | fn | `pub fn Ordering.eq(self: &Ordering, other: &Ordering): bool` | `x == y` on two orderings. |
 | `Ordering.is_eq` | fn | `pub fn Ordering.is_eq(self: Ordering): bool` | `self` is `equal`. |
 | `Ordering.is_lt` | fn | `pub fn Ordering.is_lt(self: Ordering): bool` | `a < b` is `a.compare(&b).is_lt()`. |
@@ -6194,8 +5997,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `clamp` | fn | `pub fn clamp<T: Eq + Order>(value: T, lo: T, hi: T): T` | Restricts `value` to the inclusive range `[lo, hi]` (Rust `Ord::clamp`). |
 | `Index` | interface | `pub interface Index<Idx = usize>` | `a[i]` read: `a[i]` is the place `*a.index(i)`, a shared borrow of `a` (copy out, `&a[i]`, `a[i].field`). |
 | `IndexMut` | interface | `pub interface IndexMut<Idx = usize>` | `a[i] = v`, `a[i] += v`, `&mut a[i]`: the place `*a.index_mut(i)`, an exclusive borrow of `a`. |
-| `Range` | struct | `pub struct Range<T: Copy> impl Copy` | `a..b` as a value (L1, D628): the integers from `start` up to, not including, `end`. |
-| `RangeInclusive` | struct | `pub struct RangeInclusive<T: Copy> impl Copy` | `a..=b` as a value: the integers from `start` through `end` (see `Range`). |
+| `Range` | struct | `pub struct Range<T: Copy> impl Copy, Clone` | `a..b` as a value (L1, D628): the integers from `start` up to, not including, `end`. |
+| `RangeInclusive` | struct | `pub struct RangeInclusive<T: Copy> impl Copy, Clone` | `a..=b` as a value: the integers from `start` through `end` (see `Range`). |
+| `Clone` | interface | `pub interface Clone` | Explicit value duplication (Rust `Clone`): returns an owned copy of `*self`. |
+| `Reverse.clone` | fn | `pub fn Reverse<T: Clone>.clone(self: &Self): Self` | Clones the wrapped value. |
+| `Option.clone` | fn | `pub fn Option<T: Clone>.clone(self: &Self): Self` | Clones the contained value if present, or returns `null`. |
+| `Result.clone` | fn | `pub fn Result<T: Clone, E: Clone>.clone(self: &Self): Self` | Clones the `ok` value or the `err` value. |
 
 ## `std::option`
 
@@ -6211,6 +6018,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Option.or_else` | fn | `pub fn Option.or_else<F: FnOnce(): T?>(self: Self, f: F): T?` | Returns `self` if it contains a value, otherwise calls `f()` and returns its result (Rust `Option::or_else`). |
 | `Option.filter` | fn | `pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T?` | Returns `self` if it holds a value and `predicate(&value)` is `true`, otherwise returns `null` (Rust `Option::filter`). |
 | `Option.ok_or` | fn | `pub fn Option.ok_or<E>(self: Self, error: E): T fails E` | `ok(value)` when `self` holds one, else `err(error)` (Rust `Option::ok_or`). |
+| `Option.ok_or_else` | fn | `pub fn Option.ok_or_else<E, F: FnOnce(): E>(self: Self, f: F): T fails E` | `ok(value)` when `self` holds one, else `err(f())` (`f` runs only when `self` is `null`, Rust `Option::ok_or_else`). |
 
 ## `std::os`
 
@@ -6689,6 +6497,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Result.unwrap_or_else` | fn | `pub fn Result.unwrap_or_else<F: FnOnce(E): T>(self: Self, f: F): T` | Returns the contained `ok` value or computes a fallback from the error via `f(error)` (Rust `Result::unwrap_or_else`). |
 | `Result.map_err` | fn | `pub fn Result.map_err<E2, F: FnOnce(E): E2>(self: Self, f: F): T fails E2` | Maps `T fails E` to `T fails E2` by applying `f` to a contained `err` value, leaving `ok` untouched and preserving the error cause explicitly without allocation (Rust `Result::map_err`). |
 | `Result.or_err` | fn | `pub fn Result.or_err<E2>(self: Self, error: E2): T fails E2` | Maps `T fails E` to `T fails E2`, returning `error` if `self` is `err` and leaving `ok` untouched (`error` is moved in and dropped if unused). |
+| `Result.map` | fn | `pub fn Result.map<U, F: FnOnce(T): U>(self: Self, f: F): U fails E` | Maps `T fails E` to `U fails E` by applying `f` to a contained `ok` value, leaving `err` untouched (Rust `Result::map`). |
+| `Result.and_then` | fn | `pub fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(self: Self, f: F): U fails E` | Calls `f` with a contained `ok` value and returns its `U fails E` result, or propagates `err` untouched (Rust `Result::and_then`). |
+| `Result.or_else` | fn | `pub fn Result.or_else<E2, F: FnOnce(E): Result<T, E2>>(self: Self, f: F): T fails E2` | Calls `f` with a contained `err` value and returns its `T fails E2` result, leaving `ok` untouched (Rust `Result::or_else`). |
+
+## `std::serial`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Rename` | ref struct | `pub ref struct Rename impl Copy` | Overrides the wire name of a struct field or enum variant across formats that honor it. |
+| `Skip` | struct | `pub struct Skip impl Copy` | Omits a struct field from encoding and populates it with its default value during decoding. |
+| `Default` | struct | `pub struct Default impl Copy` | Populates a missing struct field on decode with its format default value instead of failing with `missing_field`. |
+| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown keys/attributes/child elements on an annotated struct with `unknown_field`. |
+| `Support` | struct | `pub struct Support impl Copy, ops::Eq` | Shared annotations a format honors. |
+| `Support.eq` | fn | `pub fn Support.eq(self: &Self, other: &Self): bool` | Structural equality on `Support`. |
+| `fn` | const | `pub const fn unsupported<T: meta::Record>(s: Support): bool` | Returns `true` when `T` carries any shared `@serial::*` annotation not enabled in `s`. |
+| `fn` | const | `pub const fn unsupported_enum<E: meta::Enum>(s: Support): bool` | Returns `true` when enum `E` or any variant payload carries a shared `@serial::*` annotation not enabled in `s`. |
+| `Limits` | struct | `pub struct Limits impl Copy, ops::Eq` | Shared trust-boundary resource limits across structured data formats. |
+| `Limits.default` | fn | `pub fn Limits.default(): Self` | Default trust-boundary limits (64 MiB input, depth 128, 4 MiB string, 4096-byte number, 16M items). |
+| `Limits.is_valid` | fn | `pub fn Limits.is_valid(self: &Self): bool` | Returns `true` when every field in `self` is strictly positive. |
+| `Limits.eq` | fn | `pub fn Limits.eq(self: &Self, other: &Self): bool` | Equality on `Limits`. |
+| `ErrorClass` | enum | `pub enum ErrorClass impl Copy, ops::Eq, fmt::Describe` | Broad error category shared across structured format `ErrorKind` enums. |
+| `ErrorClass.eq` | fn | `pub fn ErrorClass.eq(self: &Self, other: &Self): bool` | Equality on `ErrorClass`. |
+| `ErrorClass.description` | fn | `pub fn ErrorClass.description(self: &Self): StringView` | Short description of the shared error class. |
 
 ## `std::shared`
 
@@ -6739,6 +6570,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Slice.contains` | fn | `pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool` | True when an element equals `value` (Rust `[T]::contains`). |
 | `Slice.starts_with` | fn | `pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool` | True when the view begins with `prefix` (Rust `[T]::starts_with`). |
 | `Slice.ends_with` | fn | `pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool` | True when the view ends with `suffix` (Rust `[T]::ends_with`). |
+| `AsciiCaseByte` | interface | `pub interface AsciiCaseByte` | Marker interface implemented only by `u8` so `Slice<u8>` supports ASCII case-insensitive methods. |
+| `u8.as_ascii_byte` | fn | `pub fn u8.as_ascii_byte(self: &Self): u8` | Returns `*self` as a raw `u8` byte for `AsciiCaseByte`. |
+| `Slice.eq_ignore_ascii_case` | fn | `pub fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(self: Self, other: Slice<T>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
+| `Slice.contains_ignore_ascii_case` | fn | `pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Slice<T>): bool` | True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
+| `eq_ignore_ascii_case` | fn | `pub fn eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
+| `contains_ignore_ascii_case` | fn | `pub fn contains_ignore_ascii_case(haystack: Slice<u8>, needle: Slice<u8>): bool` | True when `haystack` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `Slice.find` | fn | `pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize?` | The index of the first element equal to `value`, or `null` (Rust `iter().position(\|x\| x == value)`). |
 | `SliceMut.swap` | fn | `pub fn SliceMut.swap(self: Self, i: usize, j: usize)` | Exchanges elements `i` and `j` (Rust `[T]::swap`); panics (index out of bounds) unless both are below `len()`. |
 | `SliceMut.split_first_mut` | fn | `pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T>` | Splits `self` into its first element and the rest, both writable at once (panics when empty). |
@@ -7347,6 +7184,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PooledConn.dialect` | fn | `pub fn PooledConn.dialect(self: &Self): Dialect` | Returns the active backend SQL dialect for this checked-out connection. |
 | `PooledConn.exec_sv` | fn | `pub fn PooledConn.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement on the checked-out connection. |
 | `PooledConn.exec_args` | fn | `pub fn PooledConn.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): u64 fails SqlError` | `Connection.exec_args` on the checked-out connection. |
+| `PooledConn.prepare` | fn | `pub fn PooledConn.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` borrowing this checked-out connection (`SqlExecutor`). |
 | `PooledConn.query_rows_sv` | fn | `pub fn PooledConn.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw `Row` objects on the checked-out connection. |
 | `PooledConn.query_args` | fn | `pub fn PooledConn.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_args` on the checked-out connection. |
 | `PooledConn.query_one_args` | fn | `pub fn PooledConn.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_one_args` on the checked-out connection. |
@@ -7729,13 +7567,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `ParseFloatError` | re-export | `pub import std::string::float::ParseFloatError` | Why decimal float parsing refused its text (`std::string::float`). |
-| `String` | struct | `pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text` | Owned, growable, always well-formed UTF-8 text. |
+| `String` | struct | `pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler, ops::Clone` | Owned, growable, always well-formed UTF-8 text. |
 | `String.new` | fn | `pub fn String.new(): Self` | An empty string on the global heap. |
 | `String.using` | fn | `pub fn String.using(allocator: AllocRef): Self` | An empty string whose bytes come from `allocator`. |
 | `String.try_with_capacity` | fn | `pub fn String.try_with_capacity(bytes: usize): Self fails AllocError` | An empty string on the global heap with room for at least `bytes` bytes, or the allocator's error. |
 | `String.with_capacity` | fn | `pub fn String.with_capacity(bytes: usize): Self` | `try_with_capacity`; stops the program when the allocator fails. |
 | `String.try_from` | fn | `pub fn String.try_from<ref T: Text>(text: T): Self fails AllocError` | An owned copy of `text` (a `StringView`, `&String`: any `Text`, D938) on the global heap, or the allocator's error. |
 | `String.from` | fn | `pub fn String.from<ref T: Text>(text: T): Self` | `try_from`; stops the program when the allocator fails. |
+| `String.clone` | fn | `pub fn String.clone(self: &Self): Self` | Returns an independent copy of `self` using a cloned allocator (`ops::Clone`). |
 | `String.try_from_utf8_lossy` | fn | `pub fn String.try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError` | `bytes` as text on the global heap, each maximal ill-formed subpart replaced with U+FFFD (Unicode section 3.9 best practice, `utf8::maximal_subpart`), or the allocator's error. |
 | `String.from_utf8_lossy` | fn | `pub fn String.from_utf8_lossy(bytes: Slice<u8>): Self` | `try_from_utf8_lossy`; stops the program when the allocator fails. |
 | `String.from_utf8` | fn | `pub fn String.from_utf8(bytes: ArrayList<u8>): Self fails Utf8Error` | Takes ownership of `bytes` as text without copying, or fails with the first invalid sequence (its byte offset and kind); on failure `bytes` is dropped (D956). |
@@ -7754,8 +7593,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `String.reserve` | fn | `pub fn String.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails. |
 | `String.try_push` | fn | `pub fn String.try_push(self: &mut Self, c: char) fails AllocError` | Appends the UTF-8 encoding of `c`. |
 | `String.push` | fn | `pub fn String.push(self: &mut Self, c: char)` | `try_push`; stops the program when the allocator fails. |
+| `String.try_push_byte` | fn | `pub fn String.try_push_byte(self: &mut Self, byte: u8) fails AllocError` | Appends a single ASCII byte (`< 0x80`); panics if `byte >= 0x80` to preserve the UTF-8 invariant. |
+| `String.push_byte` | fn | `pub fn String.push_byte(self: &mut Self, byte: u8)` | `try_push_byte`; stops the program when the allocator fails or `byte >= 0x80`. |
 | `String.try_push_str` | fn | `pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocError` | Appends `text` (any `Text`, D938). |
 | `String.push_str` | fn | `pub fn String.push_str<ref T: Text>(self: &mut Self, text: T)` | `try_push_str`; stops the program when the allocator fails. |
+| `String.try_write` | fn | `pub fn String.try_write(self: &mut Self, text: StringView) fails AllocError` | Appends `text` directly (`String.try_write($"...")` lowers via `fmt::Handler` without a stack buffer or UTF-8 revalidation). |
+| `String.write` | fn | `pub fn String.write(self: &mut Self, text: StringView)` | Appends `text`; stops the program when allocation fails. |
+| `String.format` | fn | `pub fn String.format(text: StringView): String` | Builds an owned `String` from formatted `text` (constant `$"..."` or `StringView`). |
+| `String.fmt_begin` | fn | `pub fn String.fmt_begin(self: &mut Self): bool` | Starts one `try_write($"...")` formatting sequence on `self`. |
+| `String.fmt_finish` | fn | `pub fn String.fmt_finish(self: &mut Self, steps: Slice<bool>) fails AllocError` | Completes one `try_write($"...")` sequence, returning `AllocError` if any step failed to allocate. |
+| `String.fmt_literal` | fn | `pub fn String.fmt_literal(self: &mut Self, text: StringView): bool` | Appends a literal `$"..."` segment directly (already valid UTF-8, no revalidation). |
+| `String.fmt_text` | fn | `pub fn String.fmt_text(self: &mut Self, text: StringView, align: i64): bool` | Appends a `StringView` or `fmt::Describe` hole directly into `self.bytes`. |
+| `String.fmt_bool` | fn | `pub fn String.fmt_bool(self: &mut Self, value: bool, align: i64): bool` | Appends a `bool` hole (`true` / `false`). |
+| `String.fmt_char` | fn | `pub fn String.fmt_char(self: &mut Self, value: char, align: i64): bool` | Appends a `char` hole as UTF-8 directly into `self.bytes`. |
+| `String.fmt_unsigned` | fn | `pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, digits: u64): bool` | Appends an unsigned integer hole (`D` / `X` / `x` / `B`). |
+| `String.fmt_signed` | fn | `pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spec: u8, digits: u64): bool` | Appends a signed integer hole (`D` / `X` / `x` / `B`). |
+| `String.fmt_float` | fn | `pub fn String.fmt_float(self: &mut Self, value: f64, bits: u64, align: i64, spec: u8, digits: u64): bool` | Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed). |
 | `String.try_push_utf8_lossy` | fn | `pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails AllocError` | Appends `bytes` as text, each maximal ill-formed subpart replaced with U+FFFD (Unicode section 3.9 best practice). |
 | `String.push_utf8_lossy` | fn | `pub fn String.push_utf8_lossy(self: &mut Self, bytes: Slice<u8>)` | `try_push_utf8_lossy`; stops the program when the allocator fails. |
 | `String.allocator` | fn | `pub fn String.allocator(self: &Self): &AllocRef` | Returns a reference to the backing allocator. |
@@ -7813,6 +7666,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `is_alpha` | fn | `pub fn is_alpha(b: u8): bool` | `A`..=`Z` or `a`..=`z` (Rust `is_ascii_alphabetic`). |
+| `is_upper` | fn | `pub fn is_upper(b: u8): bool` | `A`..=`Z` (Rust `is_ascii_uppercase`). |
+| `is_lower` | fn | `pub fn is_lower(b: u8): bool` | `a`..=`z` (Rust `is_ascii_lowercase`). |
 | `is_digit` | fn | `pub fn is_digit(b: u8): bool` | `0`..=`9` (Rust `is_ascii_digit`). |
 | `is_hexdigit` | fn | `pub fn is_hexdigit(b: u8): bool` | `0`..=`9`, `A`..=`F` or `a`..=`f` (Rust `is_ascii_hexdigit`). |
 | `is_alphanumeric` | fn | `pub fn is_alphanumeric(b: u8): bool` | A letter or a digit (Rust `is_ascii_alphanumeric`). |
@@ -7824,6 +7679,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `u8.is_ascii_hexdigit` | fn | `pub fn u8.is_ascii_hexdigit(self: Self): bool` | `0`..=`9`, `A`..=`F` or `a`..=`f`. |
 | `u8.is_ascii_alphanumeric` | fn | `pub fn u8.is_ascii_alphanumeric(self: Self): bool` | A letter or a digit. |
 | `u8.is_ascii_whitespace` | fn | `pub fn u8.is_ascii_whitespace(self: Self): bool` | Space, tab, line feed, form feed or carriage return (not vertical tab). |
+| `u8.is_ascii_upper` | fn | `pub fn u8.is_ascii_upper(self: Self): bool` | `A`..=`Z`. |
+| `u8.is_ascii_lower` | fn | `pub fn u8.is_ascii_lower(self: Self): bool` | `a`..=`z`. |
+| `u8.is_ascii_uppercase` | fn | `pub fn u8.is_ascii_uppercase(self: Self): bool` | `A`..=`Z` (Rust `is_ascii_uppercase`). |
+| `u8.is_ascii_lowercase` | fn | `pub fn u8.is_ascii_lowercase(self: Self): bool` | `a`..=`z` (Rust `is_ascii_lowercase`). |
 | `u8.to_ascii_lowercase` | fn | `pub fn u8.to_ascii_lowercase(self: Self): u8` | `A`..=`Z` mapped to `a`..=`z`; every other byte unchanged. |
 | `u8.to_ascii_uppercase` | fn | `pub fn u8.to_ascii_uppercase(self: Self): u8` | `a`..=`z` mapped to `A`..=`Z`; every other byte unchanged. |
 | `is_ows` | fn | `pub fn is_ows(b: u8): bool` | Optional HTTP whitespace (`SP` `0x20` or `HTAB` `0x09`). |
@@ -7831,6 +7690,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `trim_ows_range` | fn | `pub fn trim_ows_range(b: Slice<u8>, start_in: usize, end_in: usize): (usize, usize)` | Trims leading and trailing optional HTTP whitespace (`SP` / `HTAB`) within `b[start_in..end_in]`. |
 | `trim_ows` | fn | `pub fn trim_ows(s: Slice<u8>): Slice<u8>` | Trims leading and trailing optional HTTP whitespace (`SP` / `HTAB`) from `s`. |
 | `bytes_eq_ignore_ascii_case` | fn | `pub fn bytes_eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
+| `hex_value` | fn | `pub fn hex_value(b: u8): u8?` | Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`. |
 | `u8.hex_value` | fn | `pub fn u8.hex_value(self: Self): u8?` | Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`. |
 | `u8.to_hex_lower` | fn | `pub fn u8.to_hex_lower(self: Self): u8` | Lowercase hexadecimal digit character (`0-9`, `a-f`) for the low 4 bits of `self`. |
 | `u8.to_hex_upper` | fn | `pub fn u8.to_hex_upper(self: Self): u8` | Uppercase hexadecimal digit character (`0-9`, `A-F`) for the low 4 bits of `self`. |
@@ -7944,6 +7804,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.trim_ascii_start` | fn | `pub fn StringView.trim_ascii_start(self: Self): StringView` | Returns a subview with leading ASCII whitespace (`ascii::is_whitespace`) removed. |
 | `StringView.trim_ascii_end` | fn | `pub fn StringView.trim_ascii_end(self: Self): StringView` | Returns a subview with trailing ASCII whitespace (`ascii::is_whitespace`) removed. |
 | `StringView.trim_ascii` | fn | `pub fn StringView.trim_ascii(self: Self): StringView` | Returns a subview with leading and trailing ASCII whitespace removed. |
+| `StringView.trim_ows_start` | fn | `pub fn StringView.trim_ows_start(self: Self): StringView` | Returns a subview with leading optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`) removed. |
+| `StringView.trim_ows_end` | fn | `pub fn StringView.trim_ows_end(self: Self): StringView` | Returns a subview with trailing optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`) removed. |
+| `StringView.trim_ows` | fn | `pub fn StringView.trim_ows(self: Self): StringView` | Returns a subview with leading and trailing optional HTTP whitespace (`SP` `0x20` / `HTAB` `0x09`, RFC 9110 §5.6.3) removed. |
 | `StringView.strip_prefix` | fn | `pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView?` | Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`. |
 | `StringView.strip_suffix` | fn | `pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView?` | Returns the subview before `suffix` when `self.ends_with(suffix)`, else `null`. |
 | `StringView.contains` | fn | `pub fn StringView.contains(self: Self, needle: StringView): bool` | True when `needle` occurs anywhere in `self` (an empty needle always matches). |
@@ -8035,6 +7898,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Mutex.get_mut` | fn | `pub fn Mutex.get_mut(self: &mut Self): &mut T` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex. |
 | `Mutex.into_inner` | fn | `pub fn Mutex.into_inner(self: Self): T` | Unwraps the `T` (the owner has the mutex exclusively). |
 | `MutexGuard` | ref struct | `pub ref struct MutexGuard<linear T: Owned>` | A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks. |
+| `MutexGuard.deref` | fn | `pub fn MutexGuard.deref(self: &Self): &T` | Shared dereference to the locked `T` (`Deref`). |
+| `MutexGuard.deref_mut` | fn | `pub fn MutexGuard.deref_mut(self: &mut Self): &mut T` | Mutable dereference to the locked `T` (`DerefMut`). |
 | `MutexGuard.get` | fn | `pub fn MutexGuard.get(self: &Self): &T` | The locked `T`. |
 | `MutexGuard.get_mut` | fn | `pub fn MutexGuard.get_mut(self: &mut Self): &mut T` | The locked `T`, mutably. |
 | `Condvar` | struct | `pub struct Condvar` | A condition variable: `wait` unlocks a guard's mutex and sleeps until `notify_one` / `notify_all` (or a spurious wake), then locks again. |
@@ -8075,8 +7940,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RwLock.get_mut` | fn | `pub fn RwLock.get_mut(self: &mut Self): &mut T` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock. |
 | `RwLock.into_inner` | fn | `pub fn RwLock.into_inner(self: Self): T` | Unwraps the `T` (the owner has the lock exclusively). |
 | `RwLockReadGuard` | ref struct | `pub ref struct RwLockReadGuard<linear T: Owned>` | A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks. |
+| `RwLockReadGuard.deref` | fn | `pub fn RwLockReadGuard.deref(self: &Self): &T` | Shared dereference to the locked `T` (`Deref`). |
 | `RwLockReadGuard.get` | fn | `pub fn RwLockReadGuard.get(self: &Self): &T` | The locked `T`, shared. |
 | `RwLockWriteGuard` | ref struct | `pub ref struct RwLockWriteGuard<linear T: Owned>` | A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard unlocks. |
+| `RwLockWriteGuard.deref` | fn | `pub fn RwLockWriteGuard.deref(self: &Self): &T` | Shared dereference to the locked `T` (`Deref`). |
+| `RwLockWriteGuard.deref_mut` | fn | `pub fn RwLockWriteGuard.deref_mut(self: &mut Self): &mut T` | Mutable dereference to the locked `T` (`DerefMut`). |
 | `RwLockWriteGuard.get` | fn | `pub fn RwLockWriteGuard.get(self: &Self): &T` | The locked `T`, shared. |
 | `RwLockWriteGuard.get_mut` | fn | `pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T` | The locked `T`, mutably. |
 
@@ -8258,7 +8126,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `nghttp2_extension` | c struct | `pub c struct nghttp2_extension impl Copy` | Binding of the C type `nghttp2_extension`. |
 | `nghttp2_on_frame_recv_callback` | type | `pub type nghttp2_on_frame_recv_callback = extern C fn(nghttp2_session*?, (const nghttp2_frame*)?, void*? ): c_int` | Binding of the C type `nghttp2_on_frame_recv_callback`. |
 | `nghttp2_on_data_chunk_recv_callback` | type | `pub type nghttp2_on_data_chunk_recv_callback = extern C fn(nghttp2_session*?, u8, i32, (const u8*)?, c_size, void*? ): c_int` | Binding of the C type `nghttp2_on_data_chunk_recv_callback`. |
-| `nghttp2_on_stream_close_callback` | type | `pub type nghttp2_on_stream_close_callback = extern C fn(nghttp2_session*?, i32, u32, void*?): c_int` | Binding of the C type `nghttp2_on_stream_close_callback`. |
+| `nghttp2_on_stream_close_callback` | type | `pub type nghttp2_on_stream_close_callback = extern C fn(nghttp2_session*?, i32, u32, void*? ): c_int` | Binding of the C type `nghttp2_on_stream_close_callback`. |
 | `nghttp2_on_begin_headers_callback` | type | `pub type nghttp2_on_begin_headers_callback = extern C fn(nghttp2_session*?, (const nghttp2_frame*)?, void*? ): c_int` | Binding of the C type `nghttp2_on_begin_headers_callback`. |
 | `nghttp2_on_header_callback` | type | `pub type nghttp2_on_header_callback = extern C fn(nghttp2_session*?, (const nghttp2_frame*)?, (const u8*)?, c_size, (const u8*)?, c_size, u8, void*? ): c_int` | Binding of the C type `nghttp2_on_header_callback`. |
 | `NGHTTP2_VERSION_NUM:` | const | `pub const NGHTTP2_VERSION_NUM: c_int = 82432` | Binding of the C constant `NGHTTP2_VERSION_NUM`. |
@@ -8432,6 +8300,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ShieldFor` | ref struct | `pub ref struct ShieldFor<ref O: Operation> impl Operation` | Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`. |
 | `ShieldFor.poll` | fn | `pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first. |
 | `shield_for` | fn | `pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O>` | Runs `op` shielded from outer cancellation with an independent deadline `span`. |
+| `LocalTask` | struct | `pub struct LocalTask<O: Operation> impl Operation, not Transfer, not Share` | Handle to a child operation spawned on the polling thread via `task::spawn_local`. |
+| `LocalTask.cancel` | fn | `pub fn LocalTask.cancel(self: &Self)` | Requests cancellation of the spawned local task's scope. |
+| `LocalTask.poll` | fn | `pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output>` | Polls until the spawned local child finishes and returns its output. |
+| `SpawnLocal` | struct | `pub struct SpawnLocal<O: Operation> impl Operation, not Transfer, not Share` | Operation that links `op` onto the current executor's `Cx.spawner` (or keeps it inline when no spawner is active) and yields a `LocalTask<O>` join handle. |
+| `SpawnLocal.poll` | fn | `pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>>` | Links `op` onto `cx`'s executor spawner and immediately returns a `LocalTask<O>` join handle. |
+| `spawn_local` | fn | `pub fn spawn_local<O: Operation>(op: O): SpawnLocal<O>` | Spawns `op` on the current shard / local executor (`Cx.spawner`) without requiring `Transfer` or `Share`, returning a `LocalTask<O>` that joins `O.Output` on `await`. |
 
 ## `std::task::blocking`
 
@@ -8609,6 +8483,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Shield` | re-export | `pub import std::task::Shield` | Re-exported shield wrapper operation from `std::task`. |
 | `ShieldFor` | re-export | `pub import std::task::ShieldFor` | Re-exported timed shield wrapper operation from `std::task`. |
 | `checkpoint` | re-export | `pub import std::task::checkpoint` | Re-exported cancellation checkpoint constructor from `std::task`. |
+| `LocalTask` | re-export | `pub import std::task::LocalTask` | Re-exported `LocalTask` local spawn join handle from `std::task`. |
+| `SpawnLocal` | re-export | `pub import std::task::SpawnLocal` | Re-exported `SpawnLocal` local spawn operation from `std::task`. |
+| `spawn_local` | re-export | `pub import std::task::spawn_local` | Re-exported `spawn_local` local spawner constructor from `std::task`. |
 | `yield_now` | re-export | `pub import std::task::yield_now` | Re-exported cooperative yield constructor from `std::task`. |
 | `yield_check` | re-export | `pub import std::task::yield_check` | Re-exported fallible yield constructor from `std::task`. |
 | `current_scope` | re-export | `pub import std::task::current_scope` | Re-exported current-scope operation constructor from `std::task`. |
@@ -8793,7 +8670,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `JoinHandle` | struct | `pub struct JoinHandle<linear R: Owned>` | A running (or finished, not yet joined) thread. |
+| `VoidJoinHandle` | struct | `pub struct VoidJoinHandle` | A running (or finished, not yet joined) void-returning thread. |
 | `start` | fn | `pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R>` | Runs `f` on a new thread (unnamed, 2 MiB stack). |
+| `start_void` | fn | `pub fn start_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle` | Runs a void-returning `f` on a new thread (unnamed, 2 MiB stack). |
+| `spawn_void` | fn | `pub fn spawn_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle` | Alias for `start_void` supporting `thread::spawn_void(fn [move]() { ... |
+| `VoidJoinHandle.join` | fn | `pub fn VoidJoinHandle.join(self: Self)` | Waits for a void-returning thread to end without detaching. |
 | `JoinHandle.join` | fn | `pub fn JoinHandle.join(self: Self): R` | Waits for the thread to end and returns what its closure returned. |
 | `ThreadId` | struct | `pub struct ThreadId impl Eq, Copy` | A thread's identity: unique among live threads (the OS may reuse it after one ends). |
 | `ThreadId.eq` | fn | `pub fn ThreadId.eq(self: &Self, other: &ThreadId): bool` | `a == b`: the same thread. |
@@ -8807,6 +8688,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Builder.name` | fn | `pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder` | Names the thread (debuggers and `current_name` show it). |
 | `Builder.stack_size` | fn | `pub fn Builder.stack_size(self: Self, bytes: usize): Builder` | The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB multiple on every OS (the OS may round further). |
 | `Builder.start` | fn | `pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
+| `Builder.start_void` | fn | `pub fn Builder.start_void<F: FnOnce(): void + Transfer>(self: Self, f: F): VoidJoinHandle fails io_error::IoError` | Runs a void-returning `f` on a new thread with these settings; the OS error when it cannot start one. |
 | `available_parallelism` | fn | `pub fn available_parallelism(): usize` | How many threads can run at once (online processors), at least 1. |
 | `Scope` | struct | `pub struct Scope` | A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow w... |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
@@ -8994,6 +8876,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Duration.checked_add` | fn | `pub fn Duration.checked_add(self: Duration, rhs: Duration): Duration?` | Returns `self + rhs`, or `null` on `u64` second overflow. |
 | `Duration.checked_sub` | fn | `pub fn Duration.checked_sub(self: Duration, rhs: Duration): Duration?` | Returns `self - rhs`, or `null` if `rhs > self`. |
 | `Duration.saturating_sub` | fn | `pub fn Duration.saturating_sub(self: Duration, rhs: Duration): Duration` | Returns `self - rhs`, clamping to `Duration.from_secs(0)` if `rhs > self`. |
+| `Duration.saturating_add` | fn | `pub fn Duration.saturating_add(self: Duration, rhs: Duration): Duration` | Returns `self + rhs`, saturating at `Duration { secs: u64::MAX, nanos: 999_999_999 }` on overflow. |
+| `Duration.min` | fn | `pub fn Duration.min(self: Self, other: Self): Self` | Returns the smaller of `self` and `other`. |
+| `Duration.max` | fn | `pub fn Duration.max(self: Self, other: Self): Self` | Returns the larger of `self` and `other`. |
+| `Duration.checked_mul` | fn | `pub fn Duration.checked_mul(self: Duration, rhs: u64): Duration?` | Multiplies `self` by integer `rhs`, or returns `null` if whole seconds overflow `u64`. |
+| `Duration.saturating_mul` | fn | `pub fn Duration.saturating_mul(self: Duration, rhs: u64): Duration` | Multiplies `self` by integer `rhs`, saturating at the maximum `Duration` on overflow. |
+| `Duration.mul` | fn | `pub fn Duration.mul(self: Duration, rhs: u64): Duration` | Multiplies `self` by integer `rhs`, panicking on `u64` second overflow. |
+| `Duration.checked_div` | fn | `pub fn Duration.checked_div(self: Duration, rhs: u64): Duration?` | Divides `self` by integer `rhs`, or returns `null` when `rhs == 0`. |
+| `Duration.div` | fn | `pub fn Duration.div(self: Duration, rhs: u64): Duration` | Divides `self` by integer `rhs`, panicking when `rhs == 0`. |
 | `Duration.eq` | fn | `pub fn Duration.eq(self: &Self, other: &Duration): bool` | Equality check between two durations. |
 | `Duration.compare` | fn | `pub fn Duration.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison between two durations. |
 | `Duration.add` | fn | `pub fn Duration.add(self: Duration, rhs: Duration): Duration` | Adds two durations (`self + rhs`), panicking on overflow. |
@@ -9184,6 +9074,266 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ZonedDateTime.compare` | fn | `pub fn ZonedDateTime.compare(self: &Self, other: &Self): ops::Ordering` | Chronological ordering comparison between two `ZonedDateTime` values (by UTC instant, breaking ties by offset then zone identifier). |
 | `ZonedDateTime.hash` | fn | `pub fn ZonedDateTime.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds `ZonedDateTime` fields into `state`. |
 
+## `std::toml`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Error` | re-export | `pub import std::toml::error::Error` |  |
+| `ErrorKind` | re-export | `pub import std::toml::error::ErrorKind` |  |
+| `Options` | re-export | `pub import std::toml::error::Options` |  |
+| `Document` | re-export | `pub import std::toml::document::Document` |  |
+| `document_to_string` | re-export | `pub import std::toml::document::document_to_string` |  |
+| `write_document` | re-export | `pub import std::toml::document::write_document` |  |
+| `write_to` | re-export | `pub import std::toml::document::write_to` |  |
+| `Date` | re-export | `pub import std::toml::value::Date` |  |
+| `DateTime` | re-export | `pub import std::toml::value::DateTime` |  |
+| `Table` | re-export | `pub import std::toml::value::Table` |  |
+| `TableEntry` | re-export | `pub import std::toml::value::TableEntry` |  |
+| `TableIter` | re-export | `pub import std::toml::value::TableIter` |  |
+| `Time` | re-export | `pub import std::toml::value::Time` |  |
+| `Value` | re-export | `pub import std::toml::value::Value` |  |
+| `ValueKind` | re-export | `pub import std::toml::value::ValueKind` |  |
+| `days_in_month` | re-export | `pub import std::toml::value::days_in_month` |  |
+| `is_leap_year` | re-export | `pub import std::toml::value::is_leap_year` |  |
+| `parse` | re-export | `pub import std::toml::parser::parse` |  |
+| `parse_bytes` | re-export | `pub import std::toml::parser::parse_bytes` |  |
+| `parse_with` | re-export | `pub import std::toml::parser::parse_with` |  |
+| `table_to_string` | re-export | `pub import std::toml::writer::table_to_string` |  |
+| `value_to_string` | re-export | `pub import std::toml::writer::value_to_string` |  |
+| `write_table` | re-export | `pub import std::toml::writer::write_table` |  |
+| `write_value` | re-export | `pub import std::toml::writer::write_value` |  |
+| `Decode` | re-export | `pub import std::toml::typed::Decode` |  |
+| `Encode` | re-export | `pub import std::toml::typed::Encode` |  |
+| `Rename` | re-export | `pub import std::toml::typed::Rename` |  |
+| `TomlKey` | re-export | `pub import std::toml::typed::TomlKey` |  |
+| `decode` | re-export | `pub import std::toml::typed::decode` |  |
+| `decode_bytes` | re-export | `pub import std::toml::typed::decode_bytes` |  |
+| `decode_table` | re-export | `pub import std::toml::typed::decode_table` |  |
+| `decode_value` | re-export | `pub import std::toml::typed::decode_value` |  |
+| `decode_with` | re-export | `pub import std::toml::typed::decode_with` |  |
+| `encode` | re-export | `pub import std::toml::typed::encode` |  |
+| `encode_enum` | re-export | `pub import std::toml::typed::encode_enum` |  |
+| `encode_to` | re-export | `pub import std::toml::typed::encode_to` |  |
+
+## `std::toml::document`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Document` | struct | `pub struct Document impl ops::Eq` | Owned TOML v1.0.0 document wrapping the root `Table`. |
+| `Document.new` | fn | `pub fn Document.new(): Self` | Creates an empty `Document`. |
+| `Document.root` | fn | `pub fn Document.root(self: &Self): &Table` | Returns a reference to the root `Table`. |
+| `Document.root_mut` | fn | `pub fn Document.root_mut(self: &mut Self): &mut Table` | Returns a mutable reference to the root `Table`. |
+| `Document.get` | fn | `pub fn Document.get<ref T: std::string::view::Text>(self: &Self, key: T): &Value?` | Looks up a top-level `key` on the root table. |
+| `Document.get_path` | fn | `pub fn Document.get_path(self: &Self, path: StringView): &Value?` | Looks up a simple dot-separated path (such as `"package.name"`) from the root table. |
+| `Document.eq` | fn | `pub fn Document.eq(self: &Self, other: &Self): bool` | Equality check for `Document`. |
+| `Document.to_string` | fn | `pub fn Document.to_string(self: &Self): String fails Error` | Serializes this `Document` into a TOML v1.0.0 `String`. |
+| `write_to` | fn | `pub fn write_to<ref W: Write>(doc: &Document, out: &mut W) fails Error` | Serializes `doc` in TOML v1.0.0 format directly to `out`. |
+| `write_document` | fn | `pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error` | Serializes `doc` in TOML v1.0.0 format directly to `out`. |
+| `document_to_string` | fn | `pub fn document_to_string(doc: &Document): String fails Error` | Serializes `doc` into a TOML v1.0.0 `String`. |
+
+## `std::toml::error`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Options` | struct | `pub struct Options impl ops::Eq, Copy` | Trust-boundary bounds and options for TOML parsing. |
+| `Options.default` | fn | `pub fn Options.default(): Self` | Default TOML v1.0.0 parser options with conservative trust-boundary limits. |
+| `Options.eq` | fn | `pub fn Options.eq(self: &Self, other: &Self): bool` | Equality check for `Options`. |
+| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq, fmt::Describe, Copy` | Reason a TOML parse, serialization, or typed decode/encode failed. |
+| `ErrorKind.eq` | fn | `pub fn ErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `ErrorKind`. |
+| `ErrorKind.class` | fn | `pub fn ErrorKind.class(self: &Self): serial::ErrorClass` | Broad shared classification of a TOML `ErrorKind`. |
+| `ErrorKind.description` | fn | `pub fn ErrorKind.description(self: &Self): StringView` | Human-readable description of an `ErrorKind`. |
+| `Error` | struct | `pub struct Error impl ops::Eq, fmt::Describe, Copy` | TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error. |
+| `Error.from_kind` | fn | `pub fn Error.from_kind(kind: ErrorKind): Self` | Creates an `Error` with `kind` and zeroed location fields. |
+| `Error.from_io` | fn | `pub fn Error.from_io(io: IoError): Self` | Creates an `Error` wrapping an underlying `std::io::IoError`. |
+| `Error.eq` | fn | `pub fn Error.eq(self: &Self, other: &Self): bool` | Equality check for `Error`. |
+| `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of an `Error`. |
+
+## `std::toml::parser`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error` | Parses UTF-8 TOML v1.0.0 bytes using `options`. |
+| `parse_with` | fn | `pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error` | Parses TOML v1.0.0 text (`StringView` or `&String`) using `options`. |
+| `parse` | fn | `pub fn parse<ref T: Text>(src: T): Document fails Error` | Parses TOML v1.0.0 text (`StringView` or `&String`) using `Options.default()`. |
+
+## `std::toml::typed`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Rename` | ref struct | `pub ref struct Rename impl Copy` | TOML-only override for a struct field or enum variant key name (takes precedence over `@serial::Rename`). |
+| `Decode` | interface | `pub interface Decode` | Typed TOML decoder. |
+| `Encode` | interface | `pub interface Encode` | Typed TOML encoder. |
+| `bool.default_toml` | fn | `pub fn bool.default_toml(): bool fails Error` | Returns `false`. |
+| `bool.decode_toml` | fn | `pub fn bool.decode_toml(val: &Value): bool fails Error` | Decodes a TOML boolean value. |
+| `bool.encode_toml` | fn | `pub fn bool.encode_toml(self: &Self): Value fails Error` | Encodes a `bool` as `Value.boolean`. |
+| `i8.default_toml` | fn | `pub fn i8.default_toml(): i8 fails Error` | Returns `0`. |
+| `i8.decode_toml` | fn | `pub fn i8.decode_toml(val: &Value): i8 fails Error` | Decodes a TOML integer in `-128..=127`. |
+| `i8.encode_toml` | fn | `pub fn i8.encode_toml(self: &Self): Value fails Error` | Encodes an `i8` as `Value.integer`. |
+| `i16.default_toml` | fn | `pub fn i16.default_toml(): i16 fails Error` | Returns `0`. |
+| `i16.decode_toml` | fn | `pub fn i16.decode_toml(val: &Value): i16 fails Error` | Decodes a TOML integer in `-32768..=32767`. |
+| `i16.encode_toml` | fn | `pub fn i16.encode_toml(self: &Self): Value fails Error` | Encodes an `i16` as `Value.integer`. |
+| `i32.default_toml` | fn | `pub fn i32.default_toml(): i32 fails Error` | Returns `0`. |
+| `i32.decode_toml` | fn | `pub fn i32.decode_toml(val: &Value): i32 fails Error` | Decodes a TOML integer in `-2147483648..=2147483647`. |
+| `i32.encode_toml` | fn | `pub fn i32.encode_toml(self: &Self): Value fails Error` | Encodes an `i32` as `Value.integer`. |
+| `i64.default_toml` | fn | `pub fn i64.default_toml(): i64 fails Error` | Returns `0`. |
+| `i64.decode_toml` | fn | `pub fn i64.decode_toml(val: &Value): i64 fails Error` | Decodes a TOML `i64` integer. |
+| `i64.encode_toml` | fn | `pub fn i64.encode_toml(self: &Self): Value fails Error` | Encodes an `i64` as `Value.integer`. |
+| `isize.default_toml` | fn | `pub fn isize.default_toml(): isize fails Error` | Returns `0`. |
+| `isize.decode_toml` | fn | `pub fn isize.decode_toml(val: &Value): isize fails Error` | Decodes a TOML integer as `isize`. |
+| `isize.encode_toml` | fn | `pub fn isize.encode_toml(self: &Self): Value fails Error` | Encodes an `isize` as `Value.integer`. |
+| `u8.default_toml` | fn | `pub fn u8.default_toml(): u8 fails Error` | Returns `0`. |
+| `u8.decode_toml` | fn | `pub fn u8.decode_toml(val: &Value): u8 fails Error` | Decodes a TOML integer in `0..=255`. |
+| `u8.encode_toml` | fn | `pub fn u8.encode_toml(self: &Self): Value fails Error` | Encodes a `u8` as `Value.integer`. |
+| `u16.default_toml` | fn | `pub fn u16.default_toml(): u16 fails Error` | Returns `0`. |
+| `u16.decode_toml` | fn | `pub fn u16.decode_toml(val: &Value): u16 fails Error` | Decodes a TOML integer in `0..=65535`. |
+| `u16.encode_toml` | fn | `pub fn u16.encode_toml(self: &Self): Value fails Error` | Encodes a `u16` as `Value.integer`. |
+| `u32.default_toml` | fn | `pub fn u32.default_toml(): u32 fails Error` | Returns `0`. |
+| `u32.decode_toml` | fn | `pub fn u32.decode_toml(val: &Value): u32 fails Error` | Decodes a TOML integer in `0..=4294967295`. |
+| `u32.encode_toml` | fn | `pub fn u32.encode_toml(self: &Self): Value fails Error` | Encodes a `u32` as `Value.integer`. |
+| `u64.default_toml` | fn | `pub fn u64.default_toml(): u64 fails Error` | Returns `0`. |
+| `u64.decode_toml` | fn | `pub fn u64.decode_toml(val: &Value): u64 fails Error` | Decodes a non-negative TOML integer (`0..=i64::MAX`) as `u64`. |
+| `u64.encode_toml` | fn | `pub fn u64.encode_toml(self: &Self): Value fails Error` | Encodes a `u64` as `Value.integer` (`<= i64::MAX`). |
+| `usize.default_toml` | fn | `pub fn usize.default_toml(): usize fails Error` | Returns `0`. |
+| `usize.decode_toml` | fn | `pub fn usize.decode_toml(val: &Value): usize fails Error` | Decodes a non-negative TOML integer (`0..=i64::MAX`) as `usize`. |
+| `usize.encode_toml` | fn | `pub fn usize.encode_toml(self: &Self): Value fails Error` | Encodes a `usize` as `Value.integer` (`<= i64::MAX`). |
+| `f32.default_toml` | fn | `pub fn f32.default_toml(): f32 fails Error` | Returns `0.0`. |
+| `f32.decode_toml` | fn | `pub fn f32.decode_toml(val: &Value): f32 fails Error` | Decodes a TOML float into `f32`. |
+| `f32.encode_toml` | fn | `pub fn f32.encode_toml(self: &Self): Value fails Error` | Encodes an `f32` as `Value.float`. |
+| `f64.default_toml` | fn | `pub fn f64.default_toml(): f64 fails Error` | Returns `0.0`. |
+| `f64.decode_toml` | fn | `pub fn f64.decode_toml(val: &Value): f64 fails Error` | Decodes a TOML `f64` float. |
+| `f64.encode_toml` | fn | `pub fn f64.encode_toml(self: &Self): Value fails Error` | Encodes an `f64` as `Value.float`. |
+| `std::string::String.default_toml` | fn | `pub fn std::string::String.default_toml(): String fails Error` | Returns an empty `String`. |
+| `std::string::String.decode_toml` | fn | `pub fn std::string::String.decode_toml(val: &Value): String fails Error` | Decodes a TOML `.string` into an owned `String`. |
+| `std::string::String.encode_toml` | fn | `pub fn std::string::String.encode_toml(self: &Self): Value fails Error` | Encodes a `String` as `Value.string`. |
+| `value::Date.decode_toml` | fn | `pub fn value::Date.decode_toml(val: &Value): Date fails Error` | Decodes a TOML local date. |
+| `value::Date.encode_toml` | fn | `pub fn value::Date.encode_toml(self: &Self): Value fails Error` | Encodes a `Date` as `Value.local_date`. |
+| `value::Time.decode_toml` | fn | `pub fn value::Time.decode_toml(val: &Value): Time fails Error` | Decodes a TOML local time. |
+| `value::Time.encode_toml` | fn | `pub fn value::Time.encode_toml(self: &Self): Value fails Error` | Encodes a `Time` as `Value.local_time`. |
+| `value::DateTime.decode_toml` | fn | `pub fn value::DateTime.decode_toml(val: &Value): DateTime fails Error` | Decodes a TOML offset or local date-time. |
+| `value::DateTime.encode_toml` | fn | `pub fn value::DateTime.encode_toml(self: &Self): Value fails Error` | Encodes a `DateTime` as `Value.offset_datetime` or `Value.local_datetime`. |
+| `value::Value.decode_toml` | fn | `pub fn value::Value.decode_toml(val: &Value): Value fails Error` | Decodes any TOML `Value` (deep copy). |
+| `value::Value.encode_toml` | fn | `pub fn value::Value.encode_toml(self: &Self): Value fails Error` | Encodes `self` by deep-copying the `Value`. |
+| `value::Value.write_toml` | fn | `pub fn value::Value.write_toml(self: &Self, out: &mut WriteRef) fails Error` | Writes `self` to `out` (table as TOML sections, non-table as inline literal). |
+| `value::Table.default_toml` | fn | `pub fn value::Table.default_toml(): Table fails Error` | Returns an empty `Table`. |
+| `value::Table.decode_toml` | fn | `pub fn value::Table.decode_toml(val: &Value): Table fails Error` | Decodes a TOML `Value.table` into `Table` (deep copy). |
+| `value::Table.encode_toml` | fn | `pub fn value::Table.encode_toml(self: &Self): Value fails Error` | Encodes `self` as `Value.table`. |
+| `value::Table.write_toml` | fn | `pub fn value::Table.write_toml(self: &Self, out: &mut WriteRef) fails Error` | Writes `self` directly to `out` with zero intermediate cloning. |
+| `document::Document.default_toml` | fn | `pub fn document::Document.default_toml(): Document fails Error` | Returns an empty `Document`. |
+| `document::Document.decode_toml` | fn | `pub fn document::Document.decode_toml(val: &Value): Document fails Error` | Decodes a TOML `Value.table` into `Document` (deep copy). |
+| `document::Document.encode_toml` | fn | `pub fn document::Document.encode_toml(self: &Self): Value fails Error` | Encodes `self` as `Value.table`. |
+| `document::Document.write_toml` | fn | `pub fn document::Document.write_toml(self: &Self, out: &mut WriteRef) fails Error` | Writes `self` directly to `out` with zero intermediate cloning. |
+| `Option.is_optional_toml` | fn | `pub fn Option<T: Decode>.is_optional_toml(): bool` | Reports that absent TOML keys decode to `null`. |
+| `Option.default_toml` | fn | `pub fn Option<T: Decode>.default_toml(): Self fails Error` | Returns `null`. |
+| `Option.decode_toml` | fn | `pub fn Option<T: Decode>.decode_toml(val: &Value): Self fails Error` | Decodes a present TOML `Value` via `T.decode_toml`. |
+| `Option.should_skip_toml` | fn | `pub fn Option<T: Encode>.should_skip_toml(self: &Self): bool` | Reports `true` when `self` is `null` so derived encoders omit the key. |
+| `Option.encode_toml` | fn | `pub fn Option<T: Encode>.encode_toml(self: &Self): Value fails Error` | Encodes the inner `T` when present; fails `.type_mismatch` when `null`. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.default_toml(): Self fails Error` | Returns an empty `ArrayList<T>`. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Decode>.decode_toml(val: &Value): Self fails Error` | Decodes a TOML array (or array of tables) into `ArrayList<T>`. |
+| `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Encode>.encode_toml(self: &Self): Value fails Error` | Encodes `ArrayList<T>` as `Value.array`. |
+| `TomlKey` | interface | `pub interface TomlKey` | Table-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` TOML `Decode` / `Encode`. |
+| `std::string::String.from_toml_key` | fn | `pub fn std::string::String.from_toml_key(key: String): String` | Converts an owned `String` key without copying. |
+| `std::string::String.as_toml_key` | fn | `pub fn std::string::String.as_toml_key(self: &Self): StringView` | Borrows `self` as a `StringView`. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.default_toml(): Self fails Error` | Returns an empty `Map<K, V>`. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.decode_toml(val: &Value): Self fails Error` | Decodes a TOML table into `Map<K, V>`. |
+| `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Encode>.encode_toml(self: &Self): Value fails Error` | Encodes `Map<K, V>` as `Value.table` (omitting entries where `value.should_skip_toml()` is true). |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode>.default_toml(): Self fails Error` | Returns an empty `OrderedMap<K, V>`. |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode>.decode_toml(val: &Value ): Self fails Error` | Decodes a TOML table into `OrderedMap<K, V>` in ascending key order. |
+| `ordered_map::OrderedMap` | fn | `pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Encode>.encode_toml(self: &Self ): Value fails Error` | Encodes `OrderedMap<K, V>` as `Value.table` in ascending key order. |
+| `encode_enum` | fn | `pub fn encode_enum<E: meta::Enum>(value: &E): Value fails Error` | Serializes an enum value into a TOML `Value` using `meta::variants<E>()`: unit variants become strings, and payload variants become single-key tables `{ variant = { ... |
+| `decode_value` | fn | `pub fn decode_value<T: Decode>(val: &Value): T fails Error` | Decodes `T` from an already-parsed TOML `Value`. |
+| `decode_table` | fn | `pub fn decode_table<T: Decode>(table: &Table): T fails Error` | Decodes `T` from an already-parsed TOML `Table`. |
+| `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error` | Parses TOML v1.0.0 UTF-8 `bytes` with `options` and decodes the root table into `T`. |
+| `decode_with` | fn | `pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error` | Parses TOML v1.0.0 text `src` with `options` and decodes the root table into `T`. |
+| `decode` | fn | `pub fn decode<T: Decode>(src: StringView): T fails Error` | Parses TOML v1.0.0 text `src` with default options and decodes the root table into `T`. |
+| `encode_to` | fn | `pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error` | Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into `out`. |
+| `encode` | fn | `pub fn encode<T: Encode>(value: &T): String fails Error` | Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into a TOML `String`. |
+
+## `std::toml::value`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `is_leap_year` | fn | `pub fn is_leap_year(year: i32): bool` | Returns `true` if `year` is a leap year in the proleptic Gregorian calendar. |
+| `days_in_month` | fn | `pub fn days_in_month(year: i32, month: u8): u8` | Returns the number of days in `month` (`1..=12`) of `year`, or `0` if `month` is invalid. |
+| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order, Copy` | TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`). |
+| `Date.new` | fn | `pub fn Date.new(year: i32, month: u8, day: u8): Date fails Error` | Constructs a validated TOML `Date`. |
+| `Date.parse` | fn | `pub fn Date.parse(text: StringView): Date fails Error` | Parses a TOML local date (`YYYY-MM-DD`). |
+| `Date.to_string` | fn | `pub fn Date.to_string(self: &Self): String` | Formats this `Date` as `YYYY-MM-DD`. |
+| `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Self): bool` | Equality check for `Date`. |
+| `Date.compare` | fn | `pub fn Date.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Date`. |
+| `Time` | struct | `pub struct Time impl ops::Eq, ops::Order, Copy` | TOML local wall-clock time (`HH:MM:SS[.frac]`). |
+| `Time.new` | fn | `pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails Error` | Constructs a validated TOML `Time`. |
+| `Time.parse` | fn | `pub fn Time.parse(text: StringView): Time fails Error` | Parses a TOML local time (`HH:MM:SS[.frac]`). |
+| `Time.to_string` | fn | `pub fn Time.to_string(self: &Self): String` | Formats this `Time` as `HH:MM:SS` (with minimal fractional seconds if non-zero). |
+| `Time.eq` | fn | `pub fn Time.eq(self: &Self, other: &Self): bool` | Equality check for `Time`. |
+| `Time.compare` | fn | `pub fn Time.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Time`. |
+| `DateTime` | struct | `pub struct DateTime impl ops::Eq, Copy` | TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`). |
+| `DateTime.local` | fn | `pub fn DateTime.local(date: Date, time: Time): DateTime` | Constructs a TOML local date-time (`offset_minutes = null`). |
+| `DateTime.utc` | fn | `pub fn DateTime.utc(date: Date, time: Time): DateTime` | Constructs a UTC offset date-time (`offset_minutes = 0`). |
+| `DateTime.with_offset` | fn | `pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails Error` | Constructs an offset date-time with `offset_minutes` in `-1439..=1439`. |
+| `DateTime.is_offset` | fn | `pub fn DateTime.is_offset(self: &Self): bool` | Returns `true` when this `DateTime` carries a UTC offset (TOML offset date-time). |
+| `DateTime.is_local` | fn | `pub fn DateTime.is_local(self: &Self): bool` | Returns `true` when this `DateTime` has no UTC offset (TOML local date-time). |
+| `DateTime.parse` | fn | `pub fn DateTime.parse(text: StringView): DateTime fails Error` | Parses a TOML offset or local date-time (`YYYY-MM-DD[T\|t\| ]HH:MM:SS[.frac][Z\|z\|[+-]HH:MM]`). |
+| `DateTime.to_string` | fn | `pub fn DateTime.to_string(self: &Self): String` | Formats this `DateTime` in RFC 3339 notation. |
+| `DateTime.eq` | fn | `pub fn DateTime.eq(self: &Self, other: &Self): bool` | Equality check for `DateTime`. |
+| `ValueKind` | enum | `pub enum ValueKind impl ops::Eq, Copy` | Discriminator for a TOML `Value`. |
+| `ValueKind.eq` | fn | `pub fn ValueKind.eq(self: &Self, other: &Self): bool` | Equality check for `ValueKind`. |
+| `TableEntry` | struct | `pub struct TableEntry impl ops::Eq` | Key-value pair stored inside a TOML `Table`. |
+| `TableEntry.eq` | fn | `pub fn TableEntry.eq(self: &Self, other: &Self): bool` | Equality check for `TableEntry` (compares `key` and `value`). |
+| `Table` | struct | `pub struct Table impl ops::Eq` | Ordered-insertion TOML table mapping string keys to `Value`s with O(1) lookup on large tables. |
+| `Value` | enum | `pub enum Value impl ops::Eq` | Dynamically typed TOML value covering all TOML v1.0.0 types. |
+| `Table.new` | fn | `pub fn Table.new(): Self` | Creates an empty `Table`. |
+| `Table.len` | fn | `pub fn Table.len(self: &Self): usize` | Number of entries in this `Table`. |
+| `Table.is_empty` | fn | `pub fn Table.is_empty(self: &Self): bool` | Returns `true` when this `Table` contains zero entries. |
+| `Table.contains_key` | fn | `pub fn Table.contains_key<ref T: Text>(self: &Self, key: T): bool` | Returns `true` when `key` is present in this `Table`. |
+| `Table.get` | fn | `pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value?` | Returns a reference to the `Value` for `key`, or `null` when absent. |
+| `Table.get_mut` | fn | `pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value?` | Returns a mutable reference to the `Value` for `key`, or `null` when absent. |
+| `Table.get_str` | fn | `pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView?` | Returns the string view for `key` if present and `.string`, else `null`. |
+| `Table.get_i64` | fn | `pub fn Table.get_i64<ref T: Text>(self: &Self, key: T): i64?` | Returns the `i64` for `key` if present and `.integer`, else `null`. |
+| `Table.get_f64` | fn | `pub fn Table.get_f64<ref T: Text>(self: &Self, key: T): f64?` | Returns the `f64` for `key` if present and `.float`, else `null`. |
+| `Table.get_bool` | fn | `pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool?` | Returns the `bool` for `key` if present and `.boolean`, else `null`. |
+| `Table.get_table` | fn | `pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table?` | Returns a reference to the sub-table for `key` if present and `.table`, else `null`. |
+| `Table.get_array` | fn | `pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>?` | Returns a reference to the array for `key` if present and `.array`, else `null`. |
+| `Table.try_insert` | fn | `pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails Error` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed. |
+| `Table.insert` | fn | `pub fn Table.insert(self: &mut Self, key: String, value: Value): Value?` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM. |
+| `Table.remove` | fn | `pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value?` | Removes `key` from the table and returns its value, or `null` when absent. |
+| `TableIter` | ref struct | `pub ref struct TableIter impl Iterator, Copy` | Iterator yielding `&TableEntry` references in insertion order. |
+| `TableIter.next` | fn | `pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl` | Yields the next `&TableEntry`, or `null` when finished. |
+| `Table.iter` | fn | `pub fn Table.iter(self: &Self): TableIter` | Returns an iterator over this table's entries in insertion order. |
+| `Table.eq` | fn | `pub fn Table.eq(self: &Self, other: &Self): bool` | Equality check for `Table` (order-independent key-value comparison). |
+| `Value.kind` | fn | `pub fn Value.kind(self: &Self): ValueKind` | Returns the `ValueKind` discriminator of this `Value`. |
+| `Value.is_str` | fn | `pub fn Value.is_str(self: &Self): bool` | Returns `true` when this value is a string. |
+| `Value.is_i64` | fn | `pub fn Value.is_i64(self: &Self): bool` | Returns `true` when this value is an integer. |
+| `Value.is_f64` | fn | `pub fn Value.is_f64(self: &Self): bool` | Returns `true` when this value is a float. |
+| `Value.is_bool` | fn | `pub fn Value.is_bool(self: &Self): bool` | Returns `true` when this value is a boolean. |
+| `Value.is_datetime` | fn | `pub fn Value.is_datetime(self: &Self): bool` | Returns `true` when this value is an offset or local date-time. |
+| `Value.is_date` | fn | `pub fn Value.is_date(self: &Self): bool` | Returns `true` when this value is a local date. |
+| `Value.is_time` | fn | `pub fn Value.is_time(self: &Self): bool` | Returns `true` when this value is a local time. |
+| `Value.is_array` | fn | `pub fn Value.is_array(self: &Self): bool` | Returns `true` when this value is an array. |
+| `Value.is_table` | fn | `pub fn Value.is_table(self: &Self): bool` | Returns `true` when this value is a table. |
+| `Value.as_str` | fn | `pub fn Value.as_str(self: &Self): StringView?` | Returns a `StringView` if this value is `.string`, else `null`. |
+| `Value.as_i64` | fn | `pub fn Value.as_i64(self: &Self): i64?` | Returns the `i64` payload if this value is `.integer`, else `null`. |
+| `Value.as_f64` | fn | `pub fn Value.as_f64(self: &Self): f64?` | Returns the `f64` payload if this value is `.float`, else `null`. |
+| `Value.as_bool` | fn | `pub fn Value.as_bool(self: &Self): bool?` | Returns the `bool` payload if this value is `.boolean`, else `null`. |
+| `Value.as_datetime` | fn | `pub fn Value.as_datetime(self: &Self): &DateTime?` | Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`. |
+| `Value.as_date` | fn | `pub fn Value.as_date(self: &Self): &Date?` | Returns a reference to the `Date` if this value is `.local_date`, else `null`. |
+| `Value.as_time` | fn | `pub fn Value.as_time(self: &Self): &Time?` | Returns a reference to the `Time` if this value is `.local_time`, else `null`. |
+| `Value.as_array` | fn | `pub fn Value.as_array(self: &Self): &ArrayList<Value>?` | Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
+| `Value.as_array_mut` | fn | `pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>?` | Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
+| `Value.as_table` | fn | `pub fn Value.as_table(self: &Self): &Table?` | Returns a reference to the inner `Table` if this value is `.table`, else `null`. |
+| `Value.as_table_mut` | fn | `pub fn Value.as_table_mut(self: &mut Self): &mut Table?` | Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`. |
+| `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value?` | Looks up `key` if this value is a table, else returns `null`. |
+| `Value.at` | fn | `pub fn Value.at(self: &Self, index: usize): &Value?` | Indexes element `index` if this value is an array, else returns `null`. |
+| `Value.eq` | fn | `pub fn Value.eq(self: &Self, other: &Self): bool` | Equality check for `Value`. |
+
+## `std::toml::writer`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `write_table` | fn | `pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails Error` | Serializes `table` as a TOML v1.0.0 table into any `std::io::Write` sink. |
+| `table_to_string` | fn | `pub fn table_to_string(table: &Table): String fails Error` | Serializes `table` into a TOML v1.0.0 `String`. |
+| `value_to_string` | fn | `pub fn value_to_string(val: &Value): String fails Error` | Serializes a standalone `Value` in TOML inline literal syntax into `String`. |
+| `write_value` | fn | `pub fn write_value<ref W: Write>(val: &Value, out: &mut W) fails Error` | Serializes a standalone `Value` in TOML inline literal syntax directly to `out`. |
+
 ## `std::uuid`
 
 | Item | Kind | Signature | Doc |
@@ -9232,3 +9382,331 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Uuid.eq` | fn | `pub fn Uuid.eq(self: &Self, other: &Self): bool` | Byte-wise equality. |
 | `Uuid.compare` | fn | `pub fn Uuid.compare(self: &Self, other: &Self): ops::Ordering` | Unsigned big-endian lexicographical ordering across the 16 bytes (orders `v7` chronologically). |
 | `Uuid.hash` | fn | `pub fn Uuid.hash(self: &Self, state: &mut SipHash13)` | Feeds the 16 UUID bytes into `state`. |
+
+## `std::xml`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `escape_text` | re-export | `pub import std::encoding::escape::escape_text` |  |
+| `escape_attr` | re-export | `pub import std::encoding::escape::escape_xml_attr as escape_attr` |  |
+| `write_escaped_text` | re-export | `pub import std::encoding::escape::write_escaped_text` |  |
+| `write_escaped_attr` | re-export | `pub import std::encoding::escape::write_escaped_xml_attr as write_escaped_attr` |  |
+| `Error` | re-export | `pub import std::xml::error::Error` |  |
+| `ErrorKind` | re-export | `pub import std::xml::error::ErrorKind` |  |
+| `Options` | re-export | `pub import std::xml::error::Options` |  |
+| `Attr` | re-export | `pub import std::xml::event::Attr` |  |
+| `Event` | re-export | `pub import std::xml::event::Event` |  |
+| `EventKind` | re-export | `pub import std::xml::event::EventKind` |  |
+| `Reader` | re-export | `pub import std::xml::reader::Reader` |  |
+| `Writer` | re-export | `pub import std::xml::writer::Writer` |  |
+| `to_string` | re-export | `pub import std::xml::writer::to_string` |  |
+| `to_string_with` | re-export | `pub import std::xml::writer::to_string_with` |  |
+| `write_to` | re-export | `pub import std::xml::writer::write_to` |  |
+| `writer_to` | re-export | `pub import std::xml::writer::writer_to` |  |
+| `writer_to_with` | re-export | `pub import std::xml::writer::writer_to_with` |  |
+| `AttrView` | re-export | `pub import std::xml::document::AttrView` |  |
+| `Attrs` | re-export | `pub import std::xml::document::Attrs` |  |
+| `Children` | re-export | `pub import std::xml::document::Children` |  |
+| `Document` | re-export | `pub import std::xml::document::Document` |  |
+| `Element` | re-export | `pub import std::xml::document::Element` |  |
+| `Elements` | re-export | `pub import std::xml::document::Elements` |  |
+| `Node` | re-export | `pub import std::xml::document::Node` |  |
+| `NodeKind` | re-export | `pub import std::xml::document::NodeKind` |  |
+| `parse` | re-export | `pub import std::xml::document::parse` |  |
+| `parse_bytes` | re-export | `pub import std::xml::document::parse_bytes` |  |
+| `parse_with` | re-export | `pub import std::xml::document::parse_with` |  |
+| `write_document` | re-export | `pub import std::xml::document::write_document` |  |
+| `Attribute` | re-export | `pub import std::xml::typed::Attribute` |  |
+| `Decode` | re-export | `pub import std::xml::typed::Decode` |  |
+| `Encode` | re-export | `pub import std::xml::typed::Encode` |  |
+| `Rename` | re-export | `pub import std::xml::typed::Rename` |  |
+| `Root` | re-export | `pub import std::xml::typed::Root` |  |
+| `Text` | re-export | `pub import std::xml::typed::Text` |  |
+| `Wrapper` | re-export | `pub import std::xml::typed::Wrapper` |  |
+| `decode` | re-export | `pub import std::xml::typed::decode` |  |
+| `decode_bytes` | re-export | `pub import std::xml::typed::decode_bytes` |  |
+| `decode_element` | re-export | `pub import std::xml::typed::decode_element` |  |
+| `decode_with` | re-export | `pub import std::xml::typed::decode_with` |  |
+| `encode` | re-export | `pub import std::xml::typed::encode` |  |
+| `encode_enum` | re-export | `pub import std::xml::typed::encode_enum` |  |
+| `encode_to` | re-export | `pub import std::xml::typed::encode_to` |  |
+
+## `std::xml::document`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `NodeKind` | enum | `pub enum NodeKind impl ops::Eq, Copy` | Discriminator for a DOM `Node`. |
+| `NodeKind.eq` | fn | `pub fn NodeKind.eq(self: &Self, other: &Self): bool` | Equality check for `NodeKind`. |
+| `Document` | struct | `pub struct Document impl ops::Eq` | Owned flat-arena XML 1.0 document (node table + attribute table + shared UTF-8 string pool). |
+| `Element` | ref struct | `pub ref struct Element impl Copy` | Borrowed view of a DOM XML element. |
+| `Node` | ref struct | `pub ref struct Node impl Copy` | Borrowed view of any DOM XML node. |
+| `AttrView` | ref struct | `pub ref struct AttrView impl Copy` | Borrowed `(name, value)` view of an attribute on a DOM `Element`. |
+| `Attrs` | ref struct | `pub ref struct Attrs impl iter::Iterator, Copy` | Iterator over attributes of a DOM `Element`. |
+| `Attrs.next` | fn | `pub fn Attrs.next(self: &mut Self): AttrView? from self.doc` | Yields the next `AttrView` on the element, or `null`. |
+| `Children` | ref struct | `pub ref struct Children impl iter::Iterator, Copy` | Iterator over direct child `Node`s of a DOM `Element`. |
+| `Children.next` | fn | `pub fn Children.next(self: &mut Self): Node? from self.doc` | Yields the next child `Node`, or `null`. |
+| `Elements` | ref struct | `pub ref struct Elements impl iter::Iterator, Copy` | Iterator over direct child `Element`s matching `name` (all child elements when `name` is empty). |
+| `Elements.next` | fn | `pub fn Elements.next(self: &mut Self): Element? from self.doc` | Yields the next matching child `Element`, or `null`. |
+| `Document.root` | fn | `pub fn Document.root(self: &Self): Element` | Returns the root `Element` of this `Document`. |
+| `Document.eq` | fn | `pub fn Document.eq(self: &Self, other: &Self): bool` | Equality check for `Document` (compares serialized structure recursively). |
+| `Element.name` | fn | `pub fn Element.name(self: Self): StringView from self.doc` | Element tag name. |
+| `Element.attr` | fn | `pub fn Element.attr(self: Self, name: StringView): StringView? from self.doc` | Looks up an attribute value by exact `name`, or returns `null` when absent. |
+| `Element.attrs` | fn | `pub fn Element.attrs(self: Self): Attrs from self.doc` | Returns an iterator over attributes of this `Element` in document order. |
+| `Element.children` | fn | `pub fn Element.children(self: Self): Children from self.doc` | Returns an iterator over direct child `Node`s of this `Element`. |
+| `Element.elements` | fn | `pub fn Element.elements(self: Self, name: StringView): Elements from self, name` | Returns an iterator over direct child `Element`s named `name` (or all child elements when `name` is `""`). |
+| `Element.first_element` | fn | `pub fn Element.first_element(self: Self, name: StringView): Element? from self.doc` | Returns the first direct child `Element` named `name`, or `null` if absent. |
+| `Element.text` | fn | `pub fn Element.text(self: Self): String fails Error` | Concatenates direct `.text` and `.cdata` child content of this `Element` into an owned `String`. |
+| `Node.kind` | fn | `pub fn Node.kind(self: Self): NodeKind` | Returns the `NodeKind` of this DOM `Node`. |
+| `Node.as_element` | fn | `pub fn Node.as_element(self: Self): Element? from self.doc` | Returns an `Element` view when this `Node` is an element, else `null`. |
+| `Node.as_text` | fn | `pub fn Node.as_text(self: Self): StringView? from self.doc` | Returns text/CDATA/comment content or PI data when this `Node` is not an element, else `null`. |
+| `Node.name` | fn | `pub fn Node.name(self: Self): StringView from self.doc` | Node name (element name or PI target; empty for text/CDATA/comment). |
+| `Node.attr` | fn | `pub fn Node.attr(self: Self, name: StringView): StringView? from self.doc` | Looks up an attribute by `name` if this `Node` is an element, else `null`. |
+| `Node.attrs` | fn | `pub fn Node.attrs(self: Self): Attrs from self.doc` | Attribute iterator if this `Node` is an element (empty otherwise). |
+| `Node.children` | fn | `pub fn Node.children(self: Self): Children from self.doc` | Child node iterator if this `Node` is an element (empty otherwise). |
+| `Node.elements` | fn | `pub fn Node.elements(self: Self, name: StringView): Elements from self, name` | Direct child element iterator matching `name` if this `Node` is an element (empty otherwise). |
+| `Node.text` | fn | `pub fn Node.text(self: Self): String fails Error` | Concatenated text content (`as_text` for text/CDATA nodes, or `Element.text` for element nodes). |
+| `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error` | Parses UTF-8 XML 1.0 `bytes` into an owned `Document` using `options`. |
+| `parse` | fn | `pub fn parse<ref T: Text>(src: T): Document fails Error` | Parses XML 1.0 `src` into an owned `Document` using `Options.default()`. |
+| `parse_with` | fn | `pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error` | Parses XML 1.0 `src` into an owned `Document` using `options`. |
+| `write_document` | fn | `pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error` | Serializes `doc` directly into `out`. |
+| `Document.to_string` | fn | `pub fn Document.to_string(self: &Self): String fails Error` | Serializes this `Document` into an owned XML `String`. |
+
+## `std::xml::error`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Options` | struct | `pub struct Options impl ops::Eq, Copy` | Trust-boundary bounds and parsing/writing options for `std::xml`. |
+| `Options.default` | fn | `pub fn Options.default(): Self` | Default `Options` with strict security and DoS limits (`allow_empty_doctype: false`). |
+| `Options.eq` | fn | `pub fn Options.eq(self: &Self, other: &Self): bool` | Equality check for `Options`. |
+| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq, fmt::Describe, Copy` | Classification of an XML read, DOM, typed mapping, or write failure. |
+| `ErrorKind.eq` | fn | `pub fn ErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `ErrorKind`. |
+| `ErrorKind.class` | fn | `pub fn ErrorKind.class(self: &Self): serial::ErrorClass` | Broad shared classification of an XML `ErrorKind`. |
+| `ErrorKind.description` | fn | `pub fn ErrorKind.description(self: &Self): StringView` | Human-readable description of an `ErrorKind`. |
+| `Error` | struct | `pub struct Error impl ops::Eq, fmt::Describe, Copy` | XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error. |
+| `Error.from_kind` | fn | `pub fn Error.from_kind(kind: ErrorKind): Self` | Creates an `Error` with `kind` and zeroed location fields. |
+| `Error.from_io` | fn | `pub fn Error.from_io(io: IoError): Self` | Creates an `Error` wrapping an underlying `std::io::IoError`. |
+| `Error.eq` | fn | `pub fn Error.eq(self: &Self, other: &Self): bool` | Equality check for `Error`. |
+| `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of an `Error`. |
+
+## `std::xml::event`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Attr` | struct | `pub struct Attr impl ops::Eq` | Owned XML element attribute (`name="value"`). |
+| `Attr.eq` | fn | `pub fn Attr.eq(self: &Self, other: &Self): bool` | Equality check for `Attr`. |
+| `EventKind` | enum | `pub enum EventKind impl ops::Eq, Copy` | Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`. |
+| `EventKind.eq` | fn | `pub fn EventKind.eq(self: &Self, other: &Self): bool` | Equality check for `EventKind`. |
+| `Event` | enum | `pub enum Event impl ops::Eq` | Owned event yielded by `Reader.next()`. |
+| `Event.kind` | fn | `pub fn Event.kind(self: &Self): EventKind` | Returns the `EventKind` tag of this `Event`. |
+| `Event.is_eof` | fn | `pub fn Event.is_eof(self: &Self): bool` | Returns `true` when this event is `Event.eof`. |
+| `Event.eq` | fn | `pub fn Event.eq(self: &Self, other: &Self): bool` | Equality check for `Event`. |
+
+## `std::xml::reader`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming XML 1.0 pull reader over any `std::io::Read` byte source. |
+| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming XML `Reader` over `inner` with `Options.default()`. |
+| `Reader.with_options` | fn | `pub fn Reader.with_options(inner: R, options: Options): Self fails Error` | Creates a streaming XML `Reader` over `inner` with validated `options`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates an XML `Reader` borrowing `src` with `Options.default()`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates an XML `Reader` borrowing `bytes` with `Options.default()`. |
+| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: Options): Reader<SliceReader> fails Error` | Creates an XML `Reader` borrowing `src` with validated `options`. |
+| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceReader> fails Error` | Creates an XML `Reader` borrowing `bytes` with validated `options`. |
+| `Reader.next_event` | fn | `pub fn Reader.next_event(self: &mut Self): EventKind fails Error` | Advances to the next XML event in-place without allocating in steady state, returning its `EventKind`. |
+| `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Event fails Error` | Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document). |
+| `Reader.name` | fn | `pub fn Reader.name(self: &Self): StringView` | Zero-copy `StringView` of the current element name or PI target (empty if not applicable). |
+| `Reader.text` | fn | `pub fn Reader.text(self: &Self): StringView` | Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data. |
+| `Reader.attr_count` | fn | `pub fn Reader.attr_count(self: &Self): usize` | Number of attributes on the current `start_element` event (`0` otherwise). |
+| `Reader.attr_name` | fn | `pub fn Reader.attr_name(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds. |
+| `Reader.attr_value` | fn | `pub fn Reader.attr_value(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds. |
+| `Reader.attr` | fn | `pub fn Reader.attr(self: &Self, name: StringView): StringView?` | Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`. |
+| `Reader.decl_version` | fn | `pub fn Reader.decl_version(self: &Self): StringView` | Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event. |
+| `Reader.decl_encoding` | fn | `pub fn Reader.decl_encoding(self: &Self): StringView?` | Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event. |
+| `Reader.decl_standalone` | fn | `pub fn Reader.decl_standalone(self: &Self): bool?` | Optional `standalone` flag (`true` = `"yes"`, `false` = `"no"`) on the current `xml_decl` event. |
+| `Reader.is_empty_element` | fn | `pub fn Reader.is_empty_element(self: &Self): bool` | Returns `true` when the current `start_element` came from a self-closing tag (`<name .../>`). |
+| `Reader.depth` | fn | `pub fn Reader.depth(self: &Self): usize` | Current element nesting depth (number of open elements on the stack). |
+| `Reader.line` | fn | `pub fn Reader.line(self: &Self): u64` | Current 1-based physical line number. |
+| `Reader.column` | fn | `pub fn Reader.column(self: &Self): u64` | Current 1-based byte column on the current line. |
+| `Reader.offset` | fn | `pub fn Reader.offset(self: &Self): usize` | Total raw input bytes consumed so far. |
+| `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options` | Returns the active `Options` configured on this `Reader`. |
+| `Reader.note_item` | fn | `pub fn Reader.note_item(self: &mut Self) fails Error` | Increments the cumulative decoded collection item count and checks `options.limits.max_items`. |
+| `Reader.skip_element` | fn | `pub fn Reader.skip_element(self: &mut Self) fails Error` | Skips events until the matching `end_element` of the just-entered `start_element`. |
+| `Reader.read_element_text` | fn | `pub fn Reader.read_element_text(self: &mut Self): String fails Error` | Concatenates text and CDATA content inside the just-entered element until its matching `end_element`, ignoring comments/PIs, failing `type_mismatch` on a nested element and `string_too_long` if con... |
+
+## `std::xml::typed`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Root` | ref struct | `pub ref struct Root impl Copy` | Overrides the root XML element name for an annotated struct (default is the struct identifier). |
+| `Rename` | ref struct | `pub ref struct Rename impl Copy` | XML-only override for a struct field or enum variant wire name (takes precedence over `@serial::Rename`). |
+| `Attribute` | struct | `pub struct Attribute impl Copy` | Maps a scalar or `Option<scalar>` struct field to an XML attribute instead of a child element. |
+| `Text` | struct | `pub struct Text impl Copy` | Maps a struct field to the element's concatenated text / CDATA content (at most one per struct). |
+| `Wrapper` | ref struct | `pub ref struct Wrapper impl Copy` | Nests a repeated `ArrayList<T>` field inside a `<name>...</name>` wrapper element. |
+| `fn` | const | `pub const fn text_field_count<T: meta::Record>(): usize` | Counts `@xml::Text` fields declared on `T` (checked at compile time once P1 lands). |
+| `fn` | const | `pub const fn has_conflicting_xml_annotations<T: meta::Record>(): bool` | Returns `true` when any field on `T` combines mutually exclusive `@xml::Attribute`, `@xml::Text`, or `@xml::Wrapper`. |
+| `has_invalid_xml_names` | fn | `pub fn has_invalid_xml_names<T: meta::Record>(): bool` | Returns `true` when `T` declares any invalid XML 1.0 `Name` in `@xml::Root`, wire field names, or `@xml::Wrapper`. |
+| `Decode` | interface | `pub interface Decode` | Typed XML decoder. |
+| `Encode` | interface | `pub interface Encode` | Typed XML encoder. |
+| `bool.is_decode_scalar_xml` | fn | `pub fn bool.is_decode_scalar_xml(): bool` |  |
+| `bool.default_xml` | fn | `pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error` |  |
+| `bool.decode_xml_text` | fn | `pub fn bool.decode_xml_text(text: StringView): bool fails Error` |  |
+| `bool.decode_xml_element` | fn | `pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error` |  |
+| `bool.is_encode_scalar_xml` | fn | `pub fn bool.is_encode_scalar_xml(self: &Self): bool` |  |
+| `bool.encode_xml_scalar` | fn | `pub fn bool.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `bool.encode_xml_element` | fn | `pub fn bool.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `i8.is_decode_scalar_xml` | fn | `pub fn i8.is_decode_scalar_xml(): bool` |  |
+| `i8.is_numeric_xml` | fn | `pub fn i8.is_numeric_xml(): bool` |  |
+| `i8.default_xml` | fn | `pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error` |  |
+| `i8.decode_xml_text` | fn | `pub fn i8.decode_xml_text(text: StringView): i8 fails Error` |  |
+| `i8.decode_xml_element` | fn | `pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error` |  |
+| `i8.is_encode_scalar_xml` | fn | `pub fn i8.is_encode_scalar_xml(self: &Self): bool` |  |
+| `i8.encode_xml_scalar` | fn | `pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `i8.encode_xml_element` | fn | `pub fn i8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `i16.is_decode_scalar_xml` | fn | `pub fn i16.is_decode_scalar_xml(): bool` |  |
+| `i16.is_numeric_xml` | fn | `pub fn i16.is_numeric_xml(): bool` |  |
+| `i16.default_xml` | fn | `pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error` |  |
+| `i16.decode_xml_text` | fn | `pub fn i16.decode_xml_text(text: StringView): i16 fails Error` |  |
+| `i16.decode_xml_element` | fn | `pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error` |  |
+| `i16.is_encode_scalar_xml` | fn | `pub fn i16.is_encode_scalar_xml(self: &Self): bool` |  |
+| `i16.encode_xml_scalar` | fn | `pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `i16.encode_xml_element` | fn | `pub fn i16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `i32.is_decode_scalar_xml` | fn | `pub fn i32.is_decode_scalar_xml(): bool` |  |
+| `i32.is_numeric_xml` | fn | `pub fn i32.is_numeric_xml(): bool` |  |
+| `i32.default_xml` | fn | `pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error` |  |
+| `i32.decode_xml_text` | fn | `pub fn i32.decode_xml_text(text: StringView): i32 fails Error` |  |
+| `i32.decode_xml_element` | fn | `pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error` |  |
+| `i32.is_encode_scalar_xml` | fn | `pub fn i32.is_encode_scalar_xml(self: &Self): bool` |  |
+| `i32.encode_xml_scalar` | fn | `pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `i32.encode_xml_element` | fn | `pub fn i32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `i64.is_decode_scalar_xml` | fn | `pub fn i64.is_decode_scalar_xml(): bool` |  |
+| `i64.is_numeric_xml` | fn | `pub fn i64.is_numeric_xml(): bool` |  |
+| `i64.default_xml` | fn | `pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error` |  |
+| `i64.decode_xml_text` | fn | `pub fn i64.decode_xml_text(text: StringView): i64 fails Error` |  |
+| `i64.decode_xml_element` | fn | `pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error` |  |
+| `i64.is_encode_scalar_xml` | fn | `pub fn i64.is_encode_scalar_xml(self: &Self): bool` |  |
+| `i64.encode_xml_scalar` | fn | `pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `i64.encode_xml_element` | fn | `pub fn i64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `isize.is_decode_scalar_xml` | fn | `pub fn isize.is_decode_scalar_xml(): bool` |  |
+| `isize.is_numeric_xml` | fn | `pub fn isize.is_numeric_xml(): bool` |  |
+| `isize.default_xml` | fn | `pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error` |  |
+| `isize.decode_xml_text` | fn | `pub fn isize.decode_xml_text(text: StringView): isize fails Error` |  |
+| `isize.decode_xml_element` | fn | `pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error` |  |
+| `isize.is_encode_scalar_xml` | fn | `pub fn isize.is_encode_scalar_xml(self: &Self): bool` |  |
+| `isize.encode_xml_scalar` | fn | `pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `isize.encode_xml_element` | fn | `pub fn isize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `u8.is_decode_scalar_xml` | fn | `pub fn u8.is_decode_scalar_xml(): bool` |  |
+| `u8.is_numeric_xml` | fn | `pub fn u8.is_numeric_xml(): bool` |  |
+| `u8.default_xml` | fn | `pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error` |  |
+| `u8.decode_xml_text` | fn | `pub fn u8.decode_xml_text(text: StringView): u8 fails Error` |  |
+| `u8.decode_xml_element` | fn | `pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error` |  |
+| `u8.is_encode_scalar_xml` | fn | `pub fn u8.is_encode_scalar_xml(self: &Self): bool` |  |
+| `u8.encode_xml_scalar` | fn | `pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `u8.encode_xml_element` | fn | `pub fn u8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `u16.is_decode_scalar_xml` | fn | `pub fn u16.is_decode_scalar_xml(): bool` |  |
+| `u16.is_numeric_xml` | fn | `pub fn u16.is_numeric_xml(): bool` |  |
+| `u16.default_xml` | fn | `pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error` |  |
+| `u16.decode_xml_text` | fn | `pub fn u16.decode_xml_text(text: StringView): u16 fails Error` |  |
+| `u16.decode_xml_element` | fn | `pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error` |  |
+| `u16.is_encode_scalar_xml` | fn | `pub fn u16.is_encode_scalar_xml(self: &Self): bool` |  |
+| `u16.encode_xml_scalar` | fn | `pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `u16.encode_xml_element` | fn | `pub fn u16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `u32.is_decode_scalar_xml` | fn | `pub fn u32.is_decode_scalar_xml(): bool` |  |
+| `u32.is_numeric_xml` | fn | `pub fn u32.is_numeric_xml(): bool` |  |
+| `u32.default_xml` | fn | `pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error` |  |
+| `u32.decode_xml_text` | fn | `pub fn u32.decode_xml_text(text: StringView): u32 fails Error` |  |
+| `u32.decode_xml_element` | fn | `pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error` |  |
+| `u32.is_encode_scalar_xml` | fn | `pub fn u32.is_encode_scalar_xml(self: &Self): bool` |  |
+| `u32.encode_xml_scalar` | fn | `pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `u32.encode_xml_element` | fn | `pub fn u32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `u64.is_decode_scalar_xml` | fn | `pub fn u64.is_decode_scalar_xml(): bool` |  |
+| `u64.is_numeric_xml` | fn | `pub fn u64.is_numeric_xml(): bool` |  |
+| `u64.default_xml` | fn | `pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error` |  |
+| `u64.decode_xml_text` | fn | `pub fn u64.decode_xml_text(text: StringView): u64 fails Error` |  |
+| `u64.decode_xml_element` | fn | `pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error` |  |
+| `u64.is_encode_scalar_xml` | fn | `pub fn u64.is_encode_scalar_xml(self: &Self): bool` |  |
+| `u64.encode_xml_scalar` | fn | `pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `u64.encode_xml_element` | fn | `pub fn u64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `usize.is_decode_scalar_xml` | fn | `pub fn usize.is_decode_scalar_xml(): bool` |  |
+| `usize.is_numeric_xml` | fn | `pub fn usize.is_numeric_xml(): bool` |  |
+| `usize.default_xml` | fn | `pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error` |  |
+| `usize.decode_xml_text` | fn | `pub fn usize.decode_xml_text(text: StringView): usize fails Error` |  |
+| `usize.decode_xml_element` | fn | `pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error` |  |
+| `usize.is_encode_scalar_xml` | fn | `pub fn usize.is_encode_scalar_xml(self: &Self): bool` |  |
+| `usize.encode_xml_scalar` | fn | `pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `usize.encode_xml_element` | fn | `pub fn usize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `f32.is_decode_scalar_xml` | fn | `pub fn f32.is_decode_scalar_xml(): bool` |  |
+| `f32.is_numeric_xml` | fn | `pub fn f32.is_numeric_xml(): bool` |  |
+| `f32.default_xml` | fn | `pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error` |  |
+| `f32.decode_xml_text` | fn | `pub fn f32.decode_xml_text(text: StringView): f32 fails Error` |  |
+| `f32.decode_xml_element` | fn | `pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error` |  |
+| `f32.is_encode_scalar_xml` | fn | `pub fn f32.is_encode_scalar_xml(self: &Self): bool` |  |
+| `f32.encode_xml_scalar` | fn | `pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `f32.encode_xml_element` | fn | `pub fn f32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `f64.is_decode_scalar_xml` | fn | `pub fn f64.is_decode_scalar_xml(): bool` |  |
+| `f64.is_numeric_xml` | fn | `pub fn f64.is_numeric_xml(): bool` |  |
+| `f64.default_xml` | fn | `pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error` |  |
+| `f64.decode_xml_text` | fn | `pub fn f64.decode_xml_text(text: StringView): f64 fails Error` |  |
+| `f64.decode_xml_element` | fn | `pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error` |  |
+| `f64.is_encode_scalar_xml` | fn | `pub fn f64.is_encode_scalar_xml(self: &Self): bool` |  |
+| `f64.encode_xml_scalar` | fn | `pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `f64.encode_xml_element` | fn | `pub fn f64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `std::string::String.is_decode_scalar_xml` | fn | `pub fn std::string::String.is_decode_scalar_xml(): bool` |  |
+| `std::string::String.default_xml` | fn | `pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error` |  |
+| `std::string::String.decode_xml_text` | fn | `pub fn std::string::String.decode_xml_text(text: StringView): String fails Error` |  |
+| `std::string::String.decode_xml_element` | fn | `pub fn std::string::String.decode_xml_element(r: &mut Reader<SliceReader>): String fails Error` |  |
+| `std::string::String.is_encode_scalar_xml` | fn | `pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool` |  |
+| `std::string::String.encode_xml_scalar` | fn | `pub fn std::string::String.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `std::string::String.encode_xml_element` | fn | `pub fn std::string::String.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `Option.is_optional_xml` | fn | `pub fn Option<T: Decode>.is_optional_xml(): bool` |  |
+| `Option.is_decode_scalar_xml` | fn | `pub fn Option<T: Decode>.is_decode_scalar_xml(): bool` |  |
+| `Option.is_numeric_xml` | fn | `pub fn Option<T: Decode>.is_numeric_xml(): bool` |  |
+| `Option.default_xml` | fn | `pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` |  |
+| `Option.decode_xml_text` | fn | `pub fn Option<T: Decode>.decode_xml_text(text: StringView): Self fails Error` |  |
+| `Option.decode_xml_element` | fn | `pub fn Option<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` |  |
+| `Option.is_null_xml` | fn | `pub fn Option<T: Encode>.is_null_xml(self: &Self): bool` |  |
+| `Option.is_encode_scalar_xml` | fn | `pub fn Option<T: Encode>.is_encode_scalar_xml(self: &Self): bool` |  |
+| `Option.encode_xml_scalar` | fn | `pub fn Option<T: Encode>.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
+| `Option.encode_xml_element` | fn | `pub fn Option<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool` |  |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` |  |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error` |  |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` |  |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `encode_enum` | fn | `pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Serializes an enum value using `meta::variants<E>()`: unit variants become text content `<elem>variant</elem>`, and payload variants become `<elem><variant>...</variant></elem>`, honoring `@serial:... |
+| `decode_element` | fn | `pub fn decode_element<T: Decode>(r: &mut Reader<SliceReader>): T fails Error` | Decodes `T` from an active streaming `Reader<SliceReader>` already positioned on its `start_element`. |
+| `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error` | Parses UTF-8 XML `bytes` with `options` and decodes the root element into `T`, validating root name. |
+| `decode_with` | fn | `pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error` | Parses XML text `src` with `options` and decodes the root element into `T`. |
+| `decode` | fn | `pub fn decode<T: Decode>(src: StringView): T fails Error` | Parses XML text `src` with `Options.default()` and decodes the root element into `T`. |
+| `encode_to` | fn | `pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error` | Serializes `value` directly into `out` under its root element name (`@xml::Root` or type identifier). |
+| `encode` | fn | `pub fn encode<T: Encode>(value: &T): String fails Error` | Serializes `value` into an owned XML `String`. |
+
+## `std::xml::writer`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming XML 1.0 writer targeting any `std::io::Write` byte sink. |
+| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming XML `Writer` targeting `inner` with `Options.default()`. |
+| `Writer.with_options` | fn | `pub fn Writer.with_options(inner: W, options: Options): Self fails Error` | Creates a streaming XML `Writer` targeting `inner` with validated `options`. |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, options: Options): Writer<WriteRef> fails Error` | Creates a streaming XML `Writer` borrowing `out` with validated `options`. |
+| `Writer.write_decl` | fn | `pub fn Writer.write_decl(self: &mut Self, version: StringView, encoding: StringView?, standalone: bool? ) fails Error` | Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes\|no"?>`) at document start. |
+| `Writer.start_element_view` | fn | `pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error` | Opens a new XML element from a `StringView` `<name`. |
+| `Writer.start_element` | fn | `pub fn Writer.start_element<ref T: Text>(self: &mut Self, name: T) fails Error` | Opens a new XML element `<name`, allowing subsequent `attr()` calls before closing or writing content. |
+| `Writer.attr_view` | fn | `pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails Error` | Appends an attribute `nv="escaped_value"` from `StringView`s to the open start element. |
+| `Writer.attr` | fn | `pub fn Writer.attr<ref K: Text, ref V: Text>(self: &mut Self, name: K, value: V) fails Error` | Appends an attribute `name="escaped_value"` to the currently open `start_element`. |
+| `Writer.end_element` | fn | `pub fn Writer.end_element(self: &mut Self) fails Error` | Closes the innermost open element (emitting `/>` if empty or `</name>` otherwise). |
+| `Writer.end_element_named_view` | fn | `pub fn Writer.end_element_named_view(self: &mut Self, expected: StringView) fails Error` | Verifies the innermost open element matches `expected` and closes it. |
+| `Writer.end_element_named` | fn | `pub fn Writer.end_element_named<ref T: Text>(self: &mut Self, expected: T) fails Error` | Verifies the innermost open element matches `expected` and closes it. |
+| `Writer.write_text_view` | fn | `pub fn Writer.write_text_view(self: &mut Self, tv: StringView) fails Error` | Writes escaped element text content inside an open element from a `StringView`. |
+| `Writer.write_text` | fn | `pub fn Writer.write_text<ref T: Text>(self: &mut Self, text: T) fails Error` | Writes escaped element text content inside an open element via `std::encoding::escape`. |
+| `Writer.write_cdata_view` | fn | `pub fn Writer.write_cdata_view(self: &mut Self, tv: StringView) fails Error` | Writes a CDATA section from a `StringView` inside an open element. |
+| `Writer.write_cdata` | fn | `pub fn Writer.write_cdata<ref T: Text>(self: &mut Self, text: T) fails Error` | Writes a CDATA section `<![CDATA[...]]>` inside an open element, rejecting embedded `]]>`. |
+| `Writer.write_comment_view` | fn | `pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error` | Writes an XML comment `<!--...-->` from a `StringView`. |
+| `Writer.write_comment` | fn | `pub fn Writer.write_comment<ref T: Text>(self: &mut Self, text: T) fails Error` | Writes an XML comment `<!--...-->`, rejecting `--` or trailing `-`. |
+| `Writer.write_pi_view` | fn | `pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fails Error` | Writes a processing instruction `<?target data?>` from `StringView`s. |
+| `Writer.write_pi` | fn | `pub fn Writer.write_pi<ref K: Text, ref V: Text>(self: &mut Self, target: K, data: V) fails Error` | Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty). |
+| `Writer.write_event` | fn | `pub fn Writer.write_event(self: &mut Self, ev: &Event) fails Error` | Writes a single `Event` to the stream (ignores `.eof`). |
+| `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails Error` | Verifies a root element was written and all opened elements have been closed. |
+| `to_string` | fn | `pub fn to_string(events: Slice<Event>): String fails Error` | Serializes a slice of `Event` values into an owned XML `String` with `Options.default()`. |
+| `write_to` | fn | `pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails Error` | Writes `events` as XML into `out` using `Options.default()`. |
+| `to_string_with` | fn | `pub fn to_string_with(events: Slice<Event>, options: &Options): String fails Error` | Serializes a slice of `Event` values into an owned XML `String` using `options`. |

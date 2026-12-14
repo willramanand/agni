@@ -3954,7 +3954,12 @@ void run_recheck_mode(const Program& program, const Partition& result,
         if (f.body) {
             walk_stmt(*f.body, visit);
         }
-        recheck_borrows(unit, f);
+        // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
+        // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
+        // borrow rules on untransformed bodies.
+        if (!f.async_op) {
+            recheck_borrows(unit, f);
+        }
     }
     for (size_t i = 0; i < result.expanded_functions.size(); ++i) {
         auto& f = *result.expanded_functions[i];
@@ -3989,7 +3994,12 @@ void run_recheck_mode(const Program& program, const Partition& result,
         if (f.body) {
             walk_stmt(*f.body, visit);
         }
-        recheck_borrows(unit, f);
+        // R9 s5: `async_transform_instance` mutates an `async fn` instance's `f.body` in place
+        // (e.g. rewriting `discard await op` into `let $awaitN = await op`), so only recheck
+        // borrow rules on untransformed bodies.
+        if (!f.async_op) {
+            recheck_borrows(unit, f);
+        }
     }
 }
 

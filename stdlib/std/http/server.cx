@@ -29,6 +29,7 @@ import std::http::message::ChunkPoll;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
+import std::http::message::Scheme;
 import std::http::message::TransferChunkProducer;
 import std::http::message::TransferUpgradeCallback;
 import std::http::message::UpgradeStream;
@@ -72,6 +73,7 @@ import std::net::wait as net_wait;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
@@ -2130,6 +2132,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                 };
                 *wire_alive = false;
                 (*l).upgraded = true;
+                self.req.scheme = if (self.req.is_secure) { Scheme.wss } else { Scheme.ws };
                 return ok(
                     AsyncWebSocket {
                         wire: WsWire.h1 { wire: move taken_wire, core: move ws_core_st },
@@ -2162,6 +2165,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                     cfg.max_fragments
                 );
                 (*l).upgraded = true;
+                self.req.scheme = if (self.req.is_secure) { Scheme.wss } else { Scheme.ws };
                 return ok(
                     AsyncWebSocket {
                         wire: WsWire.h2 {
@@ -3738,17 +3742,35 @@ fn h2_method_from_str(s: StringView): Method {
     return Method.parse(s);
 }
 
+fn parse_h2_scheme(s: StringView, is_secure: bool): Scheme {
+    let sb = s.bytes();
+    if (ascii::bytes_eq_ignore_ascii_case(sb, "https".bytes())) {
+        return .https;
+    }
+    if (ascii::bytes_eq_ignore_ascii_case(sb, "http".bytes())) {
+        return .http;
+    }
+    if (ascii::bytes_eq_ignore_ascii_case(sb, "wss".bytes())) {
+        return .wss;
+    }
+    if (ascii::bytes_eq_ignore_ascii_case(sb, "ws".bytes())) {
+        return .ws;
+    }
+    return if (is_secure) { .https } else { .http };
+}
+
 fn h2_head_event_into_request(
     ev: h2_core::H2HeadEvent,
     parsed_uri: Uri,
-    peer: StringView
+    peer: StringView,
+    is_secure: bool
 ): Request {
     let m = h2_method_from_str(ev.method.view());
     let h2_core::H2HeadEvent {
         stream_id: _,
         status: _,
         method: ev_method,
-        scheme: _,
+        scheme: ev_scheme,
         authority: ev_authority,
         path: _,
         protocol: ev_protocol,
@@ -3761,7 +3783,8 @@ fn h2_head_event_into_request(
     if (!ev_authority.is_empty() && !ev_headers.contains("Host")) {
         discard ev_headers.set("Host", ev_authority.view());
     }
-    return Request {
+    let sch = parse_h2_scheme(ev_scheme.view(), is_secure);
+    return (Request {
         method: m,
         raw_method: move ev_method,
         uri: move parsed_uri,
@@ -3773,7 +3796,7 @@ fn h2_head_event_into_request(
         protocol: if (ev_protocol.is_empty()) { null } else { move ev_protocol },
         body_buf: ArrayList<u8>.new(),
         body_loaded: ev_end_stream,
-    };
+    }).with_scheme(sch).with_secure(is_secure || sch.is_secure());
 }
 
 fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringView): h2_core::H2SessionCore? {
@@ -3916,7 +3939,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
             };
             let ev_sid = ev.stream_id;
             let ev_end = ev.end_stream;
-            var req = h2_head_event_into_request(move ev, move parsed_uri, peer_str.view());
+            var req = h2_head_event_into_request(move ev, move parsed_uri, peer_str.view(), is_secure);
             /// SAFETY(confined): registers stream slot onto shard-local `h2.streams`.
             unsafe {
                 let cp = h2.as_ptr();
@@ -4307,9 +4330,10 @@ async fn drain_unread_h1_body(
 }
 
 // Serves requests on one H1Wire until it goes quiescent keep-alive (`IdleH1Conn` returned) or closes (`null`).
-fn take_parsed_head_request(head: ParsedHead): Request {
+fn take_parsed_head_request(head: ParsedHead, is_tls: bool): Request {
     let ParsedHead { request: r, keep_alive: _, has_body: _ } = move head;
-    return move r;
+    let sch = if (is_tls) { Scheme.https } else { Scheme.http };
+    return (move r).with_scheme(sch).with_secure(is_tls);
 }
 
 async fn close_wire_opt(wire_slot: &mut (H1Wire?)) {
@@ -4317,6 +4341,54 @@ async fn close_wire_opt(wire_slot: &mut (H1Wire?)) {
         var mw = move w;
         await mw.close_graceful();
     }
+}
+
+enum H1HeadPoll {
+    pending,
+    head { pub parsed: ParsedHead },
+    failed { pub err: HttpError },
+}
+
+fn poll_h1_head_clean(core: &mut h1_core::H1ServerCore, peer: StringView): H1HeadPoll {
+    match (*core).poll_head(peer) {
+        ok(ho) => {
+            if let h = move ho {
+                return .head { parsed: move h };
+            }
+            return .pending;
+        },
+        err(e) => { return .failed { err: move e }; },
+    }
+}
+
+enum H1ReadOutcome {
+    bytes { pub n: usize },
+    failed { pub err: IoError },
+}
+
+@task::local
+async fn read_h1_slot_outcome(wire_slot: &mut (H1Wire?), buf: SliceMut<u8>, timeout: Duration): H1ReadOutcome {
+    if let w = wire_slot {
+        match await read_wire_with_timeout(w, buf, timeout) {
+            ok(n) => { return .bytes { n: n }; },
+            err(e) => { return .failed { err: e }; },
+        }
+    }
+    return .failed { err: IoError { kind: .broken_pipe, code: 0 } };
+}
+
+@task::local
+async fn send_h1_upgrade_head(wire_slot: &mut (H1Wire?), bytes: Slice<u8>): bool {
+    if let w = wire_slot {
+        match await async_tcp::write_all(w, bytes) {
+            ok() => {
+                discard await async_tcp::flush(w);
+                return true;
+            },
+            err(_) => { return false; },
+        }
+    }
+    return false;
 }
 
 @task::local
@@ -4327,7 +4399,7 @@ async fn drive_h1_active<H: AsyncHandler>(
     peer: StringView,
     reqs_start: usize,
     is_first_idle_wait: bool,
-    conn_ctx: &Context,
+    conn_ctx: Context,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
     slab: LocalCell<RequestOpSlab>,
@@ -4338,11 +4410,15 @@ async fn drive_h1_active<H: AsyncHandler>(
     var reqs_served = reqs_start;
     var rx_tmp = ArrayList<u8>.new();
     rx_tmp.resize(READ_CHUNK_BYTES, 0);
+    let conn_is_tls = match &wire_in {
+        .tls { s: _ } => true,
+        .tcp { s: _ } => false,
+    };
     var wire_slot: H1Wire? = move wire_in;
     var wire_alive = true;
 
     while (true) {
-        if ((*conn_ctx).is_done()) {
+        if (conn_ctx.is_done()) {
             break;
         }
         // Parse next request head; track head_timeout from first byte.
@@ -4352,16 +4428,18 @@ async fn drive_h1_active<H: AsyncHandler>(
         var first_poll = true;
 
         while (true) {
-            let ph = core.poll_head(peer);
             var ph_err: HttpError? = null;
-            match move ph {
-                ok(ho) => {
-                    if let h_parsed = move ho {
-                        head_opt = move h_parsed;
-                        break;
-                    }
+            var got_head = false;
+            match poll_h1_head_clean(&mut core, peer) {
+                .head { parsed } => {
+                    head_opt = move parsed;
+                    got_head = true;
                 },
-                err(he) => { ph_err = move he; },
+                .pending => {},
+                .failed { err } => { ph_err = move err; },
+            }
+            if (got_head) {
+                break;
             }
             if let he = move ph_err {
                 emit_async_event(h, .protocol_error, peer, he.description(), 400);
@@ -4372,7 +4450,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 await close_wire_opt(&mut wire_slot);
                 return null;
             }
-            if ((*conn_ctx).is_done()) {
+            if (conn_ctx.is_done()) {
                 await close_wire_opt(&mut wire_slot);
                 return null;
             }
@@ -4405,13 +4483,9 @@ async fn drive_h1_active<H: AsyncHandler>(
             }
             var r_n: usize = 0;
             var r_err: IoError? = null;
-            if let w = &mut wire_slot {
-                match await read_wire_with_timeout(w, rx_tmp.as_mut_slice(), wait_dur) {
-                    ok(got) => { r_n = got; },
-                    err(e) => { r_err = e; },
-                }
-            } else {
-                r_err = IoError { kind: .broken_pipe, code: 0 };
+            match await read_h1_slot_outcome(&mut wire_slot, rx_tmp.as_mut_slice(), wait_dur) {
+                .bytes { n } => { r_n = n; },
+                .failed { err } => { r_err = err; },
             }
             if let e = r_err {
                 if (io_err_kind_is_timeout(e.kind)) {
@@ -4447,7 +4521,7 @@ async fn drive_h1_active<H: AsyncHandler>(
         let head = if let hp = move head_opt { move hp } else { break; };
         let expect_st = check_expect_header(&head.request);
         let is_head_method = head.request.method == Method.head;
-        let head_ka = head.keep_alive && (limits.max_requests_per_conn == 0 || reqs_served + 1 < limits.max_requests_per_conn) && !(*conn_ctx).is_done();
+        let head_ka = head.keep_alive && (limits.max_requests_per_conn == 0 || reqs_served + 1 < limits.max_requests_per_conn) && !conn_ctx.is_done();
 
         var resp_opt: Response? = null;
         var upgraded_ws = false;
@@ -4467,7 +4541,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                     wire_alive: &raw mut wire_alive,
                 },
                 limits: limits,
-                ctx: (*conn_ctx).clone(),
+                ctx: conn_ctx.clone(),
                 expect_100: has_expect_100,
                 expect_sent: false,
                 body_read: false,
@@ -4477,7 +4551,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 offload_pool: null,
                 offload_rw: null,
             };
-            let head_req = take_parsed_head_request(move head);
+            let head_req = take_parsed_head_request(move head, conn_is_tls);
             var ex = Exchange {
                 req: move head_req,
                 body: BodySource {
@@ -4486,7 +4560,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                     was_read: false,
                     limit: limits.max_body_bytes,
                 },
-                ctx: (*conn_ctx).clone(),
+                ctx: conn_ctx.clone(),
             };
             resp_opt = await run_handler_scoped(h, &mut ex, slab.clone(), rw.clone(), clone_busy_hook(&busy_hook));
             discard move ex;
@@ -4511,8 +4585,8 @@ async fn drive_h1_active<H: AsyncHandler>(
             .upgrade { on_upgrade: _ } => true,
             _ => false,
         };
-        var can_keep = !force_close && head_ka && !(*conn_ctx).is_done();
-        if (!is_upg && body_unread && (can_keep || limits.body_min_rate > 0) && !force_close && !(*conn_ctx).is_done()) {
+        var can_keep = !force_close && head_ka && !conn_ctx.is_done();
+        if (!is_upg && body_unread && (can_keep || limits.body_min_rate > 0) && !force_close && !conn_ctx.is_done()) {
             if let w = &mut wire_slot {
                 match await drain_unread_h1_body(w, &mut core, limits) {
                     .clean => {},
@@ -4533,23 +4607,14 @@ async fn drive_h1_active<H: AsyncHandler>(
             if let cb = take_upgrade_callback(move upg_body) {
                 var upg_head = ArrayList<u8>.new();
                 append_h1_response_head(&mut upg_head, mresp.status, &mresp.headers, 0, false, false, true);
-                var upg_wr_ok = false;
-                if let w = &mut wire_slot {
-                    match await async_tcp::write_all(w, upg_head.as_slice()) {
-                        ok() => {
-                            discard await async_tcp::flush(w);
-                            upg_wr_ok = true;
-                        },
-                        err(_) => {},
-                    }
-                }
+                let upg_wr_ok = await send_h1_upgrade_head(&mut wire_slot, upg_head.as_slice());
                 if (!upg_wr_ok) {
                     await close_wire_opt(&mut wire_slot);
                     return null;
                 }
                 let pending = core.take_pending();
                 if let taken_w = memory::replace(&mut wire_slot, null) {
-                    await pump_h1_upgrade_bridge(move taken_w, pending.as_slice(), move cb, (*conn_ctx).clone(), pool.clone(), rw.clone());
+                    await pump_h1_upgrade_bridge(move taken_w, pending.as_slice(), move cb, conn_ctx.clone(), pool.clone(), rw.clone());
                 }
                 return null;
             }
@@ -4939,7 +5004,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 ic_peer.view(),
                 ic_reqs,
                 ic_reqs == 0,
-                &sc.ctx,
+                sc.ctx.clone(),
                 sc.pool.clone(),
                 sc.reactor_waker.clone(),
                 slab.clone(),
@@ -5183,6 +5248,10 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
         emit_async_event(h, .conn_opened, peer.view(), "http/1.1", 0);
     }
     let init_core = h1_core::H1ServerCore.new(limits);
+    let s_app = sc.app.clone();
+    let s_ctx = sc.ctx.clone();
+    let s_pool = sc.pool.clone();
+    let s_rw = sc.reactor_waker.clone();
     if (!wire.has_buffered_input()) {
         let init_ic = IdleH1Conn {
             wire: move wire,
@@ -5195,15 +5264,15 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     }
     let next_idle = await boxed(
         drive_h1_active(
-            sc.app.clone(),
+            move s_app,
             move wire,
             move init_core,
             peer.view(),
             0,
             true,
-            &sc.ctx,
-            sc.pool.clone(),
-            sc.reactor_waker.clone(),
+            move s_ctx,
+            move s_pool,
+            move s_rw,
             slab.clone(),
             move bh
         )
@@ -5938,7 +6007,7 @@ async fn single_h1_wire_task<H: AsyncHandler + Share + Transfer>(
                 p_str.view(),
                 reqs,
                 first_idle,
-                &cctx,
+                cctx.clone(),
                 pool.clone(),
                 rw.clone(),
                 slab.clone(),
