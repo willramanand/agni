@@ -3796,7 +3796,7 @@ fn h2_head_event_into_request(
         protocol: if (ev_protocol.is_empty()) { null } else { move ev_protocol },
         body_buf: ArrayList<u8>.new(),
         body_loaded: ev_end_stream,
-    }).with_scheme(sch).with_secure(is_secure || sch.is_secure());
+    }).with_scheme(sch).with_secure(is_secure);
 }
 
 fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringView): h2_core::H2SessionCore? {
