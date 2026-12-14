@@ -708,6 +708,7 @@ struct H2StreamSlot {
 struct H2ConnInner {
     core: h2_core::H2SessionCore;
     streams: ArrayList<own H2StreamSlot>;
+    pending_rst_streams: ArrayList<i32>;
     conn_notify: Notify;
     closed: bool;
     goaway_sent: bool;
@@ -863,10 +864,33 @@ fn h2_conn_release_stream(h2: &H2ConnHandle, stream_id: i32) {
             }
             discard (*conn_p).streams.swap_remove(idx);
             if (need_rst) {
-                discard (*conn_p).core.submit_rst_stream(stream_id, 0);
+                // Defer RST_STREAM(NO_ERROR) until outbound response HEADERS/DATA finish draining so
+                // nghttp2 does not emit RST_STREAM ahead of final response HEADERS (e.g. Extended CONNECT 403).
+                if ((*conn_p).core.wants_write()) {
+                    (*conn_p).pending_rst_streams.push(stream_id);
+                } else {
+                    discard (*conn_p).core.submit_rst_stream(stream_id, 0);
+                }
             }
             (*conn_p).conn_notify.notify_one();
         }
+    }
+}
+
+fn h2_flush_pending_rst(h2: &H2ConnHandle): bool {
+    /// SAFETY(confined): `h2` is shard-local (`!Share, !Transfer`).
+    unsafe {
+        let cp = (*h2).as_ptr();
+        if ((*cp).core.wants_write() || (*cp).pending_rst_streams.is_empty()) {
+            return false;
+        }
+        var i: usize = 0;
+        while (i < (*cp).pending_rst_streams.len()) {
+            discard (*cp).core.submit_rst_stream((*cp).pending_rst_streams[i], 0);
+            i += 1;
+        }
+        (*cp).pending_rst_streams.clear();
+        return (*cp).core.wants_write();
     }
 }
 
@@ -3848,6 +3872,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
         H2ConnInner {
             core: move core,
             streams: ArrayList<own H2StreamSlot>.new(),
+            pending_rst_streams: ArrayList<i32>.new(),
             conn_notify: conn_n.clone(),
             closed: false,
             goaway_sent: false,
@@ -4054,6 +4079,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 emit_async_event(h, .write_error, peer_str.view(), we.description(), 0);
                 break;
             }
+            discard h2_flush_pending_rst(&h2);
             continue;
         }
 
@@ -4092,6 +4118,9 @@ async fn serve_h2_wire<H: AsyncHandler>(
                     si += 1;
                 }
             }
+        }
+        if (!wants_write && h2_flush_pending_rst(&h2)) {
+            continue;
         }
         if ((closing && active_streams_n == 0 && !wants_write) || (r_done && active_streams_n == 0 && !wants_write)) {
             break;
@@ -4964,7 +4993,13 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 },
             }
         }
-        var active_ic = if let a = move active_ic_opt { move a } else { return 0; };
+        var active_ic = if let a = move active_ic_opt {
+            move a
+        } else {
+            emit_async_event(sc.app.get(), .conn_closed, "", "", 0);
+            discard move slot_guard;
+            return 0;
+        };
         if (!wait_ok) {
             if (wait_timeout) {
                 emit_async_event(sc.app.get(), .idle_timeout, active_ic.peer.view(), "idle keep-alive timeout", 0);
@@ -4973,6 +5008,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 var mw = move w;
                 await mw.close_graceful();
             }
+            emit_async_event(sc.app.get(), .conn_closed, active_ic.peer.view(), "", 0);
             discard move slot_guard;
             return 0;
         }
@@ -4981,6 +5017,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 var mw = move w;
                 await mw.close_graceful();
             }
+            emit_async_event(sc.app.get(), .conn_closed, active_ic.peer.view(), "", 0);
             discard move slot_guard;
             return 0;
         }
@@ -4989,8 +5026,20 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
         let ic_peer = String.from(active_ic.peer.view());
         let ic_reqs = active_ic.reqs_served;
         discard move active_ic;
-        let ic_wire = if let w = move ic_w_opt { move w } else { discard move slot_guard; return 0; };
-        let ic_core = if let c = move ic_c_opt { move c } else { discard move slot_guard; return 0; };
+        let ic_wire = if let w = move ic_w_opt {
+            move w
+        } else {
+            emit_async_event(sc.app.get(), .conn_closed, ic_peer.view(), "", 0);
+            discard move slot_guard;
+            return 0;
+        };
+        let ic_core = if let c = move ic_c_opt {
+            move c
+        } else {
+            emit_async_event(sc.app.get(), .conn_closed, ic_peer.view(), "", 0);
+            discard move slot_guard;
+            return 0;
+        };
         let bh = ShardBusyHook {
             busy_since_us: sc.busy_since_us.clone(),
             epoch: sc.epoch,
@@ -5015,12 +5064,13 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
         if let ni = move next_idle {
             if (sc.handed_off.load_explicit(.acquire)) {
                 // Shard handed off while we were running: route still-alive keep-alive conn to current active shard!
-                route_idle_after_handoff(&reg, move ni, move slot_guard);
+                route_idle_after_handoff(&reg, sc.app.get(), move ni, move slot_guard);
                 return 0;
             }
             cur_ic = move ni;
             continue;
         }
+        emit_async_event(sc.app.get(), .conn_closed, ic_peer.view(), "", 0);
         discard move slot_guard;
         return 0;
     }
@@ -5028,6 +5078,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
 
 fn route_idle_after_handoff<H: AsyncHandler + Share + Transfer>(
     reg: &AtomicShared<ShardRegistry<H>>,
+    app: &H,
     ic: IdleH1Conn,
     slot_guard: ConnSlotGuard
 ) {
@@ -5062,6 +5113,7 @@ fn route_idle_after_handoff<H: AsyncHandler + Share + Transfer>(
         sc.signal();
     } else {
         // Stopping; drop conn cleanly.
+        emit_async_event(app, .conn_closed, ic.peer.view(), "", 0);
         discard move ic;
         discard move slot_guard;
     }
@@ -5280,7 +5332,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
 
     if let ni = move next_idle {
         if (sc.handed_off.load_explicit(.acquire)) {
-            route_idle_after_handoff(&reg, move ni, move slot_guard);
+            route_idle_after_handoff(&reg, sc.app.get(), move ni, move slot_guard);
             return 0;
         }
         return await boxed(handle_idle_connection(move ctrl, move reg, move ni, move slot_guard, move slab));

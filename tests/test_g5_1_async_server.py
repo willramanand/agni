@@ -150,6 +150,8 @@ fn make_tls_pair(alpns: Slice<StringView>): (tls::ServerContext, u8[32]) {
 
 struct AppHandler impl http::AsyncHandler {
     req_count: sync::AtomicShared<Atomic<usize>>;
+    conn_opened: sync::AtomicShared<Atomic<usize>>;
+    conn_closed: sync::AtomicShared<Atomic<usize>>;
     server_limits: http::ServerLimits;
 }
 
@@ -216,10 +218,16 @@ fn AppHandler.limits(self: &Self): http::ServerLimits {
 }
 
 fn AppHandler.has_server_events(self: &Self): bool {
-    return false;
+    return true;
 }
 
-fn AppHandler.emit_server_event(self: &Self, _event: &http::ServerEvent) {}
+fn AppHandler.emit_server_event(self: &Self, event: &http::ServerEvent) {
+    match (*event).kind {
+        .conn_opened => { discard self.conn_opened.get().fetch_add_wrapping(1); },
+        .conn_closed => { discard self.conn_closed.get().fetch_add_wrapping(1); },
+        _ => {},
+    }
+}
 
 @task::local
 async fn h1_client_suite(port: u16): bool {
@@ -349,11 +357,15 @@ async fn fetch_one_get(
 fn test_async_h1_client_redirects_cancel() {
     let (lst, port) = bind_loopback();
     let count = sync::AtomicShared.new(Atomic<usize>.new(0));
+    let opened = sync::AtomicShared.new(Atomic<usize>.new(0));
+    let closed = sync::AtomicShared.new(Atomic<usize>.new(0));
     var lim = http::ServerLimits.default();
     lim.workers = 2;
     let app = sync::AtomicShared.new(
         AppHandler {
             req_count: count.clone(),
+            conn_opened: opened.clone(),
+            conn_closed: closed.clone(),
             server_limits: lim,
         }
     );
@@ -381,6 +393,9 @@ fn test_async_h1_client_redirects_cancel() {
     stop.cancel();
     assert((move th).join(), "async h1 server drained");
     assert(count.get().load_explicit(.acquire) >= 11, "all requests counted");
+    let n_open = opened.get().load_explicit(.acquire);
+    let n_closed = closed.get().load_explicit(.acquire);
+    assert(n_open >= 1 && n_closed == n_open, "every idle/active H1 conn emitted conn_closed");
 }
 
 @task::local
@@ -491,11 +506,15 @@ fn test_async_tls_h1_and_h2_client() {
     let (sctx_raw, pin) = make_tls_pair(&alpns[..]);
     let sctx = sync::AtomicShared.new(move sctx_raw);
     let count = sync::AtomicShared.new(Atomic<usize>.new(0));
+    let opened = sync::AtomicShared.new(Atomic<usize>.new(0));
+    let closed = sync::AtomicShared.new(Atomic<usize>.new(0));
     var lim = http::ServerLimits.default();
     lim.workers = 2;
     let app = sync::AtomicShared.new(
         AppHandler {
             req_count: count.clone(),
+            conn_opened: opened.clone(),
+            conn_closed: closed.clone(),
             server_limits: lim,
         }
     );
@@ -538,6 +557,9 @@ struct AsyncWsEchoHandler impl http::AsyncHandler {
 }
 
 async fn AsyncWsEchoHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+    if ((*ex).req.uri.path.view() == "/deny") {
+        return http::Response.text(403, "origin-denied");
+    }
     var ws = match await (*ex).upgrade_ws(websocket::WsServerConfig.new()) {
         ok(w) => move w,
         err(e) => {
@@ -698,6 +720,24 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
         err(_) => {},
     }
     assert(got_echo, "ws echo before cancel");
+
+    if (use_tls) {
+        let deny_cfg = websocket::WsClientConfig.new()
+            .with_alpn(alpn_mode)
+            .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)));
+        let deny_url = make_url(scheme, port, "/deny");
+        var deny_status: u16 = 0;
+        match websocket::connect_with(&cctx, deny_url.view(), move deny_cfg) {
+            ok(dw) => {
+                discard move dw;
+                assert(false, "expected 403 rejection on /deny");
+            },
+            err(we) => {
+                deny_status = we.status_code;
+            },
+        }
+        assert(deny_status == 403, "Extended CONNECT / H1 upgrade rejection preserved 403 status");
+    }
 
     // Cancel server context -> triggers AsyncWebSocket.recv() error + shielded Close(1001).
     stop.cancel();
