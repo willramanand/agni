@@ -9,10 +9,7 @@ import { Card } from "../components/ui/Card.tsx";
 import { CodeCopyBar } from "../components/ui/CodeCopyBar.tsx";
 import {
   ArrowRightIcon,
-  PackageIcon,
   SearchIcon,
-  ShieldIcon,
-  TerminalIcon,
 } from "../components/ui/Icons.tsx";
 
 export function HomePage() {
@@ -36,17 +33,14 @@ export function HomePage() {
             <div className="lg:col-span-7 space-y-6">
               <div className="flex flex-wrap items-center gap-2.5">
                 <Badge tone="brand">CLYNX REGISTRY</Badge>
-                <Badge tone="neutral">Sparse Index · SHA-256 + BLAKE3</Badge>
               </div>
 
               <h1 className="font-display text-4xl font-bold tracking-tight text-text-primary sm:text-5xl">
-                Publish &amp; ship <span className="clynx-gradient-text">Clynx packages</span> with
-                deterministic integrity.
+                <span className="clynx-gradient-text">Clynx</span> Package Registry
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-text-secondary sm:text-lg">
-                Immutable `.tar.gz` archives verified at rest by SHA-256 and BLAKE3 tree hashes,
-                resolved over an edge-cached sparse index straight from `clynx`.
+                Find, install, and publish packages for the Clynx programming language.
               </p>
 
               <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3 sm:flex-row">
@@ -108,8 +102,8 @@ export function HomePage() {
                 </div>
 
                 <CodeCopyBar label="Add a dependency" command="clynx add knot" />
-                <CodeCopyBar label="Authenticate publisher CLI" command="clynx login" />
-                <CodeCopyBar label="Publish signed release" command="clynx publish" />
+                <CodeCopyBar label="Sign in with CLI" command="clynx login" />
+                <CodeCopyBar label="Publish a package" command="clynx publish" />
               </Card>
             </div>
           </div>
@@ -169,47 +163,6 @@ export function HomePage() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Ecosystem Quickstart */}
-      <section className="border-t border-border-subtle bg-surface-elevated/40">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
-          <h2 className="font-display text-2xl font-bold text-text-primary mb-6">
-            Built for deterministic Clynx builds
-          </h2>
-          <div className="grid gap-5 md:grid-cols-3">
-            <Card className="p-6 space-y-2.5">
-              <PackageIcon className="h-7 w-7 text-clynx-magenta" />
-              <h3 className="font-display text-base font-bold text-text-primary">
-                Canonical Name Normalization
-              </h3>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Typosquatting and case/underscore ambiguity are blocked at registration using
-                normalized canonical package identifiers.
-              </p>
-            </Card>
-            <Card className="p-6 space-y-2.5">
-              <ShieldIcon className="h-7 w-7 text-clynx-cyan" />
-              <h3 className="font-display text-base font-bold text-text-primary">
-                Dual Archive Verification
-              </h3>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Every release records both its archive SHA-256 and canonical BLAKE3 source tree hash
-                so `clynx.lock` catches tampering immediately.
-              </p>
-            </Card>
-            <Card className="p-6 space-y-2.5">
-              <TerminalIcon className="h-7 w-7 text-clynx-violet" />
-              <h3 className="font-display text-base font-bold text-text-primary">
-                Scoped CI/CD Tokens
-              </h3>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Mint least-privilege tokens (`publish`, `yank`, `owner`) with automatic expiry from
-                your browser dashboard.
-              </p>
-            </Card>
-          </div>
-        </div>
       </section>
     </div>
   );

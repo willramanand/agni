@@ -12,7 +12,7 @@ export function Footer() {
               Clynx Package Registry
             </div>
             <p className="text-xs text-text-secondary">
-              Sparse index protocol · SHA-256 &amp; BLAKE3 verified archives · MIT Licensed
+              Official package registry for Clynx
             </p>
           </div>
         </div>

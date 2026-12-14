@@ -44,7 +44,8 @@ export async function handlePublish(
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   const db = createDb(env.DB);
 
-  await enforceRateLimit(db, `pub:u:${auth.userId}`, 3600, 10);
+  const isOfficialAccount = auth.githubId === 0;
+  await enforceRateLimit(db, `pub:u:${auth.userId}`, 3600, isOfficialAccount ? 200 : 10);
 
   const compressed = await readBodyBounded(c.req.raw, MAX_COMPRESSED_BYTES);
   const archiveSha256 = sha256Hex(compressed);
@@ -86,7 +87,7 @@ export async function handlePublish(
   }
 
   if (isNewPackage) {
-    await enforceRateLimit(db, `newpkg:u:${auth.userId}`, 86400, 3);
+    await enforceRateLimit(db, `newpkg:u:${auth.userId}`, 86400, isOfficialAccount ? 200 : 3);
   } else {
     if (!(await isPackageOwner(db, name, auth.userId))) {
       throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
