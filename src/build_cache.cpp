@@ -534,17 +534,75 @@ std::vector<std::string> unit_input_digests(const Program& program, size_t worke
 }
 
 namespace {
-// Phase 3A: unit-level context digest for generic instance providers: hashes all unit metadata,
-// imports' interface surfaces, types, constants, `const fn`s, `inline_projection`s, function
-// signatures/flags/`replaces_parameters`, and the unit source with unrelated plain & generic
-// function bodies masked out. Editing an unrelated plain function's body therefore preserves this
-// digest unless it shifts line numbers of a used generic template (checked separately by
-// `generic_template_digest`) or alters signatures/replacement bits/declarations.
+void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out);
+
+void collect_body_calls_expr(const Expr& e, std::vector<std::string_view>& out) {
+    if (e.kind == Expr::Call && !e.link_name.empty()) {
+        out.push_back(e.link_name.str());
+    }
+    for (const auto& arg : e.args) {
+        if (arg) {
+            collect_body_calls_expr(*arg, out);
+        }
+    }
+    for (const auto& arm : e.arms) {
+        if (!arm) {
+            continue;
+        }
+        if (arm->guard) {
+            collect_body_calls_expr(*arm->guard, out);
+        }
+        if (arm->expr) {
+            collect_body_calls_expr(*arm->expr, out);
+        }
+        if (arm->body) {
+            collect_body_calls_stmt(*arm->body, out);
+        }
+    }
+}
+
+void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out) {
+    if (st.init) {
+        collect_body_calls_stmt(*st.init, out);
+    }
+    if (st.condition) {
+        collect_body_calls_expr(*st.condition, out);
+    }
+    if (st.place) {
+        collect_body_calls_expr(*st.place, out);
+    }
+    if (st.expr) {
+        collect_body_calls_expr(*st.expr, out);
+    }
+    if (st.increment) {
+        collect_body_calls_stmt(*st.increment, out);
+    }
+    for (const auto& child : st.statements) {
+        if (child) {
+            collect_body_calls_stmt(*child, out);
+        }
+    }
+    if (st.body) {
+        collect_body_calls_stmt(*st.body, out);
+    }
+    if (st.otherwise) {
+        collect_body_calls_stmt(*st.otherwise, out);
+    }
+}
+} // namespace
+
+// Phase 3A + Perf Track 4: signature-only unit-level context digest for generic instance
+// providers and cross-unit copy keys. Hashes unit metadata, imports' interface surfaces, types,
+// constants, `const fn`s, `inline_projection`s, and signatures/flags/`replaces_parameters` of
+// public / template-visible functions while masking plain & generic bodies and omitting
+// unreferenced private non-inline non-generic helper functions (plus closures lexically enclosed
+// inside masked plain bodies). Editing or adding private non-inline helpers therefore leaves
+// downstream CGU keys unchanged while preserving byte-identical codegen.
 std::string unit_provider_context_digest(const Program& program, size_t index) {
     const auto& unit = *program.units.at(index);
     const auto& text = unit.source->text;
     Hasher hasher;
-    hasher.update("crux-cgu-provider-ctx-1\n");
+    hasher.update("crux-cgu-provider-ctx-2\n");
     field(hasher, unit.source->path);
     field(hasher, unit.package_id);
     field(hasher, unit.runtime_path);
@@ -564,27 +622,116 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
     }
     field(hasher, imported_symbol_identities(program, index, false));
     append_imported_surfaces(hasher, program, index);
-    std::vector<Span> closure_spans;
-    for (const auto& cf : unit.module.functions) {
-        if (cf.closure && cf.span.start < cf.span.end) {
-            closure_spans.push_back(cf.span);
+
+    // Collect private callees directly referenced by generic templates or `const fn`s in this
+    // unit: those private functions' signatures/flags must remain part of the provider context.
+    // Restrict to generic templates and `const fn`s because their bodies are never lazy-skipped by
+    // module summaries, ensuring identical provider digests across full and summary-skipped runs.
+    std::unordered_set<std::string_view> template_referenced;
+    bool all_template_bodies_present = true;
+    auto scan_template_refs = [&](const Function& f) {
+        const bool template_or_const = !f.generics.empty() || f.owner_generics != 0 || f.const_fn;
+        if (!template_or_const) {
+            return;
+        }
+        if (!f.body) {
+            if (f.lazy_body.end != 0) {
+                all_template_bodies_present = false;
+            }
+            return;
+        }
+        std::vector<std::string_view> called;
+        collect_body_calls_stmt(*f.body, called);
+        for (const auto name : called) {
+            template_referenced.insert(name);
+        }
+    };
+    for (const auto& f : unit.module.functions) {
+        scan_template_refs(f);
+    }
+    for (const auto& fp : unit.module.synthesized_methods) {
+        if (fp) {
+            scan_template_refs(*fp);
         }
     }
-    for (const auto& st : unit.module.structures) {
-        if (st.closure != nullptr && st.span.start < st.span.end) {
-            closure_spans.push_back(st.span);
+
+    auto is_private_plain_omittable = [&](const Function& f) {
+        if (!all_template_bodies_present) {
+            return false;
+        }
+        if (f.public_symbol || f.closure || !f.generics.empty() || f.owner_generics != 0 ||
+            f.const_fn || f.async_function || f.generator || f.instance ||
+            inline_projection(f) != nullptr || f.inline_hint == "inline" ||
+            f.inline_hint == "always" || !f.destructor_target.empty() ||
+            f.conformance_statement.has_value() || !f.also_implements.empty() ||
+            f.conformance_qualifier.has_value() || f.panic_hook || f.test || f.bench ||
+            f.c_abi != Function::CAbi::None || !f.annotations.empty() ||
+            (f.body && contains_const_for(*f.body))) {
+            return false;
+        }
+        if (!(f.span.start < f.span.end && f.span.end <= text.size())) {
+            return false;
+        }
+        return !template_referenced.contains(f.link_name);
+    };
+
+    struct MaskedRange {
+        Span span{};
+        bool omit = false; // true = omit entire unreferenced private helper; false = \x01BODY\x01
+    };
+    std::vector<MaskedRange> masked_ranges;
+    masked_ranges.reserve(unit.module.functions.size());
+    std::vector<Span> masked_plain_spans;
+    masked_plain_spans.reserve(unit.module.functions.size());
+    std::vector<bool> skip_fn_meta(unit.module.functions.size(), false);
+
+    for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
+        const auto& f = unit.module.functions[fi];
+        if (is_private_plain_omittable(f)) {
+            skip_fn_meta[fi] = true;
+            masked_ranges.push_back({f.span, true});
+            masked_plain_spans.push_back(f.span);
+            continue;
+        }
+        Span body{};
+        if (f.lazy_body.end != 0) {
+            body = f.lazy_body;
+        } else if (f.body) {
+            body = f.body->span;
+        }
+        const bool valid_span = body.start < body.end && body.end <= text.size();
+        const bool maskable_plain =
+            !f.closure && f.generics.empty() && f.owner_generics == 0 && !f.const_fn &&
+            !f.async_function && !f.generator && !f.instance && !inline_projection(f) &&
+            f.inline_hint != "inline" && f.inline_hint != "always" &&
+            !(f.body && contains_const_for(*f.body));
+        const bool maskable_generic = !f.closure && !f.const_fn && !f.instance &&
+                                      (!f.generics.empty() || f.owner_generics != 0);
+        if (valid_span && maskable_plain) {
+            masked_ranges.push_back({body, false});
+            masked_plain_spans.push_back(body);
+        } else if (valid_span && maskable_generic) {
+            masked_ranges.push_back({body, false});
         }
     }
-    auto contains_closure = [&](Span body) {
-        for (const auto& cs : closure_spans) {
-            if (cs.start < body.end && cs.end > body.start) {
+    auto inside_masked_plain = [&](Span s) {
+        if (s.start >= s.end) {
+            return false;
+        }
+        for (const auto& mp : masked_plain_spans) {
+            if (s.start >= mp.start && s.end <= mp.end) {
                 return true;
             }
         }
         return false;
     };
-    std::vector<Span> masked_spans;
-    masked_spans.reserve(unit.module.functions.size());
+    for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
+        const auto& f = unit.module.functions[fi];
+        if (f.closure && inside_masked_plain(f.span)) {
+            skip_fn_meta[fi] = true;
+        }
+    }
+
     auto hash_fn_meta = [&](const Function& f) {
         field(hasher, f.link_name);
         std::string flags;
@@ -630,53 +777,62 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
             field(hasher, projection_text(f, *proj));
         }
     };
-    field(hasher, "fnmeta=" + std::to_string(unit.module.functions.size()));
-    for (const auto& f : unit.module.functions) {
-        hash_fn_meta(f);
-        Span body{};
-        if (f.lazy_body.end != 0) {
-            body = f.lazy_body;
-        } else if (f.body) {
-            body = f.body->span;
+    size_t kept_fn_count = 0;
+    for (const bool skip : skip_fn_meta) {
+        if (!skip) {
+            ++kept_fn_count;
         }
-        const bool valid_span = body.start < body.end && body.end <= text.size();
-        const bool maskable_plain =
-            !f.closure && f.generics.empty() && f.owner_generics == 0 && !f.const_fn &&
-            !f.async_function && !f.generator && !f.instance && !inline_projection(f) &&
-            !(f.body && contains_const_for(*f.body)) && !contains_closure(body);
-        const bool maskable_generic = !f.closure && !f.const_fn && !f.instance &&
-                                      (!f.generics.empty() || f.owner_generics != 0);
-        if (valid_span && (maskable_plain || maskable_generic)) {
-            masked_spans.push_back(body);
+    }
+    field(hasher, "fnmeta=" + std::to_string(kept_fn_count));
+    for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
+        if (!skip_fn_meta[fi]) {
+            hash_fn_meta(unit.module.functions[fi]);
         }
     }
     field(hasher, "synthmeta=" + std::to_string(unit.module.synthesized_methods.size()));
     for (const auto& fp : unit.module.synthesized_methods) {
         hash_fn_meta(*fp);
     }
-    std::sort(masked_spans.begin(), masked_spans.end(), [](const Span& a, const Span& b) {
-        return a.start != b.start ? a.start < b.start : a.end > b.end;
-    });
+    std::sort(masked_ranges.begin(), masked_ranges.end(),
+              [](const MaskedRange& a, const MaskedRange& b) {
+                  return a.span.start != b.span.start ? a.span.start < b.span.start
+                                                      : a.span.end > b.span.end;
+              });
+    auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
     Hasher masked;
-    masked.update("crux-masked-src-1\n");
+    masked.update("crux-masked-src-2\n");
     size_t pos = 0;
-    for (const auto& span : masked_spans) {
-        if (span.end <= pos) {
+    for (const auto& range : masked_ranges) {
+        if (range.span.end <= pos) {
             continue;
         }
-        if (span.start > pos) {
-            masked.update(text.data() + pos, span.start - pos);
+        size_t start = range.span.start;
+        if (range.omit) {
+            while (start > pos && is_ws(text[start - 1])) {
+                --start;
+            }
+        }
+        if (start > pos) {
+            masked.update(text.data() + pos, start - pos);
+        }
+        if (!range.omit && range.span.start > pos) {
             masked.update("\x01BODY\x01", 6);
         }
-        pos = span.end;
+        pos = range.span.end;
     }
-    if (pos < text.size()) {
-        masked.update(text.data() + pos, text.size() - pos);
+    size_t tail_end = text.size();
+    while (tail_end > pos && is_ws(text[tail_end - 1])) {
+        --tail_end;
+    }
+    if (pos < tail_end) {
+        masked.update(text.data() + pos, tail_end - pos);
     }
     field(hasher, masked.digest());
     const auto digest = hasher.digest();
     return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
+
+namespace {
 
 // Phase 3A: per-function digest of one generic template (`span` + `body` slice + exact start
 // line/col so panic/debug locations match clean builds byte-for-byte; falls back to full
@@ -1008,62 +1164,6 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
 }
 
 namespace {
-void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out);
-
-void collect_body_calls_expr(const Expr& e, std::vector<std::string_view>& out) {
-    if (e.kind == Expr::Call && !e.link_name.empty()) {
-        out.push_back(e.link_name.str());
-    }
-    for (const auto& arg : e.args) {
-        if (arg) {
-            collect_body_calls_expr(*arg, out);
-        }
-    }
-    for (const auto& arm : e.arms) {
-        if (!arm) {
-            continue;
-        }
-        if (arm->guard) {
-            collect_body_calls_expr(*arm->guard, out);
-        }
-        if (arm->expr) {
-            collect_body_calls_expr(*arm->expr, out);
-        }
-        if (arm->body) {
-            collect_body_calls_stmt(*arm->body, out);
-        }
-    }
-}
-
-void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out) {
-    if (st.init) {
-        collect_body_calls_stmt(*st.init, out);
-    }
-    if (st.condition) {
-        collect_body_calls_expr(*st.condition, out);
-    }
-    if (st.place) {
-        collect_body_calls_expr(*st.place, out);
-    }
-    if (st.expr) {
-        collect_body_calls_expr(*st.expr, out);
-    }
-    if (st.increment) {
-        collect_body_calls_stmt(*st.increment, out);
-    }
-    for (const auto& child : st.statements) {
-        if (child) {
-            collect_body_calls_stmt(*child, out);
-        }
-    }
-    if (st.body) {
-        collect_body_calls_stmt(*st.body, out);
-    }
-    if (st.otherwise) {
-        collect_body_calls_stmt(*st.otherwise, out);
-    }
-}
-
 // G0.3 A5: per-callee closure digest so editing an unrelated uncopied function in the provider
 // unit keeps caller CGUs cached while preserving byte-identical codegen and panic/debug lines.
 std::string copied_function_digest(const Program& program, const Partition& cgus, size_t unit_idx,
@@ -3184,8 +3284,20 @@ Digest unit_placement_digest(const Digest& secret, const Program& program, size_
     const auto& unit = *program.units.at(index);
     const auto& text = unit.source->text;
     Hasher hasher(secret);
-    hasher.update("crux-unit-placement-1\n");
+    hasher.update("crux-unit-placement-2\n");
     field(hasher, unit_provider_context_digest(program, index));
+    // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include every function's
+    // link_name (including private helpers and closures omitted from the downstream provider ctx).
+    field(hasher, "allfns=" + std::to_string(unit.module.functions.size()));
+    for (const auto& f : unit.module.functions) {
+        field(hasher, f.link_name);
+    }
+    field(hasher, "allsynth=" + std::to_string(unit.module.synthesized_methods.size()));
+    for (const auto& fp : unit.module.synthesized_methods) {
+        if (fp) {
+            field(hasher, fp->link_name);
+        }
+    }
     field(hasher, unit_effect_multiset_digest(program, index, summary_reach));
 
     // Generic template body slices (unit_provider_context_digest masks generic bodies).

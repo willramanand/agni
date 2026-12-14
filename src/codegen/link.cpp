@@ -288,6 +288,66 @@ std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_
     return {};
 }
 
+namespace {
+bool link_incremental_disabled_by_env() {
+    const auto value = clynx_env("NO_INCREMENTAL").value_or("");
+    return !value.empty() && value != "0";
+}
+
+bool is_thinlto_cache_flag(std::string_view arg) {
+    return ascii_istarts_with(arg, "/lldltocache:") || ascii_istarts_with(arg, "-lldltocache:") ||
+           arg.starts_with("--thinlto-cache-dir=") || arg == "-cache_path_lto";
+}
+
+bool is_lto_active_flag(std::string_view arg) {
+    return ascii_istarts_with(arg, "/opt:lldlto") || ascii_istarts_with(arg, "-opt:lldlto") ||
+           arg.starts_with("--lto-O") || arg.starts_with("--lto=") || arg == "-flto";
+}
+
+bool object_is_llvm_bitcode(const std::string& path) {
+    std::ifstream in(fs::path(path), std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    unsigned char hdr[4] = {};
+    in.read(reinterpret_cast<char*>(hdr), 4);
+    if (in.gcount() != 4) {
+        return false;
+    }
+    // Raw LLVM bitcode ('B', 'C', 0xC0, 0xDE) or Darwin/wrapper bitcode (0xDE, 0xC0, 0x17, 0x0B).
+    return (hdr[0] == 'B' && hdr[1] == 'C' && hdr[2] == 0xC0 && hdr[3] == 0xDE) ||
+           (hdr[0] == 0xDE && hdr[1] == 0xC0 && hdr[2] == 0x17 && hdr[3] == 0x0B);
+}
+
+std::string_view host_link_os() {
+#if defined(_WIN32)
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#else
+    return "linux";
+#endif
+}
+} // namespace
+
+std::vector<std::string> thinlto_cache_arguments(std::string_view os, const fs::path& cache_dir,
+                                                 bool incremental) {
+    if (!incremental || cache_dir.empty() || link_incremental_disabled_by_env()) {
+        return {};
+    }
+    const std::string linker_name = fs::path(CRUX_LINKER_PATH).filename().string();
+    if (!ascii_icontains(linker_name, "lld")) {
+        return {};
+    }
+    if (os == "windows") {
+        return {"/lldltocache:" + cache_dir.string()};
+    }
+    if (os == "macos" || os == "darwin") {
+        return {"-cache_path_lto", cache_dir.string()};
+    }
+    return {"--thinlto-cache-dir=" + cache_dir.string()};
+}
+
 fs::path asan_runtime_dll() {
     return fs::path(CRUX_ASAN_DLL);
 }
@@ -426,7 +486,52 @@ std::vector<std::string> expand_link_line(const char* const* captured,
         arguments.emplace_back("--build-id=sha1");
     }
 #endif
-    arguments.insert(arguments.end(), extra.begin(), extra.end());
+    const bool no_inc_env = link_incremental_disabled_by_env();
+    bool has_thinlto_cache = false;
+    bool lto_active = false;
+    for (std::size_t i = 0; i < extra.size(); ++i) {
+        const std::string& arg = extra[i];
+        if (is_lto_active_flag(arg)) {
+            lto_active = true;
+        }
+        if (is_thinlto_cache_flag(arg)) {
+            if (no_inc_env) {
+                if (arg == "-cache_path_lto" && i + 1 < extra.size()) {
+                    ++i;
+                }
+                continue;
+            }
+            has_thinlto_cache = true;
+            if (arg == "-cache_path_lto" && i + 1 < extra.size()) {
+                arguments.push_back(arg);
+                arguments.push_back(extra[++i]);
+                continue;
+            }
+        }
+        arguments.push_back(arg);
+    }
+    if (!no_inc_env && !has_thinlto_cache && !response_file.empty()) {
+        if (!lto_active) {
+            for (const auto& obj : objects) {
+                if (object_is_llvm_bitcode(obj)) {
+                    lto_active = true;
+                    break;
+                }
+            }
+        }
+        if (lto_active) {
+            const fs::path stage_dir = response_file.parent_path();
+            const fs::path cache_slot =
+                stage_dir.filename() == "staging" ? stage_dir.parent_path() : stage_dir;
+            if (!cache_slot.empty()) {
+                const fs::path lto_cache_dir = cache_slot / "thinlto-cache";
+                std::error_code ec;
+                fs::create_directories(lto_cache_dir, ec);
+                const auto cache_args = thinlto_cache_arguments(host_link_os(), lto_cache_dir, true);
+                arguments.insert(arguments.end(), cache_args.begin(), cache_args.end());
+            }
+        }
+    }
     return with_response_file(std::move(arguments), response_file);
 }
 } // namespace

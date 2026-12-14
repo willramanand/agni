@@ -195,6 +195,13 @@ void write_dev_deps_fast_index_windows(const Digest& secret,
 // Perf P1a: cap linker worker threads (/threads:N on lld-link, --threads=N on ld.lld) to the
 // effective worker budget so the linker does not oversubscribe high-core machines.
 std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_t threads);
+// Perf Track 4: persistent ThinLTO cache arguments (`/lldltocache:<dir>` on Windows `lld-link`,
+// `--thinlto-cache-dir=<dir>` on ELF `ld.lld`, `-cache_path_lto <dir>` on macOS `ld64.lld`).
+// Returns empty when `!incremental`, `cache_dir` is empty, `CLYNX_NO_INCREMENTAL` /
+// `CRUX_NO_INCREMENTAL` is set, or the configured linker is not lld.
+std::vector<std::string> thinlto_cache_arguments(std::string_view os,
+                                                 const std::filesystem::path& cache_dir,
+                                                 bool incremental = true);
 // H1.5 (D510): the configured ASan runtime DLL (absolute; empty off Windows / without ASan).
 std::filesystem::path asan_runtime_dll();
 // 30000 (headroom under Windows' 32767); test-only CRUX_INTERNAL_LINK_RSP_THRESHOLD=N

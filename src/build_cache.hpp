@@ -86,6 +86,11 @@ struct CguKeyContext {
 // skipped unit against it. Calls interface_surface_hash (single thread).
 std::string unit_input_digest(const Program& program, size_t index,
                               uint64_t* source_bytes_hashed = nullptr);
+// Perf Track 4: signature-only provider context digest for downstream CGUs that instantiate
+// generics from or inline-copy from unit `index`. Excludes unreferenced private non-inline
+// non-generic function bodies/helpers and private-body closures so private implementation edits
+// leave downstream CGU keys unchanged.
+std::string unit_provider_context_digest(const Program& program, size_t index);
 // unit_input_digest per unit, computed once on first use (P2 b4: or taken from `precomputed`,
 // the summary check's digests of this same program state) and shared by cgu_keys and copy_key.
 // `source_bytes_hashed` (optional) grows by the source bytes hashed. Single thread.
