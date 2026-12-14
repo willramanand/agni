@@ -8,6 +8,7 @@ export interface Env {
   SESSION_SECRET?: string;
   CF_CACHE_PURGE_TOKEN?: string;
   CF_ZONE_ID?: string;
+  ASSETS?: Fetcher | undefined;
 }
 
 export type AppEnv = {

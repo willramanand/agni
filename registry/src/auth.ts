@@ -27,6 +27,25 @@ const VALID_SCOPES = new Set<TokenScope>(["publish", "yank", "owner"]);
 const TOKEN_PREFIX = "clynx_";
 const SESSION_COOKIE = "clynx_session";
 const CSRF_COOKIE = "clynx_csrf";
+const OAUTH_RETURN_COOKIE = "clynx_oauth_next";
+
+function sanitizeReturnTo(raw: string | undefined): string | null {
+  if (!raw) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 256 ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\s\r\n\0]/.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
 
 export interface AuthenticatedToken {
   kind: "bearer";
@@ -195,6 +214,30 @@ export async function requireOAuthSession(request: Request, env: Env, requireCsr
     githubLogin: parsed.login,
     csrf: parsed.csrf,
     exp: parsed.exp,
+  };
+}
+
+export interface AuthenticatedSession {
+  kind: "session";
+  tokenId: null;
+  userId: number;
+  githubLogin: string;
+}
+
+export async function authenticateSessionOrBearer(
+  request: Request,
+  env: Env,
+  requiredScope?: TokenScope,
+): Promise<AuthenticatedToken | AuthenticatedSession> {
+  if (request.headers.has("authorization")) {
+    return authenticateBearer(request, env, requiredScope);
+  }
+  const session = await requireOAuthSession(request, env, true);
+  return {
+    kind: "session",
+    tokenId: null,
+    userId: session.userId,
+    githubLogin: session.githubLogin,
   };
 }
 
@@ -413,7 +456,18 @@ export async function handleGitHubStart(c: Context<AppEnv>): Promise<Response> {
   ghUrl.searchParams.set("scope", "read:user");
   ghUrl.searchParams.set("state", state);
 
-  return c.redirect(ghUrl.toString(), 302);
+  const resp = c.redirect(ghUrl.toString(), 302);
+  if (loopbackPort === null) {
+    const returnTo = sanitizeReturnTo(c.req.query("return_to"));
+    if (returnTo) {
+      const secureAttr = env.API_BASE_URL.startsWith("https://") ? "; Secure" : "";
+      resp.headers.append(
+        "set-cookie",
+        `${OAUTH_RETURN_COOKIE}=${encodeURIComponent(returnTo)}; HttpOnly; Path=/auth/github/callback; SameSite=Lax; Max-Age=600${secureAttr}`,
+      );
+    }
+  }
+  return resp;
 }
 
 export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response> {
@@ -498,9 +552,25 @@ export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response
   const csrf = base64UrlNoPad(randomBytes(24));
   const sessionCookie = await signSessionCookie(env, user.id, user.githubLogin, csrf);
   const secureAttr = env.API_BASE_URL.startsWith("https://") ? "; Secure" : "";
-  const safeLogin = escapeHtml(user.githubLogin);
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>clynx Registry Login</title></head><body><h1>Signed in as ${safeLogin}</h1><p>OAuth session cookie is active. Use <code>POST /api/v1/tokens</code> with your CSRF token or close this window.</p></body></html>`;
-  const resp = htmlResponse(html, 200);
+  const rawReturnCookie = parseCookies(c.req.raw)[OAUTH_RETURN_COOKIE];
+  let returnTo: string | null = null;
+  if (rawReturnCookie) {
+    try {
+      returnTo = sanitizeReturnTo(decodeURIComponent(rawReturnCookie));
+    } catch {
+      returnTo = null;
+    }
+  }
+
+  let resp: Response;
+  if (returnTo) {
+    const targetUrl = new URL(returnTo, env.API_BASE_URL).toString();
+    resp = new Response(null, { status: 302, headers: { location: targetUrl } });
+  } else {
+    const safeLogin = escapeHtml(user.githubLogin);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>clynx Registry Login</title></head><body><h1>Signed in as ${safeLogin}</h1><p>OAuth session cookie is active. Use <code>POST /api/v1/tokens</code> with your CSRF token or close this window.</p></body></html>`;
+    resp = htmlResponse(html, 200);
+  }
   resp.headers.append(
     "set-cookie",
     `${SESSION_COOKIE}=${sessionCookie}; HttpOnly; Path=/; SameSite=Lax; Max-Age=3600${secureAttr}`,
@@ -509,6 +579,12 @@ export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response
     "set-cookie",
     `${CSRF_COOKIE}=${csrf}; Path=/; SameSite=Lax; Max-Age=3600${secureAttr}`,
   );
+  if (rawReturnCookie !== undefined) {
+    resp.headers.append(
+      "set-cookie",
+      `${OAUTH_RETURN_COOKIE}=; HttpOnly; Path=/auth/github/callback; SameSite=Lax; Max-Age=0${secureAttr}`,
+    );
+  }
   return resp;
 }
 
@@ -746,6 +822,43 @@ export async function handleWhoami(c: Context<AppEnv>): Promise<Response> {
   });
 }
 
+export async function handleMe(c: Context<AppEnv>): Promise<Response> {
+  const session = await requireOAuthSession(c.req.raw, c.env, false);
+  const db = createDb(c.env.DB);
+  const row = await db
+    .select({
+      displayName: users.displayName,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.id, session.userId))
+    .get();
+  return jsonResponse({
+    github_login: session.githubLogin,
+    display_name: row?.displayName ?? "",
+    created_at: row?.createdAt ?? "",
+    csrf_token: session.csrf,
+  });
+}
+
+export async function handleLogout(c: Context<AppEnv>): Promise<Response> {
+  const cookies = parseCookies(c.req.raw);
+  if (cookies[SESSION_COOKIE]) {
+    await requireOAuthSession(c.req.raw, c.env, true);
+  }
+  const secureAttr = c.env.API_BASE_URL.startsWith("https://") ? "; Secure" : "";
+  const resp = jsonResponse({ ok: true });
+  resp.headers.append(
+    "set-cookie",
+    `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secureAttr}`,
+  );
+  resp.headers.append(
+    "set-cookie",
+    `${CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${secureAttr}`,
+  );
+  return resp;
+}
+
 export async function handleCreateToken(c: Context<AppEnv>): Promise<Response> {
   const env = c.env;
   const session = await requireOAuthSession(c.req.raw, env, true);
@@ -849,6 +962,7 @@ export function createApiAuthRoutes(): Hono<AppEnv> {
   r.post("/exchange", handleAuthExchange);
   r.post("/device/start", handleDeviceStart);
   r.post("/device/poll", handleDevicePoll);
+  r.post("/logout", handleLogout);
   return r;
 }
 

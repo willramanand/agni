@@ -1,0 +1,80 @@
+@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    min-height: 100vh;
+  }
+}
+
+.clynx-gradient-text {
+  background: var(--clynx-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.clynx-btn-chamfer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--clynx-gradient);
+  color: #FFFFFF;
+  font-weight: 600;
+  clip-path: polygon(
+    10px 0%,
+    100% 0%,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0% 100%,
+    0% 10px
+  );
+  transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.clynx-btn-chamfer:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.clynx-btn-chamfer:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.clynx-btn-chamfer:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.clynx-gradient-border {
+  position: relative;
+  background:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)) padding-box,
+    var(--clynx-gradient) border-box;
+  border: 1.5px solid transparent;
+}
+
+.hero-grid {
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(196, 36, 230, 0.14), transparent 36%),
+    radial-gradient(circle at 86% 18%, rgba(0, 196, 230, 0.14), transparent 38%),
+    linear-gradient(to right, var(--grid-dot) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.code-surface {
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+}

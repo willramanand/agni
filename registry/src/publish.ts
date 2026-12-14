@@ -1,8 +1,12 @@
-import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { authenticateBearer } from "./auth.js";
+import {
+  authenticateBearer,
+  authenticateSessionOrBearer,
+  requireOAuthSession,
+} from "./auth.js";
 import {
   constantTimeEqualStr,
   sha256Hex,
@@ -223,7 +227,7 @@ export async function handleYank(
   yanked: boolean,
 ): Promise<Response> {
   const env = c.env;
-  const auth = await authenticateBearer(c.req.raw, env, "yank");
+  const auth = await authenticateSessionOrBearer(c.req.raw, env, "yank");
   const { name } = validatePackageName(rawName);
   const version = validateVersionString(rawVersion);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
@@ -299,7 +303,7 @@ export async function handleListOwners(c: Context<AppEnv>, rawName: string): Pro
 
 export async function handleAddOwner(c: Context<AppEnv>, rawName: string): Promise<Response> {
   const env = c.env;
-  const auth = await authenticateBearer(c.req.raw, env, "owner");
+  const auth = await authenticateSessionOrBearer(c.req.raw, env, "owner");
   const { name } = validatePackageName(rawName);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   const db = createDb(env.DB);
@@ -354,7 +358,7 @@ export async function handleRemoveOwner(
   targetLogin: string,
 ): Promise<Response> {
   const env = c.env;
-  const auth = await authenticateBearer(c.req.raw, env, "owner");
+  const auth = await authenticateSessionOrBearer(c.req.raw, env, "owner");
   const { name } = validatePackageName(rawName);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   const db = createDb(env.DB);
@@ -410,6 +414,9 @@ export interface PackageSummary {
   repository: string;
   homepage: string;
   updated_at: string;
+  latest_version?: string;
+  version_count?: number;
+  yanked_count?: number;
 }
 
 export interface PackageDetail {
@@ -464,15 +471,109 @@ export async function queryPackages(
   return ordered.limit(limit).offset(offset).all();
 }
 
+async function enrichPackageSummaries(
+  db: RegistryDb,
+  rows: PackageSummary[],
+): Promise<PackageSummary[]> {
+  if (rows.length === 0) {
+    return rows;
+  }
+  const names = rows.map((row) => row.name);
+  const verRows = await db
+    .select({
+      packageName: versions.packageName,
+      version: versions.version,
+      yanked: versions.yanked,
+    })
+    .from(versions)
+    .where(inArray(versions.packageName, names))
+    .all();
+
+  const grouped = new Map<string, Array<{ version: string; yanked: number }>>();
+  for (const vr of verRows) {
+    let list = grouped.get(vr.packageName);
+    if (!list) {
+      list = [];
+      grouped.set(vr.packageName, list);
+    }
+    list.push({ version: vr.version, yanked: vr.yanked });
+  }
+
+  return rows.map((row) => {
+    const list = grouped.get(row.name) ?? [];
+    const sorted = [...list].sort((a, b) => {
+      const pa = parseSemVer(a.version);
+      const pb = parseSemVer(b.version);
+      if (!pa || !pb) {
+        return b.version.localeCompare(a.version);
+      }
+      return compareSemVer(pb, pa);
+    });
+    const active = sorted.find((v) => v.yanked === 0) ?? sorted[0];
+    const yankedCount = list.filter((v) => v.yanked !== 0).length;
+    return {
+      ...row,
+      ...(active ? { latest_version: active.version } : {}),
+      version_count: list.length,
+      yanked_count: yankedCount,
+    };
+  });
+}
+
 export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response> {
   const q = c.req.query("q") ?? "";
+  const sortParam = c.req.query("sort") === "name" ? "name" : "recent";
   const limitRaw = Number(c.req.query("limit") ?? "20");
   const offsetRaw = Number(c.req.query("offset") ?? "0");
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20;
   const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
 
-  const packageRows = await queryPackages(c.env, q, limit, offset);
-  return jsonResponse({ packages: packageRows, limit, offset });
+  const trimmed = q.trim().slice(0, 64);
+  const pattern = `%${trimmed.replace(/[\\%_]/g, "\\$&")}%`;
+  const db = createDb(c.env.DB);
+
+  const [rawRows, matchTotalRow, pkgTotalRow, verTotalRow] = await Promise.all([
+    queryPackages(c.env, q, limit, offset, sortParam === "recent"),
+    db
+      .select({ total: count() })
+      .from(packages)
+      .where(sql`${packages.name} LIKE ${pattern} ESCAPE '\\' OR ${packages.description} LIKE ${pattern} ESCAPE '\\'`)
+      .get(),
+    db.select({ total: count() }).from(packages).get(),
+    db.select({ total: count() }).from(versions).get(),
+  ]);
+
+  const packageRows = await enrichPackageSummaries(db, rawRows);
+  return jsonResponse({
+    packages: packageRows,
+    limit,
+    offset,
+    total: matchTotalRow?.total ?? packageRows.length,
+    packages_total: pkgTotalRow?.total ?? 0,
+    versions_total: verTotalRow?.total ?? 0,
+  });
+}
+
+export async function handleMyPackages(c: Context<AppEnv>): Promise<Response> {
+  const session = await requireOAuthSession(c.req.raw, c.env, false);
+  const db = createDb(c.env.DB);
+  const rows = await db
+    .select({
+      name: packages.name,
+      description: packages.description,
+      license: packages.license,
+      repository: packages.repository,
+      homepage: packages.homepage,
+      updated_at: packages.updatedAt,
+    })
+    .from(packages)
+    .innerJoin(owners, eq(owners.packageName, packages.name))
+    .where(eq(owners.userId, session.userId))
+    .orderBy(desc(packages.updatedAt), asc(packages.name))
+    .all();
+
+  const enriched = await enrichPackageSummaries(db, rows);
+  return jsonResponse({ packages: enriched });
 }
 
 export async function queryPackageDetail(env: Env, rawName: string): Promise<PackageDetail | null> {

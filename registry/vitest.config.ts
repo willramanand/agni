@@ -20,5 +20,8 @@ export default defineConfig(async () => {
         },
       }),
     ],
+    test: {
+      include: ["test/**/*.test.ts"],
+    },
   };
 });

@@ -1,10 +1,26 @@
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
-import { buildPackageTarGz, seedUserAndToken, setupCleanDbAndStorage } from "./helpers.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { handleRequest } from "../src/index.js";
+import type { Env } from "../src/types.js";
+import {
+  buildPackageTarGz,
+  mockGitHubOAuth,
+  seedUserAndToken,
+  setupCleanDbAndStorage,
+} from "./helpers.js";
+
+function fetchSsrFallback(url: string): Promise<Response> | Response {
+  const noAssetsEnv: Env = { ...env, ASSETS: undefined };
+  return handleRequest(new Request(url), noAssetsEnv);
+}
 
 describe("registry web UI and static assets", () => {
   beforeEach(async () => {
     await setupCleanDbAndStorage();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("serves compact inline SVG fallback when R2 logo asset is absent, and R2 PNG when present", async () => {
@@ -33,12 +49,12 @@ describe("registry web UI and static assets", () => {
       expect(Array.from(bytes)).toEqual(Array.from(pngSample));
     }
 
-    const appJs = await SELF.fetch("https://pkg.willram.dev/app.js");
+    const appJs = await fetchSsrFallback("https://pkg.willram.dev/app.js");
     expect(appJs.status).toBe(200);
     expect(appJs.headers.get("content-type")).toContain("application/javascript");
   });
 
-  it("renders landing page, package detail with yanked badge + SHA-256, and 404 on unknown package", async () => {
+  it("renders SSR fallback landing page, package detail with yanked badge + SHA-256, and 404 on unknown package", async () => {
     const alice = await seedUserAndToken(3001, "alice", ["publish", "yank"]);
 
     const gz1 = await buildPackageTarGz([
@@ -79,7 +95,7 @@ describe("registry web UI and static assets", () => {
     });
     expect(yankResp.status).toBe(200);
 
-    const home = await SELF.fetch("https://pkg.willram.dev/");
+    const home = await fetchSsrFallback("https://pkg.willram.dev/");
     expect(home.status).toBe(200);
     expect(home.headers.get("content-type")).toContain("text/html");
     expect(home.headers.get("content-security-policy")).toContain(
@@ -90,7 +106,7 @@ describe("registry web UI and static assets", () => {
     expect(homeHtml).toContain('id="pkg-search"');
     expect(homeHtml).toContain("clynx add knot");
 
-    const detail = await SELF.fetch("https://pkg.willram.dev/packages/knot");
+    const detail = await fetchSsrFallback("https://pkg.willram.dev/packages/knot");
     expect(detail.status).toBe(200);
     expect(detail.headers.get("content-security-policy")).toContain(
       "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'",
@@ -102,7 +118,7 @@ describe("registry web UI and static assets", () => {
     expect(detailHtml).toContain("superseded by 0.2.0");
     expect(detailHtml).toContain("0.2.0");
 
-    const notFound = await SELF.fetch("https://pkg.willram.dev/packages/missing_pkg");
+    const notFound = await fetchSsrFallback("https://pkg.willram.dev/packages/missing_pkg");
     expect(notFound.status).toBe(404);
     expect(await notFound.text()).toContain("Package not found");
   });
@@ -128,12 +144,12 @@ license = "MIT<script>"
     });
     expect(pub.status).toBe(201);
 
-    const home = await SELF.fetch("https://pkg.willram.dev/?q=%3Cscript%3Ebad()%3C/script%3E");
+    const home = await fetchSsrFallback("https://pkg.willram.dev/?q=%3Cscript%3Ebad()%3C/script%3E");
     const homeHtml = await home.text();
     expect(homeHtml).not.toContain("<script>bad()");
     expect(homeHtml).toContain("&lt;script&gt;bad()&lt;/script&gt;");
 
-    const allHome = await SELF.fetch("https://pkg.willram.dev/");
+    const allHome = await fetchSsrFallback("https://pkg.willram.dev/");
     const allHomeHtml = await allHome.text();
     expect(allHomeHtml).not.toContain("<script>alert");
     expect(allHomeHtml).not.toContain("onerror=\"alert");
@@ -141,10 +157,152 @@ license = "MIT<script>"
     expect(allHomeHtml).toContain("&quot;alert(1)&quot;");
     expect(allHomeHtml).toContain("&amp; more");
 
-    const detail = await SELF.fetch("https://pkg.willram.dev/packages/xss_test");
+    const detail = await fetchSsrFallback("https://pkg.willram.dev/packages/xss_test");
     const detailHtml = await detail.text();
     expect(detailHtml).not.toContain("<script>alert");
     expect(detailHtml).not.toContain("javascript:alert(1)");
     expect(detailHtml).toContain("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;");
+  });
+
+  it("delegates SPA routes via ASSETS with strict CSP while keeping unknown /api routes JSON 404", async () => {
+    const homeResp = await SELF.fetch("https://pkg.willram.dev/");
+    expect(homeResp.status).toBe(200);
+    expect(homeResp.headers.get("content-type")).toContain("text/html");
+    expect(homeResp.headers.get("x-frame-options")).toBe("DENY");
+    expect(homeResp.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(homeResp.headers.get("content-security-policy")).toContain("script-src 'self'");
+    const homeHtml = await homeResp.text();
+    expect(homeHtml).toContain('<div id="root">');
+
+    const dashResp = await SELF.fetch("https://pkg.willram.dev/dashboard");
+    expect(dashResp.status).toBe(200);
+    expect(await dashResp.text()).toContain('<div id="root">');
+
+    const apiMissing = await SELF.fetch("https://pkg.willram.dev/api/v1/does-not-exist");
+    expect(apiMissing.status).toBe(404);
+    expect(apiMissing.headers.get("content-type")).toContain("application/json");
+    expect(await apiMissing.json()).toMatchObject({ error: "not_found" });
+  });
+
+  it("supports /api/v1/me, /api/v1/me/packages, session yank/owners with CSRF, return_to, and logout", async () => {
+    const alice = await seedUserAndToken(3003, "alice", ["publish"]);
+    await seedUserAndToken(3004, "bob", ["publish"]);
+
+    const gz = await buildPackageTarGz([
+      {
+        name: "clynx.toml",
+        content: '[package]\nname = "knot"\nversion = "0.1.0"\ndescription = "SPA package"\nlicense = "MIT"\n',
+      },
+      { name: "src/lib.cx", content: "module lib;\n" },
+    ]);
+    const pub = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${alice.token}` },
+      body: gz,
+    });
+    expect(pub.status).toBe(201);
+
+    // Search API reports total, registry stats, and latest_version.
+    const searchResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages?sort=recent");
+    expect(searchResp.status).toBe(200);
+    const searchJson = (await searchResp.json()) as {
+      total: number;
+      packages_total: number;
+      versions_total: number;
+      packages: Array<{ name: string; latest_version?: string }>;
+    };
+    expect(searchJson.total).toBe(1);
+    expect(searchJson.packages_total).toBe(1);
+    expect(searchJson.versions_total).toBe(1);
+    expect(searchJson.packages[0]?.latest_version).toBe("0.1.0");
+
+    // Unauthenticated /api/v1/me -> 401.
+    const unauthMe = await SELF.fetch("https://pkg.willram.dev/api/v1/me");
+    expect(unauthMe.status).toBe(401);
+
+    // Unsafe external redirect in return_to must NOT set redirect cookie.
+    const evilStart = await SELF.fetch("https://pkg.willram.dev/auth/github/start?return_to=//evil.example", {
+      redirect: "manual",
+    });
+    expect(evilStart.headers.getSetCookie().some((c) => c.startsWith("clynx_oauth_next="))).toBe(false);
+
+    // Valid relative return_to redirects back to /dashboard after callback.
+    const startResp = await SELF.fetch("https://pkg.willram.dev/auth/github/start?return_to=%2Fdashboard", {
+      redirect: "manual",
+    });
+    const state = new URL(startResp.headers.get("location")!).searchParams.get("state")!;
+    const returnCookie = startResp.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("clynx_oauth_next="))!
+      .split(";")[0]!;
+
+    mockGitHubOAuth(3003, "alice");
+    const cbResp = await SELF.fetch(
+      `https://pkg.willram.dev/auth/github/callback?code=gh_spa_1&state=${encodeURIComponent(state)}`,
+      { redirect: "manual", headers: { cookie: returnCookie } },
+    );
+    expect(cbResp.status).toBe(302);
+    expect(cbResp.headers.get("location")).toBe("https://pkg.willram.dev/dashboard");
+
+    const cookies = cbResp.headers.getSetCookie();
+    const sessionPair = cookies.find((c) => c.startsWith("clynx_session="))!.split(";")[0]!;
+    const csrfPair = cookies.find((c) => c.startsWith("clynx_csrf="))!.split(";")[0]!;
+    const csrfVal = csrfPair.slice("clynx_csrf=".length);
+    const cookieHdr = `${sessionPair}; ${csrfPair}`;
+
+    // /api/v1/me & /api/v1/me/packages work with session cookie.
+    const meResp = await SELF.fetch("https://pkg.willram.dev/api/v1/me", {
+      headers: { cookie: cookieHdr },
+    });
+    expect(meResp.status).toBe(200);
+    expect(await meResp.json()).toMatchObject({ github_login: "alice", csrf_token: csrfVal });
+
+    const myPkgs = await SELF.fetch("https://pkg.willram.dev/api/v1/me/packages", {
+      headers: { cookie: cookieHdr },
+    });
+    expect(myPkgs.status).toBe(200);
+    const myPkgsJson = (await myPkgs.json()) as { packages: Array<{ name: string; latest_version?: string }> };
+    expect(myPkgsJson.packages).toHaveLength(1);
+    expect(myPkgsJson.packages[0]?.name).toBe("knot");
+    expect(myPkgsJson.packages[0]?.latest_version).toBe("0.1.0");
+
+    // Session yank requires X-CSRF-Token.
+    const yankNoCsrf = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0/yank", {
+      method: "POST",
+      headers: { cookie: cookieHdr, "content-type": "application/json" },
+      body: JSON.stringify({ reason: "bad" }),
+    });
+    expect(yankNoCsrf.status).toBe(403);
+
+    const yankOk = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0/yank", {
+      method: "POST",
+      headers: { cookie: cookieHdr, "x-csrf-token": csrfVal, "content-type": "application/json" },
+      body: JSON.stringify({ reason: "bad" }),
+    });
+    expect(yankOk.status).toBe(200);
+
+    // Session add/remove owner with CSRF.
+    const addOwner = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/owners", {
+      method: "POST",
+      headers: { cookie: cookieHdr, "x-csrf-token": csrfVal, "content-type": "application/json" },
+      body: JSON.stringify({ github_login: "bob" }),
+    });
+    expect(addOwner.status).toBe(201);
+
+    const rmOwner = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/owners/bob", {
+      method: "DELETE",
+      headers: { cookie: cookieHdr, "x-csrf-token": csrfVal },
+    });
+    expect(rmOwner.status).toBe(200);
+
+    // Logout clears session cookie.
+    const logoutResp = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/logout", {
+      method: "POST",
+      headers: { cookie: cookieHdr, "x-csrf-token": csrfVal },
+    });
+    expect(logoutResp.status).toBe(200);
+    expect(
+      logoutResp.headers.getSetCookie().some((c) => c.startsWith("clynx_session=;") && c.includes("Max-Age=0")),
+    ).toBe(true);
   });
 });
