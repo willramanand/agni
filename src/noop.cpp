@@ -604,12 +604,12 @@ std::string sanitizers_json(const TargetDescription& target) {
 }
 
 std::string backend_from_environment() {
-    auto value = clynx_env("BACKEND");
+    auto value = agni_env("BACKEND");
     return value && !value->empty() ? *value : std::string("auto");
 }
 
 bool dev_shared_deps_from_environment() {
-    const auto value = clynx_env("DEV_SHARED_DEPS").value_or("");
+    const auto value = agni_env("DEV_SHARED_DEPS").value_or("");
     if (value.empty() || value == "0") {
         return false;
     }
@@ -794,7 +794,7 @@ std::string resolve_backend_key(std::string_view backend, const std::string& opt
 }
 
 bool incremental_disabled_by_environment() {
-    const auto value = clynx_env("NO_INCREMENTAL").value_or("");
+    const auto value = agni_env("NO_INCREMENTAL").value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -814,7 +814,8 @@ bool noop_allowed(const NoopRequest& request) {
 
 namespace {
 uint64_t input_file_size_limit(std::string_view path) {
-    if (path.ends_with(".cx") || path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
+    if (path.ends_with(".agni") || path.ends_with(".cx") ||
+        path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
         return source_size_limit();
     }
     if (path.ends_with(".a") || path.ends_with(".lib")) {
@@ -868,7 +869,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        require_no_links({}, fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx") / "build",
+        require_no_links({}, fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni") / "build",
                          "build output directory");
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
@@ -1007,7 +1008,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // are the ones this manifest vouches for.
     FileLock output_lock(recorded_output.parent_path() /
                          ("." + recorded_output.filename().string() +
-                          (invoked_as_legacy_crux() ? ".crux-lock" : ".clynx-lock")));
+                          (invoked_as_legacy_crux() ? ".crux-lock" : ".agni-lock")));
     const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
     if (!executable || !digest_equal(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());

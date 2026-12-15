@@ -232,15 +232,19 @@ class Loader final {
     // dependency file or entry, std file); extra guesses only cost a probe.
     void guess(const std::string& package, const std::string& name,
                std::vector<Candidate>& out) const {
-        const auto relative = [](std::string logical) {
+        const auto push_rel = [&](const fs::path& base, std::string logical,
+                                  const std::string& pkg_id, bool is_std = false) {
             std::replace(logical.begin(), logical.end(), '.', '/');
-            return logical + ".cx";
+            out.push_back({base / (logical + ".agni"), pkg_id, is_std});
+            if (!is_std) {
+                out.push_back({base / (logical + ".cx"), pkg_id, false});
+            }
         };
         if (!source_plan) {
-            out.push_back({root / relative(name), package});
+            push_rel(root, name, package);
         } else {
             const auto& owner = source_plan->packages.at(package);
-            out.push_back({owner.source_root / relative(name), package});
+            push_rel(owner.source_root, name, package);
             const auto dot = name.find('.');
             if (auto found = owner.dependencies.find(name.substr(0, dot));
                 found != owner.dependencies.end()) {
@@ -250,13 +254,12 @@ class Loader final {
                         out.push_back({target.entry, found->second});
                     }
                 } else {
-                    out.push_back(
-                        {target.source_root / relative(name.substr(dot + 1)), found->second});
+                    push_rel(target.source_root, name.substr(dot + 1), found->second);
                 }
             }
         }
         if ((name == "std" || name.starts_with("std.")) && !std_root().empty()) {
-            out.push_back({std_root() / relative(name), package, true});
+            push_rel(std_root(), name, package, true);
         }
     }
     void guess_imports(const Module& module, const std::string& package,
@@ -1169,7 +1172,7 @@ class Loader final {
     }
     struct Request {
         std::string package_id, logical_name, key;
-        fs::path module_root, path, allowed_root;
+        fs::path module_root, path, fallback_path, allowed_root;
         bool package_entry = false;
         bool shipped_std = false;
     };
@@ -1194,7 +1197,8 @@ class Loader final {
             std::optional<bool> local_exists;
             const auto local_probe = [&] {
                 if (!local_exists) {
-                    local_exists = probe(unit, import, result.module_root / (local + ".cx"));
+                    local_exists = probe(unit, import, result.module_root / (local + ".agni")) ||
+                                   probe(unit, import, result.module_root / (local + ".cx"));
                 }
                 return *local_exists;
             };
@@ -1225,7 +1229,8 @@ class Loader final {
         if (!result.package_entry) {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
-            result.path = result.module_root / (relative + ".cx");
+            result.path = result.module_root / (relative + ".agni");
+            result.fallback_path = result.module_root / (relative + ".cx");
         }
         result.allowed_root = result.package_entry
                                   ? source_plan->packages.at(result.package_id).root
@@ -1235,7 +1240,9 @@ class Loader final {
         // so it is E0116 instead of a silent override. Inside stdlib/ the two paths coincide.
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
             const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
-            if (!inside_std && probe(unit, import, result.path)) {
+            if (!inside_std &&
+                (probe(unit, import, result.path) ||
+                 (!result.fallback_path.empty() && probe(unit, import, result.fallback_path)))) {
                 unit.source->fail("E0116",
                                   "local module '" + import_spelling(import.path) +
                                       "' is under the reserved root 'std'; the shipped std cannot "
@@ -1248,7 +1255,8 @@ class Loader final {
             auto relative = name;
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.module_root = result.allowed_root = std_root();
-            result.path = result.module_root / (relative + ".cx");
+            result.path = result.module_root / (relative + ".agni");
+            result.fallback_path = result.module_root / (relative + ".cx");
             result.logical_name = name;
             result.key = "std#" + name;
             result.shipped_std = true;
@@ -1386,9 +1394,19 @@ class Loader final {
         }
         return found;
     }
-    bool available(Unit& unit, const Import& import, const Request& requested) {
-        return names.contains(requested.key) ||
-               (!requested.path.empty() && probe(unit, import, requested.path));
+    bool available(Unit& unit, const Import& import, Request& requested) {
+        if (names.contains(requested.key)) {
+            return true;
+        }
+        if (!requested.path.empty() && probe(unit, import, requested.path)) {
+            return true;
+        }
+        if (!requested.fallback_path.empty() && probe(unit, import, requested.fallback_path)) {
+            requested.path = std::move(requested.fallback_path);
+            requested.fallback_path.clear();
+            return true;
+        }
+        return false;
     }
     // Loader::load's file part (shared with the Crux load walk's host, D-P3.60): `path` must
     // be a regular file whose canonical form (written back to `path`) lies within
@@ -1563,13 +1581,20 @@ class Loader final {
         if (requested.package_entry && path.empty()) {
             unit.source->fail(
                 "E0901",
-                "this dependency has no Clynx entry module; prepare supported bindings explicitly",
+                "this dependency has no Agni entry module; prepare supported bindings explicitly",
                 import.span);
         }
         std::error_code error;
         size_t dependency = 0;
-        switch (open_unit(path, requested.allowed_root, requested.shipped_std, requested.package_id,
-                          dependency, error)) {
+        Opened opened = open_unit(path, requested.allowed_root, requested.shipped_std,
+                                  requested.package_id, dependency, error);
+        if (opened == Opened::Missing && !requested.fallback_path.empty()) {
+            path = requested.fallback_path;
+            error.clear();
+            opened = open_unit(path, requested.allowed_root, requested.shipped_std,
+                               requested.package_id, dependency, error);
+        }
+        switch (opened) {
         case Opened::Ok:
             break;
         case Opened::Missing:
@@ -1757,7 +1782,8 @@ class Loader final {
             std::replace(local.begin(), local.end(), '.', '/');
             if (auto found = owner.dependencies.find(alias); found != owner.dependencies.end()) {
                 std::error_code ec;
-                if (probe_path(result.module_root / (local + ".cx"), ec) || ec ||
+                if (probe_path(result.module_root / (local + ".agni"), ec) || ec ||
+                    probe_path(result.module_root / (local + ".cx"), ec) || ec ||
                     names.contains(pkg_id + '.' + name)) {
                     return false;
                 }
@@ -1778,7 +1804,8 @@ class Loader final {
         if (!result.package_entry) {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
-            result.path = result.module_root / (relative + ".cx");
+            result.path = result.module_root / (relative + ".agni");
+            result.fallback_path = result.module_root / (relative + ".cx");
         }
         result.allowed_root = result.package_entry
                                   ? source_plan->packages.at(result.package_id).root
@@ -1786,14 +1813,17 @@ class Loader final {
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
             const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
             std::error_code ec;
-            if (!inside_std && (probe_path(result.path, ec) || ec)) {
+            if (!inside_std &&
+                (probe_path(result.path, ec) || ec ||
+                 (!result.fallback_path.empty() && (probe_path(result.fallback_path, ec) || ec)))) {
                 return false;
             }
             if (!std_root().empty()) {
                 auto relative = name;
                 std::replace(relative.begin(), relative.end(), '.', '/');
                 result.module_root = result.allowed_root = std_root();
-                result.path = result.module_root / (relative + ".cx");
+                result.path = result.module_root / (relative + ".agni");
+                result.fallback_path = result.module_root / (relative + ".cx");
                 result.logical_name = name;
                 result.key = "std#" + name;
                 result.shipped_std = true;
@@ -2524,8 +2554,10 @@ class Loader final {
             }
             std::string relative(module);
             std::replace(relative.begin(), relative.end(), '.', '/');
-            if (const auto* text = overlay(std_root() / (relative + ".cx"))) {
+            if (const auto* text = overlay(std_root() / (relative + ".agni"))) {
                 program.std_overlays.emplace(module, *text);
+            } else if (const auto* cx_text = overlay(std_root() / (relative + ".cx"))) {
+                program.std_overlays.emplace(module, *cx_text);
             }
         }
     }

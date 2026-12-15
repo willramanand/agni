@@ -24,7 +24,7 @@ export function readCsrfCookie(): string | null {
     const eq = part.indexOf("=");
     if (eq <= 0) continue;
     const key = part.slice(0, eq).trim();
-    if (key === "clynx_csrf") {
+    if (key === "agni_csrf") {
       return decodeURIComponent(part.slice(eq + 1).trim());
     }
   }

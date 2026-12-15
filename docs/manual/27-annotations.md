@@ -2,11 +2,36 @@
 
 Crux lets libraries and applications attach typed compile-time metadata (`@module::Type`) to declarations, fields, variants, and functions, and unroll checked loops over fields or enum variants with `const for` and `std::meta`. Unlike token macros, every annotation struct and `const for` body is type-checked and borrow-checked once under ordinary module visibility rules.
 
+## Mental Model
+
+Think of Crux's reflection and metadata system as **two zero-overhead compile-time layers** plus **one opt-in runtime layer**:
+
+1. **Typed annotations (`@meta::annotation`)**: An annotation is a plain `Copy` struct holding compile-time constants (`u8`, `bool`, `StringView`, nested constant structs). You attach it with `@module::Type { ... }` (or `@module::Type` for defaults) to `"struct"`, `"enum"`, `"field"`, `"variant"`, or `"fn"` targets.
+2. **Compile-time unrolling (`const for` + `std::meta`)**: A `const for` loop over `meta::fields<T>()`, `meta::variants<E>()`, `v.fields()`, or `meta::methods<T>()` is **not** a runtime loop. At monomorphization time, the compiler expands one copy of the loop body per field, variant, or method, binding `f` / `v` / `m` to a compile-time handle (`meta::Field`, `meta::Variant`, `meta::Method`). Constant conditions (`if (f.has<Skip>())`, `if (f.is<u32>())`) fold away untaken branches completely, leaving straight-line code and **zero** runtime metadata tables.
+3. **Opt-in runtime descriptors (`reflect` + `std::reflect`)**: When an application genuinely needs runtime field iteration or annotation lookup (e.g., an editor inspector or dynamic config binder), marking `reflect struct` / `reflect enum` emits a static read-only descriptor table—and only for types actually queried via `std::reflect`.
+
+## Why This Design
+
+- **Typed `const for` vs Rust procedural macros (`#[derive(...)]`)**: Rust procedural macros run as separate crates over untyped `TokenStream`s: IDE type-checking stops at macro boundaries, hygiene bugs are subtle, and type errors appear only after macro expansion. In Crux, `const for <F: Bound>(f in meta::fields<T>())` type-checks and borrow-checks the loop body **once** against the bound `F`, operates under normal module privacy, and reports precise field-level diagnostics (`E0806`) at the call site.
+- **Zero-cost compile-time default vs always-on runtime reflection**: Languages like C# or Go embed reflection metadata for types in the binary. Crux keeps `std::meta` purely compile-time so unused metadata costs zero bytes, and gates runtime tables behind `reflect`.
+- **Encapsulation by default (`@meta::fields("all")`)**: External `meta::fields<T>()` skips non-`pub` fields unless `T` opts in with `@meta::fields("all")` (while `meta::has_hidden<T>()` lets generic code detect hidden fields and `static_assert`). A library never accidentally leaks private invariants to external serialization code.
+- **Why `@meta::annotation` requires `Copy` + const-representable fields (`E0807`)**: Annotation payloads must fold into compile-time constants and read-only `.rodata` descriptors without destructors, heap allocations, or mutable state.
+
+## Coming from C / C++ / Rust
+
+| Feature | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Metadata on declarations | C++ `[[attr]]` (fixed set, untyped) | `#[attr]` / derive helper attributes (tokens) | `@meta::annotation("...")` typed `Copy` structs |
+| Compile-time field iteration | Template tuple tricks / C++26 `std::meta` | `#[derive(...)]` proc-macros (separate crate) | `const for <F: Bound>(f in meta::fields<T>())` |
+| Type-checking generic derivations | Instantiation-time only (template SFINAE / concepts) | Checked only after proc-macro expansion | Body checked once against `<F: Bound>` (`E0806` per field) |
+| Private field protection | Macros/reflection vary | Proc-macros see private fields in same crate | External `meta::fields` skips non-`pub` unless `@meta::fields("all")` |
+| Runtime inspection | C++ RTTI (`typeid`, no fields) | `std::any::Any` (no fields) | Opt-in `reflect struct` + `std::reflect` |
+
 ## Declaring and attaching annotations
 
 Declare an annotation by placing `@meta::annotation(...)` on any non-generic `Copy` struct (including a `ref struct` holding `StringView` literals). List the permitted attachment targets from `"struct"`, `"enum"`, `"field"`, `"variant"`, and `"fn"`.
 
-```crux file=net.cx
+```crux file=net.agni
 module net;
 
 import std::string::StringView;
@@ -25,7 +50,7 @@ pub ref struct Tag impl Copy {
 }
 ```
 
-```crux file=main.cx run expect-exit=0
+```crux file=main.agni run expect-exit=0
 module manual::ua_basics;
 
 import net;
@@ -125,7 +150,7 @@ fn main(): i32 {
 
 `const for` also runs inside `const fn` at compile time (used for arrays, lookup tables, and `static_assert`). External `meta::fields<T>()` skips non-`pub` fields by default (`meta::has_hidden<T>()` reports true) unless `T` explicitly opts in with `@meta::fields("all")`. Types marked `reflect` emit read-only runtime descriptor tables queried through `std::reflect`:
 
-```crux file=model.cx
+```crux file=model.agni
 module model;
 
 import std::string::StringView;
@@ -152,7 +177,7 @@ pub reflect struct Audio {
 }
 ```
 
-```crux file=main.cx run expect-exit=0
+```crux file=main.agni run expect-exit=0
 module manual::ua_const_and_reflect;
 
 import model;
@@ -370,3 +395,79 @@ fn main(): i32 {
 ```
 
 See `docs/Crux_Language_Spec.md` §13 and [chapter 13](13-diagnostics.md) for exact grammar, constant-representation, diagnostic codes, and caching rules.
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **`const for <F: Bound>` checks every field's type *before* checking `if` conditions inside the body (`E0806`)**: Wrapping `f.get(x).checksum()` inside `if (!f.has<Skip>())` still requires every field of `T` to satisfy `Bound` because `<F: Bound>` is verified per field on the loop header itself. When only a subset of fields conform or match a specific type, iterate without a header bound (`const for (f in meta::fields<T>())`) and narrow with `f.is<U>()`, `f.get_if<U>(self)`, or an annotation check.
+- **Every user annotation attachment must be module-qualified (`E0801`)**: Even inside the module that defines `Tag`, attaching `@Tag` without its module prefix fails with `E0801`; write `@my_mod::Tag`.
+- **Annotation arguments must evaluate at compile time (`E0802`) and cannot repeat on one item (`E0803`)**: Calling a non-`const` function inside `@m::Tag { ... }` triggers `E0802`, and attaching `@m::Tag` twice on the same struct, field, variant, or function triggers `E0803`.
+- **`meta::Field` / `meta::Variant` / `meta::Method` handles cannot escape `const for` (`E0805`)**: You cannot store `f` in an array, return it, or pass it to another function, and `meta::annotation<A>(f)` requires a direct function path rather than a runtime function pointer variable (`E0805`).
+- **Generic `const for` loops over arbitrary structs often need `<linear ref F: Bound>`**: Without `ref`, a field holding a borrowed type (`StringView`, `&T`) fails the bound check; adding `ref` (and `linear` where appropriate, as `std::ops::Eq` and `std::hash::Hash` do) admits structs containing borrowed fields.
+
+Wrapping a non-conforming field in `if (!f.has<Skip>())` inside a `<F: Bound>` header still fails with `E0806`, and repeating a user annotation or using a non-constant initializer fails with `E0803` / `E0802`:
+
+```crux expect-error=E0806
+module manual::ua_header_bound_all_fields;
+
+import std::meta;
+
+@meta::annotation("field")
+pub struct Skip impl Copy {}
+
+interface Mark { fn mark(self: &Self): i32; }
+u32 impl Mark;
+pub fn u32.mark(self: &Self): i32 { return 1; }
+
+struct Plain { v: i32; }
+struct Row {
+    pub a: u32;
+    @manual::ua_header_bound_all_fields::Skip
+    pub b: Plain;
+}
+
+fn sum<T: meta::Record>(x: &T): i32 {
+    var acc = 0;
+    const for <F: Mark>(f in meta::fields<T>()) {
+        if (!f.has<manual::ua_header_bound_all_fields::Skip>()) {
+            acc += f.get(x).mark();
+        }
+    }
+    return acc;
+}
+
+fn main(): i32 {
+    let r = Row { a: 1, b: Plain { v: 2 } };
+    return sum(&r);
+}
+```
+
+```crux expect-error=E0803
+module manual::ua_repeated;
+
+@meta::annotation("field")
+pub struct Tag impl Copy { pub n: i32 = 1; }
+
+struct S {
+    @manual::ua_repeated::Tag { n: 1 }
+    @manual::ua_repeated::Tag { n: 2 }
+    pub x: i32;
+}
+
+fn main() {}
+```
+
+```crux expect-error=E0802
+module manual::ua_nonconst;
+
+@meta::annotation("field")
+pub struct Tag impl Copy { pub n: i32; }
+
+fn runtime_num(): i32 { return 7; }
+
+struct S {
+    @manual::ua_nonconst::Tag { n: runtime_num() }
+    pub x: i32;
+}
+
+fn main() {}
+```

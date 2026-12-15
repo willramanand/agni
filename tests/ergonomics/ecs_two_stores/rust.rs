@@ -1,5 +1,5 @@
 // Reference twin (not built in CI). Fields: fine. Accessor methods
-// (`world.positions_mut()` + `world.velocities()`) fail with E0502, same as Crux natural.cx.
+// (`world.positions_mut()` + `world.velocities()`) fail with E0502, same as Crux natural.agni.
 #[derive(Clone, Copy)]
 struct Vec2 { x: f32, y: f32 }
 

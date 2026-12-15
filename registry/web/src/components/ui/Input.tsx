@@ -23,8 +23,8 @@ export function Input({
       ) : null}
       <input
         id={id}
-        className={`w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-clynx-magenta/50 ${
-          error ? "border-red-500" : "border-border-subtle focus:border-clynx-violet"
+        className={`w-full rounded-lg border bg-surface px-3.5 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-agni-crimson/50 ${
+          error ? "border-red-500" : "border-border-subtle focus:border-agni-orange"
         } ${className}`}
         {...rest}
       />

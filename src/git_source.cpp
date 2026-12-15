@@ -50,18 +50,18 @@ std::optional<fs::path> absolute_environment(const char* name) {
     fs::path path(*value);
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
-std::optional<fs::path> absolute_clynx_env_path(const char* suffix) {
-    const auto value = clynx_env(suffix);
+std::optional<fs::path> absolute_agni_env_path(const char* suffix) {
+    const auto value = agni_env(suffix);
     if (!value || value->empty()) {
         return std::nullopt;
     }
     fs::path path(*value);
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
-// CLYNX_GIT (fallback CRUX_GIT) names the program; otherwise the first `git` on PATH. The spawn
+// AGNI_GIT (fallback CRUX_GIT) names the program; otherwise the first `git` on PATH. The spawn
 // helpers take a path (no shell, no PATH search), so the lookup is ours.
 std::string git_program() {
-    if (const auto chosen = absolute_clynx_env_path("GIT")) {
+    if (const auto chosen = absolute_agni_env_path("GIT")) {
         return chosen->string();
     }
 #ifdef _WIN32
@@ -88,7 +88,7 @@ std::string git_program() {
             return candidate.string();
         }
     }
-    fail("PKG0002", "git dependencies need a git program on PATH (or an absolute CLYNX_GIT)");
+    fail("PKG0002", "git dependencies need a git program on PATH (or an absolute AGNI_GIT)");
 }
 // Every git call: no hooks, no fsmonitor, no symlinks, no end-of-line or LFS rewriting (the
 // checksum must not depend on the host), no submodules, fsck on received objects, and only the
@@ -464,22 +464,22 @@ bool valid_git_package_name(std::string_view package) {
     });
 }
 fs::path git_cache_root() {
-    if (const auto home = absolute_clynx_env_path("HOME")) {
+    if (const auto home = absolute_agni_env_path("HOME")) {
         return *home / "git";
     }
 #ifdef _WIN32
     if (const auto local = absolute_environment("LOCALAPPDATA")) {
-        return *local / "clynx" / "git";
+        return *local / "agni" / "git";
     }
 #else
     if (const auto xdg = absolute_environment("XDG_CACHE_HOME")) {
-        return *xdg / "clynx" / "git";
+        return *xdg / "agni" / "git";
     }
     if (const auto home = absolute_environment("HOME")) {
-        return *home / ".cache" / "clynx" / "git";
+        return *home / ".cache" / "agni" / "git";
     }
 #endif
-    fail("PKG0002", "cannot locate the git dependency cache; set CLYNX_HOME to an absolute path");
+    fail("PKG0002", "cannot locate the git dependency cache; set AGNI_HOME to an absolute path");
 }
 std::string tree_checksum(const fs::path& root) {
     std::vector<std::pair<std::string, fs::path>> files;

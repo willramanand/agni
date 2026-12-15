@@ -17,34 +17,34 @@ STD_ROOT = ROOT / "stdlib"
 
 
 def _resolve_tools():
-    clynxc = None
-    clynx = None
+    agnic = None
+    agni = None
     for idx in range(len(sys.argv) - 1, 0, -1):
         arg = sys.argv[idx]
         if arg.startswith("-"):
             continue
         p = Path(arg)
-        if p.name.startswith("clynxc") and p.is_file():
-            clynxc = p.resolve()
+        if p.name.startswith("agnic") and p.is_file():
+            agnic = p.resolve()
             sys.argv.pop(idx)
-        elif p.name.startswith("clynx") and p.is_file():
-            clynx = p.resolve()
+        elif p.name.startswith("agni") and p.is_file():
+            agni = p.resolve()
             sys.argv.pop(idx)
         elif p.is_dir():
             sys.argv.pop(idx)
-    if clynxc is None:
-        for rel in ("build-release/clynxc.exe", "build/clynxc.exe", "build-release/clynxc", "build/clynxc"):
+    if agnic is None:
+        for rel in ("build-release/agnic.exe", "build/agnic.exe", "build-release/agnic", "build/agnic"):
             p = ROOT / rel
             if p.is_file():
-                clynxc = p
+                agnic = p
                 break
-    if clynx is None and clynxc is not None:
-        sib = clynxc.parent / ("clynx.exe" if os.name == "nt" else "clynx")
+    if agni is None and agnic is not None:
+        sib = agnic.parent / ("agni.exe" if os.name == "nt" else "agni")
         if sib.is_file():
-            clynx = sib
-    if clynxc is None or clynx is None:
-        raise RuntimeError("clynxc/clynx executables not found")
-    return clynxc, clynx
+            agni = sib
+    if agnic is None or agni is None:
+        raise RuntimeError("agnic/agni executables not found")
+    return agnic, agni
 
 
 COMPILER, TOOL = _resolve_tools()
@@ -125,8 +125,8 @@ class L72DerefTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -143,13 +143,13 @@ class L72DerefTests(unittest.TestCase):
         )
 
     def run_ok(self, name: str, source: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("run", str(src), "--std-root", str(STD_ROOT))
         self.assertEqual(res.returncode, 0, (name, res.returncode, res.stdout, res.stderr))
 
     def check_report(self, name: str, source: str, extra_args=()):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",
@@ -379,7 +379,7 @@ fn main(): i32 { let c = Cycle { v: 1 }; return c.missing_field; }
         )
 
     def test_lsp_hover_shows_deref_steps(self):
-        src = self.root / "hover_deref.cx"
+        src = self.root / "hover_deref.agni"
         text = """module main;
 import std::ops;
 

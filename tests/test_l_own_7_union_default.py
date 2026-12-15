@@ -32,10 +32,10 @@ def find_bin(name: str, explicit: str | None = None, env_var: str | None = None)
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC = find_bin(
-    "clynxc",
+AGNIC = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "CLYNX_COMPILER",
+    "AGNI_COMPILER",
 )
 WORK_ROOT = (
     Path(sys.argv.pop(1)).resolve()
@@ -55,10 +55,10 @@ class LOwn7UnionDefaultTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
 
     def check_json(self, name: str, source: str, expected_rc: int = 0) -> dict:
-        path = self.tmp / f"{name}.cx"
+        path = self.tmp / f"{name}.agni"
         path.write_text(source, encoding="utf-8")
         proc = subprocess.run(
-            [str(CLYNXC), "check", str(path), "--format", "json", "--diagnostics-version", "1.2"],
+            [str(AGNIC), "check", str(path), "--format", "json", "--diagnostics-version", "1.2"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -74,11 +74,11 @@ class LOwn7UnionDefaultTests(unittest.TestCase):
         return report
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.tmp / f"{name}.cx"
+        src = self.tmp / f"{name}.agni"
         exe = self.tmp / f"{name}{EXE}"
         src.write_text(source, encoding="utf-8")
         build = subprocess.run(
-            [str(CLYNXC), "build", str(src), "-o", str(exe)],
+            [str(AGNIC), "build", str(src), "-o", str(exe)],
             capture_output=True,
             text=True,
             encoding="utf-8",

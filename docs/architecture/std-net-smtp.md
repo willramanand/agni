@@ -2,26 +2,26 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: pure-Clynx SMTP client (`RFC 5321`, `RFC 3207` STARTTLS, `RFC 4954` AUTH, `RFC 6152` 8BITMIME, `RFC 6531` SMTPUTF8, `RFC 1870` SIZE) and RFC 5322 / 2045–2047 MIME message builder (`stdlib/std/net/smtp.cx` facade + `stdlib/std/net/smtp/*.cx`). Zero C++ compiler or runtime edits (`src/modules.cpp` untouched). Follows Clynx stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `std::net::{tcp, tls}`, `std::time::{Duration, SystemTime}` (with pure-integer UTC civil-calendar formatting so MIME links zero timezone/`tzdb`/`std::fs` overhead), `std::memory::cleansing::secure_zero`, `std::encoding::base64`, `std::crypto::legacy::Md5`, `std::random::os::OsRng`, `fmt::Describe`, `ops::Eq`).
+Scope: pure-Agni SMTP client (`RFC 5321`, `RFC 3207` STARTTLS, `RFC 4954` AUTH, `RFC 6152` 8BITMIME, `RFC 6531` SMTPUTF8, `RFC 1870` SIZE) and RFC 5322 / 2045–2047 MIME message builder (`stdlib/std/net/smtp.agni` facade + `stdlib/std/net/smtp/*.agni`). Zero C++ compiler or runtime edits (`src/modules.cpp` untouched). Follows Agni stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `std::net::{tcp, tls}`, `std::time::{Duration, SystemTime}` (with pure-integer UTC civil-calendar formatting so MIME links zero timezone/`tzdb`/`std::fs` overhead), `std::memory::cleansing::secure_zero`, `std::encoding::base64`, `std::crypto::legacy::Md5`, `std::random::os::OsRng`, `fmt::Describe`, `ops::Eq`).
 
 ---
 
 ## 1. Module Structure, Re-Exports & Pay-For-What-You-Use
 
 ```
-stdlib/std/net/smtp.cx              # facade: re-exports public types, SmtpConfig, SmtpClient, Message, send (Layer: os)
-stdlib/std/net/smtp/error.cx        # SmtpError, SmtpErrorKind, trust-boundary & DoS limits (Layer: os)
-stdlib/std/net/smtp/protocol.cx     # pure RFC 5321 reply/capability parser, CRLF injection checks, DotStuffer, QP/RFC2047 encoders (Layer: coll)
-stdlib/std/net/smtp/mime.cx         # Address, Attachment, MessageBuilder, Message, RFC 5322 Date/Message-ID, MIME tree & Base64 wrapping (Layer: os)
-stdlib/std/net/smtp/auth.cx         # Credentials (secure_zero on drop), PLAIN, LOGIN, CRAM-MD5 (RFC 2195 over Md5), XOAUTH2 (Layer: os)
-stdlib/std/net/smtp/client.cx       # SmtpConfig, TlsMode, SmtpClient, smtp::send, TcpStream/TlsStream framing & STARTTLS upgrade (Layer: os)
+stdlib/std/net/smtp.agni              # facade: re-exports public types, SmtpConfig, SmtpClient, Message, send (Layer: os)
+stdlib/std/net/smtp/error.agni        # SmtpError, SmtpErrorKind, trust-boundary & DoS limits (Layer: os)
+stdlib/std/net/smtp/protocol.agni     # pure RFC 5321 reply/capability parser, CRLF injection checks, DotStuffer, QP/RFC2047 encoders (Layer: coll)
+stdlib/std/net/smtp/mime.agni         # Address, Attachment, MessageBuilder, Message, RFC 5322 Date/Message-ID, MIME tree & Base64 wrapping (Layer: os)
+stdlib/std/net/smtp/auth.agni         # Credentials (secure_zero on drop), PLAIN, LOGIN, CRAM-MD5 (RFC 2195 over Md5), XOAUTH2 (Layer: os)
+stdlib/std/net/smtp/client.agni       # SmtpConfig, TlsMode, SmtpClient, smtp::send, TcpStream/TlsStream framing & STARTTLS upgrade (Layer: os)
 ```
 
 ### `std::net` Isolation & Linkage Contract
-- **`stdlib/std/net.cx` stays unchanged**: callers import `std::net::smtp` explicitly (matching `std::net::dns` and `std::http::websocket`).
+- **`stdlib/std/net.agni` stays unchanged**: callers import `std::net::smtp` explicitly (matching `std::net::dns` and `std::http::websocket`).
   - Programs using `std::net::{tcp, udp, tls}` or `std::http` link **zero** `std::net::smtp`, `std::crypto::legacy` (`Md5`), `std::encoding::base64`, or MIME symbols unless they import `std::net::smtp`.
-- **Pure `protocol.cx` (`Layer: coll`)**: reply parser, `EHLO` capability parser, header/command CRLF injection checks, RFC 2047 Q/B-encoding, Quoted-Printable encoder, and stateful `DotStuffer` carry zero socket, TLS, RNG, or clock dependencies — enabling standalone unit fuzzing and Release `-O2` codec/dot-stuffing benchmarks without OS I/O.
-- **No dynamic crypto guesswork**: `std::crypto::hmac::Algorithm` only provides SHA-256/384/512, whereas `std::crypto::legacy` provides `Md5` (`new`, `update`, `finish`, `reset`). `auth.cx` implements RFC 2104 HMAC-MD5 (64-byte block `ipad`/`opad` + `secure_zero` key wipe) cleanly over `std::crypto::legacy::Md5` so RFC 2195 `CRAM-MD5` is supported alongside `PLAIN`, `LOGIN`, and `XOAUTH2`.
+- **Pure `protocol.agni` (`Layer: coll`)**: reply parser, `EHLO` capability parser, header/command CRLF injection checks, RFC 2047 Q/B-encoding, Quoted-Printable encoder, and stateful `DotStuffer` carry zero socket, TLS, RNG, or clock dependencies — enabling standalone unit fuzzing and Release `-O2` codec/dot-stuffing benchmarks without OS I/O.
+- **No dynamic crypto guesswork**: `std::crypto::hmac::Algorithm` only provides SHA-256/384/512, whereas `std::crypto::legacy` provides `Md5` (`new`, `update`, `finish`, `reset`). `auth.agni` implements RFC 2104 HMAC-MD5 (64-byte block `ipad`/`opad` + `secure_zero` key wipe) cleanly over `std::crypto::legacy::Md5` so RFC 2195 `CRAM-MD5` is supported alongside `PLAIN`, `LOGIN`, and `XOAUTH2`.
 
 ---
 
@@ -57,7 +57,7 @@ pub fn SmtpError.with_detail(kind: SmtpErrorKind, detail: StringView): Self
 pub fn SmtpError.reply(kind: SmtpErrorKind, code: u16, enhanced: String?, detail: StringView): Self
 pub fn SmtpError.from_io(e: io::Error): Self         // .cancelled -> .cancelled, .timed_out -> .timed_out, else .io (preserving io_error)
 pub fn SmtpError.from_reason(r: context::Reason): Self // .cancelled -> .cancelled, .deadline_exceeded -> .timed_out
-// client.cx maps tls::TlsError -> SmtpError (.cancelled/.timed_out/.tls) so error.cx/protocol.cx/mime.cx stay TLS-free
+// client.agni maps tls::TlsError -> SmtpError (.cancelled/.timed_out/.tls) so error.agni/protocol.agni/mime.agni stay TLS-free
 ```
 
 ### 2.2 Trust-Boundary & DoS Limits
@@ -128,12 +128,12 @@ pub fn SmtpConfig.with_timeouts(self: Self, connect: Duration, command: Duration
 - **Secure defaults**:
   1. Unspecified `tls_mode` (`null`) chooses `.implicit` on port `465` and `.starttls_required` on all other ports (`587`, `25`, custom). `.starttls_opportunistic` and `.plaintext` always require explicit opt-in.
   2. `allow_insecure_auth` defaults to `false`: attempting `AUTH` when the active transport is unencrypted fails immediately with `.auth_failed` before sending any credentials on the wire.
-  3. `Credentials` rejects `NUL` (`0x00`) and all ASCII CTLs (`< 0x20`, `0x7F`) in `username`, `password`, and `access_token` (preventing `PLAIN`/`XOAUTH2` framing/command injection), re-validating at `AUTH` entrypoints in case public fields or state change. `Credentials` implements `drop fn` calling `std::memory::cleansing::secure_zero` on all stored credential bytes, AND `auth.cx`/`client.cx` encode SASL commands directly into `ArrayList<u8>` buffers wiped via `secure_zero` immediately after socket write (with zero un-wiped `String` copies).
+  3. `Credentials` rejects `NUL` (`0x00`) and all ASCII CTLs (`< 0x20`, `0x7F`) in `username`, `password`, and `access_token` (preventing `PLAIN`/`XOAUTH2` framing/command injection), re-validating at `AUTH` entrypoints in case public fields or state change. `Credentials` implements `drop fn` calling `std::memory::cleansing::secure_zero` on all stored credential bytes, AND `auth.agni`/`client.agni` encode SASL commands directly into `ArrayList<u8>` buffers wiped via `secure_zero` immediately after socket write (with zero un-wiped `String` copies).
   4. All `Duration` timeouts reject `<= Duration.from_nanos(0)` with `SmtpErrorKind.invalid_message`. All public structs (`SmtpConfig`, `Address`, `Attachment`, `Credentials`) re-validate their `pub` fields at `connect`/`send`/`build` entrypoints so post-construction field mutation cannot bypass validation.
 
 ---
 
-## 3. MIME Message Builder (`mime.cx`) & Injection Safety
+## 3. MIME Message Builder (`mime.agni`) & Injection Safety
 
 ### 3.1 Data Types & Fluent Builder
 
@@ -188,7 +188,7 @@ pub fn Message.raw_bytes(self: &Self): Slice<u8> from self               // Full
 ```
 
 ### 3.2 Validation, Header Serialization & `Bcc` Privacy Invariant
-1. **Injection & Trust-Boundary Defense (`build()` + `protocol.cx`)**:
+1. **Injection & Trust-Boundary Defense (`build()` + `protocol.agni`)**:
    - Rejects `CR` (`0x0D`), `LF` (`0x0A`), `NUL` (`0x00`), and **all ASCII control characters** (`< 0x20` or `0x7F`; HTAB `0x09` permitted only in `Subject` / custom header values, never in addresses/filenames/content-ids/domains) across `Address.email`, `Address.name`, `Subject`, `Attachment`, custom headers, `message_id`, and `ehlo_domain`.
    - Enforces `MAX_ATTACHMENT_BYTES` per attachment and `MAX_MESSAGE_BYTES` for final encoded MIME output (`.limit_exceeded`), plus re-validating every `pub` struct field at `build()` / `connect()` / `send()`.
    - Validates `Attachment.content_type` strictly as RFC 2045 `type/subtype` tokens (rejects `;` parameters, whitespace, CTLs), `Attachment.filename` (rejects `\`, `/`, `"`, CTL/NUL, `> 255` bytes; uses RFC 2231 `filename*` when non-ASCII), and `Attachment.content_id` (`local@domain` without `<`/`>`/whitespace/CTL/`"`/`\`).
@@ -242,7 +242,7 @@ pub fn send(ctx: &Context, cfg: &SmtpConfig, msg: &Message) fails SmtpError
    - Connects TCP via `TcpStream.connect_host(&op_ctx, host, port)` (`op_ctx = ctx.with_timeout(cfg.connect_timeout)`).
    - If `effective_tls_mode == .implicit`: binds `tcp.set_context(&op_ctx)`, upgrades via `tls_ctx.connect(host, move tcp)`, clears context, then reads initial `220` greeting under `command_timeout`.
    - Otherwise: reads plaintext `220` greeting first.
-2. **Multi-line reply parser (`protocol.cx`)**:
+2. **Multi-line reply parser (`protocol.agni`)**:
    - Reads CRLF-delimited lines capped at `MAX_REPLY_LINE_BYTES` and `MAX_REPLY_LINES`.
    - Validates 3 ASCII digits at `[0..3]`; accepts both `XYZ text` AND bare 3-digit `XYZ` final lines (RFC 5321 §4.2.1), while enforcing identical 3-digit reply code across every `XYZ-` continuation line and the terminating line (mismatched codes -> `.protocol` + close).
    - Rejects embedded `NUL` or bare `LF`/`CR` inside a line. Parses optional RFC 3463 enhanced status code (`X.Y.Z`) cleanly.
@@ -250,7 +250,7 @@ pub fn send(ctx: &Context, cfg: &SmtpConfig, msg: &Message) fails SmtpError
    - Validates `ehlo_domain` has no whitespace/CTLs/NUL/`<`/`>`.
    - Sends `EHLO <domain>\r\n`, parses `250-` keywords case-insensitively: `STARTTLS`, `AUTH <mechs...>`, `SIZE [max]`, `8BITMIME`, `PIPELINING`, `SMTPUTF8`.
    - Only if `EHLO` fails with `500`/`502` AND `tls_mode != .starttls_required` AND `cfg.allow_helo_fallback`, falls back to `HELO <domain>\r\n` with empty capabilities.
-4. **STARTTLS Upgrade & CVE-2011-0411 Defense (`client.cx`)**:
+4. **STARTTLS Upgrade & CVE-2011-0411 Defense (`client.agni`)**:
    - For `.starttls_required`: if server lacks `STARTTLS` capability -> `.tls` (`"server does not advertise STARTTLS"`), abort before auth/mail.
    - Sends `STARTTLS\r\n`, reads `220` reply.
    - **Pre-STARTTLS response injection guard (CVE-2011-0411)**: strictly verifies the client's plaintext `rx_buf` has **zero unread bytes** (`rx_pos == rx_len`) AND confirms no pipelined plaintext bytes are waiting in the kernel socket (`read_ready()` + `peek()`); any trailing buffered/queued bytes after `220 Ready to start TLS\r\n` immediately poison/close the connection and return `SmtpErrorKind.tls`.
@@ -265,7 +265,7 @@ pub fn send(ctx: &Context, cfg: &SmtpConfig, msg: &Message) fails SmtpError
    - Issues `MAIL FROM:<addr>` (appending ` SIZE=<wire_len>` if advertised, ` BODY=8BITMIME` if non-ASCII/8-bit and `8BITMIME` advertised, ` SMTPUTF8` if non-ASCII envelope/headers require `SMTPUTF8` and advertised, failing `.invalid_message` if required `SMTPUTF8` is not advertised).
    - Issues `RCPT TO:<addr>` for every recipient (`To` + `Cc` + `Bcc`). Partial `RCPT TO` rejection issues `RSET` (best-effort) so connection remains clean before returning `.permanent_reply`/`.transient_reply`.
    - Issues `DATA\r\n`, expects `354`.
-   - Streams `msg.raw_bytes()` through `DotStuffer` in fixed `16 KiB` write chunks (`protocol.cx`):
+   - Streams `msg.raw_bytes()` through `DotStuffer` in fixed `16 KiB` write chunks (`protocol.agni`):
      - Tracks `line_start: bool` (initialized `true` at byte 0) and `prev_cr: bool` across arbitrary chunk boundaries.
      - Normalizes bare `\n` and bare `\r` into `\r\n`, emits `..` whenever `.` occurs at `line_start == true` (including byte index `0` and immediately following `\r\n` split across chunks!).
      - Appends terminating `\r\n.\r\n` (or `.\r\n` if output already ended at `\r\n`) and flushes before reading final `250` reply.
@@ -300,8 +300,8 @@ pub fn send(ctx: &Context, cfg: &SmtpConfig, msg: &Message) fails SmtpError
      - Thread cancels `CancelSource` mid-`DATA` body -> returns `.cancelled` in `< 50 ms` (scaled via `CRUX_TEST_SCALE_PCT`); client marked poisoned/closed and subsequent `send`/`noop` return `.closed`.
 3. **Compiler, Cross-Target & Pay-For-What-You-Use Gates (`test_std_net_smtp_pay_for_what_you_use_doc_and_targets`)**:
    - `python scripts/gen_std_index.py --check`
-   - `cruxc check` across `windows-x64`, `linux-x64`, `macos-arm64` (`--doc-check` reports zero `smtp` diagnostics) + `--emit-obj` cross-compile + `cruxc doc` on `error.cx`, `protocol.cx`, `auth.cx`.
-   - LLVM IR check verifying `std::net` UDP programs import zero `std_net_smtp` / `hmac_md5` / `DotStuffer` / `std_crypto_legacy` symbols (`stdlib/std/net.cx` untouched).
+   - `cruxc check` across `windows-x64`, `linux-x64`, `macos-arm64` (`--doc-check` reports zero `smtp` diagnostics) + `--emit-obj` cross-compile + `cruxc doc` on `error.agni`, `protocol.agni`, `auth.agni`.
+   - LLVM IR check verifying `std::net` UDP programs import zero `std_net_smtp` / `hmac_md5` / `DotStuffer` / `std_crypto_legacy` symbols (`stdlib/std/net.agni` untouched).
 
 ### 5.2 Release `-O2` Benchmarks (`cruxc build --release`, Windows x64)
 Measured warm steady-state Release `-O2` numbers:

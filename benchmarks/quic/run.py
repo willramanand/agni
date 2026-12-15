@@ -96,7 +96,7 @@ def main() -> int:
         ext = ".exe" if os.name == "nt" else ""
         crux_exe = Path(tmp) / f"crux_bench{ext}"
         b = subprocess.run(
-            [str(cruxc), "build", str(BENCH_DIR / "crux_bench.cx"), "--release", "-o", str(crux_exe)],
+            [str(cruxc), "build", str(BENCH_DIR / "crux_bench.agni"), "--release", "-o", str(crux_exe)],
             cwd=str(ROOT),
             capture_output=True,
             text=True,

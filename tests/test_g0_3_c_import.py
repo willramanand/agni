@@ -1,7 +1,7 @@
 """Tests for G0.3 Phase 1: C header interop core engine (confinement, pkg-config, Tier 1 + clang fallback, request-keyed cache).
 
 Usage:
-  python -I tests/test_g0_3_c_import.py [clynx.exe] [clynxc.exe] [-v]
+  python -I tests/test_g0_3_c_import.py [agni.exe] [agnic.exe] [-v]
 """
 from __future__ import annotations
 
@@ -22,29 +22,29 @@ HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
 
 
 def pop_tool_args() -> tuple[Path, Path]:
-    clynx = REPO / "build-release" / f"clynx{EXE}"
-    clynxc = REPO / "build-release" / f"clynxc{EXE}"
+    agni = REPO / "build-release" / f"agni{EXE}"
+    agnic = REPO / "build-release" / f"agnic{EXE}"
     rest: list[str] = []
     pos: list[str] = []
     for arg in sys.argv[1:]:
-        if not arg.startswith("-") and (arg.endswith(f"clynx{EXE}") or arg.endswith(f"clynxc{EXE}") or Path(arg).is_file()):
+        if not arg.startswith("-") and (arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()):
             pos.append(arg)
         else:
             rest.append(arg)
     if len(pos) >= 1:
-        clynx = Path(pos[0])
+        agni = Path(pos[0])
     if len(pos) >= 2:
-        clynxc = Path(pos[1])
+        agnic = Path(pos[1])
     sys.argv = [sys.argv[0], *rest]
-    return clynx.resolve(), clynxc.resolve()
+    return agni.resolve(), agnic.resolve()
 
 
-CLYNX_BIN, CLYNXC_BIN = pop_tool_args()
+AGNI_BIN, AGNIC_BIN = pop_tool_args()
 
 
 def find_clang() -> str:
     for candidate in (
-        os.environ.get("CLYNX_CLANG", ""),
+        os.environ.get("AGNI_CLANG", ""),
         os.environ.get("CRUX_CLANG", ""),
         "C:/Program Files/LLVM/bin/clang.exe" if os.name == "nt" else "clang",
         "clang",
@@ -127,7 +127,7 @@ class G03CImportTests(unittest.TestCase):
         if env:
             merged.update(env)
         return subprocess.run(
-            [str(CLYNX_BIN), "bind-c", *args],
+            [str(AGNI_BIN), "bind-c", *args],
             capture_output=True,
             text=True,
             env=merged,
@@ -261,7 +261,7 @@ class G03CImportTests(unittest.TestCase):
             self.assertIn("PKG0001", res.stderr)
 
         # Valid pkg-config flags propagate -I and -D cleanly (including under --confine)!
-        out_cx = work / "pkg_ok.cx"
+        out_cx = work / "pkg_ok.agni"
         ok = self.run_bind(
             [
                 "--cimport",
@@ -308,7 +308,7 @@ class G03CImportTests(unittest.TestCase):
             ("libclang", []),
             ("clang-ast-fallback", ["--force-clang-fallback", "--clang-bin", CLANG_BIN]),
         ):
-            out_win = work / f"demo_{mode_name}_win.cx"
+            out_win = work / f"demo_{mode_name}_win.agni"
             res_win = self.run_bind([
                 "--cimport",
                 *extra_args,
@@ -338,11 +338,11 @@ class G03CImportTests(unittest.TestCase):
             self.assertIn("helper_inline: no external linkage (static / inline)", cx_text)
             self.assertIn("DEMO_MUL: function-like macros are not bound", cx_text)
 
-            # Verify emitted Clynx code compiles cleanly with clynxc.exe + caller unsafe call!
+            # Verify emitted Agni code compiles cleanly with agnic.exe + caller unsafe call!
             mod_root = work / f"mod_{mode_name}"
             (mod_root / "c").mkdir(parents=True, exist_ok=True)
-            (mod_root / "c" / "demo.cx").write_text(cx_text, encoding="utf-8")
-            caller = mod_root / "caller.cx"
+            (mod_root / "c" / "demo.agni").write_text(cx_text, encoding="utf-8")
+            caller = mod_root / "caller.agni"
             caller.write_text(
                 "module test_caller;\n"
                 "import std::ffi::CStr;\n"
@@ -356,15 +356,15 @@ class G03CImportTests(unittest.TestCase):
                 encoding="utf-8",
             )
             chk = subprocess.run(
-                [str(CLYNXC_BIN), "check", "--module-root", str(mod_root), str(caller)],
+                [str(AGNIC_BIN), "check", "--module-root", str(mod_root), str(caller)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(chk.returncode, 0, f"{mode_name} clynxc check failed:\n{chk.stdout}\n{chk.stderr}")
+            self.assertEqual(chk.returncode, 0, f"{mode_name} agnic check failed:\n{chk.stdout}\n{chk.stderr}")
 
             # Verify Linux target emits c_uint enum (LP64 default).
-            out_lin = work / f"demo_{mode_name}_lin.cx"
+            out_lin = work / f"demo_{mode_name}_lin.agni"
             res_lin = self.run_bind([
                 "--cimport",
                 *extra_args,
@@ -377,8 +377,8 @@ class G03CImportTests(unittest.TestCase):
             self.assertEqual(res_lin.returncode, 0, res_lin.stderr)
             self.assertIn("pub c enum Mode: c_uint", out_lin.read_text(encoding="utf-8"))
 
-        # Automatic fallback when CLYNX_LIBCLANG points to a missing library in --cimport mode!
-        auto_out = work / "demo_auto_fb.cx"
+        # Automatic fallback when AGNI_LIBCLANG points to a missing library in --cimport mode!
+        auto_out = work / "demo_auto_fb.agni"
         auto_res = self.run_bind(
             [
                 "--cimport",
@@ -389,7 +389,7 @@ class G03CImportTests(unittest.TestCase):
                 "--caller-dir", str(work),
                 "--out", str(auto_out),
             ],
-            env={"CLYNX_LIBCLANG": str(work / f"does_not_exist_libclang{EXE}")},
+            env={"AGNI_LIBCLANG": str(work / f"does_not_exist_libclang{EXE}")},
         )
         self.assertEqual(auto_res.returncode, 0, auto_res.stderr)
         self.assertIn('pub const DEMO_VER: CStr = c"1.3.1";', auto_out.read_text(encoding="utf-8"))
@@ -397,7 +397,7 @@ class G03CImportTests(unittest.TestCase):
     def test_request_keyed_cache_hit_and_invalidation(self) -> None:
         work = self.tmp_root / "req_cache"
         inc = work / "inc"
-        cache_dir = work / ".clynx" / "cimport"
+        cache_dir = work / ".agni" / "cimport"
         inc.mkdir(parents=True)
         (inc / "sub.h").write_text("#define CACHE_VAL 10\n", encoding="utf-8")
         (inc / "top.h").write_text('#include "sub.h"\nint top_fn(void);\n', encoding="utf-8")
@@ -414,7 +414,7 @@ class G03CImportTests(unittest.TestCase):
         # 1. Cold run generates <target>-<req_hash>.{cx,manifest.toml}
         r1 = self.run_bind(base_args)
         self.assertEqual(r1.returncode, 0, r1.stderr)
-        cx_files = list(cache_dir.glob(f"{HOST_TARGET}-*.cx"))
+        cx_files = list(cache_dir.glob(f"{HOST_TARGET}-*.agni"))
         man_files = list(cache_dir.glob(f"{HOST_TARGET}-*.manifest.toml"))
         self.assertEqual(len(cx_files), 1)
         self.assertEqual(len(man_files), 1)
@@ -438,7 +438,7 @@ class G03CImportTests(unittest.TestCase):
         self.assertNotIn("is up to date", r3.stdout)
         self.assertIn("pub const CACHE_VAL: c_int = 22;", cx_path.read_text(encoding="utf-8"))
 
-        # 4. Tampered .cx file fails output digest check and triggers clean regeneration.
+        # 4. Tampered .agni file fails output digest check and triggers clean regeneration.
         cx_path.write_text("// tampered output\n", encoding="utf-8")
         r4 = self.run_bind(base_args)
         self.assertEqual(r4.returncode, 0, r4.stderr)
@@ -450,7 +450,7 @@ class G03CImportTests(unittest.TestCase):
         (inc / "cafe_top.h").write_text('#include "sub_café.h"\n', encoding="utf-8")
         for extra in ([], ["--force-clang-fallback", "--clang-bin", CLANG_BIN]):
             tag = "fb" if extra else "lc"
-            out_uc = uncache_dir / f"uc_{tag}.cx"
+            out_uc = uncache_dir / f"uc_{tag}.agni"
             out_uc.parent.mkdir(parents=True, exist_ok=True)
             res_uc = self.run_bind([
                 "--cimport",

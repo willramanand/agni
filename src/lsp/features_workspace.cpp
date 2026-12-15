@@ -192,7 +192,7 @@ void Server::set_folders(const Json& params) {
         folders.push_back(folder);
     }
     if (dropped) {
-        show_message(2, "Clynx language server: indexing the first " +
+        show_message(2, "Agni language server: indexing the first " +
                             std::to_string(max_workspace_folders) + " workspace folders; " +
                             std::to_string(dropped) + " more are not indexed");
     }
@@ -227,7 +227,7 @@ void Server::did_change_workspace_folders(const Json& params) {
         folders.push_back(folder);
     });
     if (dropped) {
-        show_message(2, "Clynx language server: indexing the first " +
+        show_message(2, "Agni language server: indexing the first " +
                             std::to_string(max_workspace_folders) + " workspace folders; " +
                             std::to_string(dropped) + " more are not indexed");
     }

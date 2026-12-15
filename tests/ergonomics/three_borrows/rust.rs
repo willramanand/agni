@@ -1,5 +1,5 @@
 // Reference twin (not built in CI). Rust needs a lifetime parameter on the context struct;
-// Crux's `ref struct` (natural.cx) would not. Reading `world.events` between two passes while
+// Crux's `ref struct` (natural.agni) would not. Reading `world.events` between two passes while
 // `ctx` is still used later is E0502 in Rust as well (one struct value keeps all its loans).
 #[derive(Clone, Copy)]
 struct Vec2 { x: f32, y: f32 }

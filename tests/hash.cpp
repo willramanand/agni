@@ -7,7 +7,7 @@
 //                                 point; file_fingerprint == fingerprint
 //   secret <scratch dir>          create / reuse / regenerate / refusals / concurrent creation
 //   refused <key file>            cache_secret must refuse the (linked) location
-//   deep <entry.cx>               one line per unit: `<module> <deep hash> <import>,...`; then
+//   deep <entry.agni>               one line per unit: `<module> <deep hash> <import>,...`; then
 //                                 index independence + cycle refusal (`ok ...` lines)
 //   manifest <scratch dir>        D40 manifest format / bounds / MAC, retention (D60), object
 //                                 store get / put guards (P1c 14b)
@@ -867,11 +867,11 @@ InputManifest sample_input() {
     m.cgu_manifest = test_key(2);
     m.cgu_count = 7;
     m.executable = test_key(3);
-    m.files.push_back({"main.cx", 120, test_key(4)});
-    m.files.push_back({std::string("dir/with\nnewline 3:x.cx"), 0, test_key(5)});
-    m.files.push_back({"big.cx", object_size_limit, test_key(6)});
+    m.files.push_back({"main.agni", 120, test_key(4)});
+    m.files.push_back({std::string("dir/with\nnewline 3:x.agni"), 0, test_key(5)});
+    m.files.push_back({"big.agni", object_size_limit, test_key(6)});
     m.probes.push_back({InputProbe::Exists, "dep.crn", "", "0"});
-    m.probes.push_back({InputProbe::Canonical, "a/../b.cx", "", "C:/b.cx"});
+    m.probes.push_back({InputProbe::Canonical, "a/../b.agni", "", "C:/b.agni"});
     m.probes.push_back({InputProbe::Equivalent, "x", "y", "1"});
     m.probes.push_back({InputProbe::WeaklyCanonical, "", "", "!"});
     return m;
@@ -918,22 +918,22 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     const auto hex = [](unsigned char i) { return to_hex(test_key(i)); };
     const std::string head =
         "context " + hex(1) + "\noutput 3:abc\ncgus " + hex(2) + " 1\nexe " + hex(3) + '\n';
-    const std::string file = "file " + hex(4) + " 5 7:main.cx\n";
+    const std::string file = "file " + hex(4) + " 5 7:main.agni\n";
     std::string upper = hex(4);
     upper[0] = 'A';
     const std::vector<std::pair<std::string, std::string>> grammar{
         {"no files", head + "end\n"},
         {"no end", head + file},
         {"end twice", head + file + "end\nend\n"},
-        {"field longer than the rest", head + "file " + hex(4) + " 5 999:main.cx\nend\n"},
-        {"field shorter than its bytes", head + "file " + hex(4) + " 5 6:main.cx\nend\n"},
-        {"leading zero size", head + "file " + hex(4) + " 05 7:main.cx\nend\n"},
-        {"negative size", head + "file " + hex(4) + " -5 7:main.cx\nend\n"},
+        {"field longer than the rest", head + "file " + hex(4) + " 5 999:main.agni\nend\n"},
+        {"field shorter than its bytes", head + "file " + hex(4) + " 5 6:main.agni\nend\n"},
+        {"leading zero size", head + "file " + hex(4) + " 05 7:main.agni\nend\n"},
+        {"negative size", head + "file " + hex(4) + " -5 7:main.agni\nend\n"},
         {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(object_size_limit + 1) +
-                               " 7:main.cx\nend\n"},
+                               " 7:main.agni\nend\n"},
         {"field length over 2^40",
          head + "file " + hex(4) + " 5 " + std::to_string(object_size_limit + 1) + ":x\nend\n"},
-        {"upper-case hex", head + "file " + upper + " 5 7:main.cx\nend\n"},
+        {"upper-case hex", head + "file " + upper + " 5 7:main.agni\nend\n"},
         {"cgu count over the entry limit", "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) +
                                                ' ' + std::to_string(manifest_entry_limit + 1) +
                                                "\nexe " + hex(3) + '\n' + file + "end\n"},
@@ -941,7 +941,7 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"file after probe", head + file + "probe e 1:a 0: 1:0\n" + file + "end\n"},
         {"unknown probe kind", head + file + "probe z 1:a 0: 1:0\nend\n"},
         {"probe missing field", head + file + "probe e 1:a 0:\nend\n"},
-        {"carriage return", head + "file " + hex(4) + " 5 7:main.cx\r\nend\n"},
+        {"carriage return", head + "file " + hex(4) + " 5 7:main.agni\r\nend\n"},
         {"unknown record", head + file + "obj 1:a\nend\n"},
         {"missing exe",
          "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) + " 1\n" + file + "end\n"},
@@ -983,17 +983,17 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     require(!read_input_manifest(secret, directory / "dir", bound), "input: directory refused");
     require(!read_input_manifest(secret, directory / "missing", bound), "input: missing");
     // Probe replay answers what the loader recorded.
-    write_bytes(directory / "a.cx", "x");
+    write_bytes(directory / "a.agni", "x");
     const auto bytes = [](const fs::path& p) { return probe_path_bytes(p); };
-    require(evaluate_probe({InputProbe::Exists, bytes(directory / "a.cx"), "", ""}) == "1" &&
-                evaluate_probe({InputProbe::Exists, bytes(directory / "b.cx"), "", ""}) == "0" &&
+    require(evaluate_probe({InputProbe::Exists, bytes(directory / "a.agni"), "", ""}) == "1" &&
+                evaluate_probe({InputProbe::Exists, bytes(directory / "b.agni"), "", ""}) == "0" &&
                 evaluate_probe({InputProbe::Regular, bytes(directory / "dir"), "", ""}) == "0" &&
                 evaluate_probe({InputProbe::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
-                evaluate_probe({InputProbe::Equivalent, bytes(directory / "a.cx"),
-                                bytes(directory / "dir/../a.cx"), ""}) == "1" &&
-                evaluate_probe({InputProbe::Canonical, bytes(directory / "dir/../a.cx"), "", ""}) ==
-                    bytes(fs::canonical(directory / "a.cx")) &&
-                evaluate_probe({InputProbe::Canonical, bytes(directory / "b.cx"), "", ""}) == "!",
+                evaluate_probe({InputProbe::Equivalent, bytes(directory / "a.agni"),
+                                bytes(directory / "dir/../a.agni"), ""}) == "1" &&
+                evaluate_probe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "", ""}) ==
+                    bytes(fs::canonical(directory / "a.agni")) &&
+                evaluate_probe({InputProbe::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
             "probe replay");
     fs::remove_all(directory);
     std::cout << "ok input manifest format: " << text.size() << " bytes, " << grammar.size()
@@ -1348,7 +1348,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     {
         Program prog;
         auto unit_ptr = std::make_unique<Unit>();
-        unit_ptr->storage = std::make_unique<Source>(Source{"m.cx", "module m;\n", {}});
+        unit_ptr->storage = std::make_unique<Source>(Source{"m.agni", "module m;\n", {}});
         unit_ptr->source = unit_ptr->storage.get();
         unit_ptr->module.name = "m";
         prog.units.push_back(std::move(unit_ptr));
@@ -1464,7 +1464,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
     const auto base = compute_split_surface_hash("decl v1", "layout v1", "borrow v1", "inline v1");
     const Digest upstream_key = test_key(50);
-    const Source imp_src{"importer.cx", "module importer;\nimport up;\n", {}};
+    const Source imp_src{"importer.agni", "module importer;\nimport up;\n", {}};
 
     const uint8_t m_decl = surface_facet_mask(SurfaceFacet::Decl);
     const uint8_t m_layout = surface_facet_mask(SurfaceFacet::Layout);
@@ -2051,7 +2051,7 @@ int stat_index_tests(const fs::path& scratch) {
     const Digest secret = hash_bytes("stat-index-unit-test-secret");
     // 1. Format / parse round-trip and untrusted-input mitigations.
     const StatIndexEntry sample{
-        "/tmp/sample.cx",
+        "/tmp/sample.agni",
         FileStatMeta{42, 1001, 0, 123, 1700000000000000000LL, 1700000000000000123LL},
         hash_bytes("abc"), product_digest(secret, "abc")};
     const auto formatted = format_stat_index(secret, {sample});
@@ -2088,7 +2088,7 @@ int stat_index_tests(const fs::path& scratch) {
     }
     // 2. Live StatIndex: racily-clean guard, persisted hit, same-size modification invalidation,
     //    and bypass mode.
-    const fs::path target = scratch / "input.cx";
+    const fs::path target = scratch / "input.agni";
     const fs::path index_file = scratch / "stat-index.v1";
     write_bytes(target, "hello");
     {
@@ -2257,34 +2257,34 @@ int stdlib_cache_tests(const fs::path& scratch) {
         require(!cache.materialize_object(cgu_key, scratch / "dest_bad3.o").has_value(),
                 "stdlib-cache: tampered .sha accepted");
     }
-    // 3. Env & flag disabling + CLYNX_STD_CACHE_MAX_MIB parsing (0, invalid, valid, > 1 TiB).
+    // 3. Env & flag disabling + AGNI_STD_CACHE_MAX_MIB parsing (0, invalid, valid, > 1 TiB).
     require(!resolve_stdlib_cache_dir(true, false).has_value(),
             "stdlib-cache: must disable under --no-incremental");
     require(!resolve_stdlib_cache_dir(false, true).has_value(),
             "stdlib-cache: must disable under --verify-incremental");
     {
-        const auto saved_clynx = environment_value("CLYNX_STD_CACHE_MAX_MIB");
+        const auto saved_agni = environment_value("AGNI_STD_CACHE_MAX_MIB");
         const auto saved_crux = environment_value("CRUX_STD_CACHE_MAX_MIB");
         set_env_var("CRUX_STD_CACHE_MAX_MIB", nullptr);
-        set_env_var("CLYNX_STD_CACHE_MAX_MIB", nullptr);
+        set_env_var("AGNI_STD_CACHE_MAX_MIB", nullptr);
         require(resolve_stdlib_cache_max_bytes() == std_cache_default_max_bytes,
                 "stdlib-cache: unset MAX_MIB must return default");
-        set_env_var("CLYNX_STD_CACHE_MAX_MIB", "0");
+        set_env_var("AGNI_STD_CACHE_MAX_MIB", "0");
         require(resolve_stdlib_cache_max_bytes() == 0,
                 "stdlib-cache: MAX_MIB=0 must disable cap (unlimited)");
-        set_env_var("CLYNX_STD_CACHE_MAX_MIB", "16");
+        set_env_var("AGNI_STD_CACHE_MAX_MIB", "16");
         require(resolve_stdlib_cache_max_bytes() == (uint64_t{16} << 20),
                 "stdlib-cache: MAX_MIB=16 must return 16 MiB");
-        set_env_var("CLYNX_STD_CACHE_MAX_MIB", "1048576"); // exactly 1 TiB (allowed upper bound)
+        set_env_var("AGNI_STD_CACHE_MAX_MIB", "1048576"); // exactly 1 TiB (allowed upper bound)
         require(resolve_stdlib_cache_max_bytes() == (uint64_t{1048576} << 20),
                 "stdlib-cache: MAX_MIB=1048576 (1 TiB) must succeed");
         for (const char* bad : {"abc", "-5", "1048577", "99999999999999999999", "016"}) {
-            set_env_var("CLYNX_STD_CACHE_MAX_MIB", bad);
+            set_env_var("AGNI_STD_CACHE_MAX_MIB", bad);
             require(resolve_stdlib_cache_max_bytes() == std_cache_default_max_bytes,
                     std::string("stdlib-cache: invalid/over-1TiB MAX_MIB '") + bad +
                         "' must fall back to default");
         }
-        set_env_var("CLYNX_STD_CACHE_MAX_MIB", saved_clynx ? saved_clynx->c_str() : nullptr);
+        set_env_var("AGNI_STD_CACHE_MAX_MIB", saved_agni ? saved_agni->c_str() : nullptr);
         set_env_var("CRUX_STD_CACHE_MAX_MIB", saved_crux ? saved_crux->c_str() : nullptr);
     }
     // 3b. Phase 4B stdlib bundle metadata MAC & key checks.
@@ -2843,7 +2843,7 @@ int daemon_tests(const fs::path& scratch) {
         st_in.rss_mib = 99;
         st_in.cache_entries = 128;
         st_in.build_id = "build-abc-123";
-        st_in.endpoint = "\\\\.\\pipe\\clynx-daemon-test";
+        st_in.endpoint = "\\\\.\\pipe\\agni-daemon-test";
 
         const auto encoded_payload = encode_status_resp(st_in);
         require(encoded_payload.has_value(), "daemon: encode StatusResp payload");
@@ -2883,8 +2883,8 @@ int daemon_tests(const fs::path& scratch) {
         req_in.stdout_tty = false;
         req_in.stderr_tty = true;
         req_in.cwd = "C:/work/proj";
-        req_in.argv = {"cruxc", "build", "main.cx", "-o", "app.exe"};
-        req_in.env = {{"PATH", "/usr/bin"}, {"CLYNX_STD_CACHE", "1"}};
+        req_in.argv = {"cruxc", "build", "main.agni", "-o", "app.exe"};
+        req_in.env = {{"PATH", "/usr/bin"}, {"AGNI_STD_CACHE", "1"}};
 
         const auto payload = encode_compile_req(req_in);
         require(payload.has_value(), "daemon: encode CompileReq payload");
@@ -3076,8 +3076,8 @@ int daemon_tests(const fs::path& scratch) {
         const std::string addr = daemon_endpoint_address("build-id-1", fake_exe);
         require(!addr.empty(), "daemon: endpoint address non-empty");
 #ifdef _WIN32
-        require(addr.rfind("\\\\.\\pipe\\clynx-daemon-", 0) == 0,
-                "daemon: Windows endpoint must be a named pipe under \\\\.\\pipe\\clynx-daemon-");
+        require(addr.rfind("\\\\.\\pipe\\agni-daemon-", 0) == 0,
+                "daemon: Windows endpoint must be a named pipe under \\\\.\\pipe\\agni-daemon-");
 #else
         require(addr.find("daemon-") != std::string::npos && addr.ends_with(".sock"),
                 "daemon: POSIX endpoint must end with .sock");
@@ -3090,18 +3090,18 @@ int daemon_tests(const fs::path& scratch) {
             std::vector<const char*> vec(args);
             return daemon_should_bypass(static_cast<int>(vec.size()), vec.data());
         };
-        require(!bypassed({"cruxc", "build", "main.cx", "-o", "app.exe"}),
+        require(!bypassed({"cruxc", "build", "main.agni", "-o", "app.exe"}),
                 "daemon: normal build must not bypass");
-        require(!bypassed({"cruxc", "check", "main.cx"}), "daemon: normal check must not bypass");
-        require(bypassed({"cruxc", "build", "main.cx", "--no-daemon"}),
+        require(!bypassed({"cruxc", "check", "main.agni"}), "daemon: normal check must not bypass");
+        require(bypassed({"cruxc", "build", "main.agni", "--no-daemon"}),
                 "daemon: --no-daemon must bypass");
-        require(bypassed({"cruxc", "build", "main.cx", "--no-incremental"}),
+        require(bypassed({"cruxc", "build", "main.agni", "--no-incremental"}),
                 "daemon: --no-incremental must bypass");
-        require(bypassed({"cruxc", "build", "main.cx", "--verify-incremental"}),
+        require(bypassed({"cruxc", "build", "main.agni", "--verify-incremental"}),
                 "daemon: --verify-incremental must bypass");
-        require(bypassed({"cruxc", "build", "main.cx", "--emit-llvm"}),
+        require(bypassed({"cruxc", "build", "main.agni", "--emit-llvm"}),
                 "daemon: --emit-llvm must bypass");
-        require(bypassed({"cruxc", "build", "main.cx", "--dump-ast"}),
+        require(bypassed({"cruxc", "build", "main.agni", "--dump-ast"}),
                 "daemon: --dump-* must bypass");
         require(bypassed({"cruxc", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
         require(bypassed({"cruxc", "--daemon-status"}), "daemon: --daemon-status must bypass");
@@ -3109,7 +3109,7 @@ int daemon_tests(const fs::path& scratch) {
         require(bypassed({"cruxc", "--help"}), "daemon: --help must bypass");
         require(bypassed({"cruxc", "--version"}), "daemon: --version must bypass");
         require(bypassed({"cruxc", "--lsp"}), "daemon: --lsp must bypass");
-        require(bypassed({"cruxc", "run", "main.cx"}), "daemon: run must bypass");
+        require(bypassed({"cruxc", "run", "main.agni"}), "daemon: run must bypass");
         require(bypassed({"cruxc", "check", "-"}), "daemon: stdin - must bypass");
     }
 
@@ -3150,7 +3150,7 @@ int daemon_tests(const fs::path& scratch) {
     //    outside the racy window with identical byte length.
     {
         fs::create_directories(scratch);
-        const fs::path dep_path = scratch / "midbuild_dep.cx";
+        const fs::path dep_path = scratch / "midbuild_dep.agni";
         const std::string orig_text = "module dep;\npub fn val(): i32 { return 11; }\n";
         const std::string race_text = "module dep;\npub fn val(): i32 { return 99; }\n";
         require(orig_text.size() == race_text.size(), "daemon-b1: same-size fixture");
@@ -3162,7 +3162,7 @@ int daemon_tests(const fs::path& scratch) {
 
         Program prog;
         Source root_src;
-        root_src.path = (scratch / "midbuild_main.cx").string();
+        root_src.path = (scratch / "midbuild_main.agni").string();
         auto root = std::make_unique<Unit>();
         root->source = &root_src;
         root->module.name = "app";
@@ -3201,7 +3201,7 @@ int daemon_tests(const fs::path& scratch) {
             "store");
 
         // Also verify daemon_validate_warm_program rejects the populated entry now that
-        // dep.cx has changed on disk (ctime/digest drift).
+        // dep.agni has changed on disk (ctime/digest drift).
         require(!daemon_validate_warm_program(entry, size_t{1024} * 1024, 1),
                 "daemon-b1: daemon_validate_warm_program must reject drifted non-root file");
 
@@ -3253,10 +3253,10 @@ int daemon_tests(const fs::path& scratch) {
                 "daemon-p6b: pool slots 0..3 must have distinct endpoint keys");
 
         const auto req_merged =
-            build_daemon_compile_req({"cruxc", "build", "main.cx", "--daemon", "-o", "app.exe"},
+            build_daemon_compile_req({"cruxc", "build", "main.agni", "--daemon", "-o", "app.exe"},
                                      {{"CRUX_INTERNAL_NOOP_CHECKED", "miss"},
-                                      {"CLYNX_COLOR", "never"},
-                                      {"CLYNX_DAEMON", "1"}},
+                                      {"AGNI_COLOR", "never"},
+                                      {"AGNI_DAEMON", "1"}},
                                      true);
         require(!req_merged.stdin_tty && !req_merged.stdout_tty && !req_merged.stderr_tty,
                 "daemon-p6b: capture_stdio must clear tty flags");
@@ -3268,15 +3268,15 @@ int daemon_tests(const fs::path& scratch) {
             if (ek == "CRUX_INTERNAL_NOOP_CHECKED" && ev == "miss") {
                 saw_noop = true;
             }
-            if (ek == "CLYNX_COLOR" && ev == "never") {
+            if (ek == "AGNI_COLOR" && ev == "never") {
                 saw_color = true;
             }
-            if (ek == "CLYNX_DAEMON") {
+            if (ek == "AGNI_DAEMON") {
                 saw_daemon = true;
             }
         }
         require(saw_noop && saw_color && !saw_daemon,
-                "daemon-p6b: env overrides must merge forwarded keys and filter CLYNX_DAEMON");
+                "daemon-p6b: env overrides must merge forwarded keys and filter AGNI_DAEMON");
 
         // Non-blocking STATUS test against a live in-process daemon_serve server.
         const std::string unique_bid = fingerprint(
@@ -3326,7 +3326,7 @@ int daemon_tests(const fs::path& scratch) {
         std::atomic<bool> compile_ok{false};
         std::thread client_thread([&]() {
             DaemonCompileReq creq;
-            creq.argv = {"cruxc", "check", "main.cx"};
+            creq.argv = {"cruxc", "check", "main.agni"};
             compile_ok.store(
                 daemon_try_compile(unique_bid, fake_exe, creq, compile_resp, false, 0));
         });
@@ -3787,7 +3787,7 @@ int std_snapshot_tests(const fs::path& scratch) {
     const Digest secret = hash_bytes("std-snapshot-unit-test-secret");
     const fs::path fake_std = scratch / "std_root";
     fs::create_directories(fake_std / "std");
-    const fs::path unit_file = fake_std / "std" / "sample.cx";
+    const fs::path unit_file = fake_std / "std" / "sample.agni";
     const std::string src_text =
         "module std::sample;\npub fn add(a: i32, b: i32): i32 { return a + b; }\n"
         "ref struct S<ref T: Copy> { x: T; }\n"
@@ -3804,7 +3804,7 @@ int std_snapshot_tests(const fs::path& scratch) {
 
     // Build a real checked Program containing a user root unit (index 0) and a shipped_std unit
     // (`std.sample`, index 1).
-    const fs::path main_file = scratch / "main.cx";
+    const fs::path main_file = scratch / "main.agni";
     const std::string main_text = "module main;\nfn main(): i32 { return 0; }\n";
     write_bytes(main_file, main_text);
     const fs::path canon_main = fs::canonical(main_file);
@@ -3852,7 +3852,7 @@ int std_snapshot_tests(const fs::path& scratch) {
             "std-snapshot: expected 1 unit");
     require(digest_equal(snap_a->manifest_digest, snap_b->manifest_digest),
             "std-snapshot: manifest_digest non-deterministic");
-    require(snap_a->find_rel_path("std/sample.cx") == std::optional<size_t>{0},
+    require(snap_a->find_rel_path("std/sample.agni") == std::optional<size_t>{0},
             "std-snapshot: find_rel_path mismatch");
     require(snap_a->find_module("std.sample") == std::optional<size_t>{0},
             "std-snapshot: find_module mismatch");
@@ -4008,7 +4008,7 @@ int std_snapshot_tests(const fs::path& scratch) {
             payload.append(s);
         };
         append_raw_str("std.sample");
-        append_raw_str("std/sample.cx");
+        append_raw_str("std/sample.agni");
         append_raw_str("");
         payload.append(hash_size, '\0');     // source_blake3
         payload.append(size_t{7} * 8, '\0'); // 6 stat fields + stored_at_ns
@@ -4083,7 +4083,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         u1->imports["dep"] = 2;
         // unit 2: unhydrated stdlib dependency (e.g. missing from snapshot or stale on disk)
         auto u2 = std::make_unique<Unit>();
-        u2->storage = std::make_unique<Source>(Source{"std/dep.cx", "module std::dep;\n", {}});
+        u2->storage = std::make_unique<Source>(Source{"std/dep.agni", "module std::dep;\n", {}});
         u2->source = u2->storage.get();
         u2->module.name = "std.dep";
         u2->shipped_std = true;
@@ -4124,7 +4124,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     std::error_code ec;
     const fs::path std_root = fs::weakly_canonical(fs::path(CRUX_STDLIB_DIR), ec);
     require(!ec && fs::is_directory(std_root), "std-snapshot-async: no stdlib directory");
-    const fs::path main_file = scratch / "main.cx";
+    const fs::path main_file = scratch / "main.agni";
     const std::string main_text = "module main;\nimport std::task;\nimport std::net::async_tcp;\n"
                                   "import std::ops;\n"
                                   "fn literal_lengths(): usize { return \"a\".byte_len() + "
@@ -4133,7 +4133,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                                   "fn main(): i32 { return task::block_on(twice(21)); }\n";
     write_bytes(main_file, main_text);
     const fs::path canon_main = fs::canonical(main_file);
-    // A fresh load of `main.cx`, hydrating std from `snap` when given (the driver's flow).
+    // A fresh load of `main.agni`, hydrating std from `snap` when given (the driver's flow).
     // The Program keeps a pointer to the target: it must outlive every load.
     const auto target = host_target();
     std::vector<std::unique_ptr<Source>> entries;

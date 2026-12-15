@@ -1,10 +1,33 @@
 # Interior mutability
 
-A shared `&T` normally means "nobody writes this while the borrow lives". Some state wants to change
-behind shared borrows anyway: a counter bumped from several places, a cached value, a dirty flag. Crux
-has exactly one primitive that allows a write through `&`: `std::memory::InteriorMut<T>`. Every safe
-type that mutates through `&`, including `Cell`, `Atomic`, `Mutex` and `Once`, is built on it, so the
-compiler has one fact to track (spec section 12, Atomics rule 6).
+A shared `&T` normally promises "nobody writes this while the borrow lives." Some state needs to change behind shared borrows anyway: a counter bumped from several places, a cached value, a dirty flag, or a synchronized lock. Agni has **one** primitive that allows writes through `&`: `std::memory::InteriorMut<T>`. Every safe type that mutates through `&`—including `Cell`, `Atomic`, `Mutex`, `RwLock`, `Once`, and `MainThread`—is built on it, giving the optimizer and concurrency checker one unified rule to track.
+
+## Mental Model
+
+Think of interior mutability as **moving exclusivity from compile time to a specific protocol**:
+
+- **Why ordinary `&T` forbids mutation:** For ordinary types, the compiler marks `&T` as `readonly` and `noalias` to the optimizer. Casting `&raw x` to `T*` and writing behind `&T` on a plain struct violates those guarantees (undefined behavior).
+- **What `InteriorMut<T>` changes:** Any type containing `InteriorMut<T>` (directly in a field, enum payload, array, optional, result, or generic argument) suppresses `readonly`/`noalias` promises and places static instances in writable `.data`/`.bss` instead of `.rodata`.
+- **Single-thread vs. cross-thread (`Share` vs. `Transfer`):**
+  - `InteriorMut<T>` and `Cell<T>` are **not `Share`** (two threads must never read/write the same `Cell` via `&Cell<T>` at once), **but they ARE `Transfer` when `T: Transfer`**—you can safely move sole ownership of a `Cell<i32>` to another thread!
+  - `Atomic<T>`, `Mutex<T>`, `RwLock<T>`, and `Once<T>` wrap `InteriorMut<T>` with hardware atomic instructions or OS futex locks and explicitly declare `impl unsafe Share` so multiple threads can safely hold `&` references to them.
+- **Graphs and cross-links:** Before reaching for `Shared<Cell<T>>`, prefer `std::collection::store::Store<T>` + `Handle<T>` (generation-checked keys with ordinary `&` / `&mut` borrowing) so cycles cannot leak memory.
+
+## Why This Design
+
+- **Why `InteriorMut<T>` instead of C++ `mutable` fields:** C++ `mutable` lets any field mutate through `const&` with zero thread-safety tracking—mutating a `mutable` cache field across two threads is silent data-race UB. In Agni, interior mutability automatically strips `Share`, forcing synchronization (`Mutex` / `Atomic`) before threads can share `&`.
+- **Why `Cell<T>` (copy/swap) instead of `Mutex<T>` for single-threaded code:** `Mutex<T>` pays atomic/lock overhead and returns a `MutexGuard` that cannot cross `await` (`E0923`). `Cell<T>` has **zero runtime flags and zero lock overhead** because it never hands out a `&T` or `&mut T` to its interior—it only copies (`get`), overwrites (`set`), exchanges (`replace` / `swap`), or unwraps (`into_inner`).
+- **Why `impl not Share` / `impl not Transfer`:** Instead of poisoning types with dummy raw-pointer fields, types that must remain confined to one thread or one owner declare `impl not Share` or `impl not Transfer` directly without needing `unsafe`.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Mutate behind shared ref | Cast away `const` (UB if object `const`) | `mutable` member (no thread check) | `UnsafeCell<T>` | `std::memory::InteriorMut<T>` |
+| Zero-flag copy/swap cell | N/A | `mutable T` (unchecked) | `std::cell::Cell<T>` | `std::cell::Cell<T>` (`!Share`, `Transfer` if `T: Transfer`) |
+| Shared lock | `pthread_mutex_t` (manual) | `std::mutex` (separate from data) | `Mutex<T>` (`Send` + `Sync`) | `std::sync::Mutex<T>` (wraps `InteriorMut<T>`, no poisoning) |
+| Thread-safety properties | None | None | `Sync` / `Send` traits | `Share` / `Transfer` structural properties + `impl unsafe` / `impl not` |
+| Graphs / cyclic links | Raw pointers | Raw pointers / `weak_ptr` | `Rc<RefCell<T>>` or slot arena | `Store<T>` + `Handle<T>` (first choice) or `Shared<Cell<T>>` + `Weak<T>` |
 
 ## Which one to use
 
@@ -124,7 +147,9 @@ compiler reads them off the type's parts:
 | type | `Share` | `Transfer` |
 | --- | --- | --- |
 | integers, floats, `bool`, `char`, fn pointers, enums without payloads | yes | yes |
-| raw pointers (`T*`, `const T*`), `InteriorMut<T>` and so `Cell<T>`, `Shared<T>` | no | no |
+| raw pointers (`T*`, `const T*`, `T*?`), `Shared<T>` | no | no |
+| `InteriorMut<T>`, `Cell<T>` | no | if `T: Transfer` |
+| `MainThread<T>` | yes (unchecked off-main panics) | no (`impl not Transfer`) |
 | `&T` | if `T: Share` | if `T: Share` |
 | `&mut T` | if `T: Share` | if `T: Transfer` |
 | `own T`, arrays, views, `T?`, results, struct fields, enum payloads, closures (their captures) | if every part has it | if every part has it |
@@ -159,8 +184,10 @@ fn main(): i32 {
 A type whose parts fail the rule but which is still safe to share (a pointer only ever read, a count
 kept by atomics) opts in with `impl unsafe Share` / `impl unsafe Transfer` on its declaration, and a
 `///` comment directly above it states the invariant that makes it safe. Without that comment the
-conformance is E0863; so is the safe spelling `impl Share`, and a bound the type does not meet. The
-error names the path to the failing part (`Job.counter: Cell<i32>` -> `Cell<i32>.inner:
+conformance is E0863; so is the safe spelling `impl Share`, and a bound the type does not meet. Conversely,
+a type whose fields *do* satisfy `Share` or `Transfer` can opt out safely with `impl not Share` or
+`impl not Transfer` (no `///` comment required); asserting `impl unsafe` redundantly where fields already
+satisfy the property triggers a lint warning (see the table below). The error names the path to the failing part (`Job.counter: Cell<i32>` -> `Cell<i32>.inner:
 InteriorMut<i32>`). The list form covers every instance of a generic type; a conditional opt-in
 is shown below.
 
@@ -237,3 +264,53 @@ fn main(): i32 {
     return 0;
 }
 ```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **`Cell<T>` and `InteriorMut<T>` ARE `Transfer` (when `T: Transfer`), NOT `Share`:** Moving a `Cell<i32>` to another thread is safe because only one owner exists (`Transfer`), whereas sharing `&Cell<i32>` across threads is `E0863`:
+
+```crux run expect-exit=42
+module interior::transfer_cell;
+
+import std::cell::Cell;
+
+fn take_transfer<T: Transfer>(v: T): T {
+    return move v;
+}
+
+fn main(): i32 {
+    let c = Cell.new(42);
+    let moved = take_transfer(move c);
+    return moved.get();
+}
+```
+
+- **Using `Store<T>` + `Handle<T>` avoids `Shared<Cell<T>>` cycles:** For object graphs and cross-links, store items in `std::collection::store::Store<T>` and pass copyable `Handle<T>` keys instead of reference-counted cells:
+
+```crux run expect-exit=42
+module interior::store_graph;
+
+import std::collection::store::Store;
+
+fn main(): i32 {
+    var store = Store<i32>.new();
+    let h = store.insert(40);
+    if let p = store.get_mut(h) {
+        *p += 2;
+    }
+    if let p = store.get(h) {
+        return *p;
+    }
+    return 0;
+}
+```
+
+- **Mutating behind `&T` without `InteriorMut<T>` is undefined behavior:** Never cast `&raw x` to `T*` to write through `&T` on a plain struct; the compiler attaches `readonly`/`noalias` to `&T` whenever `T` contains no `InteriorMut<T>`.
+- **`&mut Cell<T>` is still exclusive:** Having interior mutability via `&Cell<T>` does not relax `&mut Cell<T>`—taking `&mut c` while `&c` is live still fails with `E0202`.
+- **`impl unsafe Share` on a generic struct head applies to *every* instantiation:** Writing `struct Box<T> impl unsafe Share` makes `Box<Cell<i32>>` `Share` unconditionally. Use a conditional conformance statement (`Box<T: Share> impl unsafe Share;`) whenever thread safety depends on `T`.
+- **`MutexGuard` and `MainThread` cannot stay live across `await` (`E0923`):** Scope locks or `MainThread` handles before suspending in `async fn` ([chapter 26](26-async.md)).
+
+| Diagnostic | Meaning |
+|---|---|
+| `E0863` | `Share` / `Transfer` bound unmet, missing `///` invariant on `impl unsafe`, or invalid `impl Share` |
+| `W0930` | Redundant `impl unsafe Share` / `Transfer` where fields already satisfy the marker structurally |

@@ -1,4 +1,4 @@
-// HTTP bench server twin (Go): same routes as ../crux/server.cx and ../rust/src/main.rs.
+// HTTP bench server twin (Go): same routes as ../crux/server.agni and ../rust/src/main.rs.
 //
 //	http_bench_go <h1|h2|h3> <cert.pem> <key.pem>
 //

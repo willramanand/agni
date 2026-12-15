@@ -57,7 +57,7 @@ class HookTests(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="hook-", dir=WORK))
 
     def check(self, text, log="log", *extra, engine_env=None):
-        source = self.root / "main.cx"
+        source = self.root / "main.agni"
         source.write_text(text, encoding="utf-8")
         env = dict(os.environ)
         env.pop("CRUX_INTERNAL_BORROW_LOG", None)
@@ -208,7 +208,7 @@ class HookTests(unittest.TestCase):
         # quadratic work under the default budget (`580 defer x 580 joins` now succeeds without E0002).
         text = ("module hook; fn noop() {} fn g(c: bool) { " + "defer noop(); " * 580 + "if (c) { } " * 580
                 + "var a: i32 = 0; let r: &i32 = &a; discard r; } fn main() {}")
-        source = self.root / "main.cx"
+        source = self.root / "main.agni"
         source.write_text(text, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
         def codes(*extra):
@@ -627,7 +627,7 @@ class CrosscheckTests(unittest.TestCase):
 
     def run_check(self, text, crosscheck):
         root = Path(tempfile.mkdtemp(prefix="shadow-", dir=WORK))
-        source = root / "main.cx"
+        source = root / "main.agni"
         source.write_text(text, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
         if crosscheck:
@@ -706,7 +706,7 @@ class CrosscheckTests(unittest.TestCase):
 
     def run_check_env(self, text, extra):
         root = Path(tempfile.mkdtemp(prefix="defs-", dir=WORK))
-        source = root / "main.cx"
+        source = root / "main.agni"
         source.write_text(text, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
         env |= {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1", "CRUX_INTERNAL_LIVENESS_WORK": "1"} | extra
@@ -745,7 +745,7 @@ class FactsTests(unittest.TestCase):
 
     def check(self, text, env_extra=None):
         root = Path(tempfile.mkdtemp(prefix="facts-", dir=WORK))
-        source = root / "main.cx"
+        source = root / "main.agni"
         source.write_text(text, encoding="utf-8", newline="\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
         env |= {"CRUX_INTERNAL_BORROW_FACTS": str(root / "facts.jsonl")} | (env_extra or {})

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPILER = (
     Path(sys.argv[1]).resolve()
     if len(sys.argv) > 1
-    else ROOT / "build-release" / "clynxc.exe"
+    else ROOT / "build-release" / "agnic.exe"
 )
 
 
@@ -32,7 +32,7 @@ class L74L77FnOnceAndLazyDeferTests(unittest.TestCase):
         )
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / f"{name}.exe"
         src.write_text(source, encoding="utf-8")
         cache = self.root / f"cache_{name}"
@@ -45,7 +45,7 @@ class L74L77FnOnceAndLazyDeferTests(unittest.TestCase):
         return run
 
     def check_reject(self, name: str, source: str, expected_codes):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",

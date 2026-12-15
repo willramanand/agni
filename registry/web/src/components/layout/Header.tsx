@@ -4,7 +4,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useLogout, useMe } from "../../api/hooks.ts";
 import { useToast } from "../../context/ToastContext.tsx";
 import { GitHubIcon, SearchIcon } from "../ui/Icons.tsx";
-import { ClynxLogo } from "../ui/Logo.tsx";
+import { AgniLogo } from "../ui/Logo.tsx";
 import { ThemeToggle } from "../ui/ThemeToggle.tsx";
 
 export function Header() {
@@ -45,7 +45,7 @@ export function Header() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Link to="/" className="shrink-0 focus:outline-none">
-            <ClynxLogo size={34} />
+            <AgniLogo size={34} />
           </Link>
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary navigation">
             <NavLink
@@ -84,7 +84,7 @@ export function Header() {
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search packages..."
               aria-label="Search packages"
-              className="w-full rounded-lg border border-border-subtle bg-surface-elevated py-1.5 pl-9 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-clynx-violet focus:outline-none focus:ring-2 focus:ring-clynx-magenta/40"
+              className="w-full rounded-lg border border-border-subtle bg-surface-elevated py-1.5 pl-9 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none focus:ring-2 focus:ring-agni-crimson/40"
             />
           </div>
         </form>
@@ -97,7 +97,7 @@ export function Header() {
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <Link
                 to="/dashboard"
-                className="clynx-gradient-border inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-mono font-medium text-text-primary hover:brightness-105 transition max-w-[130px] sm:max-w-none truncate"
+                className="agni-gradient-border inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-mono font-medium text-text-primary hover:brightness-105 transition max-w-[130px] sm:max-w-none truncate"
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
                 <span className="truncate">@{me.github_login}</span>
@@ -112,7 +112,7 @@ export function Header() {
               </button>
             </div>
           ) : (
-            <a href={signInHref} className="clynx-btn-chamfer px-3 sm:px-3.5 py-2 text-xs sm:text-sm whitespace-nowrap">
+            <a href={signInHref} className="agni-btn-chamfer px-3 sm:px-3.5 py-2 text-xs sm:text-sm whitespace-nowrap">
               <GitHubIcon className="h-4 w-4 shrink-0" />
               <span>Sign in</span>
             </a>

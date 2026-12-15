@@ -15,8 +15,8 @@ class Ld035BufWriterTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -33,7 +33,7 @@ class Ld035BufWriterTests(unittest.TestCase):
         )
 
     def build_and_run(self, source, expected_exit=0):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))
@@ -43,7 +43,7 @@ class Ld035BufWriterTests(unittest.TestCase):
         return run
 
     def check_fail(self, source, expected_code):
-        src = self.root / "fail.cx"
+        src = self.root / "fail.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("check", "-j", "1", str(src), "--cache-root", str(self.root / "cache"))
         self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))

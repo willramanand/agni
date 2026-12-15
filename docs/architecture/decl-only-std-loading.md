@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `clynxc check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
+[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agnic check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
 ## Mechanism
 
@@ -24,9 +24,9 @@
 
 ## Measured Results
 
-Measured cold with `clynxc check|build --no-incremental --no-daemon --timings` and `CLYNX_STD_SNAPSHOT=off` on `import std::uuid::Uuid;`:
+Measured cold with `agnic check|build --no-incremental --no-daemon --timings` and `AGNI_STD_SNAPSHOT=off` on `import std::uuid::Uuid;`:
 
-- `clynxc build` (full parse & check): `modules_checked = 25`, `bodies_unparsed = 0`, `bodies_checked = 882`, `std_bodies_checked = 881`, `std_borrow_runs = 881`, `borrow_work = 392440`.
-- `clynxc check` (decl-only std): `modules_checked = 25`, **`bodies_unparsed = 497`**, `bodies_checked = 385`, **`std_bodies_checked = 384`** (`-56.4%`), **`std_borrow_runs = 384`**, **`borrow_work = 178492`** (`-54.5%`).
-- `clynxc build` warm snapshot: `std_snapshot_hit = 1`, `modules_checked = 1`, `std_bodies_checked = 0`.
+- `agnic build` (full parse & check): `modules_checked = 25`, `bodies_unparsed = 0`, `bodies_checked = 882`, `std_bodies_checked = 881`, `std_borrow_runs = 881`, `borrow_work = 392440`.
+- `agnic check` (decl-only std): `modules_checked = 25`, **`bodies_unparsed = 497`**, `bodies_checked = 385`, **`std_bodies_checked = 384`** (`-56.4%`), **`std_borrow_runs = 384`**, **`borrow_work = 178492`** (`-54.5%`).
+- `agnic build` warm snapshot: `std_snapshot_hit = 1`, `modules_checked = 1`, `std_bodies_checked = 0`.
 - C++ frontend closure check (`load_program_decl_only_std` on `std::uuid::Uuid`): exact `Module::imports` and function-count parity across all `25` units (`0` spurious `$Range` imports, `0` dropped `$closureN` functions), `100%` `parse_lazy_body` reparse success across skipped std bodies, and `serialize_std_snapshot` refusal verified in [the L5.3 test suite](../../tests/test_l5_3_decl_only_std.py).

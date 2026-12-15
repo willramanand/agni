@@ -47,7 +47,7 @@ void replace(FileEdit& edit) {
     std::random_device random;
     for (size_t attempt = 0; attempt < 16; ++attempt) {
         auto candidate =
-            edit.target.parent_path() / ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".clynx-fmt-") +
+            edit.target.parent_path() / ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".agni-fmt-") +
                                          std::to_string(random()) + '-' + std::to_string(random()));
         if (fs::create_directory(candidate)) {
             directory = std::move(candidate);
@@ -89,7 +89,7 @@ void replace(FileEdit& edit) {
 // same arguments and the same standard input bytes, so refusals keep C++ line:col diagnostics
 // (fmt-cx applies no edits before a refusal).
 std::optional<int> run_fmt_cx(int argc, char** argv, const std::string* standard_input) {
-    if (clynx_env("FMT_ENGINE") == "cxx") {
+    if (agni_env("FMT_ENGINE") == "cxx") {
         return std::nullopt;
     }
     try {
@@ -271,9 +271,10 @@ int run_formatter(int argc, char** argv) {
                        "[--format human|json]\n"
                     << cli
                     << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
-                       "No operand: every .cx source of the package around the current "
-                       "directory.\n"
-                       "DIR: every .cx file below it (links skipped). @LIST: one UTF-8 path per "
+                       "No operand: every .agni (or legacy .cx) source of the package around the "
+                       "current directory.\n"
+                       "DIR: every .agni (or legacy .cx) file below it (links skipped). @LIST: one "
+                       "UTF-8 path per "
                        "line, relative to the current directory.\n"
                        "Files are replaced only after all inputs pass syntax/preservation checks.\n"
                        "Exit: 0 success, 1 needs formatting in check mode, 2 error.\n"
@@ -308,9 +309,9 @@ int run_formatter(int argc, char** argv) {
             }
             // CRUX_FMT_ENGINE=crux (stage-install): a fallback to the C++ path is an error, so a
             // missing or failing fmt-cx cannot pass for the Crux engine.
-            if (const auto engine = clynx_env("FMT_ENGINE");
-                engine && (*engine == "crux" || *engine == "clynx")) {
-                throw FormatError("FMT0002", "CLYNX_FMT_ENGINE: fmt-cx did not run or refused");
+            if (const auto engine = agni_env("FMT_ENGINE");
+                engine && (*engine == "crux" || *engine == "agni")) {
+                throw FormatError("FMT0002", "AGNI_FMT_ENGINE: fmt-cx did not run or refused");
             }
         }
         // Operands: a file is formatted as given (twice is an error); a directory, or no operand

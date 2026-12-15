@@ -53,7 +53,7 @@ def contracts(manifest):
 
 
 def sal_cases(crux, work):
-    out = work / "sal" / "sal.cx"
+    out = work / "sal" / "sal.agni"
     out.parent.mkdir()
     ran = bind(crux, FIXTURE / "sal.h", out, FIXTURE / "sal-overlay.toml")
     if not expect("SAL fixture + overlay binds", ran.returncode == 0, ran.stderr):
@@ -84,7 +84,7 @@ def sal_cases(crux, work):
     conflict = work / "conflict.toml"
     conflict.write_text('schema = 1\n[[param]]\nfunction = "sal_label"\nparam = "label"\n'
                         'contract = "nonnull"\n', encoding="utf-8")
-    out2 = work / "conflict" / "sal.cx"
+    out2 = work / "conflict" / "sal.agni"
     out2.parent.mkdir()
     ran = bind(crux, FIXTURE / "sal.h", out2, conflict)
     expect("N29 overlay vs _In_opt_ -> E0803, nothing written",
@@ -135,7 +135,7 @@ def overlay_refusals(crux, work):
     for name, text in cases.items():
         overlay = work / "bad.toml"
         overlay.write_text(text, encoding="utf-8")
-        out = work / "refused" / "sal.cx"
+        out = work / "refused" / "sal.agni"
         out.parent.mkdir(exist_ok=True)
         ran = bind(crux, FIXTURE / "sal.h", out, overlay)
         expect(f"overlay refused: {name}", ran.returncode == 1 and "--overlay" in ran.stderr
@@ -145,7 +145,7 @@ def overlay_refusals(crux, work):
     # Size bound: one byte over 8 MiB is refused before parsing.
     overlay = work / "big.toml"
     overlay.write_text("schema = 1\n" + "#" * (8 * 1024 * 1024), encoding="utf-8")
-    ran = bind(crux, FIXTURE / "sal.h", work / "refused" / "sal.cx", overlay)
+    ran = bind(crux, FIXTURE / "sal.h", work / "refused" / "sal.agni", overlay)
     expect("overlay refused: over 8 MiB", ran.returncode == 1 and "8 MiB" in ran.stderr,
            ran.stderr)
 
@@ -169,7 +169,7 @@ def vk_cases(crux, work):
     expect("N28 latexmath len -> unknown + report",
            "vkCmdSetSampleMaskEXT.pSampleMask" in ran.stderr and "latexmath" in ran.stderr,
            ran.stderr)
-    out = work / "vkb" / "vk.cx"
+    out = work / "vkb" / "vk.agni"
     out.parent.mkdir()
     ran = bind(crux, FIXTURE / "vk-overlay.h", out, toml_out)
     if not expect("vk overlay applies in bind-c", ran.returncode == 0, ran.stderr):

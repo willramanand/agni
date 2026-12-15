@@ -4,6 +4,22 @@ Recoverable errors are values, as in Rust: a function that can fail says so in i
 handle the result, and `try` passes an error up. There are no exceptions. Bugs (overflow, bad index) are
 traps instead (chapter 3).
 
+## Mental model
+
+If you are new to systems error handling, separate **expected failures** from **program bugs**:
+
+- **A recoverable error is a normal return value.** When parsing user input or opening a file, failure is
+  an expected outcome. Writing `fn parse(): i32 fails ParseError` means the function returns a
+  `Result<i32, ParseError>` holding either `ok(value)` or `err(error)`.
+- **Nothing jumps invisibly.** Unlike exceptions (`throw`/`catch`), a function call cannot secretly bypass
+  the lines below it unless you write `try` at the call site. Every point where a function can exit early
+  is visible right in the source.
+- **`try` is shorthand for "unwrap or return the error."** `let v = try read_value(true);` checks the
+  returned `Result`: on `ok(x)` it evaluates to `x`; on `err(e)` it runs `defer`s and destructors and
+  immediately returns `err(e)` from the enclosing function.
+- **Unrecoverable bugs trap (`P000N` / `assert`).** Integer overflow, out-of-bounds indexing, and failed
+  `assert`s mean the program logic broke, so they stop immediately with a panic rather than returning an error.
+
 ## Fallible functions
 
 ```crux run expect-exit=42
@@ -68,7 +84,22 @@ fn main(): i32 {
 }
 ```
 
-To drop a result on purpose, say so with `discard result;`.
+To drop a result on purpose, say so with `discard result;`. Overwriting a `var` that holds an unhandled
+`Result` before handling or discarding it is also `E0301`:
+
+```crux expect-error=E0301
+module errors::overwrite_unhandled;
+
+enum ReadError { invalid }
+
+fn read_value(): i32 fails ReadError => ok(1);
+
+fn main() {
+    var result = read_value();
+    result = read_value();
+    discard result;
+}
+```
 
 ```crux run expect-exit=0
 module errors::discarded;
@@ -376,3 +407,67 @@ Deferred calls and destructors cannot fail: deferring a fallible call is `E0303`
 `Result<T, E>`, the spelling to use inside other types: `Result<i32, ReadError>?` is an optional result, and
 `fn read(): Result<i32, ReadError>? fails ReadError` nests one result in another. Each layer carries its own
 must-handle rule.
+
+## Why this design
+
+- **`fails E` + `try` instead of exceptions.** Exceptions hide exit paths from signatures, complicate
+  control flow, and require stack-unwinding tables. `fails E` makes failure modes explicit in the type
+  system with zero hidden allocations or unwinding overhead, and works identically in freestanding or
+  C-ABI-constrained code.
+- **Success-first signatures (`T fails E`).** Spelling the return type `i32 fails ReadError` puts the
+  primary return value first while still compiling to the exact nominal `Result<i32, ReadError>` type.
+- **Hard compile error on unhandled results (`E0301`).** Rust's `#[must_use]` only warns by default; Agni
+  makes dropping or overwriting an unhandled `Result` a compile error (`E0301`) so errors cannot be
+  ignored silently.
+- **One-step `wraps` instead of transitive `From` chains (`E0305`).** Limiting `wraps` to a single direct
+  hop keeps error translations local and predictable without hidden multi-step conversions.
+
+### Which failure mode?
+
+| Situation | Use | Why |
+|---|---|---|
+| Value may simply be absent (`find`, `lookup`) | `T?` | Lightweight absence; no error payload needed |
+| Caller can recover or report failure (`I/O`, `parse`, `alloc`) | `T fails E` | Explicit typed error; enforced handling (`E0301`) |
+| Logic invariant broken / out-of-bounds / overflow | `assert` / panic | Program bug; stops immediately with `P000N` trace |
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Error return | `int` code + `errno` / out-param | `throw` / `std::expected<T, E>` | `Result<T, E>` | `T fails E` (same type as `Result<T, E>`) |
+| Success / failure | `0` / `-1` | `return v;` / `std::unexpected` | `Ok(v)` / `Err(e)` | `ok(v)` / `err(e)` (`ok()` for `void`) |
+| Propagation | `if (rc < 0) return rc;` | Stack unwinding / `co_await` | `expr?` | `try expr` |
+| Automatic wrapping | Manual | Implicit conversion / catch-rethrow | `impl From<Inner> for Outer` | `variant wraps Inner` (1 step; `E0305` on chain) |
+| Ignored error | Allowed | Ignored return or uncaught crash | Warning (`#[must_use]`) | Compile error `E0301` (`discard r;` to drop) |
+| Cleanup on error | `goto cleanup;` | RAII destructors on unwind | `Drop` on `?` return | `defer` + `drop fn` (`try` in `defer` is `E0303`) |
+
+## Watch-outs
+
+- **`return r;` and `=> r` auto-wrap one step too.** Inside `fn outer(): i32 fails LoadError`, if
+  `LoadError` declares `io wraps IoError` and `read()` returns `Result<i32, IoError>`, then `return read();`
+  (or `=> read();`) automatically wraps `IoError` into `LoadError.io` just like `return ok(try read());`.
+- **Borrowing a `Result` does not satisfy `E0301`.** Inspecting `&r` in a helper leaves the owner
+  responsible for matching or `discard`ing `r` before scope exit or function return (`E0301`).
+- **Omitting a `Result` payload field in a `match` pattern is `E0301`.** Even inside an enum or struct,
+  every `Result` field must be bound and handled or explicitly `discard`ed.
+- **`try` inside `defer` is rejected (`E0303`).** Cleanup calls (`defer call(...);`) must always complete
+  without early returns, so `try` cannot appear inside a deferred expression (and an unhandled fallible
+  call in `defer` fails `E0301`):
+
+```crux expect-error=E0303
+module errors::defer_try;
+
+enum E { fail }
+fn step(): i32 fails E => err(.fail);
+
+fn run(): void fails E {
+    defer discard try step();
+    return ok();
+}
+
+fn main() {}
+```
+
+- **Typed error payloads discarded via `err(_)` trigger `--lint` (`W0928`).** When matching a `Result`
+  whose error enum carries information, `agnic check --lint` flags `err(_)` unless an intentionality
+  comment explains why the error details are ignored.

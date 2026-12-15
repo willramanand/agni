@@ -135,7 +135,7 @@ pub fn make_shared(v: u32): Shared<u32> {
 
 /// Allocating string constructor wrapper.
 pub fn make_text(): String {
-    return String.from("clynx");
+    return String.from("agni");
 }
 
 /// Pre-allocated list wrapper (`with_capacity`).
@@ -210,19 +210,19 @@ class L54ContractCardsTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def test_doc_json_and_html_100_percent_pub_fn_contracts(self):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         src.write_text(GOLDEN_SOURCE, encoding="utf-8")
 
         res = subprocess.run(
-            [str(CLYNXC), "doc", str(src), "--format", "json"],
+            [str(AGNIC), "doc", str(src), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -248,9 +248,9 @@ class L54ContractCardsTests(unittest.TestCase):
                 if item["id"].startswith("golden_cards::"):
                     golden_seen[item["id"]] = item.get("contract")
 
-        std_shared = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "shared.cx"
+        std_shared = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "shared.agni"
         std_res = subprocess.run(
-            [str(CLYNXC), "doc", str(std_shared), "--format", "json"],
+            [str(AGNIC), "doc", str(std_shared), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -273,9 +273,9 @@ class L54ContractCardsTests(unittest.TestCase):
                 if item["id"] == "std::shared::Shared.new":
                     golden_seen[item["id"]] = item.get("contract")
 
-        std_task = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "task.cx"
+        std_task = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "task.agni"
         task_res = subprocess.run(
-            [str(CLYNXC), "doc", str(std_task), "--format", "json"],
+            [str(AGNIC), "doc", str(std_task), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -317,17 +317,17 @@ class L54ContractCardsTests(unittest.TestCase):
             with self.subTest(golden=sym_id):
                 self.assertEqual(golden_seen.get(sym_id), want)
 
-        # Render HTML via package mode (`clynx doc`) so package modules render even when stdlib is imported.
+        # Render HTML via package mode (`agni doc`) so package modules render even when stdlib is imported.
         pkg_golden = self.root / "pkg_golden"
         (pkg_golden / "src").mkdir(parents=True)
-        (pkg_golden / "clynx.toml").write_text(
-            '[package]\nname = "pkg_golden"\nversion = "0.1.0"\nentry = "src/main.cx"\n',
+        (pkg_golden / "agni.toml").write_text(
+            '[package]\nname = "pkg_golden"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
             encoding="utf-8",
         )
-        (pkg_golden / "src" / "main.cx").write_text(GOLDEN_SOURCE, encoding="utf-8")
+        (pkg_golden / "src" / "main.agni").write_text(GOLDEN_SOURCE, encoding="utf-8")
         site = self.root / "site"
         html_res = subprocess.run(
-            [str(CLYNX), "doc", "--manifest-path", str(pkg_golden / "clynx.toml"), "--out", str(site)],
+            [str(AGNI), "doc", "--manifest-path", str(pkg_golden / "agni.toml"), "--out", str(site)],
             cwd=pkg_golden,
             env=self.env,
             capture_output=True,
@@ -361,7 +361,7 @@ class L54ContractCardsTests(unittest.TestCase):
         self.assertIn("alloc: no", point_parser.cards_by_id["new"])
 
     def test_lsp_hover_shows_contract_card_on_pub_fn(self):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         text = (
             "module main;\n"
             "pub struct Point { pub x: i32; pub y: i32; }\n"
@@ -380,7 +380,7 @@ class L54ContractCardsTests(unittest.TestCase):
         src.write_text(text, encoding="utf-8")
         doc_uri = src.resolve().as_uri()
         proc = subprocess.Popen(
-            [str(CLYNX), "lsp"],
+            [str(AGNI), "lsp"],
             cwd=self.root,
             env=self.env,
             stdin=subprocess.PIPE,
@@ -398,7 +398,7 @@ class L54ContractCardsTests(unittest.TestCase):
                 {
                     "jsonrpc": "2.0",
                     "method": "textDocument/didOpen",
-                    "params": {"textDocument": {"uri": doc_uri, "languageId": "clynx", "version": 1, "text": text}},
+                    "params": {"textDocument": {"uri": doc_uri, "languageId": "agni", "version": 1, "text": text}},
                 },
             )
 
@@ -436,14 +436,14 @@ class L54ContractCardsTests(unittest.TestCase):
             proc.communicate()
 
     def test_check_conventions_hidden_allocation_ld040(self):
-        # 1. Clean package passes `clynx doc --check-conventions`.
+        # 1. Clean package passes `agni doc --check-conventions`.
         clean_dir = self.root / "pkg_clean"
         (clean_dir / "src").mkdir(parents=True)
-        (clean_dir / "clynx.toml").write_text(
-            '[package]\nname = "pkg_clean"\nversion = "0.1.0"\nentry = "src/main.cx"\n',
+        (clean_dir / "agni.toml").write_text(
+            '[package]\nname = "pkg_clean"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
             encoding="utf-8",
         )
-        (clean_dir / "src" / "main.cx").write_text(
+        (clean_dir / "src" / "main.agni").write_text(
             """/// Clean package.
 module pkg_clean;
 
@@ -507,7 +507,7 @@ fn main(): void {
             encoding="utf-8",
         )
         clean_res = subprocess.run(
-            [str(CLYNX), "doc", "--manifest-path", str(clean_dir / "clynx.toml"), "--check-conventions", "--out", str(clean_dir / "doc-out")],
+            [str(AGNI), "doc", "--manifest-path", str(clean_dir / "agni.toml"), "--check-conventions", "--out", str(clean_dir / "doc-out")],
             cwd=clean_dir,
             env=self.env,
             capture_output=True,
@@ -517,14 +517,14 @@ fn main(): void {
         self.assertEqual(clean_res.returncode, 0, (clean_res.stdout, clean_res.stderr))
         self.assertTrue((clean_dir / "doc-out" / "index.html").exists())
 
-        # 2. Hidden-allocation constructors fail `clynx doc --check-conventions` with [LD040].
+        # 2. Hidden-allocation constructors fail `agni doc --check-conventions` with [LD040].
         bad_dir = self.root / "pkg_bad"
         (bad_dir / "src").mkdir(parents=True)
-        (bad_dir / "clynx.toml").write_text(
-            '[package]\nname = "pkg_bad"\nversion = "0.1.0"\nentry = "src/main.cx"\n',
+        (bad_dir / "agni.toml").write_text(
+            '[package]\nname = "pkg_bad"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
             encoding="utf-8",
         )
-        (bad_dir / "src" / "main.cx").write_text(
+        (bad_dir / "src" / "main.agni").write_text(
             """/// Package with hidden allocations inside constructors.
 module pkg_bad;
 
@@ -587,7 +587,7 @@ fn main(): void {
             encoding="utf-8",
         )
         bad_res = subprocess.run(
-            [str(CLYNX), "doc", "--manifest-path", str(bad_dir / "clynx.toml"), "--check-conventions", "--out", str(bad_dir / "doc-out")],
+            [str(AGNI), "doc", "--manifest-path", str(bad_dir / "agni.toml"), "--check-conventions", "--out", str(bad_dir / "doc-out")],
             cwd=bad_dir,
             env=self.env,
             capture_output=True,
@@ -600,9 +600,9 @@ fn main(): void {
         for bad_ctor in ("BadCache.new", "HiddenHeap.new", "BadShared.new", "BadGeneric.new"):
             self.assertIn(bad_ctor, combined, combined)
 
-        # Also verify `clynx check --check-conventions` passes clean_dir and catches bad_dir.
+        # Also verify `agni check --check-conventions` passes clean_dir and catches bad_dir.
         chk_clean = subprocess.run(
-            [str(CLYNX), "check", "--manifest-path", str(clean_dir / "clynx.toml"), "--check-conventions"],
+            [str(AGNI), "check", "--manifest-path", str(clean_dir / "agni.toml"), "--check-conventions"],
             cwd=clean_dir,
             env=self.env,
             capture_output=True,
@@ -611,7 +611,7 @@ fn main(): void {
         )
         self.assertEqual(chk_clean.returncode, 0, (chk_clean.stdout, chk_clean.stderr))
         chk_bad = subprocess.run(
-            [str(CLYNX), "check", "--manifest-path", str(bad_dir / "clynx.toml"), "--check-conventions"],
+            [str(AGNI), "check", "--manifest-path", str(bad_dir / "agni.toml"), "--check-conventions"],
             cwd=bad_dir,
             env=self.env,
             capture_output=True,
@@ -621,18 +621,18 @@ fn main(): void {
         self.assertNotEqual(chk_bad.returncode, 0, (chk_bad.stdout, chk_bad.stderr))
         self.assertIn("LD040", chk_bad.stdout + chk_bad.stderr)
 
-        # Verify direct compiler CLI passthrough: `clynxc doc --check-conventions` and
-        # `clynxc check --check-conventions` (and build refusal E0005).
+        # Verify direct compiler CLI passthrough: `agnic doc --check-conventions` and
+        # `agnic check --check-conventions` (and build refusal E0005).
         cc_doc_clean = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "doc",
-                str(clean_dir / "src" / "main.cx"),
+                str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
                 "--out",
                 str(clean_dir / "cc-doc.json"),
                 "--cache-root",
-                str(clean_dir / ".clynx" / "cc-cache"),
+                str(clean_dir / ".agni" / "cc-cache"),
             ],
             cwd=clean_dir,
             env=self.env,
@@ -645,14 +645,14 @@ fn main(): void {
 
         cc_doc_bad = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "doc",
-                str(bad_dir / "src" / "main.cx"),
+                str(bad_dir / "src" / "main.agni"),
                 "--check-conventions",
                 "--out",
                 str(bad_dir / "cc-doc.json"),
                 "--cache-root",
-                str(bad_dir / ".clynx" / "cc-cache"),
+                str(bad_dir / ".agni" / "cc-cache"),
             ],
             cwd=bad_dir,
             env=self.env,
@@ -668,12 +668,12 @@ fn main(): void {
 
         cc_chk_clean = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "check",
-                str(clean_dir / "src" / "main.cx"),
+                str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
                 "--cache-root",
-                str(clean_dir / ".clynx" / "cc-cache"),
+                str(clean_dir / ".agni" / "cc-cache"),
             ],
             cwd=clean_dir,
             env=self.env,
@@ -685,14 +685,14 @@ fn main(): void {
 
         cc_chk_bad = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "check",
-                str(bad_dir / "src" / "main.cx"),
+                str(bad_dir / "src" / "main.agni"),
                 "--check-conventions",
                 "--format",
                 "json",
                 "--cache-root",
-                str(bad_dir / ".clynx" / "cc-cache"),
+                str(bad_dir / ".agni" / "cc-cache"),
             ],
             cwd=bad_dir,
             env=self.env,
@@ -706,14 +706,14 @@ fn main(): void {
 
         cc_build_bad = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "build",
-                str(clean_dir / "src" / "main.cx"),
+                str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
                 "--format",
                 "json",
                 "--cache-root",
-                str(clean_dir / ".clynx" / "cc-cache"),
+                str(clean_dir / ".agni" / "cc-cache"),
             ],
             cwd=clean_dir,
             env=self.env,
@@ -729,10 +729,10 @@ fn main(): void {
 if __name__ == "__main__":
     arg = Path(sys.argv.pop(1)).resolve(strict=True)
     exe = ".exe" if os.name == "nt" else ""
-    if arg.stem in ("clynx", "crux"):
-        CLYNX = arg
-        CLYNXC = arg.with_name(("cruxc" if arg.stem == "crux" else "clynxc") + exe)
+    if arg.stem in ("agni", "crux"):
+        AGNI = arg
+        AGNIC = arg.with_name(("cruxc" if arg.stem == "crux" else "agnic") + exe)
     else:
-        CLYNXC = arg
-        CLYNX = arg.with_name(("crux" if arg.stem == "cruxc" else "clynx") + exe)
+        AGNIC = arg
+        AGNI = arg.with_name(("crux" if arg.stem == "cruxc" else "agni") + exe)
     unittest.main()

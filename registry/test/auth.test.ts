@@ -18,7 +18,7 @@ describe("registry authentication and scoped tokens", () => {
     const challenge = base64UrlNoPad(sha256Bytes(utf8ToBytes(verifier)));
 
     const startResp = await SELF.fetch(
-      `https://pkg.willram.dev/auth/github/start?loopback_port=45123&code_challenge=${challenge}`,
+      `https://pkg.agnilang.org/auth/github/start?loopback_port=45123&code_challenge=${challenge}`,
       { redirect: "manual" },
     );
     expect(startResp.status).toBe(302);
@@ -30,7 +30,7 @@ describe("registry authentication and scoped tokens", () => {
 
     mockGitHubOAuth(9001, "octocat");
     const cbResp = await SELF.fetch(
-      `https://pkg.willram.dev/auth/github/callback?code=gh_auth_code_1&state=${encodeURIComponent(state)}`,
+      `https://pkg.agnilang.org/auth/github/callback?code=gh_auth_code_1&state=${encodeURIComponent(state)}`,
       { redirect: "manual" },
     );
     expect(cbResp.status).toBe(302);
@@ -41,7 +41,7 @@ describe("registry authentication and scoped tokens", () => {
     expect(loopbackLoc.searchParams.get("state")).toBe(state);
 
     // Wrong PKCE verifier fails cleanly and preserves single-use rejection on replay.
-    const badPkce = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+    const badPkce = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/exchange", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -52,7 +52,7 @@ describe("registry authentication and scoped tokens", () => {
     });
     expect(badPkce.status).toBe(403);
 
-    const okEx = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+    const okEx = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/exchange", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -66,11 +66,11 @@ describe("registry authentication and scoped tokens", () => {
     expect(okEx.status).toBe(200);
     const tokData = (await okEx.json()) as { token: string; github_login: string; scopes: string[] };
     expect(tokData.github_login).toBe("octocat");
-    expect(tokData.token.startsWith("clynx_")).toBe(true);
+    expect(tokData.token.startsWith("agni_")).toBe(true);
     expect(tokData.scopes).toEqual(["publish", "yank"]);
 
     // Replay code fails.
-    const replayEx = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+    const replayEx = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/exchange", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: exchangeCode, code_verifier: verifier, loopback_port: 45123 }),
@@ -78,7 +78,7 @@ describe("registry authentication and scoped tokens", () => {
     expect(replayEx.status).toBe(400);
 
     // Token authenticates whoami.
-    const whoami = await SELF.fetch("https://pkg.willram.dev/api/v1/whoami", {
+    const whoami = await SELF.fetch("https://pkg.agnilang.org/api/v1/whoami", {
       headers: { authorization: `Bearer ${tokData.token}` },
     });
     expect(whoami.status).toBe(200);
@@ -122,7 +122,7 @@ describe("registry authentication and scoped tokens", () => {
       return null;
     });
 
-    const start = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/start", {
+    const start = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/device/start", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token_name: "ssh-box", scopes: ["publish"] }),
@@ -131,21 +131,21 @@ describe("registry authentication and scoped tokens", () => {
     const startJson = (await start.json()) as { flow_token: string; user_code: string };
     expect(startJson.user_code).toBe("ABCD-EFGH");
 
-    const pending = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+    const pending = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/device/poll", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ flow_token: startJson.flow_token }),
     });
     expect(pending.status).toBe(202);
 
-    const complete = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+    const complete = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/device/poll", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ flow_token: startJson.flow_token }),
     });
     expect(complete.status).toBe(200);
     const compJson = (await complete.json()) as { token: string; scopes: string[] };
-    expect(compJson.token.startsWith("clynx_")).toBe(true);
+    expect(compJson.token.startsWith("agni_")).toBe(true);
     expect(compJson.scopes).toEqual(["publish"]);
   });
 
@@ -153,7 +153,7 @@ describe("registry authentication and scoped tokens", () => {
     const seeded = await seedUserAndToken(9003, "alice", ["publish", "yank", "owner"]);
 
     // Bearer token MUST be forbidden from minting new tokens or listing tokens (no scope/TTL escalation).
-    const mintAttempt = await SELF.fetch("https://pkg.willram.dev/api/v1/tokens", {
+    const mintAttempt = await SELF.fetch("https://pkg.agnilang.org/api/v1/tokens", {
       method: "POST",
       headers: {
         authorization: `Bearer ${seeded.token}`,
@@ -163,29 +163,29 @@ describe("registry authentication and scoped tokens", () => {
     });
     expect(mintAttempt.status).toBe(403);
 
-    const listAttempt = await SELF.fetch("https://pkg.willram.dev/api/v1/tokens", {
+    const listAttempt = await SELF.fetch("https://pkg.agnilang.org/api/v1/tokens", {
       headers: { authorization: `Bearer ${seeded.token}` },
     });
     expect(listAttempt.status).toBe(403);
 
     // Interactive browser OAuth login sets HttpOnly session cookie + CSRF token.
-    const startResp = await SELF.fetch("https://pkg.willram.dev/auth/github/start", {
+    const startResp = await SELF.fetch("https://pkg.agnilang.org/auth/github/start", {
       redirect: "manual",
     });
     const state = new URL(startResp.headers.get("location")!).searchParams.get("state")!;
     mockGitHubOAuth(9003, "alice");
     const cbResp = await SELF.fetch(
-      `https://pkg.willram.dev/auth/github/callback?code=gh_web_1&state=${encodeURIComponent(state)}`,
+      `https://pkg.agnilang.org/auth/github/callback?code=gh_web_1&state=${encodeURIComponent(state)}`,
       { redirect: "manual" },
     );
     expect(cbResp.status).toBe(200);
     const setCookies = cbResp.headers.getSetCookie();
-    const sessionPair = setCookies.find((c: string) => c.startsWith("clynx_session="))!.split(";")[0]!;
-    const csrfPair = setCookies.find((c: string) => c.startsWith("clynx_csrf="))!.split(";")[0]!;
-    const csrfVal = csrfPair.slice("clynx_csrf=".length);
+    const sessionPair = setCookies.find((c: string) => c.startsWith("agni_session="))!.split(";")[0]!;
+    const csrfPair = setCookies.find((c: string) => c.startsWith("agni_csrf="))!.split(";")[0]!;
+    const csrfVal = csrfPair.slice("agni_csrf=".length);
 
     // Without X-CSRF-Token -> 403.
-    const noCsrf = await SELF.fetch("https://pkg.willram.dev/api/v1/tokens", {
+    const noCsrf = await SELF.fetch("https://pkg.agnilang.org/api/v1/tokens", {
       method: "POST",
       headers: {
         cookie: `${sessionPair}; ${csrfPair}`,
@@ -196,7 +196,7 @@ describe("registry authentication and scoped tokens", () => {
     expect(noCsrf.status).toBe(403);
 
     // With valid session + CSRF -> 201.
-    const okMint = await SELF.fetch("https://pkg.willram.dev/api/v1/tokens", {
+    const okMint = await SELF.fetch("https://pkg.agnilang.org/api/v1/tokens", {
       method: "POST",
       headers: {
         cookie: `${sessionPair}; ${csrfPair}`,
@@ -209,13 +209,13 @@ describe("registry authentication and scoped tokens", () => {
     const minted = (await okMint.json()) as { id: number; token: string };
 
     // Self-revoke using the bearer token works, then subsequent use rejects 401.
-    const rev = await SELF.fetch(`https://pkg.willram.dev/api/v1/tokens/${minted.id}`, {
+    const rev = await SELF.fetch(`https://pkg.agnilang.org/api/v1/tokens/${minted.id}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${minted.token}` },
     });
     expect(rev.status).toBe(200);
 
-    const afterRev = await SELF.fetch("https://pkg.willram.dev/api/v1/whoami", {
+    const afterRev = await SELF.fetch("https://pkg.agnilang.org/api/v1/whoami", {
       headers: { authorization: `Bearer ${minted.token}` },
     });
     expect(afterRev.status).toBe(401);
@@ -224,14 +224,14 @@ describe("registry authentication and scoped tokens", () => {
   it("enforces 20/10m rate limits on /api/v1/auth/exchange and /api/v1/auth/device/poll", async () => {
     const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-0123456789";
     for (let i = 0; i < 20; i++) {
-      const r = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+      const r = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/exchange", {
         method: "POST",
         headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
         body: JSON.stringify({ code: `bad_${i}`, code_verifier: verifier, loopback_port: 45123 }),
       });
       expect(r.status).toBe(400);
     }
-    const limitedEx = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+    const limitedEx = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/exchange", {
       method: "POST",
       headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
       body: JSON.stringify({ code: "bad_20", code_verifier: verifier, loopback_port: 45123 }),
@@ -240,14 +240,14 @@ describe("registry authentication and scoped tokens", () => {
     expect(limitedEx.headers.get("retry-after")).not.toBeNull();
 
     for (let i = 0; i < 20; i++) {
-      const r = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+      const r = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/device/poll", {
         method: "POST",
         headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.11" },
         body: JSON.stringify({ flow_token: `missing_flow_token_${i}_aaaaaaaa` }),
       });
       expect(r.status).toBe(400);
     }
-    const limitedPoll = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+    const limitedPoll = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/device/poll", {
       method: "POST",
       headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.11" },
       body: JSON.stringify({ flow_token: "missing_flow_token_20_aaaaaaaa" }),

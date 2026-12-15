@@ -46,7 +46,7 @@ Stamp stamp(const fs::path& path, bool existence_only = false) {
 }
 // The manifest root's manifest and lock, then every package manifest the graph read.
 std::vector<Stamp> root_stamps(const fs::path& root) {
-    return {stamp(root / "clynx.toml"), stamp(root / "clynx.lock"), stamp(root / "crux.toml"),
+    return {stamp(root / "agni.toml"), stamp(root / "agni.lock"), stamp(root / "crux.toml"),
             stamp(root / "crux.lock")};
 }
 struct CachedGraph {
@@ -93,9 +93,9 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     // (the lock's declaration fingerprint includes the entry). No watcher is needed for these.
     for (const auto& [id, package] : entry->graph.packages) {
         (void)id;
-        entry->stamps.push_back(stamp(package.root / "clynx.toml"));
+        entry->stamps.push_back(stamp(package.root / "agni.toml"));
         entry->stamps.push_back(stamp(package.root / "crux.toml"));
-        for (const auto* candidate : {"src/main.cx", "src/lib.cx"}) {
+        for (const auto* candidate : {"src/main.agni", "src/lib.agni", "src/main.cx", "src/lib.cx"}) {
             entry->stamps.push_back(stamp(package.root / candidate, true));
         }
         entry->stamps.push_back(stamp(package.entry, true));
@@ -214,7 +214,7 @@ ProjectContext project_context(const fs::path& file) {
     std::optional<fs::path> manifest_root;
     for (auto directory = file.parent_path();; directory = directory.parent_path()) {
         std::error_code error;
-        if (fs::is_regular_file(directory / "clynx.toml", error) ||
+        if (fs::is_regular_file(directory / "agni.toml", error) ||
             fs::is_regular_file(directory / "crux.toml", error)) {
             manifest_root = directory;
             break;
@@ -1072,12 +1072,12 @@ void Server::did_open(const Json& params) {
     }
     auto path = uri_path(*uri);
     if (!path) {
-        show_message(2, "Clynx analysis supports file: URIs only: " + *uri);
+        show_message(2, "Agni analysis supports file: URIs only: " + *uri);
         return;
     }
     auto key = path_key(*path);
     if (!documents.contains(key) && documents.size() >= max_open_documents) {
-        show_message(1, "Clynx language server: open-document limit of " +
+        show_message(1, "Agni language server: open-document limit of " +
                             std::to_string(max_open_documents) + " reached; " + *uri +
                             " is not analyzed");
         return;
@@ -1189,7 +1189,7 @@ void Server::did_change_configuration(const Json& params) {
         send(Json::object()
                  .set("jsonrpc", Json::string("2.0"))
                  .set("id",
-                      Json::string("clynx-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
+                      Json::string("agni-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
                  .set("method", Json::string("workspace/inlayHint/refresh")));
     }
     // Settings without a target keep the current one; an empty target selects the host.
@@ -1199,7 +1199,7 @@ void Server::did_change_configuration(const Json& params) {
     }
     const auto* selected = name->empty() ? &host_target() : find_target(*name);
     if (!selected) {
-        show_message(1, "unknown Clynx target profile '" + *name + "'; keeping '" + target->name +
+        show_message(1, "unknown Agni target profile '" + *name + "'; keeping '" + target->name +
                             "'");
         return;
     }
@@ -1247,7 +1247,7 @@ void Server::did_change_watched_files(const Json& params) {
             manual = true;
             continue;
         }
-        if (path->extension() != ".cx") {
+        if (path->extension() != ".agni" && path->extension() != ".cx") {
             forget_manual_uris();
             forget_project_contexts();
             forget_bases();
@@ -1267,18 +1267,18 @@ void Server::register_watchers() {
         return;
     }
     auto watchers = Json::array();
-    for (const auto* pattern : {"**/*.cx", "**/clynx.toml", "**/clynx.lock", "**/crux.toml",
-                                "**/crux.lock", "**/docs/manual/13-diagnostics.md"}) {
+    for (const auto* pattern : {"**/*.agni", "**/*.cx", "**/agni.toml", "**/agni.lock",
+                                "**/crux.toml", "**/crux.lock", "**/docs/manual/13-diagnostics.md"}) {
         watchers.push(Json::object().set("globPattern", Json::string(pattern)));
     }
     auto registration =
         Json::object()
-            .set("id", Json::string("clynx-watched-files"))
+            .set("id", Json::string("agni-watched-files"))
             .set("method", Json::string("workspace/didChangeWatchedFiles"))
             .set("registerOptions", Json::object().set("watchers", std::move(watchers)));
     send(Json::object()
              .set("jsonrpc", Json::string("2.0"))
-             .set("id", Json::string("clynx-register-watchers"))
+             .set("id", Json::string("agni-register-watchers"))
              .set("method", Json::string("client/registerCapability"))
              .set("params", Json::object().set("registrations",
                                                Json::array().push(std::move(registration)))));

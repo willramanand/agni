@@ -1,9 +1,9 @@
-# Crux for Zed
+# Agni for Zed
 
-Syntax highlighting, bracket matching, auto-indent and outline for `.cx` files, from the
-tree-sitter grammar in `editors/tree-sitter-crux`. When `crux` is on PATH the extension also
-starts `crux lsp` (stdio) for [language intelligence](../../docs/manual/02-toolchain.md#crux-lsp). Without `crux` on PATH Zed
-logs one "Crux language server unavailable" error and syntax features keep working.
+Syntax highlighting, bracket matching, auto-indent and outline for `.agni` files, from the
+tree-sitter grammar in `editors/tree-sitter-crux`. When `agni` is on PATH the extension also
+starts `agni lsp` (stdio) for [language intelligence](../../docs/manual/02-toolchain.md#agni-lsp). Without `agni` on PATH Zed
+logs one "Agni language server unavailable" error and syntax features keep working.
 
 ## Install as a dev extension
 
@@ -18,7 +18,7 @@ and adds the target itself) and a local clone of this repository.
 3. In Zed: command palette -> `zed: install dev extension` -> select this `editors/zed`
    directory. Zed fetches the grammar at `rev`, compiles it to wasm, and builds the Rust
    extension.
-4. Open any `.cx` file. Check the language selector in the status bar says `Crux`.
+4. Open any `.agni` file. Check the language selector in the status bar says `Agni`.
 
 After editing the extension, use `zed: rebuild dev extension` (or reinstall). Errors appear
 in `zed: open log`.
@@ -39,15 +39,15 @@ Zed only loads grammars from git: it clones `repository`, checks out `rev`, and 
 
 ## Language server
 
-The extension runs `crux lsp` found through `worktree.which("crux")` (the worktree's shell
-PATH), with the shell environment. There is no download or auto-update; install the Crux
-toolchain and put `crux` on PATH.
+The extension runs `agni lsp` found through `worktree.which("agni")` (the worktree's shell
+PATH), with the shell environment. There is no download or auto-update; install the Agni
+toolchain and put `agni` on PATH.
 
 Inlay hints show when Zed's `inlay_hints.enabled` is on. Each kind has its own switch (all
 `true` by default), applied live:
 
 ```json
-"lsp": { "crux": { "settings": { "inlayHints": {
+"lsp": { "agni": { "settings": { "inlayHints": {
   "bindingTypes": true, "parameterNames": false, "borrowSources": true, "moves": true } } } }
 ```
 
@@ -59,7 +59,7 @@ variable holding it).
 
 `languages/crux/runnables.scm` puts a run button beside the free `fn main` (tag `crux-main`);
 `languages/crux/tasks.json` offers `crux run` and `crux test` for it, run from the file's
-directory (`$ZED_DIRNAME`); `crux` searches upward from there for the nearest `crux.toml`, like the
+directory (`$ZED_DIRNAME`); `agni` searches upward from there for the nearest `agni.toml` (or `crux.toml`), like the
 VS Code lens, so a project nested inside the worktree works. Both use the `crux` on `PATH` (D265, D285).
 
 ## Build check (no Zed needed)

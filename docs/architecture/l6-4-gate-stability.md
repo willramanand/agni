@@ -11,11 +11,11 @@ Stabilizes incremental LSP counter tracking, versions the perf-gate counter sche
 1. **LSP Version & Generation Tracking**
    - Added `uint64_t generation = 0` to `Analysis` (`src/lsp/documents.hpp`) and `superseded_analyses` to `Server::Stats` (`src/lsp/server.hpp`, `src/lsp/server.cpp`).
    - Moved `finished_analyses`, `incremental_analyses`, `units_rechecked`, `fallbacks`, and `interned_type_name_bytes` accounting in `Server::collect()` (`src/lsp/documents.cpp`) past the `found->second.generation != flight->generation` guard so completed-but-superseded analyses still preserve D241 reusable bases without inflating incremental recheck counters.
-   - Required `analysis->generation == document.generation` in `Server::current()` (`src/lsp/documents.cpp`) and `Server::publish()` (`src/lsp/diagnostics.cpp`), and exposed top-level `document_version` and `generation` in `clynx/dumpAnalysis` (`crux/dumpAnalysis`).
+   - Required `analysis->generation == document.generation` in `Server::current()` (`src/lsp/documents.cpp`) and `Server::publish()` (`src/lsp/diagnostics.cpp`), and exposed top-level `document_version` and `generation` in `agni/dumpAnalysis` (`crux/dumpAnalysis`).
    - Updated `tests/test_lsp_incremental.py` to assert `document_version`, `state.version`, monotonic `generation`, rapid `didChange` burst isolation, and same-version configuration invalidation (`run_version_generation_isolation`).
 
 2. **Perf Counter Schema Versioning**
-   - Updated `scripts/perf_gate.py` and `benchmarks/perf-gate/expected.json` to `SCHEMA = "clynx-perf-gate/2"` with explicit `COUNTER_SCHEMA_VERSION = "0.2"`, complete `SCENARIOS = ["cold", "noop", "one-body", "public"]`, and strict integer/keyset/metadata validation (`validate_counter_map`, `validate_expected`) plus `clynx`/`clynxc` binary resolution (`compiler_binary`).
+   - Updated `scripts/perf_gate.py` and `benchmarks/perf-gate/expected.json` to `SCHEMA = "agni-perf-gate/2"` with explicit `COUNTER_SCHEMA_VERSION = "0.2"`, complete `SCENARIOS = ["cold", "noop", "one-body", "public"]`, and strict integer/keyset/metadata validation (`validate_counter_map`, `validate_expected`) plus `agni`/`agnic` binary resolution (`compiler_binary`).
    - Re-recorded the `windows-amd64` baseline in `benchmarks/perf-gate/expected.json` and expanded `tests/test_perf_gate.py` (`test_counter_schema_validation`, `test_corrupt_expected_is_a_setup_error`) to cover schema mismatches, counter type errors, and malformed manifests.
 
 3. **CTest Registration**
@@ -25,7 +25,7 @@ Stabilizes incremental LSP counter tracking, versions the perf-gate counter sche
 
 Each cycle executed in sequence on `build-release` (`task-1499`, `windows-amd64`):
 - `ctest --test-dir build-release -R "^lsp-incremental$" --output-on-failure`
-- `python -I tests/test_perf_gate.py build-release/clynx.exe build-release/schema-streak-work Verdict`
+- `python -I tests/test_perf_gate.py build-release/agni.exe build-release/schema-streak-work Verdict`
 - `ctest --test-dir build-release -R "^perf-gate$" --output-on-failure`
 - `ctest --test-dir build-release -R "^doc-links$" --output-on-failure`
 

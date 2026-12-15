@@ -1,4 +1,4 @@
-// R5.10b bench twin (Rust): same rows, keys and op counts as ../crux/main.cx.
+// R5.10b bench twin (Rust): same rows, keys and op counts as ../crux/main.agni.
 // `map_twin std` = std HashMap / HashSet (SipHash-1-3), `map_twin hashbrown` = hashbrown 0.15
 // with foldhash. Prints `<row> <n> <ns per op>`.
 use std::hint::black_box;

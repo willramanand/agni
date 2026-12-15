@@ -75,7 +75,7 @@ Bench µs, min of 15, contended host → ratios only:
   (8.9x)**: CGU budget exhausted → `std::hash::rotl` (72 B) became external call in SipHash round
   (reloc `main$b_std_sip → crux_fn_std.hash$rotl`). **Budget cliff, latent bug today.**
 
-### 2.3 Build time (veyl `hello_crux`, 410 CGUs, `CLYNX_STD_CACHE=off`, ms)
+### 2.3 Build time (veyl `hello_crux`, 410 CGUs, `AGNI_STD_CACHE=off`, ms)
 
 | | module | thin(full) | whole |
 |---|---|---|---|
@@ -194,8 +194,8 @@ A/B pre-split std vs split drivers ≤1.03.
 Build A/B:
     python scripts/benchmark_builds.py --crux <new>/crux.exe --baseline-crux <old>/crux.exe \
       --work C:/repos/tmp/xpkg/bb --sizes 10k,100k --opts O2 --budgets --wait-idle 20
-    CLYNX_STD_CACHE=off crux build --manifest-path C:/repos/veyl/examples/samples/hello_crux/crux.toml --release --offline -v
-      (clean: rm -rf .crux first; incr: edit src/core/clock.cx `/ 1000`→`/ 1001`, then revert)
+    AGNI_STD_CACHE=off crux build --manifest-path C:/repos/veyl/examples/samples/hello_crux/crux.toml --release --offline -v
+      (clean: rm -rf .crux first; incr: edit src/core/clock.agni `/ 1000`→`/ 1001`, then revert)
 Gates: clean + incr ≤ baseline +5 %, noop unchanged.
 
 Semantics: `incremental_fuzz.py --crux <new> --work C:/repos/tmp/xpkg/fz --release --generic --sequences 500`;
@@ -205,7 +205,7 @@ Asm evidence: `llvm-objdump -dr --no-show-raw-insn <obj>` → REL32 relocs per `
 `.crux/compiler/objects/`.
 
 Thin=full proof (for A6 notes):
-    cruxc build flat/main.cx --module-root flat --cache-root flat/.cc --release --lto=thin --emit-obj -o flat/objs
+    cruxc build flat/main.agni --module-root flat --cache-root flat/.cc --release --lto=thin --emit-obj -o flat/objs
     MSYS_NO_PATHCONV=1 lld-link -nologo -lldsavetemps -force:unresolved -entry:main -subsystem:console \
       -opt:lldlto=2 -lldltocache:lnk/cache -out:lnk/x.exe objs/*.o   → only x.exe.0.* (regular LTO)
 
@@ -230,7 +230,7 @@ untrusted input.
 
 (fill at A7)
 
-A3 (veyl hello_crux clean `--release`, CLYNX_STD_CACHE=off; counters deterministic, CPU / wall min of 3-5
+A3 (veyl hello_crux clean `--release`, AGNI_STD_CACHE=off; counters deterministic, CPU / wall min of 3-5
 interleaved, shared host ±20%):
 
 | build | fns lowered | IR instrs | obj-gen CPU | wall | obj bytes | exe |
@@ -254,8 +254,8 @@ DEP700 = A3 + dep 700 B / 6. All Release, clang + vcvars64. Every sample gated: 
 lld-link / python test process (30 s poll). Primary = quiet set (01:27-01:34, 0 idle waits); set 1 (00:25-00:45,
 5 idle waits, F4 builder active) agrees within noise except where noted.
 
-**veyl hello_crux `--release`, `CLYNX_STD_CACHE=off`, 9 interleaved rounds (rotated order), ms.** Counters deterministic.
-incr = dep edit `src/core/clock.cx` `/ 1000`→`/ 1001`; revert = cache hit (0 fns) in every variant.
+**veyl hello_crux `--release`, `AGNI_STD_CACHE=off`, 9 interleaved rounds (rotated order), ms.** Counters deterministic.
+incr = dep edit `src/core/clock.agni` `/ 1000`→`/ 1001`; revert = cache hit (0 fns) in every variant.
 
 | variant | fns | IR instrs | clean wall min / med | Δmed vs BASE / MAIN | obj-gen CPU min / med | Δmed vs BASE / MAIN | obj B | exe B |
 |---|---|---|---|---|---|---|---|---|

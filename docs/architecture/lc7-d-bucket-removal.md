@@ -28,8 +28,8 @@ special cases where compiler C++ code matches standard library module names by s
 
 | File & Location | Current String Check | Part 2 Replacement |
 | --- | --- | --- |
-| `stdlib/std/{env,io/*,thread,crash,os/signal}.cx` | Implicit module-name startup hooks | Attach `@runtime::hook("args" \| "ignore_sigpipe" \| "main_thread" \| "executable")` and remove `abi.cpp` module-name fallback |
-| `stdlib/std/sys/vendor/*.cx` + `src/modules.cpp:2700` | Temporary `std.sys.vendor.` guard | Replace with explicit vendor annotation/marker so missing `DEPS` still errors as a missing vendor archive |
+| `stdlib/std/{env,io/*,thread,crash,os/signal}.agni` | Implicit module-name startup hooks | Attach `@runtime::hook("args" \| "ignore_sigpipe" \| "main_thread" \| "executable")` and remove `abi.cpp` module-name fallback |
+| `stdlib/std/sys/vendor/*.agni` + `src/modules.cpp:2700` | Temporary `std.sys.vendor.` guard | Replace with explicit vendor annotation/marker so missing `DEPS` still errors as a missing vendor archive |
 | `src/build_cache.cpp:874-885` | `"std.env"`, `"std.io"`, `"std.io."`, `"std.thread"`, `"std.crash"`, `"std.os.signal"` | Hash `@runtime::hook(...)` flags matching `abi.cpp` |
 | `src/checker.cpp:22162` | `u->module.name != "std.fmt"` | Track `@runtime::print` / `Handler` provenance without module name check + enforce `shipped_std` guard on `@runtime::hook` |
 | `src/checker.cpp:26637` | `const_constructors` std path table | Generalize `const fn` / marker evaluation |

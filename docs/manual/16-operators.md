@@ -5,6 +5,33 @@ implementing the matching interface from `std::ops` (spec section 11 Operators):
 calls `fn Vec2.add`. Nothing else is overloadable: `&&`, `||`, `??`, assignment, `move`, `&`, `as`
 and the wrapping operators (`+%` ..) stay built in.
 
+## Mental Model
+
+When the compiler sees an operator like `a + b`, `a == b`, `a < b`, or `a[i]` on a user type, it rewrites the syntax into a call on an interface from `std::ops`:
+
+1. **Left-operand dispatch**: For binary operators (`a + b`, `a == b`), the **left** operand's type chooses which `std::ops` conformance applies (`a.add(b)` or `a.eq(&b)`). Mixed-type operations (`Vec2 * f32` vs `f32 * Vec2`) are separate conformances on the left type (`Vec2 impl ops::Mul<f32>` vs `f32 impl ops::Mul<Vec2>`).
+2. **Value vs borrow receivers**: Arithmetic and bitwise operators (`Add`..`BitNot`) take `self` by value (`self: Self, rhs: Rhs`), matching small copyable math types or consumed owners, while comparison and indexing (`Eq`, `Order`, `Index`, `IndexMut`) borrow `&Self` (or `&mut Self`) so comparing or reading never moves or copies large structs.
+3. **Associated `Output` type**: Arithmetic/unary interfaces name their result type through `type T.Output = ...;` (or qualified `type T.ops::Mul<f32>.Output = ...;` when a type has multiple `Mul` conformances).
+4. **Derived `Eq`, `Order`, and `Clone`**: `std::ops::Eq`, `std::ops::Order`, and `std::ops::Clone` include `const for` default bodies over `meta::fields` and `meta::variants`. Writing `struct Point impl ops::Eq, ops::Order, ops::Clone` generates field-by-field equality, lexicographical ordering, and cloning automatically with zero boilerplate.
+
+## Why This Design
+
+- **`std::ops` interfaces vs C++ free functions**: In C++, `operator+` can be declared as a free function anywhere and discovered via argument-dependent lookup (ADL), often creating subtle overload ambiguities or hidden implicit conversions. Anchoring operators to `std::ops` interfaces enforces coherence (`E0415` prevents orphan implementations outside the owning module) and keeps dispatch predictable.
+- **No `PartialEq` / `PartialOrd` split (`Order` requires `Eq`, floats omit `Order`)**: Rust splits equality and ordering into four traits (`PartialEq`/`Eq`/`PartialOrd`/`Ord`) mainly because `f32`/`f64` have `NaN`. Crux keeps a single `Eq` and a single total `Order`, and excludes `f32`/`f64` from `Order` (`E0414` in generic `<T: Order>` bounds). Generic sorting, heaps, and `OrderedMap` always get a true total order.
+- **Generic `T: ops::Add` fixes `Output = T`**: Requiring every generic numeric function to spell `Output = T` makes simple chains like `a + b + c` verbose. Fixing `Output = T` inside `<T: ops::Add>` lets generic arithmetic chain naturally while catching incompatible `Output` types (`E0420`) at instantiation.
+- **Non-overloadable control & memory operators**: Keeping `&&`, `||`, `??`, `=`, `move`, `&`, and `as` built-in guarantees short-circuiting, explicit ownership transfer, and borrow-checker clarity.
+
+## Coming from C / C++ / Rust
+
+| Feature | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Mechanism | C: none; C++: `operator+` member or ADL free fn | `std::ops::Add` trait + `impl Add<Rhs> for T` | `std::ops::Add` interface + `T impl ops::Add<Rhs>` |
+| Compound assignment (`+=`) | Separate `operator+=` | Separate `AddAssign` trait | Rewrites `p += v` to `p = p + v` (or `*a.index_mut(i) += v`) |
+| Equality & ordering | `operator==`, `<=>` (C++20); `==`/`<` on floats | `PartialEq`/`Eq`, `PartialOrd`/`Ord` | `ops::Eq`, `ops::Order` (requires `Eq`; floats omit `Order`) |
+| Auto-derivation | `= default` (C++20) | `#[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]` | `impl ops::Eq, ops::Order, ops::Clone` (`const for` default bodies) |
+| Indexing (`a[i]`) | `operator[]` (by value/ref) | `Index` / `IndexMut` (`*a.index(i)`) | `ops::Index` / `ops::IndexMut` (`*a.index(i)` / `*a.index_mut(i)`) |
+| Scalar on left (`2.0 * v`) | Free `operator*(double, Vec2)` | `impl Mul<Vec2> for f64` (in `Vec2`'s crate) | `f32 impl ops::Mul<Vec2>;` (in `Vec2`'s module) |
+
 | Operators | Interface | Method |
 |---|---|---|
 | `+ - * / %` | `Add<Rhs = Self>`, `Sub`, `Mul`, `Div`, `Rem` | `add(self: Self, rhs: Rhs): Self.Output` .. |
@@ -40,9 +67,9 @@ fn main(): i32 {
 Mixed operand types are separate conformances (`impl ops::Mul<i32>, ops::Mul<Vec2>`), each with a
 qualified method `fn Vec2.ops::Mul<i32>.mul(..)`; the right operand's type picks between them.
 
-## Derived equality (`Eq`) and cloning (`Clone`)
+## Derived equality (`Eq`), ordering (`Order`), and cloning (`Clone`)
 
-Structs and enums whose fields or variant payloads all implement `ops::Eq` get member-wise `==` and `!=` automatically from `impl ops::Eq` without writing `fn T.eq`. Likewise, structs whose visible fields all implement `ops::Clone` inherit member-wise `fn clone(self: &Self): Self` from `impl ops::Clone` (primitives, `String`, `Option<T: Clone>`, `Result<T: Clone, E: Clone>`, `ArrayList<T: Clone>`, `Map`, `OrderedMap`, and `Set` implement `ops::Clone`). Enums or structs with non-`pub` fields (unless annotated `@meta::fields("all")`) provide their own `fn T.clone`.
+Structs and enums whose fields or variant payloads all implement `ops::Eq` get member-wise `==` and `!=` automatically from `impl ops::Eq` without writing `fn T.eq`. Likewise, structs and enums whose fields or variant payloads all implement `ops::Order` get lexicographical `<`, `<=`, `>`, `>=`, and `compare` automatically from `impl ops::Eq, ops::Order`. Structs whose visible fields all implement `ops::Clone` inherit member-wise `fn clone(self: &Self): Self` from `impl ops::Clone` (primitives, `String`, `Option<T: Clone>`, `Result<T: Clone, E: Clone>`, `ArrayList<T: Clone>`, `Map`, `OrderedMap`, and `Set` implement `ops::Clone`). Enums or structs with non-`pub` fields (unless annotated `@meta::fields("all")`) provide their own `fn T.clone`.
 
 ```crux run expect-exit=42
 module manual::ops_derive_eq_clone;
@@ -97,6 +124,62 @@ fn main(): i32 {
     let next = Version { major: 2, minor: 0 };
     if (!(old < next) || next <= old || old >= next) { return 1; }
     return 42;
+}
+```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **A local interface named `Add` or `Mul` does not overload `+` or `*` (`E0102`)**: Only the compiler-recognized `std::ops` interfaces activate operator syntax (even when imported under an alias such as `import std::ops::Mul as Times;`). Using `+` on a type without `std::ops::Add` fails with `E0102`.
+- **`+=` on a variable requires a `Copy` (or re-assignable) value, not a separate interface**: `p += q` lowers to `p = p + q` (consuming `p` and assigning back), so `T` must implement `Add` whose `Output` matches `T`. On an indexed slot `a[i] += q`, the compiler uses `ops::IndexMut` so `a` is borrowed once exclusively.
+- **Operator methods cannot declare `fails` (`E0413`)**: `+`, `*`, `==`, `<`, and `[]` have no fallible error channel; handle invalid inputs via `Result`-returning methods or trap like built-in arithmetic.
+- **`impl ops::Clone` rejects structs with private fields (`E0835` `static_assert`)**: Unlike derived `Eq` and `Order`, `Clone`'s default `const for` body enforces `!meta::has_hidden<Self>()` via `static_assert` so it never silently skips a private field. Make all fields `pub`, add `@meta::fields("all")`, or write `fn T.clone` yourself.
+- **Generic `Order` already implies `Eq`**: Writing `<T: ops::Order + ops::Eq<i32>>` fails because `Order` brings `Eq<T>` into scope, creating two conflicting `Eq` specializations.
+- **Writing through `a[i]` without `IndexMut` is `E0104`, not `E0102`**: A read-only container implementing `ops::Index` reports `E0104` (immutable place) on `a[i] = v`.
+
+Derived `Eq` and `Order` compare struct fields in declaration order without writing `eq` or `compare` by hand:
+
+```crux run expect-exit=0
+module manual::ops_derive_order;
+import std::ops::{Eq, Order};
+
+struct SemVer impl Eq, Order {
+    major: i32;
+    minor: i32;
+    patch: i32;
+}
+
+fn main(): i32 {
+    let a = SemVer { major: 1, minor: 2, patch: 0 };
+    let b = SemVer { major: 1, minor: 3, patch: 0 };
+    if (!(a < b) || a >= b || a == b) { return 1; }
+    return 0;
+}
+```
+
+Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` without `ops::IndexMut` reports `E0104`:
+
+```crux expect-error=E0413
+module manual::ops_no_fails;
+import std::ops;
+
+struct SafeInt impl ops::Add { v: i32; }
+type SafeInt.Output = SafeInt;
+fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
+    return ok(SafeInt { v: self.v + rhs.v });
+}
+```
+
+```crux expect-error=E0104
+module manual::ops_readonly_index;
+import std::ops;
+
+struct ReadOnly impl ops::Index { items: i32[2]; }
+type ReadOnly.Output = i32;
+fn ReadOnly.index(self: &ReadOnly, i: usize): &i32 { return &self.items[i]; }
+
+fn main() {
+    var r = ReadOnly { items: [1, 2] };
+    r[0] = 9;
 }
 ```
 
@@ -309,5 +392,61 @@ fn main() {
     let r = &s[0];
     s[1] = 5;
     let z = *r;
+}
+```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **A local interface named `Add` or `Mul` does not overload `+` or `*` (`E0102`)**: Only the compiler-recognized `std::ops` interfaces activate operator syntax (even when imported under an alias such as `import std::ops::Mul as Times;`). Using `+` on a type without `std::ops::Add` fails with `E0102`.
+- **`+=` on a variable requires a `Copy` (or re-assignable) value, not a separate interface**: `p += q` lowers to `p = p + q` (consuming `p` and assigning back), so `T` must implement `Add` whose `Output` matches `T`. On an indexed slot `a[i] += q`, the compiler uses `ops::IndexMut` so `a` is borrowed once exclusively.
+- **Operator methods cannot declare `fails` (`E0413`)**: `+`, `*`, `==`, `<`, and `[]` have no fallible error channel; handle invalid inputs via `Result`-returning methods or trap like built-in arithmetic.
+- **`impl ops::Clone` rejects structs with private fields (`E0835` `static_assert`)**: Unlike derived `Eq` and `Order`, `Clone`'s default `const for` body enforces `!meta::has_hidden<Self>()` via `static_assert` so it never silently skips a private field. Make all fields `pub`, add `@meta::fields("all")`, or write `fn T.clone` yourself.
+- **Generic `Order` already implies `Eq`**: Writing `<T: ops::Order + ops::Eq<i32>>` fails because `Order` brings `Eq<T>` into scope, creating two conflicting `Eq` specializations.
+- **Writing through `a[i]` without `IndexMut` is `E0104`, not `E0102`**: A read-only container implementing `ops::Index` reports `E0104` (immutable place) on `a[i] = v`.
+
+Derived `Eq` and `Order` compare struct fields in declaration order without writing `eq` or `compare` by hand:
+
+```crux run expect-exit=0
+module manual::ops_derive_order;
+import std::ops::{Eq, Order};
+
+struct SemVer impl Eq, Order {
+    major: i32;
+    minor: i32;
+    patch: i32;
+}
+
+fn main(): i32 {
+    let a = SemVer { major: 1, minor: 2, patch: 0 };
+    let b = SemVer { major: 1, minor: 3, patch: 0 };
+    if (!(a < b) || a >= b || a == b) { return 1; }
+    return 0;
+}
+```
+
+Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` without `ops::IndexMut` reports `E0104`:
+
+```crux expect-error=E0413
+module manual::ops_no_fails;
+import std::ops;
+
+struct SafeInt impl ops::Add { v: i32; }
+type SafeInt.Output = SafeInt;
+fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
+    return ok(SafeInt { v: self.v + rhs.v });
+}
+```
+
+```crux expect-error=E0104
+module manual::ops_readonly_index;
+import std::ops;
+
+struct ReadOnly impl ops::Index { items: i32[2]; }
+type ReadOnly.Output = i32;
+fn ReadOnly.index(self: &ReadOnly, i: usize): &i32 { return &self.items[i]; }
+
+fn main() {
+    var r = ReadOnly { items: [1, 2] };
+    r[0] = 9;
 }
 ```

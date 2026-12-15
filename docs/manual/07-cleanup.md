@@ -1,13 +1,44 @@
 # Cleanup: `defer` and destructors
 
-Crux cleans up deterministically, at scope exit, in reverse order: the C++ / Rust RAII model, plus Go-style
-`defer` for one-off actions. There is no `finally` and no garbage collector.
+Agni cleans up deterministically at scope exit in reverse registration order: the C++ / Rust RAII model via `drop fn`, block-scoped lazy `defer` for one-off actions, and `linear` types for finishing steps that must never be skipped. There is no `finally`, no `errdefer`, and no garbage collector.
+
+## Mental Model
+
+Think of cleanup as a **unified undo stack** attached to every lexical block `{ ... }`:
+
+- Every initialized variable with cleanup and every `defer` statement pushes an entry onto that block's undo stack in the order execution reaches it.
+- When control leaves the block—whether by falling off the end, `return`, `break`, `continue`, or propagating an error with `try`—the undo stack runs in **reverse order** (last registered, first cleaned up).
+- If a variable was moved out earlier (`move x`), its entry is disarmed (via a static flag or compiler-inserted drop flag for conditional moves), so its new owner cleans it up once.
+- When `return expr;` runs, `expr` is evaluated *before* the block's undo stack executes, so local destructors and `defer` statements clean up after the return value is already computed.
+
+### Which cleanup tool to use
+
+| Job | Tool | Runs on | Can fail (`fails`)? |
+|---|---|---|---|
+| Routine resource release (close fd, free memory, unlock) | `drop fn Type(self: &mut Type)` | Every exit (normal, `try`, cancel) | No (`E0210`) |
+| Ad-hoc or local scope cleanup | `defer stmt;` / `defer { ... }` | Every exit of enclosing `{ ... }` | No `try` out; handle results inside |
+| Protocol that must commit or flush | `linear struct` / `linear enum` | Explicit consumer on success; `drop fn` on error/cancel | Consumer method may return `fails` |
+
+## Why This Design
+
+- **Why lazy block-scoped `defer` instead of Go's eager function-scoped `defer`?** Go evaluates `defer` arguments immediately when registered and delays execution until the whole function returns. In a borrow-checked language, evaluating `defer b.flush()` eagerly would lock a `&mut b` loan for the rest of the block, blocking `b.push(x)` right below it! Evaluating `defer` lazily at block exit lets `defer b.flush(); b.push(x);` compile cleanly and keeps cleanup tightly scoped to `{ ... }` blocks (including loops and conditionals).
+- **Why no `errdefer`?** Zig needs `errdefer` because it has neither RAII destructors nor linear types. In Agni, automatic rollback on error exits comes from `drop fn` on owned or `linear` values, or from a `defer` checking a `var committed = false;` flag set right before returning `ok(...)`. Writing `errdefer` produces `E0003` with a hint pointing to those patterns.
+- **Why `linear` types instead of RAII alone?** C++ destructors and Rust `Drop` run silently at scope exit and cannot propagate errors (`io::Error` during `flush` or SQL `COMMIT`). `linear` types turn "you forgot to call `.finish()` or `.commit()`" into a compile error on success paths while still allowing automatic rollback on `try` errors and async cancellation.
+- **Why panics abort without unwinding:** Unwinding through destructors adds binary bloat, hidden control-flow edges, and FFI hazards across C boundaries. Panicking in Agni aborts the process immediately.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Automatic cleanup | None (`goto cleanup` by hand) | Destructor `~T()` (RAII) | `Drop::drop(&mut self)` | `drop fn T(self: &mut T)` |
+| Ad-hoc cleanup | `goto cleanup` / `__attribute__((cleanup))` | Scope guard class | `scopeguard` crate | Built-in lazy `defer stmt;` / `defer { ... }` |
+| Error-only cleanup | Separate `goto err` label | `std::uncaught_exceptions()` | `Drop` + disarm flag | `drop fn` + `linear`, or `defer` + success flag (no `errdefer`) |
+| Must-consume / must-finish | None | None | `#[must_use]` (warning only; still drops!) | `linear struct` / `linear enum` (`E0208` hard error) |
+| Panic / exception cleanup | `abort()` | Stack unwinding (runs destructors) | Unwind (default) or abort | Process terminates (no unwind) |
 
 ## `defer`
 
-`defer call(...);` registers a call that runs when the enclosing block exits, however it exits (falling off
-the end, `return`, `break`, `continue`, or an error propagated by `try`). Deferred calls run in reverse
-registration order.
+`defer stmt;` or `defer { ... }` registers code to run lazily when the enclosing lexical block exits, however it exits (falling off the end, `return`, `break`, `continue`, or an error propagated by `try`). Deferred statements and local destructors run in reverse registration order.
 
 ```crux run expect-exit=12
 module cleanup::order;
@@ -29,14 +60,74 @@ fn main(): i32 {
 }
 ```
 
-- The arguments (and the receiver borrow) are evaluated when `defer` runs; only the call waits for the block
-  exit. `digits` is 1 inside the block and 12 after it.
-- The captured borrow stays live until the block exits, even past the binding's last use. If a deferred
-  method writes `log.digits`, another read or write of that field in the same block is `E0202`.
-  A method with an `&mut` receiver can also have a shared loan on a field it only reads. The compiler
-  uses the method's receiver view to distinguish these cases. The diagnostic points to the conflicting
-  access and names the loan held by `defer`. Use disjoint fields or a nested block to end the loan sooner.
-- A deferred call may not fail: deferring a call that returns `T fails E` is `E0303` (chapter 9).
+- **Lazy (exit-time) evaluation:** Both the receiver and arguments of `defer` are evaluated when the block exits, not when `defer` is reached. Because no borrow is locked at registration, you can register cleanup first and keep mutating the resource in the same block:
+
+```crux run expect-exit=42
+module cleanup::defer_use_after;
+
+struct Buffer {
+    total: i32;
+}
+
+fn Buffer.push(self: &mut Buffer, n: i32) {
+    self.total += n;
+}
+
+fn Buffer.flush(self: &mut Buffer) {
+    self.total += 40;
+}
+
+fn main(): i32 {
+    var buf = Buffer { total: 0 };
+    {
+        defer buf.flush();
+        buf.push(2); // allowed: `defer` evaluates `buf.flush()` at block exit
+    }
+    return buf.total;
+}
+```
+
+- **Snapshotting and live references:** Because `defer` reads variables as they stand at exit, snapshot a value in a `let` beforehand if cleanup needs the earlier value. Conversely, if `defer` uses a reference variable `r = &x`, `r`'s last use is at block exit—so mutating `x` before exit still conflicts (`E0202`). Moving a variable that `defer` uses at exit is `E0201`.
+
+```crux expect-error=E0202
+module cleanup::defer_ref_conflict;
+
+fn main(): i32 {
+    var x = 1;
+    let r = &x;
+    defer {
+        discard *r;
+    }
+    x = 2; // E0202: `r` is still used by `defer` at block exit
+    return 0;
+}
+```
+
+- **Control flow and errors inside `defer`:** A `defer` body cannot jump out of the enclosing scope (`return`, `break`, or `continue` targeting an outer loop is `E0106`), and it cannot propagate errors with `try` (`E0303`). Any `Result` produced inside `defer` must be handled or explicitly `discard`ed (`E0301`).
+- **Async `defer`:** Sync `defer` works inside `async fn` (even across `await`), and `defer await expr;` registers an asynchronous cleanup step that runs on normal return and cancellation exits (see [chapter 26](26-async.md)).
+
+```crux expect-error=E0303
+module cleanup::defer_try;
+
+enum Fail {
+    bad,
+}
+
+fn risky(): i32 fails Fail {
+    return err(Fail.bad);
+}
+
+fn run(): i32 fails Fail {
+    defer {
+        let _x = try risky();
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    return 0;
+}
+```
 
 ## Destructors: `drop fn`
 
@@ -153,7 +244,7 @@ panics, and threads (see [closures](18-closures.md#choosing-a-callback-form) for
 | Moved-out value | None here (duty moved) | Same | Same | Same | — | Same | Same |
 | Partially moved | Remaining fields drop | Drops | Drops | Drops | No unwind | Per-slot flags drop | Drops |
 | Partially constructed | Initialized fields drop | Drops | Drops (`try` in field init) | Drops | No unwind | Drops | Drops |
-| Lazy `defer` | Runs in reverse registration order | Runs | Runs | Runs | No unwind | Runs (`E0901` in `async fn` today) | Runs on thread fn exit |
+| Lazy `defer` | Runs in reverse registration order | Runs | Runs | Runs | No unwind | Runs (`defer` & `defer await`) | Runs on thread fn exit |
 | Linear with destructor | `E0208` unless consumed | Success: `E0208`; literal `return err`: destructor runs | Destructor runs (rollback) | `E0208` unless consumed | No unwind | Destructor runs (rollback) | `JoinHandle<linear R>` must be joined |
 | Linear without destructor | `E0208` unless consumed | `E0208` unless consumed | `E0208` unless consumed | `E0208` unless consumed | No unwind | `E0208` if live at cancellable suspension | Must be joined |
 | Borrowed value | Local loans end at last use | Returned loans follow `from` | Error loans follow contract | Exiting local loans end | — | Frame loans end after cleanup | Scoped loans end after join |
@@ -257,3 +348,99 @@ fn main() {
 `discard`, overwriting a pending value, `new` of one, and storing over one through a reference are `E0208`
 too. A linear value cannot be forgotten with `memory::forget` (`E0102`). A generic parameter
 must declare `<linear T>` to accept a linear argument (`E0126`).
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **`return` evaluates its expression before `defer` runs:** Because the return value is evaluated first, mutating a returned local inside `defer` does not change the returned value:
+
+```crux run expect-exit=1
+module cleanup::defer_return_order;
+
+fn compute(): i32 {
+    var x = 1;
+    defer {
+        x = 42; // runs after `x` (1) is already captured for return
+    }
+    return x;
+}
+
+fn main(): i32 {
+    return compute();
+}
+```
+
+- **Error-only cleanup without `errdefer`:** Use a `var committed = false;` flag checked inside `defer`, or a `linear` guard with a `drop fn` rollback:
+
+```crux run expect-exit=10
+module cleanup::error_flag;
+
+enum Boom {
+    fail,
+}
+
+fn step(ok_flag: bool): i32 fails Boom {
+    if (!ok_flag) {
+        return err(Boom.fail);
+    }
+    return ok(1);
+}
+
+fn work(succeed: bool, rolled_back: &mut i32): i32 fails Boom {
+    var committed = false;
+    defer {
+        if (!committed) {
+            *rolled_back += 10;
+        }
+    }
+    let _v = try step(succeed);
+    committed = true;
+    return ok(1);
+}
+
+fn main(): i32 {
+    var rolled_back = 0;
+    discard work(false, &mut rolled_back);
+    return rolled_back;
+}
+```
+
+- **Commit without triggering a `linear` rollback `drop fn`:** When a `linear struct` has a rollback `drop fn` (for `try` / `return err` / async cancellation), a normal consuming method `fn Txn.commit(self: Txn)` still runs `Txn`'s `drop fn` when `commit` returns! To commit *and* skip the rollback destructor, destructure `self` inside `Txn`'s defining module:
+
+```crux run expect-exit=42
+module cleanup::linear_rollback_commit;
+
+linear ref struct Txn {
+    amount: i32;
+    out: &mut i32;
+}
+
+drop fn Txn(self: &mut Txn) {
+    *self.out -= self.amount; // rollback if error exit or cancelled
+}
+
+fn Txn.commit(self: Txn) {
+    *self.out += self.amount;
+    let Txn { amount: _a, out: _o } = move self; // skips `Txn` drop fn
+}
+
+fn run(fail_midway: bool, balance: &mut i32): i32 fails i32 {
+    let txn = Txn { amount: 42, out: move balance };
+    if (fail_midway) {
+        return err(1); // error exit runs rollback `drop fn`
+    }
+    (move txn).commit();
+    return ok(0);
+}
+
+fn main(): i32 {
+    var balance = 100;
+    discard run(true, &mut balance); // balance: 100 - 42 = 58
+    discard run(false, &mut balance); // balance: 58 + 42 = 100
+    return balance - 58;
+}
+```
+
+- **`return sub();` is a success exit for `linear` values (`E0208`):** Only a failing `try` or a literal `return err(...)` counts as an error exit that triggers automatic cleanup of live `linear` locals. Writing `return sub();` triggers `E0208` even when `sub()` fails at runtime—write `let v = try sub(); return ok(v);` or consume the linear value before calling `sub()`.
+- **Indirect `*self = ...` inside `drop fn` (`E0210`):** A destructor cannot replace `*self` directly or by passing `self` to a helper function that reassigns its `&mut T` parameter (`E0210`).
+- **Generic linear containers (`ArrayList<linear T>`):** Calling `.destroy_empty()` is required to consume an `ArrayList` holding linear elements—and unlike compile-time `E0208`, forgetting to pop all elements beforehand traps at runtime (`P0009`).
+- **Async cancellation requires rollback `drop fn` (`E0208`):** Any `linear` value still live across `await` or `yield` must declare a `drop fn` so cancellation can roll it back (`E0208` otherwise).

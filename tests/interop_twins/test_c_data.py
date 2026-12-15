@@ -173,22 +173,22 @@ def main():
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(C_SOURCE, encoding="utf-8")
-    (work / "main.cx").write_text(CRUX_SOURCE, encoding="utf-8")
+    (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
                    check=True)
     subprocess.run([ar, "rcs", str(work / "cdata-1.0.a"), str(work / "twin.o")], check=True)
     vendor(work, "cdata", work / "cdata-1.0.a")
-    build_and_run(cruxc, work, work / "main.cx", "app=cdata", "static")
+    build_and_run(cruxc, work, work / "main.agni", "app=cdata", "static")
     if os.name == "nt":
         # A DLL exports its data only through the import table (`__imp_dll_value`): a direct
         # reference would not link, so this run proves the dllimport path.
         (work / "dll.c").write_text(DLL_SOURCE, encoding="utf-8")
-        (work / "dllapp.cx").write_text(DLL_CRUX_SOURCE, encoding="utf-8")
+        (work / "dllapp.agni").write_text(DLL_CRUX_SOURCE, encoding="utf-8")
         # No CRT (data + one function, no DllMain): links without the MSVC libraries.
         subprocess.run([clang, "-O2", "-shared", "-nostdlib", "-Wl,/NOENTRY", str(work / "dll.c"),
                         "-o", str(work / "cdll.dll")], check=True)
         vendor(work, "cdll", work / "cdll.lib")
-        build_and_run(cruxc, work, work / "dllapp.cx", "dllapp=cdll", "dll")
+        build_and_run(cruxc, work, work / "dllapp.agni", "dllapp=cdll", "dll")
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

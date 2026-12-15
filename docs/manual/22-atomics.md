@@ -8,6 +8,80 @@ so a `&Atomic<T>` may cross threads: [chapter 23](23-threads.md) starts them, an
 channels are built from these operations. `std::atomic` imports nothing from the OS and never
 allocates: a signal handler may use it. A program-wide atomic is a `static` (below).
 
+## Mental model: why plain reads and writes break across threads
+
+Beginners often assume that reading or writing an integer in memory is always "instant". On modern
+hardware and optimizing compilers, **two things break** when two threads touch a plain variable without
+synchronization:
+
+1. **Compiler transformations.** The compiler may keep a variable in a CPU register across a loop,
+   merge two writes, or reorder independent loads and stores.
+2. **CPU store buffers and out-of-order cores.** Each core buffers stores in a local store queue
+   before they reach shared cache. Thread A writing `data = 7; ready = true;` can become visible to
+   Thread B in the reverse order (`ready == true`, `data == 0`) even on x86/ARM hardware without
+   synchronization!
+
+`Atomic<T>` solves both problems for a single machine word (`bool`, 8–64-bit integer, or pointer):
+
+- **Atomicity (no torn values):** every load, store, or read-modify-write (`swap`, `compare_exchange`,
+  `fetch_add_wrapping`) sees one complete value, never half of an old value mixed with half of a new one.
+- **Memory ordering (`MemoryOrder`):** controls how writes *before* an atomic store become visible to a
+  thread that performs a matching atomic load:
+  - `.relaxed`: atomic and coherent on that single variable, **zero** cross-variable ordering guarantees.
+    Great for independent statistics counters.
+  - `.release` (on stores / RMWs) + `.acquire` (on loads / RMWs): **one-way publication**. Every
+    memory write made before `ready.store_explicit(true, .release)` is guaranteed visible after
+    `ready.load_explicit(.acquire)` reads `true`.
+  - `.acq_rel`: both `.acquire` and `.release` on a single read-modify-write (`compare_exchange`,
+    `fetch_add_wrapping`, `swap`).
+  - `.seq_cst` (the default on `load()`, `store()`, etc.): `.acq_rel` plus a **single global order**
+    agreed upon by every thread (needed for multi-variable patterns like Dekker/store-buffering).
+
+```text
+Thread A (Producer)                      Thread B (Consumer)
+───────────────────                      ───────────────────
+data.store_explicit(7, .relaxed)
+   │  (cannot sink below release)
+   ▼
+ready.store_explicit(true, .release) ──▶ ready.load_explicit(.acquire) == true
+                                            │  (cannot hoist above acquire)
+                                            ▼
+                                         data.load_explicit(.relaxed) == 7
+```
+
+## Why this design
+
+- **Default `seq_cst`, opt-in `_explicit`.** Newcomers get safe sequential consistency by writing
+  `flag.load()` and `flag.store(true)` without studying hardware memory models first. Systems
+  authors needing ARM64 `LDAPR`/`STLR` or relaxed counters opt into `_explicit` with zero overhead.
+- **Compile-time constant `MemoryOrder` (`E0861`) and no `consume`.** Requiring the order to be a
+  literal/constant variant at the call site lets LLVM emit the exact CPU barrier with no runtime
+  `switch` branch. `memory_order_consume` from C11/C++11 is omitted because every major compiler
+  quietly promotes it to `acquire`.
+- **Only lock-free widths (`E0860`).** C++ `std::atomic<BigStruct>` compiles by silently wrapping a
+  hidden global mutex (`is_lock_free() == false`), which deadlocks in signal handlers and breaks ABI
+  expectations. Crux rejects non-lock-free `Atomic<T>` at compile time (`E0860`), so
+  `is_lock_free()` is unconditionally `true` and `Atomic<T>` matches C `_Atomic T` byte for byte.
+- **Explicit `_wrapping` arithmetic.** Hardware `LOCK XADD` wraps silently on overflow; naming it
+  `fetch_add_wrapping` / `fetch_sub_wrapping` preserves Crux's rule that integer wraparound is always
+  explicit.
+- **Constant `static` initialization (`E0862`).** `static` variables hold constant expressions only
+  (no pre-`main` constructors, eliminating C++'s static initialization order fiasco) and require
+  `Share` so shared globals are data-race-free by type.
+
+## Coming from C / C++ / Rust
+
+| Concept | C11 (`<stdatomic.h>`) | C++ (`std::atomic<T>`) | Rust (`std::sync::atomic`) | Crux (`std::atomic::Atomic<T>`) |
+|---|---|---|---|---|
+| Type spelling | `_Atomic uint32_t` | `std::atomic<uint32_t>` | `AtomicU32` / `AtomicPtr<T>` | `Atomic<u32>` / `Atomic<T*>` / `Atomic<T*?>` |
+| Non-lock-free `T` | allowed (hidden lock) | allowed (hidden lock) | does not exist | rejected at compile time (`E0860`) |
+| Default ordering | `seq_cst` | `seq_cst` | explicit on every call | `seq_cst` (plain) or `_explicit` |
+| Order parameter | `memory_order` (can be runtime) | `std::memory_order` | `Ordering` (const/optimized) | compile-time `MemoryOrder` literal (`E0861`) |
+| `consume` order | `memory_order_consume` | `memory_order_consume` | none | none |
+| Fetch-add overflow | wraps (unsigned) / UB (signed) | wraps (2's complement) | `fetch_add` wraps | `fetch_add_wrapping` (explicitly wrapping) |
+| Exclusive `&mut` bypass | none | none | `get_mut(&mut self)` | `get_mut(self: &mut Self): &mut T` |
+| Globals | global `_Atomic` / UB if non-atomic | `inline`/`static` + dynamic init | `static` (`Sync`, `const` init) | `static` (`Share`, `const` init, `E0862`) |
+
 ## Operations
 
 `T` is `bool`, `u8`-`u64`, `i8`-`i64`, `usize`, `isize` or a raw pointer. The layout is `T`'s, with
@@ -286,3 +360,53 @@ thread driver and again on Crux threads (under ThreadSanitizer on Linux): messag
 coherence (relaxed) and IRIW (`seq_cst`, four threads). The forbidden outcome never appears; store
 buffering with release / acquire, which is allowed to show both loads `0`, must show it at least
 once, so a harness that sees no reordering fails instead of passing.
+
+## Counter-intuitive behavior and watch-outs
+
+1. **`MemoryOrder` cannot come from a variable or function parameter (`E0861`).** The compiler
+   requires a `MemoryOrder` variant directly at the `_explicit` call site; wrapping `load_explicit`
+   in a helper that takes `order: MemoryOrder` is rejected:
+
+```crux expect-error=E0861
+module manual::dynamic_order;
+
+import std::atomic::Atomic;
+import std::atomic::MemoryOrder;
+
+fn load_with(a: &Atomic<u32>, order: MemoryOrder): u32 {
+    return a.load_explicit(order);
+}
+
+fn main() {}
+```
+
+2. **`Atomic<f32>` / `Atomic<f64>` and baseline x86-64 `Atomic<u128>` are `E0860`.** Only `bool`,
+   8–64-bit integers, `usize`, `isize`, raw pointers (`T*`), and optional raw pointers (`T*?`) are
+   lock-free on baseline targets. For atomic floats, store `u32` / `u64` and convert with
+   `memory::bitcast` (`std::memory`). Note also that `Atomic<T*>` has **no** `fetch_add_wrapping`
+   (`E0102`) — only `load`, `store`, `swap`, and `compare_exchange*`.
+
+3. **`compare_exchange_weak` can fail spuriously, and CAS does not prevent ABA.** On LL/SC CPUs
+   (like ARM64 without LSE), `compare_exchange_weak` can return `err(current)` even when `current ==
+   expected` (for example due to an interrupt or cache line eviction). Use `compare_exchange_weak`
+   inside retry loops, and `compare_exchange` for one-shot transitions. In lock-free data
+   structures using `Atomic<T*?>`, reusing a freed node at the same address can fool a pointer CAS
+   (the **ABA problem**); pack a monotonic generation tag or protect reclamation with a lock/epoch.
+
+4. **CAS failure order cannot be stronger than its success order or be `.release` / `.acq_rel` (`E0861`).**
+   When `compare_exchange_explicit` fails, it only reads the current value; passing `.release` or
+   `.acq_rel` as the fifth argument is rejected at compile time.
+
+5. **False sharing silently destroys multi-core scaling.** Two `Atomic<u64>` statics or struct
+   fields placed side-by-side usually land in the same 64-byte CPU cache line. When two cores hammer
+   different counters in the same cache line, the hardware bounces cache ownership back and forth on
+   every write. Separate hot per-thread or contested atomics with `@layout::align(64)`.
+
+6. **Never mix atomic and plain accesses through `as_ptr()`.** Calling `a.as_ptr()` is safe, but
+   reading or writing that pointer with non-atomic C/Crux dereferences while another thread may
+   touch `a` is a data race (UB). Use `a.get_mut()` when you hold an exclusive `&mut Atomic<T>` —
+   borrow checking proves no other thread can observe it.
+
+7. **`crux bind-c` leaves C `_Atomic` declarations unbound.** If a C header has a struct field or
+   parameter using `_Atomic`, `crux bind-c` skips it; write the `extern C fn` declaration manually
+   with `u32*` / `Atomic<u32>` as shown in [Sharing an atomic with C](#sharing-an-atomic-with-c).

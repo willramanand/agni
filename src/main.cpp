@@ -190,49 +190,49 @@ const char* const host = host_target().name;
 void help() {
     const std::string cc(crux::invoked_brand_compiler());
     const std::string cli(crux::invoked_brand_cli());
-    const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Clynx";
+    const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Agni";
     std::cout << title << " " CRUX_COMPILER_VERSION " (LLVM " CRUX_LLVM_VERSION ")\n"
               << "  " << cc
-              << " check FILE.cx [--format json] [--doc-check] [--check-conventions] [--lint] "
+              << " check FILE.agni [--format json] [--doc-check] [--check-conventions] [--lint] "
                  "[--deny-warnings] [--std-root DIR]\n"
               << "  " << cc
-              << " doc FILE.cx [--format json] [--out PATH.json] [--check-conventions] "
+              << " doc FILE.agni [--format json] [--out PATH.json] [--check-conventions] "
                  "[--std-root DIR]\n"
               << "  " << cc
-              << " doc FILE.cx --format html --out DIR [--check-conventions] [--std-root DIR]\n"
-              << "  " << cc << " build FILE.cx [-o PATH] [--release] [--format json]\n"
-              << "  " << cc << " check|build FILE.cx --format json --diagnostics-version 1.1|1.2\n"
-              << "  " << cc << " run FILE.cx [--release]\n"
+              << " doc FILE.agni --format html --out DIR [--check-conventions] [--std-root DIR]\n"
+              << "  " << cc << " build FILE.agni [-o PATH] [--release] [--format json]\n"
+              << "  " << cc << " check|build FILE.agni --format json --diagnostics-version 1.1|1.2\n"
+              << "  " << cc << " run FILE.agni [--release]\n"
               << "  " << cc
-              << " build|run FILE.cx [--opt-level=0|1|2|3] (default 0, 2 with --release; "
+              << " build|run FILE.agni [--opt-level=0|1|2|3] (default 0, 2 with --release; "
                  "1 = fast-dev, 3 = O3)\n"
               << "  " << cc
-              << " build|run FILE.cx [--lto=off|full] (whole-program LLVM bitcode LTO; "
+              << " build|run FILE.agni [--lto=off|full] (whole-program LLVM bitcode LTO; "
                  "--lto=thin accepted as alias until true ThinLTO ships; optimizing builds)\n"
               << "  " << cc
-              << " build|run FILE.cx [--backend=auto|fast|llvm] (O0 codegen backend; default "
-                 "auto = fast x86_64 with LLVM fallback; CLYNX_BACKEND)\n"
+              << " build|run FILE.agni [--backend=auto|fast|llvm] (O0 codegen backend; default "
+                 "auto = fast x86_64 with LLVM fallback; AGNI_BACKEND)\n"
               << "  " << cc
-              << " build|run FILE.cx [--dev-shared-deps|--no-dev-shared-deps] (opt-in O0 dev "
+              << " build|run FILE.agni [--dev-shared-deps|--no-dev-shared-deps] (opt-in O0 dev "
                  "builds: cache unchanged stdlib + vendored C in a shared library; "
-                 "CLYNX_DEV_SHARED_DEPS=1|0)\n"
+                 "AGNI_DEV_SHARED_DEPS=1|0)\n"
               << "  " << cc
-              << " build|run FILE.cx [--debug=none|lines|full] "
+              << " build|run FILE.agni [--debug=none|lines|full] "
                  "[--remap-path-prefix=FROM=TO]...\n"
               << "  " << cc
-              << " build|run FILE.cx [--sanitize=address|fuzzer|address,fuzzer|thread] "
+              << " build|run FILE.agni [--sanitize=address|fuzzer|address,fuzzer|thread] "
                  "[--fuzz-target=FN]\n"
               << "  " << cc
-              << " build|run FILE.cx [--unsafe-checks=on|off] (P0008 raw pointer checks; "
+              << " build|run FILE.agni [--unsafe-checks=on|off] (P0008 raw pointer checks; "
                  "default on, off with --release)\n"
               << "  " << cc
-              << " check|build|run FILE.cx [--deny-panic-from=SYM,..]... "
+              << " check|build|run FILE.agni [--deny-panic-from=SYM,..]... "
                  "[--panic-allowlist=FILE] (export C fns that must not panic)\n"
               << "  " << cc
-              << " check|build|run FILE.cx [--profile=NAME] [--feature=NAME]... "
+              << " check|build|run FILE.agni [--profile=NAME] [--feature=NAME]... "
                  "[--declare-feature=NAME]... (@build::profile / @build::feature)\n"
               << "  " << cc
-              << " check|build|run FILE.cx [--cpu=x86-64-v3|native] [--target-feature=+a,-b]... "
+              << " check|build|run FILE.agni [--cpu=x86-64-v3|native] [--target-feature=+a,-b]... "
                  "(@target::feature; target-cpu / target-features)\n"
               << "  " << cc << " capabilities [--format json]\n"
               << "Options: --module-root DIRECTORY or --source-plan INPUTS.toml, --cache-root "
@@ -251,21 +251,21 @@ void help() {
               << default_borrow_work_scale
               << ", 0 = unlimited), -j N (codegen threads, default: one per hardware "
                  "thread), --no-incremental (build: read no cache, like a clean build; "
-                 "CLYNX_NO_INCREMENTAL=1), --verify-incremental (build: then a clean shadow "
-                 "build in a temp dir, objects + executable compared; CLYNX_VERIFY_INCREMENTAL=1), "
+                 "AGNI_NO_INCREMENTAL=1), --verify-incremental (build: then a clean shadow "
+                 "build in a temp dir, objects + executable compared; AGNI_VERIFY_INCREMENTAL=1), "
                  "--explain-cache (build/run: print cache hit/miss reasons to stderr), "
                  "--progress=auto|always|never (stage progress on stderr; default auto = a "
-                 "terminal only; CLYNX_PROGRESS), "
-                 "--color=auto|always|never (ANSI colors on stderr; default auto; CLYNX_COLOR, "
+                 "terminal only; AGNI_PROGRESS), "
+                 "--color=auto|always|never (ANSI colors on stderr; default auto; AGNI_COLOR, "
                  "NO_COLOR), "
                  "--diagnostic-style=auto|short|plain|rich (snippet style on stderr; default auto; "
-                 "CLYNX_DIAGNOSTIC_STYLE), "
+                 "AGNI_DIAGNOSTIC_STYLE), "
                  "--priority=below-normal|normal|high (OS scheduling priority; default "
                  "below-normal on >2 CPUs: clears EcoQoS and lowers workers/linker; normal leaves "
                  "OS defaults untouched; high opts out of OS EcoQoS without altering an inherited "
-                 "lower priority class; CLYNX_PRIORITY), "
+                 "lower priority class; AGNI_PRIORITY), "
                  "--daemon / --no-daemon (use or bypass the resident compiler daemon; "
-                 "CLYNX_DAEMON=1|0), --daemon-serve [--idle-timeout=N] [--max-rss-mib=M], "
+                 "AGNI_DAEMON=1|0), --daemon-serve [--idle-timeout=N] [--max-rss-mib=M], "
                  "--daemon-status, --daemon-stop, "
                  "-v/--verbose (CLI: "
               << cli << ")\n";
@@ -385,7 +385,7 @@ StagedLink staged_link_output(const fs::path& output) {
     const auto parent = output.parent_path();
     const auto ext = output.extension().string();
     const auto stem = "." + output.filename().string() +
-                      (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-");
+                      (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-");
     StagedLink fixed{parent / (stem + "link" + ext), parent / (stem + "link.pdb")};
     const auto clear = [](const fs::path& path) {
         std::error_code error;
@@ -533,7 +533,7 @@ void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
 }
 
 bool pkg_snapshot_enabled() {
-    if (const auto val = clynx_env("PKG_SNAPSHOT")) {
+    if (const auto val = agni_env("PKG_SNAPSHOT")) {
         std::string low = *val;
         for (char& c : low) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -609,7 +609,7 @@ static int run_compiler(int argc, char** argv) {
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
         std_root, layout_path;
     bool human_format = false, html_format = false, doc_command = false;
-    fs::path cache_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx") / "compiler";
+    fs::path cache_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni") / "compiler";
     Source source{"<command>", "", {}};
     DiagnosticVersion version = DiagnosticVersion::v11;
     bool version_seen = false;
@@ -705,8 +705,8 @@ static int run_compiler(int argc, char** argv) {
     set_diagnostic_color(resolve_color(color_flag, json));
     set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
     if (!json && should_warn_legacy_binary()) {
-        std::cerr << "warning: 'cruxc' is deprecated; use 'clynxc' instead (set "
-                     "CLYNX_NO_DEPRECATION_WARNINGS=1 to silence)\n";
+        std::cerr << "warning: 'cruxc' is deprecated; use 'agnic' instead (set "
+                     "AGNI_NO_DEPRECATION_WARNINGS=1 to silence)\n";
     }
     try {
         static const std::set<std::string> known_commands = {
@@ -1030,7 +1030,7 @@ static int run_compiler(int argc, char** argv) {
             if (invoked_as_legacy_crux()) {
                 std::cout << "cruxc " CRUX_COMPILER_VERSION "\n";
             } else {
-                std::cout << "clynxc " CRUX_COMPILER_VERSION "\n";
+                std::cout << "agnic " CRUX_COMPILER_VERSION "\n";
             }
             return 0;
         }
@@ -1122,7 +1122,7 @@ static int run_compiler(int argc, char** argv) {
                         {0, 0});
         }
         if (backend != "auto" && backend != "fast" && backend != "llvm") {
-            source.fail("E0005", "--backend / CLYNX_BACKEND must be auto, fast or llvm", {0, 0});
+            source.fail("E0005", "--backend / AGNI_BACKEND must be auto, fast or llvm", {0, 0});
         }
         if (command == "check" && !sanitize.empty()) {
             source.fail("E0005", "--sanitize is a build option (check emits no code)", {0, 0});
@@ -1169,8 +1169,8 @@ static int run_compiler(int argc, char** argv) {
         }
         if (input.empty()) {
             source.fail("E0005",
-                        "provide a .cx source file; use " + std::string(invoked_brand_cli()) +
-                            " for manifest builds",
+                        "provide a .agni (or legacy .cx) source file; use " +
+                            std::string(invoked_brand_cli()) + " for manifest builds",
                         {0, 0});
         }
         // Under `crux` (stderr captured) the driver decides: CRUX_PROGRESS=always plus
@@ -1607,7 +1607,7 @@ static int run_compiler(int argc, char** argv) {
             module.imports.push_back(std::move(import));
         }
         // Phase 3A: global shared precompiled stdlib cache (strictly `shipped_std` units only;
-        // disabled under `--no-incremental`, `--verify-incremental`, or `CLYNX_STD_CACHE=off`).
+        // disabled under `--no-incremental`, `--verify-incremental`, or `AGNI_STD_CACHE=off`).
         std::optional<StdlibCache> std_cache;
         Digest std_ctx_key{};
         auto ensure_std_cache = [&](const Digest& sec) {
@@ -1666,7 +1666,7 @@ static int run_compiler(int argc, char** argv) {
         std::string warm_program_key;
         if (warm_program_eligible) {
             Hasher kh;
-            kh.update("clynx-warm-program-4\n");
+            kh.update("agni-warm-program-4\n");
             const auto add_field = [&](std::string_view v) {
                 kh.update(std::to_string(v.size())).update(":").update(v).update("\n");
             };
@@ -1699,7 +1699,7 @@ static int run_compiler(int argc, char** argv) {
             add_field(unsafe_checks_key);
             add_field(lto_key);
             add_field(fs::absolute(cache_root).lexically_normal().string());
-            add_field(clynx_env("STD_CACHE").value_or(""));
+            add_field(agni_env("STD_CACHE").value_or(""));
             add_field(environment_value("CRUX_INTERNAL_SUMMARIES").value_or(""));
             add_field(environment_value("CRUX_INTERNAL_BORROW_SMALL").value_or(""));
             add_field(dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
@@ -2048,7 +2048,7 @@ static int run_compiler(int argc, char** argv) {
         }
 
         // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
-        // `CLYNX_STD_CACHE` (eliminates redundant stdlib parse, check, and borrow-check on
+        // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and borrow-check on
         // cold and direct non-daemon builds).
         const bool std_snapshot_want =
             !used_warm_program && std_snapshot_enabled() && !no_incremental && !summaries_retry() &&
@@ -2073,7 +2073,7 @@ static int run_compiler(int argc, char** argv) {
                 std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
                 std_snap_ctx_digest = std_snapshot_context_digest(std_ctx_str, std_root_canon);
                 // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds `std_root_canon`) so
-                // distinct worktrees sharing `CLYNX_STD_CACHE` never overwrite each other's
+                // distinct worktrees sharing `AGNI_STD_CACHE` never overwrite each other's
                 // snapshot.
                 std_snap_key = StdlibCache::summary_context_key(
                     sec, std::string_view(reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
@@ -3056,7 +3056,7 @@ static int run_compiler(int argc, char** argv) {
         }
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";
-        const auto state_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx");
+        const auto state_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni");
         if (emit_obj && output.empty()) {
             // D919: a directory of objects, one per CGU, beside the default executables.
             output = state_root / "build" / (program.units[0]->module.name + "-" + target + "-obj");
@@ -3080,7 +3080,7 @@ static int run_compiler(int argc, char** argv) {
                       ""
 #endif
                      );
-            // The working directory may be an untrusted checkout: a planted `.clynx` / `.crux` link
+            // The working directory may be an untrusted checkout: a planted `.agni` / `.crux` link
             // must not redirect the output, its lock or staged link products elsewhere.
             require_no_links({}, output.parent_path(), "build output directory");
         }
@@ -3102,7 +3102,7 @@ static int run_compiler(int argc, char** argv) {
         // path, whose key would not match anyway).
         if (llvm_missing) {
             source.fail("E9000",
-                        "configured LLVM library is missing; reconfigure Clynx with "
+                        "configured LLVM library is missing; reconfigure Agni with "
                         "LLVM " CRUX_LLVM_VERSION,
                         {0, 0});
         }
@@ -3224,7 +3224,7 @@ static int run_compiler(int argc, char** argv) {
         check_cache_links(cache_root, slot);
         output_lock.emplace(fs::absolute(output).parent_path() /
                             ("." + output.filename().string() +
-                             (invoked_as_legacy_crux() ? ".crux-lock" : ".clynx-lock")));
+                             (invoked_as_legacy_crux() ? ".crux-lock" : ".agni-lock")));
         auto cache = fs::absolute(cache_root / slot);
         fs::create_directories(cache);
         const auto object_directory = fs::absolute(cache_root / "objects");
@@ -4374,7 +4374,7 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
 
-            // Phase 8B: `--dev-shared-deps` (`CLYNX_DEV_SHARED_DEPS=1`) pre-linked dynamic dev
+            // Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic dev
             // dependencies. On Windows, runs a sound COFF code-vs-data partitioning fixpoint so
             // any object/archive exporting a DATA symbol referenced by EXE objects stays statically
             // linked; eligible stdlib CGUs + vendored C archives + runtime are cached as a single
@@ -4987,7 +4987,7 @@ static int run_compiler(int argc, char** argv) {
                 const RemoveOnExit staged_dll(
                     output.parent_path() /
                     ("." + dll.filename().string() +
-                     (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-") +
+                     (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-") +
                      unique_suffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = output.parent_path() / dll.filename();
@@ -5032,7 +5032,7 @@ static int run_compiler(int argc, char** argv) {
                     const RemoveOnExit staged_rt_lib(
                         output.parent_path() /
                         ("." + dst_rt.filename().string() +
-                         (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-") +
+                         (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-") +
                          unique_suffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);

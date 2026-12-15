@@ -1,8 +1,35 @@
 # Borrowing and `from`
 
-A reference lets code use a value without owning it. Crux checks every reference
-at compile time. There are no lifetime parameters. A borrowed return borrows
-from `self` on methods or the borrowed inputs on free functions by default; `from` narrows it to explicit sources.
+A reference lets code read or mutate a value without owning it. Agni checks every reference at compile time with zero runtime overhead and no lifetime parameters (`'a`). On methods with a borrowed receiver, a returned reference borrows from `self` by default; on free functions, it borrows from the sole borrowed input—or the union of all borrowed inputs when there are two or more. Write `from` whenever you want to narrow that default to specific inputs or a field path.
+
+## Mental Model
+
+Think of borrowing as **checked temporary access** governed by four simple rules:
+
+1. **Aliasing XOR mutation:** At any moment in a function, a memory *place* (a variable, struct field, or array) can have either **any number of shared readers (`&T`)** or **one exclusive writer (`&mut T`)**, never both at once. Disjoint struct fields (`&mut s.a` and `&s.b`) are separate places and can be borrowed independently.
+2. **Loans live until their last transitive use:** Taking `&x` or `&mut x` starts a *loan* on `x`. That loan stays active only until the last point where any variable, view, or `ref struct` holding it is used—not until the closing `}` of the block. (The one exception is a value with a destructor `drop fn`, whose cleanup reads its fields at scope exit.)
+3. **Borrowed values cannot escape to owned storage:** Any value that holds a reference—a `&T`, a `Slice<T>`, a `StringView`, or a `ref struct` / `ref enum`—cannot outlive the source it borrows from and cannot be placed inside heap owners (`own T`, `new`, `ArrayList`, `Shared`), globals/statics, or ordinary structs.
+4. **Signatures describe source dependencies, not lifetime variables:** Instead of naming abstract lifetimes, a function signature declares *which input* a returned reference depends on via `from NAME`. Inside the caller, only the listed input(s) remain borrowed while the returned reference is in use.
+
+## Why This Design
+
+- **Why `from` clauses instead of Rust-style `'a` lifetime annotations?** In most real code, a returned reference simply aliases `self` or one parameter. Naming the parameter directly (`from second`, `from self.text`) avoids inventing lifetime parameters, lifetime bounds (`'a: 'b`), and lifetime elision puzzles. The deliberate tradeoff is **one-scope aggregation**: a `ref struct` merges all loans stored in it into a single lifetime set, so if two independent borrows share one `ref struct`, both owners stay borrowed until the whole struct's last use. When you need independent lifetimes inside a long-lived structure, split the struct or store handles (`Store<T>` / `Handle<T>`).
+- **Why explicit `ref struct` / `ref enum` on public types, yet per-instance inference on generics?** Marking a public aggregate `ref struct` makes "this type borrows" an explicit API commitment so adding a private borrowed field cannot break downstream callers silently. Meanwhile, generic wrappers written with `<ref T>` (such as `Wrap<ref T>`) remain owned when instantiated with owned types (`Wrap<u32>`) and act as borrowed only when instantiated with borrowed types (`Wrap<&u32>`), eliminating duplicate owned/borrowed container types.
+- **Why `<ref T>` on generic parameters?** Unmarked generic parameters `T` promise that `T` carries no borrows, allowing generic code to put `T` in `new`, `Shared<T>`, or threads freely. Adding `<ref T>` tells callers and the compiler that the body respects borrowed storage limits.
+- **Why field-scoped receivers (`.{...}`)?** In Rust and C++, calling `self.helper()` borrows the entire `*self`, causing friction when another field of `self` is already borrowed. Agni infers field-level receiver usage within a module and lets `pub fn` methods publish explicit `.{field, &other}` contracts.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Borrow syntax | `const T*` / `T*` (nullable, unchecked) | `const T&` / `T&` (non-null, unchecked) | `&T` / `&mut T` (checked) | `&T` / `&mut T` (non-null, checked) |
+| Aliasing & mutation | Unrestricted (strict aliasing UB) | Unrestricted (iterator invalidation UB) | Shared XOR mutable (checked) | Shared XOR mutable (checked) |
+| Dangling pointer prevention | Manual | Manual (UB on use) | Borrow checker + NLL + `'a` | Borrow checker + last-use loans + `from` |
+| Returned reference origin | Undocumented or comment | Undocumented | `'a` lifetime parameters | Default (`self` / union of borrowed inputs) or `from NAME` |
+| Struct holding borrows | Any `struct` with pointers | Any `struct` with refs/pointers | `struct S<'a> { r: &'a T }` | `ref struct S { r: &T }` (one merged scope) |
+| Generic over borrows | Macro / `void*` | Templates (unchecked) | `<T>` admits `&'a U`; `'static` excludes | `<ref T>` admits borrows; plain `T` requires owned (`T: Owned` for bounds) |
+| Partial `self` borrow in methods | Pass member pointers manually | Pass member refs manually | Free fn or split struct fields | Inferred in-module; `self: &mut T.{f, &g}` on `pub fn` |
+| Arena / disjoint mutability | Manual arena + raw pointers | Manual | `split_at_mut` / `RefCell` / unsafe | `Arena.create`, `slice::split_*_mut`, `SliceMut.from_raw_parts_split` |
 
 ## Shared and exclusive references
 
@@ -112,9 +139,11 @@ fn main(): i32 {
 
 ## Borrowed returns and `from`
 
-A function may return a reference into one of its inputs. With one reference input (or a borrowed receiver),
-the result borrows from it by default. With several, `from NAME` says which one the result comes from, and
-callers keep only that input borrowed:
+A function may return a reference into one of its inputs. With one borrowed input (or a borrowed receiver
+`self`), the result borrows from it by default. With two or more borrowed inputs and no `from` clause, a
+free function defaults to the **union** of all borrowed inputs—keeping all of them borrowed at the call
+site. Write `from NAME` to narrow to one input or a subset, and callers keep only those listed inputs
+borrowed:
 
 ```crux run expect-exit=42
 module borrowing::from_input;
@@ -1072,3 +1101,112 @@ fn main(): i32 {
 
 `linear enum` and `linear ref enum` declare an enum that must be consumed (chapter 5): a by-value `match`
 whose arms each consume their linear bindings ends it.
+
+## Field-scoped receivers (`.{...}`)
+
+When a method on a value struct takes `self: &T` or `self: &mut T`, borrowing the whole struct can reject
+calls where a caller already holds a reference to an unrelated field. Within the defining module, Agni
+automatically tracks which fields of `self` a method reads or mutates so disjoint calls compile without
+extra syntax.
+
+Across module boundaries, callers only rely on the signature. On a `pub fn`, you can publish a
+field-scoped contract directly on `self`:
+
+- `self: &mut World.{events, &velocities}` means the method mutates `self.events` and only reads
+  `self.velocities`. Callers may hold `&mut world.bodies` live across the call.
+- `self: &World.{}` means the method touches none of `self`'s fields.
+- Inside `&mut T.{...}`, bare `f` (or `mut f`) grants exclusive access and `&f` grants shared access.
+  On `&T.{...}`, writing `mut f` is `E0201`. Accessing an unlisted field or whole `self` inside the
+  method body is `E0201`.
+- Writing a `pub fn` view wider than the method body actually uses triggers lint warning `W0929`.
+
+```crux run expect-exit=42
+module borrowing::field_scoped;
+
+struct World {
+    events: i32;
+    velocities: i32;
+}
+
+pub fn World.emit(self: &mut World.{events}, delta: i32) {
+    self.events += delta;
+}
+
+fn main(): i32 {
+    var world = World { events: 40, velocities: 2 };
+    let v = &mut world.velocities;
+    world.emit(*v); // only borrows `world.events`, leaving `v` valid
+    return world.events;
+}
+```
+
+## Two-phase reborrows
+
+Passing an existing `&mut` reference or calling an `&mut self` method can evaluate later arguments that
+read the same place before the mutation activates—a *two-phase reborrow*:
+
+```crux run expect-exit=42
+module borrowing::two_phase;
+
+import std::collection::ArrayList;
+
+struct State {
+    count: i32;
+}
+
+fn bump(s: &mut State, delta: i32) {
+    s.count += delta;
+}
+
+fn apply(r: &mut State) {
+    bump(r, r.count); // `r` is reborrowed in two phases: `r.count` reads before `bump` runs
+}
+
+fn main(): i32 {
+    var state = State { count: 20 };
+    apply(&mut state);
+    var list = ArrayList<i32>.new();
+    list.push(2);
+    list.push(list.len() as i32); // autoref receiver also reserves two-phase access
+    return state.count + list[0];
+}
+```
+
+Note the sharp edge: writing an explicit `&mut state` directly in a free-function call while another
+argument reads `state` (`bump(&mut state, state.count)`) is **not** a two-phase reborrow—the explicit
+`&mut state` activates immediately and triggers `E0202`. Bind `let r = &mut state;` or read `state.count`
+into a `let` beforehand.
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **Possible loan conflicts across branches (`E0202` "access may conflict"):** If a variable is borrowed on
+  only one branch of an `if` / `match` and reassigned on another, the checker conservatively assumes the
+  loan may still be live after the merge:
+
+```crux expect-error=E0202
+module borrowing::may_conflict;
+
+fn main(): i32 {
+    var x = 1;
+    var y = 2;
+    var r = &y;
+    if (y == 3) {
+        r = &x;
+    }
+    x = 10; // E0202: `x` may still be borrowed by `r`
+    return *r;
+}
+```
+
+- **Omitting `from` on 2+ borrowed inputs locks *every* borrowed input:** Under the union default, `fn pick(a: &i32, b: &i32, first: bool): &i32` compiles without `from`, but its callers must keep *both* `a` and `b` unchanged while the returned reference lives. Writing an explicit `from a, b` that merely repeats all borrowed inputs triggers lint `W0933`; only write `from` to narrow (`from a` or `from self.field`).
+- **Explicit `&mut x` vs. reborrow `r`:** Calling `bump(r, r.count)` where `r: &mut T` and `list.push(list.len())` (autoref) both use two-phase reborrows and succeed, whereas `bump(&mut state, state.count)` activates the `&mut` immediately and fails with `E0202`.
+- **`ref struct` merges all fields' loans into one scope:** Storing `&a` and `&b` into the same `ref struct` ties both owners together—even after you finish reading the field holding `&a`, mutating `a` stays `E0202` until the last use of the whole `ref struct`.
+- **`ref struct` restrictions (`E0207`):** A `ref struct` cannot be a `c struct`, cannot contain a field referencing another `ref struct` (`&OtherView`) or itself, and cannot be placed in `new`, `static`, globals, `Shared<T>`, `ArrayList<T>`, or ordinary `struct`/`enum` definitions.
+- **Generic `struct Wrap<ref T>` vs. plain `T`:** A generic wrapper over `<ref T>` stays owned when instantiated with an owned type (`Wrap<u32>` can go inside a plain `struct`), whereas a plain generic parameter `<T>` rejects borrowed arguments like `&x` with `E0213`. Bounds that require non-borrowed ownership use `T: Owned`.
+- **Nested references hit analysis limits (`E0902`):** Patterns such as `(&View)?`, `(&View)[1]`, returning `&mut View`, or moving through two levels of `&mut` references cannot track loan identity precisely and report `E0902`. Keep references at the top level of bindings and return values, or name the owner locally.
+- **Borrowing an `own T` vs. borrowing its payload:** Taking `&owner` when `&T` is expected coerces to borrow the payload `T`, while `let r = &owner;` with no expected type borrows `&(own T)`. Write `&*owner` to borrow the payload explicitly.
+
+| Code | Meaning |
+|---|---|
+| `E0212` | Ambiguous returned borrow in the diagnostic index (resolved by union default on multi-input free functions) |
+| `W0933` | Redundant `from` clause that matches the default borrowed source |

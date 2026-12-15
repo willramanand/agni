@@ -37,11 +37,11 @@ the last context could close its socket during a wait on another thread.
 
 ## File map
 
-- `stdlib/std/task.cx` defines reactor and polling-context timer registration.
-- `stdlib/std/task/reactor.cx` owns the heap, cancellation and wait integration.
-- `stdlib/std/task/timer.cx` stores an absolute deadline across polls. A leaf
+- `stdlib/std/task.agni` defines reactor and polling-context timer registration.
+- `stdlib/std/task/reactor.agni` owns the heap, cancellation and wait integration.
+- `stdlib/std/task/timer.agni` stores an absolute deadline across polls. A leaf
   without a reactor keeps the native blocking fallback.
-- `stdlib/std/context.cx` registers the context's existing absolute deadline.
+- `stdlib/std/context.agni` registers the context's existing absolute deadline.
 - `docs/manual/26-async.md` describes timer and cancellation behavior.
 
 ## Verification
@@ -54,10 +54,10 @@ async TCP and no-reactor sleep cases.
 
 ## Implementation notes
 
-On Windows at `454cfaa7c`, `tests/std_os/context/deadlines.cx` reported 63
+On Windows at `454cfaa7c`, `tests/std_os/context/deadlines.agni` reported 63
 registered timers for 1,000 pending deadlines. With the heap all 1,000 finished
 on Windows and Linux. The timer fixture also ran 10,000 concurrent sleeps on
-both platforms. Both fixtures and `async_done.cx` passed debug and release
+both platforms. Both fixtures and `async_done.agni` passed debug and release
 runs on both platforms and Linux AddressSanitizer and ThreadSanitizer runs.
 
 The cancellation hook shares a wake target when the task waker already

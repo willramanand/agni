@@ -1,4 +1,4 @@
-//! HTTP bench server twin (Rust): same routes as ../../crux/server.cx and ../../go/server.go.
+//! HTTP bench server twin (Rust): same routes as ../../crux/server.agni and ../../go/server.go.
 //!   http_bench_rust <h1|h2|h3> <cert.pem> <key.pem> [threads]
 //! h1 = plaintext HTTP/1.1 (hyper), h2 = HTTP/2 over TLS ALPN "h2" (hyper + tokio-rustls),
 //! h3 = HTTP/3 over QUIC (quinn + h3). Binds 127.0.0.1:0, prints "READY <port>", serves until killed.

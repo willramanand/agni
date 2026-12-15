@@ -6635,7 +6635,7 @@ FastObjTestResult fast_x64_selftest_objects() {
     auto build_debug_lines = [](bool is_windows) {
         IrTypes types;
         FastX64Sink sink(types, is_windows, true);
-        sink.debug_file("pkg", "demo.cx");
+        sink.debug_file("pkg", "demo.agni");
         Callee c;
         c.name = "crux_fn_demo$calc";
         c.result = types.i64();

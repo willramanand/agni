@@ -4,7 +4,7 @@
 
 Every fixture OLD rejects must give the same first diagnostic (code, file, start_byte, end_byte)
 and status under NEW. Fixtures:
-  - each */main.cx directory under every --corpus DIR (a test_compiler.py run leaves one
+  - each */main.agni directory under every --corpus DIR (a test_compiler.py run leaves one
     directory per fixture in <work>/run-*/; a frozen ir_snapshot corpus works too);
   - every case of docs/conformance_cases.json, docs/syntax_adjustment_cases.json and
     docs/c_interop_cases.json, materialized under --scratch (legacy sources adapted the way
@@ -30,7 +30,7 @@ CASE_FILES = ["conformance_cases.json", "syntax_adjustment_cases.json", "c_inter
 
 def corpus_fixtures(corpus):
     found = []
-    for main in sorted(corpus.rglob("main.cx")):
+    for main in sorted(corpus.rglob("main.agni")):
         if ".crux" in main.parent.parts:
             continue
         found.append(main)
@@ -48,8 +48,8 @@ def case_fixtures(scratch):
             for file, content in case["files"].items():
                 path = folder / file
                 path.parent.mkdir(parents=True, exist_ok=True)
-                if file.endswith((".crn", ".cx")):
-                    path = path.with_suffix(".cx")
+                if file.endswith((".crn", ".cx", ".agni")):
+                    path = path.with_suffix(".agni")
                     content = canonical_source(content)
                     if entry is None or path.stem == "main":
                         entry = path

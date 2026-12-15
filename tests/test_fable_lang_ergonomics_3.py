@@ -15,8 +15,8 @@ class FableErgonomicsBatch3Tests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -33,7 +33,7 @@ class FableErgonomicsBatch3Tests(unittest.TestCase):
         )
 
     def check_err(self, source, code):
-        path = self.root / "bad.cx"
+        path = self.root / "bad.agni"
         path.write_text(source, encoding="utf-8")
         res = self.invoke("check", str(path), "--cache-root", str(self.root / "cache"))
         self.assertNotEqual(res.returncode, 0, (source, res.stdout, res.stderr))
@@ -42,7 +42,7 @@ class FableErgonomicsBatch3Tests(unittest.TestCase):
     def build_and_run_modes(self, source, expected_exit=0):
         for release in (False, True):
             with self.subTest(release=release):
-                src = self.root / "main.cx"
+                src = self.root / "main.agni"
                 tag = "rel" if release else "dbg"
                 exe = self.root / (f"main_{tag}.exe" if os.name == "nt" else f"main_{tag}")
                 src.write_text(source, encoding="utf-8")

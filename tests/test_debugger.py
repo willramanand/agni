@@ -5,29 +5,29 @@
 MODE:
   code      every CGU object's disassembly (all executable sections) is equal for --debug=none
             and --debug=lines, O0 and O2 (D78: object level; the PE layout shifts .rdata).
-  corpus    every examples/*.cx builds at --debug=lines O0 + O2 under the sink check (LLVM verifier
+  corpus    every examples/*.agni builds at --debug=lines O0 + O2 under the sink check (LLVM verifier
             with debug info).
   remap     the same module built from two directories with --remap-path-prefix gives byte-equal
             objects.
-  lldb-vars DEBUGGER = lldb: tests/debugger/vars.cx at --debug=full O0 prints each H1.2a kind
+  lldb-vars DEBUGGER = lldb: tests/debugger/vars.agni at --debug=full O0 prints each H1.2a kind
             (scalars, struct, alias, reference, params, shadowed local) as expected (D295);
-            tests/debugger/atomics.cx prints Atomic<T> values around an atomic RMW (H4.2b).
-  lldb-enums DEBUGGER = lldb: tests/debugger/enums.cx at --debug=full O0 prints C-like + payload
+            tests/debugger/atomics.agni prints Atomic<T> values around an atomic RMW (H4.2b).
+  lldb-enums DEBUGGER = lldb: tests/debugger/enums.agni at --debug=full O0 prints C-like + payload
             enums, optionals, results, a recursive `own` list node, if-let / arm bindings (D296).
-  lldb-arrays DEBUGGER = lldb: tests/debugger/arrays.cx at --debug=full O0 prints fixed arrays
+  lldb-arrays DEBUGGER = lldb: tests/debugger/arrays.agni at --debug=full O0 prints fixed arrays
             (nested, of structs), a view's len + elements via ptr, real fn signatures (H1.2c).
-  lldb-async DEBUGGER = lldb: tests/debugger/async.cx at --debug=full O0: an async fn's frame
+  lldb-async DEBUGGER = lldb: tests/debugger/async.agni at --debug=full O0: an async fn's frame
             locals (parameter, local, awaited result) print after its await resumes (R9).
   lldb-formatters DEBUGGER = lldb: runtime/debug/crux_lldb.py loaded, views / payload enums /
             optionals / results / i8 print formatted (H1.3b); ArrayList lists its elements and
-            String shows its text (R5.4c / R5.5c, tests/debugger/lists.cx).
+            String shows its text (R5.4c / R5.5c, tests/debugger/lists.agni).
   natvis    runtime/debug/crux.natvis is well-formed natvis; Windows: the debug PDB embeds it +
             one entry per payload enum (D500).
   pdb       (Windows) the PDB is published with the executable under `<out>.pdb`, which the
             executable names; nothing staged is left; --debug=none retires it.
   lldb | gdb | cdb
             DEBUGGER (the tool path, or "" when CMake found none) breaks by file:line in
-            tests/debugger/lines.cx, `bt` shows the Crux caller line, and a break on crux_panic
+            tests/debugger/lines.agni, `bt` shows the Crux caller line, and a break on crux_panic
             shows the failing check's line. A missing debugger FAILS with an install hint (D77,
             D290, D292), never skips.
 """
@@ -41,8 +41,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "debugger" / "lines.cx"
-# lines.cx: twice's body, the call in the loop, the overflowing `+=`, the call to bump.
+SOURCE = HERE / "debugger" / "lines.agni"
+# lines.agni: twice's body, the call in the loop, the overflowing `+=`, the call to bump.
 TWICE_LINE, CALL_LINE, PANIC_LINE, BUMP_CALL_LINE = 4, 16, 9, 18
 INSTALL = {
     "gdb": "install gdb (WSL / Linux: sudo apt install gdb)",
@@ -98,9 +98,9 @@ def disassembly(llvm_bin: Path, obj: Path) -> str:
 
 def check_code(cruxc: str, llvm_bin: Path, work: Path) -> int:
     failures = 0
-    # lines.cx (line tables), vars.cx (H1.2a: types + variable records at full), enums.cx (H1.2b).
-    for source in (SOURCE, HERE / "debugger" / "vars.cx", HERE / "debugger" / "enums.cx",
-                   HERE / "debugger" / "arrays.cx"):
+    # lines.agni (line tables), vars.agni (H1.2a: types + variable records at full), enums.agni (H1.2b).
+    for source in (SOURCE, HERE / "debugger" / "vars.agni", HERE / "debugger" / "enums.agni",
+                   HERE / "debugger" / "arrays.agni"):
         # O0 `--debug=full` always takes LLVM (fast_x64 emits line tables only, 0875e7359), so the
         # O0 default (fast_x64 where it applies) compares none vs lines and LLVM compares all three.
         for level, backend, levels in (("", "", ("none", "lines")),
@@ -129,8 +129,8 @@ def check_remap(cruxc: str, work: Path) -> int:
         root = work / f"remap-{side}"
         shutil.rmtree(root, ignore_errors=True)
         root.mkdir(parents=True)
-        shutil.copyfile(SOURCE, root / "lines.cx")
-        build(cruxc, root / "lines.cx", root / f"lines{EXE}", root / "cache", "--debug=lines",
+        shutil.copyfile(SOURCE, root / "lines.agni")
+        build(cruxc, root / "lines.agni", root / f"lines{EXE}", root / "cache", "--debug=lines",
               f"--remap-path-prefix={root}=/src")
         digests.append(sorted(hashlib.sha256(obj.read_bytes()).hexdigest() for obj in objects(root / "cache")))
     if digests[0] != digests[1]:
@@ -174,7 +174,7 @@ def check_names(cruxc: str, llvm_bin: Path, work: Path) -> int:
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
     exe = root / f"nested{EXE}"
-    build(cruxc, HERE / "debugger" / "nested.cx", exe, root / "cache", "--debug=full")
+    build(cruxc, HERE / "debugger" / "nested.agni", exe, root / "cache", "--debug=full")
     if os.name == "nt":
         tool, args, target = llvm_bin / f"llvm-pdbutil{EXE}", ["dump", "-types"], exe.with_suffix(".pdb")
     else:
@@ -189,8 +189,8 @@ def check_names(cruxc: str, llvm_bin: Path, work: Path) -> int:
         failures += fail("names: mixed Optional<i32?> name")
     # H3.3a: bitfield members are bitfields in the debug info (bit size + bit offset), not
     # whole u32 members at a bit offset. The source is written here, not committed: the Crux
-    # formatter's layout twin (tests/test_fmt_cx.py walks every .cx) has no `@` attributes yet.
-    bits_source = root / "bitfields.cx"
+    # formatter's layout twin (tests/test_fmt_cx.py walks every .agni) has no `@` attributes yet.
+    bits_source = root / "bitfields.agni"
     bits_source.write_text(BITFIELDS_SOURCE)
     bits_exe = root / f"bitfields{EXE}"
     build(cruxc, bits_source, bits_exe, root / "cache", "--debug=full")
@@ -217,12 +217,12 @@ def check_names(cruxc: str, llvm_bin: Path, work: Path) -> int:
 
 
 def check_corpus(cruxc: str, work: Path) -> int:
-    # Every examples/*.cx at --debug=lines, O0 + O2, with the sink check on: the driver's LLVM
+    # Every examples/*.agni at --debug=lines, O0 + O2, with the sink check on: the driver's LLVM
     # verifier (debug info included) must accept each module, and the stripped module must still
     # equal the TextSink text.
     failures = built = 0
     environment = dict(os.environ, CRUX_INTERNAL_SINK_CHECK="1")
-    for source in sorted((HERE.parent / "examples").glob("*.cx")):
+    for source in sorted((HERE.parent / "examples").glob("*.agni")):
         for level in ([], ["--release"]):
             result = subprocess.run([cruxc, "build", str(source), "-o", str(work / f"corpus{EXE}"), "--cache-root",
                                      str(work / "corpus-cache"), "--debug=full", *level],
@@ -275,16 +275,16 @@ def check_debugger(kind: str, debugger: str, cruxc: str, work: Path) -> int:
     environment = lldb_environment() if kind == "lldb" else dict(os.environ)
     failures = 0
     cases = [
-        (f"lines.cx:{TWICE_LINE}", [f"lines.cx:{TWICE_LINE}", f"lines.cx:{CALL_LINE}"]),
-        ("crux_panic", [f"lines.cx:{PANIC_LINE}", f"lines.cx:{BUMP_CALL_LINE}"]),
+        (f"lines.agni:{TWICE_LINE}", [f"lines.agni:{TWICE_LINE}", f"lines.agni:{CALL_LINE}"]),
+        ("crux_panic", [f"lines.agni:{PANIC_LINE}", f"lines.agni:{BUMP_CALL_LINE}"]),
     ]
     for breakpoint, expected in cases:
         result = subprocess.run(session(kind, debugger, exe, breakpoint), capture_output=True, text=True,
                                 timeout=180, env=environment, stdin=subprocess.DEVNULL)
         output = result.stdout + result.stderr
         if kind == "cdb":
-            # cdb prints `lines.cx @ 9` style frames.
-            expected = [e.replace(".cx:", ".cx @ ") for e in expected]
+            # cdb prints `lines.agni @ 9` style frames.
+            expected = [e.replace(".agni:", ".agni @ ") for e in expected]
         missing = [e for e in expected if e not in output]
         if missing:
             failures += fail(f"{kind} break {breakpoint}: missing {missing} in:\n{output[-3000:]}")
@@ -293,13 +293,13 @@ def check_debugger(kind: str, debugger: str, cruxc: str, work: Path) -> int:
     return failures
 
 
-VARS = HERE / "debugger" / "vars.cx"
-# vars.cx: the inner-scope statement after `product`, and probe's body.
+VARS = HERE / "debugger" / "vars.agni"
+# vars.agni: the inner-scope statement after `product`, and probe's body.
 VARS_INNER_LINE, VARS_PROBE_LINE = 36, 17
 
 
 def lldb_vars(debugger: str, exe: Path, line: int, expressions: list[str]) -> str:
-    command = [debugger, "-b", "-o", f"b vars.cx:{line}", "-o", "run"]
+    command = [debugger, "-b", "-o", f"b vars.agni:{line}", "-o", "run"]
     for expression in expressions:
         # `:<command>` = a raw lldb command; otherwise `frame variable <expression>`.
         raw = expression.startswith(":")
@@ -362,7 +362,7 @@ def check_vars(debugger: str, cruxc: str, work: Path, llvm_bin: Path) -> int:
         (ATOMICS_RETURN_LINE, ["seen", "c", "flag"],
          ["seen = 42", "value = (value = 42)", "Atomic<bool>) flag", "value = (value = true)"]),
     ]:
-        output = lldb_at(debugger, exe, "atomics.cx", line, expressions)
+        output = lldb_at(debugger, exe, "atomics.agni", line, expressions)
         missing = [e for e in expected if e not in output]
         if missing:
             failures += fail(f"lldb atomics line {line}: missing {missing} in:\n{output[-4000:]}")
@@ -371,14 +371,14 @@ def check_vars(debugger: str, cruxc: str, work: Path, llvm_bin: Path) -> int:
     return failures
 
 
-ATOMICS = HERE / "debugger" / "atomics.cx"
-# atomics.cx: the `fetch_add_wrapping` statement and the `if (!flag.load())` after the load.
+ATOMICS = HERE / "debugger" / "atomics.agni"
+# atomics.agni: the `fetch_add_wrapping` statement and the `if (!flag.load())` after the load.
 ATOMICS_RMW_LINE, ATOMICS_RETURN_LINE = 13, 16
-ENUMS = HERE / "debugger" / "enums.cx"
-# enums.cx: the `if let` body, the `.circle` arm's match, and the final return.
+ENUMS = HERE / "debugger" / "enums.agni"
+# enums.agni: the `if let` body, the `.circle` arm's match, and the final return.
 ENUMS_IF_LET_LINE, ENUMS_RETURN_LINE = 37, 57
-RESULTS = HERE / "debugger" / "results.cx"
-# results.cx: both results bound (int + struct err payloads under natvis `{err,en}`).
+RESULTS = HERE / "debugger" / "results.agni"
+# results.agni: both results bound (int + struct err payloads under natvis `{err,en}`).
 RESULTS_BOUND_LINE = 25
 
 
@@ -411,7 +411,7 @@ def check_enums(debugger: str, cruxc: str, work: Path) -> int:
     ]
     failures = 0
     for line, expressions, expected in cases:
-        output = lldb_at(debugger, exe, "enums.cx", line, expressions)
+        output = lldb_at(debugger, exe, "enums.agni", line, expressions)
         missing = [e for e in expected if e not in output]
         if missing:
             failures += fail(f"lldb enums line {line}: missing {missing} in:\n{output[-4000:]}")
@@ -420,16 +420,16 @@ def check_enums(debugger: str, cruxc: str, work: Path) -> int:
     return failures
 
 
-ARRAYS = HERE / "debugger" / "arrays.cx"
-# arrays.cx: `total`'s return (a view parameter) and `main`'s return.
+ARRAYS = HERE / "debugger" / "arrays.agni"
+# arrays.agni: `total`'s return (a view parameter) and `main`'s return.
 ARRAYS_TOTAL_LINE, ARRAYS_RETURN_LINE = 15, 25
-# lists.cx (R5.4c / R5.5c): an ArrayList<i32> of three, an empty one and a String; break at line 14.
-LISTS = HERE / "debugger" / "lists.cx"
+# lists.agni (R5.4c / R5.5c): an ArrayList<i32> of three, an empty one and a String; break at line 14.
+LISTS = HERE / "debugger" / "lists.agni"
 LISTS_TOTAL_LINE = 14
 
 
-ASYNC = HERE / "debugger" / "async.cx"
-# async.cx: `after`'s binding (resumed past the await) and the return in `work`'s poll;
+ASYNC = HERE / "debugger" / "async.agni"
+# async.agni: `after`'s binding (resumed past the await) and the return in `work`'s poll;
 # `countdown`'s second `yield` (its `next` resumed past the first one).
 ASYNC_AFTER_LINE, ASYNC_YIELD_LINE = 17, 24
 
@@ -443,14 +443,14 @@ def check_async(debugger: str, cruxc: str, work: Path) -> int:
     exe = work / f"async{EXE}"
     build(cruxc, ASYNC, exe, work / "cache-async", "--debug=full")
     expected = ["base = 11", "before = 12", "got = 30", "after = 42"]
-    output = lldb_at(debugger, exe, "async.cx", ASYNC_AFTER_LINE, ["base", "before", "got", "after"])
+    output = lldb_at(debugger, exe, "async.agni", ASYNC_AFTER_LINE, ["base", "before", "got", "after"])
     missing = [e for e in expected if e not in output]
     if missing:
         return fail(f"lldb async line {ASYNC_AFTER_LINE}: missing {missing} in:\n{output[-4000:]}")
     print(f"lldb async line {ASYNC_AFTER_LINE}: {len(expected)} values")
     # R9 step 8: a gen fn's frame the same way, in its `next` after the first yield resumed.
     expected = ["from = 5", "start = 10", "later = 11"]
-    output = lldb_at(debugger, exe, "async.cx", ASYNC_YIELD_LINE, ["from", "start", "later"])
+    output = lldb_at(debugger, exe, "async.agni", ASYNC_YIELD_LINE, ["from", "start", "later"])
     missing = [e for e in expected if e not in output]
     if missing:
         return fail(f"lldb gen line {ASYNC_YIELD_LINE}: missing {missing} in:\n{output[-4000:]}")
@@ -479,7 +479,7 @@ def check_arrays(debugger: str, cruxc: str, work: Path) -> int:
     ]
     failures = 0
     for line, expressions, expected in cases:
-        output = lldb_at(debugger, exe, "arrays.cx", line, expressions)
+        output = lldb_at(debugger, exe, "arrays.agni", line, expressions)
         missing = [e for e in expected if e not in output]
         if missing:
             failures += fail(f"lldb arrays line {line}: missing {missing} in:\n{output[-4000:]}")
@@ -514,38 +514,38 @@ def formatter_cases(kind: str) -> list[tuple[Path, str, int, list[str], list[str
     read as some / none / ok / err, i8 / u8 as numbers (D295)."""
     if kind == "lldb":
         return [
-            (ENUMS, "enums.cx", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
+            (ENUMS, "enums.agni", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
              ["shape = rect {\n  width = 3\n  height = 9000000000\n}", "round = circle {\n  radius = 5\n}",
               "(Optional<i32>) some = some(11)", "(Optional<i32>) none = none\n", "good = ok(7) {\n  ok = 7\n}",
               "bad = err(invalid) {\n  err = invalid\n}"]),
-            (ARRAYS, "arrays.cx", ARRAYS_TOTAL_LINE, ["view"],
+            (ARRAYS, "arrays.agni", ARRAYS_TOTAL_LINE, ["view"],
              ["(Slice<i32>) view = len=2 {\n  [0] = 20\n  [1] = 30\n}"]),
-            (VARS, "vars.cx", VARS_INNER_LINE, ["small", "byte"], ["small = -5", "byte = 200"]),
-            (LISTS, "lists.cx", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
+            (VARS, "vars.agni", VARS_INNER_LINE, ["small", "byte"], ["small = -5", "byte = 200"]),
+            (LISTS, "lists.agni", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
              ["(std::collection::array_list::ArrayList<i32>) numbers = len=3 {\n  [0] = 10\n  [1] = 20\n  [2] = 30\n}",
               "empty = len=0", '(std::string::String) text = "hello list"']),
         ]
     if kind == "gdb":
         return [
-            (ENUMS, "enums.cx", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
+            (ENUMS, "enums.agni", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
              ["rect", "width = 3", "height = 9000000000", "circle", "radius = 5", "some", "value = 11",
               "none", "ok = 7", "err = invalid"]),
-            (ARRAYS, "arrays.cx", ARRAYS_TOTAL_LINE, ["view"], ["len=2", "20, 30"]),
-            (VARS, "vars.cx", VARS_INNER_LINE, ["small", "byte"], ["= -5", "= 200"]),
-            (LISTS, "lists.cx", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
+            (ARRAYS, "arrays.agni", ARRAYS_TOTAL_LINE, ["view"], ["len=2", "20, 30"]),
+            (VARS, "vars.agni", VARS_INNER_LINE, ["small", "byte"], ["= -5", "= 200"]),
+            (LISTS, "lists.agni", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
              ["len=3", "10, 20, 30", "len=0", '"hello list"']),
         ]
     # cdb: natvis from the PDB (`dx` applies visualizers).
     return [
-        (ENUMS, "enums.cx", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
+        (ENUMS, "enums.agni", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
          ["rect", "circle", "some(11)", "none", "ok(7)", "err(invalid)"]),
-        (ARRAYS, "arrays.cx", ARRAYS_TOTAL_LINE, ["view"], ["[len]", "[0]", "20", "[1]", "30"]),
-        (LISTS, "lists.cx", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
+        (ARRAYS, "arrays.agni", ARRAYS_TOTAL_LINE, ["view"], ["[len]", "[0]", "20", "[1]", "30"]),
+        (LISTS, "lists.agni", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
          ["{ len=0x3 } [Type: std::collection::array_list::ArrayList<i32>]", "[capacity]       : 0x4",
           "[0]              : 10 [Type: int]", "[2]              : 30 [Type: int]", "{ len=0x0 }",
           'text             : "hello list" [Type: std::string::String]']),
         # `,en` is a no-op on a non-enum err payload: an int prints its value, a struct `{...}`.
-        (RESULTS, "results.cx", RESULTS_BOUND_LINE, ["number", "problem"],
+        (RESULTS, "results.agni", RESULTS_BOUND_LINE, ["number", "problem"],
          ["number           : err(42)", "err              : 42 [Type: int]",
           "problem          : err({...})", "err              [Type: results::Problem]"]),
     ]

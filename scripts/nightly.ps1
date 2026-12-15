@@ -380,7 +380,7 @@ function Invoke-ChunksStep($Step, [double]$Timeout) {
     if ($verdict -eq 'PASS') {
         $detail = "$chunks chunks x $FrontendChunkRuns runs, seeds $($daySeed * 1000)..$($daySeed * 1000 + [Math]::Max(0, $chunks - 1)), no finding"
         if (!$chunks) { $verdict = 'TIMEOUT'; $detail = 'no chunk finished in the budget' }
-        if ((Test-Path -LiteralPath $scratchRoot) -and !(Get-ChildItem -LiteralPath $scratchRoot -Recurse -File -Filter '*.cx' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\findings\\' })) {
+        if ((Test-Path -LiteralPath $scratchRoot) -and !(Get-ChildItem -LiteralPath $scratchRoot -Recurse -File -Filter '*.agni' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\findings\\' })) {
             Remove-Item -LiteralPath $scratchRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
     }

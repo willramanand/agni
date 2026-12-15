@@ -2,13 +2,13 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/math/big.cx` facade and leaves `stdlib/std/math/big/{error,uint,int}.cx`.
-Follows Clynx stdlib idioms (`fails`/`try`, `ArrayList<u64>` owned limb storage with `clone()`,
+Scope: `stdlib/std/math/big.agni` facade and leaves `stdlib/std/math/big/{error,uint,int}.agni`.
+Follows Agni stdlib idioms (`fails`/`try`, `ArrayList<u64>` owned limb storage with `clone()`,
 `<ref T: Text>` parameters, `std::io::Write` streaming, `ops::{Eq, Order, Add, Sub, Mul, Div, Rem,
 Neg, BitAnd, BitOr, BitXor, Shl, Shr}`, `hash::Hash`, `string::Parse`, `fmt::Describe` on error and
 sign types, and `Layer: coll` pay-for-what-you-use with zero crypto, OS, or vendor C linkage).
 
-`std::math` (`stdlib/std/math.cx`) remains `Layer: core` (zero heap allocation); callers import
+`std::math` (`stdlib/std/math.agni`) remains `Layer: core` (zero heap allocation); callers import
 `std::math::big` (or `std::math::big::{BigInt, BigUint}`) directly, matching `std::math::linalg` and
 `std::math::fast`.
 
@@ -17,10 +17,10 @@ sign types, and `Layer: coll` pay-for-what-you-use with zero crypto, OS, or vend
 ## 1. Module Structure & Layering
 
 ```
-stdlib/std/math/big.cx        # facade: re-exports BigUint, BigInt, Sign, BigIntError, BigLimits, constants
-stdlib/std/math/big/error.cx  # Sign, BigIntError, BigLimits, DEFAULT_MAX_BITS / DEFAULT_MAX_INPUT_BYTES (Layer: core)
-stdlib/std/math/big/uint.cx   # BigUint arbitrary-precision unsigned integer + algorithms (Layer: coll)
-stdlib/std/math/big/int.cx    # BigInt arbitrary-precision signed integer (Layer: coll)
+stdlib/std/math/big.agni        # facade: re-exports BigUint, BigInt, Sign, BigIntError, BigLimits, constants
+stdlib/std/math/big/error.agni  # Sign, BigIntError, BigLimits, DEFAULT_MAX_BITS / DEFAULT_MAX_INPUT_BYTES (Layer: core)
+stdlib/std/math/big/uint.agni   # BigUint arbitrary-precision unsigned integer + algorithms (Layer: coll)
+stdlib/std/math/big/int.agni    # BigInt arbitrary-precision signed integer (Layer: coll)
 ```
 
 ### Consumers & Linkage Isolation

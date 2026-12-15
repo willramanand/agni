@@ -30,11 +30,11 @@ const std::string* target_setting(const Json* settings) {
     if (!settings || !settings->is_object()) {
         return nullptr;
     }
-    if (const auto* flat = settings->string_at("clynx.target")) {
+    if (const auto* flat = settings->string_at("agni.target")) {
         return flat;
     }
-    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
-        if (const auto* nested = clynx->string_at("target")) {
+    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
+        if (const auto* nested = agni->string_at("target")) {
             return nested;
         }
     }
@@ -52,11 +52,11 @@ bool testing_setting(const Json* settings) {
     if (!settings || !settings->is_object()) {
         return false;
     }
-    if (const auto* flat = settings->get("clynx.testing")) {
+    if (const auto* flat = settings->get("agni.testing")) {
         return flat->as_boolean();
     }
-    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
-        if (const auto* nested = clynx->get("testing")) {
+    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
+        if (const auto* nested = agni->get("testing")) {
             return nested->as_boolean();
         }
     }
@@ -77,11 +77,11 @@ std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& 
         }
         return {};
     };
-    if (const auto flat = boolean(settings->get("clynx.inlayHints." + key))) {
+    if (const auto flat = boolean(settings->get("agni.inlayHints." + key))) {
         return flat;
     }
-    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
-        if (const auto* nested = clynx->get("inlayHints"); nested && nested->is_object()) {
+    if (const auto* agni = settings->get("agni"); agni && agni->is_object()) {
+        if (const auto* nested = agni->get("inlayHints"); nested && nested->is_object()) {
             if (const auto result = boolean(nested->get(key))) {
                 return result;
             }

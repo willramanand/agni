@@ -2,7 +2,7 @@
 
 > Status — accepted. Reviewed at `89336185a`.
 
-Owner: G5.A (`clynx-packages/ROADMAP.md` "G5 — std: async serving"). Successor to R9 v1 (design removed in
+Owner: G5.A (`agni-packages/ROADMAP.md` "G5 — std: async serving"). Successor to R9 v1 (design removed in
 `76cfb9886` docs consolidation; its calls D1057-D1091 stay valid unless a call below replaces them).
 Main consumer: G5.1 std http server (one async-native server, per-core shards, one `LocalExecutor` per shard; own
 doc). Inputs: spec §12 (`docs/Crux_Language_Spec.md:757-809`), rule 11 feature filter (spec line 25), manual
@@ -13,19 +13,19 @@ decided by the lead architect (2026-12-11). Step cap: 8 per phase → 4 phases (
 
 | # | Gap today | Evidence |
 | --- | --- | --- |
-| 1 | No structured concurrency: one task = one op; `LocalExecutor.spawn_in` unsafe, caller slots, no scope joins, no borrow-safe children. `join` / `select` missing. Spec promises `tasks { spawn }` + 7 scope rules. | `stdlib/std/task/local.cx:125-152`; manual 26:202-206; spec:773-805 |
-| 2 | Cancel exists only as explicit `&Context` threading; async ops clone it per op; poll context named `task::Context` clashes with `std::context::Context` (one name, two concepts). `context` imports `task` → `task` cannot name `Context` (no import cycles, manual 10:367). | `task.cx:114-117`; `async_tcp.cx:820-826`; `context.cx:31-32` |
+| 1 | No structured concurrency: one task = one op; `LocalExecutor.spawn_in` unsafe, caller slots, no scope joins, no borrow-safe children. `join` / `select` missing. Spec promises `tasks { spawn }` + 7 scope rules. | `stdlib/std/task/local.agni:125-152`; manual 26:202-206; spec:773-805 |
+| 2 | Cancel exists only as explicit `&Context` threading; async ops clone it per op; poll context named `task::Context` clashes with `std::context::Context` (one name, two concepts). `context` imports `task` → `task` cannot name `Context` (no import cycles, manual 10:367). | `task.agni:114-117`; `async_tcp.agni:820-826`; `context.agni:31-32` |
 | 3 | No async cleanup: TLS close_notify, h2 GOAWAY, SQL rollback only sync or manual. Even sync `defer` is refused in any `async fn` that awaits. | `async_transform.cpp:803-805`; spec:552 |
 | 4 | E0209: no frame-local borrow may live across `await`, so `await read(&mut s, buf[..])` over a local buffer fails. Std works around it with refcounts + mutexes on single-thread code. | `async_transform.cpp:720-789`; manual 26:142-144; spec:794; §4 |
 | 5 | Not yet (E0901): async fn in interfaces, async closures, async generators, recursive async, `async fn main`. No owned interface values. Server handlers need all except generators. | manual 26:208-217; manual 04:636; `async_transform.cpp:899-911`; http-perf §7 G4 |
-| 6 | Each pending deadline = one OS timer handle; Windows `OsReactor` caps at ~63 → 64th sleep / deadline gets no wake. Drop-thread rule on `Done` (close while reactor waits). | `reactor.cx:511-519`; `timer.cx:98-117`; `context.cx:728-737`; manual 26:280-283 |
+| 6 | Each pending deadline = one OS timer handle; Windows `OsReactor` caps at ~63 → 64th sleep / deadline gets no wake. Drop-thread rule on `Done` (close while reactor waits). | `reactor.agni:511-519`; `timer.agni:98-117`; `context.agni:728-737`; manual 26:280-283 |
 
 ## 2. Approach
 
 ### 2.1 Pinned frames: lift E0209 (item 4, first: everything else builds on it)
 
 **Problem.** An op may move between polls (D1088), so frame self-borrows are banned. The `Operation` doc already
-promises "not moved after first poll (D1058: move checker, no Pin)" (`task.cx:204-205`), but nothing enforces it.
+promises "not moved after first poll (D1058: move checker, no Pin)" (`task.agni:204-205`), but nothing enforces it.
 
 **Design (D1127).** Pinning = a flow fact checked by the borrow checker. No `Pin` type. Users of `async fn` never
 see it.
@@ -63,8 +63,8 @@ async fn pump(src: &mut AsyncTcpStream, dst: &mut AsyncTcpStream): u64 fails io:
 ```
 
 Why sound: the constructor builds the frame at state 0. No self-borrow exists until the body runs, which only
-happens inside `poll`, and the first `poll` pins the place. Executors already poll in place (`task.cx:216-227`,
-`reactor.cx:460-472`, `local.cx:247-261` via raw address).
+happens inside `poll`, and the first `poll` pins the place. Executors already poll in place (`task.agni:216-227`,
+`reactor.agni:460-472`, `local.agni:247-261` via raw address).
 
 **Rejected.** Rust `Pin<P>` + `Unpin`: wrapper types, projection crates, user noise. Swift / Kotlin / .NET: frame
 on the heap (hidden allocation, rule 11a). Go: movable stacks with a runtime + precise GC. Zig (pre-0.11
@@ -78,8 +78,8 @@ with prefix lookup as in `moved_at`; checks at the move site (`borrowing.cpp:607
 call-argument sites. `frame_loans` runs only for `f.generator` (`async_transform.cpp:815-817`). Snapshot
 serializes `fixed` + `pinning`.
 
-**Std.** `task.cx:206-212` gets `pin self`. `local.cx`: `spawn_in` becomes safe (`pin slot`). `Link.owner` points
-at the heap entry table, not the executor (`local.cx:145`), so the executor may move. Raw-address thunks stay
+**Std.** `task.agni:206-212` gets `pin self`. `local.agni`: `spawn_in` becomes safe (`pin slot`). `Link.owner` points
+at the heap entry table, not the executor (`local.agni:145`), so the executor may move. Raw-address thunks stay
 internal `unsafe` with the invariant restated.
 
 **Diagnostics.** E0210 (new; note "polled here"). E0209 text → generators only (`diagnostic_index.inc:215`).
@@ -92,20 +92,20 @@ maybe-pinned after `if`; reassign pinned slot (ok); box moved while `*b` pinned 
 Linux.
 
 **Migration.** Manual / tests / fixtures drop `unsafe { spawn_in }`: `tests/fixtures/sql_async/*` (3),
-`tests/fixtures/sql_wire/async_tds_*` (2), `tests/std_os/context/async_done.cx`,
-`tests/std_os/net/async_connect_cancel.cx`, `examples/async/frame_loop.cx`, manual 26:154-206. The `async_sql`
+`tests/fixtures/sql_wire/async_tds_*` (2), `tests/std_os/context/async_done.agni`,
+`tests/std_os/net/async_connect_cancel.agni`, `examples/async/frame_loop.agni`, manual 26:154-206. The `async_sql`
 E0209 workarounds stay (D1147, §4).
 
 ### 2.2 Ambient cancel + rename (item 2)
 
 **Rename (D1126).** `task::Context` → `task::Cx`. Matches the `cx` parameter name every site already uses;
 "Context" then means one thing in std (vocabulary rule). Sites: std 18 files / 152 hits; tests 11 files / 72 hits;
-`examples/async/frame_loop.cx`; `checker.cpp:17604,17615` (`"std.task.Context"` → `"std.task.Cx"`); manual 26;
+`examples/async/frame_loop.agni`; `checker.cpp:17604,17615` (`"std.task.Context"` → `"std.task.Cx"`); manual 26;
 `http-perf.md:130`; rhift 14 files (migration row).
 
 **Cycle break (D1131).** `Waker` / `WakerVtable` move to new submodule `std::task::waker`, re-exported by
-`std::task` (`pub import`, as `archive.cx:16`). `std::context` imports only `task::waker` (for `Hook.waker`,
-`context.cx:70,493`). `Done` + `Context.done()` (`context.cx:577,718-857`) move to `std::task` as
+`std::task` (`pub import`, as `archive.agni:16`). `std::context` imports only `task::waker` (for `Hook.waker`,
+`context.agni:70,493`). `Done` + `Context.done()` (`context.agni:577,718-857`) move to `std::task` as
 `task::done(&ctx)`. `std::task` then imports `std::context`. A1.2 confirms `pub import` works (manual 10:367 says
 not yet; std already uses it).
 
@@ -115,7 +115,7 @@ not yet; std already uses it).
 - **Executors own the wiring.** Each task has a context: `task::block_on(&ctx, op)` and
   `OsReactor.block_on(&ctx, op)` take `&ctx` first (R-ctx rule, D1130). `Task.with_context(op, ctx)`, otherwise
   the executor's root. When a task's ctx is cancellable, the executor registers one `hook_waker` per task
-  (`context.cx:493`); when it has a deadline, one reactor timer (§2.6). Cost per task, not per leaf.
+  (`context.agni:493`); when it has a deadline, one reactor timer (§2.6). Cost per task, not per leaf.
 - **Observed where?** The compiler inserts nothing at `await` (rule 11e; infallible awaits keep their types).
   Contract for std leaves (each leaf doc says so): every poll that could return `pending` first checks
   `cx.reason()`. If done → `ready` with `err(reason.to_io_error())` (`cancelled` / `timed_out`), or the leaf's own
@@ -143,7 +143,7 @@ async fn fetch_pair(c: &mut Client, a: StringView, b: StringView): Pair fails Ht
 
 **Rejected.** Explicit `ctx` param on every async fn (Go, .NET token): noise on every signature; spawned children
 pass it by hand. Compiler-checked cancel at every await (Kotlin / Trio raise at suspension): no exceptions in
-Clynx; every await would turn fallible. Swift cooperative `isCancelled` + std ops throwing `CancellationError` is
+Agni; every await would turn fallible. Swift cooperative `isCancelled` + std ops throwing `CancellationError` is
 the model adopted, with a `Result`, not a throw.
 
 **Diagnostics.** None new (library). **Tests.** Cross-thread cancel wakes a task pending on an infallible `await
@@ -181,10 +181,10 @@ drop fn Txn(self: &mut Txn) { self.conn.mark_broken(); }      // abort (frame dr
 - **No `async defer` in G5.A (D1133)**: one way; a one-off async exit action = a tiny guard type with
   `async drop fn`. Revisit with G5.1 evidence.
 
-**Rejected.** .NET `await using`: explicit marker per binding; Clynx sync drop is implicit and linear covers the
+**Rejected.** .NET `await using`: explicit marker per binding; Agni sync drop is implicit and linear covers the
 must-not-forget case. Rust `AsyncDrop` (unstable) is closest; adopted shape. Kotlin `finally {
 withContext(NonCancellable) }` = our shielded run, implicit. Swift has no async deinit. Trio `aclose` + shield is
-manual. Go `defer` + sync `Close`. Zig lazy `defer` would clash with Clynx eager `defer` args (spec:552).
+manual. Go `defer` + sync `Close`. Zig lazy `defer` would clash with Agni eager `defer` args (spec:552).
 
 **Compiler.** Parser ×2: `async drop fn`. Checker: registration + signature rules; structural glue. Transform:
 before each exit edge with async-droppable live locals, insert `let $cleanupN = await task::shield_for(...,
@@ -247,7 +247,7 @@ bound: children always run on the parent's executor thread.
 - **`.Op` type path (D1137).** `f.Op` names the op type of `async fn f` (`run<Tag>.Op` for generic instances,
   `H.handle.Op` for interface methods, §2.5). Needed to spell `Group<O>`, slots and erasure.
 - **Executor rework (needed by Group + G5.1).** `LocalExecutor` gets an intrusive ready queue (atomic MPSC of entry
-  indices); today `poll_woken` scans all entries per tick (`local.cx:167-201`), O(capacity) per wake. New entry
+  indices); today `poll_woken` scans all entries per tick (`local.agni:167-201`), O(capacity) per wake. New entry
   state `running` (checked out): unlink of a running entry waits for the poll to return. This is the G5.1 handoff
   invariant (§3).
 - **Spec `tasks { spawn }` block** (spec:779) not built (D1146): `Group` + async drop meets rules 1-7 with no new
@@ -271,8 +271,8 @@ forgotten `close`; TSan cross-thread wake of a child; bench vs `spawn_in` (§4).
   (not object-safe, manual 04:624-627); other methods keep working. Dynamic dispatch is a library:
   `task::ErasedOp<T>` + `task::OpVtable { size, align, start_into, poll, drop }`, built per instance by a generic
   registration fn; places the op into **caller storage** (slab / arena / heap): rule 11a visible, zero alloc with
-  a slab. Lifts `async_sql`'s `AsyncOp` / `AsyncUnitBox` / `erase_op` (`async_sql.cx:131-180`,
-  `driver.cx:495-530`). `new`-boxed sugar for `&I` async calls waits for owned interface values (manual 04:636).
+  a slab. Lifts `async_sql`'s `AsyncOp` / `AsyncUnitBox` / `erase_op` (`async_sql.agni:131-180`,
+  `driver.agni:495-530`). `new`-boxed sugar for `&I` async calls waits for owned interface values (manual 04:636).
   Rejected: Rust `async-trait` (hidden `Box` per call); Swift / Kotlin / .NET (heap frames always).
 - **Async closures (D1139).** `async fn [captures](params): R { body }` literals, and interfaces `AsyncFn` /
   `AsyncFnMut` / `AsyncFnOnce` with an associated `Op` (borrows env + args → ref struct op). A named `async fn`
@@ -292,17 +292,17 @@ forgotten `close`; TSan cross-thread wake of a child; bench vs `spawn_in` (§4).
 
 - **Timer heap (D1143).** Per-reactor 4-ary min-heap `(deadline, waker, id, gen)` (Go per-P heap; libuv binary
   heap). New `Reactor.register_timer(at: Instant, waker): Registration`; drop = O(log n) remove by index. Poller
-  wait timeout = heap min. `Sleep` (`timer.cx:17-79`) and deadline wakes (`task::done`, per-task deadlines,
+  wait timeout = heap min. `Sleep` (`timer.agni:17-79`) and deadline wakes (`task::done`, per-task deadlines,
   `task::timeout`) use it; OS timer objects gone. Removes the 63-handle failure mode for timers and the `Done`
   drop-thread rule. Precision: Windows `GetQueuedCompletionStatusEx` ms timeout + `poll::request_fine_timer`
-  (`poll.cx:399-411`) on demand; Linux `epoll_pwait2` (ns, ≥ 5.11) else ms rounding up; macOS `kevent` timespec.
+  (`poll.agni:399-411`) on demand; Linux `epoll_pwait2` (ns, ≥ 5.11) else ms rounding up; macOS `kevent` timespec.
   Wheel only if the A3.4 churn bench says so.
 - **Completion IO (D1144): later.** G5 stays readiness-based: epoll / AFD+IOCP / kqueue. Owned-buffer completion
   API (`read_owned(buf: IoBuf): (IoBuf, usize)`) added only with an io_uring backend, gated by http-perf S16 A/B.
   The server's sans-IO shard can adopt it internally without a user API change.
-- **kqueue**: designed + coded behind `@target::os("macos")` in `poll.cx` (same `Poller` interface), untested
+- **kqueue**: designed + coded behind `@target::os("macos")` in `poll.agni` (same `Poller` interface), untested
   until a Mac exists.
-- Generic `WaitHandle` registrations keep the Windows 63 cap (`reactor.cx:511-519`); lift later via
+- Generic `WaitHandle` registrations keep the Windows 63 cap (`reactor.agni:511-519`); lift later via
   `NtAssociateWaitCompletionPacket` (not on the G5.1 path: server uses sockets + timers only).
 
 ## 3. How G5.1 sits on this (validation sketch; full design = server doc)
@@ -340,16 +340,16 @@ Measured 2026-12-11 (cairn `main` @ `87e8a2307`):
 | What | Count |
 | --- | --- |
 | E0209 reject cases in tests | 6 async + 1 ref-struct holder (`test_compiler.py:22352-22373`) |
-| `async_sql.cx` E0209 dodge: `AtomicShared<AsyncConnBox>` handle / `conn.clone()` sites | 193 (comment `:508` "zero E0209") |
-| `.lock()` on a single-thread async conn (mutex only for the dodge) | 90 in `async_sql.cx` |
-| `AsyncIoPair` move-in / move-out sites (`driver.cx:533-562`) | 51 across `async_sql/*` |
+| `async_sql.agni` E0209 dodge: `AtomicShared<AsyncConnBox>` handle / `conn.clone()` sites | 193 (comment `:508` "zero E0209") |
+| `.lock()` on a single-thread async conn (mutex only for the dodge) | 90 in `async_sql.agni` |
+| `AsyncIoPair` move-in / move-out sites (`driver.agni:533-562`) | 51 across `async_sql/*` |
 | `async fn` / `Operation` impls in std | 13 files; ~45 hand leaves |
 | `task::Context` sites | std 152 / tests 72 / rhift 14 files |
-| Blocking call inside a poll | `async_tcp.cx:795` (`resolve_host`) → A2.8 pool |
+| Blocking call inside a poll | `async_tcp.agni:795` (`resolve_host`) → A2.8 pool |
 
 Benches (paired A/B in the quiet window):
 
-1. Leaf cancel-check overhead: `tests/fixtures/sql_async/tcp_1000_echo.cx` req/s before / after A2.3. Budget ≤ 1 %.
+1. Leaf cancel-check overhead: `tests/fixtures/sql_async/tcp_1000_echo.agni` req/s before / after A2.3. Budget ≤ 1 %.
 2. `run_until_stalled`, 10k entries / 1 woken: before / after A2.4. Expect O(1) vs O(n).
 3. Group spawn + complete ×1M vs `spawn_in` slots: alloc count flat; ≤ 1.2× time.
 4. Timer churn 100k insert / cancel heap vs a wheel prototype (A3.4) → D1143 stays or the wheel comes in.
@@ -372,24 +372,24 @@ Benches (paired A/B in the quiet window):
 | `src/std_snapshot.{hpp:37,cpp}` | serialize `fixed` / `pinning`; version bump |
 | `src/diagnostic_index.inc:215` (+ new) | E0209 text; E0210, E0922 |
 | `src/formatter.cpp` | new syntax |
-| `stdlib/std/task.cx` | `Cx`; `pin` poll; `block_on(&ctx, op)`; `checkpoint` / `yield_now` / `context`; `Ready`; `done` (moved) |
-| `stdlib/std/task/waker.cx` (new) | `Waker` / `WakerVtable` (cycle break) |
-| `stdlib/std/task/scope.cx` (new) | `timeout`, `cancel_scope`, `shield`, `shield_for`, `join*`, `select`, `Either` |
-| `stdlib/std/task/group.cx` (new) | `Group`, `Unobserved`, `Spawner` |
-| `stdlib/std/task/erased.cx` (new) | `ErasedOp`, `OpVtable`, `boxed` |
-| `stdlib/std/task/stream.cx` (new) | `Stream`, `next` leaf |
-| `stdlib/std/task/blocking.cx` (new) | `Pool`, `run` op |
-| `stdlib/std/task/rt.cx` (new) | `main_entry` |
-| `stdlib/std/task/local.cx` | safe `spawn_in`; table-header link; ready queue; per-task ctx; `running` state; `Spawner` |
-| `stdlib/std/task/reactor.cx` | timer heap; `register_timer`; ctx-aware `block_on` / `run_local`; `Spawner` |
-| `stdlib/std/task/timer.cx` | `Sleep` on reactor timers (OS timer only with no reactor) |
-| `stdlib/std/task/poll.cx` | kqueue backend (macOS cfg) |
-| `stdlib/std/context.cx` | imports `task::waker` only; `Done` moved out |
-| `stdlib/std/net/async_tcp.cx`, `async_tls.cx` | `Cx`; leaf rule; ambient ctx; DNS via pool; TLS `async drop fn` |
+| `stdlib/std/task.agni` | `Cx`; `pin` poll; `block_on(&ctx, op)`; `checkpoint` / `yield_now` / `context`; `Ready`; `done` (moved) |
+| `stdlib/std/task/waker.agni` (new) | `Waker` / `WakerVtable` (cycle break) |
+| `stdlib/std/task/scope.agni` (new) | `timeout`, `cancel_scope`, `shield`, `shield_for`, `join*`, `select`, `Either` |
+| `stdlib/std/task/group.agni` (new) | `Group`, `Unobserved`, `Spawner` |
+| `stdlib/std/task/erased.agni` (new) | `ErasedOp`, `OpVtable`, `boxed` |
+| `stdlib/std/task/stream.agni` (new) | `Stream`, `next` leaf |
+| `stdlib/std/task/blocking.agni` (new) | `Pool`, `run` op |
+| `stdlib/std/task/rt.agni` (new) | `main_entry` |
+| `stdlib/std/task/local.agni` | safe `spawn_in`; table-header link; ready queue; per-task ctx; `running` state; `Spawner` |
+| `stdlib/std/task/reactor.agni` | timer heap; `register_timer`; ctx-aware `block_on` / `run_local`; `Spawner` |
+| `stdlib/std/task/timer.agni` | `Sleep` on reactor timers (OS timer only with no reactor) |
+| `stdlib/std/task/poll.agni` | kqueue backend (macOS cfg) |
+| `stdlib/std/context.agni` | imports `task::waker` only; `Done` moved out |
+| `stdlib/std/net/async_tcp.agni`, `async_tls.agni` | `Cx`; leaf rule; ambient ctx; DNS via pool; TLS `async drop fn` |
 | other leaves: `fs/watch`, `net/{tcp,udp,quic/endpoint}`, `os/signal`, `process/child`, `sql/async_sql*`, `sql/pool` | `Cx` rename + leaf rule |
-| `tests/test_compiler.py`, `tests/std_os/**`, `tests/fixtures/sql_*`, `examples/async/frame_loop.cx` | new / converted tests |
+| `tests/test_compiler.py`, `tests/std_os/**`, `tests/fixtures/sql_*`, `examples/async/frame_loop.agni` | new / converted tests |
 | `docs/manual/26-async.md`, `13-diagnostics.md`, `07-cleanup.md`; spec §12 (`:790-808`); `docs/std-index.md` (regen) | docs |
-| `clynx-packages/docs/std-migration.md`; rhift (14 files) | migration rows |
+| `agni-packages/docs/std-migration.md`; rhift (14 files) | migration rows |
 
 ## 6. Steps
 
@@ -402,7 +402,7 @@ release); phase end = full async suite + `test_manual.py` + Linux ASan / TSan + 
    "task::Context" stdlib tests examples src docs` = 0; `-k "async or gen_fn"`; std_os context / net tests;
    migration row.
 2. `[O]` Split `std::task::waker`; move `Done` → `task::done(&ctx)`; `std::context` drops its `task` /
-   `task::timer` imports. Check: std builds; `tests/std_os/context/async_done.cx`, `cancel_wait.cx`; migration row.
+   `task::timer` imports. Check: std builds; `tests/std_os/context/async_done.agni`, `cancel_wait.agni`; migration row.
 3. `[O]` `pin` param modifier (parser, AST, formatter, signature-match + requirement inheritance;
    `Operation.poll` = `pin self`). Check: parse / format round-trip; impl-without-`pin`
    accepted; `pin` on a non-reference param = E0102.
@@ -426,7 +426,7 @@ release); phase end = full async suite + `test_manual.py` + Linux ASan / TSan + 
    migration row.
 2. `[O]` `timeout` / `cancel_scope` / `shield` / `shield_for` wrappers. Check: nesting, drop deregisters, shield
    keeps own deadline.
-3. `[O]` Leaf rule across all std leaves; drop explicit ctx in async std; `async_connect_cancel.cx` → ambient.
+3. `[O]` Leaf rule across all std leaves; drop explicit ctx in async std; `async_connect_cancel.agni` → ambient.
    Check: table-driven cancel test per leaf; bench 1 (≤ 1 %); migration rows.
 4. `[O]` `LocalExecutor` ready queue + `running` state + `Spawner`; reactor / `block_on` executors implement
    `Spawner`. Check: bench 2; TSan cross-thread wake; frame-loop alloc flat.
@@ -439,7 +439,7 @@ release); phase end = full async suite + `test_manual.py` + Linux ASan / TSan + 
 8. `[O]` `task::blocking::Pool` + `run`; `async_tcp` DNS through it. Check: result + wake across threads; abandon
    on drop; TSan; `connect_host` no longer blocks the executor.
 
-**Phase A3: reactor** (may run as lane 2 beside A2; disjoint files except `reactor.cx` A2.1 / A2.4 → rebase)
+**Phase A3: reactor** (may run as lane 2 beside A2; disjoint files except `reactor.agni` A2.1 / A2.4 → rebase)
 
 1. `[O]` Timer heap + `register_timer`; `Sleep` + deadline wakes on it; drop-thread rule removed. Check: 10 000
    concurrent sleeps under `run_local` on Windows all fire (was 63); cross-thread drop no UB (TSan); manual
@@ -472,7 +472,7 @@ release); phase end = full async suite + `test_manual.py` + Linux ASan / TSan + 
 - Std: every leaf's cancel row; `tcp_1000_echo`, `tls_async`, sql async fixtures green.
 - Perf: benches 1-7 (§4) in the quiet window, numbers in impl notes.
 - Downstream: rhift builds after the rename / `block_on` rows (M step owner); weft unaffected until G5.1.
-- Sign-off: automated = the gates above. Manual = user runs `examples/async/frame_loop.cx` + Ctrl-C on an
+- Sign-off: automated = the gates above. Manual = user runs `examples/async/frame_loop.agni` + Ctrl-C on an
   `async fn main` sample on Windows + Linux.
 
 ## 8. Format-bump plan

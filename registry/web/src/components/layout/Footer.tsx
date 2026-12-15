@@ -1,18 +1,18 @@
 import { Link } from "react-router-dom";
-import { ClynxLogo } from "../ui/Logo.tsx";
+import { AgniLogo } from "../ui/Logo.tsx";
 
 export function Footer() {
   return (
     <footer className="border-t border-border-subtle bg-surface-elevated/60">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex items-center gap-4">
-          <ClynxLogo size={26} withWordmark={false} />
+          <AgniLogo size={26} withWordmark={false} />
           <div>
             <div className="font-display text-sm font-semibold text-text-primary">
-              Clynx Package Registry
+              Agni Package Registry
             </div>
             <p className="text-xs text-text-secondary">
-              Official package registry for Clynx
+              Official package registry for Agni
             </p>
           </div>
         </div>

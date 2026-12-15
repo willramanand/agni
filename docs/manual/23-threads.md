@@ -7,6 +7,76 @@ void-returning closures (`FnOnce(): void + Transfer`), `thread::spawn_void(f)` (
 `.join()` waits without a dummy return value. `std::time::Duration`
 says how long `thread::sleep` blocks. Nothing here is linked unless a program imports it.
 
+## Mental model: threads, `Transfer` vs `Share`, and futex locks
+
+An OS thread is an independent execution stream scheduled by the kernel with its own call stack
+(2 MiB by default) and CPU registers, sharing the process's heap and `static` memory. Because two
+threads run at the same time, **data races** (two threads touching the same memory with at least one
+write and no ordering) would corrupt memory if left unchecked. Crux prevents data races in safe code
+using two capability markers ([chapter 15](15-interior-mutability.md)):
+
+- **`Transfer` (ownership across threads):** safe to **move** a value from one thread to another.
+  Examples: `i32`, `String`, `ArrayList<i32>`, `Cell<i32>`, `Mutex<i32>`, `JoinHandle<i32>`.
+  Counterexamples: `Shared<T>`, `MainThread<T>`, `RwLockReadGuard<T>`, `RwLockWriteGuard<T>`, `StdoutLock`.
+- **`Share` (concurrent `&T` across threads):** safe for multiple threads to hold `&T` **at the
+  same time**. Examples: `Atomic<u64>`, `Mutex<T>` (when `T: Transfer`), `RwLock<T>` (when
+  `T: Share + Transfer`), `AtomicShared<T>` (when `T: Share + Transfer`), plain immutable values.
+  Counterexample: `Cell<i32>` is `Transfer + !Share` (moving a `Cell` to another thread is fine;
+  sharing `&Cell` between two threads would race!).
+
+```text
+  thread::start(fn [move x] { ... })   ──▶ x moves into heap Job ──▶ needs T: Transfer
+                                           (child may outlive caller; cannot borrow caller stack!)
+
+  thread::scope(fn(s) {                ──▶ s.start(fn { read(&x) }) ──▶ waits before scope returns!
+      s.start(...)                         (child cannot outlive outer stack; borrowing &x is safe!)
+  })
+```
+
+For sharing mutable state across threads:
+- **Prefer message passing (`sync::channel<T>(cap)`)** when one thread produces values for another.
+- **Use `Mutex<T>` / `RwLock<T>`** when threads must read and update shared state in place.
+- **Use `AtomicShared<T>`** when multiple threads or callbacks share ownership of an immutable or
+  internally-synchronized object whose lifetime is dynamic.
+
+## Why this design
+
+- **Explicit `[move x]` captures and `thread::scope`.** Unscoped `thread::start` cannot borrow local
+  stack variables because the spawned thread can outlive the function that started it. Instead of
+  guessing lifetimes, `thread::scope` guarantees all children finish before `scope(...)` returns,
+  letting the borrow checker verify disjoint `&` / `&mut` loans statically.
+- **No mutex poisoning.** In Rust, a panic while holding a `MutexGuard` "poisons" the mutex so
+  every subsequent `.lock()` returns `Result<Guard, PoisonError>`. In Crux, any panic terminates the
+  whole process immediately (no unwinding), so a partially updated invariant behind a `Mutex` can
+  never be observed by another thread. `m.lock()` returns `MutexGuard<T>` directly.
+- **Futex-word locks with zero heap allocation.** `Mutex`, `RwLock`, `Condvar`, and `Once` each
+  embed a 32-bit `Atomic<u32>` directly inside the struct and park via the OS address-wait API
+  (`WaitOnAddress` on Windows, `futex` on Linux, `__ulock_wait` on macOS). An uncontended lock +
+  unlock costs just two atomic operations and zero syscalls; `Mutex.new` is `const`, so locks work
+  directly in `static` globals.
+- **Writer-fair `RwLock<T>` and batched channel wakeups (`D885`).** `RwLock` sets a
+  `WRITERS_WAITING_BIT` so continuous readers cannot starve a waiting writer. `sync::channel` only
+  wakes a blocked sender once the ring drops to half capacity, preventing one-syscall-per-item
+  ping-pong when the queue is full.
+- **Linear `JoinHandle<linear R>`.** Dropping an ordinary `JoinHandle<i32>` detaches the thread,
+  but if the thread returns a `linear` value, dropping the handle would leak that obligation. Making
+  `JoinHandle<linear R>` itself `linear` forces callers to `.join()` and receive `R` (`E0208` /
+  `E0102` otherwise).
+
+## Coming from C / C++ / Rust
+
+| Concept | C (pthreads / C11) | C++20 | Rust (`std`) | Crux (`std::thread`, `std::sync`) |
+|---|---|---|---|---|
+| Spawn thread | `pthread_create` / `thrd_create` | `std::thread` / `std::jthread` | `std::thread::spawn` | `thread::start` / `spawn_void` / `Builder` |
+| Drop handle | leaks / must `join`/`detach` | `std::thread` aborts; `jthread` joins | detaches | detaches (`linear` if `R` is linear!) |
+| Scoped borrowing threads | manual `join` | `std::jthread` (manual lifetime) | `std::thread::scope` | `thread::scope` |
+| Thread safety markers | none | none | `Send` / `Sync` | `Transfer` / `Share` |
+| Mutex + data | separate `pthread_mutex_t` | separate `std::mutex` | `Mutex<T>` (poisons on panic) | `Mutex<T>` (no poisoning; 4-byte overhead) |
+| Thread-safe refcount | manual atomics | `std::shared_ptr<T>` | `Arc<T>` | `AtomicShared<T>` / `AtomicWeak<T>` |
+| MPSC bounded channel | manual | none in standard | `std::sync::mpsc::sync_channel` | `sync::channel<T>(cap)` (`cap >= 1`) |
+| Thread-local storage | `_Thread_local` | `thread_local` (with dtors) | `thread_local!` | `thread_local static` (no destructor) |
+| Data-race detector | `-fsanitize=thread` | `-fsanitize=thread` | `-Zsanitizer=thread` | `--sanitize=thread` (Linux) |
+
 ```crux run expect-exit=42
 module manual::threads;
 
@@ -194,7 +264,7 @@ fn main(): i32 {
 
 ## Finding data races: `--sanitize=thread`
 
-On Linux, `cruxc build|run FILE.cx --sanitize=thread` builds with ThreadSanitizer. Every Crux
+On Linux, `cruxc build|run FILE.agni --sanitize=thread` builds with ThreadSanitizer. Every Crux
 function is instrumented, and the program reports each data race it runs into: two threads touch
 the same memory, at least one writes, and nothing orders the two accesses. A report makes the
 program exit with code 66. Start, join and `Atomic<T>` operations order accesses, so code that
@@ -244,10 +314,10 @@ targets, so there `--sanitize=thread` is `E0816`. `cruxc capabilities` lists `th
 
 A panic on any thread ends the whole process, with the same exit status as a panic on the main
 thread; `join` never sees it. Once a program started a thread, the panic line names the thread:
-`thread 'worker' panicked at main.cx:9:9: P0009: assertion failed: ...` (`'main'` for the main
+`thread 'worker' panicked at main.agni:9:9: P0009: assertion failed: ...` (`'main'` for the main
 thread, `'<unnamed>'` for a thread without a name). When several threads panic at once, exactly
 one line is printed: the others wait for the abort, so lines never mix. A program that never
-starts a thread prints the plain `main.cx:9:9: ...` line.
+starts a thread prints the plain `main.agni:9:9: ...` line.
 
 ```crux run expect-panic="assertion failed: bad input"
 module manual::threads_panic;
@@ -361,7 +431,7 @@ fn main() {
 
 ## Job pools: `std::jobs`
 
-> **Moved to ecosystem package:** `std::jobs` has moved out of `std` into the ecosystem `jobs` package (`clynx-packages/packages/jobs`). Keep the syntax reference below marked `crux ignore` until package doctests are wired.
+> **Moved to ecosystem package:** `std::jobs` has moved out of `std` into the ecosystem `jobs` package (`agni-packages/packages/jobs`). Keep the syntax reference below marked `crux ignore` until package doctests are wired.
 
 A scoped thread costs an OS thread start. For many short pieces of work, `jobs::scope(body)` runs
 them on a pool of worker threads instead: `s.start(f)` queues `f` as a job, `join` waits for it,
@@ -733,3 +803,55 @@ fn main() fails io::IoError {
     return ok();
 }
 ```
+
+## Counter-intuitive behavior and watch-outs
+
+1. **Dropping `JoinHandle` detaches (unlike C++20 `std::jthread`), and detached threads stop at `main` return.**
+   If `main` returns while a detached background thread is still running, the OS process exits and
+   kills the detached thread without running its destructors. Always `.join()` (or use
+   `thread::scope`) when background work must finish or flush resources before exit.
+
+2. **Scoped loans stay locked until `thread::scope` returns — even after `.join()` (`E0202`).**
+   Calling `(move a).join()` inside `thread::scope` does not release the borrow held by `a`'s
+   closure early; the borrow checker holds every `s.start(...)` loan until the entire `scope`
+   closure finishes. Also, `s.start` cannot take a `void`-returning closure (`E0102`), and scoped
+   closures cannot borrow variables declared *inside* the `scope` body (`E0204`).
+
+3. **Self-deadlock on `Mutex`, `RwLock`, and `Once` — and guards cannot cross `await` (`E0923`).**
+   Locking the same `Mutex` twice on the same thread (or calling `rw.write()` while holding
+   `rw.read()`, or calling `once.get_or_init` recursively from inside its own initializer) deadlocks
+   permanently. Keep lock scopes tight with `m.with(...)` or explicit `{ ... }` blocks, and never
+   hold a `MutexGuard`, `RwLockReadGuard`, or `RwLockWriteGuard` across an `await` (`E0923`).
+   `RwLockReadGuard` and `RwLockWriteGuard` are explicitly marked `not Share, not Transfer` (`E0863`):
+
+```crux expect-error=E0863
+module manual::guard_not_transfer;
+
+import std::sync::RwLockReadGuard;
+
+fn accepts<ref T: Transfer>() {}
+
+fn main() {
+    accepts<RwLockReadGuard<i32>>();
+}
+```
+
+4. **`Condvar.wait` can wake spuriously.** Never write `if (empty) { cv.wait(&mut guard); }` — OS
+   futexes and condition variables can return even when nobody called `notify_one` / `notify_all`,
+   or another thread can consume the item before this thread re-acquires the mutex. Always use
+   `cv.wait_while(&mut guard, pred)` or a `while` loop.
+
+5. **`sync::channel<T>(0)` panics at runtime (`P0009`), and `send` returns your value on disconnect.**
+   Channel capacity must be `>= 1` (`assert(room != 0)`). If the `Receiver` is dropped while a
+   sender is waiting on a full channel, `send(v)` wakes and returns `err(SendError { value: v })`
+   so the sender recovers `v` cleanly.
+
+6. **`thread_local static` allows no destructor, and `MainThread<T>` panics on re-entry.**
+   `thread_local static` variables are initialized per thread from a constant expression and never
+   run `drop fn` when a thread exits (use `Cell` / scalars / POD, not `ArrayList` or `File`).
+   `MainThread<T>.with(...)` panics both when called from a worker thread and when called
+   re-entrantly from inside its own closure.
+
+7. **Cross-thread `AtomicShared` cycles leak memory.** Just like Rust's `Arc`, forming a strong
+   reference cycle between two `AtomicShared` nodes keeps `strong_count >= 1` forever. Break cycles
+   with `downgrade()` -> `AtomicWeak<T>`.

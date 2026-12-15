@@ -1,5 +1,5 @@
 // crux doc step 1 (docs/history.md#crux-doc "Steps"): `///` blocks attach to items and split
-// into body + tags. Usage: crux-doc-tests <tests/doc/basic.cx>
+// into body + tags. Usage: crux-doc-tests <tests/doc/basic.agni>
 #include "doc/doc_comment.hpp"
 
 #include "crux.hpp"
@@ -103,7 +103,7 @@ void fixture(const std::string& path) {
 void edge_cases() {
     // `////` is a plain comment; a plain comment between block and item breaks attachment; a block
     // at end of file is an orphan; an `@target` line belongs to the item below the block.
-    crux::Source source{"edge.cx",
+    crux::Source source{"edge.agni",
                         "module m;\n//// not doc\nfn a() {}\n/// broken\n// plain\nfn b() {}\n"
                         "/// targeted\n@target::os(\"linux\")\nfn c() {}\n/// end",
                         {}};
@@ -122,7 +122,7 @@ void trailing_and_import() {
     // A `///` after code on its line documents nothing (W0701), never the next item; a block above
     // `import` is an orphan too (imports are not documented items).
     crux::Source source{
-        "trail.cx",
+        "trail.agni",
         "module m;\n/// on import\nimport std::io;\nconst A: i32 = 1; /// the answer\n"
         "const B: i32 = 2;\n",
         {}};
@@ -150,7 +150,7 @@ crux::Module parse_doc(crux::Source& source, std::vector<crux::Diagnostic>& warn
 void crlf_and_bom() {
     // CRLF lines: the `\r` never lands in body / tag text; blocks still attach.
     crux::Source crlf{
-        "crlf.cx",
+        "crlf.agni",
         "/// Mod doc.\r\nmodule m;\r\n/// Adds.\r\n/// More.\r\n/// @returns the sum\r\n"
         "///   on two lines\r\nfn a() {}\r\n",
         {}};
@@ -164,7 +164,7 @@ void crlf_and_bom() {
 
     // A UTF-8 BOM before a `///` on the first line: the line still starts the block, so the
     // module doc attaches (it used to be an orphan: the BOM bytes counted as code before it).
-    crux::Source bom{"bom.cx", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
+    crux::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
     auto bom_module = parse_doc(bom, warnings);
     require(warnings.empty(), "bom: module doc is no orphan");
     require(crux::doc::parse_doc_comment(bom.text, bom_module.doc).body == "Mod doc.", "bom doc");
@@ -174,7 +174,7 @@ void indented_fence() {
     // An `@` line inside an indented fence (`///   ```crux`) is body, not a tag; the example
     // fence is found through the indent too.
     crux::Source source{
-        "fence.cx",
+        "fence.agni",
         "module m;\n/// Does it.\n///   ```crux\n///   @example nope\n///   "
         "```\n/// @example run\n///   ```crux\n///   fn x() {}\n///   ```\nfn a() {}\n",
         {}};
@@ -329,7 +329,7 @@ void links_scale_linearly() {
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "usage: crux-doc-tests <basic.cx>");
+        require(argc == 2, "usage: crux-doc-tests <basic.agni>");
         fixture(argv[1]);
         edge_cases();
         trailing_and_import();

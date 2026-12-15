@@ -9,11 +9,11 @@ import unittest
 
 
 def _default_compiler() -> Path:
-    env_c = os.environ.get("CLYNX_COMPILER") or os.environ.get("CAIRN_COMPILER")
+    env_c = os.environ.get("AGNI_COMPILER") or os.environ.get("CAIRN_COMPILER")
     if env_c and Path(env_c).is_file():
         return Path(env_c).resolve()
     root = Path(__file__).resolve().parents[1]
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = root / build_dir / exe
         if candidate.is_file():
@@ -31,8 +31,8 @@ class L107CancellationTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -49,7 +49,7 @@ class L107CancellationTests(unittest.TestCase):
         )
 
     def build_and_run_modes(self, source: str, modes=("debug", "release"), expected_exit: int = 0):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         src.write_text(source, encoding="utf-8")
         for mode in modes:
             with self.subTest(mode=mode):
@@ -984,14 +984,14 @@ fn main(): void {
     def test_std_task_scope_cross_target_checks(self):
         stdlib_dir = Path(__file__).resolve().parents[1] / "stdlib" / "std"
         modules = [
-            stdlib_dir / "task.cx",
-            stdlib_dir / "task" / "scope.cx",
-            stdlib_dir / "task" / "timer.cx",
-            stdlib_dir / "task" / "local.cx",
-            stdlib_dir / "task" / "reactor.cx",
+            stdlib_dir / "task.agni",
+            stdlib_dir / "task" / "scope.agni",
+            stdlib_dir / "task" / "timer.agni",
+            stdlib_dir / "task" / "local.agni",
+            stdlib_dir / "task" / "reactor.agni",
         ]
         for target in ("windows-x64", "linux-x64"):
-            env = dict(self.env, CLYNX_STD_CACHE=str(self.root / f"std-cache-{target}"))
+            env = dict(self.env, AGNI_STD_CACHE=str(self.root / f"std-cache-{target}"))
             for mod in modules:
                 with self.subTest(target=target, module=mod.name):
                     res = subprocess.run(

@@ -9,7 +9,7 @@
 #   C++ gate  the range touches anything that feeds the compiler build, the smoke set or the gate
 #             itself (cpp_gate_path below): src/, include/, cmake/, any CMakeLists.txt or *.cmake,
 #             runtime/, third_party/, tools/ (fmt-cx), stdlib/ (tools/fmt-cx imports std and the
-#             perf gate builds against it, so every stdlib/*.cx reaches the gate), C/C++ files under
+#             perf gate builds against it, so every stdlib/*.agni reaches the gate), C/C++ files under
 #             tests/, smoke inputs (per test in cpp_gate_path), .clang-format / .clang-tidy, this
 #             hook, the build / check / perf-gate scripts and benchmarks/perf-gate/.
 #             Steps: configure + incremental build (generates build_id.hpp and refreshes
@@ -23,7 +23,7 @@
 #             on the generated 10k project vs benchmarks/perf-gate/expected.json, ~15 s).
 #             --no-tests=error fails the push if a renamed test or missing build dir would otherwise
 #             select nothing and pass.
-#   cheap     everything else (other docs/, editors/, tests/*.cx, other test drivers, other scripts):
+#   cheap     everything else (other docs/, editors/, tests/*.agni, other test drivers, other scripts):
 #             scripts/gen_std_index.py --check when docs/std-index.md or the generator changed
 #             (< 1 s), nothing otherwise. A stdlib/ push runs the C++ gate plus the std index check
 #             (no C++ changed -> clang-tidy scope 0 sources; the incremental build reruns fmt-cx).
@@ -69,7 +69,7 @@ cpp_gate_path() {
     # diagnostic-index: test_explain.py, docs/manual/ (chapters + 13-diagnostics table),
     # scripts/gen_diagnostic_index.py (run as --check).
     tests/test_explain.py|docs/manual/*|scripts/gen_diagnostic_index.py) return 0 ;;
-    # formatter: test_formatter.py + work_dir.py, tests/formatter/*.input.cx.
+    # formatter: test_formatter.py + work_dir.py, tests/formatter/*.input.agni.
     tests/test_formatter.py|tests/work_dir.py|tests/formatter/*) return 0 ;;
     # fmt-cx-cli: test_fmt_cx.py + job_guard.py + git_files.py (fmt-cx itself: tools/ + stdlib/).
     tests/test_fmt_cx.py|tests/job_guard.py|tests/git_files.py) return 0 ;;

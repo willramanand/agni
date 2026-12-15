@@ -1,4 +1,4 @@
-"""Generate or verify committed std vendored-C binding leaves via `clynx bind-c --cimport`.
+"""Generate or verify committed std vendored-C binding leaves via `agni bind-c --cimport`.
 
 Usage:
   python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--crux PATH] [--cimport-cache DIR] [--target TRIPLE] [--check]
@@ -24,17 +24,17 @@ def find_crux(explicit=None):
         return explicit
     ext = ".exe" if os.name == "nt" else ""
     for candidate in (
-        REPO / "build-release" / f"clynx{ext}",
+        REPO / "build-release" / f"agni{ext}",
         REPO / "build-release" / f"crux{ext}",
-        REPO / "build" / f"clynx{ext}",
+        REPO / "build" / f"agni{ext}",
         REPO / "build" / f"crux{ext}",
-        REPO / "build" / "Release" / f"clynx{ext}",
+        REPO / "build" / "Release" / f"agni{ext}",
         REPO / "build" / "Release" / f"crux{ext}",
         REPO / "build" / "Fast" / f"crux{ext}",
     ):
         if candidate.is_file():
             return str(candidate)
-    raise SystemExit("gen_vendor_bindings: clynx/crux binary not found; pass --crux PATH")
+    raise SystemExit("gen_vendor_bindings: agni/crux binary not found; pass --crux PATH")
 
 
 def write_if_changed(path, text):
@@ -46,7 +46,7 @@ def write_if_changed(path, text):
 
 
 def parse_blocks(text):
-    """Split raw `clynx bind-c --cimport` output after `module ...;` into (kind, name, text) blocks."""
+    """Split raw `agni bind-c --cimport` output after `module ...;` into (kind, name, text) blocks."""
     lines = text.splitlines()
     blocks = []
     i = 0
@@ -58,7 +58,7 @@ def parse_blocks(text):
         block = "\n".join(buf).strip()
         if not block or block.startswith("import "):
             return
-        # Identify declaration kind + Clynx name from the declaration line(s).
+        # Identify declaration kind + Agni name from the declaration line(s).
         for line in buf:
             m = re.match(r"^pub extern (?:\"[^\"]+\"|[A-Za-z0-9_]+) fn ([A-Za-z_][A-Za-z0-9_]*)\b", line)
             if m:
@@ -86,7 +86,7 @@ def parse_blocks(text):
             flush(buf)
             buf = []
             continue
-        # Skip trailing `// Not bound:` skip summary footer in cached `.cx` files.
+        # Skip trailing `// Not bound:` skip summary footer in cached `.agni` files.
         if depth == 0 and not buf and line.startswith("// Not bound:"):
             break
         # Consecutive `pub const ...;` declarations are separated without blank lines; split each.
@@ -255,8 +255,8 @@ def snapshot_cache_entries(cache_dir, target_profile):
 
 
 def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_text, before_snaps):
-    """Locate the exact `<target>-<req_hash>.cx` for this invocation and prune stale cache pairs."""
-    m = re.search(r"bind-c:\s+(.+?\.cx)\s+is up to date", stdout_text)
+    """Locate the exact `<target>-<req_hash>.agni` for this invocation and prune stale cache pairs."""
+    m = re.search(r"bind-c:\s+(.+?\.(?:agni|cx))\s+is up to date", stdout_text)
     if m:
         hit = cache_dir / m.group(1)
         if hit.is_file():
@@ -268,23 +268,23 @@ def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_te
         data = tomllib.loads(man_path.read_text(encoding="utf-8"))
         if data.get("target") != target_profile or data.get("module") != module_name:
             continue
-        cx_path = Path(str(man_path)[: -len(".manifest.toml")] + ".cx")
-        if not cx_path.is_file():
+        cx_path = next((Path(str(man_path)[: -len(".manifest.toml")] + ext) for ext in (".agni", ".cx") if Path(str(man_path)[: -len(".manifest.toml")] + ext).is_file()), None)
+        if cx_path is None:
             continue
         if man_path not in before_snaps or man_path.stat().st_mtime_ns != before_snaps[man_path]:
             chosen_man = man_path
             break
     if not chosen_man:
         raise SystemExit(
-            f"gen_vendor_bindings: cached .cx missing in {cache_dir} for {module_name} ({target_profile})"
+            f"gen_vendor_bindings: cached .agni missing in {cache_dir} for {module_name} ({target_profile})"
         )
-    chosen_cx = Path(str(chosen_man)[: -len(".manifest.toml")] + ".cx")
+    chosen_cx = next(Path(str(chosen_man)[: -len(".manifest.toml")] + ext) for ext in (".agni", ".cx") if Path(str(chosen_man)[: -len(".manifest.toml")] + ext).is_file())
     # Prune stale older cache entries in this per-lib cache dir so misses never accumulate stale files.
     for old_man in cache_dir.glob(f"{prefix}*.manifest.toml"):
         if old_man != chosen_man:
-            old_cx = Path(str(old_man)[: -len(".manifest.toml")] + ".cx")
             old_man.unlink(missing_ok=True)
-            old_cx.unlink(missing_ok=True)
+            for ext in (".agni", ".cx"):
+                Path(str(old_man)[: -len(".manifest.toml")] + ext).unlink(missing_ok=True)
     return chosen_cx
 
 
@@ -311,7 +311,7 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
         )
 
     prefix = vendor_c.symbol_prefix(manifest)
-    cache_root = Path(cimport_cache_root) if cimport_cache_root else (REPO / ".clynx" / "cimport" / "vendor-gen")
+    cache_root = Path(cimport_cache_root) if cimport_cache_root else (REPO / ".agni" / "cimport" / "vendor-gen")
     umbrella_dir = cache_root / "umbrellas" / name
     umbrella = umbrella_dir / f"{name}_umbrella.h"
     write_if_changed(umbrella, "".join(f'#include "{h}"\n' for h in headers))
@@ -346,7 +346,7 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise SystemExit(
-            f"gen_vendor_bindings: clynx bind-c --cimport failed for {name}:\n{res.stdout}\n{res.stderr}"
+            f"gen_vendor_bindings: agni bind-c --cimport failed for {name}:\n{res.stdout}\n{res.stderr}"
         )
     cached_cx = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout, before_snaps)
     raw_text = cached_cx.read_text(encoding="utf-8")

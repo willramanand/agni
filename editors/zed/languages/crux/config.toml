@@ -1,7 +1,7 @@
-name = "Clynx"
+name = "Agni"
 grammar = "crux"
-code_fence_block_name = "crux"
-path_suffixes = ["cx"]
+code_fence_block_name = "agni"
+path_suffixes = ["agni"]
 line_comments = ["// ", "/// "]
 block_comment = { start = "/*", prefix = "", end = "*/", tab_size = 0 }
 tab_size = 4

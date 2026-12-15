@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates stdlib/std/time/zone/tzdb_data.cx from IANA zoneinfo and Windows TZ mappings.
+"""Generates stdlib/std/time/zone/tzdb_data.agni from IANA zoneinfo and Windows TZ mappings.
 
 Slims TZif v2/v3 payloads by zeroing the redundant v1 32-bit block per RFC 8536/9636,
 deduplicates identical payloads, and emits sorted binary-search index tables plus the
@@ -309,7 +309,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=repo_root / "stdlib" / "std" / "time" / "zone" / "tzdb_data.cx",
+        default=repo_root / "stdlib" / "std" / "time" / "zone" / "tzdb_data.agni",
     )
     args = parser.parse_args()
 

@@ -3,7 +3,7 @@
 Drives `crux lsp --stdio` over real pipes on three cases and writes one JSON file:
   10k / 100k  scripts/gen_project.py --seed 1 projects; the active document is the mid-DAG module
               (import height = max height // 2, lowest unit index), opened inside its package.
-  std         examples/imports/main.cx (imports examples/imports/kit/*.cx).
+  std         examples/imports/main.agni (imports examples/imports/kit/*.agni).
 
 Per case (wall ms, measured at the client, request -> response):
   cold_first_diagnostics  spawn + initialize + didOpen -> first publishDiagnostics (--starts runs)
@@ -214,8 +214,8 @@ def generated_case(size, work, crux):
 def std_case(work):
     del work
     root = ROOT / "examples" / "imports"
-    return {"case": "std", "root": root, "active": root / "main.cx", "files": len(list(root.rglob("*.cx"))),
-            "spare_import": "import kit::collection;", "imported": root / "graphics.cx"}
+    return {"case": "std", "root": root, "active": root / "main.agni", "files": len(list(root.rglob("*.agni"))),
+            "spare_import": "import kit::collection;", "imported": root / "graphics.agni"}
 
 
 # ----- client -----
@@ -482,7 +482,7 @@ def run_case(crux, case, samples, edits, starts):
         metrics["import_set_change"] = summary(timings)
         # D209 semantic tokens on a 2k-line file (20 / 5 ms): a generated module opened beside the active doc.
         tokens_text = tokens_2k_text()
-        tokens_doc = uri(case["active"].parent / "bench_tokens_2k.cx")
+        tokens_doc = uri(case["active"].parent / "bench_tokens_2k.agni")
         server.notify("textDocument/didOpen", {"textDocument": {"uri": tokens_doc, "languageId": "crux",
                                                                 "version": 1, "text": tokens_text}})
         broken = [d for d in server.diagnostics(tokens_doc, 1)["params"]["diagnostics"] if d.get("severity") == 1]

@@ -4,7 +4,7 @@
 
 ## Overview
 
-`clynxc` accepts `--emit-deps <path>` (and `--emit-deps=<path>`) on `check`, `build`, and `run` to
+`agnic` accepts `--emit-deps <path>` (and `--emit-deps=<path>`) on `check`, `build`, and `run` to
 write a Makefile / Ninja `.d` dependency file describing the build target and every opened input
 file, synchronized with the no-op input manifest (`src/noop.hpp`, `src/noop.cpp`, `src/main.cpp`).
 

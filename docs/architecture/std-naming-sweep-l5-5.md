@@ -9,7 +9,7 @@ Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md)
 ## 1. Deliverables
 
 1. **`try_` Restricted Exclusively to `fails E` Functions**
-   - `std::math` (`stdlib/std/math.cx`, 110 methods): renamed `try_to_*` narrowing checked integer conversions returning `T?` to `checked_to_*`.
+   - `std::math` (`stdlib/std/math.agni`, 110 methods): renamed `try_to_*` narrowing checked integer conversions returning `T?` to `checked_to_*`.
    - `std::slice`, `std::collection::ArrayList`, `std::collection::Store`: renamed `try_get_two_mut` returning `TwoMut<T>?` to `checked_get_two_mut`.
    - `std::os::signal` (`SignalListener`): renamed `try_next` returning `Signal?` to `next_nonblocking`.
    - `std::sync::Mutex` and `std::sync::RwLock`: renamed `try_lock` → `lock_if_free`, `try_read` → `read_if_free`, `try_write` → `write_if_free` (all return optional guards).
@@ -37,7 +37,7 @@ Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md)
 5. **Unique `<Domain>Error` Names + `fmt::Describe` Compliance**
    - Eliminated all 6 bare `Error` type definitions: `std::io::error::IoError`, `std::json::error::JsonError`, `std::compress::error::CompressError`, `std::crypto::error::CryptoError`, `std::crypto::saslprep::SaslprepError`, and `std::net::quic::error::QuicError`.
    - Deduplicated colliding public error names across `std`: `SqlUrlError` (`std::sql::wire::url`), `MySqlPacketError` (`std::sql::mysql::packet`), `TdsPacketError` (`std::sql::tds::packet`), and `ChannelSendError` / `ChannelTrySendError` / `ChannelTryRecvError` (`std::task::channel`).
-   - Added `impl fmt::Describe` + `.description()` on every public error type lacking it: `DylibError`, `NulError`, `CStringError`, `BufFinishError<W>`, `ParseIntError`, `Utf16Error`, `SendError<T>`, `TrySendError<T>`, `TryRecvError`, `ChannelSendError<T>`, `ChannelTrySendError<T>`, `ChannelTryRecvError`, `FormatOverflow`, `RandomError`, plus leaf `fmt::Describe` impls inside `stdlib/std/fmt.cx` for `memory::core::AllocError`, `string::float::ParseFloatError`, and `string::utf8::Utf8Error` (preserving acyclic import hygiene).
+   - Added `impl fmt::Describe` + `.description()` on every public error type lacking it: `DylibError`, `NulError`, `CStringError`, `BufFinishError<W>`, `ParseIntError`, `Utf16Error`, `SendError<T>`, `TrySendError<T>`, `TryRecvError`, `ChannelSendError<T>`, `ChannelTrySendError<T>`, `ChannelTryRecvError`, `FormatOverflow`, `RandomError`, plus leaf `fmt::Describe` impls inside `stdlib/std/fmt.agni` for `memory::core::AllocError`, `string::float::ParseFloatError`, and `string::utf8::Utf8Error` (preserving acyclic import hygiene).
 
 6. **`_to` Encoder Append Variants**
    - Added `std::encoding::base64::{encode_nopad_to, encode_url_to, encode_url_nopad_to}`.
@@ -49,8 +49,8 @@ Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md)
 
 ## 2. Verification & Debt
 
-- **Automated check:** `tests/test_l5_5_naming.py` enforces rules 1–6 across all `stdlib/std/**/*.cx` sources and verifies runtime behavior (conversions, `checked_get_two_mut`, non-blocking locks, `ManualClock.checked_advance`, allocator `_in`/`using`, `SetCookie.max_age(Duration)`, iterator names, `Describe` interpolation, and `_to` encoders).
-- **Multi-target check:** All 50 non-`result.cx` facades checked across `windows-x64`, `linux-x64`, and `macos-arm64` (153/153 pairs).
+- **Automated check:** `tests/test_l5_5_naming.py` enforces rules 1–6 across all `stdlib/std/**/*.agni` sources and verifies runtime behavior (conversions, `checked_get_two_mut`, non-blocking locks, `ManualClock.checked_advance`, allocator `_in`/`using`, `SetCookie.max_age(Duration)`, iterator names, `Describe` interpolation, and `_to` encoders).
+- **Multi-target check:** All 50 non-`result.agni` facades checked across `windows-x64`, `linux-x64`, and `macos-arm64` (153/153 pairs).
 - **Regenerated index:** Updated `docs/std-index.md` via `scripts/gen_std_index.py`.
 - **Deferred debt (out of Lane 4 file scope):**
   1. `meta::Field.{get_in, get_mut_in, get_if_in, get_mut_if_in}` remains `_in`-suffixed pending coordinated compiler changes in `src/builtin_roles.hpp`, `src/checker.cpp`, and `src/codegen/instances.cpp`.

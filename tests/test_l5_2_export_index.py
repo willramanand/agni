@@ -13,41 +13,41 @@ STDLIB_ROOT = ROOT / "stdlib"
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> pathlib.Path:
+def find_agnic() -> pathlib.Path:
     candidates = []
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
             candidates.append(arg_path.resolve())
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if env := os.environ.get(key):
             candidates.append(pathlib.Path(env))
     candidates.extend(
         (
-            ROOT / "build-release" / f"clynxc{EXE}",
-            ROOT / "build-debug" / f"clynxc{EXE}",
-            ROOT / "build" / f"clynxc{EXE}",
+            ROOT / "build-release" / f"agnic{EXE}",
+            ROOT / "build-debug" / f"agnic{EXE}",
+            ROOT / "build" / f"agnic{EXE}",
         )
     )
     for cand in candidates:
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 
 
-def run_clynxc(args, cwd, env_extra=None):
+def run_agnic(args, cwd, env_extra=None):
     env = os.environ.copy()
-    env.pop("CLYNX_STD_CACHE", None)
-    env["CLYNX_DAEMON"] = "0"
+    env.pop("AGNI_STD_CACHE", None)
+    env["AGNI_DAEMON"] = "0"
     env["CRUX_DAEMON"] = "0"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -59,10 +59,10 @@ def run_clynxc(args, cwd, env_extra=None):
 
 
 def measure_modules_checked(td: pathlib.Path, label: str, code: str, target: str) -> int:
-    src = td / f"{label}_{target}.cx"
+    src = td / f"{label}_{target}.agni"
     timings = td / f"{label}_{target}.json"
     src.write_text(code, encoding="utf-8")
-    res = run_clynxc(
+    res = run_agnic(
         [
             "check",
             str(src),
@@ -78,7 +78,7 @@ def measure_modules_checked(td: pathlib.Path, label: str, code: str, target: str
             str(timings),
         ],
         cwd=td,
-        env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+        env_extra={"AGNI_STD_SNAPSHOT": "off"},
     )
     if res.returncode != 0:
         raise AssertionError((label, target, res.stdout, res.stderr))
@@ -134,18 +134,18 @@ class ExportIndexTests(unittest.TestCase):
             td_path = pathlib.Path(td)
             std_cache = td_path / "std_cache"
             env_on = {
-                "CLYNX_STD_CACHE": str(std_cache),
-                "CLYNX_STD_SNAPSHOT": "on",
+                "AGNI_STD_CACHE": str(std_cache),
+                "AGNI_STD_SNAPSHOT": "on",
                 "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
             }
 
-            uuid_src = td_path / "uuid.cx"
+            uuid_src = td_path / "uuid.agni"
             uuid_src.write_text(
                 "module app;\nimport std::uuid::Uuid;\n"
                 "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 encoding="utf-8",
             )
-            sql_src = td_path / "sqluuid.cx"
+            sql_src = td_path / "sqluuid.agni"
             sql_src.write_text(
                 "module app;\nimport std::sql::Uuid;\n"
                 "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
@@ -153,7 +153,7 @@ class ExportIndexTests(unittest.TestCase):
             )
 
             # 1. Seed snapshot with uuid, then hydrate + add export route via sqluuid.
-            r_u = run_clynxc(
+            r_u = run_agnic(
                 [
                     "build",
                     str(uuid_src),
@@ -170,7 +170,7 @@ class ExportIndexTests(unittest.TestCase):
             self.assertEqual(r_u.returncode, 0, (r_u.stdout, r_u.stderr))
 
             t_s1 = td_path / "s1.json"
-            r_s1 = run_clynxc(
+            r_s1 = run_agnic(
                 [
                     "build",
                     str(sql_src),
@@ -190,10 +190,10 @@ class ExportIndexTests(unittest.TestCase):
 
             # 2. Cold sqluuid in fresh cache writes export_routes directly; second warm sqluuid hits.
             std_cache2 = td_path / "std_cache2"
-            env_on2 = {**env_on, "CLYNX_STD_CACHE": str(std_cache2)}
+            env_on2 = {**env_on, "AGNI_STD_CACHE": str(std_cache2)}
             t_cold = td_path / "cold.json"
             exe_cold = td_path / f"cold{EXE}"
-            r_cold = run_clynxc(
+            r_cold = run_agnic(
                 [
                     "build",
                     str(sql_src),
@@ -214,7 +214,7 @@ class ExportIndexTests(unittest.TestCase):
 
             t_warm = td_path / "warm.json"
             exe_warm = td_path / f"warm{EXE}"
-            r_warm = run_clynxc(
+            r_warm = run_agnic(
                 [
                     "build",
                     str(sql_src),
@@ -244,7 +244,7 @@ class ExportIndexTests(unittest.TestCase):
                 raw[min(len(raw) - 1, 140)] ^= 0x55
                 sf.write_bytes(bytes(raw))
             t_bad = td_path / "bad.json"
-            r_bad = run_clynxc(
+            r_bad = run_agnic(
                 [
                     "build",
                     str(sql_src),
@@ -263,7 +263,7 @@ class ExportIndexTests(unittest.TestCase):
                 json.loads(t_bad.read_text(encoding="utf-8"))["counters"]["std_snapshot_hit"], 0
             )
             t_heal = td_path / "heal.json"
-            r_heal = run_clynxc(
+            r_heal = run_agnic(
                 [
                     "build",
                     str(sql_src),
@@ -287,7 +287,7 @@ class ExportIndexTests(unittest.TestCase):
             td_path = pathlib.Path(td)
 
             # 1. std::sql::Uuid retains all impls (Eq, Hash, Parse, Order) and unifies with std::uuid::Uuid.
-            coh_src = td_path / "std_coh.cx"
+            coh_src = td_path / "std_coh.agni"
             coh_exe = td_path / f"std_coh{EXE}"
             coh_src.write_text(
                 "module app;\n"
@@ -317,39 +317,39 @@ class ExportIndexTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            r_coh = run_clynxc(["build", str(coh_src), "-o", str(coh_exe)], cwd=td_path)
+            r_coh = run_agnic(["build", str(coh_src), "-o", str(coh_exe)], cwd=td_path)
             self.assertEqual(r_coh.returncode, 0, (r_coh.stdout, r_coh.stderr))
             self.assertEqual(subprocess.run([str(coh_exe)], check=False).returncode, 0)
 
             # 2. Multi-hop user facade (mid1 -> mid2 -> def) avoids loading unrelated heavy_dep module
             #    while preserving impl Show on Token and catching E0110/E0111/E0415/E0901 cleanly.
-            (td_path / "iface.cx").write_text(
+            (td_path / "iface.agni").write_text(
                 "module iface;\npub interface Show { fn code(self: &Self): i32; }\n",
                 encoding="utf-8",
             )
-            (td_path / "def.cx").write_text(
+            (td_path / "def.agni").write_text(
                 "module def;\nimport iface::Show;\n"
                 "pub struct Token impl Show, Copy { pub val: i32; }\n"
                 "pub fn Token.code(self: &Self): i32 { return self.val; }\n"
                 "fn secret(): i32 { return 99; }\n",
                 encoding="utf-8",
             )
-            (td_path / "broken_heavy.cx").write_text(
+            (td_path / "broken_heavy.agni").write_text(
                 "module broken_heavy;\n// Intentional unused invalid syntax if loaded!\nfn bad(: { }\n",
                 encoding="utf-8",
             )
-            (td_path / "mid2.cx").write_text(
+            (td_path / "mid2.agni").write_text(
                 "module mid2;\npub import def::Token;\npub import def::secret;\n",
                 encoding="utf-8",
             )
-            (td_path / "mid1.cx").write_text(
+            (td_path / "mid1.agni").write_text(
                 "module mid1;\nimport iface::Show;\n"
                 "pub import mid2::Token;\n"
                 "pub import mid2::secret;\n"
                 "import broken_heavy;\n",
                 encoding="utf-8",
             )
-            user_ok = td_path / "user_ok.cx"
+            user_ok = td_path / "user_ok.agni"
             user_exe = td_path / f"user_ok{EXE}"
             user_ok.write_text(
                 "module user_ok;\nimport mid1::Token;\nimport iface::Show;\n"
@@ -357,21 +357,21 @@ class ExportIndexTests(unittest.TestCase):
                 "fn main(): i32 { let t = Token { val: 42 }; return render(&t) - 42; }\n",
                 encoding="utf-8",
             )
-            r_uok = run_clynxc(
+            r_uok = run_agnic(
                 ["build", str(user_ok), "--module-root", str(td_path), "-o", str(user_exe)],
                 cwd=td_path,
             )
-            # Notice broken_heavy.cx MUST NOT be loaded when importing mid1::Token!
+            # Notice broken_heavy.agni MUST NOT be loaded when importing mid1::Token!
             self.assertEqual(r_uok.returncode, 0, (r_uok.stdout, r_uok.stderr))
             self.assertEqual(subprocess.run([str(user_exe)], check=False).returncode, 0)
 
             # Private symbol re-export -> E0111
-            user_priv = td_path / "user_priv.cx"
+            user_priv = td_path / "user_priv.agni"
             user_priv.write_text(
                 "module user_priv;\nimport mid1::secret;\nfn main(): i32 { return secret(); }\n",
                 encoding="utf-8",
             )
-            r_priv = run_clynxc(
+            r_priv = run_agnic(
                 ["check", str(user_priv), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -381,15 +381,15 @@ class ExportIndexTests(unittest.TestCase):
             )
 
             # Non-pub intermediate import -> E0110
-            (td_path / "mid_nonpub.cx").write_text(
+            (td_path / "mid_nonpub.agni").write_text(
                 "module mid_nonpub;\nimport def::Token;\n", encoding="utf-8"
             )
-            user_np = td_path / "user_np.cx"
+            user_np = td_path / "user_np.agni"
             user_np.write_text(
                 "module user_np;\nimport mid_nonpub::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_np = run_clynxc(
+            r_np = run_agnic(
                 ["check", str(user_np), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -397,16 +397,16 @@ class ExportIndexTests(unittest.TestCase):
             self.assertIn("E0110", {d["code"] for d in json.loads(r_np.stdout)["diagnostics"]})
 
             # Orphan impl rejection in intermediate re-exporting module -> E0415
-            (td_path / "mid_orphan.cx").write_text(
+            (td_path / "mid_orphan.agni").write_text(
                 "module mid_orphan;\npub import def::Token;\nimport iface::Show;\nToken impl Show;\n",
                 encoding="utf-8",
             )
-            user_orph = td_path / "user_orph.cx"
+            user_orph = td_path / "user_orph.agni"
             user_orph.write_text(
                 "module user_orph;\nimport mid_orphan::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_orph = run_clynxc(
+            r_orph = run_agnic(
                 ["check", str(user_orph), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -414,18 +414,18 @@ class ExportIndexTests(unittest.TestCase):
             self.assertIn("E0415", {d["code"] for d in json.loads(r_orph.stdout)["diagnostics"]})
 
             # Cyclic pub import -> E0901
-            (td_path / "cyc_a.cx").write_text(
+            (td_path / "cyc_a.agni").write_text(
                 "module cyc_a;\npub import cyc_b::X;\n", encoding="utf-8"
             )
-            (td_path / "cyc_b.cx").write_text(
+            (td_path / "cyc_b.agni").write_text(
                 "module cyc_b;\npub import cyc_a::X;\n", encoding="utf-8"
             )
-            user_cyc = td_path / "user_cyc.cx"
+            user_cyc = td_path / "user_cyc.agni"
             user_cyc.write_text(
                 "module user_cyc;\nimport cyc_a::X;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_cyc = run_clynxc(
+            r_cyc = run_agnic(
                 ["check", str(user_cyc), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -433,17 +433,17 @@ class ExportIndexTests(unittest.TestCase):
             self.assertIn("E0901", {d["code"] for d in json.loads(r_cyc.stdout)["diagnostics"]})
 
             # Active self-cycle via non-loaded re-export hop: active_a -> active_mid -> active_a::Val
-            (td_path / "active_mid.cx").write_text(
+            (td_path / "active_mid.agni").write_text(
                 "module active_mid;\npub import active_a::val;\n", encoding="utf-8"
             )
-            active_a = td_path / "active_a.cx"
+            active_a = td_path / "active_a.agni"
             active_a.write_text(
                 "module active_a;\nimport active_mid::val as m_val;\n"
                 "pub fn val(): i32 { return 1; }\n"
                 "fn main(): i32 { return m_val(); }\n",
                 encoding="utf-8",
             )
-            r_act = run_clynxc(
+            r_act = run_agnic(
                 ["check", str(active_a), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -451,18 +451,18 @@ class ExportIndexTests(unittest.TestCase):
             self.assertIn("E0901", {d["code"] for d in json.loads(r_act.stdout)["diagnostics"]})
 
             # Uncaught Stop in select_target on intermediate hop must surface E0121 cleanly
-            (td_path / "bad_tgt_hop.cx").write_text(
+            (td_path / "bad_tgt_hop.agni").write_text(
                 "module bad_tgt_hop;\n"
                 "@target::os(\"no_such_os_target\")\n"
                 "pub import def::Token;\n",
                 encoding="utf-8",
             )
-            user_bt = td_path / "user_bt.cx"
+            user_bt = td_path / "user_bt.agni"
             user_bt.write_text(
                 "module user_bt;\nimport bad_tgt_hop::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_bt = run_clynxc(
+            r_bt = run_agnic(
                 ["check", str(user_bt), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -476,25 +476,25 @@ class ExportIndexTests(unittest.TestCase):
             dep_path = td_path / "app.d"
             exe = td_path / f"app{EXE}"
 
-            (td_path / "def1.cx").write_text(
+            (td_path / "def1.agni").write_text(
                 "module def1;\npub fn answer(): i32 { return 10; }\n", encoding="utf-8"
             )
-            (td_path / "def2.cx").write_text(
+            (td_path / "def2.agni").write_text(
                 "module def2;\npub fn answer(): i32 { return 20; }\n", encoding="utf-8"
             )
-            hop_mid2 = td_path / "hop_mid2.cx"
+            hop_mid2 = td_path / "hop_mid2.agni"
             hop_mid2.write_text("module hop_mid2;\npub import def1::answer;\n", encoding="utf-8")
-            hop_mid1 = td_path / "hop_mid1.cx"
+            hop_mid1 = td_path / "hop_mid1.agni"
             hop_mid1.write_text(
                 "module hop_mid1;\npub import hop_mid2::answer;\n", encoding="utf-8"
             )
-            app = td_path / "app.cx"
+            app = td_path / "app.agni"
             app.write_text(
                 "module app;\nimport hop_mid1::answer;\nfn main(): i32 { return answer(); }\n",
                 encoding="utf-8",
             )
 
-            b1 = run_clynxc(
+            b1 = run_agnic(
                 [
                     "build",
                     str(app),
@@ -512,13 +512,13 @@ class ExportIndexTests(unittest.TestCase):
             self.assertEqual(b1.returncode, 0, (b1.stdout, b1.stderr))
             self.assertEqual(subprocess.run([str(exe)], check=False).returncode, 10)
             deps_text = dep_path.read_text(encoding="utf-8")
-            self.assertIn("hop_mid1.cx", deps_text)
-            self.assertIn("hop_mid2.cx", deps_text)
-            self.assertIn("def1.cx", deps_text)
+            self.assertIn("hop_mid1.agni", deps_text)
+            self.assertIn("hop_mid2.agni", deps_text)
+            self.assertIn("def1.agni", deps_text)
 
-            # Mutate bypassed intermediate hop_mid2.cx -> incremental build MUST recompile and exit 20.
+            # Mutate bypassed intermediate hop_mid2.agni -> incremental build MUST recompile and exit 20.
             hop_mid2.write_text("module hop_mid2;\npub import def2::answer;\n", encoding="utf-8")
-            b2 = run_clynxc(
+            b2 = run_agnic(
                 [
                     "build",
                     str(app),
@@ -536,8 +536,8 @@ class ExportIndexTests(unittest.TestCase):
             self.assertEqual(b2.returncode, 0, (b2.stdout, b2.stderr))
             self.assertEqual(subprocess.run([str(exe)], check=False).returncode, 20)
             deps_text2 = dep_path.read_text(encoding="utf-8")
-            self.assertIn("hop_mid2.cx", deps_text2)
-            self.assertIn("def2.cx", deps_text2)
+            self.assertIn("hop_mid2.agni", deps_text2)
+            self.assertIn("def2.agni", deps_text2)
 
 
 if __name__ == "__main__":

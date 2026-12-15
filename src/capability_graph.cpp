@@ -2465,7 +2465,7 @@ bool strict_capability_promises_enabled() {
 }
 
 bool preview_capability_promises_enabled() {
-    const auto val = clynx_env("PREVIEW_CAPABILITY_PROMISES");
+    const auto val = agni_env("PREVIEW_CAPABILITY_PROMISES");
     return val && (*val == "1" || *val == "on" || *val == "true");
 }
 

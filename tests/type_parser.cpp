@@ -19,7 +19,7 @@ void require(bool value, const char* message) {
 }
 
 Type parameter(const std::string& spelling) {
-    crux::Source source{"type-test.cx", "module types; fn f(value:" + spelling + "){}", {}};
+    crux::Source source{"type-test.agni", "module types; fn f(value:" + spelling + "){}", {}};
     auto module = crux::parse(source, crux::lex(source));
     require(source.diagnostics.empty(), "unexpected type parse error");
     return module.functions.at(0).parameters.at(0).type;
@@ -49,7 +49,7 @@ void require_scanned(const crux::Source& source, const char* message) {
 
 void source_positions() {
     const std::string first = "\n\nmodule caf\xc3\xa9;\r\n// \xe2\x82\xac x\n\nfn f(){}\n";
-    crux::Source source{"positions.cx", first, {}};
+    crux::Source source{"positions.agni", first, {}};
     require_scanned(source, "unvalidated position must match a scan from the file start");
     source.validate();
     require(source.line_starts.size() == 7, "validate must index every line start");
@@ -60,7 +60,7 @@ void source_positions() {
     require_scanned(copy, "a copied source must keep a valid index");
     // Same-size replacement before validation (the entry's text is assigned, then validated):
     // the unindexed scan reads the current text, and re-validation re-indexes it.
-    crux::Source swapped{"swap.cx", "ab\ncd\nef", {}};
+    crux::Source swapped{"swap.agni", "ab\ncd\nef", {}};
     require_scanned(swapped, "unvalidated position must scan the current text");
     swapped.text = "a\nbcd\nef";
     require_scanned(swapped, "a same-size replacement must be scanned as it stands");
@@ -76,7 +76,7 @@ void source_positions() {
 }
 
 void declaration_capture_scopes() {
-    crux::Source source{"closures.cx",
+    crux::Source source{"closures.agni",
                         R"(module closures;
                            fn prior(stale: i32) {}
                            test "fresh" { discard fn(): i32 => 1; }
@@ -94,7 +94,7 @@ void declaration_capture_scopes() {
 }
 
 void sealed_method_closure_scopes() {
-    crux::Source source{"sealed.cx",
+    crux::Source source{"sealed.agni",
                         R"(module sealed;
                            fn Slice<T: ops::Eq + ops::Order>.bounded(self: Self) {
                                discard fn(v: T): T => v;
@@ -183,7 +183,7 @@ void run() {
     sealed_method_closure_scopes();
     source_positions();
     crux::Source preserved{
-        "syntax-layout.cx",
+        "syntax-layout.agni",
         "\xef\xbb\xbfmodule syntax; // café\r\n/* keep\n * text */\nfn "
         "f(x:Result<i32,Result<i32,i32>>){var y:Result<i32,i32>=ok(x);discard y;}\n",
         {}};
@@ -325,7 +325,7 @@ void run() {
             "Result exposes borrowed payload storage to escape checking");
     for (const auto& spelling : {"i32??", "i32? ?", "(i32?)??"}) {
         crux::Source source{
-            "type-test.cx", "module types; fn f(value:" + std::string(spelling) + "){}", {}};
+            "type-test.agni", "module types; fn f(value:" + std::string(spelling) + "){}", {}};
         auto module = crux::parse(source, crux::lex(source));
         require(!source.diagnostics.empty() && source.diagnostics[0].code == "E0003",
                 "repeated optional suffixes must be diagnosed");
@@ -404,8 +404,8 @@ void merged_diagnostics_on_both_paths() {
     struct Unit {
         crux::Source* source;
     };
-    crux::Source root{"root.cx", "module root;", {}};
-    crux::Source other{"other.cx", "module other;", {}};
+    crux::Source root{"root.agni", "module root;", {}};
+    crux::Source other{"other.agni", "module other;", {}};
     std::vector<std::unique_ptr<Unit>> units;
     units.push_back(std::make_unique<Unit>(Unit{&root}));
     units.push_back(std::make_unique<Unit>(Unit{&other}));

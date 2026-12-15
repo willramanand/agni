@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="agniFlameGrad" x1="256" y1="452" x2="256" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C80D18" />
+      <stop offset="45%" stop-color="#F54200" />
+      <stop offset="80%" stop-color="#FF8800" />
+      <stop offset="100%" stop-color="#FFD000" />
+    </linearGradient>
+  </defs>
+  <g fill="url(#agniFlameGrad)">
+    
+    <path d="M206 440 C138 418 108 354 120 294 C130 246 174 222 168 172 C198 206 194 248 176 286 C154 334 162 394 206 440 Z" />
+    
+    <path d="M234 448 C188 400 176 336 202 276 C228 216 266 154 242 64 C304 114 330 184 302 254 C278 314 232 362 260 448 Z" />
+    
+    <path d="M282 444 C260 374 294 322 322 270 C344 230 352 204 344 184 C386 232 404 294 386 356 C370 410 330 436 282 444 Z" />
+  </g>
+</svg>

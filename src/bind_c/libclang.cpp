@@ -68,7 +68,7 @@ Loaded& state() {
     return loaded;
 }
 std::filesystem::path configured_path() {
-    if (const auto chosen = clynx_env("LIBCLANG"); chosen && !chosen->empty()) {
+    if (const auto chosen = agni_env("LIBCLANG"); chosen && !chosen->empty()) {
         return std::filesystem::path(*chosen);
     }
     return std::filesystem::path(CRUX_LIBCLANG_LIBRARY);
@@ -81,11 +81,11 @@ const LibClang* libclang(std::string& error) {
         const std::filesystem::path library = configured_path();
         if (library.empty()) {
             s.error = "libclang is not configured (no libclang found at build time; set "
-                      "CLYNX_LIBCLANG to its absolute path)";
+                      "AGNI_LIBCLANG to its absolute path)";
             return true;
         }
         if (!library.is_absolute()) {
-            s.error = "CLYNX_LIBCLANG must be an absolute path";
+            s.error = "AGNI_LIBCLANG must be an absolute path";
             return true;
         }
         std::string os_error;

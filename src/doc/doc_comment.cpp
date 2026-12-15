@@ -263,7 +263,7 @@ std::string_view fence_info(std::string_view line) {
 }
 
 bool crux_info(std::string_view info) {
-    return info == "clynx" || info.starts_with("clynx ") || info == "crux" ||
+    return info == "agni" || info.starts_with("agni ") || info == "crux" ||
            info.starts_with("crux ");
 }
 

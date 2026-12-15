@@ -10,7 +10,7 @@
 
 ## 1. Current Baseline & Where `own I` Already Connects
 
-Clynx already implements owned fat-pointer closures (`own Fn(..)`, `Type::owned_closure()`):
+Agni already implements owned fat-pointer closures (`own Fn(..)`, `Type::owned_closure()`):
 
 | Component | Current state (`HEAD a7137a69f`) | Exact code site |
 |---|---|---|
@@ -84,9 +84,9 @@ Clynx already implements owned fat-pointer closures (`own Fn(..)`, `Type::owned_
 
 ---
 
-## 4. `std::any` Design (`stdlib/std/any.cx`)
+## 4. `std::any` Design (`stdlib/std/any.agni`)
 
-Build `stdlib/std/any.cx` directly over `std::reflect::{TypeId, type_id}` (`stdlib/std/reflect.cx:432-470`) and `std::memory::{allocate, deallocate, alloc::Layout}` (plus `L7.11` `consume self;`):
+Build `stdlib/std/any.agni` directly over `std::reflect::{TypeId, type_id}` (`stdlib/std/reflect.agni:432-470`) and `std::memory::{allocate, deallocate, alloc::Layout}` (plus `L7.11` `consume self;`):
 
 ### 4.1 Types & Capability Guarantees
 - `pub struct Any`:

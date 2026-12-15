@@ -145,7 +145,7 @@ def self_test(detail, packages, ledger, handoff):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--packages-root", type=Path, required=True, help="clynx-packages checkout or archive")
+    parser.add_argument("--packages-root", type=Path, required=True, help="agni-packages checkout or archive")
     parser.add_argument("--self-test", action="store_true", help="also exercise the negative controls")
     args = parser.parse_args()
     try:

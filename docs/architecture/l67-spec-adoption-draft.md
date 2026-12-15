@@ -45,7 +45,7 @@ and harmonizing with rule 11 (*Feature filter*) and Section 5 (*Copy and move*).
 ```markdown
 ### Complexity and Inference Principle
 
-A Clynx program states ownership, external contracts, and actions with observable
+A Agni program states ownership, external contracts, and actions with observable
 runtime costs—including heap allocation, synchronization, suspension, and
 failure—explicitly at declarations and call sites. The compiler MAY infer facts
 that follow predictably and safely from local code or declared contracts,

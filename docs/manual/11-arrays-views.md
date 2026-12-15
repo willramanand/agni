@@ -1,8 +1,32 @@
 # Arrays and views
 
-`T[N]` is a fixed-size array stored inline, like a C array but a real value: it copies by value, knows its
-length and never decays to a pointer. A *view* is a borrowed window onto elements: `Slice<T>` reads,
-`SliceMut<T>` writes. Views are Rust's `&[T]` and `&mut [T]`, spelled as types. Every index is checked.
+`T[N]` is a fixed-size array stored inline, like a C array but a real value: it copies by value (when `T` is copyable), knows its length, and never decays to a pointer. A *view* is a borrowed window onto contiguous elements: `Slice<T>` reads, and `SliceMut<T>` writes. Views are Rust's `&[T]` and `&mut [T]`, spelled as first-class types. Every index and subslice is bounds-checked.
+
+## Mental Model
+
+Keep these three representations distinct:
+
+- **`T[N]` (inline value):** `N` elements laid out back-to-back directly inside the local variable, parameter, or enclosing struct (`N * size_of<T>()` bytes). Assigning or passing a copyable `T[N]` copies all `N` elements; an array of owning elements (`own Buffer`, structs with `drop fn`) owns each slot and destroys them in reverse index order (`N-1` down to `0`).
+- **`Slice<T>` and `SliceMut<T>` (borrowed views):** Two-word fat pointers (`{ ptr, len }`) pointing into elements owned elsewhere (`T[N]`, `ArrayList<T>`, static data, or raw memory). Because a view does not own its elements, it is governed by the borrow rules in [chapter 6](06-borrowing.md): `Slice<T>` is a shared, copyable view; `SliceMut<T>` is an exclusive, move-only view.
+- **`ArrayList<T>` (growable heap container):** Covered in [chapter 19](19-collections.md); `&list` and `&mut list` coerce seamlessly into `Slice<T>` and `SliceMut<T>` views so functions taking views work identically over fixed arrays and heap vectors.
+
+## Why This Design
+
+- **Why `T[N]` never decays to `T*`:** C's array-to-pointer decay discards length at the function boundary, inviting buffer overflows and forcing separate `(ptr, len)` parameter pairs everywhere. Requiring `&arr` or `arr[a..b]` keeps the length attached to the view with zero heap allocation.
+- **Why `Slice<T>` / `SliceMut<T>` instead of Rust's unsized `[T]`:** Agni avoids unsized dynamically sized types (`DSTs`). Spelling borrowed slices directly as `Slice<T>` and `SliceMut<T>` gives the exact same `{ ptr, len }` ABI as Rust's `&[T]` / `&mut [T]` while keeping every variable and parameter a normal sized type.
+- **Why `split_first` / `split_at` panic on empty/bad bounds:** Like indexing (`view[i]`), callers frequently already checked `view.len()`. Panicking on out-of-bounds avoids wrapping every split in an optional when the bounds are already established.
+- **Why `@build::embed` produces `Slice<u8>`:** Embedding asset bytes into static read-only program memory lets helper functions return `Slice<u8>` directly with no borrowed parameters and no runtime allocation.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Fixed inline array | `T a[N]` (decays to `T*`) | `std::array<T, N>` | `[T; N]` | `T[N]` (never decays to pointer) |
+| Repeat initializer | `{0}` only (non-zero is manual) | `std::array::fill` | `[val; N]` | `[val; N]` (`val` evaluated once) |
+| Borrowed slice | `(const T*, size_t)` pair | `std::span<const T>` / `std::span<T>` | `&[T]` / `&mut [T]` | `Slice<T>` / `SliceMut<T>` |
+| Bounds check | None (UB) | Unchecked `[]` (`.at()` throws) | Panics on OOB | Compile error `E0501` (const array OOB) or panic `P0006` |
+| Split mutable borrow | Manual pointer math | `span::subspan` (unchecked aliasing) | `split_at_mut` / `split_first_mut` | `slice::split_at_mut` / `split_first_mut` / `get_two_mut` |
+| Embed binary asset | `#embed` (C23) / `xxd` | Custom build step | `include_bytes!("...")` | `@build::embed("...")` / `@build::embed_text("...")` |
 
 ## Fixed arrays
 
@@ -149,8 +173,9 @@ fn main(): u32 {
   `&mut String` coerce to `StringView`. Every coerced view borrows its container under the usual loan
   rules (`E0202` if mutated while the view is live).
 - `x[start..end]` is the half-open subview `start..end` of an array or view; it traps (`P0006`) unless
-  `start <= end <= len`. On a `var` array it gives a `SliceMut<T>`, which also passes where a `Slice<T>` is
-  expected.
+  `start <= end <= len`. On a `var` array or `SliceMut<T>`, `x[start..end]` produces a `SliceMut<T>` when a
+  `SliceMut<T>` is expected (and passes wherever `Slice<T>` is expected); without an expected type (such
+  as `let head = row[0..4];` or `for (v in row[0..4])`), it defaults to a shared `Slice<T>`.
 - Indexing a `Slice<T>` only reads; writing through one is `E0104`. `SliceMut<T>` allows `view[i] = v`.
 - Views are borrows: the loan rules of chapter 6 apply. While a `SliceMut<T>` of `row` is live, `row` cannot be
   read or written another way (`E0202`), and a view cannot outlive its array (`E0204`).
@@ -280,8 +305,9 @@ fn main(): i32 {
 }
 ```
 
-`for (x in &mut xs)` binds `x: &mut T`, so the body can write each element. A list (`ArrayList`)
-loops the same way, by `&T` or `&mut T`, and the same loan rule holds: pushing to the list inside
+`for (x in &mut xs)`—or `for (x in sm)` directly when `sm` has type `SliceMut<T>`—binds `x: &mut T`, so the
+body can write each element. `xs.enumerate()` yields `(usize, Item)` pairs (`for ((i, x) in xs.enumerate())`).
+A list (`ArrayList`) loops the same way, by `&T` or `&mut T`, and the same loan rule holds: pushing to the list inside
 its own loop is E0202, with a note naming the loop's borrow. Any type implementing
 `std::iter::Iterator` (`next(self: &mut Self): Self.Item?`) works too: the loop calls `next` until
 it returns `null`. `for (x in it)` takes `it` by value: a copyable iterator is copied (the original
@@ -328,7 +354,7 @@ fn main(): i32 {
 
 The C-style `for (init; condition; step)` stays for loops that are not plain counting. A loop
 that only counts, `for (var i = a; i < b; i += 1)` (or `<=`), whose body changes neither `i` nor
-`b`, says the same as `for (i in a..b)`: `cruxc check FILE --lint` and the editor report it as
+`b`, says the same as `for (i in a..b)`: `agnic check FILE --lint` and the editor report it as
 warning `W0920`, and the editor's quick fix rewrites the head. The lint stays quiet when the range
 would count in another type (`var i: u8 = 0; i < 4` counts in `u8`, `0..4` in `i32`). Both loops
 below run the same steps:
@@ -556,7 +582,7 @@ their view without taking a borrowed parameter.
 hello
 ```
 
-```crux run expect-exit=6 file=main.cx
+```crux run expect-exit=6 file=main.agni
 module arrays::embedded;
 
 fn greeting(): Slice<u8> {
@@ -595,10 +621,43 @@ fn main(): i32 {
 hello
 ```
 
-```crux expect-error=E0901 file=main.cx
+```crux expect-error=E0901 file=main.agni
 module arrays::aligned_embed;
 
 fn main() {
     let bytes = @build::embed("greeting.txt", align = 16);
 }
 ```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **Untyped `var_arr[a..b]` defaults to `Slice<T>`, not `SliceMut<T>`:** Even when `var_arr` is `var`, writing `let s = var_arr[0..2];` or `for (x in var_arr[0..2])` without a `SliceMut<T>` type annotation infers `Slice<T>`, so mutating through it fails with `E0104`. Supply `SliceMut<T>` explicitly (`let s: SliceMut<T> = var_arr[0..2];`) or use `for (x in &mut var_arr)`:
+
+```crux run expect-exit=42
+module arrays::slicemut_for;
+
+fn main(): i32 {
+    var xs: i32[3] = [10, 20, 10];
+    let sm: SliceMut<i32> = xs[0..3];
+    for (x in sm) {
+        *x += 1;
+    }
+    var sum = 0;
+    for ((i, v) in xs.enumerate()) {
+        sum += *v + (i as i32) - 1;
+    }
+    return sum - 1;
+}
+```
+
+- **Writing into an array of borrows unions the loans:** When an array holds borrowed values (such as `StringView[4]`), assigning `arr[i] = new_view` adds `new_view`'s loan alongside existing elements' loans because the checker does not separate dynamic indices.
+- **Two `&mut arr[i]` borrows conflict (`E0202`):** Even if `i != j` at runtime, dynamic indices conservatively overlap; use `slice::get_two_mut` / `slice::split_at_mut` / `slice::swap` instead.
+- **Moving out of a noncopyable array or view fails (`E0206`):** `move arr[0]` is rejected; use `memory::replace(&mut arr[0], replacement)` to extract an owned element while leaving the slot initialized.
+- **Copyable iterators loop over a copy:** Writing `for (x in it)` on a copyable `Iterator` (such as a `Range` or a small value iterator) leaves `it.n` unchanged afterwards; write `for (x in &mut it)` if you want to inspect the iterator's final state.
+- **Repeating noncopyable values in `[val; N]` is rejected:** `[val; N]` requires a copyable `val` (or `null` for an optional element type `((own T)?)[N]`, where each slot receives a fresh `null`).
+- **`slice::split_*` panics (`P0006`) instead of returning `T?`:** Always check `view.len()` before calling `split_first` / `split_at` / `split_first_mut` / `split_at_mut` on possibly empty views.
+
+| Lint / Diagnostic | Trigger on views & containers |
+|---|---|
+| `W0920` | Counting C-style `for (var i = a; i < b; i += 1)` replaceable with `for (i in a..b)` |
+| `W0936` | Outer method or field on a wrapper implementing `std::ops::Deref` shadows a member of its `Deref` target (outer wins) |

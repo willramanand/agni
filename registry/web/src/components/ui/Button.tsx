@@ -16,9 +16,9 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 };
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "clynx-btn-chamfer font-display tracking-tight",
+  primary: "agni-btn-chamfer font-display tracking-tight",
   secondary:
-    "clynx-gradient-border rounded-lg font-medium text-text-primary hover:brightness-105 transition",
+    "agni-gradient-border rounded-lg font-medium text-text-primary hover:brightness-105 transition",
   ghost:
     "rounded-lg border border-border-subtle bg-transparent text-text-secondary hover:text-text-primary hover:bg-surface-muted transition",
   danger:

@@ -2,12 +2,69 @@
 
 > **Stability: `experimental`.** `std::compress`, `std::crypto`, and `std::net` are newly shipped for initial Vortex and CLI workloads. APIs, error variants, and performance tuning may still evolve before `stable`. (`std::net::quic` has moved out of `std` into the ecosystem `quic` package.)
 
-Crux wraps vetted C implementations (`lz4`, `zstd`, `AWS-LC`, `libargon2`, and `ngtcp2`) together with pure-Crux `BLAKE3` behind safe, length-checked Crux modules:
+Crux wraps vetted C implementations (`lz4`, `zstd`, `zlib-ng`, `AWS-LC`, `libargon2`, and `blake3`) behind safe, length-checked Crux modules:
 
-- **`std::compress`** (`lz4`, `zstd`): bounded frame/block encoders and decoders that require explicit decompression `Limits` so untrusted headers cannot trigger unbounded allocations.
-- **`std::crypto`** (`sha2`, `sha3`, `blake2`, `blake3`, `hmac`, `hkdf`, `aead`, `ed25519`, `x25519`, `kdf`, `password`): FIPS-off AWS-LC primitives and Argon2id password hashing with redacted debug descriptions, zeroization on drop/failure, OS CSPRNG entropy via `std::random::os`, and constant-time equality checks.
-- **`std::net`** (`addr`, `udp`): IPv4/IPv6 socket addresses and non-blocking UDP sockets integrated with `OsReactor` (`std::task::reactor`) plus ECN, DF/PMTU, and segmentation/coalescing hooks (`std::net::udp::Batch`).
-- **`std::net::quic`**: QUIC v1 (RFC 9000 / 9001 / 9221) via `ngtcp2` + `AWS-LC` TLS 1.3 (`Identity`, SHA-256 certificate pinning `Trust`), exposed both as a sans-IO state machine (`quic::Engine`) and an async UDP driver (`quic::Endpoint`). 0-RTT and unverified TLS connections are intentionally disabled in v1.
+- **`std::compress`** (`gzip`, `lz4`, `zstd`): bounded frame/block encoders and decoders that require explicit decompression `Limits` so untrusted headers cannot trigger unbounded allocations.
+- **`std::crypto`** (`sha2`, `sha3`, `blake2`, `blake3`, `hmac`, `hkdf`, `aead`, `ecdsa`, `ed25519`, `x25519`, `kdf`, `password`, `x509`): FIPS-off AWS-LC primitives and Argon2id password hashing with redacted debug descriptions, zeroization on drop/failure, OS CSPRNG entropy via `std::random::os`, and constant-time equality checks.
+- **`std::net`** (`addr`, `url`, `tcp`, `udp`, `unix`, `dns`, `tls`, `async_tcp`, `async_tls`, `wait`): pure-Crux address/URL parsing, blocking and non-blocking TCP/UDP/Unix sockets integrated with `&std::context::Context` and `OsReactor` (`std::task::reactor`), plus standalone/async TLS 1.2/1.3 over AWS-LC.
+- **`quic` (ecosystem package)**: QUIC v1 (RFC 9000 / 9001 / 9221) moved out of `std` into `agni-packages/packages/quic`, exposed both as a sans-IO state machine (`quic::Engine`) and an async UDP driver (`quic::Endpoint`).
+
+## Mental model: layers, boundaries, and threat models
+
+Each of these three domains separates **pure state/parsing** from **OS/wire boundaries**:
+
+1. **Networking (`std::net`) — addresses -> sockets -> TLS -> async I/O:**
+   - **Core (`addr`, `url`)** has zero OS imports: `SocketAddr`, `IpAddr`, and `Url` parse and format
+     addresses and RFC 3986 URLs deterministically.
+   - **OS sockets (`tcp`, `udp`, `unix`)** carry `&std::context::Context` on blocking connects and
+     waits so deadlines and cancellation work uniformly across platforms.
+   - **TLS (`tls::TlsSession`, `tls::TlsStream<S>`, `async_tls::AsyncTlsStream<S>`)** separates the
+     cryptographic handshake/record state machine (`TlsSession`, sans-IO) from blocking or async
+     sockets (`TcpStream` / `AsyncTcpStream`), verifying peer certificates and hostnames by default.
+2. **Cryptography (`std::crypto`) — primitives with explicit roles:**
+   - **Digests (`sha2`, `sha3`, `blake2`, `blake3`)** implement `std::io::Write` as well as one-shot
+     functions (`sha2::sha256`), so you can stream large inputs directly.
+   - **AEAD (`aead::Key`, `aead::Sealer`)** provides confidentiality + integrity + Associated Data
+     (AAD) in a single operation; **never** encrypt without authentication, and **never** reuse a
+     `(key, nonce)` pair.
+   - **KDFs (`hkdf`, `blake3::derive_key`, `kdf::argon2`, `password`)** stretch shared secrets or
+     passwords; password verification uses constant-time comparison and Argon2id PHC strings.
+   - **Secrets (`std::memory::secret::{SecretBytes, SecretString}`)** hold keys/tokens in move-only
+     wrappers that redact `$"{s}"` output and scrub memory on drop.
+3. **Compression (`std::compress`) — untrusted input is hostile:**
+   - A tiny compressed frame can declare an enormous uncompressed size or sliding window (a
+     "compression bomb"). Every untrusted decoder accepts `compress::Limits { max_output, window_log_max }`
+     to cap memory and output growth *before* allocating.
+
+## Why this design
+
+- **Leaf-level imports (`std::crypto::sha2`, `std::compress::zstd`).** Importing only the leaf you
+  use avoids linking unrelated C vendor archives (for instance, a CLI that computes SHA-256 or
+  parses a `Url` never links `zstd`, `libargon2`, or `libssl`).
+- **Mandatory `Limits` and opaque `CryptoError`.** `Limits` prevents decompression OOM bombs
+  against servers and parsers. `CryptoError` collapses secret-dependent failures (like bad AEAD tag
+  or invalid padding) into single variants (`authentication_failed`, `bad_signature`) while wiping
+  destination buffers on `Key.open` failure so callers never leak timing or padding oracles or
+  process unauthenticated plaintext.
+- **Sans-IO `TlsSession` + secure-by-default `ClientConfig`.** Separating `TlsSession` from
+  `TcpStream` and `AsyncTcpStream` lets deterministic simulations and custom transports share the
+  exact AWS-LC handshake/verification engine. Verification against OS roots (`Trust.system()`) and
+  hostname checking are on by default; disabling them requires explicit `.without_hostname_check()`
+  or `.without_cert_verify()` opt-outs.
+- **Move-only, volatile-scrubbed secrets.** `SecretBytes` and `SecretString` cannot be copied
+  silently, print `<redacted>` in interpolation holes, compare in constant time, and zeroize heap
+  storage with `memory::secure_zero` on drop.
+
+## Coming from C / C++ / Rust
+
+| Domain / Task | C / C++ | Rust | Crux (`std::net` / `crypto` / `compress`) |
+|---|---|---|---|
+| TCP / UDP sockets | POSIX sockets / Winsock / Boost.Asio | `std::net` / `tokio::net` | `std::net::{tcp, udp, unix, async_tcp}` + `&Context` |
+| TLS stream | OpenSSL `SSL*` / libtls | `rustls` / `native-tls` | `std::net::tls` / `async_tls` (AWS-LC, sans-IO `TlsSession`) |
+| AEAD encryption | `EVP_AEAD_CTX_*` (manual wipe) | `ring` / `aws-lc-rs` / `chacha20poly1305` | `std::crypto::aead::{Key, Sealer}` (wipes dst on fail) |
+| Secret storage | `OPENSSL_cleanse` (manual) | `secrecy` + `zeroize` crates | `std::memory::secret::{SecretBytes, SecretString}` |
+| Password hashing | `libargon2` (manual salt/mem) | `argon2` crate | `std::crypto::password` (PHC Argon2id + OS CSPRNG) |
+| Bounded decompression | `ZSTD_DCtx_setParameter` (manual) | `zstd` / `flate2` (manual `take`) | `std::compress::{zstd, lz4, gzip}` + `compress::Limits` |
 
 ## Bounded compression (`std::compress`)
 
@@ -185,7 +242,7 @@ fn main(): i32 {
 
 ## QUIC streams and datagrams (`std::net::quic`)
 
-> **Moved to ecosystem package:** `std::net::quic` has moved out of `std` into the ecosystem `quic` package (`clynx-packages/packages/quic`).
+> **Moved to ecosystem package:** `std::net::quic` has moved out of `std` into the ecosystem `quic` package (`agni-packages/packages/quic`).
 
 `quic::Engine` runs the QUIC state machine purely in memory (useful for deterministic simulation, fuzzing, and custom transports), while `quic::Endpoint` attaches it to a non-blocking `UdpSocket` and exposes `endpoint.next()` for `OsReactor`.
 
@@ -378,3 +435,83 @@ let ev = match try rx.block_on(ep.next()) {
   stream, err := conn.OpenStreamSync(ctx)
   _, err = stream.Write([]byte("ping"))
   ```
+
+## Synchronous TCP and URL parsing (`std::net::tcp`, `std::net::url`)
+
+Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
+`&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
+Write, Flush}`:
+
+```crux run expect-exit=0
+module net::tcp_loopback;
+
+import std::context::Context;
+import std::io;
+import std::net::addr::SocketAddr;
+import std::net::tcp::TcpListener;
+import std::net::tcp::TcpStream;
+import std::net::url::Url;
+
+fn main() fails io::IoError {
+    let parsed = match Url.parse("https://example.com:8443/api?v=1") {
+        ok(u) => move u,
+        err(_) => { return err(io::IoError { kind: .invalid_input, code: 0 }); },
+    };
+    if ((parsed.port_or_known_default() ?? 0) != 8443) {
+        return err(io::IoError { kind: .other, code: 0 });
+    }
+
+    let listener = try TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0));
+    let addr = try listener.local_addr();
+    var client = try TcpStream.connect(&Context.none(), addr);
+    let accepted = try listener.accept();
+    var server = move accepted.0;
+
+    try io::write_all(&mut client, "ping".bytes());
+    var buf: u8[4] = [0; 4];
+    try io::read_exact(&mut server, &mut buf);
+    if (buf[0] != b'p' || buf[3] != b'g') {
+        return err(io::IoError { kind: .other, code: 0 });
+    }
+    return ok();
+}
+```
+
+## Counter-intuitive behavior and watch-outs
+
+1. **`UdpSocket.bind` is always non-blocking, whereas `TcpListener.bind` is blocking by default.**
+   `UdpSocket.recv_from` on a quiet socket returns `err(IoError { kind: .would_block, .. })`
+   immediately (which is why `udp_demo` polls or waits via `wait_readable` / `OsReactor`). By
+   contrast, `TcpOptions.default()` sets `nonblocking: false`, so `TcpListener.accept()` and
+   `TcpStream.read()` block unless you pass `nonblocking: true`, call `.set_nonblocking(true)`, or
+   use `AsyncTcpListener` / `AsyncTcpStream`.
+
+2. **Never reuse an AEAD `(key, nonce)` pair — prefer `aead::Sealer` over manual nonces.**
+   Reusing a nonce under AES-256-GCM or ChaCha20-Poly1305 catastrophically leaks XORed plaintexts
+   and allows forging authentication tags. Use `aead::Sealer.new(move key, prefix)` to generate
+   unique monotonic 96-bit nonces automatically (`prefix || counter`), and remember that when
+   `Key.open` fails authentication, it wipes the caller's destination slice with `crypto::cleanse`.
+
+3. **`crypto::constant_time_eq` checks content in constant time, NOT length.** If `a.len() != b.len()`,
+   `constant_time_eq` returns `false` immediately; secret lengths are assumed public (always compare
+   fixed-size digests or MAC tags).
+
+4. **`SecretBytes.expose()` returns a plain `Slice<u8>` whose copies are NOT auto-zeroed.**
+   `SecretBytes` and `SecretString` scrub their own heap block on drop or `.wipe()`, and print
+   `SecretBytes(redacted)` / `SecretString(redacted)` in `$"{...}"` holes. Any slice copied *out* of
+   `.expose()` into an ordinary `ArrayList` or `String` stays in memory until you call
+   `crypto::cleanse` on it yourself.
+
+5. **Zstd `--long` frames exceeding `window_log_max` (default `27`, 128 MiB) fail `limit_exceeded`.**
+   Both `zstd::decompress_to` and `lz4` frame decoders enforce `Limits.new()` (`max_output = 1 GiB`,
+   `window_log_max = 27`). When decompressing untrusted inputs, tighten `max_output` to your
+   protocol's real cap; when decoding legitimate large-window zstd streams, raise `window_log_max`
+   explicitly. Note also that `lz4::compress` is a single-block call bounded by `LZ4_MAX_INPUT_SIZE`;
+   streaming multi-block compression uses `lz4::FrameWriter` (whose default `FrameOptions.new()`
+   enables content checksums and linked blocks).
+
+6. **TLS `ClientConfig` verifies both certificate chain and hostname by default.** Connecting to a
+   raw IP or self-signed server without configuring `Trust.from_ca_pem` / `Trust.pinned_one` fails
+   with `TlsErrorKind.certificate_invalid` or `.hostname_mismatch`. For async TLS streams, pair
+   creation with `defer discard await stream.close_notify();` so cancellation sends the TLS shutdown
+   alert within `DEFAULT_CLOSE_NOTIFY_GRACE_MS` (2000 ms) without hanging forever on a silent peer.

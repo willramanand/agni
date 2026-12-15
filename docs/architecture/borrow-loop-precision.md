@@ -9,7 +9,7 @@ now accepts both.
 
 ## Identifying the programs
 
-The Clynx packages roadmap at `c46ddf23` recorded two conservative E0902
+The Agni packages roadmap at `c46ddf23` recorded two conservative E0902
 results on the fast tier on December 11, 2026. Cairn main then pointed
 to `16a3fbaf5`. The exact compiler used by the roadmap author was not
 recorded. The retained Windows Release run that evening after frontend
@@ -22,8 +22,8 @@ gave the same E0902 results.
 
 | Source (LF in Git) | Original Windows SHA-256 (CRLF) | Model | Before | After |
 | --- | --- | --- | --- | --- |
-| [227](lang-review/borrow-model/s227.cx) | `7962622ca336111ffce7cba07cccc8ce0e460fb497efddf5b84d54dca6e93755` | Accept | E0902 at 38:18 | Accept |
-| [291](lang-review/borrow-model/s291.cx) | `d4069c155acdf4687870720e565bba4490a412e6fce3ad9783bf8a205cfbc8d6` | Accept | E0902 at 26:18 | Accept |
+| [227](lang-review/borrow-model/s227.agni) | `7962622ca336111ffce7cba07cccc8ce0e460fb497efddf5b84d54dca6e93755` | Accept | E0902 at 38:18 | Accept |
+| [291](lang-review/borrow-model/s291.agni) | `d4069c155acdf4687870720e565bba4490a412e6fce3ad9783bf8a205cfbc8d6` | Accept | E0902 at 26:18 | Accept |
 
 ## Why sharing the loan is safe
 

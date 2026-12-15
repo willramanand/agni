@@ -17,10 +17,10 @@ def _resolve_compiler() -> Path:
     if len(sys.argv) > 1 and sys.argv[1] and not sys.argv[1].startswith("-"):
         return Path(sys.argv.pop(1)).resolve(strict=True)
     for build_dir in ("build-release", "build", "build-debug"):
-        cand = ROOT / build_dir / f"clynxc{EXE}"
+        cand = ROOT / build_dir / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("clynxc executable not found")
+    raise RuntimeError("agnic executable not found")
 
 
 COMPILER = _resolve_compiler()
@@ -33,8 +33,8 @@ class L710CallableFailsTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
 
     def invoke(self, *args: str) -> subprocess.CompletedProcess[str]:
@@ -49,7 +49,7 @@ class L710CallableFailsTests(unittest.TestCase):
         )
 
     def build_and_run(self, name: str, source: str, opt: str = "--opt-level=0") -> None:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / f"{name}_{opt.replace('=', '').replace('-', '')}{EXE}"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
@@ -70,7 +70,7 @@ class L710CallableFailsTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, (name, opt, run.returncode, run.stdout, run.stderr))
 
     def check_reject(self, name: str, source: str, code: str) -> None:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",

@@ -18,17 +18,17 @@ def _resolve_compiler() -> Path:
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if env := os.environ.get(key, "").strip():
             candidate = Path(env).resolve()
             if candidate.is_file():
                 return candidate
     for build_dir in ("build-release", "build", "build-debug"):
-        exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+        exe = "agnic.exe" if os.name == "nt" else "agnic"
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
             return candidate.resolve()
-    raise RuntimeError("clynxc executable not found")
+    raise RuntimeError("agnic executable not found")
 
 
 def _find_vendor_stage(compiler: Path) -> Path | None:
@@ -298,8 +298,8 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -318,7 +318,7 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
         )
 
     def check_targets(self, name: str, source: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for target in ("windows-x64", "linux-x64"):
             res = self.invoke(
@@ -334,7 +334,7 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, (name, target, res.stdout, res.stderr))
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for mode in ("debug", "release"):
             exe = self.root / (f"{name}_{mode}.exe" if os.name == "nt" else f"{name}_{mode}")
@@ -356,7 +356,7 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
             self.assertEqual(run.returncode, expected_exit, (name, mode, run.stdout, run.stderr))
 
     def test_cross_target_windows_and_linux(self):
-        src = self.root / "cross_check.cx"
+        src = self.root / "cross_check.agni"
         src.write_text(
             """module main;
 import std::io::error as io;
@@ -1122,7 +1122,7 @@ fn main(): i32 {
             "        match op5a.poll(&mut cx5) {\n            .pending => {},\n            .ready { value } => { discard value; return 32; },\n        }\n        var op5b = move op5a;",
         )
         self.assertNotEqual(bad_src, src)
-        bad_path = self.root / "loopback_shielded_close_move_after_poll.cx"
+        bad_path = self.root / "loopback_shielded_close_move_after_poll.agni"
         bad_path.write_text(bad_src, encoding="utf-8")
         res = self.invoke(
             "check",

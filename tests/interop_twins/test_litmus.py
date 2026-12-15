@@ -701,7 +701,7 @@ def main():
     # 1. C twin driver, O2 full rounds, O0 a tenth.
     twin = None
     for level, flags, rounds in (("O2", ["--release"], ROUNDS), ("O0", [], max(ROUNDS // 10, MIN_ROUNDS))):
-        source = work / f"twin-{level}.cx"
+        source = work / f"twin-{level}.agni"
         source.write_text(program(C_TWIN_SOURCE, rounds, stop), encoding="utf-8")
         exe = build(cruxc, work, source, f"c-twin-{level}", flags, build_env)
         if exe:
@@ -726,7 +726,7 @@ def main():
             expect("c-twin thread-start failure returns (no hang)", False)
 
     # 2. Crux threads (R8.2 slice 2), O2 full rounds.
-    source = work / "crux-threads.cx"
+    source = work / "crux-threads.agni"
     source.write_text(program(CRUX_THREADS_SOURCE, ROUNDS, stop), encoding="utf-8")
     exe = build(cruxc, work, source, "crux-threads-O2", ["--release"], env)
     if exe:
@@ -735,7 +735,7 @@ def main():
     # 3. Crux threads under TSan (Linux, captured runtime): no report, forbidden 0.
     if tsan_capable(cruxc):
         rounds = max(ROUNDS // 20, MIN_ROUNDS)
-        source = work / "crux-threads-tsan.cx"
+        source = work / "crux-threads-tsan.agni"
         source.write_text(program(CRUX_THREADS_SOURCE, rounds, stop), encoding="utf-8")
         exe = build(cruxc, work, source, "crux-threads-tsan", ["--release", "--sanitize=thread"],
                     env)

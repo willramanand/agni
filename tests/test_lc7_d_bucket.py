@@ -27,8 +27,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -86,7 +86,7 @@ class Lc7DBucketTests(unittest.TestCase):
 
     def test_link_vendor_annotation_and_demand(self):
         caps_proc = subprocess.run(
-            [str(CLYNXC_EXE), "capabilities"],
+            [str(AGNIC_EXE), "capabilities"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -106,18 +106,18 @@ class Lc7DBucketTests(unittest.TestCase):
             empty_vendor.mkdir()
             env = dict(
                 os.environ,
-                CLYNX_DAEMON="off",
-                CLYNX_STD_CACHE=str(tmp / "std-cache"),
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(tmp / "std-cache"),
                 CRUX_INTERNAL_VENDOR_ROOT=str(empty_vendor),
             )
 
-            bad_target = tmp / "bad_vendor_target.cx"
+            bad_target = tmp / "bad_vendor_target.agni"
             bad_target.write_text(
                 "module main;\n@link::vendor fn helper() {}\nfn main() {}\n",
                 encoding="utf-8",
             )
             r_target = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(bad_target), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(bad_target), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -126,13 +126,13 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertNotEqual(r_target.returncode, 0)
             self.assertEqual(json.loads(r_target.stdout)["diagnostics"][0]["code"], "E0801")
 
-            bad_arg = tmp / "bad_vendor_arg.cx"
+            bad_arg = tmp / "bad_vendor_arg.agni"
             bad_arg.write_text(
                 'module main;\n@link::vendor("sqlite") extern C fn ext(): c_int;\nfn main() {}\n',
                 encoding="utf-8",
             )
             r_arg = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(bad_arg), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(bad_arg), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -141,13 +141,13 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertNotEqual(r_arg.returncode, 0)
             self.assertEqual(json.loads(r_arg.stdout)["diagnostics"][0]["code"], "E0802")
 
-            no_lib = tmp / "vendor_without_lib.cx"
+            no_lib = tmp / "vendor_without_lib.agni"
             no_lib.write_text(
                 "module main;\n@link::vendor extern C fn ext(): c_int;\nfn main() {}\n",
                 encoding="utf-8",
             )
             r_nolib = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(no_lib), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(no_lib), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -164,7 +164,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 ("crux_rt_args", "rt"),
                 ("crux_other_fn", "myvendor"),
             ):
-                bad_vendor = tmp / f"bad_{bad_sym}.cx"
+                bad_vendor = tmp / f"bad_{bad_sym}.agni"
                 bad_vendor.write_text(
                     "module main;\n"
                     f'@link::library("{lib}")\n'
@@ -174,7 +174,7 @@ class Lc7DBucketTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 r_bad = subprocess.run(
-                    [str(CLYNXC_EXE), "check", str(bad_vendor), "--format", "json"],
+                    [str(AGNIC_EXE), "check", str(bad_vendor), "--format", "json"],
                     capture_output=True,
                     text=True,
                     env=env,
@@ -184,7 +184,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 self.assertEqual(json.loads(r_bad.stdout)["diagnostics"][0]["code"], "E0611", msg=bad_sym)
 
             # Matching normalized prefix passes check on both functions and extern globals.
-            ok_vendor_norm = tmp / "ok_vendor_norm.cx"
+            ok_vendor_norm = tmp / "ok_vendor_norm.agni"
             ok_vendor_norm.write_text(
                 "module main;\n"
                 '@link::library("my-lib.v1")\n'
@@ -197,7 +197,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_ok_norm = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(ok_vendor_norm), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(ok_vendor_norm), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -206,7 +206,7 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertEqual(r_ok_norm.returncode, 0, msg=r_ok_norm.stdout + r_ok_norm.stderr)
 
             # Dead @link::vendor extern produces no link demand; reached @link::vendor extern fails E9002.
-            dead_cx = tmp / "dead_vendor.cx"
+            dead_cx = tmp / "dead_vendor.agni"
             dead_cx.write_text(
                 'module main;\n'
                 '@link::library("myvendor")\n'
@@ -216,7 +216,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_dead = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(dead_cx), "-o", str(tmp / f"dead{EXE}"), "--cache-root", str(tmp / "c1")],
+                [str(AGNIC_EXE), "build", str(dead_cx), "-o", str(tmp / f"dead{EXE}"), "--cache-root", str(tmp / "c1")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -224,7 +224,7 @@ class Lc7DBucketTests(unittest.TestCase):
             )
             self.assertEqual(r_dead.returncode, 0, msg=r_dead.stdout + r_dead.stderr)
 
-            live_cx = tmp / "live_vendor.cx"
+            live_cx = tmp / "live_vendor.agni"
             live_cx.write_text(
                 'module main;\n'
                 '@link::library("myvendor")\n'
@@ -234,7 +234,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_live = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(live_cx), "-o", str(tmp / f"live{EXE}"), "--cache-root", str(tmp / "c2")],
+                [str(AGNIC_EXE), "build", str(live_cx), "-o", str(tmp / f"live{EXE}"), "--cache-root", str(tmp / "c2")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -245,7 +245,7 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertIn("myvendor", r_live.stdout + r_live.stderr)
 
             # Stdlib vendor leaf triggers E9002 purely via `@link::vendor` without module-name special case.
-            std_b3 = tmp / "std_blake3.cx"
+            std_b3 = tmp / "std_blake3.agni"
             std_b3.write_text(
                 "module main;\n"
                 "import std::sys::vendor::blake3;\n"
@@ -253,7 +253,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_std = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(std_b3), "-o", str(tmp / f"std_b3{EXE}"), "--cache-root", str(tmp / "c3")],
+                [str(AGNIC_EXE), "build", str(std_b3), "-o", str(tmp / f"std_b3{EXE}"), "--cache-root", str(tmp / "c3")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -265,7 +265,7 @@ class Lc7DBucketTests(unittest.TestCase):
 
     def test_runtime_hook_in_capabilities_and_parser_validation(self):
         caps_proc = subprocess.run(
-            [str(CLYNXC_EXE), "capabilities"],
+            [str(AGNIC_EXE), "capabilities"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -285,15 +285,15 @@ class Lc7DBucketTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="lc7-hook-") as td:
             tmp = Path(td)
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE=str(tmp / "std-cache"))
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE=str(tmp / "std-cache"))
 
-            bad_choice = tmp / "bad_choice.cx"
+            bad_choice = tmp / "bad_choice.agni"
             bad_choice.write_text(
                 'module main;\n@runtime::hook("bogus") fn init() {}\nfn main() {}\n',
                 encoding="utf-8",
             )
             r_choice = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(bad_choice), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(bad_choice), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -302,13 +302,13 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertNotEqual(r_choice.returncode, 0)
             self.assertEqual(json.loads(r_choice.stdout)["diagnostics"][0]["code"], "E0802")
 
-            bad_target = tmp / "bad_target.cx"
+            bad_target = tmp / "bad_target.agni"
             bad_target.write_text(
                 'module main;\n@runtime::hook("args") struct S { x: i32; }\nfn main() {}\n',
                 encoding="utf-8",
             )
             r_target = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(bad_target), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(bad_target), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -317,7 +317,7 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertNotEqual(r_target.returncode, 0)
             self.assertEqual(json.loads(r_target.stdout)["diagnostics"][0]["code"], "E0801")
 
-            ok_syntax = tmp / "ok_hook.cx"
+            ok_syntax = tmp / "ok_hook.agni"
             ok_syntax.write_text(
                 'module main;\n'
                 '@runtime::hook("args") fn h1() {}\n'
@@ -328,7 +328,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_ok = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(ok_syntax), "--format", "json"],
+                [str(AGNIC_EXE), "check", str(ok_syntax), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -337,7 +337,7 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertEqual(r_ok.returncode, 0, msg=r_ok.stdout + r_ok.stderr)
 
             # Cold + warm build+run exercising `@runtime::hook` scanning in both abi.cpp and build_cache.cpp.
-            hooks_prog = tmp / "hooks_e2e.cx"
+            hooks_prog = tmp / "hooks_e2e.agni"
             hooks_prog.write_text(
                 "module main;\n"
                 "import std::env;\n"
@@ -357,7 +357,7 @@ class Lc7DBucketTests(unittest.TestCase):
             for idx in (1, 2):
                 exe = tmp / f"hooks_e2e_{idx}{EXE}"
                 r_build = subprocess.run(
-                    [str(CLYNXC_EXE), "build", str(hooks_prog), "-o", str(exe), "--cache-root", str(cache_root)],
+                    [str(AGNIC_EXE), "build", str(hooks_prog), "-o", str(exe), "--cache-root", str(cache_root)],
                     capture_output=True,
                     text=True,
                     env=env,
@@ -371,8 +371,8 @@ class Lc7DBucketTests(unittest.TestCase):
     def test_fmt_lang_items_and_user_static_const_fn(self):
         with tempfile.TemporaryDirectory(prefix="lc7-part2c-") as td:
             tmp = Path(td)
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE=str(tmp / "std-cache"))
-            src = tmp / "part2c.cx"
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE=str(tmp / "std-cache"))
+            src = tmp / "part2c.agni"
             src.write_text(
                 """module main;
 import std::fmt;
@@ -416,7 +416,7 @@ fn main(): i32 {
             )
             exe = tmp / f"part2c{EXE}"
             r_build = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(tmp / "c1")],
+                [str(AGNIC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(tmp / "c1")],
                 capture_output=True,
                 text=True,
                 env=env,

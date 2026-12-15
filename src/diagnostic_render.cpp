@@ -214,7 +214,7 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
     if (flag == "never") {
         return false;
     }
-    if (const auto env_color = clynx_env("COLOR"); env_color && !env_color->empty()) {
+    if (const auto env_color = agni_env("COLOR"); env_color && !env_color->empty()) {
         if (*env_color == "always") {
             (void)enable_terminal_vt(for_stdout);
             return true;
@@ -241,7 +241,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (json) {
         return DiagnosticStyle::Short;
     }
-    const auto env_style = clynx_env("DIAGNOSTIC_STYLE");
+    const auto env_style = agni_env("DIAGNOSTIC_STYLE");
     if ((style_flag.empty() || style_flag == "auto") && env_style) {
         style_flag = *env_style;
     }
@@ -254,7 +254,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (style_flag == "short") {
         return DiagnosticStyle::Short;
     }
-    const auto env_color = clynx_env("COLOR");
+    const auto env_color = agni_env("COLOR");
     return progress::stderr_terminal() || color_flag == "always" ||
                    (env_color && *env_color == "always")
                ? DiagnosticStyle::Rich

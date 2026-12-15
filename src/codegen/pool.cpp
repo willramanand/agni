@@ -54,7 +54,7 @@ struct PoolTaskGuard {
 };
 
 std::optional<size_t> env_jobs_override() {
-    if (const auto forced = clynx_env("JOBS")) {
+    if (const auto forced = agni_env("JOBS")) {
         if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
             return *parsed;
         }
@@ -159,7 +159,7 @@ bool jobserver_disabled() {
 }
 
 size_t max_global_jobs(bool& custom) {
-    if (const auto env = clynx_env("MAX_GLOBAL_JOBS"); env && !env->empty()) {
+    if (const auto env = agni_env("MAX_GLOBAL_JOBS"); env && !env->empty()) {
         if (const auto parsed = parse_count(*env); parsed && *parsed > 0) {
             custom = true;
             return std::clamp<size_t>(*parsed, 1, 1024);
@@ -177,10 +177,10 @@ fs::path default_jobserver_dir(bool custom, size_t cap) {
         return fs::path(*override_dir);
     }
     const std::string leaf =
-        custom ? ("clynx-jobserver-v1-" + std::to_string(cap)) : std::string("clynx-jobserver-v1");
+        custom ? ("agni-jobserver-v1-" + std::to_string(cap)) : std::string("agni-jobserver-v1");
 #ifdef _WIN32
     if (const auto local = environment_value("LOCALAPPDATA"); local && !local->empty()) {
-        return fs::path(*local) / "clynx" / leaf;
+        return fs::path(*local) / "agni" / leaf;
     }
     std::error_code ec;
     const fs::path temp = fs::temp_directory_path(ec);
@@ -193,7 +193,7 @@ fs::path default_jobserver_dir(bool custom, size_t cap) {
         return fs::path(*xdg) / leaf;
     }
     if (const auto home = environment_value("HOME"); home && !home->empty()) {
-        return fs::path(*home) / ".cache" / "clynx" / (leaf + "-" + std::to_string(::geteuid()));
+        return fs::path(*home) / ".cache" / "agni" / (leaf + "-" + std::to_string(::geteuid()));
     }
     return fs::path("/tmp") / (leaf + "-" + std::to_string(::geteuid()));
 #endif
@@ -558,7 +558,7 @@ std::vector<std::exception_ptr> run_pool_impl(bool frontend_stack, bool bypass_j
         return errors;
     }
     Jobserver& server = default_jobserver();
-    // Respect explicit `-j N` unless CLYNX_MAX_GLOBAL_JOBS / CRUX_MAX_GLOBAL_JOBS was explicitly
+    // Respect explicit `-j N` unless AGNI_MAX_GLOBAL_JOBS / CRUX_MAX_GLOBAL_JOBS was explicitly
     // set; internal selftests can also pass bypass_jobserver=true.
     const bool explicit_user_jobs = frontend_jobs.load(std::memory_order_relaxed) > 0;
     const bool throttle =
@@ -737,7 +737,7 @@ void set_frontend_jobs(size_t jobs) {
 
 size_t frontend_workers(size_t count) {
     size_t jobs = frontend_jobs.load();
-    if (const auto forced = clynx_env("FRONTEND_THREADS")) {
+    if (const auto forced = agni_env("FRONTEND_THREADS")) {
         if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
             jobs = *parsed;
         }

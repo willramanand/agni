@@ -43,6 +43,6 @@ This note sets the concrete design for L10.10 per [D6.9](language-simplification
 
 | Component | Part 1 State | Part 2 Follow-up |
 |---|---|---|
-| `src/parser.cpp`, `tools/fmt-cx/layout.cx` | Accepts `H.m.Op` / `Self.m.Op`; parses & formats interface `async fn` + `async fn` closures in layout/AST mode while retaining `E0901` in semantic check | Lift `parser.cpp` `E0901` gates once `checker.cpp` resolves async interface impls, closures, and `async fn main` |
+| `src/parser.cpp`, `tools/fmt-cx/layout.agni` | Accepts `H.m.Op` / `Self.m.Op`; parses & formats interface `async fn` + `async fn` closures in layout/AST mode while retaining `E0901` in semantic check | Lift `parser.cpp` `E0901` gates once `checker.cpp` resolves async interface impls, closures, and `async fn main` |
 | `src/crux.hpp`, `src/ast_codec.cpp` | `Function::is_async_closure()`, `Interface::has_async_requirement()`, roundtrip codec coverage | Add `Op` projection AST/checker links |
 | `src/lowering/abi.cpp`, `src/lowering/async.cpp` | `$async_main` / `@runtime::hook("async_main")` entry trampoline prep | Add `task::rt::main_entry` hook in `stdlib/std/task/` |

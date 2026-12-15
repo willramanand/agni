@@ -1,5 +1,5 @@
 // Reference twin (not built in CI). Idiomatic Rust uses `[Option<Particle>; N]` (safe, one tag
-// per slot); the MaybeUninit version below mirrors crux.cx and needs the same `unsafe`.
+// per slot); the MaybeUninit version below mirrors crux.agni and needs the same `unsafe`.
 use std::mem::MaybeUninit;
 
 #[derive(Clone, Copy)]

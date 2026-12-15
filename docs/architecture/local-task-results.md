@@ -18,7 +18,7 @@ must retain the obligation until the caller drains a task that cannot be polled 
 
 The compiler binds the shipped task and local executor declarations by their sealed
 language roles. It recognizes only direct calls to the four corresponding methods.
-The contract relies on the implementation in `stdlib/std/task/local.cx` and on the
+The contract relies on the implementation in `stdlib/std/task/local.agni` and on the
 existing unsafe requirement that a registered task and its executor stay in place.
 
 * `Task.new` leaves the output empty and the slot unregistered.

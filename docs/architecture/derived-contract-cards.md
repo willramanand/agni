@@ -44,7 +44,7 @@ Outputs:
 - `T.new()` and sibling constructors (`default`, `empty`, `create`, `make`, `build`, `init`, `from*`
   without an `AllocRef`/`Allocator` parameter or `_in` suffix) must not hide heap allocation
   (`contract.alloc != no`).
-- `clynx doc --check-conventions` (and `clynx check --check-conventions` in `src/project_main.cpp`
+- `agni doc --check-conventions` (and `agni check --check-conventions` in `src/project_main.cpp`
   calling `doc::check_conventions` in `src/doc/check.cpp`) flags hidden-allocation constructors
   with `[LD040]` and accepts allocation-free constructors (`ArrayList.new`, `String.new`, value
   `Point.new`) and explicit-allocator constructors (`using(alloc)` / `*_in(alloc)` / `new T`).

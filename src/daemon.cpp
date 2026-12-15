@@ -803,7 +803,7 @@ bool ensure_secure_socket_dir(const fs::path& dir) {
     }
     if ((st.st_mode & 0077) != 0) {
         // Never chmod a pre-existing directory (e.g., shared parent dir of a custom
-        // CLYNX_DAEMON_SOCKET): only tighten a directory we just created; refuse unsafe existing.
+        // AGNI_DAEMON_SOCKET): only tighten a directory we just created; refuse unsafe existing.
         if (!created) {
             return false;
         }
@@ -1243,11 +1243,11 @@ std::string daemon_endpoint_key_for_identity(std::string_view build_id,
     std::error_code ec;
     const fs::path canonical = fs::weakly_canonical(compiler_exe, ec);
     const std::string exe_str = (ec ? compiler_exe : canonical).generic_string();
-    const std::string id_override = clynx_env("DAEMON_ID").value_or("");
-    const std::string sock_override = clynx_env("DAEMON_SOCKET").value_or("");
+    const std::string id_override = agni_env("DAEMON_ID").value_or("");
+    const std::string sock_override = agni_env("DAEMON_SOCKET").value_or("");
 
     Hasher h;
-    h.update("clynx-daemon-endpoint-2\n");
+    h.update("agni-daemon-endpoint-2\n");
     h.update(std::to_string(build_id.size())).update(":").update(build_id).update("\n");
     h.update(std::to_string(exe_str.size())).update(":").update(exe_str).update("\n");
     h.update(std::to_string(user_identity.size())).update(":").update(user_identity).update("\n");
@@ -1279,7 +1279,7 @@ std::string daemon_endpoint_key(std::string_view build_id, const fs::path& compi
 
 std::string daemon_endpoint_address(std::string_view build_id, const fs::path& compiler_exe,
                                     uint32_t pool_slot) {
-    const auto sock_override = clynx_env("DAEMON_SOCKET");
+    const auto sock_override = agni_env("DAEMON_SOCKET");
 #ifdef _WIN32
     if (sock_override && !sock_override->empty() && sock_override->starts_with(R"(\\.\pipe\)")) {
         if (pool_slot > 0) {
@@ -1287,7 +1287,7 @@ std::string daemon_endpoint_address(std::string_view build_id, const fs::path& c
         }
         return *sock_override;
     }
-    return std::string(R"(\\.\pipe\clynx-daemon-)") +
+    return std::string(R"(\\.\pipe\agni-daemon-)") +
            daemon_endpoint_key(build_id, compiler_exe, pool_slot);
 #else
     if (sock_override && !sock_override->empty()) {
@@ -1303,14 +1303,14 @@ std::string daemon_endpoint_address(std::string_view build_id, const fs::path& c
     if (const auto xdg = environment_value("XDG_RUNTIME_DIR"); xdg && !xdg->empty()) {
         const fs::path xdg_path(*xdg);
         if (xdg_path.is_absolute()) {
-            base = xdg_path / "clynx";
+            base = xdg_path / "agni";
         }
     }
     if (base.empty()) {
         if (const auto home = environment_value("HOME"); home && !home->empty()) {
             const fs::path home_path(*home);
             if (home_path.is_absolute()) {
-                base = home_path / ".cache" / "clynx";
+                base = home_path / ".cache" / "agni";
             }
         }
     }
@@ -1323,7 +1323,7 @@ std::string daemon_endpoint_address(std::string_view build_id, const fs::path& c
 }
 
 std::optional<bool> daemon_env_enabled() {
-    const auto val = clynx_env("DAEMON");
+    const auto val = agni_env("DAEMON");
     if (!val || val->empty()) {
         return std::nullopt;
     }
@@ -1341,7 +1341,7 @@ uint64_t resolve_daemon_idle_secs(std::optional<uint64_t> flag_override) {
     if (flag_override) {
         return std::clamp<uint64_t>(*flag_override, 1, 86400);
     }
-    if (const auto env = clynx_env("DAEMON_IDLE_SECS"); env && !env->empty()) {
+    if (const auto env = agni_env("DAEMON_IDLE_SECS"); env && !env->empty()) {
         if (const auto parsed = parse_u64_env(*env)) {
             return std::clamp<uint64_t>(*parsed, 1, 86400);
         }
@@ -1353,7 +1353,7 @@ uint64_t resolve_daemon_max_rss_mib(std::optional<uint64_t> flag_override) {
     if (flag_override) {
         return std::clamp<uint64_t>(*flag_override, 64, 65536);
     }
-    if (const auto env = clynx_env("DAEMON_MAX_RSS_MIB"); env && !env->empty()) {
+    if (const auto env = agni_env("DAEMON_MAX_RSS_MIB"); env && !env->empty()) {
         if (const auto parsed = parse_u64_env(*env)) {
             return std::clamp<uint64_t>(*parsed, 64, 65536);
         }
@@ -1362,7 +1362,7 @@ uint64_t resolve_daemon_max_rss_mib(std::optional<uint64_t> flag_override) {
 }
 
 uint32_t resolve_daemon_max_workers() {
-    if (const auto env = clynx_env("DAEMON_MAX_WORKERS"); env && !env->empty()) {
+    if (const auto env = agni_env("DAEMON_MAX_WORKERS"); env && !env->empty()) {
         if (const auto parsed = parse_u64_env(*env)) {
             return static_cast<uint32_t>(std::clamp<uint64_t>(*parsed, 1, daemon_max_pool_workers));
         }
@@ -1375,15 +1375,15 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
         return true;
     }
     // Check environment overrides that require direct execution / fault injection / verification.
-    if (const auto no_inc = clynx_env("NO_INCREMENTAL");
+    if (const auto no_inc = agni_env("NO_INCREMENTAL");
         no_inc && !no_inc->empty() && *no_inc != "0") {
         return true;
     }
-    if (const auto verify = clynx_env("VERIFY_INCREMENTAL");
+    if (const auto verify = agni_env("VERIFY_INCREMENTAL");
         verify && !verify->empty() && *verify != "0") {
         return true;
     }
-    // Bypass whenever any CRUX_INTERNAL_* / CLYNX_INTERNAL_* env var is set EXCEPT an explicit
+    // Bypass whenever any CRUX_INTERNAL_* / AGNI_INTERNAL_* env var is set EXCEPT an explicit
     // safe allowlist so `static const` latched fault/limit hooks can never poison the daemon.
     auto is_safe_internal_var = [](std::string_view key) {
         return ascii_iequals(key, "CRUX_INTERNAL_VENDOR_ROOT") ||
@@ -1406,7 +1406,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
             }
             const std::string key = utf16_to_utf8(entry.substr(0, eq));
             if ((ascii_istarts_with(key, "CRUX_INTERNAL_") ||
-                 ascii_istarts_with(key, "CLYNX_INTERNAL_")) &&
+                 ascii_istarts_with(key, "AGNI_INTERNAL_")) &&
                 !is_safe_internal_var(key)) {
                 const std::wstring_view val = entry.substr(eq + 1);
                 if (!val.empty()) {
@@ -1427,7 +1427,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
             }
             const std::string_view key = entry.substr(0, eq);
             if ((ascii_istarts_with(key, "CRUX_INTERNAL_") ||
-                 ascii_istarts_with(key, "CLYNX_INTERNAL_")) &&
+                 ascii_istarts_with(key, "AGNI_INTERNAL_")) &&
                 !is_safe_internal_var(key)) {
                 if (eq + 1 < entry.size()) {
                     has_unsafe_internal = true;
@@ -1472,16 +1472,16 @@ bool is_daemon_forwarded_env_key(std::string_view key) {
     if (key.empty()) {
         return false;
     }
-    if (ascii_istarts_with(key, "CLYNX_") || ascii_istarts_with(key, "CRUX_")) {
+    if (ascii_istarts_with(key, "AGNI_") || ascii_istarts_with(key, "CRUX_")) {
         // Never forward daemon transport/toggle vars that could recurse or confuse endpoint state.
-        if (ascii_iequals(key, "CLYNX_DAEMON") || ascii_iequals(key, "CRUX_DAEMON") ||
-            ascii_iequals(key, "CLYNX_DAEMON_ID") || ascii_iequals(key, "CRUX_DAEMON_ID") ||
-            ascii_iequals(key, "CLYNX_DAEMON_SOCKET") || ascii_iequals(key, "CRUX_DAEMON_SOCKET") ||
-            ascii_iequals(key, "CLYNX_DAEMON_IDLE_SECS") ||
+        if (ascii_iequals(key, "AGNI_DAEMON") || ascii_iequals(key, "CRUX_DAEMON") ||
+            ascii_iequals(key, "AGNI_DAEMON_ID") || ascii_iequals(key, "CRUX_DAEMON_ID") ||
+            ascii_iequals(key, "AGNI_DAEMON_SOCKET") || ascii_iequals(key, "CRUX_DAEMON_SOCKET") ||
+            ascii_iequals(key, "AGNI_DAEMON_IDLE_SECS") ||
             ascii_iequals(key, "CRUX_DAEMON_IDLE_SECS") ||
-            ascii_iequals(key, "CLYNX_DAEMON_MAX_RSS_MIB") ||
+            ascii_iequals(key, "AGNI_DAEMON_MAX_RSS_MIB") ||
             ascii_iequals(key, "CRUX_DAEMON_MAX_RSS_MIB") ||
-            ascii_iequals(key, "CLYNX_DAEMON_MAX_WORKERS") ||
+            ascii_iequals(key, "AGNI_DAEMON_MAX_WORKERS") ||
             ascii_iequals(key, "CRUX_DAEMON_MAX_WORKERS")) {
             return false;
         }

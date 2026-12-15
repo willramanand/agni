@@ -2,26 +2,26 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/crypto/x509.cx` facade and leaves `stdlib/std/crypto/x509/{error,sys,system_roots,cert,verify,csr,generate}.cx`, plus missing `X509` / `X509_STORE` / `X509_REQ` / `ASN1_TIME` / `GENERAL_NAME` bindings in `third_party/vendor/aws-lc/bind.toml` (`stdlib/std/sys/vendor/awslc.cx`).
-Follows Clynx stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>` parameters, `eq`/`describe` errors, reuse of `std::encoding::pem`, `std::net::addr::IpAddr`, `std::time::{Duration, SystemTime}`, and strict pay-for-what-you-use linkage).
+Scope: `stdlib/std/crypto/x509.agni` facade and leaves `stdlib/std/crypto/x509/{error,sys,system_roots,cert,verify,csr,generate}.agni`, plus missing `X509` / `X509_STORE` / `X509_REQ` / `ASN1_TIME` / `GENERAL_NAME` bindings in `third_party/vendor/aws-lc/bind.toml` (`stdlib/std/sys/vendor/awslc.agni`).
+Follows Agni stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>` parameters, `eq`/`describe` errors, reuse of `std::encoding::pem`, `std::net::addr::IpAddr`, `std::time::{Duration, SystemTime}`, and strict pay-for-what-you-use linkage).
 
 ---
 
 ## 1. Module Structure & Pay-For-What-You-Use
 
 ```
-stdlib/std/crypto/x509.cx               # facade: re-exports all public X.509 types, constants, and functions (Layer: os)
-stdlib/std/crypto/x509/error.cx         # X509Error, KeyAlgorithm, trust-boundary size/depth constants (Layer: core)
-stdlib/std/crypto/x509/sys.cx           # internal RAII guards (BioGuard, PkeyGuard, StoreCtxGuard, StackGuard, BnGuard), SAN/CN/key helpers (Layer: os)
-stdlib/std/crypto/x509/system_roots.cx  # OS root store loader: Windows ROOT via crypt32, POSIX CA paths via aws-lc (Layer: os)
-stdlib/std/crypto/x509/cert.cx          # Certificate RAII X509* wrapper: parse, serialize, metadata inspection (Layer: os)
-stdlib/std/crypto/x509/verify.cx        # TrustStore, VerifyOptions, verify_chain (Layer: os)
-stdlib/std/crypto/x509/csr.cx           # Csr (CertificateRequest) RAII X509_REQ* wrapper: generate, parse, serialize, verify, inspect (Layer: os)
-stdlib/std/crypto/x509/generate.cx      # SelfSignedParams, GeneratedCert, IssueParams, generate_self_signed, generate_dev_cert, sign_csr (Layer: os)
+stdlib/std/crypto/x509.agni               # facade: re-exports all public X.509 types, constants, and functions (Layer: os)
+stdlib/std/crypto/x509/error.agni         # X509Error, KeyAlgorithm, trust-boundary size/depth constants (Layer: core)
+stdlib/std/crypto/x509/sys.agni           # internal RAII guards (BioGuard, PkeyGuard, StoreCtxGuard, StackGuard, BnGuard), SAN/CN/key helpers (Layer: os)
+stdlib/std/crypto/x509/system_roots.agni  # OS root store loader: Windows ROOT via crypt32, POSIX CA paths via aws-lc (Layer: os)
+stdlib/std/crypto/x509/cert.agni          # Certificate RAII X509* wrapper: parse, serialize, metadata inspection (Layer: os)
+stdlib/std/crypto/x509/verify.agni        # TrustStore, VerifyOptions, verify_chain (Layer: os)
+stdlib/std/crypto/x509/csr.agni           # Csr (CertificateRequest) RAII X509_REQ* wrapper: generate, parse, serialize, verify, inspect (Layer: os)
+stdlib/std/crypto/x509/generate.agni      # SelfSignedParams, GeneratedCert, IssueParams, generate_self_signed, generate_dev_cert, sign_csr (Layer: os)
 ```
 
 ### Linkage Isolation
-- `stdlib/std/crypto.cx` is unchanged and does **not** import `std::crypto::x509`. Callers import `std::crypto::x509` directly.
+- `stdlib/std/crypto.agni` is unchanged and does **not** import `std::crypto::x509`. Callers import `std::crypto::x509` directly.
 - Programs that do not import `std::crypto::x509` (or other `aws-lc`-backed crypto leaves / `std::net::tls`) link **zero** `aws-lc` archives and **zero** `crypt32` symbols.
 - `std::crypto::x509::system_roots` is the only leaf that declares the Windows `crypt32` system-library link (`CertOpenSystemStoreW`, `CertEnumCertificatesInStore`, `CertCloseStore`), mapped in `src/modules.cpp`. It does **not** depend on `std::net::tls` or `aws-lc-ssl`.
 - `std::crypto::x509` reuses `std::encoding::pem` for all RFC 7468 PEM parsing and encoding (`"CERTIFICATE"`, `"CERTIFICATE REQUEST"`, `"NEW CERTIFICATE REQUEST"`), avoiding duplicated Base64/PEM scanners.

@@ -2,8 +2,8 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-The implementation lives in `stdlib/std/diag.cx` and `stdlib/std/diag/{value,metric,trace,listener}.cx`.
-Model: `.NET System.Diagnostics` (`Meter` / instruments / `MeterListener`, `ActivitySource` / `Activity` / `ActivityListener`) adapted to Clynx idioms (`fails`/`try`, RAII `drop fn`, `ref struct` borrows, explicit `&SpanContext?` propagation without thread-locals, `Share + Transfer` concurrency, and pay-for-what-you-use module layering).
+The implementation lives in `stdlib/std/diag.agni` and `stdlib/std/diag/{value,metric,trace,listener}.agni`.
+Model: `.NET System.Diagnostics` (`Meter` / instruments / `MeterListener`, `ActivitySource` / `Activity` / `ActivityListener`) adapted to Agni idioms (`fails`/`try`, RAII `drop fn`, `ref struct` borrows, explicit `&SpanContext?` propagation without thread-locals, `Share + Transfer` concurrency, and pay-for-what-you-use module layering).
 
 ---
 
@@ -11,7 +11,7 @@ Model: `.NET System.Diagnostics` (`Meter` / instruments / `MeterListener`, `Acti
 
 - **Vendor-neutral instrumentation API in `std`**: HTTP servers, SQL drivers, task runtimes, and packages can emit metrics and trace spans using canonical std types without depending on any exporter, serialization format, or network transport (OTLP, Prometheus, OpenMetrics, StatsD, etc. live in packages such as `tally`).
 - **Zero-cost no-op default**: When no `MetricListener` is registered, counter/gauge/histogram recording performs a single atomic load + predicted-not-taken branch and returns with **zero heap allocations** (target `<= 2-3 ns` in Release `-O2`). When no `TraceListener` is registered, `Tracer.start_span` returns an inert **zero-alloc** `Span` without reading clocks or OS CSPRNG.
-- **Explicit context propagation (C6)**: Consistent with clynx-packages std-context §10 C6, there is no Go-style `Context` value bag and no hidden thread-local ambient span stack. Callers pass `parent: &SpanContext?` explicitly.
+- **Explicit context propagation (C6)**: Consistent with agni-packages std-context §10 C6, there is no Go-style `Context` value bag and no hidden thread-local ambient span stack. Callers pass `parent: &SpanContext?` explicitly.
 - **Safe listener lifecycle**: Registering a `MetricListener` or `TraceListener` returns an RAII `ListenerGuard` whose `drop fn` unregisters the listener and waits for any in-flight invocation on other threads to finish (matching `std::context::DoneHook` lifetime safety), while allowing same-thread self-drop without deadlocking.
 - **Backward compatibility**: `std::log` (`JsonLogger`, `Level`, `Field`) remains unchanged and independent.
 
@@ -20,11 +20,11 @@ Model: `.NET System.Diagnostics` (`Meter` / instruments / `MeterListener`, `Acti
 ## 2. Module Structure & Pay-For-What-You-Use
 
 ```text
-stdlib/std/diag.cx              # facade: re-exports public types and functions (Layer: os)
-stdlib/std/diag/value.cx        # ValueKind, Value, Tag, OwnedValue, OwnedTag (Layer: coll)
-stdlib/std/diag/metric.cx       # Meter, InstrumentKind, InstrumentInfo, MetricValue, Counter/Gauge/Histogram (Layer: coll + atomics)
-stdlib/std/diag/trace.cx        # TraceId, SpanId, SpanContext, W3C traceparent, SpanKind, SpanStatus, SpanEvent, SpanRecord, Tracer, Span (Layer: os)
-stdlib/std/diag/listener.cx     # MetricListener, TraceListener, ListenerGuard, register_* (Layer: os)
+stdlib/std/diag.agni              # facade: re-exports public types and functions (Layer: os)
+stdlib/std/diag/value.agni        # ValueKind, Value, Tag, OwnedValue, OwnedTag (Layer: coll)
+stdlib/std/diag/metric.agni       # Meter, InstrumentKind, InstrumentInfo, MetricValue, Counter/Gauge/Histogram (Layer: coll + atomics)
+stdlib/std/diag/trace.agni        # TraceId, SpanId, SpanContext, W3C traceparent, SpanKind, SpanStatus, SpanEvent, SpanRecord, Tracer, Span (Layer: os)
+stdlib/std/diag/listener.agni     # MetricListener, TraceListener, ListenerGuard, register_* (Layer: os)
 ```
 
 ### Dependency DAG & Linkage Isolation
@@ -80,7 +80,7 @@ Convenience constructors on `Tag` tie borrows cleanly via `from`:
 - `Tag.bool(key: StringView, value: bool): Tag from key`
 - `Tag.str(key: StringView, value: StringView): Tag from key, value`
 
-For spans and async exporters that retain tags past the caller's stack frame, `value.cx` provides owned counterparts (`Share + Transfer`):
+For spans and async exporters that retain tags past the caller's stack frame, `value.agni` provides owned counterparts (`Share + Transfer`):
 
 ```crux
 pub enum OwnedValue impl ops::Eq {
@@ -152,7 +152,7 @@ Recording methods:
 
 ### 4.2 No-Op Fast Path
 
-`metric.cx` keeps a cache-line aligned atomic counter:
+`metric.agni` keeps a cache-line aligned atomic counter:
 
 ```crux
 @layout::align(64)
@@ -294,7 +294,7 @@ Each registry (`METRIC_REG`, `TRACE_REG`) is lazily initialized via `Once<Regist
 
 ## 8. Performance Measurements (Release `-O2`)
 
-Measured via `cruxc build benchmarks/diag/diag_bench.cx --bench --release` on Windows (`windows-x64`, 25 samples per benchmark):
+Measured via `cruxc build benchmarks/diag/diag_bench.agni --bench --release` on Windows (`windows-x64`, 25 samples per benchmark):
 
 | Operation | Mode / Condition | Median (ns/op) | Min (ns/op) | Heap Allocs | Target |
 |---|---|---|---|---|---|

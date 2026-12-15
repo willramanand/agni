@@ -13,7 +13,7 @@ G0.1 builds on the existing `cairn` git-dependency subsystem (`src/git_source.cp
 
 | Area | Pre-existing Baseline | Phase B Additions & Hardening |
 |---|---|---|
-| Manifest & binary naming | Dual-brand: prefers `clynx.toml` / `clynx.lock` / `.clynx`, accepts legacy `crux.toml` / `crux.lock` / `.crux` (`manifest_in`, `lock_path`, `invoked_brand_cli`). | Rewrite [docs/manual/10-modules.md](../manual/10-modules.md) §Packages around `clynx` / `clynx.toml` / `clynx.lock` (noting legacy `crux` compatibility). |
+| Manifest & binary naming | Dual-brand: prefers `agni.toml` / `agni.lock` / `.agni`, accepts legacy `crux.toml` / `crux.lock` / `.crux` (`manifest_in`, `lock_path`, `invoked_brand_cli`). | Rewrite [docs/manual/10-modules.md](../manual/10-modules.md) §Packages around `agni` / `agni.toml` / `agni.lock` (noting legacy `crux` compatibility). |
 | Ref & SemVer selectors | `rev` (`40/64-hex` + `7..63-hex`), `tag`, `branch`, `version` (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`, exact, `,` AND, `*`, pre-release), mutual exclusivity. | Deterministic short-rev disambiguation (`--disambiguate=<prefix>` + `cat-file -t`) with explicit ambiguous-prefix diagnostics; deterministic `subdir`-basename tag-prefix matching. |
 | Monorepo selection | `subdir` + bounded `package` discovery (workspace `members` or nested manifests), `contained()` confinement. | `subdir` basename (`packages/weft` -> `weft`) prefix priority with clean fallback to bare SemVer tags. |
 | Lock & update semantics | `format_version = 3`, plain-build lock reuse, `--locked` moved-tag check, `update [alias]` moved-tag warning, `--offline`, graph-wide SemVer intersection & `PKG0001` conflict diagnostic naming both requirers. | Explicit annotated-tag peeling verification (`refs/tags/<t>^{}` + `<rev>^{commit}`), verified against annotated tags on bare repos. |
@@ -26,8 +26,8 @@ G0.1 builds on the existing `cairn` git-dependency subsystem (`src/git_source.cp
 ## 2. Manifest, Binary Naming & Dependency Selector Forms
 
 ### 2.1 Manifest, Lockfile, and CLI Naming in `cairn`
-- **Manifest discovery** (`src/project.cpp` `manifest_in`, `discover`): checks `clynx.toml` first, falls back to `crux.toml`; having both in one directory fails `PKG0001`.
-- **New projects & lock/state paths**: `clynx new` creates `clynx.toml` (`crux new` creates `crux.toml` with deprecation warning). `lock_path()` uses `clynx.lock` when root uses `clynx.toml`, else `crux.lock`. Cache/state dir is `.clynx` vs `.crux`. Missing `clynx.lock` when `crux.lock` exists fails `PKG0007` directing `clynx migrate` or `clynx fetch`.
+- **Manifest discovery** (`src/project.cpp` `manifest_in`, `discover`): checks `agni.toml` first, falls back to `crux.toml`; having both in one directory fails `PKG0001`.
+- **New projects & lock/state paths**: `agni new` creates `agni.toml` (`crux new` creates `crux.toml` with deprecation warning). `lock_path()` uses `agni.lock` when root uses `agni.toml`, else `crux.lock`. Cache/state dir is `.agni` vs `.crux`. Missing `agni.lock` when `crux.lock` exists fails `PKG0007` directing `agni migrate` or `agni fetch`.
 
 ### 2.2 Manifest Dependency Table Schema (`[dependencies]`)
 ```toml
@@ -51,7 +51,7 @@ Optional common fields: `features = [...]`, `default_features = false|true`.
    - Short `7..63` hex fetches `+refs/*:refs/fetched/*` into an isolated scratch repo, enumerates object candidates via `git rev-parse --disambiguate=<prefix>` (never colliding with branch/tag names that happen to look like hex), and checks each candidate's type via `git cat-file -t -- <oid> == "commit"`:
      - `0` matching commits -> `PKG0002` (`git dependency short rev '<prefix>' not found in <url>`).
      - `> 1` matching commits -> `PKG0002` clear ambiguous-prefix diagnostic (`ambiguous git dependency short rev '<prefix>' in <url>; matches multiple commits: <c1>, <c2>...`).
-     - `1` matching commit -> pins the resolved full 40/64-hex commit SHA into `clynx.lock`.
+     - `1` matching commit -> pins the resolved full 40/64-hex commit SHA into `agni.lock`.
 5. **SemVer `version` matching**:
    - Operators: `^`, `~`, `>=`, `<=`, `>`, `<`, `=`, exact `X.Y.Z`, `*`, `,`-separated AND (1..16 comparators), Cargo/SemVer `0.x.y` and `0.0.z` caret semantics.
    - Pre-release tags (`1.2.3-alpha.1`) match only when a comparator explicitly specifies a non-empty pre-release with the exact same `major.minor.patch`.
@@ -65,7 +65,7 @@ Optional common fields: `features = [...]`, `default_features = false|true`.
 
 ---
 
-## 3. Lockfile (`clynx.lock` / `crux.lock`) & Resolution Semantics
+## 3. Lockfile (`agni.lock` / `crux.lock`) & Resolution Semantics
 
 ### 3.1 Manifest vs Lock Pinning & Annotated Tag Peeling
 - **Manifest** retains the human selector (`rev` short/full, `tag`, `branch`, `version`, `package`, `subdir`).
@@ -94,8 +94,8 @@ Optional common fields: `features = [...]`, `default_features = false|true`.
 
 ### 4.1 Command Syntax & Validation
 ```text
-clynx add <ALIAS> --path <DIRECTORY> [--locked] [--offline]
-clynx add <ALIAS> --git <URL> (--rev <HASH> | --tag <TAG> | --branch <BRANCH> | --version <REQ>) [--subdir <DIR> | --package <PKG>] [--locked] [--offline]
+agni add <ALIAS> --path <DIRECTORY> [--locked] [--offline]
+agni add <ALIAS> --git <URL> (--rev <HASH> | --tag <TAG> | --branch <BRANCH> | --version <REQ>) [--subdir <DIR> | --package <PKG>] [--locked] [--offline]
 ```
 - Accepts `--flag val` and `--flag=val`. Routes `--tag` to git mode on `add` (kept as test filter on `test`); rejects `--branch`, `--version`, `--subdir`, `--package` on other commands (`PKG0001`).
 - Re-adding an identical dependency is a no-op even under `--locked`; changing it under `--locked` fails `PKG0007` cleanly.
@@ -146,10 +146,10 @@ Instead of full-DOM serialization (which strips comments and reformats the file)
 ## 6. Documentation & Verification Plan
 
 ### 6.1 Manual Update (`docs/manual/10-modules.md` §Packages)
-Rewrite the `## Packages` git dependency subsections in `docs/manual/10-modules.md` to use `clynx` / `clynx.toml` / `clynx.lock` (noting legacy `crux` support) and document:
+Rewrite the `## Packages` git dependency subsections in `docs/manual/10-modules.md` to use `agni` / `agni.toml` / `agni.lock` (noting legacy `crux` support) and document:
 - All selectors (`rev` full/short, `tag`, `branch`, `version` SemVer ranges + monorepo `<pkg>-vX.Y.Z`), mutual exclusivity, and `package`/`subdir` monorepo selection.
-- Lockfile pinning, plain builds vs `clynx update [alias]` (moved-tag warning), `--locked` moved-tag check, `--offline`.
-- `clynx add <alias> --git ...` CLI syntax and private SSH URLs (`ssh://...` and `git@host:org/repo.git`).
+- Lockfile pinning, plain builds vs `agni update [alias]` (moved-tag warning), `--locked` moved-tag check, `--offline`.
+- `agni add <alias> --git ...` CLI syntax and private SSH URLs (`ssh://...` and `git@host:org/repo.git`).
 
 ### 6.2 Test Matrix (`tests/test_project.py`, local bare & file repos — offline)
 1. **Bare repo G0.1 end-to-end (`git init --bare`)**: lightweight & annotated tag peeling, moved-tag `--locked` refusal (`PKG0007`) + `update` warning, `branch` pinned across plain build and new commits until `update`, short `rev` + ambiguous short-rev `PKG0002` diagnostic, SemVer `version = "^1.2"` + cross-graph intersection + incompatible conflict naming BOTH requirers, monorepo `package = "weft"` & `subdir = "packages/weft"` (including `<subdir-basename>-vX.Y.Z` matching + bare fallback) + traversal/symlink rejection, `--offline`.

@@ -228,7 +228,7 @@ occurrence independently of command status.
 
 The compiler and project tool accept `--diagnostic-style=plain` for compact
 text with structured origins and advice. Rich output uses the same facts
-with excerpts and suggests `clynx explain CODE` in the footer. The legacy
+with excerpts and suggests `agni explain CODE` in the footer. The legacy
 driver suggests `crux explain CODE`. Short output remains compatible with
 the original location lines, including when selected by redirection.
 
@@ -272,7 +272,7 @@ Workspace searches and rename commands remain editor services.
 
 The existing project `fix` path in `src/project_main.cpp` runs lint, requires
 success and reads every eligible edit. Preserve those defaults. L11.2 adds
-a distinct `clynx fix --migrate <id|all>` mode with a preview diff by default.
+a distinct `agni fix --migrate <id|all>` mode with a preview diff by default.
 Use a reviewed mapping from [guide IDs](../migration/language.md) to rules
 and fix alternatives. Allow an error repair only under its selected migration.
 Require explicit machine applicability, validate the complete edit group and

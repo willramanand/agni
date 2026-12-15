@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/encoding.cx` and leaves `stdlib/std/encoding/{base32,pem,escape}.cx`.
+Scope: `stdlib/std/encoding.agni` and leaves `stdlib/std/encoding/{base32,pem,escape}.agni`.
 Follows the existing `std::encoding::{base64,hex}` idioms (`fails`/`try`, `ref struct` borrows,
 `<ref T: Text>` string parameters, `SliceMut<u8>` buffer forms, `std::io::Write` streaming,
 `Eq` + `fmt::Describe` errors, and pay-for-what-you-use `Layer: core`/`coll` dependencies with
@@ -11,12 +11,12 @@ zero OS or vendor C linkage).
 ## 1. Module Structure
 
 ```
-stdlib/std/encoding.cx          # facade: keeps base64 top-level re-exports + re-exports Error/Block types & escape helpers
-stdlib/std/encoding/base64.cx   # existing RFC 4648 Base64 / Base64URL
-stdlib/std/encoding/hex.cx      # existing RFC 4648 Base16
-stdlib/std/encoding/base32.cx   # NEW: RFC 4648 Base32 / Base32hex
-stdlib/std/encoding/pem.cx      # NEW: RFC 7468 PEM parser / iterator / encoder
-stdlib/std/encoding/escape.cx   # NEW: HTML / XML escape & unescape primitives
+stdlib/std/encoding.agni          # facade: keeps base64 top-level re-exports + re-exports Error/Block types & escape helpers
+stdlib/std/encoding/base64.agni   # existing RFC 4648 Base64 / Base64URL
+stdlib/std/encoding/hex.agni      # existing RFC 4648 Base16
+stdlib/std/encoding/base32.agni   # NEW: RFC 4648 Base32 / Base32hex
+stdlib/std/encoding/pem.agni      # NEW: RFC 7468 PEM parser / iterator / encoder
+stdlib/std/encoding/escape.agni   # NEW: HTML / XML escape & unescape primitives
 ```
 
 ### Why `std::encoding::escape` instead of `std::encoding::html` / `std::encoding::xml`
@@ -75,7 +75,7 @@ pub enum Base32Error impl Eq, fmt::Describe {
 pub fn encoded_len(src_len: usize, padded: bool): usize?
 pub fn decoded_max_len(src_len: usize): usize
 
-// Allocating String / ArrayList<u8> forms (matching base64.cx)
+// Allocating String / ArrayList<u8> forms (matching base64.agni)
 pub fn encode(src: Slice<u8>): String
 pub fn encode_nopad(src: Slice<u8>): String
 pub fn encode_hex(src: Slice<u8>): String
@@ -86,7 +86,7 @@ pub fn decode_nopad<ref T: Text>(src: T): ArrayList<u8> fails Base32Error
 pub fn decode_hex<ref T: Text>(src: T): ArrayList<u8> fails Base32Error
 pub fn decode_hex_nopad<ref T: Text>(src: T): ArrayList<u8> fails Base32Error
 
-// Zero-alloc buffer forms (matching hex.cx)
+// Zero-alloc buffer forms (matching hex.agni)
 pub fn encode_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error
 pub fn encode_nopad_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error
 pub fn encode_hex_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error
@@ -273,7 +273,7 @@ Security invariants for `unescape` / `write_unescaped`:
 
 ## 5. Pay-for-What-You-Use & Layering
 
-- `base32.cx`, `pem.cx`, and `escape.cx` import only `std::collection::ArrayList`, `std::fmt`,
+- `base32.agni`, `pem.agni`, and `escape.agni` import only `std::collection::ArrayList`, `std::fmt`,
   `std::io` (`stream` / `error`), `std::ops`, `std::string`, and `std::encoding::base64`.
 - None of them import `std::crypto`, `std::sys::vendor::awslc`, or OS networking/filesystem modules.
 - Executables importing `std::encoding::{base32, pem, escape}` link zero AWS-LC / OpenSSL symbols.
@@ -283,7 +283,7 @@ Security invariants for `unescape` / `write_unescaped`:
 ## 6. Benchmark Plan & Throughput Targets
 
 Microbenchmarks run in Release mode (`--release --opt-level=2`) over in-memory buffers
-(`bench_g24.cx` using `std::time::Instant` on Windows x64):
+(`bench_g24.agni` using `std::time::Instant` on Windows x64):
 
 | Workload | Target (Release `-O2`) | Measured (Release `-O2`) |
 | --- | --- | --- |

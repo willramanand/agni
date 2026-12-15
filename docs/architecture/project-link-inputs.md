@@ -68,7 +68,7 @@ libraries = ["thoth_native", "ws2_32", "userenv", "ntdll", "bcrypt"]
 - The archive digest joins cruxc's link identity and the no-op manifest (`archive=path:digest`,
   existing G3a keying), not the CGU slot: a rebuilt library relinks from cached objects; a
   revert relinks to the earlier bytes (D-CI2-4).
-- `clynx.lock` gains `[[link_library]]` rows `{ target, package, name, digest }` (`package` =
+- `agni.lock` gains `[[link_library]]` rows `{ target, package, name, digest }` (`package` =
   the owning package's lock id, BLAKE3 digest, 64 hex), one per package of the graph that names
   a resolved file (D-CI2-7), written by build / run / test (never check / fetch). `--locked`: a
   missing row (target, package, name) or another digest -> PKG0007 `[target.<t>] libraries
@@ -134,7 +134,7 @@ mixing works when each side frees its own memory):
   digested is what links; no cwd / SDK shadowing. cruxc now refuses a relative `--link-archive`.
 - D-CI2-2 Linux / macOS static archives only from `library-dirs` (a `.so` by path records an
   absolute / build-tree DT_NEEDED unless it has a SONAME; rpath policy is its own step).
-- D-CI2-3 digests in `clynx.lock` (`--locked` reproducibility, like `[[c_import]]`). Cost: a
+- D-CI2-3 digests in `agni.lock` (`--locked` reproducibility, like `[[c_import]]`). Cost: a
   locally built library moves the lock on every byte change (CI building its own copy runs
   without `--locked` or commits the binary). Alt: lock only dependency libraries.
 - D-CI2-4 digest keys link identity + no-op manifest, not the CGU slot (no recompiles).

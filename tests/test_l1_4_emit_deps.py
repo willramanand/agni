@@ -1,7 +1,7 @@
 """L1.4: `--emit-deps` Makefile/Ninja depfile generation from build/check/no-op manifests.
 
 Usage:
-  python -I tests/test_l1_4_emit_deps.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l1_4_emit_deps.py [<agnic>] [<work_dir>]
 """
 import os
 import shutil
@@ -14,17 +14,17 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc(explicit=None):
+def find_agnic(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"clynxc{EXE}",
-        REPO / "build" / f"clynxc{EXE}",
-        REPO / "build" / "Release" / f"clynxc{EXE}",
+        REPO / "build-release" / f"agnic{EXE}",
+        REPO / "build" / f"agnic{EXE}",
+        REPO / "build" / "Release" / f"agnic{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
 def unescape_depfile_token(token):
@@ -100,9 +100,9 @@ def norm_set(paths):
     return {os.path.normcase(str(Path(p).resolve())) for p in paths}
 
 
-def run_clynxc(clynxc, args, cwd=None):
+def run_agnic(agnic, args, cwd=None):
     return subprocess.run(
-        [str(clynxc), *args],
+        [str(agnic), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -111,7 +111,7 @@ def run_clynxc(clynxc, args, cwd=None):
 
 
 def main():
-    clynxc = find_clynxc(sys.argv[1] if len(sys.argv) > 1 else None)
+    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
     work = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else (REPO / "build-release" / "test-l1-4")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -121,15 +121,15 @@ def main():
     proj.mkdir()
     asset = proj / "hello asset.txt"
     asset.write_text("hi dep", encoding="utf-8")
-    helper = proj / "helper.cx"
+    helper = proj / "helper.agni"
     helper.write_text(
         "module helper;\n"
         'pub fn greeting(): i32 { let s = @build::embed_text("hello asset.txt"); return s.byte_len() as i32; }\n',
         encoding="utf-8",
     )
-    extra = proj / "extra.cx"
+    extra = proj / "extra.agni"
     extra.write_text("module extra;\npub fn one(): i32 { return 1; }\n", encoding="utf-8")
-    entry = proj / "main app.cx"
+    entry = proj / "main app.agni"
     entry.write_text(
         "module app;\n"
         "import helper;\n"
@@ -152,8 +152,8 @@ def main():
     cache = work / "cache"
     timings = work / "timings.json"
 
-    r1 = run_clynxc(
-        clynxc,
+    r1 = run_agnic(
+        agnic,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
          "--emit-deps", str(depfile), "--timings", str(timings)],
         cwd=proj,
@@ -165,15 +165,15 @@ def main():
     tgt, deps = parse_depfile(raw_dep)
     assert os.path.normcase(str(Path(tgt).resolve())) == os.path.normcase(str(exe.resolve())), (tgt, exe)
     dep_norm = norm_set(deps)
-    for expected in (entry, helper, asset, REPO / "stdlib" / "std" / "string" / "view.cx"):
+    for expected in (entry, helper, asset, REPO / "stdlib" / "std" / "string" / "view.agni"):
         assert os.path.normcase(str(expected.resolve())) in dep_norm, (expected, dep_norm)
     assert len(deps) == len(dep_norm), f"duplicate entries in depfile: {deps}"
     print("ok   1. build --emit-deps includes root, helper, embed, stdlib and escapes spaces")
 
     # 2. NOOP cache hit rebuild still writes identical depfile when depfile is removed.
     depfile.unlink()
-    r2 = run_clynxc(
-        clynxc,
+    r2 = run_agnic(
+        agnic,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
          f"--emit-deps={depfile}", "--timings", str(timings)],
         cwd=proj,
@@ -192,8 +192,8 @@ def main():
         "fn main(): i32 { if (helper::greeting() + extra::one() == 7) { return 0; } return 1; }\n",
         encoding="utf-8",
     )
-    r3 = run_clynxc(
-        clynxc,
+    r3 = run_agnic(
+        agnic,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache), "--emit-deps", str(depfile)],
         cwd=proj,
     )
@@ -204,16 +204,16 @@ def main():
 
     # 4. `check --emit-deps` works and refuses overwriting an input source or output binary.
     chk_dep = work / "check.d"
-    r_chk = run_clynxc(clynxc, ["check", str(entry), "--emit-deps", str(chk_dep)], cwd=proj)
+    r_chk = run_agnic(agnic, ["check", str(entry), "--emit-deps", str(chk_dep)], cwd=proj)
     assert r_chk.returncode == 0, f"check --emit-deps failed:\n{r_chk.stdout}\n{r_chk.stderr}"
     _, deps_chk = parse_depfile(chk_dep.read_text(encoding="utf-8"))
     for expected in (entry, helper, extra, asset):
         assert os.path.normcase(str(expected.resolve())) in norm_set(deps_chk)
 
-    r_bad_in = run_clynxc(clynxc, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
+    r_bad_in = run_agnic(agnic, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
                                    "--emit-deps", str(entry)], cwd=proj)
     assert r_bad_in.returncode != 0, "expected --emit-deps <input> to fail"
-    r_bad_out = run_clynxc(clynxc, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
+    r_bad_out = run_agnic(agnic, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
                                     "--emit-deps", str(exe)], cwd=proj)
     assert r_bad_out.returncode != 0, "expected --emit-deps <output> to fail"
     print("ok   4. check --emit-deps & input/output overwrite protections")

@@ -177,7 +177,7 @@ def main():
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    source = work / "api.cx"
+    source = work / "api.agni"
     source.write_bytes(CRUX_SOURCE.encode())
     for kind in ("shared", "static"):
         out_dir = work / kind
@@ -243,7 +243,7 @@ def main():
         # ABI tie (RF2.b2 debt): a host built with the old header against a library whose Crux
         # records changed fails to link, naming the header's ABI symbol; the new header links.
         stale_dir = work / f"{kind}-stale"
-        stale_source = stale_dir / "api.cx"
+        stale_source = stale_dir / "api.agni"
         stale_dir.mkdir()
         stale_source.write_bytes(CRUX_SOURCE.replace("    y: f32;\n}", "    y: f32;\n    z: f32 = 0.0;\n}",
                                                      1).encode())
@@ -271,8 +271,8 @@ def main():
     # build has no native linker, so the two OSes' outputs meet in this constant).
     portable = work / "portable"
     portable.mkdir()
-    (portable / "api.cx").write_bytes(PORTABLE_SOURCE.encode())
-    built = run([cruxc, "build", portable / "api.cx", "--lib", "shared", "-o",
+    (portable / "api.agni").write_bytes(PORTABLE_SOURCE.encode())
+    built = run([cruxc, "build", portable / "api.agni", "--lib", "shared", "-o",
                  portable / library_name("shared"), "--emit-header", portable / "api.h"],
                 cwd=portable)
     check("portable build", built.returncode == 0, built.stderr)
@@ -287,7 +287,7 @@ def main():
                   "export C fn f(p: const Tight*): u32 {\n    return 0;\n}\n",
     }
     for label, body in refusals.items():
-        path = work / f"{label}.cx"
+        path = work / f"{label}.agni"
         path.write_bytes(f"module {label};\n{body}".encode())
         refused = run([cruxc, "build", path, "--lib", "static", "-o",
                        work / f"{label}{'.lib' if WINDOWS else '.a'}", "--emit-header",

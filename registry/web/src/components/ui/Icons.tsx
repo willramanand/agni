@@ -5,7 +5,7 @@ type IconProps = SVGProps<SVGSVGElement>;
 export function SearchIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <circle cx="11" cy="11" r="6.5" fill="#5608D6" fillOpacity={0.1} />
+      <circle cx="11" cy="11" r="6.5" fill="#F97316" fillOpacity={0.12} />
       <path d="M16 16l4.5 4.5" strokeLinecap="round" />
     </svg>
   );
@@ -14,7 +14,7 @@ export function SearchIcon(props: IconProps) {
 export function SunIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <circle cx="12" cy="12" r="4.2" fill="#00C4E6" fillOpacity={0.18} />
+      <circle cx="12" cy="12" r="4.2" fill="#FFB800" fillOpacity={0.22} />
       <path
         d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
         strokeLinecap="round"
@@ -28,7 +28,7 @@ export function MoonIcon(props: IconProps) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
       <path
         d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z"
-        fill="#C424E6"
+        fill="#F97316"
         fillOpacity={0.16}
         strokeLinejoin="round"
       />
@@ -39,7 +39,7 @@ export function MoonIcon(props: IconProps) {
 export function CopyIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...props}>
-      <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="#00C4E6" fillOpacity={0.12} />
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="#FFB800" fillOpacity={0.14} />
       <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
     </svg>
   );
@@ -58,7 +58,7 @@ export function PackageIcon(props: IconProps) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} {...props}>
       <polygon
         points="12,2.5 20.5,7.3 20.5,16.7 12,21.5 3.5,16.7 3.5,7.3"
-        fill="#5608D6"
+        fill="#F97316"
         fillOpacity={0.12}
         strokeLinejoin="round"
       />
@@ -70,7 +70,7 @@ export function PackageIcon(props: IconProps) {
 export function KeyIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} {...props}>
-      <circle cx="8" cy="14.5" r="4.2" fill="#C424E6" fillOpacity={0.14} />
+      <circle cx="8" cy="14.5" r="4.2" fill="#DC2626" fillOpacity={0.16} />
       <path d="M11.2 11.3 19.5 3m0 0h-3.5m3.5 0v3.5m-3 0 1.8 1.8" strokeLinecap="round" />
     </svg>
   );
@@ -81,7 +81,7 @@ export function ShieldIcon(props: IconProps) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} {...props}>
       <path
         d="M12 2.8 19.5 6v5.7c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6L12 2.8Z"
-        fill="#00C4E6"
+        fill="#FFB800"
         fillOpacity={0.14}
         strokeLinejoin="round"
       />
@@ -93,7 +93,7 @@ export function ShieldIcon(props: IconProps) {
 export function TerminalIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} {...props}>
-      <rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="#5608D6" fillOpacity={0.12} />
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="#F97316" fillOpacity={0.12} />
       <path d="m7.5 9.5 3 2.5-3 2.5m5 0h4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

@@ -13,27 +13,27 @@ in place.
 
 ### LC3 — Negative markers, phantom opt-outs, and redundant `impl unsafe`
 
-1. **No negative marker (`impl not X`).** Because Clynx has no explicit opt-out
+1. **No negative marker (`impl not X`).** Because Agni has no explicit opt-out
    statement, `stdlib/std` uses 8 phantom `(const u8*)?` fields to poison
    structural `Share` (and unintentionally poison `Transfer`, forcing extra
    `impl unsafe Transfer;` declarations):
-   - `stdlib/std/sql/async_sql.cx`: `AsyncConnection.not_share` (`:1145`),
+   - `stdlib/std/sql/async_sql.agni`: `AsyncConnection.not_share` (`:1145`),
      `AsyncStatement.not_share` (`:2358`), `AsyncRows.not_share` (`:2939`),
      `AsyncRowRef.not_share` (`:3296`), `AsyncTx.not_share` (`:3403`),
      `AsyncSavepoint.not_share` (`:4079`), `AsyncPooledConn.not_share` (`:4216`).
-   - `stdlib/std/task/reactor.cx`: `OsReactor.local_only` (`:125`).
+   - `stdlib/std/task/reactor.agni`: `OsReactor.local_only` (`:125`).
 2. **Redundant `impl unsafe X`.** Several std types assert `impl unsafe Share`,
    `Transfer`, or `ReloadSafe` even though structural derivation already proves
    the capability (verified in SC §1 / probe `p04`), e.g. `FixedBitSet`
-   (`stdlib/std/collection/fixed_bit_set.cx:15,18,21`), `Handle<T>`
-   (`stdlib/std/collection/store.cx:116,119,122`), `PgConnector`
-   (`stdlib/std/sql/pg/conn.cx:6576,6578`), and `TdsConnector`
-   (`stdlib/std/sql/tds/conn.cx:155,157`).
-3. **Inaccurate `SAFETY` comment.** `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx:659-662`)
+   (`stdlib/std/collection/fixed_bit_set.agni:15,18,21`), `Handle<T>`
+   (`stdlib/std/collection/store.agni:116,119,122`), `PgConnector`
+   (`stdlib/std/sql/pg/conn.agni:6576,6578`), and `TdsConnector`
+   (`stdlib/std/sql/tds/conn.agni:155,157`).
+3. **Inaccurate `SAFETY` comment.** `MySqlConnector` (`stdlib/std/sql/mysql/conn.agni:659-662`)
    claims `MySqlConfig` contains only `String`, `Secret`, `Duration`,
    primitives, and `bool`, ignoring `compress_codec: CompressCodecBox?` (`:211`),
    which boxes a `MySqlCompressCodec + Transfer` without a `Share` bound
-   (`stdlib/std/sql/mysql/packet.cx:408-418`).
+   (`stdlib/std/sql/mysql/packet.agni:408-418`).
 
 ### LC6 — Implicit public `Copy` and `Plain` leakage (LD-041)
 
@@ -79,8 +79,8 @@ contract violation. Under **LD-041**:
    - If the structural verdict already grants `X` without the override, emit a
      diagnostic (error in `unit.shipped_std`, warning elsewhere, with a
      mechanical `fixes[]` removal edit for L11.2).
-   - Ensure `FixedBitSet` (`fixed_bit_set.cx:15,18,21`) and `Handle<T>`
-     (`store.cx:116,119,122`) trigger this lint and delete those redundant
+   - Ensure `FixedBitSet` (`fixed_bit_set.agni:15,18,21`) and `Handle<T>`
+     (`store.agni:116,119,122`) trigger this lint and delete those redundant
      lines plus the redundant `PgConnector` / `TdsConnector` opt-ins if
      structural.
 4. **Std cleanup & MySql SAFETY fix:**
@@ -95,11 +95,11 @@ contract violation. Under **LD-041**:
      (`AsyncConnection`, `AsyncStatement`, `AsyncRows`, `AsyncRowRef`,
      `AsyncTx`, `AsyncSavepoint`) drop `impl unsafe Transfer;` and MUST
      explicitly declare `impl not Share;` (and `AsyncConnBox impl unsafe Transfer;`
-     at `async_sql.cx:74` is removed as redundant, or replaced with `impl not Share;`
+     at `async_sql.agni:74` is removed as redundant, or replaced with `impl not Share;`
      if kept private/unshared). `AsyncPooledConn` keeps `impl unsafe Transfer;`
      for `pool_ptr: u8*` and adds `impl not Share;`.
-   - Fix `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx:659-662`) and
-     `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:415-418`): either
+   - Fix `MySqlConnector` (`stdlib/std/sql/mysql/conn.agni:659-662`) and
+     `CompressCodecBox` (`stdlib/std/sql/mysql/packet.agni:415-418`): either
      require `MySqlCompressCodec + Share + Transfer` in `CompressCodecBox.new`
      (matching `WireConnector.new<C: WireConnect + Share + Transfer>`) and
      document `compress_codec` in `MySqlConnector`'s `/// SAFETY` comment, or
@@ -136,7 +136,7 @@ contract violation. Under **LD-041**:
      field dependencies per SC §5 and L4.4).
 3. **Migration preview & L11.2 support:**
    - Before flipping the default for `pub` types, provide a preview mode
-     (e.g., `--preview-capability-promises` / `clynx fix --migrate LC6`) that
+     (e.g., `--preview-capability-promises` / `agni fix --migrate LC6`) that
      lists all `pub` structs/enums that currently satisfy `Copy` or `Plain`
      structurally alongside external callers relying on them.
    - Present the preview separately from mechanical fixes so maintainers
@@ -151,7 +151,7 @@ contract violation. Under **LD-041**:
 | Capability graph & checker | `src/checker.cpp`, `src/capability_graph.cpp`, `src/capabilities.def`, `src/capabilities.hpp` | Apply `not` opt-outs and `Copy`/`Plain` declaration promises; report `E0863` `"opted out at ..."` with related spans; gate public `Copy`/`Plain` visibility on promises while preserving private inference; keep layout/field dependencies in `interface_text` |
 | Lint & diagnostics | `src/lint.cpp`, `src/diagnostic_rules.hpp`, `src/diagnostic_index.inc` | Redundant `impl unsafe X` lint (error in `shipped_std`, warning + `fixes[]` elsewhere); migration preview reporting for LC6 |
 | Snapshot & cache | `src/std_snapshot.cpp`, `src/std_snapshot.hpp` | Bump snapshot version; serialize `not_share`/`not_transfer`/`not_reload_safe`/`not_copy` opt-outs and `Copy`/`Plain` promise flags + parameter needs |
-| Standard library | `stdlib/std/sql/async_sql.cx`, `stdlib/std/task/reactor.cx`, `stdlib/std/collection/fixed_bit_set.cx`, `stdlib/std/collection/store.cx`, `stdlib/std/sql/pg/conn.cx`, `stdlib/std/sql/tds/conn.cx`, `stdlib/std/sql/mysql/conn.cx`, `stdlib/std/sql/mysql/packet.cx`, plus `pub impl Copy`/`Plain` sweep across `stdlib/std/**/*.cx` | Delete 8 phantom fields, delete redundant `impl unsafe`, fix `MySqlConnector` SAFETY/codec bound, add chosen `impl Copy;` / `impl Plain;` promises on `std` exports |
+| Standard library | `stdlib/std/sql/async_sql.agni`, `stdlib/std/task/reactor.agni`, `stdlib/std/collection/fixed_bit_set.agni`, `stdlib/std/collection/store.agni`, `stdlib/std/sql/pg/conn.agni`, `stdlib/std/sql/tds/conn.agni`, `stdlib/std/sql/mysql/conn.agni`, `stdlib/std/sql/mysql/packet.agni`, plus `pub impl Copy`/`Plain` sweep across `stdlib/std/**/*.agni` | Delete 8 phantom fields, delete redundant `impl unsafe`, fix `MySqlConnector` SAFETY/codec bound, add chosen `impl Copy;` / `impl Plain;` promises on `std` exports |
 | Tests & docs | `tests/test_compiler.py`, `tests/test_late_capabilities.py`, `tests/capability_parity.py`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md` | Negative opt-out tests, `fixed_bit_set` lint test, invalid `Copy`/`Plain` promise declaration errors, private vs public `Copy`/`Plain` visibility tests, migration guide entries |
 
 ## Verification

@@ -10,16 +10,21 @@ const WEB_CSP =
   "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'";
 
 const FALLBACK_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-  <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" fill="#06111c" stroke="#00d9ff" stroke-width="3.5" stroke-linejoin="round"/>
-  <g stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="20" y="26" width="14" height="10" rx="5" transform="rotate(-35 27 31)"/>
-    <rect x="30" y="28" width="14" height="10" rx="5" transform="rotate(-35 37 33)" stroke="#00d9ff"/>
-  </g>
+  <defs>
+    <linearGradient id="agni-fire" x1="32" y1="6" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB800"/>
+      <stop offset="50%" stop-color="#FF6B00"/>
+      <stop offset="100%" stop-color="#DC2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#171717"/>
+  <path d="M33 8c4 9 9 14 9 24a10 10 0 0 1-20 0c0-7 5-13 11-24Z" fill="url(#agni-fire)"/>
+  <path d="M16 38l16 7 16-7v14l-16 7-16-7V38Z" fill="#262626" stroke="#FAFAFA" stroke-width="2" stroke-linejoin="round"/>
 </svg>`;
 
-/** Serves the R2-hosted Clynx logo PNG when uploaded, falling back to a compact inline SVG badge. */
+/** Serves the R2-hosted Agni logo PNG when uploaded, falling back to a compact inline SVG badge. */
 export async function handleLogoPng(env: Env): Promise<Response> {
-  const obj = await env.STATIC_BUCKET.get("assets/clynx-logo.png");
+  const obj = await env.STATIC_BUCKET.get("assets/agni-logo.png");
   if (obj !== null) {
     return new Response(obj.body, {
       status: 200,
@@ -85,7 +90,7 @@ const APP_JS = `(() => {
       const meta = document.createElement("div");
       meta.className = "pkg-meta";
       const cmd = document.createElement("code");
-      cmd.textContent = "clynx add " + pkg.name;
+      cmd.textContent = "agni add " + pkg.name;
       const date = document.createElement("span");
       date.textContent = (pkg.updated_at || "").slice(0, 10);
       meta.appendChild(cmd);
@@ -174,19 +179,21 @@ function renderLayout(title: string, bodyHtml: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link rel="icon" type="image/png" href="/logo.png">
+<link rel="icon" type="image/svg+xml" href="/agni-registry-dark.svg">
 <style>
   :root {
-    --bg: #080912;
-    --bg-elev: #111324;
-    --bg-card: #15182e;
-    --border: rgba(139, 92, 246, 0.24);
-    --border-hover: rgba(34, 211, 238, 0.55);
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --purple: #a855f7;
-    --cyan: #22d3ee;
-    --danger: #f43f5e;
+    color-scheme: dark;
+    --bg: #171717;
+    --bg-elev: #262626;
+    --bg-card: #262626;
+    --border: rgba(163, 163, 163, 0.22);
+    --border-hover: rgba(249, 115, 22, 0.65);
+    --text: #FAFAFA;
+    --muted: #A3A3A3;
+    --gold: #FFB800;
+    --orange: #FB923C;
+    --crimson: #DC2626;
+    --danger: #F43F5E;
     --danger-bg: rgba(244, 63, 94, 0.14);
   }
   * { box-sizing: border-box; }
@@ -195,13 +202,13 @@ function renderLayout(title: string, bodyHtml: string): string {
     min-height: 100vh;
     font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     background:
-      radial-gradient(circle at 15% 0%, rgba(168, 85, 247, 0.16), transparent 42%),
-      radial-gradient(circle at 85% 10%, rgba(34, 211, 238, 0.14), transparent 40%),
+      radial-gradient(circle at 15% 0%, rgba(255, 184, 0, 0.14), transparent 42%),
+      radial-gradient(circle at 85% 10%, rgba(220, 38, 38, 0.14), transparent 40%),
       var(--bg);
     color: var(--text);
     line-height: 1.5;
   }
-  a { color: var(--cyan); text-decoration: none; }
+  a { color: var(--orange); text-decoration: none; }
   a:hover { text-decoration: underline; }
   code, pre {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -213,13 +220,13 @@ function renderLayout(title: string, bodyHtml: string): string {
   }
   .brand { display: flex; align-items: center; gap: 0.75rem; color: var(--text); font-weight: 700; font-size: 1.15rem; }
   .brand:hover { text-decoration: none; }
-  .brand img { width: 38px; height: 38px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); }
+  .brand img { width: 38px; height: 38px; object-fit: contain; }
   .brand-sub { color: var(--muted); font-size: 0.85rem; font-weight: 500; }
   .hero { padding: 2rem 0 1.5rem; }
   .hero h1 {
     margin: 0 0 0.5rem;
     font-size: clamp(1.7rem, 3vw, 2.35rem);
-    background: linear-gradient(95deg, #f8fafc 15%, var(--cyan) 65%, var(--purple) 100%);
+    background: linear-gradient(95deg, #FDE047 0%, #FB923C 55%, #EF4444 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
@@ -230,15 +237,15 @@ function renderLayout(title: string, bodyHtml: string): string {
     border: 1px solid var(--border); background: var(--bg-elev); color: var(--text);
     font-size: 0.98rem; outline: none;
   }
-  .search-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14); }
+  .search-input:focus { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.2); }
   .btn {
-    padding: 0.75rem 1.15rem; border-radius: 10px; border: 1px solid var(--border);
-    background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(34, 211, 238, 0.24));
-    color: var(--text); font-weight: 600; cursor: pointer;
+    padding: 0.75rem 1.15rem; border-radius: 10px; border: 1px solid rgba(249, 115, 22, 0.45);
+    background: linear-gradient(135deg, #F59E0B 0%, #EA580C 50%, #DC2626 100%);
+    color: #FFFFFF; font-weight: 600; cursor: pointer;
   }
-  .btn:hover { border-color: var(--border-hover); }
+  .btn:hover { filter: brightness(1.08); }
   .stats { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 1rem; color: var(--muted); font-size: 0.88rem; }
-  .stats strong { color: var(--cyan); }
+  .stats strong { color: var(--orange); }
   .section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 1.75rem 0 0.9rem; }
   .section-head h2 { margin: 0; font-size: 1.05rem; letter-spacing: 0.02em; color: var(--text); }
   .pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0.95rem; }
@@ -249,17 +256,17 @@ function renderLayout(title: string, bodyHtml: string): string {
   }
   .pkg-card:hover { text-decoration: none; border-color: var(--border-hover); transform: translateY(-1px); }
   .pkg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-  .pkg-name { font-weight: 700; font-size: 1.05rem; color: var(--cyan); }
+  .pkg-name { font-weight: 700; font-size: 1.05rem; color: var(--orange); }
   .pkg-desc { margin: 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
   .pkg-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; color: var(--muted); }
-  .pkg-meta code { background: rgba(8, 9, 18, 0.75); padding: 0.2rem 0.45rem; border-radius: 6px; color: #e2e8f0; }
+  .pkg-meta code { background: rgba(23, 23, 23, 0.85); padding: 0.2rem 0.45rem; border-radius: 6px; color: #E5E5E5; }
   .badge {
     display: inline-block; padding: 0.14rem 0.5rem; border-radius: 999px;
     font-size: 0.75rem; font-weight: 600; border: 1px solid var(--border);
-    background: rgba(168, 85, 247, 0.15); color: #e9d5ff;
+    background: rgba(249, 115, 22, 0.15); color: #FED7AA;
   }
-  .badge-yanked { border-color: rgba(244, 63, 94, 0.45); background: var(--danger-bg); color: #fda4af; }
-  .badge-latest { border-color: rgba(34, 211, 238, 0.45); background: rgba(34, 211, 238, 0.14); color: #a5f3fc; }
+  .badge-yanked { border-color: rgba(244, 63, 94, 0.45); background: var(--danger-bg); color: #FDA4AF; }
+  .badge-latest { border-color: rgba(255, 184, 0, 0.45); background: rgba(255, 184, 0, 0.14); color: #FDE68A; }
   .detail-panel {
     margin-top: 1.5rem; padding: 1.35rem; border-radius: 14px;
     background: var(--bg-card); border: 1px solid var(--border);
@@ -271,7 +278,7 @@ function renderLayout(title: string, bodyHtml: string): string {
   }
   .copy-btn {
     padding: 0.25rem 0.6rem; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg-elev); color: var(--cyan); font-size: 0.78rem; cursor: pointer;
+    background: var(--bg-elev); color: var(--orange); font-size: 0.78rem; cursor: pointer;
   }
   table { width: 100%; border-collapse: collapse; margin-top: 0.85rem; font-size: 0.88rem; }
   th, td { text-align: left; padding: 0.65rem 0.55rem; border-bottom: 1px solid rgba(148, 163, 184, 0.16); vertical-align: top; }
@@ -284,10 +291,10 @@ function renderLayout(title: string, bodyHtml: string): string {
 <div class="wrap">
   <header class="topbar">
     <a class="brand" href="/">
-      <img src="/logo.png" alt="Clynx logo">
-      <span>Clynx Registry</span>
+      <img src="/agni-registry-dark.svg" alt="Agni logo">
+      <span>Agni Registry</span>
     </a>
-    <span class="brand-sub">pkg.willram.dev</span>
+    <span class="brand-sub">pkg.agnilang.org</span>
   </header>
   ${bodyHtml}
 </div>
@@ -314,7 +321,7 @@ function renderPackageCards(packages: PackageSummary[]): string {
   </div>
   <p class="pkg-desc">${desc}</p>
   <div class="pkg-meta">
-    <code>clynx add ${name}</code>
+    <code>agni add ${name}</code>
     <span>${date}</span>
   </div>
 </a>`;
@@ -357,13 +364,13 @@ function renderDetailHtml(detail: PackageDetail): string {
 
   const body = `<div class="detail-panel">
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
-    <h1 style="margin:0;color:var(--cyan);font-size:1.8rem;">${name}</h1>
+    <h1 style="margin:0;color:var(--orange);font-size:1.8rem;">${name}</h1>
     ${latestActive ? `<span class="badge badge-latest">v${escapeHtml(latestActive.version)}</span>` : `<span class="badge badge-yanked">All yanked</span>`}
   </div>
   <p style="color:var(--muted);margin:0.65rem 0 0.85rem;overflow-wrap:anywhere;">${escapeHtml(pkg.description || "No description provided.")}</p>
   <div class="snippet">
-    <code>clynx add ${name}</code>
-    <button type="button" class="copy-btn" data-copy="clynx add ${name}">Copy</button>
+    <code>agni add ${name}</code>
+    <button type="button" class="copy-btn" data-copy="agni add ${name}">Copy</button>
   </div>
   <div class="stats">${metaBits.map((b) => `<span>${b}</span>`).join("")}</div>
 </div>
@@ -385,7 +392,7 @@ function renderDetailHtml(detail: PackageDetail): string {
   </table>
 </div>`;
 
-  return renderLayout(`${pkg.name} — Clynx Registry`, body);
+  return renderLayout(`${pkg.name} — Agni Registry`, body);
 }
 
 export async function handleWebHome(c: Context<AppEnv>): Promise<Response> {
@@ -399,8 +406,8 @@ export async function handleWebHome(c: Context<AppEnv>): Promise<Response> {
   ]);
 
   const body = `<section class="hero">
-  <h1>Clynx Package Registry</h1>
-  <p>Immutable content-addressed packages, Cargo-style sparse index, and BLAKE3 lockfile pinning for the Clynx toolchain.</p>
+  <h1>Agni Package Registry</h1>
+  <p>Immutable content-addressed packages, Cargo-style sparse index, and BLAKE3 lockfile pinning for the Agni toolchain.</p>
   <form class="search-form" method="get" action="/">
     <input id="pkg-search" class="search-input" type="search" name="q" value="${escapeHtml(q)}" placeholder="Search packages by name or description..." aria-label="Search packages">
     <button class="btn" type="submit">Search</button>
@@ -418,7 +425,7 @@ export async function handleWebHome(c: Context<AppEnv>): Promise<Response> {
   ${renderPackageCards(packageRows)}
 </div>`;
 
-  return htmlResponse(renderLayout("Clynx Registry — pkg.willram.dev", body), 200, {
+  return htmlResponse(renderLayout("Agni Registry — pkg.agnilang.org", body), 200, {
     "content-security-policy": WEB_CSP,
   });
 }
@@ -440,7 +447,7 @@ export async function handleWebPackage(env: Env, rawName: string): Promise<Respo
   <p style="color:var(--muted);">No package named <code>${escapeHtml(rawName)}</code> exists in this registry.</p>
   <p><a href="/">Back to registry index</a></p>
 </div>`;
-    return htmlResponse(renderLayout("Package not found — Clynx Registry", body), 404, {
+    return htmlResponse(renderLayout("Package not found — Agni Registry", body), 404, {
       "content-security-policy": WEB_CSP,
     });
   }

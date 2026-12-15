@@ -319,7 +319,7 @@ class LspTests(unittest.TestCase):
 
     def test_document_bounds(self):
         client=self.client()
-        big=self.root/'big.cx'
+        big=self.root/'big.agni'
         client.open(big,'module big;\n'+'// '+'x'*(4*1024*1024)+'\n')
         message=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('4 MiB',message['params']['message'])
@@ -352,8 +352,8 @@ class LspTests(unittest.TestCase):
         client=self.client()
         size=4*1024*1024-64
         for i in range(16):
-            client.open(self.root/f'big{i}.cx',f'module big{i};\n//'+'x'*(size-20)+'\n')
-        last=self.root/'last.cx'
+            client.open(self.root/f'big{i}.agni',f'module big{i};\n//'+'x'*(size-20)+'\n')
+        last=self.root/'last.agni'
         client.open(last,'module last;\n//'+'x'*(size-20)+'\n')
         message=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('64 MiB',message['params']['message'])
@@ -364,8 +364,8 @@ class LspTests(unittest.TestCase):
     def test_open_document_limit(self):
         client=self.client()
         for i in range(256):
-            client.open(self.root/f'm{i}.cx',f'module m{i};\n')
-        extra=self.root/'extra.cx'
+            client.open(self.root/f'm{i}.agni',f'module m{i};\n')
+        extra=self.root/'extra.agni'
         client.open(extra,'module extra;\n')
         message=client.wait(lambda m: m.get('method')=='window/showMessage' and
                             'open-document limit' in m['params']['message'])
@@ -373,7 +373,7 @@ class LspTests(unittest.TestCase):
         response=client.request('textDocument/hover',{'textDocument':{'uri':uri(extra)},
                                                       'position':{'line':0,'character':0}})
         self.assertEqual(response['error']['code'],-32602)
-        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(self.root/'m0.cx')}})
+        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(self.root/'m0.agni')}})
         client.open(extra,'module extra;\n')
         self.assertEqual(errors(client.diagnostics(extra)),[])
         self.assertEqual(client.stop(),0)
@@ -383,7 +383,7 @@ class LspTests(unittest.TestCase):
         # declaration, so a hostile text could otherwise publish one diagnostic per function.
         # The server caps a document at 1000 errors plus one E0002 note.
         client=self.client()
-        path=self.root/'many.cx'
+        path=self.root/'many.agni'
         text='module many;\n'+''.join(f'fn item{i}() {{ let v: bool = {i}; }}\n' for i in range(1200))
         client.open(path,text)
         problems=errors(client.diagnostics(path))
@@ -395,14 +395,14 @@ class LspTests(unittest.TestCase):
 
     # ----- analysis -----
     def test_overlay_shadows_disk_and_close_restores_it(self):
-        self.write('util.cx','module util;\npub fn value(): i32 { return 1; }\n')
-        main=self.write('main.cx','module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
+        self.write('util.agni','module util;\npub fn value(): i32 { return 1; }\n')
+        main=self.write('main.agni','module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
         before=self.snapshot()
         client=self.client()
         text='module main;\nimport util;\nfn main(): i32 { return util::extra(); }\n'
         client.open(main,text)
         self.assertTrue(errors(client.diagnostics(main)),'disk util has no extra()')
-        util=self.root/'util.cx'
+        util=self.root/'util.agni'
         client.open(util,'module util;\npub fn value(): i32 { return 1; }\npub fn extra(): i32 { return 2; }\n')
         self.assertEqual(errors(client.diagnostics(util)),[])
         self.assertEqual(errors(client.diagnostics(main)),[],'unsaved util overlay is used')
@@ -419,10 +419,10 @@ class LspTests(unittest.TestCase):
             self.assertEqual(list(self.root.rglob(pattern)),[],pattern)
 
     def test_refused_import_is_not_read_from_disk(self):
-        self.write('util.cx','module util;\npub fn value(): i32 { return 1; }\n')
-        main=self.root/'main.cx'
+        self.write('util.agni','module util;\npub fn value(): i32 { return 1; }\n')
+        main=self.root/'main.agni'
         client=self.client()
-        client.open(self.root/'util.cx','module util;\n// '+'x'*(4*1024*1024)+'\n')
+        client.open(self.root/'util.agni','module util;\n// '+'x'*(4*1024*1024)+'\n')
         client.open(main,'module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
         diagnostics=errors(client.diagnostics(main))
         self.assertTrue(diagnostics)
@@ -430,7 +430,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_coalesced_changes_never_publish_superseded_versions(self):
-        path=self.root/'main.cx'
+        path=self.root/'main.agni'
         client=self.client()
         client.open(path,'module main;\nfn main(): i32 { return 0; }\n')
         self.assertEqual(client.diagnostics(path,1)['version'],1)
@@ -450,8 +450,8 @@ class LspTests(unittest.TestCase):
         # Perf P1a M3: repeated analysis of the same multi-unit workspace across versions must not
         # leak cached Crux tables or stale thread_local state across persistent pool waves.
         for idx in range(1, 5):
-            self.write(f'dep{idx}.cx', f'module dep{idx};\npub fn v{idx}(): i32 {{ return {idx}; }}\n')
-        path=self.root/'main.cx'
+            self.write(f'dep{idx}.agni', f'module dep{idx};\npub fn v{idx}(): i32 {{ return {idx}; }}\n')
+        path=self.root/'main.agni'
         client=self.client()
         clean_src=(
             'module main;\nimport dep1;\nimport dep2;\nimport dep3;\nimport dep4;\n'
@@ -478,7 +478,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(), 0)
 
     def test_cancellation(self):
-        path=self.root/'main.cx'
+        path=self.root/'main.agni'
         client=self.client()
         client.open(path,'module main;\nfn main(): i32 { return 0; }\n')
         client.diagnostics(path)
@@ -492,7 +492,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_cancellation_ignores_ids_no_request_can_carry(self):
-        path=self.root/'main.cx'
+        path=self.root/'main.agni'
         client=self.client()
         client.open(path,'module main;\nfn main(): i32 { return 0; }\n')
         client.diagnostics(path)
@@ -515,7 +515,7 @@ class LspTests(unittest.TestCase):
         # Each change is ~1 MiB of source that every following hover re-analyzes, so the server
         # dispatches far slower than it can read. Queued bytes must stay near the 64 MiB inbox
         # bound instead of the server draining every frame into an unbounded queue.
-        path=self.root/'main.cx'
+        path=self.root/'main.agni'
         body=''.join(f'fn f{i}(a: i32): i32 {{\n    return a + {i};\n}}\n' for i in range(24000))
         text='module main;\n'+body+'fn main(): i32 { return 0; }\n'
         self.assertGreater(len(text),1024*1024)
@@ -558,7 +558,7 @@ class LspTests(unittest.TestCase):
                   '    return valu;\r\n}\r\n')
         for encoding,utf8 in (('utf-16',False),('utf-8',True)):
             with self.subTest(encoding):
-                path=self.root/f'{encoding}.cx'
+                path=self.root/f'{encoding}.agni'
                 client=self.client(encodings=[encoding])
                 text=original.replace('module main','module m'+encoding.replace('-',''))
                 client.open(path,text)
@@ -596,7 +596,7 @@ class LspTests(unittest.TestCase):
                 self.assertEqual(client.stop(),0)
 
     def test_incomplete_syntax_reports_without_crash(self):
-        path=self.root/'main.cx'
+        path=self.root/'main.agni'
         client=self.client()
         for version,text in enumerate(('module main;\nfn main(): i32 { return',
                                        'module main;\nstruct S { a: i32\nfn',
@@ -620,12 +620,12 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_cross_module_definition_through_alias_and_privacy(self):
-        library=self.write('shapes/geometry.cx',
+        library=self.write('shapes/geometry.agni',
             'module shapes::geometry;\n\npub struct Holder {\n    pub width: i32;\n}\n\n'
             'pub fn area(b: &Holder): i32 {\n    return b.width;\n}\n\nfn hidden(): i32 {\n    return 1;\n}\n')
         text=('module main;\nimport shapes::geometry::Holder as Crate;\nimport shapes::geometry as geo;\n\n'
               'fn main(): i32 {\n    let item = Crate { width: 3 };\n    return geo::area(&item) + item.width;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -676,9 +676,9 @@ class LspTests(unittest.TestCase):
 
     def test_hover_and_definition_cover_each_symbol_kind(self):
         library_text=self.FEATURE_LIBRARY
-        library=self.write('shapes/geometry.cx',library_text)
+        library=self.write('shapes/geometry.agni',library_text)
         text=self.FEATURE_MAIN
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -724,7 +724,7 @@ class LspTests(unittest.TestCase):
         # R3b.4: an alias is its own symbol kind. A use hovers with both spellings (as written,
         # then resolved) and goes to the `type` item, not through it to the target struct.
         library_text='module shapes::geometry;\n\npub struct Holder {\n    pub width: i32;\n}\n\npub type Crate = Holder;\n'
-        library=self.write('shapes/geometry.cx',library_text)
+        library=self.write('shapes/geometry.agni',library_text)
         text=('module main;\nimport shapes::geometry::Crate;\nimport shapes::geometry as geo;\n\n'
               'struct Point {\n    x: i32;\n}\n\nenum Kind {\n    small,\n    large,\n}\n\n'
               'type Spot = Point;\ntype Bytes = u8[4];\ntype Wide = Bytes;\ntype Sort = Kind;\n\n'
@@ -733,7 +733,7 @@ class LspTests(unittest.TestCase):
               'fn main(): i32 {\n    let data: Wide = [1; 4];\n    let p = Point { x: 2 };\n'
               '    let k = Crate { width: 3 };\n    let g = geo::Crate { width: 4 };\n'
               '    let order = Sort.small;\n    return read(&p, data, &k) + g.width;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -781,7 +781,7 @@ class LspTests(unittest.TestCase):
                 'fn Box2.put(self: &mut Self, val: V) { self.v = move val; }\n'
                 'fn Box2<V: Copy>.get(self: &Self): V { return self.v; }\n'
                 'fn main(): i32 { var b = Box2<i32> { v: 1 }; b.put(2); return b.get(); }\n')
-        main = self.write('main.cx', text)
+        main = self.write('main.agni', text)
         client = self.client()
         client.open(main, text)
         self.assertEqual(errors(client.diagnostics(main)), [])
@@ -796,9 +796,9 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(), 0)
 
     def test_hover_after_a_semantic_error(self):
-        self.write('shapes/geometry.cx',self.FEATURE_LIBRARY)
+        self.write('shapes/geometry.agni',self.FEATURE_LIBRARY)
         text=self.FEATURE_MAIN.replace('pick(k);','pick(k) + missing;')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         problems=errors(client.diagnostics(main))
@@ -825,7 +825,7 @@ class LspTests(unittest.TestCase):
               '    /// SAFETY(ffi): test fixture dereference.\n    unsafe { *p = v; }\n}\n\n'
               'fn stop(): never {\n    while (true) {\n    }\n}\n\n'
               'fn main() {\n    var b: u8 = 0;\n    unsafe { poke(&raw mut b, 1); }\n    stop();\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -845,7 +845,7 @@ class LspTests(unittest.TestCase):
               'struct Sq impl Shape {\n    s: i32;\n}\n\nfn Sq.area(self: &Sq): i32 {\n    return self.s;\n}\n\n'
               'fn measure(s: &Shape): i32 {\n    return s.area();\n}\n\n'
               'fn main(): i32 {\n    let q = Sq { s: 2 };\n    let r: &Shape = &q;\n    return measure(r);\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -867,7 +867,7 @@ class LspTests(unittest.TestCase):
               '/// SAFETY(raw): A satisfies Raw contract in this test fixture.\n'
               'struct A impl unsafe Raw, Safe {}\n\nfn A.get(self: &Self): i32 {\n    return 1;\n}\n\n'
               'fn A.put(self: &Self): i32 {\n    return 2;\n}\n\nfn main() {}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -887,7 +887,7 @@ class LspTests(unittest.TestCase):
         text=('module main;\n\nfn inc(x: i32): i32 {\n    return x + 1;\n}\n\n'
               'fn main(): i32 {\n    let twice = fn(v: i32): i32 => v * 2;\n'
               '    let next: fn(i32): i32 = inc;\n    return twice(next(1));\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -908,7 +908,7 @@ class LspTests(unittest.TestCase):
               'fn main(): i32 {\n    let xs: i32[3] = [1, 2, 3];\n    let v: Slice<i32> = &xs;\n'
               '    let f = v.is_empty();\n    let c: u8 = 65;\n    let g = c.is_ascii_digit();\n'
               '    let n = 1;\n    return n;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -937,7 +937,7 @@ class LspTests(unittest.TestCase):
         text=('module main;\nimport std::collection::array_list::ArrayList;\nimport std::string::String;\n\n'
               'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    xs.push(1);\n    var s = String.new();\n'
               '    s.push(\'a\');\n    let n = (xs.len() as i32) + (s.len() as i32);\n    return n;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -978,7 +978,7 @@ class LspTests(unittest.TestCase):
     def test_navigation_reaches_a_type_with_a_field_error(self):
         # A poisoned type (D201) gates checking only: hover and go-to-definition still reach it.
         text='module main;\n\nstruct Bad {\n    v: Missing;\n}\n\nfn use(b: &Bad) {\n}\n\nfn main() {\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         problems=errors(client.diagnostics(path))
@@ -1005,7 +1005,7 @@ class LspTests(unittest.TestCase):
         text=('module main;\n\nstruct Point {\n    x: i32;\n}\n\n'
               'const BIG: u8[9223372036854775808] = 0;\n\ntype P = Point;\n\n'
               'fn use(p: &P) {\n}\n\nfn main() {\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         problems=errors(client.diagnostics(path))
@@ -1026,7 +1026,7 @@ class LspTests(unittest.TestCase):
               'fn a(): i32 {\n    let broken = ;\n    return 1;\n}\n\n'
               'fn b(p: Point): i32 {\n    let total: i32 = a() + p.x;\n    let flag: bool = total;\n    return total;\n}\n\n'
               'fn main() {\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         problems=errors(client.diagnostics(path))
@@ -1069,7 +1069,7 @@ class LspTests(unittest.TestCase):
         parts+=[f'\nstruct S{k} {{\n    a: S{k-1};\n    b: S{k-1};\n}}\n' for k in range(1,17)]
         parts.append('\nfn main(): i32 {\n    return 0;\n}\n')
         text=''.join(parts)
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -1085,7 +1085,7 @@ class LspTests(unittest.TestCase):
         text=('module app::shapes;\n\nconst limit: i32 = 4;\n\nstruct Point {\n    x: i32;\n    y: i32;\n}\n\n'
               'fn Point.sum(self: &Point): i32 {\n    return self.x + self.y;\n}\n\n'
               'enum Kind {\n    small,\n    large { size: i32 },\n}\n\nfn main(): i32 {\n    return limit;\n}\n')
-        path=self.write('shapes.cx',text)
+        path=self.write('shapes.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -1109,7 +1109,7 @@ class LspTests(unittest.TestCase):
         # their type); old: only functions, types and constants were listed.
         text=('module main;\n\nimport std::cell::Cell;\n\nthread_local static COUNT: Cell<u32> = Cell.new(0);\n\n'
               'static LIMIT: u32 = 3;\n\nfn main(): i32 {\n    COUNT.set(LIMIT);\n    return COUNT.get() as i32;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -1125,7 +1125,7 @@ class LspTests(unittest.TestCase):
     def test_formatting(self):
         self.write('crux-fmt.toml','')
         text='module main;\nfn main(): i32 {\n  return 0;\n}\n\nfn other(): i32 {\n    return 1;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         options={'tabSize':4,'insertSpaces':True}
@@ -1146,7 +1146,7 @@ class LspTests(unittest.TestCase):
         """R3b.3: a CRLF document gets CRLF edits (`auto`); `newline` in crux-fmt.toml overrides."""
         self.write('crux-fmt.toml','')
         text='module main;\nfn main(): i32 {\n  return 0;\n}\n\nfn other(): i32 {\n    return 1;\n}\n'.replace('\n','\r\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         options={'tabSize':4,'insertSpaces':True}
@@ -1171,7 +1171,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
         self.write('crux-fmt.toml','newline="crlf"\n')
         lf_text=text.replace('\r\n','\n')
-        lf_path=self.write('lf.cx',lf_text)
+        lf_path=self.write('lf.agni',lf_text)
         client=self.client()
         client.open(lf_path,lf_text)
         edits=client.result('textDocument/formatting',{'textDocument':{'uri':uri(lf_path)},'options':options})
@@ -1191,7 +1191,7 @@ class LspTests(unittest.TestCase):
               '    return match p {\n'
               '        @target::os("linux") .vk { version } => version,\n'
               '        .none => 0,\n    };\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(path,text)
         windows=client.diagnostics(path)
@@ -1215,7 +1215,7 @@ class LspTests(unittest.TestCase):
               '    let _out = io::stdout();\n'
               '    assert(helper() == 7);\n'
               '}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         diags=client.diagnostics(path)
@@ -1232,7 +1232,7 @@ class LspTests(unittest.TestCase):
     def test_target_configuration_changes_diagnostics(self):
         text=('module main;\n@target::os("linux") fn only_linux(): i32 { return 1; }\n'
               'fn main(): i32 { return only_linux(); }\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(path,text)
         windows=client.diagnostics(path)
@@ -1260,12 +1260,12 @@ class LspTests(unittest.TestCase):
 
     def test_std_alias_cannot_enter_editor_package_plan(self):
         self.write('common/crux.toml', '[package]\nname = "common"\nversion = "0.1.0"\n'
-                                       'entry = "src/lib.cx"\n')
-        self.write('common/src/lib.cx', 'module lib; pub fn from_package(): i32 { return 1; }')
+                                       'entry = "src/lib.agni"\n')
+        self.write('common/src/lib.agni', 'module lib; pub fn from_package(): i32 { return 1; }')
         self.write('app/crux.toml', '[package]\nname = "app"\nversion = "0.1.0"\n'
                                     '[dependencies]\nstd = { path = "../common" }\n')
         text = 'module app; import std; fn main(): i32 { return std::from_package(); }'
-        path = self.write('app/src/main.cx', text)
+        path = self.write('app/src/main.agni', text)
         # A permissive tool would prepare a lock and make the shadowing alias
         # available to the editor. Exercise that path before opening the file.
         fetched = subprocess.run([str(TOOL), 'fetch', '--manifest-path', str(self.root/'app/crux.toml'),
@@ -1284,15 +1284,15 @@ class LspTests(unittest.TestCase):
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
         subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
-                        str(app/('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')),
+                        str(app/('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')),
                         '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         lib_text='module lib;\n\npub fn answer(): i32 {\n    return 42;\n}\n'
-        (library/'src/lib.cx').write_text(lib_text)
+        (library/'src/lib.agni').write_text(lib_text)
         helper_text='module helper;\n\npub fn twice(value: i32): i32 {\n    return value * 2;\n}\n'
-        helper=app/'src/helper.cx'
+        helper=app/'src/helper.agni'
         helper.write_text(helper_text)
         text='module main;\nimport shared;\nimport helper;\n\nfn main(): i32 {\n    return helper::twice(shared::answer());\n}\n'
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         main.write_text(text)
         before=self.snapshot()
         client=self.client()
@@ -1301,7 +1301,7 @@ class LspTests(unittest.TestCase):
         index=text.index('answer')
         definition=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
                                                             'position':position(text,index,False)})
-        self.assertEqual(uri_key(definition['uri']),uri_key(uri(library/'src/lib.cx')))
+        self.assertEqual(uri_key(definition['uri']),uri_key(uri(library/'src/lib.agni')))
         self.assertEqual(definition['range']['start'],{'line':2,'character':7})
         # A non-entry module of the package is analyzed in the same project context.
         client.open(helper,helper_text)
@@ -1309,7 +1309,7 @@ class LspTests(unittest.TestCase):
         # main loads helper, so opening it re-analyzes main; consume that publish first.
         self.assertEqual(client.diagnostics(main)['diagnostics'],[])
         # Without a lock the project needs preparation: single-file analysis with a note.
-        lock_name='clynx.lock' if (app/'clynx.lock').is_file() else 'crux.lock'
+        lock_name='agni.lock' if (app/'agni.lock').is_file() else 'crux.lock'
         (app/lock_name).unlink()
         client.notify('textDocument/didSave',{'textDocument':{'uri':uri(main)}})
         degraded=client.diagnostics(main)
@@ -1332,12 +1332,12 @@ class LspTests(unittest.TestCase):
                   'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
-        (self.root/'vortex-common/src/lib.cx').write_text(lib_text)
+        (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
         text=('module main;\nimport vortex_common;\n\nstruct Mine {\n    m: i32;\n}\n\n'
               'fn main(): i32 {\n    let at = vortex_common::origin();\n    let mine = Mine { m: 1 };\n'
               '    if (vortex_common::value() == 42) {\n        return vortex_common::take(at, mine.m);\n'
               '    }\n    //BODY\n    return 1;\n}\n')
-        main=self.root/'vortex-packer/src/main.cx'
+        main=self.root/'vortex-packer/src/main.agni'
         main.write_text(text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,text)
@@ -1394,8 +1394,8 @@ class LspTests(unittest.TestCase):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
         lib_text=('module lib;\n\npub struct Point {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n')
-        (self.root/'vortex-common/src/lib.cx').write_text(lib_text)
-        main=self.root/'vortex-packer/src/main.cx'
+        (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
+        main=self.root/'vortex-packer/src/main.agni'
         for fragment,detail in (('let r = vortex_common::|;','vortex-common::lib::Point'),
                                 ('let r = at.|;','x'),('let r = |;','vortex-common::lib::Point')):
             with self.subTest(completion=fragment):
@@ -1415,7 +1415,7 @@ class LspTests(unittest.TestCase):
     def test_type_completion_without_module_header_is_empty_not_an_error(self):
         # No `module` line and no imports: the type-slot probe has no insertion point.
         text='fn main(): i32 {\n    let x: \n    return 1;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(path,text)
         result=client.result('textDocument/completion',{'textDocument':{'uri':uri(path)},
@@ -1435,14 +1435,14 @@ class LspTests(unittest.TestCase):
                   'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
-        (self.root/'vortex-common/src/lib.cx').write_text(lib_text)
+        (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
         # Not imported by the app, so opening it leaves the app's analysis fresh.
         extra_text='module extra;\nimport lib;\n\npub fn probe(): lib::Point {\n    return lib::origin();\n}\n//TAIL\n'
-        extra=self.root/'vortex-common/src/extra.cx'
+        extra=self.root/'vortex-common/src/extra.agni'
         extra.write_text(extra_text)
         text=('module main;\nimport vortex_common;\n\nfn main(): i32 {\n'
               '    let at = vortex_common::origin();\n    return vortex_common::take(at, 1);\n}\n')
-        main=self.root/'vortex-packer/src/main.cx'
+        main=self.root/'vortex-packer/src/main.agni'
         main.write_text(text)
         client=self.client(options={'crux':{'testing':True}})
         def hover(path,source,needle):
@@ -1475,7 +1475,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_reserved_std_root_overlay(self):
-        path = self.root / 'main.cx'
+        path = self.root / 'main.agni'
         client = self.client()
         client.open(path, 'module app; fn main() {}')
         self.assertEqual(errors(client.diagnostics(path)), [])
@@ -1492,7 +1492,7 @@ class LspTests(unittest.TestCase):
         # privileges: StringView.from_utf8_unchecked (D556) once failed E0110 there, leaving the
         # whole call without hover or definition.
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        path=stdlib/'std'/'string'/'utf8.cx'
+        path=stdlib/'std'/'string'/'utf8.agni'
         text=path.read_text(encoding='utf-8')
         client=self.client(folders=[stdlib])
         client.open(path,text)
@@ -1514,7 +1514,7 @@ class LspTests(unittest.TestCase):
         # sv-std3 (sv-std2d debt row): inside shipped std, `@runtime::lang_item("StringView")` on
         # any struct but the leaf's `ref struct StringView` is E0801 (an overlay, disk untouched).
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        path=stdlib/'std'/'string'/'view.cx'
+        path=stdlib/'std'/'string'/'view.agni'
         text=(path.read_text(encoding='utf-8').replace('\r\n','\n')+
               '\n@runtime::lang_item("StringView")\npub ref struct Other {\n    data: Slice<u8>;\n}\n')
         client=self.client(folders=[stdlib])
@@ -1526,7 +1526,7 @@ class LspTests(unittest.TestCase):
 
     def test_lang_item_requires_marker_in_shipped_home(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'atomic.cx'
+        path = stdlib / 'std' / 'atomic.agni'
         text = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, text.replace('@runtime::lang_item("Atomic")', ''))
@@ -1537,7 +1537,7 @@ class LspTests(unittest.TestCase):
 
     def test_literal_leaf_without_declaration_has_no_fallback(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'string' / 'view.cx'
+        path = stdlib / 'std' / 'string' / 'view.agni'
         client = self.client(folders=[stdlib])
         client.open(path, 'module std::string::view; pub fn f() { let text = "abc"; }')
         diagnostics = errors(client.diagnostics(path))
@@ -1552,7 +1552,7 @@ class LspTests(unittest.TestCase):
                               ('flags', ('Flags',)), ('test', ('Bencher',)),
                               ('math/linalg', ('Vec3A', 'Mat3'))]:
             with self.subTest(module=module):
-                path = stdlib / 'std' / (module + '.cx')
+                path = stdlib / 'std' / (module + '.agni')
                 source = path.read_text(encoding='utf-8')
                 edited = source
                 for name in names:
@@ -1570,8 +1570,8 @@ class LspTests(unittest.TestCase):
                 self.assertEqual(client.stop(), 0)
 
     def test_simd_shadowing_follows_editor_changes(self):
-        main = self.write('main.cx', 'module main; fn main() {}')
-        self.write('types.cx', 'module types; pub struct Simd<T, const N: usize> { pub lane: T; }')
+        main = self.write('main.agni', 'module main; fn main() {}')
+        self.write('types.agni', 'module types; pub struct Simd<T, const N: usize> { pub lane: T; }')
         client = self.client()
         ordinary = ('module main; import types as simd; '
                     'fn use_it(v: simd::Simd<bool, 4>): bool { return v.lane; } fn main() {}')
@@ -1589,8 +1589,8 @@ class LspTests(unittest.TestCase):
         if platform.machine().lower() not in ('x86_64', 'amd64'):
             self.skipTest('x86-64 host only')
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'arch' / 'x86_64.cx'
-        caller = stdlib / 'std' / 'test.cx'
+        path = stdlib / 'std' / 'arch' / 'x86_64.agni'
+        caller = stdlib / 'std' / 'test.agni'
         source = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, source)
@@ -1613,8 +1613,8 @@ class LspTests(unittest.TestCase):
 
     def test_fast_math_overlay_rebinds(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'math' / 'fast.cx'
-        caller = stdlib / 'std' / 'test.cx'
+        path = stdlib / 'std' / 'math' / 'fast.agni'
+        caller = stdlib / 'std' / 'test.agni'
         source = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, source)
@@ -1635,7 +1635,7 @@ class LspTests(unittest.TestCase):
 
     def test_bencher_requires_c_layout(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'test.cx'
+        path = stdlib / 'std' / 'test.agni'
         source = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, source.replace('pub c struct Bencher', 'pub struct Bencher'))
@@ -1652,14 +1652,14 @@ class LspTests(unittest.TestCase):
         # synthetic import without supplying the required declaration.
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
         client = self.client(folders=[stdlib])
-        cell = stdlib / 'std' / 'cell.cx'
+        cell = stdlib / 'std' / 'cell.agni'
         client.open(cell, 'module std::cell; pub struct Cell<T: Copy> { pub start: T; pub end: T; }')
         self.assertEqual(errors(client.diagnostics(cell, 1)), [])
-        ops = stdlib / 'std' / 'ops.cx'
+        ops = stdlib / 'std' / 'ops.agni'
         client.open(ops, 'module std::ops; pub import std::cell::Cell as Range; '
                          'pub import std::cell::Cell as RangeInclusive;')
         self.assertEqual(errors(client.diagnostics(ops, 1)), [])
-        path = stdlib / 'std' / 'test.cx'
+        path = stdlib / 'std' / 'test.agni'
         for version, (name, dots) in enumerate([('Range', '..'), ('RangeInclusive', '..=')], 1):
             text = f'module std::test; fn local() {{ let value = 1{dots}2; }}'
             if version == 1:
@@ -1676,7 +1676,7 @@ class LspTests(unittest.TestCase):
         # A partial editor buffer can still include the compiler operation
         # before the user restores its result declaration.
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'reflect.cx'
+        path = stdlib / 'std' / 'reflect.agni'
         client = self.client(folders=[stdlib])
         for version, (fn, role) in enumerate([('type_id', 'TypeId'), ('layout_id', 'LayoutId')], 1):
             text = ('module std::reflect;\n'
@@ -1694,7 +1694,7 @@ class LspTests(unittest.TestCase):
 
     def test_reflect_wrapper_roles_rebind(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'reflect.cx'
+        path = stdlib / 'std' / 'reflect.agni'
         client = self.client(folders=[stdlib])
         source = path.read_text(encoding='utf-8')
         edited = re.sub(r'@runtime::lang_item\("Reflect\w+"\)', '', source)
@@ -1729,7 +1729,7 @@ class LspTests(unittest.TestCase):
 
     def test_interface_lang_item_checks_marker_and_arity(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'ops.cx'
+        path = stdlib / 'std' / 'ops.agni'
         client = self.client(folders=[stdlib])
         text = 'module std::ops;\npub interface Add<Rhs = Self> {}\n'
         client.open(path, text)
@@ -1748,7 +1748,7 @@ class LspTests(unittest.TestCase):
 
     def test_enum_lang_item_disallows_struct_role(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'atomic.cx'
+        path = stdlib / 'std' / 'atomic.agni'
         text = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, text.replace('lang_item("MemoryOrder")', 'lang_item("Atomic")'))
@@ -1759,7 +1759,7 @@ class LspTests(unittest.TestCase):
 
     def test_runtime_builtin_rejects_wrong_shipped_module(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'atomic.cx'
+        path = stdlib / 'std' / 'atomic.agni'
         text = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         client.open(path, text + '\n@runtime::builtin\npub fn size_of<T>(): usize;\n')
@@ -1770,7 +1770,7 @@ class LspTests(unittest.TestCase):
 
     def test_local_atomic_fences_bind_only_marked_declarations(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'atomic.cx'
+        path = stdlib / 'std' / 'atomic.agni'
         text = path.read_text(encoding='utf-8')
         client = self.client(folders=[stdlib])
         body = '\nfn local_fences() { fence(.acquire); compiler_fence(.release); }\n'
@@ -1791,7 +1791,7 @@ class LspTests(unittest.TestCase):
         # Overlay the real module without any builtin markers. Unmarked functions
         # follow ordinary union-default borrow rules (borrowing every ref input).
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
-        path = stdlib / 'std' / 'reflect.cx'
+        path = stdlib / 'std' / 'reflect.agni'
         names = ('reflect_field_annotation', 'reflect_type_annotation',
                  'reflect_variant_annotation', 'fn_annotation')
         text = 'module std::reflect;\n' + ''.join(
@@ -1813,7 +1813,7 @@ class LspTests(unittest.TestCase):
         # a static-text loan like `type_name<T>()`: the body is checked (E0205). Old code: no
         # errors. An overlay, disk untouched.
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        path=stdlib/'std'/'reflect.cx'
+        path=stdlib/'std'/'reflect.agni'
         body=('\nstruct ZapNode {\n    pub items: ArrayList<u8>;\n    pub flag: bool;\n}\n'
               'fn ZapNode.flagged(self: Self): Self {\n    var n = move self;\n'
               '    n.flag = true;\n    return move n;\n}\n'
@@ -1848,13 +1848,13 @@ class LspTests(unittest.TestCase):
 
     def test_text_method_hint_reads_open_std_string(self):
         # sv-std3 (sv-std2d review): the D779 import hint asks the loader's SourceProvider, so an
-        # open std/string.cx defining a new StringView method answers before the disk file.
+        # open std/string.agni defining a new StringView method answers before the disk file.
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        std_string=stdlib/'std'/'string.cx'
+        std_string=stdlib/'std'/'string.agni'
         overlay=(std_string.read_text(encoding='utf-8').replace('\r\n','\n')+
                  '\npub fn StringView.zap_sv3(self: Self): bool {\n    return true;\n}\n')
         text='module main;\n\nfn main(): i32 {\n    return "ab".zap_sv3() as i32;\n}\n'
-        main=self.write('hint.cx',text)
+        main=self.write('hint.agni',text)
         client=self.client()
         client.open(std_string,overlay)
         client.open(main,text)
@@ -1865,17 +1865,17 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_slice_method_hint_nested_bound(self):
-        # sa-5 (sv-std3 review nit): an open std/slice.cx member with a nested owner bound
+        # sa-5 (sv-std3 review nit): an open std/slice.agni member with a nested owner bound
         # (`<T: Foo<U>>`) still gets the hint (the generics skip balances angle brackets).
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        std_slice=stdlib/'std'/'slice.cx'
+        std_slice=stdlib/'std'/'slice.agni'
         overlay=(std_slice.read_text(encoding='utf-8').replace('\r\n','\n')+
                  '\npub fn Slice<T: ops::Eq<T>>.zap_sa5(self: Self): bool {\n    return true;\n}\n')
         client=self.client()
         client.open(std_slice,overlay)
         text=('module main;\n\nfn main(): i32 {\n    let xs: u32[1] = [1];\n'
               '    let s: Slice<u32> = &xs;\n    return s.zap_sa5() as i32;\n}\n')
-        main=self.write('nested.cx',text)
+        main=self.write('nested.agni',text)
         client.open(main,text)
         published=errors(client.diagnostics(main))
         self.assertEqual([d['code'] for d in published],['E0102'],published)
@@ -1887,7 +1887,7 @@ class LspTests(unittest.TestCase):
         # s1-9b4 (sa-5 review nit): the '>' of a `->` inside an owner bound (`<F: Fn(T) -> U>`,
         # text mid-edit or Rust-style) closes no generics, so the member still gets the hint.
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
-        std_slice=stdlib/'std'/'slice.cx'
+        std_slice=stdlib/'std'/'slice.agni'
         overlay=(std_slice.read_text(encoding='utf-8').replace('\r\n','\n')+
                  '\npub fn Slice<T, F: Fn(T) -> bool>.zap_arrow(self: Self): bool {\n'
                  '    return true;\n}\n')
@@ -1895,7 +1895,7 @@ class LspTests(unittest.TestCase):
         client.open(std_slice,overlay)
         text=('module main;\n\nfn main(): i32 {\n    let xs: u32[1] = [1];\n'
               '    let s: Slice<u32> = &xs;\n    return s.zap_arrow() as i32;\n}\n')
-        main=self.write('arrow.cx',text)
+        main=self.write('arrow.agni',text)
         client.open(main,text)
         published=errors(client.diagnostics(main))
         self.assertEqual([d['code'] for d in published],['E0102'],published)
@@ -1904,7 +1904,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_non_ascii_path(self):
-        path=self.root/'数é'/'main.cx'
+        path=self.root/'数é'/'main.agni'
         path.parent.mkdir()
         text='module main;\nfn main(): i32 { return 0; }\n'
         path.write_text(text)
@@ -1950,8 +1950,8 @@ class LspTests(unittest.TestCase):
                      '    //BODY\n    return total + g.level + c.width + pt.x;\n}\n')
 
     def completion_client(self,snippets=True,env=None,prewarm=None,folders=False):
-        self.write('shapes/geometry.cx',self.COMPLETION_LIBRARY)
-        path=self.write('main.cx',self.COMPLETION_MAIN)
+        self.write('shapes/geometry.agni',self.COMPLETION_LIBRARY)
+        path=self.write('main.agni',self.COMPLETION_MAIN)
         capabilities={'textDocument':{'completion':{'completionItem':{'snippetSupport':snippets}}}}
         client=self.raw_client(env)
         crux={'testing':True} if prewarm is None else {'testing':True,'prewarm':prewarm}
@@ -2028,10 +2028,10 @@ class LspTests(unittest.TestCase):
     def test_completion_of_statics_says_static(self):
         # HX1.5 (alias-perf nit): a static is never assignable (spec 12 rule 8), so its detail
         # says `static`, never `var` / `let`; imported (`import m::LIMIT;`) and local alike.
-        self.write('counts/store.cx','module counts::store;\n\npub static LIMIT: u32 = 7;\n')
+        self.write('counts/store.agni','module counts::store;\n\npub static LIMIT: u32 = 7;\n')
         main=('module main;\nimport counts::store::LIMIT;\n\nstatic OWN: u32 = 3;\n'
               'thread_local static SLOT: u32 = 1;\n\nfn main(): i32 {\n    //BODY\n    return 0;\n}\n')
-        path=self.write('main.cx',main)
+        path=self.write('main.agni',main)
         client=self.raw_client()
         client.result('initialize',{'processId':None,'rootUri':None,'capabilities':{},
                                     'initializationOptions':{'crux':{'testing':True}}})
@@ -2118,13 +2118,13 @@ class LspTests(unittest.TestCase):
         # R4d d3 review fix: a root recheck drops only the root's closure environments; a
         # capturing closure in a dependency keeps its `$closureN$env` struct (its checked body
         # still names it), while the root's own closure is remade on each recheck.
-        self.write('shapes/gauge.cx','module shapes::gauge;\n\npub fn bump(base: i32): i32 {\n'
+        self.write('shapes/gauge.agni','module shapes::gauge;\n\npub fn bump(base: i32): i32 {\n'
                    '    var t = 0;\n    var add = fn(v: i32) { t = t + v + base; };\n    add(1);\n'
                    '    add(2);\n    return t;\n}\n')
         main=('module main;\nimport shapes::gauge as gauge;\n\nfn main(): i32 {\n'
               '    var n = 0;\n    var step = fn() { n += 1; };\n    step();\n'
               '    //BODY\n    return gauge::bump(n);\n}\n')
-        path=self.write('main.cx',main)
+        path=self.write('main.agni',main)
         client=self.raw_client(None)
         client.result('initialize',{'processId':None,'rootUri':None,'capabilities':{},
                                     'initializationOptions':{'crux':{'testing':True}}})
@@ -2238,12 +2238,12 @@ class LspTests(unittest.TestCase):
         big='module main;\n'+''.join(f'fn g{i}(a: i32): i32 {{\n    return a + {i};\n}}\n'
                                      for i in range(5000))+'fn main() {}\n'
         small='module other;\nstruct P {\n    x: i32;\n}\nfn main() {\n    let p = P { x: 1 };\n    let r = p.x;\n}\n'
-        other=self.write('warm/other.cx',small)
-        main=self.write('warm/main.cx',big)
+        other=self.write('warm/other.agni',small)
+        main=self.write('warm/main.agni',big)
         client=self.client(options={'crux':{'testing':True,'prewarm':True}})
         client.open(other,small)
         self.assertEqual(errors(client.diagnostics(other)),[])
-        self.prewarm_kept(client,0,'other.cx never prewarmed')
+        self.prewarm_kept(client,0,'other.agni never prewarmed')
         client.open(main,big) # the active document now: its prewarm starts once its analysis is in
         self.assertEqual(errors(client.diagnostics(main)),[])
         for _ in range(int(1000*SCALE)):
@@ -2273,15 +2273,15 @@ class LspTests(unittest.TestCase):
         # D342 (C bench 7 carry): closing the active document hands the prewarm to the open
         # document active before it (old: the closed key stayed active, nothing more ran).
         client,path=self.completion_client(prewarm=True)
-        kept=self.prewarm_kept(client,0,'main.cx never prewarmed')['prewarms_kept']
-        lib=self.root/'shapes'/'geometry.cx'
+        kept=self.prewarm_kept(client,0,'main.agni never prewarmed')['prewarms_kept']
+        lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
         # Wait for the library to replace the main probe. Closing it can finish
         # the next prewarm before the client gets to send another stats request.
-        kept=self.prewarm_kept(client,kept,'geometry.cx never prewarmed')['prewarms_kept']
+        kept=self.prewarm_kept(client,kept,'geometry.agni never prewarmed')['prewarms_kept']
         client.notify('textDocument/didClose',{'textDocument':{'uri':uri(lib)}})
-        before=self.prewarm_kept(client,kept,'main.cx never prewarmed after the close')
+        before=self.prewarm_kept(client,kept,'main.agni never prewarmed after the close')
         self.complete(client,path,'    let r = pt.|;')
         after=client.result('crux/stats',{})
         self.assertEqual(after['probe_rechecks']-before['probe_rechecks'],1)
@@ -2292,12 +2292,12 @@ class LspTests(unittest.TestCase):
         # the next one off, so a stream of requests does not restart a full probe per idle gap
         # (old: one prewarm per request); a request for the prewarming document awaits it.
         client,path=self.completion_client(prewarm=True)
-        kept=self.prewarm_kept(client,0,'main.cx never prewarmed')['prewarms_kept']
-        lib=self.root/'shapes'/'geometry.cx'
+        kept=self.prewarm_kept(client,0,'main.agni never prewarmed')['prewarms_kept']
+        lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
-        kept=self.prewarm_kept(client,kept,'geometry.cx never prewarmed')['prewarms_kept']
-        # main.cx active again, without a probe base (the library's prewarm dropped it)
+        kept=self.prewarm_kept(client,kept,'geometry.agni never prewarmed')['prewarms_kept']
+        # main.agni active again, without a probe base (the library's prewarm dropped it)
         client.version+=1
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':client.version},
                                                 'contentChanges':[{'text':self.COMPLETION_MAIN}]})
@@ -2309,7 +2309,7 @@ class LspTests(unittest.TestCase):
             client.result('textDocument/completion',{'textDocument':{'uri':uri(lib)},'position':at})
         mid=client.result('crux/stats',{})
         self.assertLessEqual(mid['prewarms']-before['prewarms'],4,mid)
-        self.prewarm_kept(client,kept,'main.cx never prewarmed after the requests')
+        self.prewarm_kept(client,kept,'main.agni never prewarmed after the requests')
         self.assertEqual(client.stop(),0)
 
     def test_completion_prewarm_backoff_holds_the_workspace_build(self):
@@ -2318,15 +2318,15 @@ class LspTests(unittest.TestCase):
         # same way. Old: a build started in each idle gap of a request stream, each cancelled by
         # the next request (7 of 12 here). The index is held 1.5 s per build so every start in
         # the stream is cancelled and counted. Hold main's probes too so a fast prewarm
-        # cannot finish before the first request for geometry.cx can cancel it.
+        # cannot finish before the first request for geometry.agni can cancel it.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500',
-                                                'CRUX_INTERNAL_PROBE_STALL':'main.cx:1500'})
-        kept=self.prewarm_kept(client,0,'main.cx never prewarmed')['prewarms_kept']
-        lib=self.root/'shapes'/'geometry.cx'
+                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500',
+                                                'CRUX_INTERNAL_PROBE_STALL':'main.agni:1500'})
+        kept=self.prewarm_kept(client,0,'main.agni never prewarmed')['prewarms_kept']
+        lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
-        kept=self.prewarm_kept(client,kept,'geometry.cx never prewarmed')['prewarms_kept']
+        kept=self.prewarm_kept(client,kept,'geometry.agni never prewarmed')['prewarms_kept']
         ready=self.wait_stats(client,lambda s: s['workspace_fresh'])
         client.version+=1
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':client.version},
@@ -2349,7 +2349,7 @@ class LspTests(unittest.TestCase):
                              {'stream_ms':round(stream_ms),'allowed':allowed,**mid})
         self.assertGreater(mid['prewarms_cancelled'],before['prewarms_cancelled'],mid)
         self.assertGreater(mid['workspace_holds'],before['workspace_holds'],mid)
-        self.prewarm_kept(client,kept,'main.cx never prewarmed after the requests')
+        self.prewarm_kept(client,kept,'main.agni never prewarmed after the requests')
         self.wait_stats(client,lambda s: s['workspace_fresh'])
         self.assertEqual(client.stop(),0)
 
@@ -2359,8 +2359,8 @@ class LspTests(unittest.TestCase):
         # make_room set after cancelling a background build -> the build restarted early and
         # was cancelled again. Now the change only pushes the start later.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'})
-        lib=self.root/'shapes'/'geometry.cx'
+                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500'})
+        lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
         self.wait_stats(client,lambda s: s['workspace_fresh'])
@@ -2370,7 +2370,7 @@ class LspTests(unittest.TestCase):
         client.diagnostics(path,client.version)
         before=client.result('crux/stats',{})
         at=position(self.COMPLETION_LIBRARY,self.COMPLETION_LIBRARY.index('b.width')+2,False)
-        extra=self.root/'extra_unopened.cx'
+        extra=self.root/'extra_unopened.agni'
         for i in range(16):
             client.result('textDocument/completion',{'textDocument':{'uri':uri(lib)},'position':at})
             if i%2==1:
@@ -2385,7 +2385,7 @@ class LspTests(unittest.TestCase):
 
     def test_completion_probe_body_scope_matches_unscoped_rechecks(self):
         # D270 differential: the same chained probes with the body scope on (other bodies of the
-        # multi-body main.cx skipped) and off (every body rechecked) answer item for item alike.
+        # multi-body main.agni skipped) and off (every body rechecked) answer item for item alike.
         fragments=('    let r = |;','    let r = pt.|;','    let r = geo::|;','    let r = Kind.|;',
                    '    let x: |','    let r = Crate { | };','    let r = pt.s|um();','    let r = |;')
         def run(env):
@@ -2410,7 +2410,7 @@ class LspTests(unittest.TestCase):
         # an edit's analysis never does, so an external write without a watch event is seen by
         # the next real check, and the watch event ends the probes' trust.
         client,path=self.completion_client()
-        lib=self.root/'shapes'/'geometry.cx'
+        lib=self.root/'shapes'/'geometry.agni'
         uses=self.COMPLETION_MAIN.replace('//BODY','    total = total + geo::fresh_limit;')
         def check(text):
             client.version+=1
@@ -2438,7 +2438,7 @@ class LspTests(unittest.TestCase):
         # the repo's docs/manual exists above the file; hovering the error range explains the code.
         self.write('docs/manual/13-diagnostics.md','# stub\n')
         text='module main;\n\nfn main(): i32 {\n    let flag: i32 = true;\n    return flag;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         # D344: codeDescription only for a client that declares codeDescriptionSupport.
         plain=self.client()
         plain.open(path,text)
@@ -2467,7 +2467,7 @@ class LspTests(unittest.TestCase):
     def test_manual_link_follows_a_watched_manual_change(self):
         # D357: the manual lookup cache drops on a watched docs/manual event and republishes.
         text='module main;\n\nfn main(): i32 {\n    let flag: i32 = true;\n    return flag;\n}\n'
-        path=self.write('mw/main.cx',text)
+        path=self.write('mw/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(path,text)
@@ -2483,7 +2483,7 @@ class LspTests(unittest.TestCase):
     def test_manual_link_follows_the_disk_without_watchers(self):
         # D363: no watched files -> no cache: a manual created later links on the next publish.
         text='module main;\n\nfn main(): i32 {\n    let flag: i32 = true;\n    return flag;\n}\n'
-        path=self.write('mn/main.cx',text)
+        path=self.write('mn/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(path,text)
@@ -2501,7 +2501,7 @@ class LspTests(unittest.TestCase):
         # D366: no watchers -> the manual lookup (up to 32 stats) lives 2 s, so a run of hover
         # moves over an explained error walks the directories at most once more.
         text='module main;\n\nfn main(): i32 {\n    let flag: i32 = true;\n    return flag;\n}\n'
-        path=self.write('mh/main.cx',text)
+        path=self.write('mh/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
         client=self.client(extra={'capabilities':supports},options={'crux':{'testing':True}})
         client.open(path,text)
@@ -2519,9 +2519,9 @@ class LspTests(unittest.TestCase):
         # D365: a file under a manifest directory but outside its packages' source roots is
         # left out of the workspace index too: a workspace-index warning beside the context note.
         self.write('pk/crux.toml','[package]\nname = "pk"\nversion = "0.1.0"\n')
-        self.write('pk/src/main.cx','module main;\nfn main() {}\n')
+        self.write('pk/src/main.agni','module main;\nfn main() {}\n')
         text='module tools;\nfn main() {}\n'
-        path=self.write('pk/tools.cx',text)
+        path=self.write('pk/tools.agni',text)
         client=self.client(folders=[self.root])
         client.open(path,text)
         found=client.diagnostics(path)['diagnostics']
@@ -2535,7 +2535,7 @@ class LspTests(unittest.TestCase):
         # 'outside source roots' index warning (the graph never said so).
         self.write('pb/crux.toml','[package\nname = "pb"\n')
         text='module main;\nfn main() {}\n'
-        path=self.write('pb/src/main.cx',text)
+        path=self.write('pb/src/main.agni',text)
         client=self.client(folders=[self.root])
         client.open(path,text)
         found=client.diagnostics(path)['diagnostics']
@@ -2547,7 +2547,7 @@ class LspTests(unittest.TestCase):
         # restale, project graph resolved again); the real chapter keeps the resolved graph.
         self.write('crux.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
         text='module main;\nfn main() {}\n'
-        main=self.write('src/main.cx',text)
+        main=self.write('src/main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main,1)),[])
@@ -2594,8 +2594,8 @@ class LspTests(unittest.TestCase):
         # D272 (documents.cpp probe()): a probe held while a watched-file event arrives may have
         # read the old file, so it never becomes the next probe's base: the next completion
         # reads the changed library instead of trusting a pre-event disk view.
-        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.cx:800:1'})
-        lib=self.root/'shapes'/'geometry.cx'
+        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.agni:800:1'})
+        lib=self.root/'shapes'/'geometry.agni'
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
         text=self.COMPLETION_MAIN.replace('//BODY','    let r = geo::;')
         offset=self.COMPLETION_MAIN.index('//BODY')+len('    let r = geo::')
@@ -2622,7 +2622,7 @@ class LspTests(unittest.TestCase):
         # A probe recheck moves its base's references; one cancelled inside the recheck must put
         # them back (the root's too), so the next probe and the edit analysis's references /
         # rename still see everything. The hold is in the probe recheck only (PROBE_STALL).
-        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.cx:1500:1'})
+        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.agni:1500:1'})
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
         before=client.result('crux/stats',{})
         text=self.COMPLETION_MAIN.replace('//BODY','    let r = ;')
@@ -2700,7 +2700,7 @@ class LspTests(unittest.TestCase):
     def test_completion_is_capped(self):
         text='module main;\n\n'+''.join(f'const c{i}: i32 = {i};\n' for i in range(1500))
         text+='\nfn main(): i32 {\n    let r = c14;\n    return 0;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
@@ -2754,7 +2754,7 @@ class LspTests(unittest.TestCase):
                     'fn main(): i32 {\n    let pt = Point { x: 1, y: 2 };\n    //BODY\n    return 0;\n}\n')
 
     def signature_client(self,**initialize):
-        path=self.write('main.cx',self.SIGNATURE_MAIN)
+        path=self.write('main.agni',self.SIGNATURE_MAIN)
         client=self.client(**initialize)
         client.open(path,self.SIGNATURE_MAIN)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -2831,7 +2831,7 @@ class LspTests(unittest.TestCase):
               '    if (first) {\n        return a;\n    }\n    return b;\n}\n\n'
               'fn main(): i32 {\n    let x = Item { n: 1 };\n    let y = Item { n: 2 };\n'
               '    let r = pick(&x, &y, true);\n    //BODY\n    return r.n;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -2861,7 +2861,7 @@ class LspTests(unittest.TestCase):
               '    /// SAFETY(ffi): test fixture dereference.\n    unsafe { *p = v; }\n}\n\n'
               'fn stop(code: i32, why: bool): never {\n    while (true) {\n    }\n}\n\n'
               'fn main(): i32 {\n    //BODY\n    return 0;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.version=1
@@ -2890,7 +2890,7 @@ class LspTests(unittest.TestCase):
         # past the `params` position marks it active.
         text=('module main;\n\nfn sum(scale: i64, params xs: Slice<i64>): i64 {\n    return scale;\n}\n\n'
               'fn main(): i32 {\n    let t = sum(1, 2, 3);\n    //BODY\n    return 0;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -2934,7 +2934,7 @@ class LspTests(unittest.TestCase):
         text=('module main;\n\n/// Adds two numbers.\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\n'
               'enum Kind {\n    small,\n    large { add: i32 },\n}\n\n'
               'fn main(): i32 {\n    let k = Kind.small;\n    //BODY\n    return 0;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -2954,7 +2954,7 @@ class LspTests(unittest.TestCase):
         params=', '.join(f'p{i:05}: u8' for i in range(8000))
         text=(f'module main;\n\n/// Wide.\nfn wide({params}): i32 {{\n    return 0;\n}}\n\n'
               'fn main(): i32 {\n    return wide(1, 2);\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path) # the call has the wrong argument count: the callee still resolves
@@ -3005,7 +3005,7 @@ class LspTests(unittest.TestCase):
               '/// Real docs.\n'
               'fn real(): i32 { return 2; }\n'
               'fn main(): i32 { return plain() + real() - 3; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -3027,7 +3027,7 @@ class LspTests(unittest.TestCase):
               '}\n'
               'fn check<T: Same>(a: &T, b: &T): bool { return a.same(b); }\n'
               'fn main() {}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -3058,10 +3058,10 @@ class LspTests(unittest.TestCase):
         expected=json.loads((fixture/'expected.json').read_text())
         shift=next(item for module in expected['modules'] for item in module['items']
                    if item['id']=='geo::shift')
-        self.write('geo.cx',(fixture/'geo.cx').read_text())
-        text=(fixture/'app.cx').read_text().replace(
+        self.write('geo.agni',(fixture/'geo.agni').read_text())
+        text=(fixture/'app.agni').read_text().replace(
             'fn main() {}','fn main() {\n    let q = geo::shift(Point { x: 1, y: 2 }, 3);\n}')
-        path=self.write('app.cx',text)
+        path=self.write('app.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3097,7 +3097,7 @@ class LspTests(unittest.TestCase):
         return client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
 
     def test_folding_ranges(self):
-        path=self.write('main.cx',self.FOLDING_TEXT)
+        path=self.write('main.agni',self.FOLDING_TEXT)
         client=self.client()
         client.open(path,self.FOLDING_TEXT)
         client.diagnostics(path)
@@ -3122,7 +3122,7 @@ class LspTests(unittest.TestCase):
 
     def test_folding_ranges_are_capped(self):
         text=''.join(f'fn f{i}() {{\n    return;\n}}\n' for i in range(6000))
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
@@ -3137,7 +3137,7 @@ class LspTests(unittest.TestCase):
     def test_folding_ranges_cap_the_work_not_just_the_response(self):
         depth=500000
         text='(\n'*depth+')'*depth
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
@@ -3166,7 +3166,7 @@ class LspTests(unittest.TestCase):
 
     def test_selection_ranges(self):
         text=self.SELECTION_TEXT
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3210,7 +3210,7 @@ class LspTests(unittest.TestCase):
     def test_selection_ranges_are_bounded(self):
         depth=500
         text='fn main() {\n    let v = '+'('*depth+'7'+')'*depth+';\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3237,7 +3237,7 @@ class LspTests(unittest.TestCase):
         # (One bracket per line: a single huge line makes every position conversion O(line).)
         depth=500000
         text='(\n'*depth
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3262,7 +3262,7 @@ class LspTests(unittest.TestCase):
         # whitespace per position (was ~0.4 s per position at 4 MiB, ~12 s for 256 positions).
         blanks=4*1024*1024-16 # the largest document the server keeps (4 MiB)
         text='fn f() {('+'\n'*blanks+')}'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3286,7 +3286,7 @@ class LspTests(unittest.TestCase):
         # known frame, so selection gives the word and the document, never the frame the scan
         # happened to be in when it stopped.
         text='fn main() {\n    let v = f('+','*(2*1024*1024+64)+' tail);\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3298,7 +3298,7 @@ class LspTests(unittest.TestCase):
         # A text literal ends at the line break even after a backslash (the lexer does the same),
         # so the brackets on the next lines still fold.
         text='fn a() {\n    let s = "x\\\n    call(\n        1,\n    );\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3309,7 +3309,7 @@ class LspTests(unittest.TestCase):
 
     def test_selection_past_the_text_end_clamps_to_the_end(self):
         text='fn main() {\n    return;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3331,7 +3331,7 @@ class LspTests(unittest.TestCase):
 
     def test_request_params_are_validated(self):
         text='module main;\n\nfn main(): i32 {\n    return 0;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3379,7 +3379,7 @@ class LspTests(unittest.TestCase):
     def test_document_symbols_are_capped(self):
         text='module main;\n\n'+''.join(f'const c{i}: i32 = {i};\n' for i in range(1500))
         text+='\nfn main(): i32 {\n    return 0;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         client.diagnostics(path)
@@ -3398,7 +3398,7 @@ class LspTests(unittest.TestCase):
         # explain text appended after the capped signature).
         text=(f'module main;\n\n// unused stub: only its signature matters\nfn wide({params}): i32 {{\n'
               '    return 0;\n}\n\nfn main(): i32 {\n    return 0;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -3413,7 +3413,7 @@ class LspTests(unittest.TestCase):
 
     def test_stats_request_only_in_testing_mode(self):
         text='module main;\n\nfn main(): i32 {\n    let value = 1;\n    return value;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         plain=self.client()
         self.assertEqual(plain.request('crux/stats',{})['error']['code'],-32601)
         disabled=self.client(options={'crux':{'testing':False}})
@@ -3428,7 +3428,7 @@ class LspTests(unittest.TestCase):
                     self.assertIn('let value',client.result('textDocument/hover',at)['contents']['value'])
                 client.result('textDocument/definition',at)
                 # Only dispatched requests count: not for a document that is not open.
-                closed={'textDocument':{'uri':uri(self.root/'closed.cx')},'position':{'line':0,'character':0}}
+                closed={'textDocument':{'uri':uri(self.root/'closed.agni')},'position':{'line':0,'character':0}}
                 self.assertEqual(client.request('textDocument/hover',closed)['error']['code'],-32602)
                 stats=client.result('crux/stats',{})
                 self.assertEqual(stats['finished_analyses'],1)
@@ -3447,7 +3447,7 @@ class LspTests(unittest.TestCase):
 
     STALL_MS=2000
 
-    def stalled(self,name='main.cx',**options):
+    def stalled(self,name='main.agni',**options):
         """A client whose analysis of `name` is held for STALL_MS (CRUX_INTERNAL_ANALYSIS_STALL),
         stopping early on cancellation: the analysis outlasts any request round trip whatever the
         build configuration or machine speed."""
@@ -3475,12 +3475,12 @@ class LspTests(unittest.TestCase):
     def test_generic_result_requirements_follow_edits(self):
         good="module util; pub fn finish<T>(x: T) { discard move x; }\n"
         bad=good.replace("discard move x;","")
-        util=self.write("util.cx",bad)
-        self.write("relay.cx","module relay; import util; "
+        util=self.write("util.agni",bad)
+        self.write("relay.agni","module relay; import util; "
                    "pub fn relay<U>(x: U) { util::finish(move x); }\n")
         plain="module main; import relay; fn main() { relay::relay(1); }\n"
         result=plain.replace("relay(1)","relay<Result<i32, i32>>(ok(1))")
-        main=self.write("main.cx",plain)
+        main=self.write("main.agni",plain)
         client=self.client()
         client.open(util,bad)
         self.assertEqual(errors(client.diagnostics(util,1)),[])
@@ -3510,10 +3510,10 @@ fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
 pub fn wrap<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
 """
         good=bad.replace("let t = make<R, F>(move f);","let t = f();")
-        util=self.write("store.cx",bad)
+        util=self.write("store.agni",bad)
         empty="module main; import store; fn main() { store::wrap(fn() {}); }\n"
         value=empty.replace("fn() {}","fn(): i32 => 42")
-        main=self.write("main.cx",value)
+        main=self.write("main.agni",value)
         client=self.client()
         client.open(util,bad)
         self.assertEqual(errors(client.diagnostics(util,1)),[])
@@ -3554,13 +3554,13 @@ type B.Inner = S;
 pub fn take<I: Get>(x: &I) { discard x.get(); }
 """
         bad=good.replace("discard x.get();","let y = x.get();")
-        util=self.write("util.cx",bad)
-        self.write("relay.cx","module relay; import util; "
+        util=self.write("util.agni",bad)
+        self.write("relay.agni","module relay; import util; "
                    "pub fn relay<T: util::Outer>(x: &T.Inner) { util::take(x); }\n")
         plain=("module main; import util; import relay; "
                "fn main() { let x = util::N{}; relay::relay<util::A>(&x); }\n")
         result=plain.replace("util::N","util::S").replace("util::A","util::B")
-        main=self.write("main.cx",plain)
+        main=self.write("main.agni",plain)
         client=self.client()
         client.open(util,bad)
         self.assertEqual(errors(client.diagnostics(util,1)),[])
@@ -3584,8 +3584,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_hover_answers_during_a_long_dependent_analysis(self):
         # D212: the worker analyzes; the main thread answers from finished snapshots meanwhile.
-        util=self.write('util.cx',self.UTIL_TEXT)
-        main=self.root/'main.cx'
+        util=self.write('util.agni',self.UTIL_TEXT)
+        main=self.root/'main.agni'
         client=self.stalled(options={'crux':{'testing':True}})
         client.open(util,self.UTIL_TEXT)
         client.diagnostics(util,1)
@@ -3612,8 +3612,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_request_on_another_document_preempts_a_background_job_and_reruns_it(self):
         # D240: a request that needs the worker for document X cancels a running background job of
         # document Y and leaves Y stale; Y's analysis runs again afterwards and republishes.
-        util=self.write('util.cx',self.UTIL_TEXT)
-        main=self.root/'main.cx'
+        util=self.write('util.agni',self.UTIL_TEXT)
+        main=self.root/'main.agni'
         client=self.stalled(options={'crux':{'testing':True}})
         client.open(util,self.UTIL_TEXT)
         client.diagnostics(util,1)
@@ -3643,8 +3643,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_superseded_analysis_stops_early(self):
         # D212: an edit cancels the running analysis of the older version at a declaration
         # boundary; only the newest version finishes and publishes.
-        self.write('util.cx',self.UTIL_TEXT)
-        main=self.root/'main.cx'
+        self.write('util.agni',self.UTIL_TEXT)
+        main=self.root/'main.agni'
         text=self.long_text()
         client=self.stalled(options={'crux':{'testing':True}})
         client.open(main,text)
@@ -3664,8 +3664,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_cancelled_request_stops_waiting_for_its_analysis(self):
         # D212: a request waits for its own version's analysis; a cancellation ends the wait at
         # once, while the analysis itself goes on and publishes.
-        self.write('util.cx',self.UTIL_TEXT)
-        main=self.root/'main.cx'
+        self.write('util.agni',self.UTIL_TEXT)
+        main=self.root/'main.agni'
         text=self.long_text()
         client=self.stalled()
         client.open(main,text)
@@ -3692,7 +3692,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
-        main=self.root/'vortex-packer/src/main.cx'
+        main=self.root/'vortex-packer/src/main.agni'
         text=main.read_text()
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,text)
@@ -3721,15 +3721,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(changes=str(changes)[:40]):
                 client.notify('workspace/didChangeWatchedFiles',{'changes':changes})
                 client.diagnostics(main,version)
-        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':5},7,{'uri':'http://x/y.cx'}]})
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':5},7,{'uri':'http://x/y.agni'}]})
         client.alive()
         self.assertEqual(client.stop(),0)
 
     def test_context_cache_sees_entry_changes_without_watchers(self):
-        # D239: resolution also reads which default entry exists (src/main.cx over src/lib.cx);
+        # D239: resolution also reads which default entry exists (src/main.agni over src/lib.agni);
         # the cache stamps that, and didSave (the fallback for clients without watchers) forgets it.
         self.write('crux.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
-        lib=self.write('src/lib.cx','module lib;\npub fn value(): i32 { return 1; }\n')
+        lib=self.write('src/lib.agni','module lib;\npub fn value(): i32 { return 1; }\n')
         text=lib.read_text()
         client=self.client(options={'crux':{'testing':True}})
         client.open(lib,text)
@@ -3739,13 +3739,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.change(client,lib,2,text+'\n')
         client.diagnostics(lib,2)
         self.assertEqual(resolutions(),1,'an edit reuses the resolved graph')
-        # The default entry moves to src/main.cx: the stamp sees the new file, no event needed.
-        self.write('src/main.cx','module main;\nfn main(): i32 { return 0; }\n')
+        # The default entry moves to src/main.agni: the stamp sees the new file, no event needed.
+        self.write('src/main.agni','module main;\nfn main(): i32 { return 0; }\n')
         self.change(client,lib,3,text+'\n\n')
         client.diagnostics(lib,3)
         self.assertEqual(resolutions(),2,'a created default entry re-resolves')
         # Editing the entry on disk is not what resolution reads: no new resolution from the stamp.
-        self.write('src/main.cx','module main;\nfn main(): i32 { return 1; }\n')
+        self.write('src/main.agni','module main;\nfn main(): i32 { return 1; }\n')
         self.change(client,lib,4,text+'\n\n\n')
         client.diagnostics(lib,4)
         self.assertEqual(resolutions(),2,'entry contents stay out of the stamp')
@@ -3756,9 +3756,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_watched_source_change_restales_its_importers(self):
-        util=self.write('util.cx',self.UTIL_TEXT)
-        main=self.write('main.cx','module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
-        other=self.write('other.cx','module other;\nfn main(): i32 { return 0; }\n')
+        util=self.write('util.agni',self.UTIL_TEXT)
+        main=self.write('main.agni','module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
+        other=self.write('other.agni','module other;\nfn main(): i32 { return 0; }\n')
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,main.read_text())
         client.open(other,other.read_text())
@@ -3773,18 +3773,18 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_watched_source_change_keeps_project_contexts(self):
-        # D239: a `.cx` change restales its importers only; resolution never reads source
+        # D239: a `.agni` change restales its importers only; resolution never reads source
         # contents, so the cached package graph stays. A manifest change still re-resolves.
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
-        main=self.root/'vortex-packer/src/main.cx'
+        main=self.root/'vortex-packer/src/main.agni'
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,main.read_text())
         self.assertEqual(errors(client.diagnostics(main,1)),[])
         resolutions=lambda: client.result('crux/stats',{})['project_resolutions']
         self.assertEqual(resolutions(),1)
-        source=next(p for p in (self.root/'vortex-common').rglob('*.cx'))
+        source=next(p for p in (self.root/'vortex-common').rglob('*.agni'))
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(source),'type':2}]})
         self.assertEqual(errors(client.diagnostics(main,1)),[],'the importer re-analyzes')
         self.assertEqual(resolutions(),1,'a source change keeps the resolved graph')
@@ -3798,10 +3798,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_own_edit_preempts_a_background_job_of_another_document(self):
         # D240: an edit of document X cancels a running background analysis of an unrelated
         # document Y at once (as a request on X would); Y stays stale and runs again after X.
-        self.write('util.cx',self.UTIL_TEXT)
-        main=self.write('main.cx',self.long_text())
+        self.write('util.agni',self.UTIL_TEXT)
+        main=self.write('main.agni',self.long_text())
         other_text='module other;\nfn main(): i32 { return 0; }\n'
-        other=self.write('other.cx',other_text)
+        other=self.write('other.agni',other_text)
         client=self.stalled(options={'crux':{'testing':True}})
         client.open(main,main.read_text())
         client.open(other,other_text)
@@ -3829,7 +3829,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         registration=request['params']['registrations'][0]
         self.assertEqual(registration['method'],'workspace/didChangeWatchedFiles')
         self.assertEqual([w['globPattern'] for w in registration['registerOptions']['watchers']],
-                         ['**/*.cx','**/clynx.toml','**/clynx.lock','**/crux.toml','**/crux.lock','**/docs/manual/13-diagnostics.md'])
+                         ['**/*.agni','**/*.cx','**/agni.toml','**/agni.lock','**/crux.toml','**/crux.lock','**/docs/manual/13-diagnostics.md'])
         client.send({'jsonrpc':'2.0','id':request['id'],'result':None})
         client.alive()
         plain=self.client()
@@ -3867,15 +3867,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
         subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
-                        str(app/('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')),
+                        str(app/('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')),
                         '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         files={
-            library/'src/lib.cx':'module lib;\n\npub fn answer(): i32 {\n    return helper();\n}\n'
+            library/'src/lib.agni':'module lib;\n\npub fn answer(): i32 {\n    return helper();\n}\n'
                                  'fn helper(): i32 {\n    return 42;\n}\n',
-            app/'src/helper.cx':'module helper;\nimport shared::answer as reply;\n\n'
+            app/'src/helper.agni':'module helper;\nimport shared::answer as reply;\n\n'
                                 'pub fn twice(): i32 {\n    return reply() * 2;\n}\n'
                                 'fn helper(): i32 {\n    return 1;\n}\n',
-            app/'src/main.cx':'module main;\nimport shared;\nimport helper;\n\n'
+            app/'src/main.agni':'module main;\nimport shared;\nimport helper;\n\n'
                               'fn main(): i32 {\n    return helper::twice() + shared::answer();\n}\n',
         }
         for path,text in files.items(): path.write_text(text)
@@ -3883,7 +3883,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_references_cross_packages_with_alias_identities(self):
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'; helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         client.open(lib,files[lib])
         self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
@@ -3914,9 +3914,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_module_name_off_its_path_warns_it_is_not_indexed(self):
         # D361: a standalone file the workspace index skips (module name vs path) says so.
         bad_text='module tools::util;\npub fn u() {}\nfn main() {}\n'
-        bad=self.write('tools/helpers.cx',bad_text)
+        bad=self.write('tools/helpers.agni',bad_text)
         good_text='module tools::kit;\nfn main() {}\n'
-        good=self.write('tools/kit.cx',good_text)
+        good=self.write('tools/kit.agni',good_text)
         client=self.client(folders=[self.root])
         client.open(bad,bad_text)
         found=client.diagnostics(bad)['diagnostics']
@@ -3934,10 +3934,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(other.stop(),0)
 
     def test_workspace_indexes_a_local_module_named_like_a_dependency(self):
-        # Bug carry R3c.3: app/src/shared.cx next to the `shared` dependency was resolved as the
+        # Bug carry R3c.3: app/src/shared.agni next to the `shared` dependency was resolved as the
         # dependency by the synthetic workspace import, so the local module was never indexed.
         app,library,files=self.packages()
-        self.write('app/src/shared.cx','module shared;\npub fn local_only(): i32 { return 3; }\n')
+        self.write('app/src/shared.agni','module shared;\npub fn local_only(): i32 { return 3; }\n')
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         names=lambda query: {s['name'] for s in client.result('workspace/symbol',{'query':query})}
         self.assertEqual(names('local_only'),{'local_only'})
@@ -3948,11 +3948,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D246 debt: no watchers -> didSave of a file that is not open, and didClose of an open
         # file whose disk text differs from its last overlay, rebuild the index from disk.
         app,library,files=self.packages()
-        extra=self.write('app/src/extra.cx','module extra;\npub fn first_name(): i32 { return 1; }\n')
+        extra=self.write('app/src/extra.agni','module extra;\npub fn first_name(): i32 { return 1; }\n')
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         names=lambda query: {s['name'] for s in client.result('workspace/symbol',{'query':query})}
         self.assertEqual(names('first_name'),{'first_name'})
-        self.write('app/src/extra.cx','module extra;\npub fn saved_name(): i32 { return 1; }\n')
+        self.write('app/src/extra.agni','module extra;\npub fn saved_name(): i32 { return 1; }\n')
         client.notify('textDocument/didSave',{'textDocument':{'uri':uri(extra)}})
         self.assertEqual(names('saved_name'),{'saved_name'})
         self.assertEqual(names('first_name'),set())
@@ -3960,7 +3960,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client.open(extra,overlay)
         client.diagnostics(extra)
         self.assertEqual(names('overlay_name'),{'overlay_name'})
-        self.write('app/src/extra.cx','module extra;\npub fn closed_name(): i32 { return 1; }\n')
+        self.write('app/src/extra.agni','module extra;\npub fn closed_name(): i32 { return 1; }\n')
         client.notify('textDocument/didClose',{'textDocument':{'uri':uri(extra)}})
         self.assertEqual(names('closed_name'),{'closed_name'})
         self.assertEqual(names('overlay_name'),set())
@@ -3973,7 +3973,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         app,library,files=self.packages()
         outside=Path(tempfile.mkdtemp(prefix='crux-lsp-outside-'))
         self.addCleanup(shutil.rmtree,outside,True)
-        (outside/'leak.cx').write_text('module leak;\npub fn answer_outside(): i32 { return 0; }\n')
+        (outside/'leak.agni').write_text('module leak;\npub fn answer_outside(): i32 { return 0; }\n')
         link=self.root/'linked'
         if os.name=='nt':
             subprocess.run(['cmd','/c','mklink','/J',str(link),str(outside)],check=True,
@@ -3981,7 +3981,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         else:
             os.symlink(outside,link,target_is_directory=True)
         self.addCleanup(os.rmdir if os.name=='nt' else os.unlink,link) # runs before the rmtree
-        self.assertTrue((link/'leak.cx').exists())
+        self.assertTrue((link/'leak.agni').exists())
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         names={s['name'] for s in client.result('workspace/symbol',{'query':'answer'})}
         self.assertIn('answer',names)
@@ -3990,10 +3990,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_workspace_symbols_match_rank_and_bound_the_query(self):
         app,library,files=self.packages()
-        self.write('loose/tools.cx','module tools;\npub struct Answerer { value: i32; }\n'
+        self.write('loose/tools.agni','module tools;\npub struct Answerer { value: i32; }\n'
                                     'pub enum Mode { Answering, Idle }\n')
-        self.write('.hidden/secret.cx','module secret;\npub fn answer_hidden(): i32 { return 0; }\n')
-        self.write('loose/broken.cx','module broken;\nfn answer_broken( {\n')
+        self.write('.hidden/secret.agni','module secret;\npub fn answer_hidden(): i32 { return 0; }\n')
+        self.write('loose/broken.agni','module broken;\nfn answer_broken( {\n')
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         result=client.result('workspace/symbol',{'query':'answer'})
         names=[(s['name'],s['containerName'],s['kind']) for s in result]
@@ -4003,7 +4003,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertNotIn('answer_hidden',[n for n,_,_ in names])   # hidden directory
         self.assertNotIn('answer_broken',[n for n,_,_ in names])   # did not parse
         location=result[0]['location']
-        self.assertEqual(uri_key(location['uri']),uri_key(uri(library/'src/lib.cx')))
+        self.assertEqual(uri_key(location['uri']),uri_key(uri(library/'src/lib.agni')))
         self.assertEqual(location['range']['start'],{'line':2,'character':7})
         helpers=client.result('workspace/symbol',{'query':'HELPER'})
         self.assertEqual(sorted((s['name'],s['containerName']) for s in helpers),
@@ -4014,13 +4014,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(response['error']['code'],-32602,response)
         self.assertEqual(client.result('workspace/symbol',{'query':'y'*256}),[])
         # A new file on disk joins the index after the watched-file event.
-        added=self.write('loose/extra.cx','module extra;\npub fn answer_extra(): i32 { return 0; }\n')
+        added=self.write('loose/extra.agni','module extra;\npub fn answer_extra(): i32 { return 0; }\n')
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(added),'type':1}]})
         self.assertIn('answer_extra',[s['name'] for s in client.result('workspace/symbol',{'query':'answer'})])
         self.assertEqual(client.stop(),0)
 
     def test_workspace_symbols_are_capped(self):
-        self.write('many.cx','module many;\n'+''.join(f'fn f{i}(): i32 {{ return {i}; }}\n' for i in range(1100)))
+        self.write('many.agni','module many;\n'+''.join(f'fn f{i}(): i32 {{ return {i}; }}\n' for i in range(1100)))
         client=self.client(folders=[self.root],options={'crux':{'testing':True}})
         result=client.result('workspace/symbol',{'query':'f'})
         self.assertEqual(len(result),1000)
@@ -4033,7 +4033,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_references_are_capped(self):
         count=100001
         text='module many;\nfn f(): i32 { return 0; }\nfn main(): i32 {\n'+'    f();\n'*count+'    return 0;\n}\n'
-        path=self.write('many.cx',text)
+        path=self.write('many.agni',text)
         client=self.client(options={'crux':{'testing':True}})   # no folders: the document alone
         client.open(path,text)
         client.diagnostics(path)
@@ -4045,10 +4045,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_document_highlight_is_the_documents_own_sites(self):
-        util=self.write('util.cx','module util;\npub fn value(): i32 { return 1; }\n')
+        util=self.write('util.agni','module util;\npub fn value(): i32 { return 1; }\n')
         text='module main;\nimport util::value as v;\n\nfn main(): i32 {\n    let value = v();\n'\
              '    return value + v();\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(folders=[self.root])
         client.open(path,text)
         self.assertEqual(client.diagnostics(path)['diagnostics'],[])
@@ -4072,10 +4072,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D246: the index serves only the open versions it read; an edit shifting util's
         # declaration makes the next request rebuild (a held background build is cancelled).
         util_text='module util;\npub fn value(): i32 { return 1; }\n'
-        util=self.write('util.cx',util_text)
+        util=self.write('util.agni',util_text)
         text='module main;\nimport util;\n\nfn main(): i32 {\n    return util::value() + util::value();\n}\n'
-        path=self.write('main.cx',text)
-        client=self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'},
+        path=self.write('main.agni',text)
+        client=self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500'},
                            folders=[self.root],options={'crux':{'testing':True}})
         client.open(util,util_text)
         client.diagnostics(util)
@@ -4099,7 +4099,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_workspace_folders_null_indexes_nothing(self):
         # Bug carry R3c.3: `workspaceFolders: null` (no folder open) fell back to rootUri.
-        self.write('a/alpha.cx','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
+        self.write('a/alpha.agni','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
         none=self.client(options={'crux':{'testing':True}},
                          extra={'workspaceFolders':None,'rootUri':uri(self.root/'a')})
         self.assertEqual(none.result('workspace/symbol',{'query':'alpha'}),[])
@@ -4110,7 +4110,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(legacy.stop(),0)
 
     def test_workspace_folders_come_and_go(self):
-        self.write('a/alpha.cx','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
+        self.write('a/alpha.agni','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
         many=[self.root/f'f{i}' for i in range(70)]
         for folder in many: folder.mkdir()
         client=self.client(folders=many,options={'crux':{'testing':True}})
@@ -4139,10 +4139,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_navigation_through_pub_import_facade(self):
         # R5.3d: a re-exported name resolves to the defining declaration for definition, hover
         # and rename (the facade holds no copy).
-        util=self.write('util.cx','module util;\npub fn value(): i32 { return 1; }\n')
-        self.write('facade.cx','module facade;\npub import util::value;\n')
+        util=self.write('util.agni','module util;\npub fn value(): i32 { return 1; }\n')
+        self.write('facade.agni','module facade;\npub import util::value;\n')
         text='module main;\nimport facade::value;\nfn main(): i32 { return value(); }\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(folders=[self.root])
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4153,7 +4153,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         hover=client.result('textDocument/hover',{'textDocument':{'uri':uri(main)},'position':at})
         self.assertIn('fn value',json.dumps(hover))
         changes=self.edits(self.rename(client,main,text,'value()','amount'))
-        self.assertEqual(set(changes),{uri_key(uri(self.root/name)) for name in ('util.cx','facade.cx','main.cx')},changes)
+        self.assertEqual(set(changes),{uri_key(uri(self.root/name)) for name in ('util.agni','facade.agni','main.agni')},changes)
         self.assertEqual(client.stop(),0)
 
     def edits(self,response):
@@ -4174,7 +4174,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_rename_cross_module_alias_and_collisions(self):
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'; helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root])
         client.open(lib,files[lib],version=7)
         self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
@@ -4188,7 +4188,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(got,{uri_key(uri(lib)):(7,{site(lib,'answer')},{'reckon'}),
                               uri_key(uri(helper)):(None,{site(helper,'answer')},{'reckon'}),
                               uri_key(uri(main)):(None,{site(main,'answer')},{'reckon'})})
-        # Collisions in an affected file: lib's private `helper`, helper.cx's `twice`.
+        # Collisions in an affected file: lib's private `helper`, helper.agni's `twice`.
         self.refused(self.rename(client,lib,files[lib],'answer','helper'),"'helper' already names")
         self.refused(self.rename(client,lib,files[lib],'answer','twice'),"'twice' already names")
         # Through the alias: only the binding and its uses in this module.
@@ -4217,7 +4217,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # `import shared::answer as reply` resolve into lib, so renaming helper's `twice` to
         # `answer` captures nothing; an unaliased symbol import still binds `answer` -> refused.
         app,library,files=self.packages()
-        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root])
         client.open(helper,files[helper])
         self.assertEqual(client.diagnostics(helper)['diagnostics'],[])
@@ -4231,11 +4231,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Batch 17 review BUG: a word just before `import` (a comment line, a block comment on
         # the same line) must not hide the symbol import -> still refused.
         version=3
-        # Batch 19 review BUG: a `/*` inside a line comment (`// src/*.cx`) opens no block comment.
+        # Batch 19 review BUG: a `/*` inside a line comment (`// src/*.agni`) opens no block comment.
         # c-debt-batch5 (batch4 "rename hang"): the version steps before the assert, so one failed
         # subtest no longer resends its version (didChange ignored as not newer) and stalls every
         # later wait for TIMEOUT; recheck refuses a stale version at once.
-        for above in ('// helpers\n','/* uses shared */ ','// src/*.cx\n'):
+        for above in ('// helpers\n','/* uses shared */ ','// src/*.agni\n'):
             with self.subTest(above=above):
                 text=bare.replace('import shared::answer;',above+'import shared::answer;')
                 version+=1
@@ -4285,7 +4285,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # import) drops its uses from the workspace index. An unrelated checking error keeps the
         # rename working; a caller with the load error refuses it instead of editing a subset.
         app,library,files=self.packages()
-        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        helper=app/'src/helper.agni'; main=app/'src/main.agni'
         site=lambda path,needle: self.at(path,files[path],needle)[1:]
         client=self.client(folders=[self.root])
         client.open(helper,files[helper])
@@ -4313,14 +4313,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         library_text=('module shapes::geometry;\n\npub const limit: i32 = 7;\n\n'
                       'pub struct Holder {\n    pub width: i32;\n}\n\n'
                       'pub fn Holder.area(self: &Holder): i32 {\n    return self.width;\n}\n')
-        library=self.write('shapes/geometry.cx',library_text)
+        library=self.write('shapes/geometry.agni',library_text)
         text=('module main;\nimport shapes::geometry as geo;\n\n'
               'enum Kind {\n    small,\n    large,\n}\n\n'
               'fn pick(kind: Kind): i32 {\n    return match kind {\n        .small => 0,\n'
               '        .large => 1,\n    };\n}\n\n'
               'fn main(): i32 {\n    let b = geo::Holder { width: geo::limit };\n'
               '    return b.width + b.area() + pick(Kind.large);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(folders=[self.root])
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4343,7 +4343,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # starts, so `const LIMIT` after twice() was inside twice's item and its `BASE` use read
         # as a collision for renaming twice's local `a` to `BASE`.
         app,library,files=self.packages()
-        helper=app/'src/helper.cx'
+        helper=app/'src/helper.agni'
         text=('module helper;\nimport shared::answer as reply;\n\nconst BASE: i32 = 2;\n'
               'pub fn twice(): i32 {\n    let a = 1;\n    return reply() * 2 + a;\n}\n'
               'const LIMIT: i32 = BASE;\n'
@@ -4362,7 +4362,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_rename_locals_respect_shadowing(self):
         text=('module main;\n\nfn other(): i32 {\n    let y = 2;\n    return y;\n}\n\n'
               'fn main(): i32 {\n    let x = 1;\n    let z = 3;\n    return x + z + other();\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client(folders=[self.root])
         client.open(path,text)
         self.assertEqual(client.diagnostics(path)['diagnostics'],[])
@@ -4379,7 +4379,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_rename_uses_open_versions_and_stays_in_the_folders(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         # Only app is a folder: `shared` (a path dependency) is outside it.
         client=self.client(folders=[app])
         client.open(main,files[main])
@@ -4389,33 +4389,33 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         edited=files[main].replace('fn main(): i32 {','fn main(): i32 {\n    let n = helper::twice();')
         self.change(client,main,2,edited)
         got=self.edits(self.rename(client,main,edited,'twice','double'))
-        helper=app/'src/helper.cx'
+        helper=app/'src/helper.agni'
         self.assertEqual(got,{uri_key(uri(main)):(2,{self.at(main,edited,'twice')[1:],
                                                      self.at(main,edited,'twice',1)[1:]},{'double'}),
                               uri_key(uri(helper)):(None,{self.at(helper,files[helper],'twice')[1:]},{'double'})})
         self.assertEqual(client.stop(),0)
 
     def test_rename_refuses_an_edit_site_outside_the_folders(self):
-        # The declaration (shared/src/extra.cx) is open, so editable, but the library entry
-        # lib.cx (unopened, outside the only folder `app`) holds a use: refused whole.
+        # The declaration (shared/src/extra.agni) is open, so editable, but the library entry
+        # lib.agni (unopened, outside the only folder `app`) holds a use: refused whole.
         app,library,files=self.packages()
-        extra=library/'src/extra.cx'
+        extra=library/'src/extra.agni'
         extra_text='module extra;\n\npub fn more(): i32 {\n    return 1;\n}\n'
         extra.write_text(extra_text)
-        lib=library/'src/lib.cx'
+        lib=library/'src/lib.agni'
         lib.write_text('module lib;\nimport extra;\n\npub fn answer(): i32 {\n    return extra::more();\n}\n')
         client=self.client(folders=[app])
         client.open(extra,extra_text)
         self.assertEqual(client.diagnostics(extra)['diagnostics'],[])
         response=self.rename(client,extra,extra_text,'more','plenty')
         self.refused(response,'outside the workspace folders')
-        self.assertIn('lib.cx',response['error']['message'])
+        self.assertIn('lib.agni',response['error']['message'])
         self.assertNotIn('declared outside',response['error']['message'])
         self.assertEqual(client.stop(),0)
 
     def test_rename_refuses_builtin_type_names(self):
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'
+        lib=library/'src/lib.agni'
         client=self.client(folders=[self.root])
         client.open(lib,files[lib])
         self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
@@ -4439,7 +4439,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                                 {'workspace':{'symbol':{}},'textDocument':{}}),
                          {'workspace':{'workspaceEdit':{'documentChanges':True},'symbol':{}},'textDocument':{}})
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'
+        lib=library/'src/lib.agni'
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
         client=self.client(folders=[self.root],extra={'capabilities':supports})
         client.open(lib,files[lib])
@@ -4449,7 +4449,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_rename_answers_changes_without_document_changes_support(self):
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'; helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root],document_changes=False)
         client.open(lib,files[lib],version=7)
         self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
@@ -4478,7 +4478,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertGreaterEqual(uses,cap)
         body=''.join(f'fn g{i}(): i32 {{\n    var x = 0;\n{line*lines_per_fn}    return x;\n}}\n' for i in range(fns))
         text='module main;\n\nfn f(): i32 {\n    return 1;\n}\n'+body
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4503,9 +4503,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_semantic_tokens_cover_the_prefix_of_a_target_annotated_import(self):
         # The import span starts at its `@target(...)` annotation: the prefix scan starts at
         # the `import` keyword, not the span start.
-        self.write('shapes/geometry.cx',self.FEATURE_LIBRARY)
+        self.write('shapes/geometry.agni',self.FEATURE_LIBRARY)
         text='module main;\n@target::os("linux") import shapes::geometry;\nfn main() {}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -4517,7 +4517,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for spelled in ('import /* import */ shapes::geometry;','import shapes /*x*/ ::geometry;'):
             with self.subTest(spelled=spelled):
                 other=f'module main;\n{spelled}\nfn main() {{}}\n'
-                second=self.write('other.cx',other)
+                second=self.write('other.agni',other)
                 client.open(second,other)
                 client.diagnostics(second)
                 full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(second)}})
@@ -4531,7 +4531,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # and completion intact; the operators themselves get no token / hover.
         text=('module main;\n\nfn main(): i32 {\n    var a: u8 = 250;\n    let b: u8 = 9;\n'
               '    a +%= b;\n    let c = a +% b -% b *% b;\n    return c as i32;\n}\n')
-        main=self.write('wrap.cx',text)
+        main=self.write('wrap.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4554,9 +4554,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_full_golden(self):
-        self.write('shapes/geometry.cx',self.FEATURE_LIBRARY)
+        self.write('shapes/geometry.agni',self.FEATURE_LIBRARY)
         text=self.FEATURE_MAIN
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         provider=client.capabilities['semanticTokensProvider']
         self.assertEqual(provider['legend']['tokenModifiers'],
@@ -4614,7 +4614,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_semantic_tokens_delta_matches_full_after_an_edit(self):
         text='module main;\n\nfn add(a: i32, b: i32): i32 {\n    var total = a;\n    total = total + b;\n'\
              '    return total;\n}\n\nfn main(): i32 {\n    return add(1, 2);\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4651,7 +4651,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         def render():
             return head+''.join(extra)+'fn main(): i32 {\n'+''.join(body)+'    return total;\n}\n'
         text=render()
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4686,7 +4686,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # on its line sits at the encoding's units, in utf-16 (default) and utf-8.
         text=('module main;\n\nfn main(): i32 {\n    let s = 1; /* é\U0001F600 */ let total = s;\n'
               '    /* é\U0001F600 */ return total;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         for encoding in ('utf-16','utf-8'):
             with self.subTest(encoding=encoding):
                 client=self.client(encodings=[encoding])
@@ -4711,7 +4711,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # counted + announced once per response; None = the real bounds.hpp cap.
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         crux={'testing':True} if cap is None else {'testing':True,'semanticTokenCap':cap}
         client=self.client(options={'crux':crux})
         client.open(main,text)
@@ -4773,7 +4773,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_inlay_hints_types_parameters_and_borrow_sources(self):
         text=self.HINT_MAIN
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         self.assertEqual(client.capabilities['inlayHintProvider'],{'resolveProvider':False})
         client.open(main,text)
@@ -4810,7 +4810,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nfn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
               'fn main(): i32 {\n    let s = "\U0001F600é"; let v = add(1, 2);\n'
               '    return v;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4839,16 +4839,16 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    return 0;\n'
             '}\n'
         )
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         got=client.result('textDocument/inlayHint',{'textDocument':{'uri':uri(main)},
             'range':{'start':position(text,0,False),'end':position(text,len(text),False)}})
         labels={h['label']:h['position'] for h in got}
-        self.assertEqual(labels.get('at: main.cx:9'),position(text,text.index('here()') + 5,False),got)
-        self.assertEqual(labels.get(', at: main.cx:11'),position(text,text.index('"door")') + 6,False),got)
-        self.assertNotIn(', at: main.cx:12',labels,got)
+        self.assertEqual(labels.get('at: main.agni:9'),position(text,text.index('here()') + 5,False),got)
+        self.assertEqual(labels.get(', at: main.agni:11'),position(text,text.index('"door")') + 6,False),got)
+        self.assertNotIn(', at: main.agni:12',labels,got)
         self.assertEqual(client.stop(),0)
 
     def test_inlay_hints_cut_at_the_cap(self):
@@ -4858,7 +4858,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         body=''.join(f'    let v{i} = add(1, 2);\n' for i in range(1700))
         text=('module main;\n\nfn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
               'fn main(): i32 {\n'+body+'    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4879,7 +4879,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         body=''.join(f'    var v{i}: i32 = add({i}, {i});\n' for i in range(300))
         text=('module main;\n\nfn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
               'fn main(): i32 {\n'+body+'    return add(\n        1,\n        2);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'testing':True}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4899,8 +4899,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # gets the hints of every argument that starts inside it, at each level.
         text=('module main;\n\nfn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
               'fn main(): i32 {\n    return add(1, add(2, add(3, 4)));\n}\n')
-        main=self.write('main.cx',text)
-        client=self.client(options={'crux':{'inlayHints':{'bindingTypes':False}}})
+        main=self.write('main.agni',text)
+        client=self.client(options={'agni':{'inlayHints':{'bindingTypes':False}}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         labels=lambda needle: [(h[0],h[2][:1]) for h in self.hints(client,main,text,text.index(needle))]
@@ -4916,8 +4916,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn Inventory.pick(self: &Inventory, slot: i32): i32 {\n    return self.selected + slot;\n}\n\n'
               'fn main(): i32 {\n    let inv = Inventory { selected: 40 };\n'
               '    return Inventory.pick(&inv, 2) + inv.pick(3);\n}\n')
-        main=self.write('main.cx',text)
-        client=self.client(options={'crux':{'inlayHints':{'bindingTypes':False}}})
+        main=self.write('main.agni',text)
+        client=self.client(options={'agni':{'inlayHints':{'bindingTypes':False}}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         self.assertEqual(self.hints(client,main,text),[
@@ -4932,7 +4932,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 caps={'workspace':{'inlayHint':{'refreshSupport':support}}}
                 client=self.client(extra={'capabilities':caps})
                 client.notify('workspace/didChangeConfiguration',
-                              {'settings':{'crux.inlayHints.bindingTypes':False}})
+                              {'settings':{'agni.inlayHints.bindingTypes':False}})
                 client.alive()
                 refreshes=[m for m in client.seen if m.get('method')=='workspace/inlayHint/refresh']
                 self.assertEqual(len(refreshes),1 if support else 0)
@@ -4941,24 +4941,24 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_inlay_hint_settings_round_trip(self):
         text=self.HINT_MAIN
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         # VS Code declares the three switches the server reads (D221: all on by default).
         package=json.loads((Path(__file__).resolve().parents[1]/'editors/vscode/package.json').read_text())
         properties=package['contributes']['configuration']['properties']
         for key in ('bindingTypes','parameterNames','borrowSources','moves'):
-            self.assertIs(properties['crux.inlayHints.'+key]['default'],True)
+            self.assertIs(properties['agni.inlayHints.'+key]['default'],True)
         # initializationOptions as the extensions send them: nested `crux.inlayHints`.
-        client=self.client(options={'crux':{'inlayHints':{'parameterNames':False,'borrowSources':False}}})
+        client=self.client(options={'agni':{'inlayHints':{'parameterNames':False,'borrowSources':False}}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         self.assertEqual({h[1] for h in self.hints(client,main,text)},{1})
         self.assertNotIn('from value',[h[0] for h in self.hints(client,main,text)])
         # didChangeConfiguration: flat keys too; unnamed switches keep their value.
         client.notify('workspace/didChangeConfiguration',
-                      {'settings':{'crux.inlayHints.bindingTypes':False,'crux.inlayHints.borrowSources':True}})
+                      {'settings':{'agni.inlayHints.bindingTypes':False,'agni.inlayHints.borrowSources':True}})
         self.assertEqual([h[0] for h in self.hints(client,main,text)],['from value'])
         client.notify('workspace/didChangeConfiguration',
-                      {'settings':{'crux':{'inlayHints':{'parameterNames':True}}}})
+                      {'settings':{'agni':{'inlayHints':{'parameterNames':True}}}})
         self.assertEqual(sum(h[1]==2 for h in self.hints(client,main,text)),7)
         self.assertEqual(client.stop(),0)
 
@@ -4973,7 +4973,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_move_inlay_hints_and_setting(self):
         text=self.OWNER_HEAD+('fn main(): i32 {\n    let x = new Item { value: 3 };\n    let p = Pair { a: new Item { value: 1 }, b: new Item { value: 2 } };\n'
                               '    return take(move x) + take(move p.a);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -4988,9 +4988,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual([(h['position']['line'],h['position']['character']) for h in got],
                          [(line,lines[line].index('x)')+1),(line,lines[line].index('p.a')+3)])
         self.assertIn('`x` moves here',got[0]['tooltip'])
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux.inlayHints.moves':False}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni.inlayHints.moves':False}})
         self.assertEqual(moved(),[])
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux':{'inlayHints':{'moves':True}}}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'inlayHints':{'moves':True}}}})
         self.assertEqual(len(moved()),2)
         self.assertEqual(client.stop(),0)
 
@@ -5000,7 +5000,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=self.OWNER_HEAD+('fn a(): i32 {\n    let x = new Item { value: 1 };\n    return take(move x);\n}\n\n'
                               'fn b(): i32 {\n    let y = new Item { value: 2 };\n    return take(move y);\n}\n\n'
                               'fn main(): i32 {\n    return a() + b();\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -5026,7 +5026,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def last_good_client(self,text):
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -5079,7 +5079,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_loan_region_highlight(self):
         text=self.OWNER_HEAD+('fn main(): i32 {\n    var n: i32 = 1;\n    let r = &n;\n    let a = *r;\n    let b = *r;\n'
                               '    let w = &mut n;\n    *w = a + b;\n    return n;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -5116,7 +5116,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_polish_hover_never_empty_on_a_name(self):
         text=self.POLISH
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -5137,7 +5137,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # (per-declaration recovery; hints inside the broken function itself drop until it parses:
         # history.md#hardening-debt LSP polish line).
         text=self.POLISH+'\nfn helper(): i32 {\n    return 0;\n}\n'
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -5168,7 +5168,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(fragment=fragment):
                 body=fragment.replace('|','')
                 text=self.POLISH.replace('    return total;\n','    '+body+'\n    return total;\n')
-                path=self.write('main.cx',text)
+                path=self.write('main.agni',text)
                 client=self.client()
                 client.open(path,text)
                 offset=text.index(body)+fragment.index('|')
@@ -5187,7 +5187,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                                   ('    let a = missing + 1;\n','E0100','missing')):
             with self.subTest(code=code):
                 text=self.POLISH.replace('    return total;\n',body+'    return total;\n')
-                path=self.write('main.cx',text)
+                path=self.write('main.agni',text)
                 client=self.client()
                 client.open(path,text)
                 found=[d for d in errors(client.diagnostics(path)) if d['code']==code]
@@ -5201,7 +5201,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_loan_region_highlight_spaced_mut(self):
         # `& mut n`: the cursor on `mut` still names the exclusive loan (token span, not 4 chars).
         text=self.OWNER_HEAD+('fn main(): i32 {\n    var n: i32 = 1;\n    let w = & mut n;\n    *w = 2;\n    return n;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -5239,7 +5239,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
              'E0203',[('moved here','move x')]),
         ]
-        main=self.write('related/main.cx',cases[0][0])
+        main=self.write('related/main.agni',cases[0][0])
         plain=self.client()
         plain.open(main,cases[0][0])
         self.assertNotIn('relatedInformation',errors(plain.diagnostics(main))[0])
@@ -5272,7 +5272,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         good='async fn run(r:&mut u32):u32{return await step(r);}'
         tail=' fn main(){}'
         text=head+frame_borrow+tail
-        main=self.write('async/main.cx',text)
+        main=self.write('async/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text)
@@ -5299,7 +5299,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Generic and imported `async fn` local frame borrows also pass under L10.5.
         generic=head+frame_borrow.replace('run()', 'run<T>()')+tail
         self.assertEqual(self.recheck(client,main,generic,5),[])
-        worker=self.write('async/worker.cx',head.replace('module main','module worker')+'pub '+frame_borrow)
+        worker=self.write('async/worker.agni',head.replace('module main','module worker')+'pub '+frame_borrow)
         self.assertEqual(self.recheck(client,main,'module main; import worker;'+tail,6),[])
         client.open(worker,worker.read_text())
         self.assertEqual(errors(client.diagnostics(worker)),[])
@@ -5307,7 +5307,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_structured_discard_move(self):
         text=self.OWNER_HEAD+'fn f(x:own Item){/* \U0001f600 */ discard x;}\r\nfn main(){}'
-        main=self.write('discard/main.cx',text)
+        main=self.write('discard/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text,5)
@@ -5328,9 +5328,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_structured_imported_generic_bound(self):
         lib='module lib; pub fn id<T>(v:T):T{return move v;}'
-        owner=self.write('borrowed/lib.cx',lib)
+        owner=self.write('borrowed/lib.agni',lib)
         text='module main; import lib; fn main(){let x=3;let b=lib::id(&x);}'
-        main=self.write('borrowed/main.cx',text)
+        main=self.write('borrowed/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text)
@@ -5350,7 +5350,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         body='{if(flag){return a;}return a;}'
         caller='fn main(){var x=1;var y=2;let r=pick(&x,&y,true);y=3;discard *r;}'
         text='module main;\r\n/* \U0001f600 */ '+signature+'\r\n\r\n'+body+'\r\n'+caller
-        main=self.write('sources/main.cx',text)
+        main=self.write('sources/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text,7)
@@ -5373,7 +5373,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_capturing_closure_result_recheck(self):
         text=('module main;\nfn main(){let k=1; let f=fn(x:&i32,y:&i32):&i32 from x,y '
               '{if(k==1){return x;}return y;};}\n')
-        main=self.write('closure-sources/main.cx',text)
+        main=self.write('closure-sources/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text,1)
@@ -5392,7 +5392,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_closure_bound_result_recheck(self):
         text=('module main;\nfn use<F:Fn(&i32):&i32>(f:&F,a:&i32):&i32 from a '
               '{let v=2;return f(a);}\nfn main(){}\n')
-        main=self.write('bound-result/main.cx',text)
+        main=self.write('bound-result/main.agni',text)
         client=self.client()
         client.open(main,text,1)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -5407,7 +5407,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')
-        main=self.write('generator/main.cx',text)
+        main=self.write('generator/main.agni',text)
         for supports in (False,True):
             capabilities={'textDocument':{'publishDiagnostics':{'relatedInformation':supports}}}
             client=self.client(extra={'capabilities':capabilities})
@@ -5430,9 +5430,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_structured_analysis_limits(self):
         lib=('module lib; /* \U0001f600 */ ref struct View{v:&i32;} '
              'pub fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}')
-        other=self.write('limits/lib.cx',lib)
+        other=self.write('limits/lib.agni',lib)
         text='module main;\nimport lib;\nfn main(){}'
-        main=self.write('limits/main.cx',text)
+        main=self.write('limits/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         for utf8 in (False,True):
             client=self.client(encodings=['utf-8'] if utf8 else None,extra={'capabilities':supports})
@@ -5451,7 +5451,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_proof_limits_without_related_capability(self):
         source='module main; fn main(){var x=1;let r=&x;x=2;discard r;}'
-        main=self.write('proof/main.cx',source)
+        main=self.write('proof/main.agni',source)
         client=self.client()
         client.open(main,source)
         d,=errors(client.diagnostics(main))
@@ -5479,9 +5479,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_structured_imported_return_preserves_anchor(self):
         lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
-        other=self.write('origin/lib.cx',lib)
+        other=self.write('origin/lib.agni',lib)
         text='module main;\nimport lib;\nfn main(){}\n'
-        main=self.write('origin/main.cx',text)
+        main=self.write('origin/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text)
@@ -5502,7 +5502,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
              '    return c + take(move p.a);\n','field moved here','move p.a')):
             with self.subTest(note=note):
                 text=self.OWNER_HEAD+'fn main(): i32 {\n'+body+'}\n'
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 found=errors(client.diagnostics(main))
@@ -5539,7 +5539,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # U+1F600 literal on the same line -> its edit range is in UTF-16 units and lands on `n`.
         text=('module main;\n\nfn main(): i32 {\n    let n: i32 = 7;\n'
               '    let s = "\U0001F600"; let x: u8 = n;\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d.get('code') for d in errors(client.diagnostics(main))],['E0102'])
@@ -5556,9 +5556,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_make_pub_refused_outside_roots_until_open(self):
         # c-debt-batch9 (R3c.6 row "refusal outside roots"): E0111 edits only a file inside the
-        # workspace folders or open; here the folder is the library, helper.cx is neither.
+        # workspace folders or open; here the folder is the library, helper.agni is neither.
         app,library,files=self.packages()
-        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        helper=app/'src/helper.agni'; main=app/'src/main.agni'
         text=files[main].replace('helper::twice()','helper::helper()')
         main.write_text(text)
         client=self.client(folders=[library])
@@ -5576,7 +5576,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn pick(): i32 {\n    step();\n    return 0;\n}\n\n'
               'fn take(): i32 {\n    step();\n    return 0;\n}\n\n'
               'fn main(): i32 {\n    return pick() + take();\n}\n')
-        main=self.write('ranged.cx',text)
+        main=self.write('ranged.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(len(client.diagnostics(main)['diagnostics']),2)
@@ -5598,8 +5598,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         project=self.root/'many'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
         for i in range(25):
-            (project/f'src/m{i:02}.cx').write_text(f'module m{i:02};\n\npub fn answer(): i32 {{\n    return {i};\n}}\n')
-        main=project/'src/main.cx'
+            (project/f'src/m{i:02}.agni').write_text(f'module m{i:02};\n\npub fn answer(): i32 {{\n    return {i};\n}}\n')
+        main=project/'src/main.agni'
         text='module main;\n\nfn main(): i32 {\n    return answer();\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -5616,10 +5616,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_doc_check_findings_publish_as_warnings(self):
         # D347: the open file's doc checks publish as warnings with their codes (E07xx too);
         # W0700 missing docs stays a CI lint; the imported module's doc problems stay its own.
-        self.write('docs9/util.cx','module util;\n/// U.\n/// @bogus x\npub fn u() {}\n')
+        self.write('docs9/util.agni','module util;\n/// U.\n/// @bogus x\npub fn u() {}\n')
         text=('module main;\nimport util;\n/// F.\n/// @param y none\nfn f(x: i32): i32 { return x; }\n'
               'pub fn bare() {}\n/// G.\n/// @bogus z\nfn g() {}\nfn main() { util::u(); g(); let _r = f(1); }\n')
-        main=self.write('docs9/main.cx',text)
+        main=self.write('docs9/main.agni',text)
         client=self.client()
         client.open(main,text)
         found=client.diagnostics(main,1)['diagnostics']
@@ -5645,7 +5645,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D348: a doc warning links its manual section and its range hovers the explain text.
         self.write('docsw/docs/manual/13-diagnostics.md','# stub\n')
         text='module main;\n/// G.\n/// @bogus z\nfn g() {}\nfn main() { g(); }\n'
-        path=self.write('docsw/main.cx',text)
+        path=self.write('docsw/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(path,text)
@@ -5680,7 +5680,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for i,(body,added) in enumerate(cases):
             with self.subTest(case=i):
                 text=enum+body
-                main=self.write(f'm{i}/main.cx',text)
+                main=self.write(f'm{i}/main.agni',text)
                 client=self.client()
                 self.assertEqual(client.capabilities['codeActionProvider'],{'codeActionKinds':['quickfix']})
                 client.open(main,text)
@@ -5703,7 +5703,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         statement=('fn run(step: Step): i32 {\n    match step {\n        .idle => {}\n    }\n'
                    '    return 0;\n}\n\nfn main(): i32 {\n    return run(.idle);\n}\n')
         text=enum+statement
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0310'])
@@ -5757,7 +5757,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(case=i):
                 newline='\r\n' if '\r\n' in body else '\n'
                 text=enum.replace('\n',newline)+body+'\nfn main(): i32 {\n    return area(.dot);\n}\n'.replace('\n',newline)
-                main=self.write(f'arm{i}/main.cx',text)
+                main=self.write(f'arm{i}/main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0311'])
@@ -5772,7 +5772,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for i,text in enumerate(('module main;\n\nfn main(): i32 {\n    return 0;\n}\n/* trailing note\n',
                                  'module main;\n\nfn main(): i32 {\n    return 0;\n}\n/* no newline *')):
             with self.subTest(case=i):
-                main=self.write(f'comment{i}/main.cx',text)
+                main=self.write(f'comment{i}/main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0006'])
@@ -5794,7 +5794,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for i,(text,fixed) in enumerate(((head+good_type.replace('Holder.','Holder<T>.')+good_fn+tail,head+good_type+good_fn+tail),
                                          (head+good_type+good_fn.replace('fn Holder.','fn Holder<T>.')+tail,head+good_type+good_fn+tail))):
             with self.subTest(case=i):
-                main=self.write(f'owner_params{i}/main.cx',text)
+                main=self.write(f'owner_params{i}/main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0419'])
@@ -5822,7 +5822,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 'module main;\n/// F.\nfn f(x: i32): i32 { return x; }\nfn main() { let _r = f(1); }\n'))
         for i,(code,title,text,expected) in enumerate(cases):
             with self.subTest(code=code):
-                main=self.write(f'docfix{i}/main.cx',text)
+                main=self.write(f'docfix{i}/main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],[code])
@@ -5839,7 +5839,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # the range `for`; the fixed file checks clean.
         text=('module main;\nfn main(): i32 {\n    var t = 0;\n'
               '    for (var i = 0; i < 10; i += 1) { t += i; }\n    return t;\n}\n')
-        main=self.write('countfor/main.cx',text)
+        main=self.write('countfor/main.agni',text)
         client=self.client()
         client.open(main,text)
         got_diags=client.diagnostics(main)['diagnostics']
@@ -5856,7 +5856,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D1105: W0922 on an unused flat import; the quick fix deletes its whole line.
         text=('module main;\nimport std::collection::ArrayList;\nimport std::time::Duration;\n'
               'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    let _n = xs.len(); return 0;\n}\n')
-        main=self.write('unusedimport/main.cx',text)
+        main=self.write('unusedimport/main.agni',text)
         client=self.client()
         client.open(main,text)
         got_diags=client.diagnostics(main)['diagnostics']
@@ -5872,7 +5872,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_implicit_move_return_diagnostics(self):
         head = self.OWNER_HEAD + 'fn pass(x: own Item): own Item => x;\n'
         text = head + 'fn Pair.first(self: Pair): own Item { return self.a; }\nfn main() {}\n'
-        main = self.write('return_moves/main.cx', text)
+        main = self.write('return_moves/main.agni', text)
         client = self.client()
         client.open(main, text)
         self.assertEqual(errors(client.diagnostics(main)), [])
@@ -5888,7 +5888,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # and static move errors get no action.
         text=self.OWNER_HEAD+('fn main(): i32 {\n    let x = new Item { value: 3 };\n'
                                '    return take(x);\n}\n')
-        main=self.write('move_fix/main.cx',text)
+        main=self.write('move_fix/main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0205'])
@@ -5918,7 +5918,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_reviewed_move_uses_current_snapshot(self):
         text=self.OWNER_HEAD+'fn f(x: own Item): i32 { let s = "\U0001f600"; return take(x); }\nfn main() {}\n'
-        main=self.write('reviewed_move/main.cx',text.replace('take(x)','take(move x)'))
+        main=self.write('reviewed_move/main.agni',text.replace('take(x)','take(move x)'))
         for utf8,versioned in [(False,True),(True,False)]:
             with self.subTest(utf8=utf8,versioned=versioned):
                 supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
@@ -5969,7 +5969,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # function also "Propagate error with 'try'"; scope-exit E0301 gets no fix.
         head='module main;\n\nenum Err {\n    bad,\n}\n\nfn work(): i32 fails Err {\n    return ok(1);\n}\n\n'
         safe_text=head+'fn main(): i32 {\n    work();\n    return 0;\n}\n'
-        main=self.write('result_stmt/main.cx',safe_text)
+        main=self.write('result_stmt/main.agni',safe_text)
         client=self.client()
         client.open(main,safe_text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0301'])
@@ -6016,7 +6016,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                  'return flag;','flag;',[("Wrap statement in 'unsafe { ... }'",'unsafe { ',' }')]),
             ]:
                 with self.subTest(code=code,utf8=utf8,versioned=versioned):
-                    main=self.write('reviewed_'+code+'/main.cx','module main; fn main(){}')
+                    main=self.write('reviewed_'+code+'/main.agni','module main; fn main(){}')
                     client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
                     client.open(main,text,7)
                     diagnostic,=errors(client.diagnostics(main,7))
@@ -6071,7 +6071,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             ]:
                 with self.subTest(body=body,utf8=utf8):
                     text='module main;\r\nfn main(){}\r\n'+body+'\r\n'
-                    main=self.write('mismatch/main.cx','module main; fn main(){}')
+                    main=self.write('mismatch/main.agni','module main; fn main(){}')
                     client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
                     client.open(main,text,7)
                     diagnostic,=errors(client.diagnostics(main,7))
@@ -6105,7 +6105,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # and numeric `as` casts do not offer ok/err.
         head='module main;\n\nenum Err {\n    bad,\n}\n\n'
         ok_text=head+'fn make_ok(): i32 fails Err {\n    return 42;\n}\n\nfn main(): i32 {\n    discard make_ok();\n    return 0;\n}\n'
-        main=self.write('wrap_res/main.cx',ok_text)
+        main=self.write('wrap_res/main.agni',ok_text)
         client=self.client()
         client.open(main,ok_text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0102'])
@@ -6150,7 +6150,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # shapes are skipped.
         head='module main;\n\nfn read_ref(p: &i32): i32 { return *p; }\nfn bump_ref(p: &mut i32) { *p += 1; }\n\n'
         ref_text=head+'fn main(): i32 {\n    let x: i32 = 5;\n    return read_ref(x);\n}\n'
-        main=self.write('ref_deref/main.cx',ref_text)
+        main=self.write('ref_deref/main.agni',ref_text)
         client=self.client()
         client.open(main,ref_text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0102'])
@@ -6201,7 +6201,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                    'struct Boxed impl Iter {\n    n: i32;\n}\n'
                    'fn Boxed.peek(self: &Self): i32 { return self.n; }\n'
                    'fn main(): i32 { return 0; }\n')
-        main=self.write('assoc_stubs/main.cx',list_type)
+        main=self.write('assoc_stubs/main.agni',list_type)
         client=self.client()
         client.open(main,list_type)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -6260,7 +6260,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # non-blockable errors (`&c_global` -> `&raw`) get no unsafe-wrap action.
         single=('module main;\n\nunsafe fn danger(): i32 {\n    return 1;\n}\n\n'
                 'fn main(): i32 {\n    return danger();\n}\n')
-        main=self.write('wrap_unsafe/main.cx',single)
+        main=self.write('wrap_unsafe/main.agni',single)
         client=self.client()
         client.open(main,single)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0830'])
@@ -6320,7 +6320,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Checking the root of a place can diagnose C access before the
         # enclosing borrow fails. Wrapping it still cannot produce a safe view.
         head='module main; extern C var g:i32[4]; fn main(){'
-        main=self.write('foreign_borrow/main.cx',head+'}')
+        main=self.write('foreign_borrow/main.agni',head+'}')
         client=self.client()
         client.open(main,head+'}')
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6339,7 +6339,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # W0921: redundant `as` cast warning gets "Remove redundant cast" applying warning.fix.
         text=('module main;\n\nfn id(x: i32): i32 {\n    return x as i32;\n}\n\n'
               'fn main(): i32 {\n    return id(0);\n}\n')
-        main=self.write('redundantcast/main.cx',text)
+        main=self.write('redundantcast/main.agni',text)
         client=self.client()
         client.open(main,text)
         got_diags=client.diagnostics(main)['diagnostics']
@@ -6354,7 +6354,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_let_to_var(self):
         text='module main;\n\nfn main(): i32 {\n    let total = 1;\n    total = 2;\n    return total;\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0104'])
@@ -6372,7 +6372,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_code_action_answers_changes_without_document_changes_support(self):
         # D355: as rename (D346), a client without workspaceEdit.documentChanges gets `changes`.
         text='module main;\n\nfn main(): i32 {\n    let total = 1;\n    total = 2;\n    return total;\n}\n'
-        main=self.write('nodc/main.cx',text)
+        main=self.write('nodc/main.agni',text)
         client=self.client(document_changes=False)
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0104'])
@@ -6392,7 +6392,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Bug carry R3c.6: with no imports, the line was found by text.find("module "), which hit
         # a header comment and put the import above the declaration.
         app,library,files=self.packages()
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         text='// The module entry.\nmodule main;\n\nfn main(): i32 {\n    return answer();\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -6408,7 +6408,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=first+'\r\nfn main() { var xs=ArrayList<i32>.new(); }\r\n'
         inserted='\r\nimport std::collection::ArrayList;'
         fixed=first+inserted+text[len(first):]
-        main=self.write('reviewed_import/main.cx',fixed)
+        main=self.write('reviewed_import/main.agni',fixed)
         for utf8,versioned in [(False,True),(True,False)]:
             with self.subTest(utf8=utf8,versioned=versioned):
                 client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
@@ -6441,7 +6441,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_reviewed_import_alternatives(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'; lib=library/'src/lib.cx'
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
         lib.write_text(files[lib]+'pub struct ArrayList<T> { pub value: T; }\n')
         text='module main;\nfn read(x:&ArrayList<i32>){}\nfn main(){}\n'
         main.write_text(text)
@@ -6461,7 +6461,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_workspace_import_lookup_categories(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'; lib=library/'src/lib.cx'
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
         lib.write_text(files[lib]+'pub struct Packet { pub value: i32; }\npub const Toll: i32 = 1;\n')
         text='\ufeffmodule main;\nfn main():i32{return answer();}\n'
         main.write_bytes(text.encode())
@@ -6492,9 +6492,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_reviewed_import_remains_in_dependency(self):
         lib='module lib;\npub fn f(){var xs=ArrayList<i32>.new();}\n'
-        other=self.write('import_scope/lib.cx',lib)
+        other=self.write('import_scope/lib.agni',lib)
         text='module main;\nimport lib;\nfn main(){}\n'
-        main=self.write('import_scope/main.cx',text)
+        main=self.write('import_scope/main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0100'])
@@ -6508,7 +6508,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_imports_generic_names(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'; lib=library/'src/lib.cx'
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
         lib.write_text(files[lib]+'pub struct Packet<T> { pub value: T; }\n'
                        'pub fn first<T: Copy>(x: T): T { return x; }\n')
         text=('module main;\nfn read(p: &Packet<i32>): i32 { return p.value; }\n'
@@ -6531,7 +6531,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_imports_pub_symbol_and_makes_pub(self):
         app,library,files=self.packages()
-        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root])
         # E0100: `answer` is pub in the `shared` dependency; the private `helper`s are not offered.
         text='module main;\nimport helper;\n\nfn main(): i32 {\n    return helper::twice() + answer();\n}\n'
@@ -6569,7 +6569,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 {\n'
               '    if (false) { return second; }\n    return first;\n}\n\n'
               'fn main(): i32 {\n    let a = 1; let b = 2; return *pick(&a, &b);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6598,7 +6598,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             (sig.replace('flag:bool','flag:i32'),'{return match flag { 0=>a, _=>b, };}',None),
         ]
         client=self.client()
-        main=self.write('body/main.cx','module main; fn main(){}')
+        main=self.write('body/main.agni','module main; fn main(){}')
         client.open(main,main.read_text())
         self.assertEqual(errors(client.diagnostics(main)),[])
         for i,(signature,body,wrong_from) in enumerate(cases):
@@ -6623,7 +6623,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 text=('module main; fn apply<F: Fn(&i32,&i32):&i32>(_f:F){} '
                       'fn main2(){let k=1;apply(fn(x:&i32,y:&i32):&i32 '
                       +body+');} fn main(){}')
-                main=self.write(f'closure-{supports}-{i}/main.cx',text)
+                main=self.write(f'closure-{supports}-{i}/main.agni',text)
                 client.open(main,text)
                 self.assertEqual(errors(client.diagnostics(main)),[])
                 self.assertEqual(self.actions(client,main,text),{})
@@ -6638,7 +6638,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # the body keeps the inferred `from ...` inlay hint before the comment.
         other=('module main;\n\nfn keep(value: &i32): &i32 /* k */ {\n    return value;\n}\n\n'
                'fn main(): i32 {\n    return 0;\n}\n')
-        second=self.write('other.cx',other)
+        second=self.write('other.agni',other)
         client=self.client()
         client.open(second,other)
         self.assertEqual(errors(client.diagnostics(second)),[])
@@ -6646,7 +6646,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         two=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 /* a */ {\n    if (false) { return second; }\n    return first;\n}\n\n'
              'fn take(left: &i32): &i32 // b\n{\n    return left;\n}\n\n'
              'fn main(): i32 {\n    return 0;\n}\n')
-        third=self.write('two.cx',two)
+        third=self.write('two.agni',two)
         client.open(third,two)
         self.assertEqual(errors(client.diagnostics(third)),[])
         hints=self.hints(client,third,two)
@@ -6658,7 +6658,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Review carry (D277): the E0111 module match accepts the `::` spelling of `a::b`.
         project=self.root/'nest'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        inner=project/'src/a/b.cx'; main=project/'src/main.cx'
+        inner=project/'src/a/b.agni'; main=project/'src/main.agni'
         inner.parent.mkdir(parents=True)
         inner_text='module a::b;\n\npub fn visible(): i32 {\n    return 1;\n}\n\nfn hidden(): i32 {\n    return 2;\n}\n'
         text='module main;\nimport a::b;\n\nfn main(): i32 {\n    return b::hidden() + b::visible();\n}\n'
@@ -6693,7 +6693,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for i,(result,value) in enumerate((('i32','0'),('f64','0.0'),('bool','false'),('i32?','null'))):
             with self.subTest(result=result):
                 text=f'module main;\n\nfn half(x: i32): {result} {{\n    let y = x;\n}}\n\nfn main(): i32 {{\n    return 0;\n}}\n'
-                main=self.write(f'r{i}/main.cx',text)
+                main=self.write(f'r{i}/main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0108'])
@@ -6705,7 +6705,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(self.recheck(client,main,fixed,2),[])
                 self.assertEqual(client.stop(),0)
         text='module main;\n\nstruct Holder {\n    n: i32;\n}\n\nfn make(): Holder {\n    let y = 1;\n}\n\nfn main(): i32 {\n    return 0;\n}\n'
-        main=self.write('rs/main.cx',text)
+        main=self.write('rs/main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0108'])
@@ -6714,7 +6714,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_duplicate_name_starts_rename(self):
         text='module main;\n\nfn main(): i32 {\n    let total = 1;\n    let total = 2;\n    return total;\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0101'])
@@ -6734,7 +6734,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_private_declaration_shares_a_line(self):
         app,_,_=self.packages()
-        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        helper=app/'src/helper.agni'; main=app/'src/main.agni'
         lib='module helper; pub fn visible() {} const VALUE: i32 = 3; fn hidden() {}\n'
         text='module main; import helper; fn main(): i32 { return helper::VALUE; }\n'
         helper.write_text(lib); main.write_text(text)
@@ -6755,8 +6755,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_imports_qualified_module_path(self):
         app,_,_=self.packages()
-        main=app/'src/main.cx'
-        nested=app/'src/math/inner.cx'
+        main=app/'src/main.agni'
+        nested=app/'src/math/inner.agni'
         nested.parent.mkdir()
         nested.write_text('module math::inner; pub fn answer(): i32 { return 42; }\n')
         text='module main;\nfn main(): i32 { return math::inner::answer(); }\n'
@@ -6782,8 +6782,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(decl=decl):
                 lib='module helper; '+decl+'\n'
                 text='module main; import helper; '+statement+' fn main() {}\n'
-                helper=self.write('types/helper.cx',lib)
-                main=self.write('types/main.cx',text)
+                helper=self.write('types/helper.agni',lib)
+                main=self.write('types/main.agni',text)
                 client=self.client(folders=[self.root])
                 client.open(helper,lib)
                 client.open(main,text)
@@ -6802,7 +6802,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_imports_module_for_unknown_alias(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         text='module main;\nimport shared;\n\nfn main(): i32 {\n    return helper::twice() + shared::answer();\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -6818,7 +6818,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_code_action_numeric_conversion(self):
         text=('module main;\n\nfn main(): i32 {\n    let wide: i64 = 7;\n    let a: i32 = wide;\n'
               '    let b: i32 = wide + 1;\n    return a + b;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         # A function stops at its first error: fix `a`, then `b` shows up.
@@ -6838,7 +6838,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn make(): Point {\n    return { x: 1 };\n}\n\n'
               'fn pick(shape: &Shape, count: i32): i32 {\n    return count;\n}\n\n'
               'fn main(): i32 {\n    let p = make();\n    let s: Shape = .dot;\n    let n = pick(&s, p.x);\n    return n;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         self.assertTrue(client.capabilities['typeDefinitionProvider'])
         client.open(main,text)
@@ -6863,10 +6863,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     # ----- numeric conversion across a module path (R3d.4 carry) -----
     def test_code_action_numeric_conversion_qualified_name(self):
-        self.write('wide.cx','module wide;\n\npub const WIDE: i64 = 7;\n')
+        self.write('wide.agni','module wide;\n\npub const WIDE: i64 = 7;\n')
         text=('module main;\nimport wide;\n\nfn main(): i32 {\n    let a: i32 = wide::WIDE;\n'
               '    return a;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0102'])
@@ -6890,7 +6890,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'const LETTER: char = \'a\';\n\n'
               'fn main(): i32 {\n    let m = new Mixed { flag: 1, big: 2, small: 3 };\n'
               '    let s: Shape = .dot;\n    return LIMIT;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6919,7 +6919,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nfn main(): i32 {\n    let a = \'A\';\n    let e = \'\\u{1F600}\';\n'
               '    let b: u8 = b\'z\';\n    let s = "h\\u{e9}!";\n    let r = b"G\\xFF";\n'
               '    let x: u8 = b\'\\xFF\';\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6944,7 +6944,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\nimport std::string::StringView;\nimport std::string::StringView as Text;\n\n'
               'fn size(t: StringView): usize {\n    return t.byte_len();\n}\n\n'
               'fn main(): i32 {\n    let s: Text = "ab";\n    return size(s) as i32;\n}\n')
-        main=self.write('sv.cx',text)
+        main=self.write('sv.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6962,7 +6962,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 found=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
                                     'position':position(text,index,False)})
                 found=found[0] if isinstance(found,list) else found
-                self.assertTrue(found['uri'].endswith('/std/string/view.cx'),found)
+                self.assertTrue(found['uri'].endswith('/std/string/view.agni'),found)
         self.assertEqual(client.stop(),0)
 
     def test_stringview_hover_skips_declared_names(self):
@@ -6973,7 +6973,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'struct Tag {\n    StringView: i32;\n}\n\n'
               'fn main(): i32 {\n    let t = Tag { StringView: 1 };\n    let s: Text = "ab";\n'
               '    return t.StringView + s.byte_len() as i32;\n}\n')
-        main=self.write('svd.cx',text)
+        main=self.write('svd.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6993,7 +6993,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\nimport std::string::StringView;\n\n'
               'fn size(t: std::string::StringView): usize {\n    return t.byte_len();\n}\n\n'
               'fn main(): i32 {\n    return size("ab") as i32;\n}\n')
-        main=self.write('svp.cx',text)
+        main=self.write('svp.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7012,7 +7012,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\n'
               'fn size(t: std::string::StringView): usize {\n    return t.byte_len();\n}\n\n'
               'fn main(): i32 {\n    return 0;\n}\n')
-        main=self.write('svn.cx',text)
+        main=self.write('svn.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7025,7 +7025,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # `string` semantic token per line.
         text=('module main;\n\nfn main(): i32 {\n    let r = """a "q" \\n""";\n'
               '    let m = """\n        one\n        two\n        """;\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7044,7 +7044,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Old: the `\` at byte 76 read as an escape, so the cut dropped it.
         long='"""'+'a'*73+'\\'+'b'*20+'"""'
         other=f'module main;\n\nfn main(): i32 {{\n    let w = {long};\n    return 0;\n}}\n'
-        second=self.write('other.cx',other)
+        second=self.write('other.agni',other)
         client.open(second,other)
         client.diagnostics(second)
         got=self.hover_at(client,second,other,'"""a',inside=1)['contents']['value']
@@ -7058,7 +7058,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nfn main(): i32 {\n    let s = $"he{"ll"}o {{x}}";\n'
               '    let m = $"""\n        a{"b"}\n        """;\n'
               '    let n = $"x{$"y{"z"}"}";\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7095,7 +7095,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn stop(): never {\n    while (true) {\n    }\n}\n\n'
               'fn main(): i32 {\n    var x: i32 = 1;\n    let q: const i32* = &raw x;\n'
               '    let c: char = \'a\';\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7117,7 +7117,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # `&raw;` / `&raw as T` / `&raw else` borrow a name `raw`: no keyword hover (D595).
         other=('module main;\n\nfn main(): i32 {\n    let raw = 1;\n    let r = &raw;\n'
                '    let a = &raw as &i32;\n    let e = &raw else 0;\n    return 0;\n}\n')
-        path=self.write('other.cx',other)
+        path=self.write('other.agni',other)
         client=self.client()
         client.open(path,other)
         for needle in ('raw;','raw as','raw else'):
@@ -7130,7 +7130,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # hole hovers its doc (not the outer literal).
         text=('module main;\n\nfn f(p: u8*?): i32 { return 0; }\n\n'
               'const X: i64 = 2;\n\nfn main(): i32 {\n    let s = $"v={X as i32}";\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         hover=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
@@ -7146,7 +7146,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # literal's type only, no stale / wrong fold.
         text=('module main;\n\nlet greeting: StringView = $"he{"ll"}o";\n\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertIn('E0901',[d.get('code') for d in client.diagnostics(main)['diagnostics']])
@@ -7159,7 +7159,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # hole (E0901) hovers its literal as type only.
         text=('module main;\n\nfn main(): i32 {\n    let count = 3;\n'
               '    let s = $"n={count}!";\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertIn('E0901',[d.get('code') for d in client.diagnostics(main)['diagnostics']])
@@ -7183,7 +7183,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # bounds / const type and get typeParameter tokens.
         text=('module main;\n\nfn pick<T: Hash + Eq, const N: usize>(a: i32): i32 { return a; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         codes=[d.get('code') for d in client.diagnostics(main)['diagnostics']]
@@ -7206,7 +7206,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nstruct S { T: i32; }\n// unused: only the uses of T matter\n'
               'fn id<T>(x: T, s: &S): T { let y: T = move x; let _n = s.T; return move y; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d.get('code') for d in client.diagnostics(main)['diagnostics']],[])
@@ -7228,7 +7228,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn first(p: Pair<u8, u64>): u8 { return p.a; }\n'
               'fn main(): i32 { let p = Pair<u8, u64> { a: 3, b: 4 }; let o: Opt<u8> = .none;'
               ' return first(p) as i32; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7260,7 +7260,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn first(p: Pair<u8[4], u32>): u8 { return p.a[0]; }\n'
               'fn main(): i32 { let t: Twin<u8> = Pair<u8, u8> { a: 1, b: 2 };'
               ' let p = Pair<u8[4], u32> { a: [1, 2, 3, 4], b: 5 }; return first(p) as i32; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7293,7 +7293,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'type Twin<W> = Pair<W, W>;\n'
               'fn second(p: Pair<Opt<u8>, u32>): u32 { return p.b; }\n'
               'fn main(): i32 { let b = Bytes { v: 7 }; return pull(&b) as i32; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7324,7 +7324,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-generic-methods (c-fmt-generics2 review nits): `T.Itme` (no bound declares it) hovers
         # as unknown; go-to-def on `Item` of `T.Item` lands on the bound's `type Item;`; instance
         # keys compare qualified, so `util::Opt<u8>` and `Opt<u8>` args find their own instance.
-        self.write('util.cx','module util;\npub enum Opt<E> { some { v: E }, none }\n')
+        self.write('util.agni','module util;\npub enum Opt<E> { some { v: E }, none }\n')
         text=('module main;\nimport util;\n\ninterface Source { type Item; fn get(self: &Self): Self.Item; }\n'
               'fn pull<T: Source>(s: &T): T.Item { return s.get(); }\n'
               'fn typo<T: Source>(s: &T): T.Itme { return s.get(); }\n'
@@ -7333,7 +7333,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn far(p: Pair<util::Opt<u8>, u8>): u8 { return p.b; }\n'
               'fn near(p: Pair<Opt<u8>, u8>): u8 { return p.b; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         value=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
@@ -7359,7 +7359,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # matching its `<`, not at a nested bound's `>`. Old: `Wrap<T: Show<u8>`.
         text=('module main;\n\ninterface Show { }\nstruct Wrap<T: Show<u8>> { item: T; }\n'
               'drop fn Wrap(self: &mut Self) { }\n\nfn main(): i32 {\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -7391,7 +7391,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn Pair.twice(a: A, b: B): i32 { let p = Self.make(move a, move b); return p.n * 2; }\n'
               'fn main(): i32 { let h = Holder<u8> { item: 1, n: 2 }; let t = Twin<u8>.make(3, 4);'
               ' return h.n + (t.b as i32); }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7430,7 +7430,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    let p = Pair { a: 1 as u8, b: 2 };\n'
               '    let r = Res.closed; let o = Opt<u8>.none;\n'
               '    return (b.len as i32) + (p.a as i32);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7477,7 +7477,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    /* SAFETY: one line */ unsafe {\n    }\n'
               '    a = 2; /* SAFETY: after code */ unsafe {\n    }\n'
               '    return v + w;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -7502,7 +7502,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    unsafe {\n        let n = Text.from_utf8_unchecked(view).byte_len();\n'
               '        if (n != 2) { return 1; }\n    }\n\n'
               '    unsafe {\n    }\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7518,7 +7518,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         other=('module main;\n\nfn main(): i32 {\n    var bytes: u8[2] = [72, 105];\n'
                '    /// SAFETY: doc comment only.\n    unsafe {\n'
                '        let n = bytes.from_utf8_unchecked(bytes);\n    }\n    return 0;\n}\n')
-        second=self.write('other.cx',other)
+        second=self.write('other.agni',other)
         client.open(second,other)
         client.diagnostics(second)
         self.assertIn('No `// SAFETY:` comment above it',
@@ -7532,7 +7532,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                '    //// SAFETY: plain comment.\n    unsafe {\n'
                '        let n = std::string::StringView.from_utf8_unchecked(view);\n'
                '    }\n    return 0;\n}\n')
-        path3=self.write('third.cx',third)
+        path3=self.write('third.agni',third)
         client.open(path3,third)
         client.diagnostics(path3)
         self.assertIn('Its `// SAFETY:` comment says why they hold.',
@@ -7545,7 +7545,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 '    // SAFETY: test.\n    unsafe {\n'
                 '        let n = bytes.StringView.from_utf8_unchecked(view);\n'
                 '    }\n    return 0;\n}\n')
-        path4=self.write('fourth.cx',fourth)
+        path4=self.write('fourth.agni',fourth)
         client.open(path4,fourth)
         client.diagnostics(path4)
         self.assertNotIn('Contract:',
@@ -7574,7 +7574,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nstruct Holder<T> { v: T; }\nstruct Pair<A, B> { a: A; b: B; }\n'
               'fn main(): i32 {\n    let h = Holder<u8> { v: 1 };\n'
               '    let p = Pair { a: move h, b: 2 };\n    return p.b;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7590,7 +7590,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn Pair.make(a: A, b: B): Pair<A, B> { return Pair<A, B> { a: move a, b: move b }; }\n'
               'fn main(): i32 {\n    let p = Pair<u8, u64>.make(1, 2);\n'
               '    let q = p.swap(3);\n    return q.b as i32;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7628,13 +7628,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-static-assert-ed (c-generic-methods review nits): `fn Pair.map<U>` keeps its "At this
         # call" line (name lookup strips `<U>`); `T.Item` with an imported bound hovers the bound
         # and goes to its `type Item;` in the other file (was units[0] only -> null).
-        src=self.write('src.cx','module src;\npub interface Source { type Item; fn get(self: &Self): Self.Item; }\n')
+        src=self.write('src.agni','module src;\npub interface Source { type Item; fn get(self: &Self): Self.Item; }\n')
         text=('module main;\nimport src;\n\nstruct Pair<A, B> { a: A; b: B; }\n'
               'fn Pair.map<U>(self: Self, u: U): U { return move u; }\n'
               'fn pull<T: src::Source>(s: &T): T.Item { return s.get(); }\n'
               'fn main(): i32 {\n    let p = Pair<u8, u64> { a: 1, b: 2 };\n'
               '    let n: i32 = 3;\n    return p.map(n);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7652,18 +7652,18 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-static-assert-ed review nits: a `geo::Show` bound (alias of nested `shapes::geometry`)
         # declares `T.Item` (was a `module.name + "."` compare); "Per impl" lists impls of that interface
         # only, not of a same-named `Show` in another module (was a last-segment compare).
-        geo=self.write('shapes/geometry.cx','module shapes::geometry;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
+        geo=self.write('shapes/geometry.agni','module shapes::geometry;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
                    'pub struct Holder impl Show { pub v: i32; }\n'
                    'type Holder.Item = i32;\n'
                    'pub fn Holder.get(self: &Holder): i32 { return self.v; }\n')
-        self.write('other.cx','module other;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
+        self.write('other.agni','module other;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
                    'pub struct Thing impl Show { pub v: u8; }\n'
                    'type Thing.Item = u8;\n'
                    'pub fn Thing.get(self: &Thing): u8 { return self.v; }\n')
         text=('module main;\nimport shapes::geometry as geo;\nimport other;\n\n'
               'fn pull<T: geo::Show>(s: &T): T.Item { return s.get(); }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7688,7 +7688,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    let o = memory::offset_of<Outer>(.p.b);\n'
               '    static_assert(memory::offset_of<Outer>(.c) == 8, "c offset");\n'
               '    return (n + o + sz<Pair>()) as i32;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7725,7 +7725,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn main(): i32 {\n    let o = memory::offset_of<Outer>(.p.b);\n'
               '    let bx = Holder<u8> { item: 1, n: 2 };\n'
               '    return (o as i32) + bx.score() + total(&bx);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7759,7 +7759,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn S.get(self: &S): i32 { return self.x; }\n\n'
               'fn build<T: Maker>(): i32 { return T.make(1).get() + T.Maker.make(2).get(); }\n'
               'fn main(): i32 { return build<S>(); }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7785,7 +7785,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    let r = memory::read_from<u16>(b, 1);\n'
               '    let m = memory::bytes_of_mut(&mut w);\n'
               '    return r as i32;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7799,12 +7799,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_byte_operation_hover_follows_renamed_reexports(self):
-        self.write('facade.cx', 'module facade;\n'
+        self.write('facade.agni', 'module facade;\n'
                    'pub import std::memory::transmute as bitcast;\n'
                    'pub import std::memory::transmute as cast;\n'
                    'pub import std::memory::bitcast as transmute;\n'
                    'pub import ordinary::custom as zeroed;\n')
-        self.write('ordinary.cx', 'module ordinary;\n'
+        self.write('ordinary.agni', 'module ordinary;\n'
                    '/// Ordinary implementation.\npub fn custom(v: i32): i32 { return v; }')
         text = ('module main;\nimport facade;\nfn main(): i32 {\n'
                 '    unsafe {\n'
@@ -7813,7 +7813,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 '    }\n'
                 '    let c = facade::transmute<u32>(1.0 as f32);\n'
                 '    return facade::zeroed(1);\n}\n')
-        main = self.write('main.cx', text)
+        main = self.write('main.agni', text)
         client = self.client()
         client.open(main, text)
         self.assertEqual(errors(client.diagnostics(main)), [])
@@ -7837,9 +7837,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_user_memory_module_keeps_own_hover(self):
         # c-raw-mem-ed (ed4 nit): `memory::bitcast` of a user module bound as `memory` hovers
         # the user function, not the std::memory byte-operation doc (old: std doc).
-        self.write('memory.cx','module memory;\n/// Own bitcast.\npub fn bitcast(v: i32): i32 { return v; }\n')
+        self.write('memory.agni','module memory;\n/// Own bitcast.\npub fn bitcast(v: i32): i32 { return v; }\n')
         text='module main;\nimport memory;\n\nfn main(): i32 {\n    return memory::bitcast(1);\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7865,7 +7865,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    u.write(7);\n    let p = u.as_mut_ptr();\n'
               '    var v: u32 = 0;\n    unsafe {\n        v = u.assume_init();\n    }\n'
               '    return (v as i32) + (zero<u8>() as i32);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7885,7 +7885,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\nimport std::memory;\n\n'
               'fn main(): i32 {\n    let q = memory::Un;\n'
               '    var u = memory::Uninit<u32>.new();\n    u.write(1);\n    return 0;\n}\n')
-        main=self.write('mem.cx',text)
+        main=self.write('mem.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -7907,7 +7907,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn pick<U, T: Copy + Plain>(u: U, t: T): T { return t; }\n'
               'fn main(): i32 {\n    let w = std::memory::bitcast<u32>(1.0 as f32);\n'
               '    return pick(1, w) as i32;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7931,7 +7931,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn main(): i32 {\n    var u = memory::Uninit<u32>.new();\n    u.write(7);\n'
               '    var v: u32 = 0;\n    unsafe {\n        v = u.assume_init();\n    }\n'
               '    return v as i32;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -7942,14 +7942,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'position':position(text,text.index('Uninit<u32>')+1,False)})
         self.assertIsNotNone(got)
         got=got[0] if isinstance(got,list) else got
-        # R5.3d slice 2: Uninit is defined in the leaf std/memory/core.cx (facade re-export).
-        self.assertTrue(got['uri'].endswith('memory/core.cx'),got['uri'])
+        # R5.3d slice 2: Uninit is defined in the leaf std/memory/core.agni (facade re-export).
+        self.assertTrue(got['uri'].endswith('memory/core.agni'),got['uri'])
         self.assertEqual(client.stop(),0)
 
     def test_memory_module_completion(self):
         # The facade re-exports layout queries, byte operations and raw copies alongside Uninit.
         text='module main;\nimport std::memory;\n\nfn main(): i32 {\n    let r = memory::;\n    return 0;\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         client.diagnostics(main)
@@ -7978,7 +7978,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    let c = Atomic<Flag>.new(true);\n'
               '    var x: i32 = 1;\n    let p = Atomic<i32*>.new(&raw mut x);\n'
               '    return a.load() as i32;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -8038,7 +8038,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_atomic_fence_import_definition(self):
         text = ('module main;\nimport std::atomic::fence as sync;\n'
                 'fn main() { sync(.acquire); }\n')
-        path = self.write('main.cx', text)
+        path = self.write('main.agni', text)
         client = self.client()
         client.open(path, text)
         self.assertEqual(errors(client.diagnostics(path)), [])
@@ -8046,14 +8046,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                               'position': position(text, text.index('fence') + 1, False)})
         self.assertTrue(found)
         target = found[0] if isinstance(found, list) else found
-        self.assertTrue(target['uri'].endswith('std/atomic.cx'), target)
+        self.assertTrue(target['uri'].endswith('std/atomic.agni'), target)
         self.assertEqual(client.stop(), 0)
 
     def test_memory_completion(self):
         # A recheck after editing must still offer each builtin once, including c_zeroed.
         text=('module main;\nimport std::memory;\n\n'
               'fn main(): i32 {\n    return 0;\n}\n')
-        path=self.write('main.cx',text)
+        path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -8075,7 +8075,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\nimport std::memory;\n\nstruct Pad {\n    a: u8;\n    b: u32;\n}\n\n'
               'fn z<T: Plain>(): T { return memory::zeroed<T>(); }\n\n'
               'fn main(): i32 {\n    let p = z<Pad>();\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         found=[d for d in errors(client.diagnostics(main)) if d.get('code')=='E0832']
@@ -8093,7 +8093,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'impl Label for A { fn label(self: &Self): i32 { return self.n; } }\n'
               'impl Label for B { fn label(self: &Self): i32 { return 2; } }\n\n'
               'fn main(): i32 {\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d.get('code') for d in errors(client.diagnostics(main))],['E0003','E0003'])
@@ -8106,7 +8106,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # IS1 C3: new-form twin of the test above. A requirement (its name, a bound call) goes
         # to itself + every `fn T.m` meeting it: list conformance (conformance_methods),
         # statement on a primitive (`fn u32.label`) and a foreign receiver (`fn q::Sq.label`).
-        self.write('q.cx','module q;\npub struct Sq { pub n: i32; }\n')
+        self.write('q.agni','module q;\npub struct Sq { pub n: i32; }\n')
         text=('module main;\nimport q;\n\n'
               'interface Label { fn label(self: &Self): i32; }\n'
               'struct A impl Label { n: i32; }\n'
@@ -8117,7 +8117,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn q::Sq.label(self: &q::Sq): i32 { return self.n; }\n\n'
               'fn read<T: Label>(x: &T): i32 { return x.label(); }\n'
               'fn main(): i32 {\n    let a = A { n: 2 };\n    return read(&a);\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8163,7 +8163,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn u32.get(self: &u32): u8 { return 1; }\n\n'
               'fn pull<T: Show>(s: &T): T.Item { return s.get(); }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8206,7 +8206,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # IS1 C3: after `impl` (list, statement, after a comma) the editor offers the
         # interfaces in scope (`geo::Shape` through a whole-module import) and `unsafe`; after
         # `fn S.` the unmet requirements of S's conformances first, then S's methods.
-        self.write('shapes/geometry.cx','module shapes::geometry;\n'
+        self.write('shapes/geometry.agni','module shapes::geometry;\n'
                    'pub interface Shape { fn area(self: &Self): i32; }\ninterface Hidden { }\n')
         base=('module main;\nimport shapes::geometry as geo;\n\n'
               'interface Label { fn label(self: &Self): i32; fn tag(self: &Self): i32; }\n'
@@ -8217,7 +8217,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn A.extra(self: &Self): i32 { return 2; }\n'
               '//SLOT\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',base)
+        main=self.write('main.agni',base)
         client=self.client()
         client.open(main,base)
         client.diagnostics(main)
@@ -8256,7 +8256,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'type Pad.Item = i32;\n'
               'fn Pad.get(self: &Self): i32 { return self.n; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d.get('code') for d in errors(client.diagnostics(main))],['E0412'])
@@ -8273,7 +8273,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_is1_missing_requirement_imported_interface(self):
-        self.write('shapes/drawing.cx',
+        self.write('shapes/drawing.agni',
                    'module shapes::drawing; pub interface Draw<T> { fn draw(self: &Self, v: T); }\n')
         for use,bound in [('shapes::drawing::Draw as Paint','Paint'),
                           ('shapes::drawing as art','art::Draw')]:
@@ -8282,7 +8282,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 text=('module main;\nimport '+use+';\n'
                       'interface Draw { fn draw(self: &Self); }\n'
                       'struct Pad impl '+bound+'<u8> { n: u8; }\nfn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8293,7 +8293,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_stub_qualifies_foreign_types_before_generic_substitution(self):
-        self.write('helper.cx','module helper; pub struct V { pub x:i32; } '
+        self.write('helper.agni','module helper; pub struct V { pub x:i32; } '
                    'pub interface Draw<T> { fn draw(self: &Self, v: V, local: T); }\n')
         for imports,bound,spelling in [
                 ('import helper as h;', 'h::Draw', 'h::V'),
@@ -8302,7 +8302,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(imports=imports):
                 text=('module main; '+imports+' struct V { pub y:i32; } '
                       'struct Pad impl '+bound+'<V> { n:u8; } fn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8317,7 +8317,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_stub_keeps_caller_paths_and_from_names(self):
-        self.write('dep.cx','module dep; pub struct T {pub x: i32;}\n')
+        self.write('dep.agni','module dep; pub struct T {pub x: i32;}\n')
         for decl,imports,bound,signature,body in [
                 ('import dep::T as V; pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}',
                  'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(self: &Pad, v: d::T, local: u8)', ''),
@@ -8328,10 +8328,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 ('pub interface Draw<T> {fn draw(self: &Self, T: &T): &T from T;}',
                  '', 'h::Draw<i32>', 'fn Pad.draw(self: &Pad, T: &i32): &i32 from T', 'return T;')]:
             with self.subTest(decl=decl):
-                self.write('helper.cx','module helper; '+decl+'\n')
+                self.write('helper.agni','module helper; '+decl+'\n')
                 text=('module main; '+imports+' import helper as h; struct Pad impl '+bound+
                       ' {n:u8;} fn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client(folders=[self.root])
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8343,7 +8343,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_stub_nested_arguments_and_owner_scope(self):
-        self.write('helper.cx','module helper; pub struct V {pub n:u8;} '
+        self.write('helper.agni','module helper; pub struct V {pub n:u8;} '
                    'pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}\n')
         for imports,decl,signature in [
                 ('import helper as h;', 'struct Pad impl h::Draw<Box<u8>> { n:u8; }',
@@ -8355,7 +8355,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                  'struct Pad<A> impl Paint<A> { n:A; }', None)]:
             with self.subTest(decl=decl):
                 text=('module main; '+imports+' struct Box<T> { n:T; } '+decl+' fn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8369,7 +8369,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_imported_requirement_members(self):
-        self.write('helper.cx','module helper; pub type Count = i32; '
+        self.write('helper.agni','module helper; pub type Count = i32; '
                    'pub interface Draw { type Val; const WIDTH: Count; '
                    'fn draw(self: &Self, width: Count); }\n')
         for imports,bound,visible in [
@@ -8379,7 +8379,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(imports=imports):
                 text=('module main; '+imports+' type Count = bool; '
                       'struct Pad impl '+bound+' {n:u8;} fn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8401,7 +8401,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_imported_constant_scalar_uses_resolved_alias(self):
-        self.write('dep.cx','module dep; pub type Switch = bool;\n')
+        self.write('dep.agni','module dep; pub type Switch = bool;\n')
         for head,typename,imports,spelling in [
                 ('pub type Count = i32;', 'Count', '', 'h::Count = 0'),
                 ('', 'i32?', '', 'i32? = null'),
@@ -8423,11 +8423,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 ('type Count = i32;', 'Count', '', None),
                 ('pub struct Count { n:i32; }', 'Count', '', None)]:
             with self.subTest(head=head,typename=typename):
-                self.write('helper.cx','module helper; '+head+
+                self.write('helper.agni','module helper; '+head+
                            ' pub interface Draw {const WIDTH: '+typename+';}\n')
                 text=('module main; import helper as h; '+imports+
                       ' struct Pad impl h::Draw {n:u8;} fn main() {}\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8441,11 +8441,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(client.stop(),0)
 
     def test_is1_optional_const_needs_a_visible_alias(self):
-        self.write('helper.cx','module helper; pub type Count = i32?; '
+        self.write('helper.agni','module helper; pub type Count = i32?; '
                    'pub interface Draw { const WIDTH: Count; }\n')
         text=('module main; import helper::Draw as Paint; type Count = i32?; '
               'struct Pad impl Paint {n:u8;} fn main() {}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
@@ -8460,7 +8460,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'interface Hash { fn hash(self: &Self): u64; }\n'
               'u32 impl Hash;\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual([d.get('code') for d in errors(client.diagnostics(main))],['E0412'])
@@ -8484,7 +8484,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                       'interface Hash { fn hash(self: &Self): u64; }\n'
                       +target+' impl Hash;\n'
                       'fn main(): i32 { return 0; }\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 codes=[d.get('code') for d in errors(client.diagnostics(main))]
@@ -8497,7 +8497,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-debt-batch8 (c-debt-batch7 nits): a statement sharing its line with an earlier item
         # (`interface Hash {..} u32 impl Hash;`) got no stub (old rule: target starts its line);
         # an `a::B` path target keeps its `::` with blanks dropped.
-        self.write('a.cx','module a;\npub struct B { v: u8; }\n')
+        self.write('a.agni','module a;\npub struct B { v: u8; }\n')
         for line,stub in (('interface Hash { fn hash(self: &Self): u64; } u32 impl Hash;',
                            'Add `fn u32.hash` stub'),
                           ('interface Hash { fn hash(self: &Self): u64; }\na :: B impl Hash;',
@@ -8505,7 +8505,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(line=line):
                 text=('module main;\nimport a;\n\n'+line+'\n'
                       'fn main(): i32 { return 0; }\n')
-                main=self.write('main.cx',text)
+                main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 codes=[d.get('code') for d in errors(client.diagnostics(main))]
@@ -8525,7 +8525,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'struct Wrap<T> impl Tag<T> { v: T; }\n'
               'struct Pad impl Into<u8> { n: u8; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         # is1-a5: Wrap's `T` is in scope in its list item's arguments (was E0100).
@@ -8562,7 +8562,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'struct T impl Into<u8> { n: u8; }\n'
               'struct Pad impl Into<i64> { n: u8; }\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertIn('E0412',[d.get('code') for d in errors(client.diagnostics(main))])
@@ -8583,7 +8583,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'interface Into<T> { type T; fn f(self: &Self, v: Self.T): T; }\n'
               'struct Pad impl Into<i64> { n: u8; }\ntype Pad.T = u8;\n'
               'fn main(): i32 { return 0; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertIn('E0412',[d.get('code') for d in errors(client.diagnostics(main))])
@@ -8602,7 +8602,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'static_assert(memory::size_of<Pair>() == 4, "pair is small");\n\n'
               'fn other(n: i32): i32 {\n    static_assert(n == 1, "n fixed");\n    return n;\n}\n\n'
               'fn main(): i32 {\n    let total = 1;\n    return total;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64','testing':True}})
         client.open(main,text)
         codes=sorted(d.get('code') for d in errors(client.diagnostics(main)))
@@ -8639,7 +8639,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # The 77-byte cut of a long literal must not split `\u{1F600}` (would show `\u{1F6...`).
         literal='"'+'a'*72+'\\u{1F600}'+'b'*20+'"'
         text='module main;\n\nfn main(): i32 {\n    let s = '+literal+';\n    return 0;\n}\n'
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8653,7 +8653,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '@target::os("windows") fn pick(): i32 { return 2; }\n'
               '@target::os("windows") const FLAG: i32 = 3;\n'
               'fn main(): i32 { return pick() + FLAG; }\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8670,11 +8670,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_systems_hover_edges(self):
         # Review carry (R3d.4): imported struct, `new mod::T`, negative / aliased-bool constants,
         # a struct with no padding, `new` inside a comment is no allocation (no string literals yet).
-        self.write('geo.cx','module geo;\npub struct Pair {\n    pub a: i32;\n    pub b: i32;\n}\n')
+        self.write('geo.agni','module geo;\npub struct Pair {\n    pub a: i32;\n    pub b: i32;\n}\n')
         text=('module main;\nimport geo;\n\ntype Flag = bool;\nconst LOW: i32 = -40;\nconst ON: Flag = true;\n\n'
               'fn first(p: &geo::Pair): i32 {\n    return p.a;\n}\n\nfn main(): i32 {\n    // new geo::Pair here is a comment\n'
               '    let p = new geo::Pair { a: 1, b: 2 };\n    return LOW;\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8697,7 +8697,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nstruct Counter {\n    value: i32;\n}\n\n'
               'fn take(c: own Counter): i32 {\n    return c.value;\n}\n\n'
               'fn main(): i32 {\n    return take(new Counter { value: 1 });\n}\n')
-        main=self.write('main.cx',text)
+        main=self.write('main.agni',text)
         client=self.client(options={'crux':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -8709,7 +8709,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     # ----- auto-import completion (R3c.6, D254) -----
     def test_completion_auto_imports_pub_symbols(self):
         app,library,files=self.packages()
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         text='module main;\nimport helper;\n\nfn main(): i32 {\n    return helper::twice() + ans;\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -8742,10 +8742,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # import line lands after the module line.
         project=self.root/'slot'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        (project/'src/geo.cx').write_text('module geo;\n\npub struct Point {\n    x: i32;\n}\n\n'
+        (project/'src/geo.agni').write_text('module geo;\n\npub struct Point {\n    x: i32;\n}\n\n'
                                           'pub enum Pole {\n    north,\n    south,\n}\n\n'
                                           'pub fn pointer(): i32 {\n    return 1;\n}\n')
-        main=project/'src/main.cx'
+        main=project/'src/main.agni'
         text='module main;\n\nfn take(p: Po): i32 {\n    return 0;\n}\n\nfn main(): i32 {\n    return 0;\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -8767,9 +8767,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # type slot (old: no items at all).
         project=self.root/'slotlet'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        (project/'src/geo.cx').write_text('module geo;\n\npub struct Point {\n    x: i32;\n}\n\n'
+        (project/'src/geo.agni').write_text('module geo;\n\npub struct Point {\n    x: i32;\n}\n\n'
                                           'pub fn pointer(): i32 {\n    return 1;\n}\n')
-        main=project/'src/main.cx'
+        main=project/'src/main.agni'
         text='module main;\n\nfn main(): i32 {\n    let p: Po;\n    return 0;\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -8788,8 +8788,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         project=self.root/'wide'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
         for i in range(60):
-            (project/f'src/m{i:02}.cx').write_text(f'module m{i:02};\n\npub fn answer{i:02}(): i32 {{\n    return {i};\n}}\n')
-        main=project/'src/main.cx'
+            (project/f'src/m{i:02}.agni').write_text(f'module m{i:02};\n\npub fn answer{i:02}(): i32 {{\n    return {i};\n}}\n')
+        main=project/'src/main.agni'
         text='module main;\n\nfn main(): i32 {\n    return answer;\n}\n'
         main.write_text(text)
         client=self.client(folders=[self.root])
@@ -8807,7 +8807,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Bug carry (R3c.6 slice 2 nit): `import shared;` present -> offer `shared::answer`,
         # never a second `import shared::answer;`; an alias binds its own name.
         app,library,files=self.packages()
-        main=app/'src/main.cx'
+        main=app/'src/main.agni'
         client=self.client(folders=[self.root])
         version=1
         for header,qualified in (('import shared;\n','shared::answer'),
@@ -8833,7 +8833,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     # ----- call hierarchy (R3c.6, D254) -----
     def test_call_hierarchy_incoming_and_outgoing(self):
         app,library,files=self.packages()
-        lib=library/'src/lib.cx'; helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
         client=self.client(folders=[self.root])
         self.assertIs(client.capabilities['callHierarchyProvider'],True)
         client.open(lib,files[lib])
@@ -8855,7 +8855,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual([(c['to']['name'],uri_key(c['to']['uri'])) for c in outgoing],[('helper',uri_key(uri(lib)))])
         # `data` is never trusted, the item is re-resolved: a forged one in a file outside the
         # index answers nothing.
-        forged=dict(item,uri=uri(self.root/'elsewhere.cx'),data={'identity':'x'})
+        forged=dict(item,uri=uri(self.root/'elsewhere.agni'),data={'identity':'x'})
         self.assertEqual(client.result('callHierarchy/incomingCalls',{'item':forged}),[])
         # Outgoing from main: twice and answer, one entry each.
         main_index=files[main].index('fn main')+3
@@ -8871,7 +8871,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # 1000 incoming entries plus a showMessage naming the cut.
         project=self.root/'many'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        main=project/'src/main.cx'
+        main=project/'src/main.agni'
         callers=''.join(f'fn c{i:04}(): i32 {{\n    return target();\n}}\n\n' for i in range(1001))
         text='module main;\n\nfn target(): i32 {\n    return 1;\n}\n\n'+callers+'fn main(): i32 {\n    return 0;\n}\n'
         main.write_text(text)
@@ -8892,7 +8892,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # its call after a U+1F600 literal on the same line has a UTF-16 fromRange.
         project=self.root/'calls'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        main=project/'src/main.cx'
+        main=project/'src/main.agni'
         text=('module main;\n\nstruct Point {\n    x: i32;\n}\n\nfn Point.get(self: &Point): i32 {\n'
               '    return self.x;\n}\n\nfn main(): i32 {\n    let p = Point { x: 1 };\n'
               '    let s = "\U0001F600"; return p.get();\n}\n')
@@ -8922,7 +8922,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_l2_3_tuples_hover_and_completion(self):
         project=self.root/'tuples_lsp'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
-        main=project/'src/main.cx'
+        main=project/'src/main.agni'
         text=('module main;\n\n'
               'struct Point {\n'
               '    pub x: i32;\n'
@@ -9021,7 +9021,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    pub label: StringView = "v1";\n'
             '}\n'
         )
-        net_path = self.write('net.cx', net_text)
+        net_path = self.write('net.agni', net_text)
         main_text = (
             'module main;\n\n'
             'import net;\n\n'
@@ -9036,7 +9036,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    return p.team as i32 - 2;\n'
             '}\n'
         )
-        main_path = self.write('main.cx', main_text)
+        main_path = self.write('main.agni', main_text)
         client = self.client()
         client.open(main_path, main_text)
         self.assertEqual(errors(client.diagnostics(main_path)), [])
@@ -9056,7 +9056,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Definition on `net` in `@net::Bits` -> module net.
         mod_def = client.result('textDocument/definition', at('net::Bits', 0, 1))
         self.assertEqual(uri_key(mod_def['uri']), uri_key(uri(net_path)))
-        # Definition on `Bits` -> `struct Bits` in net.cx.
+        # Definition on `Bits` -> `struct Bits` in net.agni.
         bits_def = client.result('textDocument/definition', at('Bits { bits', 0, 1))
         self.assertEqual(uri_key(bits_def['uri']), uri_key(uri(net_path)))
         self.assertEqual(bits_def['range'], net_span('Bits'))
@@ -9101,8 +9101,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '@meta::annotation("fn")\n'
             'pub struct FnTag impl Copy {}\n'
         )
-        net_path = self.write('net.cx', net_text)
-        self.write('app/task.cx', (
+        net_path = self.write('net.agni', net_text)
+        self.write('app/task.agni', (
             'module app::task;\n'
             'pub import net::FnTag as no_share;\n'
             '@meta::annotation("fn") pub struct local impl Copy {}\n'
@@ -9154,7 +9154,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    return (fields + variants) as i32 - 5;\n'
             '}\n'
         )
-        main_path = self.write('main.cx', main_text)
+        main_path = self.write('main.agni', main_text)
         client = self.client(folders=[self.root])
         client.open(net_path, net_text, version=1)
         client.open(main_path, main_text, version=1)
@@ -9269,7 +9269,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 site(main_path, main_text, 'Bits', 2),
             }, {'BitWidth'}),
         })
-        # Also rename starting from the annotation struct declaration in net.cx.
+        # Also rename starting from the annotation struct declaration in net.agni.
         from_decl = self.edits(self.rename(client, net_path, net_text, 'Bits', 'BitWidth'))
         self.assertEqual(from_decl, changes)
         self.assertEqual(client.stop(), 0)
@@ -9288,7 +9288,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    return helper(1);\n'
             '}\n'
         )
-        main=self.write('unusedbinding/main.cx',text)
+        main=self.write('unusedbinding/main.agni',text)
         client=self.client()
         client.open(main,text)
         got_diags=client.diagnostics(main)['diagnostics']
@@ -9324,7 +9324,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '}\n'
             'fn main(): i32 { return 0; }\n'
         )
-        main=self.write('rv_lsp/main.cx',text)
+        main=self.write('rv_lsp/main.agni',text)
         client=self.client()
         client.open(main,text)
         diags=client.diagnostics(main)['diagnostics']

@@ -1,7 +1,7 @@
 {
   "name": "crux",
-  "displayName": "Clynx",
-  "description": "Clynx (formerly Crux) language support: syntax highlighting, brackets, indentation and the `clynx lsp` language server client.",
+  "displayName": "Agni",
+  "description": "Agni (formerly Crux) language support: syntax highlighting, brackets, indentation and the `agni lsp` language server client.",
   "version": "0.4.1",
   "publisher": "crux",
   "private": true,
@@ -19,11 +19,13 @@
       {
         "id": "crux",
         "aliases": [
+          "Agni",
+          "agni",
           "Crux",
           "crux"
         ],
         "extensions": [
-          ".cx"
+          ".agni"
         ],
         "configuration": "./language-configuration.json"
       }
@@ -36,55 +38,55 @@
       }
     ],
     "configuration": {
-      "title": "Crux",
+      "title": "Agni",
       "properties": {
-        "crux.server.path": {
+        "agni.server.path": {
           "type": "string",
-          "default": "crux",
+          "default": "agni",
           "scope": "machine-overridable",
-          "markdownDescription": "Path to the `crux` executable that runs the language server (`crux lsp`). A bare name is looked up on `PATH`."
+          "markdownDescription": "Path to the `agni` executable that runs the language server (`agni lsp`). A bare name is looked up on `PATH`."
         },
-        "crux.server.enabled": {
+        "agni.server.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Start the Crux language server. Syntax highlighting works without it."
+          "markdownDescription": "Start the Agni language server. Syntax highlighting works without it."
         },
-        "crux.inlayHints.bindingTypes": {
+        "agni.inlayHints.bindingTypes": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the inferred type after a `let` / `var` binding written without one."
         },
-        "crux.inlayHints.parameterNames": {
+        "agni.inlayHints.parameterNames": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show parameter names before call arguments (skipped when the argument is the parameter's own name)."
         },
-        "crux.inlayHints.borrowSources": {
+        "agni.inlayHints.borrowSources": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the inferred `from p` on a borrow-returning signature that leaves `from` implied."
         },
-        "crux.inlayHints.moves": {
+        "agni.inlayHints.moves": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show `moved` after the value of each `move` (the place ownership leaves)."
         },
-        "crux.codeLens.enabled": {
+        "agni.codeLens.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show `Run` above `fn main` (and `Test` in a project's `tests/*.cx`); runs `crux run` / `crux test` as a task in the directory of the nearest `crux.toml`."
+          "markdownDescription": "Show `Run` above `fn main` (and `Test` in a project's `tests/*.agni`); runs `agni run` / `agni test` as a task in the directory of the nearest `agni.toml` (or `crux.toml`)."
         }
       }
     },
     "taskDefinitions": [
       {
-        "type": "crux",
+        "type": "agni",
         "required": ["command"],
         "properties": {
           "command": {
             "type": "string",
             "enum": ["run", "test"],
-            "description": "The crux subcommand to run in the project directory."
+            "description": "The agni subcommand to run in the project directory."
           }
         }
       }
@@ -97,27 +99,27 @@
     },
     "commands": [
       {
-        "command": "crux.restartServer",
+        "command": "agni.restartServer",
         "title": "Restart Language Server",
-        "category": "Crux"
+        "category": "Agni"
       },
       {
-        "command": "crux.run",
+        "command": "agni.run",
         "title": "Run Project",
-        "category": "Crux"
+        "category": "Agni"
       },
       {
-        "command": "crux.test",
+        "command": "agni.test",
         "title": "Test Project",
-        "category": "Crux"
+        "category": "Agni"
       }
     ]
   },
   "scripts": {
     "compile": "tsc --noEmit -p . && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
     "watch": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --sourcemap --watch",
-    "test": "node test/check-grammar.mjs && node --no-warnings test/check-runnables.mjs && vscode-tmgrammar-test -g syntaxes/crux.tmLanguage.json \"test/scopes/*.cx\"",
-    "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository --skip-license -o crux.vsix",
+    "test": "node test/check-grammar.mjs && node --no-warnings test/check-runnables.mjs && vscode-tmgrammar-test -g syntaxes/crux.tmLanguage.json \"test/scopes/*.agni\"",
+    "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository --skip-license -o agni.vsix",
     "test:host": "node test/host/run.mjs"
   },
   "dependencies": {
@@ -137,10 +139,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode only syntax features run; the Crux language server is not started.",
+      "description": "In Restricted Mode only syntax features run; the Agni language server is not started.",
       "restrictedConfigurations": [
-        "crux.server.path",
-        "crux.server.enabled"
+        "agni.server.path",
+        "agni.server.enabled"
       ]
     }
   }

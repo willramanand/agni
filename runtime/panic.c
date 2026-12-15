@@ -792,7 +792,7 @@ int crux_test_main(int argc, char** argv, uint64_t count, const CruxTest* tests,
     }
     return 0;
 }
-// VG (G1b): `main` of a `cruxc --bench` build. Matches `std::test::Bencher` in stdlib/std/test.cx.
+// VG (G1b): `main` of a `cruxc --bench` build. Matches `std::test::Bencher` in stdlib/std/test.agni.
 typedef struct {
     uint64_t remaining;
     uint64_t iters;

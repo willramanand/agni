@@ -3,11 +3,11 @@
 Usage: test_ergonomics.py CRUXC WORK_DIR [CLANG]
 
 For every pattern directory under tests/ergonomics/:
-  - crux.cx must build and its program must exit 0 (each one checks its own result);
-  - natural.cx, when present, must still fail `cruxc check` with the first diagnostic code
+  - crux.agni must build and its program must exit 0 (each one checks its own result);
+  - natural.agni, when present, must still fail `cruxc check` with the first diagnostic code
     recorded on the `natural-fails: EXXXX` line of the pattern's notes, for example
     tests/ergonomics/pairwise_collision/NOTES.md. A GE.1-3 fix that makes the
-    natural version build flips this to a failure on purpose: promote natural.cx to crux.cx,
+    natural version build flips this to a failure on purpose: promote natural.agni to crux.agni,
     re-score the pattern in the doc, and drop the line;
   - c.c is syntax-checked with CLANG when given (rust.rs is reference text only, no rustc in CI).
 """
@@ -24,14 +24,14 @@ NATURAL_LINE = re.compile(r"^natural-fails: (E\d{4})\s*$", re.MULTILINE)
 
 
 def natural_problem(returncode, diagnostics, expected):
-    """Problem text for a natural.cx `check` result, or None while it fails as recorded.
+    """Problem text for a natural.agni `check` result, or None while it fails as recorded.
     Warnings (`W` codes, severity "warning") never fail a check, so a warnings-only result
     counts as passing: the natural version builds now and should be promoted."""
     codes = [d.get("code") for d in diagnostics if d.get("severity", "error") != "warning"]
     if returncode == 0 and not codes:
-        return f"natural.cx now passes check (expected {expected}): promote it, re-score"
+        return f"natural.agni now passes check (expected {expected}): promote it, re-score"
     if not codes or codes[0] != expected:
-        return f"natural.cx first diagnostic {codes[:1]} != recorded {expected}"
+        return f"natural.agni first diagnostic {codes[:1]} != recorded {expected}"
     return None
 
 
@@ -60,26 +60,26 @@ def check_pattern(cruxc, work, clang, pattern):
     notes = notes_path.read_text(encoding="utf-8") if notes_path.exists() else ""
     if not notes:
         problems.append("missing NOTES.md")
-    for twin in ("crux.cx", "rust.rs", "c.c"):
+    for twin in ("crux.agni", "rust.rs", "c.c"):
         if not (pattern / twin).exists():
             problems.append(f"missing {twin}")
     if problems:
         return problems
 
     exe = work / f"{pattern.name}.exe"
-    built = subprocess.run([cruxc, "build", str(pattern / "crux.cx"), "-o", str(exe)],
+    built = subprocess.run([cruxc, "build", str(pattern / "crux.agni"), "-o", str(exe)],
                            capture_output=True, text=True, cwd=work)
     if built.returncode != 0:
-        problems.append(f"crux.cx does not build:\n{built.stdout}{built.stderr}")
+        problems.append(f"crux.agni does not build:\n{built.stdout}{built.stderr}")
     else:
         ran = subprocess.run([str(exe)], capture_output=True, text=True, cwd=work)
         if ran.returncode != 0:
-            problems.append(f"crux.cx program exited {ran.returncode}")
+            problems.append(f"crux.agni program exited {ran.returncode}")
 
     expected = NATURAL_LINE.findall(notes)
-    natural = pattern / "natural.cx"
+    natural = pattern / "natural.agni"
     if natural.exists() != bool(expected):
-        problems.append("natural.cx and the NOTES.md `natural-fails:` line must come together")
+        problems.append("natural.agni and the NOTES.md `natural-fails:` line must come together")
     elif natural.exists():
         checked = subprocess.run([cruxc, "check", str(natural), "--format", "json"],
                                  capture_output=True, text=True, cwd=work)
@@ -119,7 +119,7 @@ def main():
     naturals = 0
     for pattern in patterns:
         problems = check_pattern(cruxc, work, clang, pattern)
-        naturals += (pattern / "natural.cx").exists()
+        naturals += (pattern / "natural.agni").exists()
         for problem in problems:
             print(f"FAIL {pattern.name}: {problem}")
         failed += bool(problems)

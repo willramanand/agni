@@ -18,22 +18,23 @@
   }
 }
 
-.clynx-gradient-text {
-  background: var(--clynx-gradient);
+.agni-gradient-text {
+  background: var(--agni-gradient-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.clynx-btn-chamfer {
+.agni-btn-chamfer {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background: var(--clynx-gradient);
+  background: linear-gradient(135deg, #F59E0B 0%, #EA580C 48%, #DC2626 100%);
   color: #FFFFFF;
   font-weight: 600;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
   clip-path: polygon(
     10px 0%,
     100% 0%,
@@ -45,38 +46,56 @@
   transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
 }
 
-.clynx-btn-chamfer:hover:not(:disabled) {
+.agni-btn-chamfer:hover:not(:disabled) {
   filter: brightness(1.08);
   transform: translateY(-1px);
+  box-shadow: 0 8px 22px -6px rgba(249, 115, 22, 0.45);
 }
 
-.clynx-btn-chamfer:active:not(:disabled) {
+.agni-btn-chamfer:active:not(:disabled) {
   transform: translateY(0);
 }
 
-.clynx-btn-chamfer:disabled {
+.agni-btn-chamfer:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.clynx-gradient-border {
+.agni-gradient-border {
   position: relative;
   background:
     linear-gradient(var(--bg-elevated), var(--bg-elevated)) padding-box,
-    var(--clynx-gradient) border-box;
+    var(--agni-gradient) border-box;
   border: 1.5px solid transparent;
 }
 
 .hero-grid {
   background-image:
-    radial-gradient(circle at 12% 10%, rgba(196, 36, 230, 0.14), transparent 36%),
-    radial-gradient(circle at 86% 18%, rgba(0, 196, 230, 0.14), transparent 38%),
+    radial-gradient(circle at 14% 8%, rgba(255, 184, 0, 0.14), transparent 36%),
+    radial-gradient(circle at 86% 18%, rgba(220, 38, 38, 0.14), transparent 40%),
+    radial-gradient(circle at 50% 0%, rgba(249, 115, 22, 0.1), transparent 45%),
     linear-gradient(to right, var(--grid-dot) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-dot) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
 }
 
 .code-surface {
   background-color: var(--code-bg);
   border: 1px solid var(--code-border);
+}
+
+@media (forced-colors: active) {
+  .agni-gradient-text {
+    background: none;
+    color: CanvasText;
+  }
+
+  .agni-btn-chamfer {
+    border: 1px solid ButtonBorder;
+    text-shadow: none;
+  }
+
+  .agni-gradient-border {
+    border-color: CanvasText;
+  }
 }

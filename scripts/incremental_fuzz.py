@@ -463,17 +463,17 @@ DAEMON_NON_ROOT_WARM_HITS = 0
 
 def _daemon_env(use_daemon):
     env = dict(os.environ)
-    if "CLYNX_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["CLYNX_STD_CACHE"] = "off"
+    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
+        env["AGNI_STD_CACHE"] = "off"
     if DAEMON_ID:
-        env["CLYNX_DAEMON_ID"] = DAEMON_ID
+        env["AGNI_DAEMON_ID"] = DAEMON_ID
     env.pop("CRUX_DAEMON", None)
     if use_daemon is True:
-        env["CLYNX_DAEMON"] = "1"
-        env["CLYNX_DAEMON_IDLE_SECS"] = "300"
+        env["AGNI_DAEMON"] = "1"
+        env["AGNI_DAEMON_IDLE_SECS"] = "300"
         env["CRUX_INTERNAL_BORROW_SMALL"] = ""
     elif use_daemon is False:
-        env["CLYNX_DAEMON"] = "off"
+        env["AGNI_DAEMON"] = "off"
     return env
 
 

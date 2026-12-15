@@ -6,7 +6,7 @@
 Extends RF2.c PK.1 (`git_source.{hpp,cpp}`, `project.{hpp,cpp}`, `project_main.cpp`).
 Today, git dependencies support only `{ git = URL, rev = <full 40/64-hex> }`. G0.1 adds human
 selectors (`tag`, `branch`, short `rev`, semver `version`), monorepo member selection (`subdir`,
-`package`), moved-tag detection, graph-wide semver constraint resolution, and `clynx add --git`
+`package`), moved-tag detection, graph-wide semver constraint resolution, and `agni add --git`
 flags, while preserving every PK.1 security and reproducibility guarantee.
 
 ## Manifest Selector Forms
@@ -30,7 +30,7 @@ In `[dependencies]`, a git dependency table `{ git = URL, ... }` accepts:
   - `subdir = "<rel/path>"` — safe package-relative path inside the fetched checkout (`/`-separated
     segments, no `.` / `..`, no leading/trailing `/`, no `\`, no drive `:`).
   - `package = "<name>"` — locates the workspace member or nested package inside the fetched
-    checkout whose `[package].name == "<name>"`. If root `clynx.toml` / `crux.toml` declares
+    checkout whose `[package].name == "<name>"`. If root `agni.toml` / `crux.toml` declares
     `[workspace]`, its `members` (plus the root itself if it declares `[package]`) are searched;
     otherwise, the root and non-hidden/non-vendor/non-test/non-example subdirectories are searched
     within bounded depth and count. Fails `PKG0001` if 0 or >1 packages match.
@@ -71,8 +71,8 @@ All manifest and CLI values are untrusted:
 
 ## Lockfile & Resolution Semantics
 
-- **Manifest vs lock**: `clynx.toml` keeps the human selector (`tag`, `branch`, `version`, short
-  `rev`, `package`/`subdir`). `clynx.lock` / `crux.lock` (`format_version = 3`) ALWAYS pins:
+- **Manifest vs lock**: `agni.toml` keeps the human selector (`tag`, `branch`, `version`, short
+  `rev`, `package`/`subdir`). `agni.lock` / `crux.lock` (`format_version = 3`) ALWAYS pins:
   - `source = "git"`
   - `git = "<url>"`
   - `rev = "<full 40/64-hex>"`
@@ -93,7 +93,7 @@ All manifest and CLI values are untrusted:
     cached checkout's BLAKE3 checksum drifted, or — when online (`!offline`) — if any `tag`
     selector (or `version`-pinned tag) now resolves to a different commit SHA on the remote (or is
     missing). `--locked --offline` performs no network `ls-remote` checks.
-- **`clynx update` / `crux update [ALIAS]`**:
+- **`agni update` / `crux update [ALIAS]`**:
   - Re-resolves `branch`, `tag`, `version`, and short `rev` from the remote; for `ALIAS`, discards
     its cached checkout at the previously locked `rev` before re-fetching.
   - Compares the newly resolved commit for any `tag` (or `version`-selected tag) against the prior
@@ -116,14 +116,14 @@ All manifest and CLI values are untrusted:
 ## CLI `add` Interface
 
 ```text
-clynx add ALIAS --path DIRECTORY
-clynx add ALIAS --git URL (--rev HASH | --tag TAG | --branch BRANCH | --version REQ) [--subdir DIR | --package PKG]
+agni add ALIAS --path DIRECTORY
+agni add ALIAS --git URL (--rev HASH | --tag TAG | --branch BRANCH | --version REQ) [--subdir DIR | --package PKG]
 ```
 
 - `--tag` / `--tag=` is routed to git dependency mode for `add` and remains test-tag filtering for
   `test`.
 - `--branch`, `--version`, `--subdir`, `--package` (plus `--flag=val` forms) are accepted for
-  `add` and rejected (`PKG0001`) on other commands (top-level `clynx --version` remains unchanged).
+  `add` and rejected (`PKG0001`) on other commands (top-level `agni --version` remains unchanged).
 - Re-adding an identical git requirement is a no-op even under `--locked`; changing it under
   `--locked` fails `PKG0007` without modifying files.
 
@@ -133,4 +133,4 @@ Update the `## Packages` section of `docs/manual/10-modules.md` to document:
 - All git selector forms (`rev` full/short, `tag`, `branch`, `version` semver constraints).
 - Monorepo selection (`subdir` and `package`).
 - Lockfile pinning, plain builds vs `update`, `--locked` moved-tag checks, and `--offline`.
-- `clynx add <alias> --git ...` CLI forms.
+- `agni add <alias> --git ...` CLI forms.

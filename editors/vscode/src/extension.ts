@@ -1,7 +1,7 @@
-// Crux VS Code extension: registers the language (syntax comes from the TextMate grammar and
-// language-configuration.json) and starts `crux lsp` over stdio when it is available.
+// Agni VS Code extension: registers the language (syntax comes from the TextMate grammar and
+// language-configuration.json) and starts `agni lsp` over stdio when it is available.
 // All language intelligence lives in the server; this file launches it and adds the run / test
-// code lens (D265), which shells out to `crux run` / `crux test` as a task.
+// code lens (D265), which shells out to `agni run` / `agni test` as a task.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -27,17 +27,17 @@ export interface CruxApi {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<CruxApi> {
-    output = vscode.window.createOutputChannel("Clynx", { log: true });
+    output = vscode.window.createOutputChannel("Agni", { log: true });
     context.subscriptions.push(output);
-    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/{clynx,crux}.toml", false, true, false);
+    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/{agni,crux}.toml", false, true, false);
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(async (event) => {
-            if (event.affectsConfiguration("crux.server")) {
+            if (event.affectsConfiguration("agni.server")) {
                 await stopServer();
                 await startServer();
             }
         }),
-        vscode.commands.registerCommand("crux.restartServer", async () => {
+        vscode.commands.registerCommand("agni.restartServer", async () => {
             await stopServer();
             await startServer();
         }),
@@ -48,17 +48,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<CruxAp
         }),
         lensChanged,
         manifestWatcher,
-        // A new / removed crux.toml changes which files have a lens (projectRoot).
+        // A new / removed agni.toml or crux.toml changes which files have a lens (projectRoot).
         manifestWatcher.onDidCreate(() => lensChanged.fire()),
         manifestWatcher.onDidDelete(() => lensChanged.fire()),
         vscode.workspace.onDidChangeConfiguration((event) => {
-            if (event.affectsConfiguration("crux.codeLens")) {
+            if (event.affectsConfiguration("agni.codeLens")) {
                 lensChanged.fire();
             }
         }),
         vscode.languages.registerCodeLensProvider({ language: "crux" }, { provideCodeLenses, onDidChangeCodeLenses: lensChanged.event }),
-        vscode.commands.registerCommand("crux.run", (root?: unknown) => runTask("run", root)),
-        vscode.commands.registerCommand("crux.test", (root?: unknown) => runTask("test", root)),
+        vscode.commands.registerCommand("agni.run", (root?: unknown) => runTask("run", root)),
+        vscode.commands.registerCommand("agni.test", (root?: unknown) => runTask("test", root)),
     );
     await startServer();
     return { notifications };
@@ -69,13 +69,13 @@ export async function deactivate(): Promise<void> {
 }
 
 // Run / test code lens (D265): `Run` above the free `fn main` of a project file, `Test` when the
-// file is one of the project's tests/*.cx programs. The lens runs `crux run` / `crux test` as a
+// file is one of the project's tests/*.agni programs. The lens runs `agni run` / `agni test` as a
 // task in the project directory; no LSP command runner.
 const lensChanged = new vscode.EventEmitter<void>();
 
 function provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     if (!vscode.workspace.isTrusted || document.uri.scheme !== "file" ||
-        !vscode.workspace.getConfiguration("crux.codeLens").get<boolean>("enabled", true)) {
+        !vscode.workspace.getConfiguration("agni.codeLens").get<boolean>("enabled", true)) {
         return [];
     }
     const target = runTarget(document.uri.fsPath, document.getText());
@@ -85,13 +85,13 @@ function provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const at = document.positionAt(target.offset);
     const range = new vscode.Range(at, at);
     const title = target.kind === "test" ? "$(beaker) Test" : "$(play) Run";
-    return [new vscode.CodeLens(range, { title, command: `crux.${target.kind}`, arguments: [target.root] })];
+    return [new vscode.CodeLens(range, { title, command: `agni.${target.kind}`, arguments: [target.root] })];
 }
 
-/** `crux run` / `crux test` as a task; `root` from the lens, else the active file's project. */
+/** `agni run` / `agni test` as a task; `root` from the lens, else the active file's project. */
 async function runTask(kind: "run" | "test", root?: unknown): Promise<void> {
     if (!vscode.workspace.isTrusted) {
-        void vscode.window.showWarningMessage("Crux: run / test needs a trusted workspace.");
+        void vscode.window.showWarningMessage("Agni: run / test needs a trusted workspace.");
         return;
     }
     let directory = typeof root === "string" ? root : undefined;
@@ -99,26 +99,26 @@ async function runTask(kind: "run" | "test", root?: unknown): Promise<void> {
     if (!directory && active?.uri.scheme === "file") {
         directory = projectRoot(active.uri.fsPath);
     }
-    // Only a directory that holds clynx.toml or crux.toml (a command argument is caller input).
+    // Only a directory that holds agni.toml or crux.toml (a command argument is caller input).
     if (!directory || !path.isAbsolute(directory) ||
-        (!isFile(path.join(directory, "clynx.toml")) && !isFile(path.join(directory, "crux.toml")))) {
-        void vscode.window.showWarningMessage("Clynx: no clynx.toml or crux.toml found for this file.");
+        (!isFile(path.join(directory, "agni.toml")) && !isFile(path.join(directory, "crux.toml")))) {
+        void vscode.window.showWarningMessage("Agni: no agni.toml or crux.toml found for this file.");
         return;
     }
-    const configured = vscode.workspace.getConfiguration("crux.server").get<string>("path", "crux").trim();
-    const command = configured && configured !== "crux"
+    const configured = vscode.workspace.getConfiguration("agni.server").get<string>("path", "agni").trim();
+    const command = configured && configured !== "agni"
         ? resolveExecutable(configured)
-        : (resolveExecutable("clynx") ?? resolveExecutable("crux"));
+        : (resolveExecutable("agni") ?? resolveExecutable("crux"));
     if (!command) {
-        void vscode.window.showWarningMessage(`Clynx: '${configured || "clynx"}' not found; set 'crux.server.path'.`);
+        void vscode.window.showWarningMessage(`Agni: '${configured || "agni"}' not found; set 'agni.server.path'.`);
         return;
     }
     const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(directory)) ?? vscode.TaskScope.Workspace;
     const task = new vscode.Task(
-        { type: "crux", command: kind },
+        { type: "agni", command: kind },
         folder,
-        `crux ${kind}`,
-        "crux",
+        `agni ${kind}`,
+        "agni",
         new vscode.ProcessExecution(command, [kind], { cwd: directory }),
     );
     task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true };
@@ -126,7 +126,7 @@ async function runTask(kind: "run" | "test", root?: unknown): Promise<void> {
 }
 
 function inlayHintSettings(): Record<string, boolean> {
-    const hints = vscode.workspace.getConfiguration("crux.inlayHints");
+    const hints = vscode.workspace.getConfiguration("agni.inlayHints");
     return {
         bindingTypes: hints.get<boolean>("bindingTypes", true),
         parameterNames: hints.get<boolean>("parameterNames", true),
@@ -141,20 +141,20 @@ async function startServer(): Promise<void> {
         log("workspace not trusted; language server not started");
         return;
     }
-    const config = vscode.workspace.getConfiguration("crux.server");
+    const config = vscode.workspace.getConfiguration("agni.server");
     if (!config.get<boolean>("enabled", true)) {
-        log("language server disabled (crux.server.enabled = false)");
+        log("language server disabled (agni.server.enabled = false)");
         return;
     }
-    const configured = config.get<string>("path", "crux").trim();
-    const command = configured && configured !== "crux"
+    const configured = config.get<string>("path", "agni").trim();
+    const command = configured && configured !== "agni"
         ? resolveExecutable(configured)
-        : (resolveExecutable("clynx") ?? resolveExecutable("crux"));
+        : (resolveExecutable("agni") ?? resolveExecutable("crux"));
     if (!command) {
-        log(`'${configured || "clynx"}' not found; syntax highlighting only`);
+        log(`'${configured || "agni"}' not found; syntax highlighting only`);
         void warn(
-            `Clynx language server not found ('${configured || "clynx"}'). Syntax highlighting still works. ` +
-                "Install the Clynx toolchain or set 'crux.server.path'.",
+            `Agni language server not found ('${configured || "agni"}'). Syntax highlighting still works. ` +
+                "Install the Agni toolchain or set 'agni.server.path'.",
         );
         return;
     }
@@ -167,23 +167,23 @@ async function startServer(): Promise<void> {
     let warned = false;
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ language: "crux" }],
-        // Inlay hint switches (D221): sent at start, then on every change of the `crux`
-        // section as workspace/didChangeConfiguration `{ crux: { inlayHints: {...} } }`.
-        initializationOptions: { crux: { inlayHints: inlayHintSettings() } },
-        synchronize: { configurationSection: "crux" },
+        // Inlay hint switches (D221): sent at start, then on every change of the `agni`
+        // section as workspace/didChangeConfiguration `{ agni: { inlayHints: {...} } }`.
+        initializationOptions: { agni: { inlayHints: inlayHintSettings() } },
+        synchronize: { configurationSection: "agni" },
         outputChannel: output,
         // Failures are reported once by this extension, not by client popups.
         revealOutputChannelOn: RevealOutputChannelOn.Never,
         initializationFailedHandler: () => false,
-        // A `crux` without the `lsp` subcommand exits at once; never restart-loop on it.
+        // An `agni` without the `lsp` subcommand exits at once; never restart-loop on it.
         errorHandler: {
             error: () => ({ action: ErrorAction.Shutdown, handled: true }),
             closed: () => {
                 if (!warned) {
                     warned = true;
                     void warn(
-                        `Crux language server ('${command} lsp') stopped. Syntax highlighting still works. ` +
-                            "See the 'Crux' output channel; run 'Crux: Restart Language Server' to retry.",
+                        `Agni language server ('${command} lsp') stopped. Syntax highlighting still works. ` +
+                            "See the 'Agni' output channel; run 'Agni: Restart Language Server' to retry.",
                     );
                 }
                 return { action: CloseAction.DoNotRestart, handled: true };
@@ -191,7 +191,7 @@ async function startServer(): Promise<void> {
         },
     };
 
-    client = new LanguageClient("crux", "Clynx Language Server", serverOptions, clientOptions);
+    client = new LanguageClient("agni", "Agni Language Server", serverOptions, clientOptions);
     try {
         await client.start();
         log(`started '${command} lsp'`);
@@ -200,7 +200,7 @@ async function startServer(): Promise<void> {
         client = undefined;
         if (!warned) {
             warned = true;
-            void warn(`Could not start the Crux language server ('${command} lsp'). Syntax highlighting still works.`);
+            void warn(`Could not start the Agni language server ('${command} lsp'). Syntax highlighting still works.`);
         }
     }
 }
@@ -268,6 +268,6 @@ async function warn(message: string): Promise<void> {
     notifications.push(message);
     const choice = await vscode.window.showWarningMessage(message, "Open Settings");
     if (choice === "Open Settings") {
-        await vscode.commands.executeCommand("workbench.action.openSettings", "crux.server");
+        await vscode.commands.executeCommand("workbench.action.openSettings", "agni.server");
     }
 }

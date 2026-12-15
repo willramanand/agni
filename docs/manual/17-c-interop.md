@@ -1,12 +1,35 @@
 # C interop
 
-Crux calls C and C calls Crux cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `clynx.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Crux bindings under `.clynx/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
+Crux calls C and C calls Crux cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `agni.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Crux bindings under `.agni/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
 
-When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Crux also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `clynx bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
+When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Crux also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `agni bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
+
+## Mental Model
+
+Think of the C ABI boundary as an **explicit trust wall** between Crux's checked world and C's unchecked binary interface:
+
+```text
+  Safe Crux code  ──(wrapper module: Slice, StringView, fails E, drop fn)──►  unsafe { ... }
+                                                                                    │
+  • C functions:   extern C fn / export C fn / extern <abi> fn                      ▼
+  • C data types:  c_* scalars, c_bool, c struct, c union, c enum, c opaque, T*?
+  • C strings:     c"..." (CStr) / w"..." (WStr) / CString / WString  ──► .ptr() (never StringView)
+```
+
+1. **Exact target ABI lowering:** Native Crux structs and `enum`s let the compiler reorder fields or pack tags freely. Types marked `c struct`, `c union`, `c enum`, `c_bool`, and `c_*` freeze layout and register/stack classification to match the target C compiler (MSVC x64, System V x64, or AAPCS64).
+2. **Three ways in, one safety wall:** Whether bindings come from `import c "..."` (`[c-interop]`), generated modules (`agni bind-c` / `[c-import.*]`), manual `extern C fn` declarations, or `std::dylib`, every foreign call, raw pointer dereference, C global access, and `c union` field access stays inside `unsafe { ... }` with a `/// SAFETY(...): ...` justification.
+3. **No silent conversions:** `StringView` and `Slice<T>` never decay into raw pointers, `bool` never silently substitutes for `c_bool`, and a nullable pointer (`T*?`) never pretends to be non-null (`T*`). Every conversion is written at the boundary so mistakes show up at compile time.
+
+## Why This Design
+
+1. **Explicit `c"..."` / `w"..."` literals instead of automatic `StringView` coercion:** Crux `StringView` is a `(ptr, len)` fat slice: it is *not* NUL-terminated and *may* hold interior `\0` bytes. Allowing `StringView` to coerce to `const c_char*` would either read past a slice's end or silently truncate at an interior `\0`. Requiring `c"..."` (validated at compile time) or `CString.from(...)` (validated at runtime with `NulError`) prevents both bugs.
+2. **Separate `c enum` and `c_bool` boundaries:** In C, an `enum` is just an integer that can arrive holding an undocumented value, and `_Bool` has a 1-byte `0`/`1` ABI. Keeping `c enum` open (requiring `_` in `match`) and requiring `c_bool` in C signatures prevents UB when foreign code passes unexpected bits.
+3. **Nullable pointers (`T*?`) as the default C pointer shape:** C headers routinely accept or return `NULL` without marking it. Mapping C pointers to `T*?` (represented as a single machine pointer with a null niche) forces callers to check with `if let p = ptr` before reading or writing.
+4. **Static panic-freedom proofs and ABI hashes for C hosts:** A Crux runtime trap (`P000x`) terminates the whole process, including a C/C++ caller. Providing `--deny-panic-from` and `--emit-header` (with `_Static_assert`s and an ABI hash symbol) turns subtle host crashes and header drift into build-time errors.
 
 ## Recommended: Declarative header interop (`import c` and `[c-interop]`)
 
-Declare C include paths, preprocessor defines, libraries, and external packages in `clynx.toml`:
+Declare C include paths, preprocessor defines, libraries, and external packages in `agni.toml`:
 
 ```toml
 [c-interop]
@@ -18,7 +41,7 @@ pkg_config = ["sqlite3 >= 3.40", "zlib"]
 clang_builtins = true
 ```
 
-In `.cx` sources, import a C header directly (`import c "<header>" as <alias>;` or `@import_c("<header>")`). Every imported C call, `c union` field access, and raw pointer dereference stays inside `unsafe { ... }`:
+In `.agni` sources, import a C header directly using any of the three equivalent declarative forms (omitting `as <alias>` derives an identifier from the header stem): `import c "<header>" as <alias>;`, `@import_c("<header>") as <alias>;`, or `const <alias> = @import_c("<header>");` (angled system specs like `import c "<zlib.h>" as zlib;` are also accepted; paths cannot use `\`, `:`, `.`, or `..` segments). Every imported C call, `c union` field access, and raw pointer dereference stays inside `unsafe { ... }`:
 
 ```crux ignore
 module app::compress;
@@ -49,9 +72,9 @@ pub fn probe_memory(): i32 {
 }
 ```
 
-Key properties of `[c-interop]` and `.clynx/cimport/`:
+Key properties of `[c-interop]` and `.agni/cimport/`:
 
-- **Deterministic cache:** Generated bindings and manifests live under `.clynx/cimport/<target>-<req_hash>.{cx,manifest.toml}`; unchanged headers skip `libclang` on rebuilds (`clynx check`, `clynx build`, `clynx run`, `clynx test`, `--offline`, `--locked`).
+- **Deterministic cache:** Generated bindings and manifests live under `.agni/cimport/<target>-<req_hash>.{cx,manifest.toml}`; unchanged headers skip `libclang` on rebuilds (`agni check`, `agni build`, `agni run`, `agni test`, `--offline`, `--locked`).
 - **Per-target overrides:** `[c-interop.target.<triple>]` (or platform aliases like `windows-x64`, `linux-x64`) overrides or extends `include_dirs`, `defines`, `libs`, `library_dirs`, and `pkg_config`.
 - **Confinement & security:** Header specifiers and `#include` graphs are strictly confined to declared include roots; `${ENV}` expansions and `pkg_config` invocations are restricted to the root manifest (`PKG0001` in dependencies).
 - **Safe facades:** Keep `unsafe { ... }` tightly scoped around raw `c_*` calls and expose safe Crux wrappers (`StringView`, `Slice`, `fails Error`, RAII `drop`) to callers.
@@ -151,7 +174,7 @@ fn main(): i32 {
 ```
 
 Both programs link against the C runtime, so `abs` and `strlen` resolve there. A system library
-joins the link line through `[target.<name>] libraries` in `clynx.toml` (bare names, see
+joins the link line through `[target.<name>] libraries` in `agni.toml` (bare names, see
 [Symbol names and system libraries](#symbol-names-and-system-libraries)). A prebuilt library
 inside your package (a Rust `staticlib`, a C archive, a DLL's import library) is named in
 `libraries` and found in `library-dirs`; the manifest never takes a file path (see
@@ -195,7 +218,7 @@ A panic ends the whole process, the C host included. A library can prove its C e
 reach one:
 
 ```text
-clynxc check lib.cx --deny-panic-from=api_version,api_hash --panic-allowlist=panics.txt
+agnic check lib.agni --deny-panic-from=api_version,api_hash --panic-allowlist=panics.txt
 ```
 
 The check (also on `build` and `run`) follows every call from each named `export C fn` through
@@ -218,7 +241,7 @@ LLVM optimization: a check that the optimizer would remove still counts.
 
 The wrapper below uses a `fails` error helper with explicit bounds checks and wrapping arithmetic
 (`-%`, `+%`), converting null pointers and overflow into C status codes without reaching any panic
-(`clynxc check --deny-panic-from=c_safe_add`):
+(`agnic check --deny-panic-from=c_safe_add`):
 
 ```crux run expect-exit=0
 module interop::fallible_c_api;
@@ -287,12 +310,12 @@ kind = "shared"   # or "static"
 name = "cmath"    # optional; default: the package name
 ```
 
-`clynx build` writes `.clynx/build/<profile>/` `cmath.dll` + import library `cmath.lib` on Windows,
+`agni build` writes `.agni/build/<profile>/` `cmath.dll` + import library `cmath.lib` on Windows,
 `libcmath.so` on Linux (`kind = "shared"`), or the archive `cmath.lib` / `libcmath.a`
 (`kind = "static"`). A shared library exports exactly the `export C fn`s; everything else stays
 local. The dev profile adds debug info (a PDB beside the DLL; DWARF inside the `.so`, and inside the
 archive's objects). An unchanged rebuild is a no-op; deleting the import library relinks it.
-Single files build the same with `clynxc build lib.cx --lib shared|static`.
+Single files build the same with `agnic build lib.agni --lib shared|static`.
 
 Things a host must know:
 
@@ -300,11 +323,11 @@ Things a host must know:
   `--deny-panic-from` above).
 - `std::env::args` is empty: the host owns the command line.
 - A static library carries the Crux runtime: link at most one Crux static library into one host.
-- `clynx run` refuses a `[lib]` package; test it with `clynx test` or a C host.
+- `agni run` refuses a `[lib]` package; test it with `agni test` or a C host.
 
 ### The generated C header
 
-`[lib] header = "include/cmath.h"` (or `clynxc build --lib .. --emit-header include/cmath.h`)
+`[lib] header = "include/cmath.h"` (or `agnic build --lib .. --emit-header include/cmath.h`)
 writes one C11 header for the library, next to each build; never edit it by hand. It holds:
 
 - one prototype per `export C fn`, with its `///` doc comment as `//` lines and its parameter
@@ -327,7 +350,7 @@ The header compiles as C11 and C++17 (`extern "C"`). It is written for the build
 bitfields, packed records, types with no C spelling and types that would
 share the same C name.
 
-The header round-trips: `clynx bind-c` over it gives back the library's declarations (same
+The header round-trips: `agni bind-c` over it gives back the library's declarations (same
 signatures, record layouts and enum values; a `c enum` / `distinct` comes back as its integer
 type, since C keeps no more). So a second Crux package can bind a Crux library like any C one.
 The `_Static_assert`s are the guard against drift: a host compiled with `-fpack-struct`, or a
@@ -460,7 +483,7 @@ calling it unsafe (its address is still an `extern <abi> fn(..)` pointer). The c
 registers (`E0102`). An unknown name, a 32-bit-only convention (`stdcall`, `fastcall`,
 `thiscall`, `cdecl`: write `C` on x86-64), or a name the target lacks is `E0608`; `...` needs
 `extern C` (`E0871`).
-`clynx bind-c` binds `ms_abi` / `sysv_abi` / `__vectorcall` declarations and pointers under
+`agni bind-c` binds `ms_abi` / `sysv_abi` / `__vectorcall` declarations and pointers under
 these names.
 
 A body-form function can be generic. Each instance has its own function
@@ -718,7 +741,7 @@ on Windows and `-lm` elsewhere, found on the SDK / toolchain search paths, unles
 `library-dirs` holds it (below); a linker flag or a path is refused (`PKG0001`), so a manifest
 cannot smuggle options onto the link line. Only the selected target's list is used, every
 package in the graph contributes, and an edit rebuilds. Only a package that names `libraries`
-or `library-dirs` changes its `clynx.lock` digest. `clynxc build` takes the same
+or `library-dirs` changes its `agni.lock` digest. `agnic build` takes the same
 names as `--link-lib=NAME` (`E0005` otherwise).
 
 ### Your own prebuilt libraries: `library-dirs`
@@ -756,7 +779,7 @@ libraries = ["thoth_native"]
   naming both packages; rename one library.
 - **Rebuilds and the lock.** The library's bytes key the link: a rebuilt library relinks the
   program (without recompiling it), and going back to the old bytes gives the old program. A
-  build records each library's digest in `clynx.lock` (`[[link_library]]` rows); `--locked`
+  build records each library's digest in `agni.lock` (`[[link_library]]` rows); `--locked`
   with a library that changed since is `PKG0007` (`... libraries thoth_native drifted ...`), and
   so is one the lock holds that no directory has any more (`... is locked to a library-dirs
   file ...`): it never quietly becomes a system library. Commit the lock with the library you
@@ -802,7 +825,7 @@ RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --manifest-path 
 ```
 
 The exports are ordinary `#[no_mangle] pub extern "C" fn`s, declared on the Crux side with
-`extern C fn` (or bound with `clynx bind-c` from a header); the boundary rules of
+`extern C fn` (or bound with `agni bind-c` from a header); the boundary rules of
 [Calling a runtime-loaded library safely](#calling-a-runtime-loaded-library-safely) apply the
 same way, minus the run-time lookup.
 
@@ -904,7 +927,7 @@ fn add_with(path: PathView): i32 fails DylibError {
 }
 ```
 
-A table does not have to be written by hand. `clynx bind-c --dylib-table Plugin` (or
+A table does not have to be written by hand. `agni bind-c --dylib-table Plugin` (or
 `dylib_table = "Plugin"` in a `[c-import]` table) adds one to the generated module, with a
 field of the C function's type for each function bind-c binds and `@link::name` where the Crux
 name differs from the symbol:
@@ -1123,12 +1146,12 @@ pub fn Encoder.encode(self: &mut Self, input: Slice<u8>, out: SliceMut<u8>): usi
 }
 ```
 
-## Binding a C header: `clynx bind-c`
+## Binding a C header: `agni bind-c`
 
-`clynx bind-c` reads a C header through libclang and writes a Crux module of bindings:
+`agni bind-c` reads a C header through libclang and writes a Crux module of bindings:
 
 ```text
-clynx bind-c --header include/shapes.h --module shapes --target windows-x64 --out src/shapes.cx
+agni bind-c --header include/shapes.h --module shapes --target windows-x64 --out src/shapes.agni
 ```
 
 Functions become `pub extern C fn`, structs `pub c struct` (fields `pub`), typedefs `pub type`, and
@@ -1163,13 +1186,13 @@ The header is untrusted input. No default include path is searched: every file i
 under the header's own directory, an `--include DIR` or the `--sysroot DIR`, else nothing is
 written. `--define NAME[=VALUE]` sets macros. Two C names that land on one Crux name (a
 `struct stat` beside a function `stat`) are `E0611`. The file named by `--out` and its manifest are
-the only writes. libclang is loaded only by this command (`CLYNX_LIBCLANG` overrides the path the
-build found; the older `CRUX_LIBCLANG` is read when `CLYNX_LIBCLANG` is unset); every other
-`clynx` command runs without it.
+the only writes. libclang is loaded only by this command (`AGNI_LIBCLANG` overrides the path the
+build found; the older `CRUX_LIBCLANG` is read when `AGNI_LIBCLANG` is unset); every other
+`agni` command runs without it.
 
 ### Manifest, skip report and cache
 
-Beside `shapes.cx` bind-c writes `shapes.bind-c.toml` (`schema_version = 1`). It lists every header
+Beside `shapes.agni` bind-c writes `shapes.bind-c.toml` (`schema_version = 1`). It lists every header
 the parse opened (include root index, relative path, BLAKE3 digest), the cache key, a digest of the
 output and one `[[item]]` per bound item: where it came from (`origin`), `linkage` / `conv` /
 `ownership = "unknown"` for functions, `size` / `align` / field `offset_bits` for records, and the
@@ -1179,7 +1202,7 @@ output and one `[[item]]` per bound item: where it came from (`origin`), `linkag
 
 Running the same command again re-reads the listed headers; when the key (generator version,
 target, module, include roots, defines, the libclang file and every header's bytes) and the output
-are unchanged it prints `bind-c: shapes.cx is up to date`, repeats the skip report and does not load
+are unchanged it prints `bind-c: shapes.agni is up to date`, repeats the skip report and does not load
 libclang. Any change regenerates. The manifest is treated as untrusted: a malformed one is reported
 (`warning: bind-c: ignoring shapes.bind-c.toml: <reason>`) and rewritten.
 
@@ -1195,14 +1218,14 @@ bind-c runs clang with `-nostdinc`, so clang's own headers (`<stddef.h>`, `<stdi
 `clang -print-resource-dir`. Without it the bind fails with a file-not-found error.
 
 ```text
-clynx bind-c --header "%VULKAN_SDK%/Include/vulkan/vulkan_core.h" --module vk ^
+agni bind-c --header "%VULKAN_SDK%/Include/vulkan/vulkan_core.h" --module vk ^
     --include "%VULKAN_SDK%/Include" ^
-    --system-include "<clang resource dir>/include" --target windows-x64 --out src/vk.cx
-clynx bind-c --header "<Windows Kits>/Include/<ver>/um/Windows.h" --module win ^
+    --system-include "<clang resource dir>/include" --target windows-x64 --out src/vk.agni
+agni bind-c --header "<Windows Kits>/Include/<ver>/um/Windows.h" --module win ^
     --define WIN32_LEAN_AND_MEAN --define UNICODE ^
     --include "<Windows Kits>/Include/<ver>/um" --include "<Windows Kits>/Include/<ver>/shared" ^
     --system-include "<Windows Kits>/Include/<ver>/ucrt" --system-include "<MSVC>/include" ^
-    --system-include "<clang resource dir>/include" --target windows-x64 --out src/win.cx
+    --system-include "<clang resource dir>/include" --target windows-x64 --out src/win.agni
 ```
 
 `vulkan_core.h` gives about 5,000 items in 1 s; lean `Windows.h` about 24,000 in 7 s, with ~4,000
@@ -1216,7 +1239,7 @@ unnamed record type (`struct { .. } inner;`) a record `Outer_inner`; a record bi
 byte (a hidden aligned member, a packed union) is skipped, never bound with a wrong layout. Each binding module owns its copy of a
 shared C type: `vk::HWND__` and `win::HWND__` are different Crux types.
 
-### Escape hatch in `clynx.toml`: `[c-import.<name>]`
+### Escape hatch in `agni.toml`: `[c-import.<name>]`
 
 For explicit bind-c tables and vendoring (`vendor/c-import/`), a project can also declare named `[c-import.<name>]` entries instead of `[c-interop]`:
 
@@ -1229,43 +1252,43 @@ define = ["VK_NO_PROTOTYPES"]
 clang_builtins = true                  # libclang's own stddef.h / stdint.h
 ```
 
-Source imports it as `import c::vk;` (`module = "vk::raw"` picks another path). `clynx build` /
-`run` / `test` run bind-c into `.clynx/c-import/` when an input changed and leave libclang unloaded
-otherwise; `clynx check` and the editor only read that cache and report `PKG0002` (run a build)
+Source imports it as `import c::vk;` (`module = "vk::raw"` picks another path). `agni build` /
+`run` / `test` run bind-c into `.agni/c-import/` when an input changed and leave libclang unloaded
+otherwise; `agni check` and the editor only read that cache and report `PKG0002` (run a build)
 when it is empty. An `include` or `system_include` entry is a package path, `${NAME}` or `${NAME}/sub`: the
 environment variable must hold an absolute path, `sub` may not contain `..`, and the resolved
 directory (links followed) must stay inside the variable's value.
 
-Each build records the table in `clynx.lock` (`[[c_import]]`: generator version, digest of the
-package's own headers, digest of the generated `.cx`, per target). `clynx build --locked` fails
-with `PKG0007 [c-import.vk] drifted from clynx.lock (headers)` (or `generator` / `output`) instead of
+Each build records the table in `agni.lock` (`[[c_import]]`: generator version, digest of the
+package's own headers, digest of the generated `.agni`, per target). `agni build --locked` fails
+with `PKG0007 [c-import.vk] drifted from agni.lock (headers)` (or `generator` / `output`) instead of
 updating it, so CI catches a header edit nobody rebuilt. Any byte change counts, a comment too
-(line ends do not: CRLF and LF checkouts digest the same). `clynx check --locked` holds the cache
+(line ends do not: CRLF and LF checkouts digest the same). `agni check --locked` holds the cache
 to the same rows without running bind-c.
 
-`clynx bind-c --vendor` generates every table and copies each `.cx` and its manifest under
+`agni bind-c --vendor` generates every table and copies each `.agni` and its manifest under
 `vendor/c-import/`. From then on that module root is read from `vendor/`: builds, checks and the
-editor never run bind-c and need no libclang. Re-run `clynx bind-c --vendor` after a header change.
+editor never run bind-c and need no libclang. Re-run `agni bind-c --vendor` after a header change.
 The headers are still compared with the digests the vendored manifest recorded: after an edit,
-`clynx build --locked` and `clynx check --locked` fail with
-`PKG0007 [c-import.vk] drifted from clynx.lock (headers): a header changed since it was vendored`,
+`agni build --locked` and `agni check --locked` fail with
+`PKG0007 [c-import.vk] drifted from agni.lock (headers): a header changed since it was vendored`,
 and a build without `--locked` warns and keeps using the vendored output as it is. The table's
 options are compared too: the vendored manifest records a digest of the `bind-c` options (target,
 module, header and include paths relative to the package or to their `${NAME}` root, `define`s,
 `clang_builtins`, `dylib_table`), so a
-`define` added or a `header` switched in `clynx.toml` after vendoring fails the same way with
+`define` added or a `header` switched in `agni.toml` after vendoring fails the same way with
 `(options)` (a define can change a struct's layout without touching a header byte). A vendored
 manifest written before this check existed has no options digest and is held to its headers only
-(a build without `--locked` warns; re-run `clynx bind-c --vendor`). Header bytes outside the
+(a build without `--locked` warns; re-run `agni bind-c --vendor`). Header bytes outside the
 package (an SDK or other `${NAME}` root) are not checked for vendored tables: they differ per
-machine. For a table built into the cache, `clynx check --locked` compares the options too and
-fails with `(options)` and the hint `run clynx build` after a `clynx.toml` edit not yet built.
-`--locked` reports an edited vendored `.cx` as drifted output.
+machine. For a table built into the cache, `agni check --locked` compares the options too and
+fails with `(options)` and the hint `run agni build` after a `agni.toml` edit not yet built.
+`--locked` reports an edited vendored `.agni` as drifted output.
 
-Names: a project whose manifest is `clynx.toml` uses `clynx.lock` and the `.clynx/` state
-directory (`.clynx/c-import/`, `.clynx/build/`). A project still on `crux.toml` keeps `crux.lock`
-and `.crux/` until `clynx migrate`; a directory holding both manifests is `PKG0001`. Environment
-variables are read as `CLYNX_<NAME>` first, then the older `CRUX_<NAME>`.
+Names: a project whose manifest is `agni.toml` uses `agni.lock` and the `.agni/` state
+directory (`.agni/c-import/`, `.agni/build/`). A project still on `crux.toml` keeps `crux.lock`
+and `.crux/` until `agni migrate`; a directory holding both manifests is `PKG0001`. Environment
+variables are read as `AGNI_<NAME>` first, then the older `CRUX_<NAME>`.
 
 bind-c gives libclang 600 s per header (`--timeout SECONDS` on the command line); a header that
 never finishes parsing is an error, not a hang.
@@ -1349,3 +1372,93 @@ clang on all three ARM64 targets.
 On x86-64, pass a record holding `f16` or `bf16` by pointer.
 The same rule applies to a record holding a `Simd` on x86-64 Linux
 and macOS. Passing these records by value gives `E0609`.
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Import a C header | `#include "foo.h"` | `bindgen` build script | `import c "foo.h" as foo;` (`[c-interop]`) or `agni bind-c` |
+| Foreign function | `extern "C" int f(int);` | `extern "C" { fn f(x: c_int) -> c_int; }` | `extern C fn f(x: c_int): c_int;` |
+| Exported C function | `extern "C" int g(...) { ... }` | `#[no_mangle] pub extern "C" fn g(...)` | `export C fn g(...)` (with `--emit-header`) |
+| C-layout struct / union | `struct S` / `union U` | `#[repr(C)] struct S` / `union U` | `c struct S` / `c union U` |
+| Open C enum | `enum E` | `type E = c_int;` + constants | `c enum E: c_int { ... }` (`match` requires `_`) |
+| Opaque handle | `typedef struct O O;` | `#[repr(C)] struct O { _priv: [u8; 0] }` | `c opaque O;` (pointer-only) |
+| NUL-terminated string | `"hello"` (`const char*`) | `c"hello"` / `CStr` / `CString` | `c"hello"` (`CStr`) / `w"hello"` (`WStr`) / `CString` / `WString` |
+| Nullable C pointer | `T*` (implicitly nullable) | `Option<NonNull<T>>` / `*mut T` | `T*?` (single pointer word; unwrap with `if let`) |
+| Dynamic library load | `dlopen` / `LoadLibraryW` | `libloading::Library` | `std::dylib::Library` + `load_table<T>` |
+
+Unlike C++, where `#include` pastes declarations directly into your global namespace and inherits preprocessor macro pitfalls, `import c "foo.h" as foo;` namespaces every imported C symbol under `foo::` and caches typed bindings per target. Unlike Rust's `#[repr(C)] enum`, where receiving an unknown discriminant from C is immediate undefined behavior, Crux's `c enum` is explicitly open (`E.from_raw(v)` / `_` arm required).
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+1. **NUL bytes in C strings: compile-time `E0010` vs runtime `NulError` vs `Bstr`.**
+   Both `c"a\0b"` and `w"a\0b"` are rejected at lex/decode time with `E0010` because C functions stop reading at the first NUL. Dynamic `CString.from(text)` and `WString.from(text)` inspect `text` at runtime and return `NulError { position }` on any interior zero. If you genuinely need length-prefixed UTF-16 with embedded NULs (for Windows COM), use `std::os::windows::bstr::Bstr` ([chapter 25](25-native-interop.md#strings-bstr)) or pass a `(ptr, len)` slice pair.
+2. **`c_bool` vs `bool` in C signatures (`E0609`).**
+   Inside Crux expressions, `c_bool` resolves to `bool`, so `true`, `false`, and `if` conditions work identically on `c_bool` values. At the C signature boundary (`extern C fn`, `export C fn`, `extern C fn(...)`, `c struct`), the checker inspects the written type spelling and rejects `bool` with `E0609` while accepting `c_bool`. Always spell the C boundary type `c_bool` directly—do not hide native `bool` behind a `type` alias.
+3. **`c_char` signedness and `c_long` width vary across targets.**
+   `c_char` is **unsigned** (`u8`) on `linux-arm64` and **signed** (`i8`) on `windows-x64`, `windows-arm64`, `linux-x64`, `macos-x64`, and `macos-arm64`. Likewise, `c_long` / `c_ulong` is 32-bit on Windows (LLP64, including `windows-arm64`) and 64-bit on Linux and macOS (LP64). Use `c_schar` / `c_uchar` or fixed-width `i32` / `i64` whenever signedness or bit width matters.
+4. **Struct padding, `@layout::packed(N)`, and bitfield rules differ between MSVC and Itanium.**
+   - **Zero-size records:** A zero-size `c struct` (or empty record) fails with `E0609` if passed or returned by value in C; `--emit-header` emits it as an opaque forward declaration (`typedef struct S S;`).
+   - **`@layout::packed(N)` + field `@layout::align(M)`:** On Itanium targets (`linux-*`, `macos-*`, matching `#pragma pack(N)`), the pack value caps the field's raised alignment (`min(max(natural, M), N)`). On MSVC (`windows-*`), `@layout::align(M)` overrides the pack cap (`max(min(natural, N), M)`).
+   - **Bitfields (`@layout::bits(W)`):** On MSVC (`windows-*`), bitfields never straddle storage units and only share a unit with consecutive bitfields of the *same* declared field size. On Itanium (`linux-*`, `macos-*`), bitfields pack across bits up to the unit alignment (and straddle units when `@layout::packed` is present). Neither packed records nor bitfields can be emitted by `--emit-header` (`E0614`).
+   - **`--emit-header` type-name collisions:** `--emit-header` strips module prefixes (`pkg::mod::State` -> `State`), so two exported types with the same leaf name across different modules fail with `E0614`. Also, `c enum` constants outside signed 32-bit `int` are emitted as `#define Name_member ((Name)...)ULL` macros because C `enum` constants have type `int`.
+5. **Generic `c struct` declarations must stay behind pointers.**
+   A generic `c struct` (such as `std::os::windows::com::Object<V, T>`) can be declared and referenced via `Pair<T>*` pointers, but passing or returning an instantiated generic `c struct` by value across a C signature fails with `E0609`.
+6. **`c union` requires `unsafe { }` on every member access.**
+   Because the compiler does not track which union member was last written, reading, writing, or taking a field reference of a `c union` outside `unsafe { }` is an error (`E0612`).
+7. **Other C-boundary rules at a glance:**
+
+| Code | Rule / Limitation | What to do |
+|---|---|---|
+| `E0610` | `export C let` / `export C var` (Crux-defined global storage exported to C) is unimplemented | Export `export C fn` accessor/setter functions instead |
+| `E0864` | Hot-reload state passed across `std::dylib::reload` must satisfy `ReloadSafe` | Keep non-reloadable OS/borrowed handles out of reload state |
+| `E0881` | `extern` or `export C` functions cannot take `std::source::Caller` | Capture caller info in a native Crux wrapper before calling C |
+
+```crux run expect-exit=0
+module interop::watchouts;
+
+import std::memory::core as mem;
+
+c enum Flags: u32 {
+    read = 1,
+    write = 2,
+}
+
+c union WordBytes {
+    word: u32;
+    bytes: u8[4];
+}
+
+c struct Padded {
+    tag: u8;
+    val: u32;
+}
+
+export C fn flag_or(a: Flags, b: Flags, ok_flag: c_bool): c_int {
+    if (!ok_flag) {
+        return -1;
+    }
+    let combined = a | b;
+    return combined.raw() as c_int;
+}
+
+fn main(): i32 {
+    let rc = flag_or(Flags.read, Flags.write, true);
+    if (rc != 3) {
+        return 1;
+    }
+    var wb = WordBytes { word: 0x01020304 };
+    var first_byte: u8 = 0;
+    // SAFETY: `wb` was initialized with `word` and all 4 bytes of `u8[4]` are initialized.
+    unsafe {
+        first_byte = wb.bytes[0];
+    }
+    if (first_byte != 1 && first_byte != 4) {
+        return 2;
+    }
+    if (mem::size_of<Padded>() != 8 || mem::offset_of<Padded>(.val) != 4) {
+        return 3;
+    }
+    return 0;
+}
+```

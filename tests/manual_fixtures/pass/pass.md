@@ -59,7 +59,7 @@ this is not valid Crux and is never run
 
 ## Multi-file group
 
-```crux file=demo/math.cx
+```crux file=demo/math.agni
 module demo::math;
 
 pub const offset: i32 = 2;
@@ -69,7 +69,7 @@ pub fn twice(value: i32): i32 {
 }
 ```
 
-```crux run expect-exit=42 file=main.cx
+```crux run expect-exit=42 file=main.agni
 module fixture::app;
 
 import demo::math as numbers;

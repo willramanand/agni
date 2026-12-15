@@ -9,7 +9,7 @@ name = "knot"
 version = "0.1.0"
 description = "Auth toolkit"
 license = "MIT"
-entry = "src/lib.cx"
+entry = "src/lib.agni"
 `;
 
 const LIB_CX = `module lib;
@@ -24,8 +24,8 @@ describe("registry publish, SemVer sparse index, and archive security", () => {
   it("publishes valid archive, verifies exact crux-git-tree-1 blake3 checksum, and sorts sparse index SemVer-first", async () => {
     const alice = await seedUserAndToken(1001, "alice", ["publish", "yank", "owner"]);
     const gz = await buildPackageTarGz([
-      { name: "src/lib.cx", content: LIB_CX },
-      { name: "clynx.toml", content: VALID_TOML_010 },
+      { name: "src/lib.agni", content: LIB_CX },
+      { name: "agni.toml", content: VALID_TOML_010 },
     ]);
 
     // Expected BLAKE3 matching src/git_source.cpp:508 (`"crux-git-tree-1\n"` + sorted `name\0size\0bytes`).
@@ -35,14 +35,14 @@ describe("registry publish, SemVer sparse index, and archive security", () => {
       blake3
         .create({})
         .update(utf8ToBytes("crux-git-tree-1\n"))
-        .update(utf8ToBytes(`clynx.toml\0${tBytes.byteLength}\0`))
+        .update(utf8ToBytes(`agni.toml\0${tBytes.byteLength}\0`))
         .update(tBytes)
-        .update(utf8ToBytes(`src/lib.cx\0${lBytes.byteLength}\0`))
+        .update(utf8ToBytes(`src/lib.agni\0${lBytes.byteLength}\0`))
         .update(lBytes)
         .digest(),
     );
 
-    const put1 = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+    const put1 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz,
@@ -57,7 +57,7 @@ describe("registry publish, SemVer sparse index, and archive security", () => {
     expect(p1Json.index_key).toBe("index/kn/ot/knot");
 
     // Duplicate publish MUST fail 409 immutable.
-    const dup = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+    const dup = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz,
@@ -68,13 +68,13 @@ describe("registry publish, SemVer sparse index, and archive security", () => {
     const preToml = `[package]
 name = "knot"
 version = "0.1.0-alpha.1"
-entry = "src/lib.cx"
+entry = "src/lib.agni"
 `;
     const gzPre = await buildPackageTarGz([
-      { name: "clynx.toml", content: preToml },
-      { name: "src/lib.cx", content: LIB_CX },
+      { name: "agni.toml", content: preToml },
+      { name: "src/lib.agni", content: LIB_CX },
     ]);
-    const putPre = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0-alpha.1", {
+    const putPre = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0-alpha.1", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gzPre,
@@ -88,7 +88,7 @@ entry = "src/lib.cx"
 
     const cfgObj = await env.STATIC_BUCKET.get("config.json");
     expect(cfgObj).not.toBeNull();
-    expect(((await cfgObj!.json()) as { dl: string }).dl).toBe("https://static.pkg.willram.dev/archives");
+    expect(((await cfgObj!.json()) as { dl: string }).dl).toBe("https://static.pkg.agnilang.org/archives");
   });
 
   it("prevents foo-bar / foo_bar canonical squatting and non-owner publishes", async () => {
@@ -96,9 +96,9 @@ entry = "src/lib.cx"
     const bob = await seedUserAndToken(1002, "bob", ["publish"]);
 
     const gz1 = await buildPackageTarGz([
-      { name: "clynx.toml", content: '[package]\nname = "foo-bar"\nversion = "0.1.0"\n' },
+      { name: "agni.toml", content: '[package]\nname = "foo-bar"\nversion = "0.1.0"\n' },
     ]);
-    const ok1 = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/foo-bar/0.1.0", {
+    const ok1 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo-bar/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz1,
@@ -106,9 +106,9 @@ entry = "src/lib.cx"
     expect(ok1.status).toBe(201);
 
     const gzSquat = await buildPackageTarGz([
-      { name: "clynx.toml", content: '[package]\nname = "foo_bar"\nversion = "0.1.0"\n' },
+      { name: "agni.toml", content: '[package]\nname = "foo_bar"\nversion = "0.1.0"\n' },
     ]);
-    const squatResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/foo_bar/0.1.0", {
+    const squatResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo_bar/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${bob.token}` },
       body: gzSquat,
@@ -118,9 +118,9 @@ entry = "src/lib.cx"
     expect(leaked.objects.length).toBe(0);
 
     const gzOtherOwner = await buildPackageTarGz([
-      { name: "clynx.toml", content: '[package]\nname = "foo-bar"\nversion = "0.2.0"\n' },
+      { name: "agni.toml", content: '[package]\nname = "foo-bar"\nversion = "0.2.0"\n' },
     ]);
-    const forbidResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/foo-bar/0.2.0", {
+    const forbidResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo-bar/0.2.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${bob.token}` },
       body: gzOtherOwner,
@@ -136,7 +136,7 @@ entry = "src/lib.cx"
         label: "symlink entry",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
+            { name: "agni.toml", content: VALID_TOML_010 },
             { name: "src/evil", typeflag: "2", content: "/etc/passwd" },
           ]),
         expected: 400,
@@ -145,8 +145,8 @@ entry = "src/lib.cx"
         label: "path traversal",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
-            { name: "../escape.cx", content: "x" },
+            { name: "agni.toml", content: VALID_TOML_010 },
+            { name: "../escape.agni", content: "x" },
           ]),
         expected: 400,
       },
@@ -154,8 +154,8 @@ entry = "src/lib.cx"
         label: "Windows reserved CON device",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
-            { name: "src/CON.cx", content: "x" },
+            { name: "agni.toml", content: VALID_TOML_010 },
+            { name: "src/CON.agni", content: "x" },
           ]),
         expected: 400,
       },
@@ -163,7 +163,7 @@ entry = "src/lib.cx"
         label: "trailing dot filename",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
+            { name: "agni.toml", content: VALID_TOML_010 },
             { name: "src/foo.", content: "x" },
           ]),
         expected: 400,
@@ -172,9 +172,9 @@ entry = "src/lib.cx"
         label: "case collision",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
-            { name: "src/Lib.cx", content: "a" },
-            { name: "src/lib.cx", content: "b" },
+            { name: "agni.toml", content: VALID_TOML_010 },
+            { name: "src/Lib.agni", content: "a" },
+            { name: "src/lib.agni", content: "b" },
           ]),
         expected: 400,
       },
@@ -182,7 +182,7 @@ entry = "src/lib.cx"
         label: ".git directory",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
+            { name: "agni.toml", content: VALID_TOML_010 },
             { name: ".git/config", content: "evil" },
           ]),
         expected: 400,
@@ -192,7 +192,7 @@ entry = "src/lib.cx"
         gz: () =>
           buildPackageTarGz([
             {
-              name: "clynx.toml",
+              name: "agni.toml",
               content: `${VALID_TOML_010}\n[dependencies]\nlocal = { path = "../local" }\n`,
             },
           ]),
@@ -203,7 +203,7 @@ entry = "src/lib.cx"
         gz: () =>
           buildPackageTarGz([
             {
-              name: "clynx.toml",
+              name: "agni.toml",
               content: `${VALID_TOML_010}\n[dependencies]\ng = { git = "https://example.com/a.git", tag = "v1" }\n`,
             },
           ]),
@@ -213,7 +213,7 @@ entry = "src/lib.cx"
 
     for (const tc of badArchives) {
       const body = await tc.gz();
-      const resp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+      const resp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
         method: "PUT",
         headers: { authorization: `Bearer ${alice.token}` },
         body,
@@ -229,16 +229,16 @@ entry = "src/lib.cx"
         label: "invalid UTF-8 bytes in tar header",
         gz: () =>
           buildPackageTarGz([
-            { name: "clynx.toml", content: VALID_TOML_010 },
-            { name: "src/bad.cx", nameBytes: new Uint8Array([0x73, 0x72, 0x63, 0x2f, 0xff, 0xfe, 0x2e, 0x63, 0x78]), content: "x" },
+            { name: "agni.toml", content: VALID_TOML_010 },
+            { name: "src/bad.agni", nameBytes: new Uint8Array([0x73, 0x72, 0x63, 0x2f, 0xff, 0xfe, 0x2e, 0x61, 0x67, 0x6e, 0x69]), content: "x" },
           ]),
         expected: 400,
       },
       {
         label: "trailing smuggled tar entry after EOF zero blocks",
         gz: async () => {
-          const validRaw = buildRawTar([{ name: "clynx.toml", content: VALID_TOML_010 }]);
-          const smuggledRaw = buildRawTar([{ name: "src/smuggled.cx", content: "pub fn evil(): i32 { return 1; }\n" }]);
+          const validRaw = buildRawTar([{ name: "agni.toml", content: VALID_TOML_010 }]);
+          const smuggledRaw = buildRawTar([{ name: "src/smuggled.agni", content: "pub fn evil(): i32 { return 1; }\n" }]);
           const combined = new Uint8Array(validRaw.byteLength + smuggledRaw.byteLength);
           combined.set(validRaw, 0);
           combined.set(smuggledRaw, validRaw.byteLength);
@@ -255,7 +255,7 @@ entry = "src/lib.cx"
 
     for (const tc of cases) {
       const body = await tc.gz();
-      const resp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+      const resp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
         method: "PUT",
         headers: { authorization: `Bearer ${bob.token}` },
         body,
@@ -266,7 +266,7 @@ entry = "src/lib.cx"
 
   it("parses multibyte UTF-8 PAX records by byte length and verifies tree_blake3", async () => {
     const alice = await seedUserAndToken(1001, "alice", ["publish"]);
-    const utf8Path = `src/café_α_${"x".repeat(95)}.cx`;
+    const utf8Path = `src/café_α_${"x".repeat(95)}.agni`;
     const paxRec = (k: string, v: string): Uint8Array => {
       const rest = utf8ToBytes(` ${k}=${v}\n`);
       let len = rest.byteLength + 1;
@@ -283,9 +283,9 @@ entry = "src/lib.cx"
     paxPayload.set(r2, r1.byteLength);
 
     const gz = await buildPackageTarGz([
-      { name: "clynx.toml", content: VALID_TOML_010 },
+      { name: "agni.toml", content: VALID_TOML_010 },
       { name: "PaxHeader/file", typeflag: "x", content: paxPayload },
-      { name: "src/placeholder.cx", content: lBytes },
+      { name: "src/placeholder.agni", content: lBytes },
     ]);
 
     const tBytes = utf8ToBytes(VALID_TOML_010);
@@ -293,14 +293,14 @@ entry = "src/lib.cx"
       blake3
         .create({})
         .update(utf8ToBytes("crux-git-tree-1\n"))
-        .update(utf8ToBytes(`clynx.toml\0${tBytes.byteLength}\0`))
+        .update(utf8ToBytes(`agni.toml\0${tBytes.byteLength}\0`))
         .update(tBytes)
         .update(utf8ToBytes(`${utf8Path}\0${lBytes.byteLength}\0`))
         .update(lBytes)
         .digest(),
     );
 
-    const putResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+    const putResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz,

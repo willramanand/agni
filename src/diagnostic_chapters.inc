@@ -11,7 +11,7 @@ static constexpr DiagnosticChapter links_E0004[] = {
     {"03-types.md", "Types and numeric checks", "`bool` and comparisons", "bool-and-comparisons"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0005[] = {
-    {"02-toolchain.md", "The toolchain", "", ""},
+    {"02-toolchain.md", "The toolchain", "Watch-outs", "watch-outs"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0006[] = {
     {nullptr, nullptr, nullptr, nullptr}};
@@ -24,7 +24,7 @@ static constexpr DiagnosticChapter links_E0009[] = {
     {"03-types.md", "Types and numeric checks", "`char`", "char"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0010[] = {
-    {"03-types.md", "Types and numeric checks", "Text literals and `StringView`", "text-literals-and-stringview"},
+    {"03-types.md", "Types and numeric checks", "Mental model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0100[] = {
     {"12-targets.md", "Targets and `@target`", "Choosing a definition", "choosing-a-definition"},
@@ -35,7 +35,7 @@ static constexpr DiagnosticChapter links_E0101[] = {
 static constexpr DiagnosticChapter links_E0102[] = {
     {"03-types.md", "Types and numeric checks", "Conversions", "conversions"},
     {"09-errors.md", "Errors: `fails` and `try`", "Fallible functions", "fallible-functions"},
-    {"16-operators.md", "Operators on your own types", "", ""},
+    {"16-operators.md", "Operators on your own types", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Function pointer types", "function-pointer-types"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0103[] = {
@@ -44,7 +44,7 @@ static constexpr DiagnosticChapter links_E0103[] = {
 static constexpr DiagnosticChapter links_E0104[] = {
     {"01-tour.md", "A tour of Crux", "`let` and `var`", "let-and-var"},
     {"11-arrays-views.md", "Arrays and views", "Views", "views"},
-    {"16-operators.md", "Operators on your own types", "Indexing: `a[i]`", "indexing-ai"},
+    {"16-operators.md", "Operators on your own types", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Borrowing closures", "borrowing-closures"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0105[] = {
@@ -57,7 +57,7 @@ static constexpr DiagnosticChapter links_E0108[] = {
     {"13-diagnostics.md", "Reading diagnostics", "How many errors you see", "how-many-errors-you-see"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0110[] = {
-    {"10-modules.md", "Modules, `pub` and imports", "A module and its importer", "a-module-and-its-importer"},
+    {"10-modules.md", "Modules, `pub` and imports", "Mental Model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0111[] = {
     {"10-modules.md", "Modules, `pub` and imports", "Visibility", "visibility"},
@@ -72,7 +72,7 @@ static constexpr DiagnosticChapter links_E0114[] = {
     {"10-modules.md", "Modules, `pub` and imports", "The path must match the file", "the-path-must-match-the-file"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0116[] = {
-    {"10-modules.md", "Modules, `pub` and imports", "The path must match the file", "the-path-must-match-the-file"},
+    {"10-modules.md", "Modules, `pub` and imports", "Mental Model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0120[] = {
     {"12-targets.md", "Targets and `@target`", "Errors", "errors"},
@@ -107,7 +107,7 @@ static constexpr DiagnosticChapter links_E0202[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Loans end at the last use", "loans-end-at-the-last-use"},
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "`defer`", "defer"},
     {"16-operators.md", "Operators on your own types", "Indexing: `a[i]`", "indexing-ai"},
-    {"19-collections.md", "Collections: `ArrayList`", "Growing, indexing, popping", "growing-indexing-popping"},
+    {"19-collections.md", "Collections: `ArrayList`", "Mental Model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0203[] = {
     {"05-ownership.md", "Ownership and moves", "Use after move", "use-after-move"},
@@ -128,16 +128,16 @@ static constexpr DiagnosticChapter links_E0207[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0208[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "Exit and cleanup behavior matrix", "exit-and-cleanup-behavior-matrix"},
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Mental model: state machines, polling, pinning, and cancellation", "mental-model-state-machines-polling-pinning-and-cancellation"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0209[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Generators: `gen fn` and `yield`", "generators-gen-fn-and-yield"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0210[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "Destructors: `drop fn`", "destructors-drop-fn"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0211[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Mental model: state machines, polling, pinning, and cancellation", "mental-model-state-machines-polling-pinning-and-cancellation"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0212[] = {
     {"06-borrowing.md", "Borrowing and `from`", "", ""},
@@ -162,10 +162,10 @@ static constexpr DiagnosticChapter links_E0305[] = {
     {"09-errors.md", "Errors: `fails` and `try`", "Wrapping errors", "wrapping-errors"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0310[] = {
-    {"08-optionals-enums.md", "Optionals, enums and `match`", "`match`", "match"},
+    {"08-optionals-enums.md", "Optionals, enums and `match`", "Mental model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0311[] = {
-    {"08-optionals-enums.md", "Optionals, enums and `match`", "`match`", "match"},
+    {"08-optionals-enums.md", "Optionals, enums and `match`", "Mental model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0312[] = {
     {"08-optionals-enums.md", "Optionals, enums and `match`", "Matching values", "matching-values"},
@@ -177,10 +177,10 @@ static constexpr DiagnosticChapter links_E0412[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Interface and conformance errors", "interface-and-conformance-errors"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0413[] = {
-    {"16-operators.md", "Operators on your own types", "Generic code", "generic-code"},
+    {"16-operators.md", "Operators on your own types", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0414[] = {
-    {"16-operators.md", "Operators on your own types", "Generic code", "generic-code"},
+    {"16-operators.md", "Operators on your own types", "Why This Design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0415[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Interface and conformance errors", "interface-and-conformance-errors"},
@@ -198,7 +198,7 @@ static constexpr DiagnosticChapter links_E0419[] = {
     {"04-structs-methods.md", "Structs and methods", "Generics", "generics"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0420[] = {
-    {"16-operators.md", "Operators on your own types", "Generic code", "generic-code"},
+    {"16-operators.md", "Operators on your own types", "Why This Design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0421[] = {
     {"04-structs-methods.md", "Structs and methods", "Interfaces", "interfaces"},
@@ -229,7 +229,7 @@ static constexpr DiagnosticChapter links_E0605[] = {
     {"17-c-interop.md", "C interop", "C enums and opaque types", "c-enums-and-opaque-types"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0606[] = {
-    {"17-c-interop.md", "C interop", "Binding a C header: `clynx bind-c`", "binding-a-c-header-clynx-bind-c"},
+    {"17-c-interop.md", "C interop", "Binding a C header: `agni bind-c`", "binding-a-c-header-agni-bind-c"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0607[] = {
     {"17-c-interop.md", "C interop", "C enums and opaque types", "c-enums-and-opaque-types"},
@@ -271,10 +271,10 @@ static constexpr DiagnosticChapter links_E0805[] = {
     {"27-annotations.md", "User annotations and `const for`", "Common diagnostics", "common-diagnostics"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0806[] = {
-    {"27-annotations.md", "User annotations and `const for`", "Common diagnostics", "common-diagnostics"},
+    {"27-annotations.md", "User annotations and `const for`", "Why This Design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0807[] = {
-    {"27-annotations.md", "User annotations and `const for`", "Declaring and attaching annotations", "declaring-and-attaching-annotations"},
+    {"27-annotations.md", "User annotations and `const for`", "Why This Design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0810[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
@@ -313,10 +313,10 @@ static constexpr DiagnosticChapter links_E0842[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "Bitfields", "bitfields"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0850[] = {
-    {"24-simd.md", "SIMD: `Simd<T, N>`", "", ""},
+    {"24-simd.md", "SIMD: `Simd<T, N>`", "Counter-intuitive behavior and watch-outs", "counter-intuitive-behavior-and-watch-outs"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0851[] = {
-    {"24-simd.md", "SIMD: `Simd<T, N>`", "CPU features and dispatch", "cpu-features-and-dispatch"},
+    {"24-simd.md", "SIMD: `Simd<T, N>`", "Mental model: data-parallel lanes, masks, and hardware registers", "mental-model-data-parallel-lanes-masks-and-hardware-registers"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0852[] = {
     {"24-simd.md", "SIMD: `Simd<T, N>`", "Operations", "operations"},
@@ -325,13 +325,13 @@ static constexpr DiagnosticChapter links_E0844[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "Raw allocation", "raw-allocation"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0860[] = {
-    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Widths: E0860", "widths-e0860"},
+    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0861[] = {
-    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Orderings: the `_explicit` forms", "orderings-the-_explicit-forms"},
+    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0862[] = {
-    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Statics: `static`", "statics-static"},
+    {"22-atomics.md", "Atomics and statics: `std::atomic`, `static`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0863[] = {
     {"15-interior-mutability.md", "Interior mutability", "`Share` and `Transfer`", "share-and-transfer"},
@@ -340,7 +340,7 @@ static constexpr DiagnosticChapter links_E0864[] = {
     {"17-c-interop.md", "C interop", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0865[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0870[] = {
     {"17-c-interop.md", "C interop", "C variadics: `...`", "c-variadics"},
@@ -400,7 +400,7 @@ static constexpr DiagnosticChapter links_E0921[] = {
 static constexpr DiagnosticChapter links_E0922[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0923[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_F0001[] = {
     {"02-toolchain.md", "The toolchain", "`crux fmt`", "crux-fmt"},
@@ -421,7 +421,7 @@ static constexpr DiagnosticChapter links_W0924[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0925[] = {
-    {"03-types.md", "Types and numeric checks", "", ""},
+    {"03-types.md", "Types and numeric checks", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0926[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
@@ -448,10 +448,10 @@ static constexpr DiagnosticChapter links_W0933[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0934[] = {
-    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "", ""},
+    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0935[] = {
-    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "", ""},
+    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0936[] = {
     {"11-arrays-views.md", "Arrays and views", "", ""},
@@ -500,7 +500,7 @@ static constexpr DiagnosticChapter links_E9001[] = {
 static constexpr DiagnosticChapter links_E9002[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0001[] = {
-    {"03-types.md", "Types and numeric checks", "", ""},
+    {"03-types.md", "Types and numeric checks", "Mental model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0002[] = {
     {"03-types.md", "Types and numeric checks", "", ""},
@@ -509,7 +509,7 @@ static constexpr DiagnosticChapter links_P0003[] = {
     {"03-types.md", "Types and numeric checks", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0004[] = {
-    {"03-types.md", "Types and numeric checks", "Conversions", "conversions"},
+    {"03-types.md", "Types and numeric checks", "Mental model", "mental-model"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0005[] = {
     {"05-ownership.md", "Ownership and moves", "Copy types and move types", "copy-types-and-move-types"},
@@ -526,7 +526,7 @@ static constexpr DiagnosticChapter links_P0008[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0009[] = {
     {"02-toolchain.md", "The toolchain", "`crux`: projects", "crux-projects"},
-    {"19-collections.md", "Collections: `ArrayList`", "Growing, indexing, popping", "growing-indexing-popping"},
+    {"19-collections.md", "Collections: `ArrayList`", "Mental Model", "mental-model"},
     {"03-types.md", "Types and numeric checks", "Owned text: `String`", "owned-text-string"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0010[] = {

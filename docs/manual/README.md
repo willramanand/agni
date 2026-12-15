@@ -63,7 +63,7 @@ Where Crux keeps more than one tool for a job, the owning chapter carries one de
 - Change a chapter in the same commit as the feature it describes.
 - Use `expect-output` when the text printed by a program matters. See the
   [formatting examples](29-formatting.md).
-- Multi-file example: back-to-back blocks with `file=path/x.cx` (only blank lines between) form one module tree;
+- Multi-file example: back-to-back blocks with `file=path/x.agni` (only blank lines between) form one module tree;
   the last one is the entry file and carries the mode. Any prose between two `file=` blocks starts a new example.
 
 ## Live examples

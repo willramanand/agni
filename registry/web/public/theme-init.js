@@ -1,6 +1,6 @@
 (function () {
   try {
-    var saved = window.localStorage.getItem("clynx_theme");
+    var saved = window.localStorage.getItem("agni_theme");
     var prefersDark =
       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
     if (saved === "dark" || (!saved && prefersDark)) {

@@ -1,11 +1,55 @@
 # Collections: `ArrayList`
 
 `std::collection` holds the owned containers. This chapter covers `ArrayList<T>`, the growable contiguous
-list; owned text (`std::string::String`, a list of bytes that stays UTF-8) is in [chapter 3](03-types.md#owned-text-string).
+list, alongside `std::memory::arena::Arena`, `std::hash`, `Map<K, V>`, `Set<T>`, and the broader `std::collection` family; owned text (`std::string::String`, a list of bytes that stays UTF-8) is in [chapter 3](03-types.md#owned-text-string).
 A list owns its elements and its heap block, keeps the allocator that made the block as an `AllocRef`
 ([chapter 14](14-unsafe-raw-memory.md)), and frees both when it goes out of scope. A list writes into
 its block without checking what the allocator returned, which is why your own allocator is
 `impl unsafe Allocator` (`Allocator` is an `unsafe interface`, [chapter 14](14-unsafe-raw-memory.md#allocators)).
+
+## Mental Model
+
+Every dynamic collection in `std::collection` is built around three explicit contracts:
+
+1. **Lazy allocation over a stored `AllocRef`**: Calling `ArrayList<T>.new()` or `Map<K, V>.new()` allocates **zero bytes**; it only records the global heap allocator (or the custom `AllocRef` passed to `.using(alloc)`). Heap memory is requested on the first growth (`push`, `insert`, `reserve`).
+2. **Visible failure policy (`fn` vs `try_fn`)**: Every growing operation has two forms:
+   - The plain method (`push`, `insert`, `reserve`) treats out-of-memory as unrecoverable and stops the program (`P0009`).
+   - The `try_*` twin (`try_push`, `try_insert`, `try_reserve`) returns `fails AllocError` and guarantees **no partial corruption**: on failure, the collection remains intact and the un-inserted element is dropped.
+3. **Borrow-checked interior access**: Indexing (`list[i]`), map lookup (`map.get(&k)`), slice views (`&list`), and `for` loops borrow the collection. Any operation that could move or reallocate its backing buffer (`push`, `insert`, `remove`, `clear`) while such a borrow is live is rejected at compile time (`E0202`), eliminating C++ iterator invalidation bugs.
+
+### Choosing a container in `std::collection`
+
+| Container | Layout & lookup | Key / element bounds | Best for |
+|---|---|---|---|
+| `ArrayList<T>` | Contiguous growable buffer | Any `T` | General lists, stacks (`push`/`pop`), slice interop |
+| `Deque<T>` | Contiguous growable ring buffer | Any `T` | Queues, O(1) push/pop at both front and back |
+| `BinaryHeap<T>` | Contiguous max-heap (`ops::Reverse<T>` for min) | `T: ops::Eq + ops::Order` | Priority queues, top-k selection |
+| `InlineList<T, N>` / `SmallList<T, N>` | Inline `Uninit<T[N]>` (stack or spilling to heap) | `linear T` allowed | Fixed-cap no-alloc lists / small-buffer optimization |
+| `Map<K, V>` / `Set<T>` | SwissTable open addressing + `SipHash13` | `K: hash::Hash + ops::Eq` | Fast O(1) average lookup without ordering |
+| `OrderedMap<K, V>` / `OrderedSet<T>` | Cache-friendly B-tree (`B = 6`) | `K: ops::Eq + ops::Order` | Sorted iteration and `range(start, end)` queries |
+| `FrozenList<T>` / `FrozenMap<K, V>` / `FrozenSet<K>` | Immutable compact table (linear scan `<= 8`, MPH `> 8`) | `K: hash::Hash + ops::Eq` | Read-only lookup tables built once |
+| `Store<T>` / `Handle<T>` | Generational slot table + `{id, index, gen}` tokens | Any `T` | Graphs, ECS entities, cyclic references without RC |
+| `BitSet` / `FixedBitSet` | Packed `u64` bit words (heap / inline) | Bit indices (`usize`) | Dense boolean sets, fast bitwise set ops |
+| `std::memory::arena::Arena` | Doubling bump-allocated chunks | No destructors (`E0102`) | Bulk temporary values freed together on `reset()` |
+
+## Why This Design
+
+- **Stored `AllocRef` instead of a generic allocator parameter (`Vec<T, A>`)**: Baking an extra allocator type parameter into `ArrayList<T, A>` splits APIs into incompatible types whenever two callers use different allocators. Storing `AllocRef` inside the container lets `ArrayList<String>` accept `Heap`, `Counting`, or a custom pool uniformly behind one type.
+- **Process-seeded `SipHash13` by default (`Map.new()`), explicit `with_seed(k0, k1)` for determinism**: Unseeded hashes let untrusted input trigger O(n^2) bucket collisions (HashDoS). `Map.new()` lazily fetches a per-process 128-bit key from the OS CSPRNG (only linked if a program actually creates a default-seeded map), while `Map.with_seed(k0, k1)` gives deterministic hashing for tests.
+- **Why `Hash.hash` takes `&mut SipHash13` directly**: Interface methods in Crux cannot declare their own type parameters (`E0901`), so standardizing `Hash` on `&mut SipHash13` keeps hashing zero-overhead and uniform across `Map`, `Set`, and `hash_one`, while `std::hash::Hasher` remains available for custom streaming hashers.
+- **Why `Arena.create` forbids types with destructors (`E0102`)**: A bump arena resets in O(1) by rewinding its chunk cursors without maintaining a destructor list. Rejecting destructor-bearing types at compile time makes resource leaks impossible instead of silently skipping `drop fn`.
+
+## Coming from C / C++ / Rust
+
+| Concept | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Growable array | C: `realloc` buffer; C++: `std::vector<T>` | `Vec<T>` | `ArrayList<T>` (`new()` or `using(alloc)`) |
+| OOM handling | `malloc` returns `NULL`; `std::vector` throws `bad_alloc` | `push` aborts; `try_reserve` returns `Result` | `push` panics (`P0009`); `try_push` returns `fails AllocError` |
+| Iterator invalidation | Undefined behavior (`std::vector::push_back`) | Compile-time borrow error | Compile-time borrow error (`E0202`) |
+| Hash map & hasher | `std::unordered_map` (node-based, `std::hash`) | `HashMap<K, V>` (SwissTable, SipHash-1-3) | `Map<K, V>` (SwissTable 8-byte SWAR groups, `SipHash13`) |
+| Ordered map | `std::map` (red-black tree) | `BTreeMap<K, V>` | `OrderedMap<K, V>` (B-tree, `Bound` ranges) |
+| Custom allocators | `std::pmr::polymorphic_allocator` | `allocator_api` (`Vec::new_in`) | `AllocRef` stored inside container (`.using(alloc)`) |
+| Bump arena | Custom arena + placement `new` | `bumpalo::Bump` (`Copy` or `Drop` caveats) | `std::memory::arena::Arena` (forbids destructors: `E0102`) |
 
 | Job | `ArrayList<T>` |
 |---|---|
@@ -725,6 +769,69 @@ fn main(): i32 {
     if (u.len() != 3 || i.len() != 1 || cloned.len() != 1) {
         return 2;
     }
+    return 0;
+}
+```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **Holding an element borrow or slice view across `push` / `insert` / `remove` is `E0202`**: Because growing an `ArrayList` or `Map` may reallocate and move its buffer, any live `&list[0]`, `&map.get(&k)`, `list.as_slice()`, or `for (kv in map)` borrow blocks mutating methods until the last use of the borrow.
+- **Derived `Hash` works with `impl Hash`, and must agree with `Eq`**: Structs and enums whose fields or payloads implement `Hash` can write `struct Key impl Hash, Eq { ... }` without writing `fn Key.hash` manually. If you write a custom `fn Key.eq` (for example, case-insensitive comparison), you must also write a matching `fn Key.hash` so equal keys always feed identical bytes (`hash(a) == hash(b)` whenever `a == b`).
+- **String-keyed `Map<String, V>` lookup without allocating a `String`**: Use `get_str("literal")`, `get_mut_str("literal")`, `get_or_insert_str("literal", default)` (or `try_get_or_insert_str`) to probe with a `StringView` first—`String` and `StringView` feed identical bytes to `SipHash13` (`write_str`), so an owned `String` key is allocated only on a cache miss.
+- **`Map.insert` vs `Map.try_insert` on key collision**: `insert(k, v)` returns `V?` (giving back the displaced value), whereas `try_insert(k, v)` returns `void fails AllocError` and drops any displaced value on success.
+- **Moving an owned element out of `list[i]` or `SliceMut<T>` is `E0206`**: Writing `let x = move list[0];` fails because indexing cannot leave an uninitialized hole in a slice or list. Use `list.pop()`, `list.remove(0)`, `list.swap_remove(0)`, or `memory::replace(&mut list[i], replacement)`.
+- **`for (kv in move drain_iter)` moves iterators like `drain()` and `values_mut()`**: Unlike `for (kv in map)` (which borrows `map` directly), `drain()` and `values_mut()` return an iterator value that must be moved into the loop (`move out`).
+- **`Map` vs `OrderedMap` iteration item shapes**: `for (kv in map)` yields `KeyValue` (`kv.key`, `kv.value`), whereas `OrderedMap` (`iter()`, `range()`) yields tuple pairs `(&K, &V)` (`kv.0`, `kv.1`).
+
+Holding a reference to an `ArrayList` element across `push` fails with `E0202`:
+
+```crux expect-error=E0202
+module collections::borrow_across_push;
+
+import std::collection::ArrayList;
+
+fn main(): i32 {
+    var xs = ArrayList<i32>.new();
+    xs.push(10);
+    let first = &xs[0];
+    xs.push(20);
+    return *first;
+}
+```
+
+Derived `Hash` and `Eq` work together automatically on composite keys (`impl ops::Eq, hash::Hash`), and `OrderedMap` keeps keys sorted by `ops::Order`:
+
+```crux run expect-exit=0
+module collections::derived_hash_and_ordered;
+
+import std::collection::{Map, OrderedMap, Bound};
+import std::hash::Hash;
+import std::ops::{Eq, Order};
+
+struct Cell impl Eq, Order, Hash {
+    x: i32;
+    y: i32;
+}
+
+fn main(): i32 {
+    var grid = Map<Cell, i32>.with_seed(1, 2);
+    let c = Cell { x: 2, y: 5 };
+    discard grid.insert(c, 42);
+    if let v = grid.get(&c) {
+        if (*v != 42) { return 1; }
+    } else {
+        return 2;
+    }
+
+    var sorted = OrderedMap<Cell, i32>.new();
+    discard sorted.insert(Cell { x: 2, y: 0 }, 20);
+    discard sorted.insert(Cell { x: 1, y: 9 }, 10);
+    let hi = Cell { x: 2, y: 0 };
+    var sum = 0;
+    for (kv in sorted.range(Bound.unbounded, Bound.excluded { value: &hi })) {
+        sum += *kv.1;
+    }
+    if (sum != 10) { return 3; }
     return 0;
 }
 ```

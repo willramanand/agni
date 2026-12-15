@@ -475,7 +475,7 @@ def main():
             str(clang_builtin_include()), "--overlay", str(HERE / "sdk" / "com-overlay.toml")]
     for root in bound_roots + system_roots:
         args += ["--system-include", str(root)]
-    out = work / "bound.cx"
+    out = work / "bound.agni"
     ran = subprocess.run([str(crux), "bind-c", "--header", str(header), "--module", "bound",
                           "--target", "windows-x64", "--out", str(out), "--com",
                           "--com-implement", "IStream:ISequentialStream"] + args,
@@ -570,11 +570,11 @@ def main():
     png = png_bytes()
     main_cx = (MAIN.replace("@N@", str(len(png))).replace("@BYTES@", ", ".join(map(str, png)))
                .replace("@W@", str(PNG_W)).replace("@H@", str(PNG_H)))
-    (work / "main.cx").write_text(main_cx, encoding="utf-8")
+    (work / "main.agni").write_text(main_cx, encoding="utf-8")
     libs = ["--link-lib=d3d12", "--link-lib=dxgi", "--link-lib=ole32"]
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"com-sdk-{level}.exe"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + libs + flags,
                                capture_output=True, text=True, timeout=900, cwd=work)
         if not expect(f"{level} builds against the SDK binding", built.returncode == 0,

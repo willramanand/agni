@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate stdlib/std/string/unicode_tables.cx (Unicode normalization data) from the UCD.
+"""Generate stdlib/std/string/unicode_tables.agni (Unicode normalization data) from the UCD.
 
 The UCD sources are not committed. Download them (untrusted data: own directory, run this with `python -I`):
 
@@ -9,7 +9,7 @@ The UCD sources are not committed. Download them (untrusted data: own directory,
     https://www.unicode.org/Public/16.0.0/ucd/NormalizationTest.txt   (only for --test-fixture)
 
 Usage: python -I scripts/gen_unicode_tables.py --ucd DIR [--check] [--test-fixture]
-  (default) write stdlib/std/string/unicode_tables.cx; --check exits 1 when the committed file differs;
+  (default) write stdlib/std/string/unicode_tables.agni; --check exits 1 when the committed file differs;
   --test-fixture also writes tests/fixtures/unicode/NormalizationTest-16.0.0.txt.gz (deterministic gzip).
 
 Layout (std::string::unicode reads it). Each table is a fn returning one `b"..."` literal of little-endian
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "stdlib" / "std" / "string" / "unicode_tables.cx"
+OUT = ROOT / "stdlib" / "std" / "string" / "unicode_tables.agni"
 FIXTURE = ROOT / "tests" / "fixtures" / "unicode" / "NormalizationTest-16.0.0.txt.gz"
 VERSION = "16.0.0"
 

@@ -1,7 +1,7 @@
 # xpkg_inline: cross-package inlining bench (G0.3)
 
 Runtime bench for `docs/architecture/xpkg-inline.md`. `app` calls the same helpers three ways:
-same module (`_m`), other module of the same package (`_l`, `src/local.cx`), and a path dependency
+same module (`_m`), other module of the same package (`_l`, `src/local.agni`), and a path dependency
 (`_p`, package `pa`). `std_*` rows time std helpers (utf8 validate, `StringView.trim_end`,
 SipHash13) called from user code.
 

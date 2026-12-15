@@ -17,7 +17,7 @@ EXE = ".exe" if os.name == "nt" else ""
 def find_bin(name: str, explicit: str | None = None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    env_key = "CRUX_BIN" if name == "clynxc" else f"CRUX_{name.upper()}_BIN"
+    env_key = "CRUX_BIN" if name == "agnic" else f"CRUX_{name.upper()}_BIN"
     if env_val := os.environ.get(env_key):
         cand = Path(env_val)
         if cand.is_file():
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -92,7 +92,7 @@ class SourceConventionTests(unittest.TestCase):
     def test_try_prefix_implies_fails_or_result(self):
         bad = []
         sig_re = re.compile(r"^pub\s+fn\s+(?:[A-Za-z0-9_<>,\s]+?\.)?(try_[A-Za-z0-9_]+)\b(.*)")
-        for path in sorted(STD_DIR.rglob("*.cx")):
+        for path in sorted(STD_DIR.rglob("*.agni")):
             lines = strip_comments_and_strings(path.read_text(encoding="utf-8")).splitlines()
             for lineno, raw in enumerate(lines, 1):
                 s = raw.strip()
@@ -112,26 +112,26 @@ class SourceConventionTests(unittest.TestCase):
     def test_allocator_and_slot_naming_conventions(self):
         banned_in_std = re.compile(r"(?:\bfn\s+[^\(\{\n]*|\.|::)\b(new_in|empty_in|spawn_in)\b")
         hits = []
-        for path in sorted(STD_DIR.rglob("*.cx")):
+        for path in sorted(STD_DIR.rglob("*.agni")):
             code = strip_comments_and_strings(path.read_text(encoding="utf-8"))
             for lineno, line in enumerate(code.splitlines(), 1):
                 if m := banned_in_std.search(line):
                     # L10.4 flow-pinned Task slot API mandates `LocalExecutor.spawn_in(pin slot)` alongside `unsafe spawn_slot`.
-                    if m.group(1) == "spawn_in" and path.as_posix().endswith("stdlib/std/task/local.cx") and "LocalExecutor.spawn_in" in line:
+                    if m.group(1) == "spawn_in" and path.as_posix().endswith("stdlib/std/task/local.agni") and "LocalExecutor.spawn_in" in line:
                         continue
                     hits.append(f"{path.relative_to(REPO)}:{lineno}: {m.group(1)}")
         self.assertEqual(hits, [], f"Legacy allocator/slot names remain: {hits}")
 
         # Verify heap-default + _in pairs exist on public APIs
         expected_pairs = [
-            (STD_DIR / "fs.cx", "read_file", "read_file_in"),
-            (STD_DIR / "process" / "command.cx", "Command.output", "Command.output_in"),
-            (STD_DIR / "string" / "utf16.cx", "to_wide_nul", "to_wide_nul_in"),
-            (STD_DIR / "json" / "file.cx", "load_reader", "load_reader_in"),
-            (STD_DIR / "json" / "file.cx", "load_file", "load_file_in"),
-            (STD_DIR / "crypto" / "password.cx", "verify", "verify_in"),
-            (STD_DIR / "crypto" / "saslprep.cx", "prepare", "prepare_in"),
-            (STD_DIR / "string" / "unicode.cx", "try_normalize", "try_normalize_in"),
+            (STD_DIR / "fs.agni", "read_file", "read_file_in"),
+            (STD_DIR / "process" / "command.agni", "Command.output", "Command.output_in"),
+            (STD_DIR / "string" / "utf16.agni", "to_wide_nul", "to_wide_nul_in"),
+            (STD_DIR / "json" / "file.agni", "load_reader", "load_reader_in"),
+            (STD_DIR / "json" / "file.agni", "load_file", "load_file_in"),
+            (STD_DIR / "crypto" / "password.agni", "verify", "verify_in"),
+            (STD_DIR / "crypto" / "saslprep.agni", "prepare", "prepare_in"),
+            (STD_DIR / "string" / "unicode.agni", "try_normalize", "try_normalize_in"),
         ]
         for path, default_fn, alloc_fn in expected_pairs:
             code = strip_comments_and_strings(path.read_text(encoding="utf-8"))
@@ -139,9 +139,9 @@ class SourceConventionTests(unittest.TestCase):
             self.assertIn(f"pub fn {alloc_fn}", code, f"missing {alloc_fn} in {path.name}")
 
     def test_duration_time_fields_and_params(self):
-        cookie_src = (STD_DIR / "http" / "cookie.cx").read_text(encoding="utf-8")
-        message_src = (STD_DIR / "http" / "message.cx").read_text(encoding="utf-8")
-        pool_src = (STD_DIR / "sql" / "pool.cx").read_text(encoding="utf-8")
+        cookie_src = (STD_DIR / "http" / "cookie.agni").read_text(encoding="utf-8")
+        message_src = (STD_DIR / "http" / "message.agni").read_text(encoding="utf-8")
+        pool_src = (STD_DIR / "sql" / "pool.agni").read_text(encoding="utf-8")
 
         self.assertRegex(cookie_src, r"pub fn SetCookie\.max_age\([^)]*:\s*Duration\)")
         self.assertRegex(message_src, r"pub fn alt_svc_value\([^)]*:\s*Duration\)")
@@ -150,8 +150,8 @@ class SourceConventionTests(unittest.TestCase):
         self.assertNotIn("sqlite_busy_timeout_ms:", pool_src)
 
     def test_canonical_iterator_names(self):
-        hash_map_src = strip_comments_and_strings((STD_DIR / "collection" / "hash_map.cx").read_text(encoding="utf-8"))
-        frozen_src = strip_comments_and_strings((STD_DIR / "collection" / "frozen.cx").read_text(encoding="utf-8"))
+        hash_map_src = strip_comments_and_strings((STD_DIR / "collection" / "hash_map.agni").read_text(encoding="utf-8"))
+        frozen_src = strip_comments_and_strings((STD_DIR / "collection" / "frozen.agni").read_text(encoding="utf-8"))
 
         for expected in ("pub ref struct MapKeys<", "pub ref struct MapValues<", "pub ref struct MapValuesMut<"):
             self.assertIn(expected, hash_map_src)
@@ -164,19 +164,19 @@ class SourceConventionTests(unittest.TestCase):
             self.assertNotIn(old, frozen_src)
 
     def test_unique_domain_errors_and_describe(self):
-        fmt_src = strip_comments_and_strings((STD_DIR / "fmt.cx").read_text(encoding="utf-8"))
+        fmt_src = strip_comments_and_strings((STD_DIR / "fmt.agni").read_text(encoding="utf-8"))
         bare_errs = []
         err_names = {}
         missing_desc = []
         data_format_errors = {
-            "stdlib/std/csv.cx",
-            "stdlib/std/json/error.cx",
-            "stdlib/std/toml/error.cx",
-            "stdlib/std/xml/error.cx",
+            "stdlib/std/csv.agni",
+            "stdlib/std/json/error.agni",
+            "stdlib/std/toml/error.agni",
+            "stdlib/std/xml/error.agni",
         }
         err_def_re = re.compile(r"^pub\s+(?:struct|enum|linear\s+struct)\s+([A-Za-z0-9_]*Error|FormatOverflow)\b(.*)")
 
-        for path in sorted(STD_DIR.rglob("*.cx")):
+        for path in sorted(STD_DIR.rglob("*.agni")):
             rel = path.relative_to(REPO).as_posix()
             txt = strip_comments_and_strings(path.read_text(encoding="utf-8"))
             lines = txt.splitlines()
@@ -207,10 +207,10 @@ class SourceConventionTests(unittest.TestCase):
 
     def test_encoder_to_variants_exist(self):
         checks = [
-            (STD_DIR / "encoding" / "base64.cx", ("encode_nopad_to", "encode_url_to", "encode_url_nopad_to")),
-            (STD_DIR / "encoding" / "pem.cx", ("encode_to",)),
-            (STD_DIR / "csv.cx", ("write_records_to",)),
-            (STD_DIR / "xml" / "writer.cx", ("write_to",)),
+            (STD_DIR / "encoding" / "base64.agni", ("encode_nopad_to", "encode_url_to", "encode_url_nopad_to")),
+            (STD_DIR / "encoding" / "pem.agni", ("encode_to",)),
+            (STD_DIR / "csv.agni", ("write_records_to",)),
+            (STD_DIR / "xml" / "writer.agni", ("write_to",)),
         ]
         for path, names in checks:
             src = strip_comments_and_strings(path.read_text(encoding="utf-8"))
@@ -225,8 +225,8 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -234,7 +234,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
 
     def test_renamed_apis_and_encoders_compile_and_run(self):
         sample_file = (self.root / "sample.txt").as_posix()
-        src_path = self.root / "main.cx"
+        src_path = self.root / "main.agni"
         exe_path = self.root / f"main{EXE}"
         src_path.write_text(
             f"""module main;
@@ -459,7 +459,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         build = subprocess.run(
-            [str(CLYNXC_EXE), "build", str(src_path), "-o", str(exe_path), "--cache-root", str(self.root / "cache")],
+            [str(AGNIC_EXE), "build", str(src_path), "-o", str(exe_path), "--cache-root", str(self.root / "cache")],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -471,7 +471,7 @@ fn main(): i32 {{
         self.assertEqual(run.returncode, 0, (run.stdout, run.stderr))
 
     def test_duration_and_sql_options_typecheck(self):
-        src_path = self.root / "check_opts.cx"
+        src_path = self.root / "check_opts.agni"
         src_path.write_text(
             """module main;
 
@@ -491,7 +491,7 @@ fn main() {
             encoding="utf-8",
         )
         res = subprocess.run(
-            [str(CLYNXC_EXE), "check", "-j", "1", str(src_path), "--cache-root", str(self.root / "cache")],
+            [str(AGNIC_EXE), "check", "-j", "1", str(src_path), "--cache-root", str(self.root / "cache")],
             cwd=self.root,
             env=self.env,
             capture_output=True,

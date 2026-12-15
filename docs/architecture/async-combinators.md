@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `5659bcffc`.
 
-Implementations live in [stdlib/std/task.cx](../../stdlib/std/task.cx) and satisfy [async.md](async.md) §2.4 without introducing runtime allocation or relaxing [language-decision-ledger.md](language-decision-ledger.md) `LD-036`.
+Implementations live in [stdlib/std/task.agni](../../stdlib/std/task.agni) and satisfy [async.md](async.md) §2.4 without introducing runtime allocation or relaxing [language-decision-ledger.md](language-decision-ledger.md) `LD-036`.
 
 ## 1. Surface (`std::task`)
 

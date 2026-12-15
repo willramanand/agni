@@ -32,7 +32,7 @@ def sources():
 
 class LangItemInventory(unittest.TestCase):
     def test_formatter_choices_match_registry(self):
-        layout = (ROOT / 'tools' / 'fmt-cx' / 'layout.cx').read_text(encoding='utf-8')
+        layout = (ROOT / 'tools' / 'fmt-cx' / 'layout.agni').read_text(encoding='utf-8')
         choices = re.search(r'fn lang_item\([^{]*\{\s*let names = "([^"]+)"\.bytes\(\)', layout)
         self.assertIsNotNone(choices)
         normalized = ['Cx' if name == 'Context' else name for name in choices[1].split()]
@@ -43,7 +43,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertTrue(expected)
         self.assertEqual(len({name for name, _, _ in expected}), len(expected))
         found = []
-        for path in (ROOT / 'stdlib' / 'std').rglob('*.cx'):
+        for path in (ROOT / 'stdlib' / 'std').rglob('*.agni'):
             text = path.read_text(encoding='utf-8')
             for match in re.finditer(r'^\s*@runtime::lang_item\("(\w+)"\)', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
@@ -129,7 +129,7 @@ class LangItemInventory(unittest.TestCase):
         rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('fast_math_roles =')[1])
         unary = 'sin cos sin_cos tan atan exp exp2 ln log2 rsqrt recip'.split()
         self.assertCountEqual(rows, [(name, '1') for name in unary] + [('atan2', '2'), ('pow', '2')])
-        source = (ROOT / 'stdlib' / 'std' / 'math' / 'fast.cx').read_text(encoding='utf-8')
+        source = (ROOT / 'stdlib' / 'std' / 'math' / 'fast.agni').read_text(encoding='utf-8')
         self.assertEqual(re.sub(r'//[^\n]*', '', source).strip(), 'module std::math::fast;')
 
     def test_builtin_registry_matches_shipped_sources(self):
@@ -140,7 +140,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertTrue(expected)
         self.assertEqual(len(set(expected)), len(expected))
         found = []
-        for path in (ROOT / 'stdlib' / 'std').rglob('*.cx'):
+        for path in (ROOT / 'stdlib' / 'std').rglob('*.agni'):
             text = path.read_text(encoding='utf-8')
             for marker in re.finditer(r'^\s*@runtime::builtin\b', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
@@ -168,7 +168,7 @@ class LangItemInventory(unittest.TestCase):
         vectors = re.findall(r'\{"(M\w+)", "(\w+)"\}', text)
         self.assertTrue(vectors)
         for module, arch in owners:
-            source = (ROOT / 'stdlib' / 'std' / 'arch' / (module + '.cx')).read_text(encoding='utf-8')
+            source = (ROOT / 'stdlib' / 'std' / 'arch' / (module + '.agni')).read_text(encoding='utf-8')
             self.assertIn(f'module std::arch::{module};', source)
             declared = re.findall(r'^pub distinct (\w+): (\w+);', source, re.M)
             self.assertCountEqual(declared, vectors if arch == 'x86_64' else [])

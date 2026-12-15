@@ -11,7 +11,7 @@ body, written by `check_borrow_functions`); the two logs are compared body by bo
 function start). Corpora (--only picks by name, default all):
   model      borrow-model generator seeds (tests/borrow_model): fast = baseline.json fast seeds, slow = its slow tier
   seeds      seeds.py compiler seeds (K / P / R)
-  examples   every examples/**/*.cx and tests/**/*.cx, as entry files
+  examples   every examples/**/*.agni and tests/**/*.agni, as entry files
   shapes     borrow_shapes.scaling_probes at n = 15 and 60 (budget lifted), the loan chain with a rejecting tail,
              the nested-loop depth cases
   budget     borrow_shapes.budget_cases at the default budget (the E0002 refusals)
@@ -82,7 +82,7 @@ def build_corpus(names, work, tier, seed_count):
     lifted = ["--borrow-work-scale", "0"]
 
     def program(label, text, args):
-        path = folder / f"{label.replace('/', '_').replace(':', '_')}.cx"
+        path = folder / f"{label.replace('/', '_').replace(':', '_')}.agni"
         path.write_text(text, encoding="utf-8")
         corpus.append((label, path, args))
 
@@ -96,7 +96,7 @@ def build_corpus(names, work, tier, seed_count):
             program(f"seeds/{sid}", text, lifted)
     if "examples" in names:
         for top in ("examples", "tests"):
-            for path in sorted((ROOT / top).rglob("*.cx")):
+            for path in sorted((ROOT / top).rglob("*.agni")):
                 corpus.append((f"{top}/{path.relative_to(ROOT / top).as_posix()}", path, []))
     if "shapes" in names:
         for n in SHAPE_SIZES:

@@ -8,6 +8,29 @@ The “Objective-C (macOS)” section of `docs/Crux_Language_Spec.md`
 describes planned macOS bindings and Blocks. Support requires execution
 tests on macOS.
 
+## Mental Model
+
+Native interop layers **ownership, error translation, and contract verification** on top of raw C ABIs:
+
+```text
+  Crux safe code   Com<T> (AddRef/Release) ──► Com<T>.get(): &T ──► generated wrapper fn
+                     │                              │                       │
+                     ▼                              ▼                       ▼
+                 drop() = Release()         Sealed vtable struct      unsafe { lpVtbl->Slot(...) }
+                 cast<U>() = QueryInterface()                         com::require / Com.adopt_out
+```
+
+1. **Sealed COM interfaces + `Com<T>` smart handles:** An interface struct `IFoo` is unforgeable outside its generated binding module: its fields (`lpVtbl`, `com_seal: com::Sealed`) are private and non-`Copy`. Safe code can never construct or move an `IFoo` by value—it only ever borrows `&IFoo` from `Com<T>.get()`, guaranteeing a live `AddRef`-counted object behind every method call.
+2. **Thread-bound apartments (`ole::Apartment`) and `Bstr` ownership:** `ole::initialize()` binds the current thread to the COM multithreaded apartment (`CoUninitialize()` on drop), while `Bstr` owns an OLE-allocated length-prefixed UTF-16 string (`SysAllocStringLen` / `SysFreeString` on drop).
+3. **Binding overlays bridge what C headers omit:** C headers and SAL/MIDL annotations rarely specify whether a callee `AddRef`s an interface argument, whether a non-negative `HRESULT` other than `S_OK` (such as `DXGI_STATUS_OCCLUDED`) is meaningful, or whether an interface is free-threaded. A strict TOML overlay (`--overlay`) turns those SDK contracts into safe vs `unsafe` wrapper signatures and `Share`/`Transfer` promises.
+
+## Why This Design
+
+1. **Separating `IFoo` (vtable layout) from `Com<IFoo>` (reference count):** In C, an `IFoo*` mixes object identity with manual `AddRef`/`Release` accounting. In Crux, `Com<IFoo>` owns the reference count while `&IFoo` is a zero-cost borrow of the vtable pointer. Moving `Com<IFoo>` transfers ownership without touching atomic refcounts; `.clone()` bumps `AddRef`; `.get()` borrows `&IFoo` cleanly through `from self`.
+2. **Thread-safety opt-in via SDK citation (`[[interface]]`):** Guessing that an arbitrary COM interface is thread-safe causes silent race conditions in apartment-threaded components. Keeping `Com<T>` non-`Share` and non-`Transfer` unless an overlay supplies an explicit SDK citation (`E0863` enforces a `///` invariant on `impl unsafe Share`/`Transfer`) guarantees thread safety is audited, never assumed.
+3. **Conservative `unsafe fn` when SAL is ambiguous:** C headers routinely annotate uncounted callbacks (`SetPipelineState`) the same way as retained ones (`CreateDecoderFromStream`). Keeping wrappers `unsafe fn` whenever a pointer could outlive the call—and requiring explicit `[[addref]]`, `[[single]]`, or `[[address]]` overlay entries—prevents use-after-free bugs in GPU and COM pipelines.
+4. **Separate `Bstr` type instead of overloading `WString`:** A COM `BSTR` is not a plain null-terminated `u16*` array: it lives in the OLE allocator, stores a 32-bit byte-length prefix immediately before the pointer, permits interior `0` units, and treats `null` as `""`. Giving `Bstr` its own type prevents mixing `malloc`/`ArrayList` buffers with `SysFreeString`.
+
 ## COM references: `Com<T>`
 
 A COM interface is a sealed struct whose first field is the vtable pointer (`lpVtbl`, private) and
@@ -222,3 +245,70 @@ Both inputs are untrusted. The overlay reader refuses files over 8 MiB, arrays o
 strings over 1024 bytes or with control characters, unknown keys and duplicate entries.
 `vk_overlay.py` refuses DOCTYPE / ENTITY declarations (no entity expansion), documents over 64 MiB,
 nesting deeper than 64 and more than 4 Mi elements. Each refusal writes nothing.
+
+## Coming from C, C++, and Rust
+
+| Concept | C (`CINTERFACE`) | C++ (`wil` / `ATL` / COM) | Rust (`windows-rs`) | Crux |
+|---|---|---|---|---|
+| Owned COM pointer | `IFoo*` + manual `Release()` | `wil::com_ptr<IFoo>` / `CComPtr<IFoo>` | `IFoo` (smart ptr with `Clone`/`Drop`) | `Com<IFoo>` (`clone` = `AddRef`, `drop` = `Release`) |
+| `QueryInterface` | `p->lpVtbl->QueryInterface(p, &IID_IBar, &q)` | `ptr.query<IBar>()` | `foo.cast::<IBar>()` | `foo.cast<IBar>()` (`Com<IBar> fails HResult`) |
+| Interface borrow | `IFoo*` | `IFoo*` | `&IFoo` / `Param<IFoo>` | `foo.get(): &IFoo` (sealed non-`Copy` struct) |
+| Adopt raw pointer | N/A | `com_ptr::attach(p)` | `Interface::from_raw(p)` | `Com<T>.from_raw(p)` (`unsafe`, no `AddRef`) |
+| `BSTR` string | `SysAllocStringLen` / `SysFreeString` | `_bstr_t` / `wil::unique_bstr` | `BSTR` (`windows::core::BSTR`) | `std::os::windows::bstr::Bstr` |
+| Apartment lifetime | `CoInitializeEx` / `CoUninitialize` | RAII `COINIT` scope guard | Manual FFI or wrapper guard | `ole::initialize(): Apartment` |
+| Thread safety | Undocumented in headers | Manual / `CoMarshalInterface` | Manual `Send`/`Sync` or `AgileReference` | `[[interface]]` overlay -> `impl unsafe Share`/`Transfer` |
+| Customizing bindings | Edit headers / hand wrappers | MIDL + C++/WinRT projections | `windows-bindgen` metadata | `crux bind-c --com --overlay FILE.toml` |
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+1. **`Apartment` drop order vs `Com<T>` lifetime (`ole.agni`).**
+   `Apartment` (`ole::initialize()`) is neither `Share` nor `Transfer` (enforced by a zero-sized `thread_bound: u8*[0]` field), so `CoUninitialize()` always runs on the initializing thread. However, `Com<T>` does **not** hold a `from` borrow of `Apartment`. If `Apartment` drops *before* a `Com<T>` handle in the same scope, the `Com<T>` destructor calls `Release()` after `CoUninitialize()` has torn down COM and potentially unloaded in-process servers. Always declare `let apartment = try ole::initialize();` **first** in scope so reverse drop order releases every `Com<T>` before `CoUninitialize()`.
+2. **`from_raw` / `into_raw` / `as_raw` / `adopt_out` refcount traps.**
+   - `Com<T>.from_raw(p)` **does not call `AddRef`**: it assumes `p` already carries `+1` reference count (for example, from an `[out]` parameter). Passing a borrowed pointer causes a double-`Release` use-after-free when `Com<T>` drops.
+   - `c.into_raw()` yields `T*` without calling `Release()` (using `memory_core::forget`), transferring responsibility to the caller; `c.as_raw()` borrows `T*` without `AddRef`, so `c` must outlive all uses of the raw pointer.
+   - `Com<T>.adopt_out(hr, out)` fails with `hr` when `hr < 0`, **and** fails with `E_POINTER` when `hr >= 0` (`S_OK`/`S_FALSE`) yet the callee left `out` as `null`!
+3. **Uncounted interface parameters (`SetPipelineState`) stay `unsafe fn`.**
+   SAL `_In_ Y*` only says the callee reads `Y*`—it does not say whether the callee stores `Y*` past the call without calling `AddRef` (which D3D12 command lists do). `crux bind-c --com` keeps any wrapper taking an interface argument as `pub unsafe fn` unless an overlay `[[addref]]` entry explicitly attests with `reason` that the callee calls `AddRef`.
+4. **`Bstr` keeps embedded NULs and treats `null` as empty—unlike `c"..."` and `w"..."`.**
+   While `c"a\0b"` and `w"a\0b"` fail at compile time with `E0010` and `WString.from` fails at runtime with `NulError`, `Bstr.from_units` preserves interior `0` code units because `Bstr.len()` reads the `u32` byte-count prefix stored at `p - 2` `u16` words (capped at `MAX_UNITS = 2147483647`). Empty `units` produces a `null` `BSTR` (`is_empty() == true`), and `Bstr.to_string()` converts unpaired UTF-16 surrogates to `U+FFFD` lossily while `units()` / `view()` keep the raw units. Unlike `Com<T>`, `Bstr` is always `Share` + `Transfer` because the OLE string allocator is thread-safe.
+5. **Overlay reader strictness.**
+   `crux bind-c --overlay` refuses unknown keys (so typos never silently drop a safety rule), rejects entries above 1,024 bytes or containing non-printable/control characters, and warns/reports any `[[status]]`, `[[single]]`, `[[address]]`, or `[[addref]]` entry that matched nothing in the bound header.
+6. **Crux-implemented COM objects (`com::new_object` / `com::new_owner`) require `T: Share + Transfer`.**
+   COM callers may invoke vtable slots from multiple threads and trigger the final `Release()` on any thread. The runtime reference counter rejects overflow past `MAX_OBJECT_REFS` (`2147483647`) and aborts on `AddRef` or `Release` after the count has reached zero (including re-entrant `Release` from inside `T`'s destructor).
+7. **Platform-neutral `com` check vs Windows-only `ole` / `bstr` linking.**
+   `std::os::windows::com` keeps `Guid`, `HResult`, `Interface`, and `Com<T>` available on non-Windows targets (without linking extra libraries; `HResult.message()` simply returns `""` off Windows). Importing `std::os::windows::ole` or `std::os::windows::bstr` links `ole32` / `oleaut32`, and `crux bind-c --com` operates on Windows targets only.
+
+```crux run expect-exit=0
+module native::com_helpers;
+
+import std::os::windows::com;
+
+fn check_guid_and_status(): i32 fails com::HResult {
+    let a = com::IUnknown.iid();
+    let b = com::Guid {
+        data1: 0,
+        data2: 0,
+        data3: 0,
+        data4: [192, 0, 0, 0, 0, 0, 0, 70],
+    };
+    if (!a.equals(&b)) {
+        return ok(1);
+    }
+    let code = try com::check(com::S_FALSE);
+    if (code != 1) {
+        return ok(2);
+    }
+    let st = try com::status(com::S_OK);
+    if (st.failed() || st.code() != 0) {
+        return ok(3);
+    }
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match check_guid_and_status() {
+        ok(rc) => rc,
+        err(_e) => 9,
+    };
+}
+```

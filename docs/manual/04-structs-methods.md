@@ -3,6 +3,22 @@
 A Crux struct is a plain value type, like a C struct: named fields, no hidden header, no inheritance. Methods
 are ordinary functions whose first parameter is the receiver, declared with `fn Type.name`.
 
+## Mental model
+
+If you are new to structs and interfaces, picture three separate building blocks:
+
+- **A `struct` is a labeled bundle of fields.** Unlike classes in Python, Java, or C++, a struct carries
+  zero hidden runtime metadata (no vtable pointer, no object header, no inheritance hierarchy). Copying a
+  struct of integers copies just its bytes.
+- **A method is just a function attached to a type.** Writing `fn Counter.advance(self: &mut Counter)`
+  declares a module-level function that can be called with dot syntax (`counter.advance()`). The type of
+  `self` decides whether the method reads (`&Counter`), mutates (`&mut Counter`), or consumes (`Counter`)
+  the value.
+- **An `interface` is a named capability contract.** Any struct or enum can promise `impl Shape` and supply
+  the required methods. You can then write generic functions (`fn area<T: Shape>(x: &T)`) that specialize
+  at compile time, or interface references (`&Shape`, `own Shape`) that carry a pointer to the value plus
+  its method table at run time.
+
 ## Declaring and initializing
 
 ```crux run expect-exit=41
@@ -56,7 +72,7 @@ fn main(): u32 {
 ```
 
 In a local initializer, a missing required field gives `E0103` and a
-duplicate field gives `E0101`. In a static initializer either gives `E0102`.
+duplicate field gives `E0101`. In a static initializer, a missing field gives `E0102` and a duplicate field gives `E0101`.
 
 ```crux expect-error=E0103
 module structs::missing;
@@ -110,6 +126,20 @@ fn main(): i32 {
 - `counter.advance()` borrows `counter` automatically to match the receiver. Other arguments that are
   references need an explicit `&` or `&mut` (chapter 6).
 - Method names are unique per type; there is no overloading.
+- A method cannot share a name with a field on the same struct (`E0101`), so `s.name` is never ambiguous
+  between reading a field and calling a method:
+
+```crux expect-error=E0101
+module structs::field_method_collision;
+
+struct Boxed {
+    value: i32;
+}
+
+fn Boxed.value(self: &Boxed): i32 => self.value;
+
+fn main() {}
+```
 
 A `&mut` receiver needs a mutable place, so calling `advance` on a `let` binding is an error:
 
@@ -183,7 +213,7 @@ Structs, fields and methods are private to their module unless marked `pub`, and
 its fields public. Outside the module, a struct with a private field can only be built by a factory in its
 own module:
 
-```crux file=shapes/circle.cx
+```crux file=shapes/circle.agni
 module shapes::circle;
 
 pub struct Circle {
@@ -200,7 +230,7 @@ pub fn Circle.diameter(self: &Circle): i32 {
 }
 ```
 
-```crux run expect-exit=10 file=main.cx
+```crux run expect-exit=10 file=main.agni
 module structs::visibility;
 
 import shapes::circle;
@@ -852,7 +882,7 @@ fn main() {}
 
 Use `&Shape` to borrow an implementation, a generic bound to take it
 by value statically, or `own Shape` (`new Concrete { ... }`) to heap-box an erased
-trait object that you can pass, move, and store without a generic parameter
+interface object that you can pass, move, and store without a generic parameter
 (alongside [owned callable types](18-closures.md)):
 
 ```crux run expect-exit=42
@@ -874,3 +904,72 @@ fn main(): i32 {
 
 `unsafe fn`, `unsafe { }` blocks, raw pointers, layout queries and byte-level operations have
 their own chapter: [Unsafe and raw memory](14-unsafe-raw-memory.md).
+
+## Why this design
+
+- **Flat `fn T.m` methods instead of `impl` blocks or classes.** Keeping every method at module top level
+  avoids deeply indented blocks, makes every method directly searchable by `Type.name`, and eliminates C++
+  access-specifier blocks and implicit `this` confusion (`self: &T` vs `self: &mut T` is explicit in every
+  signature).
+- **No constructors, no overloading, no inheritance.** Factories are ordinary functions (`Counter.create`),
+  each method name does one job, and shared behavior uses interfaces + composition rather than fragile base
+  classes.
+- **Contextual `{ field: value }` initializers without field-name guessing.** Guessing a struct type from
+  its field names breaks silently when two structs share field names (`x`, `y`). Contextual initializers
+  work only where the compiler already knows the target type, while `Point { x: 1, y: 2 }` works anywhere.
+- **Coherence via orphan (`E0415`) and uniqueness (`E0418`) rules.** Requiring `T impl I;` to live in
+  the module defining `I`, `T`, or one of `I`'s type arguments prevents two dependencies from giving the
+  same type conflicting implementations of an interface.
+- **Per-method object safety (`E0421`).** Instead of banning `&I` whenever *any* method on `I` mentions
+  `Self` or takes generics, Agni allows `&I` for the object-safe methods and rejects only calls to the
+  non-object-safe methods (`E0421`).
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Agni |
+|---|---|---|---|
+| Data layout | `struct` / `class` (vptr if virtual) | `struct` (no hidden header) | `struct` (no hidden header, no inheritance) |
+| Methods | `T::m()` inside class body (implicit `this`) | `impl T { fn m(&self) }` | `fn T.m(self: &Self)` at module scope |
+| Field vs method name | Cannot collide in same class | Can collide (`(s.f)()`) | Cannot collide (`E0101`) |
+| Constructors | `T(...)` overloaded ctors | Associated fn `T::new()` | Factory fn `T.create()` (no overloading) |
+| Interfaces / polymorphism | Abstract base class / templates / concepts | `trait` + `impl T for U` / `dyn Trait` | `interface` + `T impl I;` / `&I` / `own I` |
+| Static dispatch | Templates (`template<typename T>`) | `fn f<T: Trait>(x: &T)` | `fn f<T: Interface>(x: &T)` |
+| Dynamic dispatch | `Base*` (1 vptr per object) | `&dyn Trait` / `Box<dyn Trait>` | `&I` (2 pointers, 16B) / `own I` |
+| Generic member specialization | Template specialization | `impl<T: Eq> Box<T>` | `fn Box<T: ops::Eq>.same` / `Box<T: Eq> impl Eq;` |
+
+## Watch-outs
+
+- **Static initializers differ from local initializers.** A `static` cannot use a bare contextual
+  `{ ... }` initializer (`E0901`; write `Type { ... }`). Missing fields in a
+  `static Type { ... }` initializer report `E0102` rather than `E0103` (duplicate fields report `E0101`):
+
+```crux expect-error=E0102
+module structs::static_missing_field;
+
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+static G: Pair = Pair { a: 1 };
+
+fn main() {}
+```
+
+- **Repeating owner type parameters is `E0419`, except for bounded members.** Write `fn Pair.make(...)`,
+  not `fn Pair<A, B>.make(...)`. When adding bounds on an existing generic owner (`fn Cell<T: ops::Eq>.same`),
+  you must re-spell **every** owner parameter in order; dropping or renaming one is `E0419`.
+- **Generic recursion caps at 256 nesting levels (`E0002`).** Unbounded polymorphic recursion (`f<Holder<T>>`)
+  stops cleanly with `E0002` instead of hanging codegen.
+- **Public interface + public type = public methods (`E0417`).** If both the type and the interface are
+  `pub`, every conforming method must be `pub` too (`E0417`), and writing `pub` before `T impl I;` is a
+  syntax error (`E0003`).
+- **Interface reference `&I` failures happen at the call (`E0421`).** Forming `let r: &I = &x;` succeeds
+  even if `I` has a generic method or a receiverless factory; calling that specific non-object-safe method
+  through `r` produces `E0421`.
+- **`unsafe interface` requires `impl unsafe` (`E0422`, `E0102`, `W0930`).** Omitting `unsafe` on an
+  `unsafe interface` conformance is `E0422`, putting `unsafe` on a safe interface is `E0102`, and
+  redundant `impl unsafe` marker assertions emit `W0930` under `--lint`.
+- **`Deref` shadowing and oversized field-scoped views (`W0936`, `W0929`).** Under `--lint`, an outer
+  method/field that shadows a `Deref` target member warns `W0936`, and a `pub fn` field-scoped receiver
+  view `.{...}` wider than the body uses warns `W0929`.

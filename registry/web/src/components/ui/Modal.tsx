@@ -37,7 +37,7 @@ export function Modal({ open, onClose, title, description, children }: ModalProp
       onClick={onClose}
     >
       <div
-        className="clynx-gradient-border w-full max-w-lg rounded-2xl p-6 shadow-2xl"
+        className="agni-gradient-border w-full max-w-lg rounded-2xl p-6 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 mb-4">

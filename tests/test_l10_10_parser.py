@@ -20,8 +20,8 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("clynxc")
-CLI = _default_bin("clynx")
+COMPILER = _default_bin("agnic")
+CLI = _default_bin("agni")
 
 
 class L1010ParserTests(unittest.TestCase):
@@ -31,12 +31,12 @@ class L1010ParserTests(unittest.TestCase):
         self.root = Path(work.name)
         self.base_env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
         self.base_env.pop("CRUX_DAEMON", None)
 
-    def fmt(self, source: str, engine: str, name: str = "sample.cx", check: bool = False):
+    def fmt(self, source: str, engine: str, name: str = "sample.agni", check: bool = False):
         env = dict(self.base_env, CRUX_FMT_ENGINE=engine)
         cmd = [str(CLI), "fmt", "--stdin", "--stdin-filepath", str(self.root / name)]
         if check:
@@ -52,7 +52,7 @@ class L1010ParserTests(unittest.TestCase):
         )
 
     def check_json(self, name: str, source: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
@@ -77,15 +77,15 @@ class L1010ParserTests(unittest.TestCase):
         return res.returncode, json.loads(res.stdout), res.stderr
 
     def assert_fmt_both_engines_roundtrip(self, name: str, raw: str, expected_substrings: list[str]):
-        res_cxx = self.fmt(raw, "cxx", f"{name}.cx")
+        res_cxx = self.fmt(raw, "cxx", f"{name}.agni")
         self.assertEqual(res_cxx.returncode, 0, (name, "cxx", res_cxx.stdout, res_cxx.stderr))
-        res_crux = self.fmt(raw, "crux", f"{name}.cx")
+        res_crux = self.fmt(raw, "crux", f"{name}.agni")
         self.assertEqual(res_crux.returncode, 0, (name, "crux", res_crux.stdout, res_crux.stderr))
         self.assertEqual(res_cxx.stdout, res_crux.stdout, (name, res_cxx.stdout, res_crux.stdout))
         for needle in expected_substrings:
             self.assertIn(needle, res_cxx.stdout, (name, needle, res_cxx.stdout))
         for engine in ("cxx", "crux"):
-            chk = self.fmt(res_cxx.stdout, engine, f"{name}.cx", check=True)
+            chk = self.fmt(res_cxx.stdout, engine, f"{name}.agni", check=True)
             self.assertEqual(chk.returncode, 0, (name, engine, chk.stdout, chk.stderr))
 
     def test_positive_async_interface_hm_op_closures_and_main_format(self):
@@ -148,7 +148,7 @@ return 0;
                 codes = [d["code"] for d in report["diagnostics"] if d["severity"] == "error"]
                 self.assertIn(expected_code, codes, (name, report))
                 for engine in ("cxx", "crux"):
-                    fmt_res = self.fmt(src, engine, f"{name}.cx")
+                    fmt_res = self.fmt(src, engine, f"{name}.agni")
                     self.assertNotEqual(fmt_res.returncode, 0, (name, engine, fmt_res.stdout))
 
     def test_deferred_e0901_preserved_for_async_gen(self):

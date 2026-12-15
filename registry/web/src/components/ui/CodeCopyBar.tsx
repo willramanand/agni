@@ -45,7 +45,7 @@ export function CodeCopyBar({
       >
         <code className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto font-mono text-text-primary whitespace-nowrap">
           {promptPrefix ? (
-            <span className="select-none font-semibold text-clynx-cyan">{promptPrefix}</span>
+            <span className="select-none font-semibold text-agni-gold">{promptPrefix}</span>
           ) : null}
           <span>{command}</span>
         </code>
@@ -53,7 +53,7 @@ export function CodeCopyBar({
           type="button"
           onClick={() => void handleCopy()}
           aria-label={`Copy ${command}`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-secondary hover:text-text-primary hover:border-clynx-violet/60 transition"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-secondary hover:text-text-primary hover:border-agni-orange/60 transition"
         >
           {copied ? (
             <>

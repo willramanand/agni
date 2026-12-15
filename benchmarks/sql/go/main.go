@@ -1,4 +1,4 @@
-// database/sql + modernc.org/sqlite (pure-Go SQLite, no cgo) twin of ../crux/main.cx: same CLI,
+// database/sql + modernc.org/sqlite (pure-Go SQLite, no cgo) twin of ../crux/main.agni: same CLI,
 // SQL, PRAGMAs, data and `ok workload=.. ops=.. ns=.. check=..` output line (see that file's
 // header). mattn/go-sqlite3 needs cgo + gcc; the bench host has no gcc, so the pure-Go driver
 // is used and labelled as such by ../run.py.

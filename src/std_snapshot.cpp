@@ -5732,7 +5732,7 @@ Digest compute_manifest_digest(const std::vector<StdSnapshotUnitIndex>& units,
 // ============================================================================
 
 bool std_snapshot_enabled() {
-    if (const auto val = clynx_env("STD_SNAPSHOT")) {
+    if (const auto val = agni_env("STD_SNAPSHOT")) {
         if (ascii_iequals(*val, "off") || *val == "0" || ascii_iequals(*val, "false")) {
             return false;
         }

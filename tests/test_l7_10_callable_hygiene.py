@@ -32,15 +32,15 @@ def find_bin(name: str, explicit: str | None = None, env_var: str | None = None)
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNX_EXE = find_bin(
-    "clynx",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "CLYNX_CLI",
+    "AGNI_CLI",
 )
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "CLYNX_COMPILER",
+    "AGNI_COMPILER",
 )
 WORK_ROOT = (
     Path(sys.argv.pop(1)).resolve()
@@ -51,9 +51,9 @@ WORK_ROOT = (
 
 def run_cmd(exe: Path, *args, cwd=None, env=None, expected=0, timeout=180):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_COLOR"] = "never"
-    merged.setdefault("CLYNX_STD_CACHE", str((cwd or ROOT) / ".std-cache"))
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_COLOR"] = "never"
+    merged.setdefault("AGNI_STD_CACHE", str((cwd or ROOT) / ".std-cache"))
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -85,10 +85,10 @@ class L710CallableHygieneTests(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
 
     def check_12(self, name: str, source: str):
-        p = self.tmp / f"{name}.cx"
+        p = self.tmp / f"{name}.agni"
         p.write_text(source, encoding="utf-8")
         res = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "check",
             p,
             "--lint",
@@ -256,11 +256,11 @@ class L710CallableHygieneTests(unittest.TestCase):
             self.assertEqual(d["fixes"][0]["applicability"], "machine_applicable")
             self.assertEqual(d["fixes"][0]["edits"][0]["replacement"], "")
 
-    def test_clynx_fix_applies_both_hygiene_fixes_cleanly(self):
+    def test_agni_fix_applies_both_hygiene_fixes_cleanly(self):
         app = self.tmp / "hygiene_app"
-        run_cmd(CLYNX_EXE, "new", app, "--offline", cwd=self.tmp)
-        manifest = app / "clynx.toml"
-        main_cx = app / "src" / "main.cx"
+        run_cmd(AGNI_EXE, "new", app, "--offline", cwd=self.tmp)
+        manifest = app / "agni.toml"
+        main_cx = app / "src" / "main.agni"
         initial = (
             "module main;\n"
             "fn apply_once<ref F: Fn(i32): i32>(f: F, x: i32): i32 {\n"
@@ -287,7 +287,7 @@ class L710CallableHygieneTests(unittest.TestCase):
 
         applied = json.loads(
             run_cmd(
-                CLYNX_EXE,
+                AGNI_EXE,
                 "fix",
                 "--migrate",
                 "all",
@@ -330,7 +330,7 @@ class L710CallableHygieneTests(unittest.TestCase):
 
         recheck = json.loads(
             run_cmd(
-                CLYNXC_EXE,
+                AGNIC_EXE,
                 "check",
                 main_cx,
                 "--lint",
@@ -345,10 +345,10 @@ class L710CallableHygieneTests(unittest.TestCase):
         self.assertEqual(recheck["diagnostics"], [])
 
     def test_std_iter_and_collections_clean_under_w0935(self):
-        for rel in ("stdlib/std/iter.cx", "stdlib/std/collection/array_list.cx"):
+        for rel in ("stdlib/std/iter.agni", "stdlib/std/collection/array_list.agni"):
             with self.subTest(std_file=rel):
                 res = run_cmd(
-                    CLYNXC_EXE,
+                    AGNIC_EXE,
                     "check",
                     ROOT / rel,
                     "--lint",

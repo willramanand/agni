@@ -275,7 +275,7 @@ def build_all(args, work: Path) -> tuple[dict[str, Path], dict[str, dict], dict[
             skipped[name] = "cruxc not found (build/ or build-release/, or set --cruxc / CRUXC / --crux-variant)"
         else:
             exe = out / f"{name}_server{EXE}"
-            src = BENCH_DIR / "crux" / "server.cx"
+            src = BENCH_DIR / "crux" / "server.agni"
             cmd = [str(cruxc), "build", str(src), "--release", "-o", str(exe)]
             cold, p = timed(cmd, ROOT)
             if p.returncode != 0:

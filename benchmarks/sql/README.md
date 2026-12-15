@@ -4,7 +4,7 @@ Paired benchmark of the Crux `std::sql` SQLite backend (vendored SQLite 3.54.1) 
 
 | impl | dir | driver | SQLite |
 |---|---|---|---|
-| Crux | `crux/main.cx` | `std::sql` (`Connection`, `Statement`, `Rows`, `Pool`, `decode_row`) | vendored 3.54.1, clang -O2 (`third_party/vendor/sqlite`) |
+| Crux | `crux/main.agni` | `std::sql` (`Connection`, `Statement`, `Rows`, `Pool`, `decode_row`) | vendored 3.54.1, clang -O2 (`third_party/vendor/sqlite`) |
 | Rust | `rust/` | `rusqlite` 0.43.0, feature `bundled` (libsqlite3-sys 0.40.0) | bundled 3.54.1, MSVC `/O2` via `cc` |
 | Go | `go/` | `database/sql` + `modernc.org/sqlite` v1.64.0 (pure Go, `CGO_ENABLED=0`) | 3.54.1 transpiled C -> Go |
 

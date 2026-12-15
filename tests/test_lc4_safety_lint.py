@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -34,17 +34,17 @@ class Lc4SafetyLintTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
         self.env.pop("CRUX_DAEMON", None)
-        self.env.pop("CLYNX_STD_SAFETY_LINT", None)
+        self.env.pop("AGNI_STD_SAFETY_LINT", None)
         self.env.pop("CRUX_STD_SAFETY_LINT", None)
 
     def check_source(self, name: str, source: str, extra_args=(), extra_env=None):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         env = dict(self.env)
         if extra_env:
@@ -229,7 +229,7 @@ fn main(): i32 { return 0; }
         self.assertEqual(res.returncode, 0, data)
 
     def test_std_safety_lint_opt_in_enforcement_mode(self):
-        std_file = ROOT / "stdlib" / "std" / "atomic.cx"
+        std_file = ROOT / "stdlib" / "std" / "atomic.agni"
         env_default = dict(self.env)
         res_default = subprocess.run(
             [
@@ -253,7 +253,7 @@ fn main(): i32 { return 0; }
         w932_default = [d for d in data_default.get("diagnostics", []) if d["code"] == "W0932"]
         self.assertEqual(w932_default, [], data_default)
 
-        env_optin = dict(self.env, CLYNX_STD_SAFETY_LINT="1")
+        env_optin = dict(self.env, AGNI_STD_SAFETY_LINT="1")
         res_optin = subprocess.run(
             [
                 str(COMPILER),
@@ -289,9 +289,9 @@ fn main(): i32 { return 0; }
 
         # 1. Source gate (catches uninstantiated generic bodies too).
         check_files = set()
-        for path in sorted(std_dir.rglob("*.cx")):
+        for path in sorted(std_dir.rglob("*.agni")):
             rel = path.relative_to(std_dir).as_posix()
-            if rel == "result.cx":
+            if rel == "result.agni":
                 continue
             text = path.read_text(encoding="utf-8")
             if path.parent == std_dir or "unsafe" in text:
@@ -323,7 +323,7 @@ fn main(): i32 { return 0; }
                         break
                     self.assertTrue(found, f"missing /// SAFETY(<class>) above {rel}:{idx + 1}: {code}")
 
-        # 2. Compiler lint gate under CLYNX_STD_SAFETY_LINT=1 across all 3 targets.
+        # 2. Compiler lint gate under AGNI_STD_SAFETY_LINT=1 across all 3 targets.
         targets = ("windows-x64", "linux-x64", "macos-arm64")
         tls = threading.local()
 
@@ -333,7 +333,7 @@ fn main(): i32 { return 0; }
             if cache_dir is None:
                 cache_dir = str(self.root / f"std-gate-{threading.get_ident()}")
                 tls.cache_dir = cache_dir
-            env = dict(self.env, CLYNX_STD_SAFETY_LINT="1", CLYNX_STD_CACHE=cache_dir)
+            env = dict(self.env, AGNI_STD_SAFETY_LINT="1", AGNI_STD_CACHE=cache_dir)
             res = subprocess.run(
                 [
                     str(COMPILER),

@@ -8,7 +8,7 @@ SQLite build). ODBC only where shared types change (`Row`, `SqlDecode`). Read-on
 changed. Inputs: `sql-design-review.md` (B3, M11, m5, m6, m16, R2, R10), `benchmarks/sql/` twins.
 
 Line refs = `fix/sql-correctness` @ `8d3393125` (tx guards + pool reset; builder still working there:
-uncommitted `table.cx` dialect edits, ODBC W APIs / stmt cache = review R6 pending). Design sits on top:
+uncommitted `table.agni` dialect edits, ODBC W APIs / stmt cache = review R6 pending). Design sits on top:
 no tx / dialect / ODBC-handle redesign here. ODBC row changes wait for R6 merge.
 
 Re-check vs main `937023703` (fix/sql-correctness merged, R1-R8): cost model 2.1-2.9 unchanged (read /
@@ -37,75 +37,75 @@ API_ARMOR, cache hits without rehash/realloc). Public API unchanged; additions z
 
 ## 2. Current cost model (evidence)
 
-### 2.1 Per-cell read path: `read_current_row` (sqlite.cx:345-411)
+### 2.1 Per-cell read path: `read_current_row` (sqlite.agni:345-411)
 
 Per cell, every row:
-- column name: `sqlite3_column_name` -> `cstr_to_string` (sqlite.cx:78-96) = byte loop `push` into fresh
+- column name: `sqlite3_column_name` -> `cstr_to_string` (sqlite.agni:78-96) = byte loop `push` into fresh
   `ArrayList<u8>` (1 alloc, MIN_CAPACITY 4 -> grows) + `String.from_utf8_lossy` (2nd alloc + copy) ->
-  `Row.push` copies again `String.from(name)` (value.cx:226-228, 3rd alloc). Temp freed. **3 allocs + 2
+  `Row.push` copies again `String.from(name)` (value.agni:226-228, 3rd alloc). Temp freed. **3 allocs + 2
   frees per cell for a name that never changes within the result set.**
-- TEXT: byte-by-byte `push` loop (sqlite.cx:368-375); `ArrayList` doubles 4->8->16->32 = 1 alloc + 3
-  reallocs for a 24-byte string (array_list.cx:26, 152-173), per-byte capacity check.
-- BLOB: same loop (sqlite.cx:395-404); 32 bytes = 1 alloc + 3 reallocs.
+- TEXT: byte-by-byte `push` loop (sqlite.agni:368-375); `ArrayList` doubles 4->8->16->32 = 1 alloc + 3
+  reallocs for a 24-byte string (array_list.agni:26, 152-173), per-byte capacity check.
+- BLOB: same loop (sqlite.agni:395-404); 32 bytes = 1 alloc + 3 reallocs.
 - `Row.cells` grows 4 -> 8 for 5 columns (1 alloc + 1 realloc); `rows.push` grows outer list.
-- Decode copies again: `String.from_sql` = `String.from(v.view())` (value.cx:510), `SqlBytes.from_sql`
-  = new list + copy (value.cx:534-536). Owned `Row` then dropped -> frees everything.
+- Decode copies again: `String.from_sql` = `String.from(v.view())` (value.agni:510), `SqlBytes.from_sql`
+  = new list + copy (value.agni:534-536). Owned `Row` then dropped -> frees everything.
 
 Count, bench row `(id, i, s, r, b)`: ~15 (names) + 4 (text) + 4 (blob) + 2 (cells) + 2 (decode) = **~27
 alloc/realloc + ~as many frees per row**; rusqlite `query_map` + `get::<String>` / `get::<Vec<u8>>` = **2**.
 At ~20-40 ns per alloc+free pair (system heap, both sides) -> ~0.6-1.0 us/row = the measured gap.
 
-### 2.2 Reflection decode: `decode_row<T>` (value.cx:597-671)
+### 2.2 Reflection decode: `decode_row<T>` (value.agni:597-671)
 
 - Field lookup per field per row: `row.find_col(name)` linear scan + `same_sv` (len + `starts_with`)
-  (value.cx:250-264, 633) -> O(fields x cols) compares per row (5x5 -> ~15 compares avg).
-- `@DenyExtraColumns` check also per row O(cols x fields) (value.cx:601-622).
+  (value.agni:250-264, 633) -> O(fields x cols) compares per row (5x5 -> ~15 compares avg).
+- `@DenyExtraColumns` check also per row O(cols x fields) (value.agni:601-622).
 - Needs a materialized `Row` -> pays all of 2.1 first. `Uninit<T>` + `const for` + offset writes = good
   shape; keep.
 
-### 2.3 Query shapes (conn.cx)
+### 2.3 Query shapes (conn.agni)
 
-- `query<T>` = `query_rows_sv` (full `ArrayList<Row>`) then decode loop (conn.cx:210-224): peak memory 2x,
-  two passes. Same `Statement.query` (conn.cx:670-680), `table::decode_rows` (table.cx:609).
-- `query_one` / `scalar` / `scalar_opt` materialize every row to detect > 1 (conn.cx:295-349, 684-729);
+- `query<T>` = `query_rows_sv` (full `ArrayList<Row>`) then decode loop (conn.agni:210-224): peak memory 2x,
+  two passes. Same `Statement.query` (conn.agni:670-680), `table::decode_rows` (table.agni:609).
+- `query_one` / `scalar` / `scalar_opt` materialize every row to detect > 1 (conn.agni:295-349, 684-729);
   rusqlite `query_row` steps at most twice.
-- `Rows.next_as<T>` = `next()` (full `Row`) + `decode_row` (conn.cx:761-767).
+- `Rows.next_as<T>` = `next()` (full `Row`) + `decode_row` (conn.agni:761-767).
 - `find<T>` rebuilds SQL text per call: `find_sql_for_pk` = String concat + 3 `quote_ident` allocs
-  (conn.cx:226-277) -> then cache lookup by that fresh string.
+  (conn.agni:226-277) -> then cache lookup by that fresh string.
 
-### 2.4 Bind path (sqlite.cx:240-343)
+### 2.4 Bind path (sqlite.agni:240-343)
 
-- Every exec: `sqlite3_reset` + `sqlite3_clear_bindings` before bind + `reset` after (sqlite.cx:319-336,
-  419-437, 657-660). `clear_bindings` redundant: count check (sqlite.cx:246-251) forces full rebind.
-- TEXT / BLOB bound `SQLITE_TRANSIENT` (sqlite.cx:276-285, 294-302) -> SQLite `malloc` + `memcpy` per
+- Every exec: `sqlite3_reset` + `sqlite3_clear_bindings` before bind + `reset` after (sqlite.agni:319-336,
+  419-437, 657-660). `clear_bindings` redundant: count check (sqlite.agni:246-251) forces full rebind.
+- TEXT / BLOB bound `SQLITE_TRANSIENT` (sqlite.agni:276-285, 294-302) -> SQLite `malloc` + `memcpy` per
   param (rusqlite also TRANSIENT). One-shot exec paths hold `params` borrowed through the whole step
   loop -> `SQLITE_STATIC` is sound there (sec 4.5).
-- Caller side: `SqlParam.of_text` / `of_bytes` copy into owned `String` / `ArrayList` (value.cx:188-197);
+- Caller side: `SqlParam.of_text` / `of_bytes` copy into owned `String` / `ArrayList` (value.agni:188-197);
   insert row with 1 text + 1 blob = 2 allocs + 2 frees in Crux + 2 malloc/free inside SQLite. rusqlite
   `params![]` borrows -> 2 (SQLite side only).
 
-### 2.5 Statement cache (sqlite.cx:520-547, 551-601)
+### 2.5 Statement cache (sqlite.agni:520-547, 551-601)
 
-- Lookup = linear scan, full `String == StringView` compare per entry (sqlite.cx:521-528).
+- Lookup = linear scan, full `String == StringView` compare per entry (sqlite.agni:521-528).
 - Hit: `remove(i)` shifts tail; store: `String.from(sql)` alloc + `push` (m5). Every cached call = 1 alloc +
   1 free + 2 memmoves of up to 32 entries.
-- Evict `remove(0)` shifts 31 entries (sqlite.cx:538-545).
-- `is_cache_invalidating_sql` keyword scan every exec/query, hit or miss (sqlite.cx:469-518, 552, 579);
+- Evict `remove(0)` shifts 31 entries (sqlite.agni:538-545).
+- `is_cache_invalidating_sql` keyword scan every exec/query, hit or miss (sqlite.agni:469-518, 552, 579);
   DDL/PRAGMA clears whole cache (m6) - `prepare_v2` already re-prepares on schema change.
-- `Connection.prepare` bypasses cache: fresh `prepare_v2` + `finalize` per call (sqlite.cx:635-640).
+- `Connection.prepare` bypasses cache: fresh `prepare_v2` + `finalize` per call (sqlite.agni:635-640).
 
 ### 2.6 Mutex mode (M11)
 
-All opens pass `SQLITE_OPEN_FULLMUTEX` (sqlite.cx:132, 172, 180) -> `db->mutex` enter/leave
+All opens pass `SQLITE_OPEN_FULLMUTEX` (sqlite.agni:132, 172, 180) -> `db->mutex` enter/leave
 (`EnterCriticalSection`, `MUTEX_W32`) around every API call: per select_pk ~20 calls (reset, clear,
 param_count, bind, step, column_count, 4 x name/type/value/bytes). rusqlite default = `NO_MUTEX`; bench twin
 forces `FULL_MUTEX` to match (rust/src/main.rs:37-39, README "Fairness") -> today's gap excludes this cost;
 fix closes the default-vs-default gap.
 
-Soundness of NOMUTEX: `SqliteConn` / `Connection` are `Transfer`, not `Share` (sqlite.cx:49, conn.cx:52);
+Soundness of NOMUTEX: `SqliteConn` / `Connection` are `Transfer`, not `Share` (sqlite.agni:49, conn.agni:52);
 every method that touches `db` is `&mut self` or `&self` on a non-`Share` type -> at most one thread inside
-a connection at a time. `SqliteStmt` / `SqliteRows` borrow the conn (`from self`, sqlite.cx:604-664). Pool
-moves whole `Connection`s through a `Mutex` (pool.cx:54-63) = happens-before edge between users.
+a connection at a time. `SqliteStmt` / `SqliteRows` borrow the conn (`from self`, sqlite.agni:604-664). Pool
+moves whole `Connection`s through a `Mutex` (pool.agni:54-63) = happens-before edge between users.
 `THREADSAFE=1` build keeps global mutexes (malloc, pcache, VFS) -> multi-thread mode = exactly rusqlite.
 **Sound**, given invariant: never `impl Share` on `SqliteConn` / `Connection`, never hand raw `db` to
 another thread. Error text read via `sqlite3_errmsg` right after failure on same thread = race-free (better
@@ -135,12 +135,12 @@ SQLite's recommended set (sqlite.org/compile.html "Recommended Compile-time Opti
 `OMIT_SHARED_CACHE`, `USE_ALLOCA`, `LIKE_DOESNT_MATCH_BLOBS`, `MAX_EXPR_DEPTH=0`, `OMIT_DECLTYPE`,
 `OMIT_PROGRESS_CALLBACK`, `OMIT_AUTOINIT`, `DEFAULT_WAL_SYNCHRONOUS=1`, `STRICT_SUBTYPE=1`.
 
-### 2.8 Pool hot path (pool.cx:87-111, 192-261)
+### 2.8 Pool hot path (pool.agni:87-111, 192-261)
 
 Per acquire+release: `Instant.now()` (QPC) even on fast path; lock/unlock x2; `AtomicShared` clone +
 drop (shared refcount line ping-pongs across 4 threads); `Connection` moved by value into/out of idle
 list (`OdbcConn` variant makes the enum large); release `notify_one` unconditionally ->
-`sys::futex_wake` (sync/mutex.cx:248-251) even with zero waiters (mpsc.cx:21 notes the same cost).
+`sys::futex_wake` (sync/mutex.agni:248-251) even with zero waiters (mpsc.agni:21 notes the same cost).
 Lock-per-acquire itself = r2d2 / deadpool / Go `database/sql` shape; keep.
 Also pool_read uses `query_rows_sv` -> pays 2.1 + 2.5 per lookup.
 
@@ -154,7 +154,7 @@ Also pool_read uses `query_rows_sv` -> pays 2.1 + 2.5 per lookup.
 - SQLite calls are plain external calls on both sides (rusqlite has no cross-language LTO either).
 - Residual risks to check in profile: `Result<T, SqlError>` is large (`SqlError` carries `String detail`)
   -> returned via memory per column decode; `utf8::first_error` ASCII path byte-at-a-time
-  (string/utf8.cx:127-142) vs Rust word-at-a-time (matters for long TEXT only).
+  (string/utf8.agni:127-142) vs Rust word-at-a-time (matters for long TEXT only).
 Verdict: fix alloc/copy counts first; re-profile; codegen only if WPA shows Crux frames > rusqlite twin.
 
 ## 3. Targets (quiet host, paired, median of >= 9)
@@ -183,13 +183,13 @@ Verdict: fix alloc/copy counts first; re-profile; codegen only if WPA shows Crux
 - TEXT / BLOB: `ArrayList.with_capacity(n)` + `extend_from_slice` from column pointer (1 alloc + memcpy),
   `utf8::first_error` on the slice before copy; `cstr_to_string` byte loop -> `strlen`-bounded slice +
   `push_utf8_lossy` (names only, once per result).
-- ODBC `fetch_next_row` (odbc.cx:717-830) adopts the same header after R6 merges (it already has
+- ODBC `fetch_next_row` (odbc.agni:717-830) adopts the same header after R6 merges (it already has
   per-result `col_names`; only per-cell `row.push` copy goes).
 Result: 27 -> ~5 allocs/row on `next()` (vals + text + blob + decode copies 2).
 
 ### 4.2 Direct typed decode, ColumnMap cached per statement (B3 part 2, R2) - expected: scan_decode / query<T> / query_one another ~1.5-2x; allocs/row -> 2
 
-- New zero-cost interface default on `SqlDecode` (value.cx:267-270):
+- New zero-cost interface default on `SqlDecode` (value.agni:267-270):
   ```crux
   pub interface SqlDecode {
       fn from_sql(val: &SqlValue): Self fails SqlError;
@@ -208,7 +208,7 @@ Result: 27 -> ~5 allocs/row on `next()` (vals + text + blob + decode copies 2).
   std overrides for `bool`, ints, `f32`/`f64`, `String`, `SqlBytes`, `Option<T>`: read
   `sqlite3_column_type` + typed accessor; `String` = validate + 1 exact alloc; `SqlBytes` = 1 alloc.
   Existing user `SqlDecode` impls keep working via default.
-- `ColumnMap`: per `(statement, TypeId)` (`std::reflect::type_id<T>()`, reflect.cx:461), array of column
+- `ColumnMap`: per `(statement, TypeId)` (`std::reflect::type_id<T>()`, reflect.agni:461), array of column
   index per field (`u16`, len = field count, built with `const for` over `meta::fields<T>()` matching
   `@sql::Column` / field name against `sqlite3_column_name` C strings - no allocs). Also stores
   `deny_extra` verdict + `missing_column` error -> both checks once per map, not per row.
@@ -223,7 +223,7 @@ Result: 27 -> ~5 allocs/row on `next()` (vals + text + blob + decode copies 2).
   `Connection|Tx|Savepoint.query/query_one/scalar/scalar_opt`, `table::*.all/one`, `find<T>`: stream
   from cursor straight into `ArrayList<T>` / result; `query_one` / `scalar*` step max twice (second step
   only to detect `multiple_rows`, then reset). `scalar` decodes column 0 via `from_col`.
-- `SqlExecutor` (conn.cx:39-46) gains `fn cursor_sv(...)`-style hook (or `query_into<T>`) so generic
+- `SqlExecutor` (conn.agni:39-46) gains `fn cursor_sv(...)`-style hook (or `query_into<T>`) so generic
   `table::` paths stream too. Interface change ok (autonomy: nothing frozen); coordinate name with R5.
 
 ### 4.3 Borrowed row views (R2 "views from rows") - expected: scan with views 0 allocs/row, beats rusqlite owned `get::<String>`
@@ -263,7 +263,7 @@ capacity kept) -> amortized 0 allocs for non-text cells.
   `sqlite3_clear_bindings` only when a STATIC text/blob was bound (so no dangling pointer is ever stored
   in a cached stmt). Saves SQLite malloc + memcpy + free (+ MEMSTATUS lock) per text/blob param.
   rusqlite always TRANSIENT -> Crux wins here.
-- `cursor(params)`: `SqliteRows` does not borrow `params` (sqlite.cx:656) -> keep TRANSIENT unless
+- `cursor(params)`: `SqliteRows` does not borrow `params` (sqlite.agni:656) -> keep TRANSIENT unless
   signature becomes `from self, params` (check every call site compiles: bench `select_pk` declares `p`
   before `cur` -> fine). Decide in step S5 by compile sweep.
 - Borrowed args, no owned `SqlParam` copy: internal `ParamSink` (ref struct: stmt + index) + new
@@ -328,8 +328,8 @@ recipe.toml `defines` add:
 
 ### 4.8 NOMUTEX + open options (M11, m16) - expected: every workload 5-15% (select_pk / mem most)
 
-- `SQLITE_OPEN_NOMUTEX` replaces `FULLMUTEX` (sqlite.cx:132, 172, 180); SAFETY comments (sqlite.cx:47-48,
-  conn.cx:50-51) rewritten to the 2.6 invariant. Regression guard: compile-fail test that
+- `SQLITE_OPEN_NOMUTEX` replaces `FULLMUTEX` (sqlite.agni:132, 172, 180); SAFETY comments (sqlite.agni:47-48,
+  conn.agni:50-51) rewritten to the 2.6 invariant. Regression guard: compile-fail test that
   `Connection` / `SqliteConn` are not `Share`.
 - Open-options struct (m16) carries: busy timeout (default 5000 kept), stmt cache size, `synchronous`,
   `cache_size`, `mmap_size`, `foreign_keys`. `open_sqlite(path)` keeps defaults -> no caller change.
@@ -348,7 +348,7 @@ recipe.toml `defines` add:
 
 ## 5. API before / after (ergonomics kept)
 
-Unchanged code gets faster (bench `crux/main.cx` must compile untouched through S1-S8):
+Unchanged code gets faster (bench `crux/main.agni` must compile untouched through S1-S8):
 ```crux
 var cur = try st.cursor(&p);
 if let row = try cur.next() {                     // Row: shared header, 1 alloc for vals
@@ -384,13 +384,13 @@ discard try st.exec_args(k, name.view(), b.as_slice());
 
 | file | change |
 |---|---|
-| stdlib/std/sql/value.cx | `Row` header (`RowNames`), `SqlCol`, `SqlValueRef`, `SqlDecode.from_col` default + std overrides, `SqlEncode.bind_to` default + overrides, `SqlParam impl SqlEncode`, `ColumnMap`, `decode_cols<T>` |
-| stdlib/std/sql/sqlite.cx | bulk copies, header per result, slot cache, STATIC binds, `ParamSink`, no `clear_bindings`, NOMUTEX, `RowRef` backend, colmap cache, open options |
-| stdlib/std/sql/conn.cx | query/query_one/scalar*/next_as stream; `Rows.next_ref`; `Statement` via cache; `SqlExecutor` stream hook; `exec_args` (with R5) |
-| stdlib/std/sql/table.cx | `decode_rows`/`decode_one_row` -> stream (after builder's dialect edits merge) |
-| stdlib/std/sql/pool.cx | clock off fast path, waiter count, optional `lease` |
-| stdlib/std/sql/odbc.cx | shared header + reused row buffer (after R6 merge only) |
-| stdlib/std/sys/vendor/sqlite.cx + third_party/vendor/sqlite/bind.toml | bind `sqlite3_stmt_status`, `sqlite3_stmt_busy`, `SQLITE_STMTSTATUS_REPREPARE`, `SQLITE_STATIC`-null destructor use |
+| stdlib/std/sql/value.agni | `Row` header (`RowNames`), `SqlCol`, `SqlValueRef`, `SqlDecode.from_col` default + std overrides, `SqlEncode.bind_to` default + overrides, `SqlParam impl SqlEncode`, `ColumnMap`, `decode_cols<T>` |
+| stdlib/std/sql/sqlite.agni | bulk copies, header per result, slot cache, STATIC binds, `ParamSink`, no `clear_bindings`, NOMUTEX, `RowRef` backend, colmap cache, open options |
+| stdlib/std/sql/conn.agni | query/query_one/scalar*/next_as stream; `Rows.next_ref`; `Statement` via cache; `SqlExecutor` stream hook; `exec_args` (with R5) |
+| stdlib/std/sql/table.agni | `decode_rows`/`decode_one_row` -> stream (after builder's dialect edits merge) |
+| stdlib/std/sql/pool.agni | clock off fast path, waiter count, optional `lease` |
+| stdlib/std/sql/odbc.agni | shared header + reused row buffer (after R6 merge only) |
+| stdlib/std/sys/vendor/sqlite.agni + third_party/vendor/sqlite/bind.toml | bind `sqlite3_stmt_status`, `sqlite3_stmt_busy`, `SQLITE_STMTSTATUS_REPREPARE`, `SQLITE_STATIC`-null destructor use |
 | third_party/vendor/sqlite/recipe.toml | defines 4.7, opt A/B, later PGO |
 | benchmarks/sql/run.py | `--crux-variant NAME=CRUXC` (A/B two Crux builds interleaved), alloc-count mode |
 | benchmarks/sql/{crux,rust,go} | Rust twin NO_MUTEX default (S6); new `scan_ref` workload (Crux `next_ref`, Rust `get_ref`, Go `RawBytes`) |
@@ -423,14 +423,14 @@ paired median ratio moves past A/A noise band (record A/A once in S0).
 | S12 | phase end: full run, record `results/<date>-windows.md` + Linux (WSL ext4) run, update README fairness notes | all | ratios table vs targets sec 3 |
 
 Order rationale: S1-S4 = B3 (largest, internal, API-neutral); S5-S7 = beat-rusqlite levers; S8 = new API
-after internals settle. S2/S3 touch `sqlite.cx` exec/cache only; avoid `conn.cx` tx code (R1 territory).
+after internals settle. S2/S3 touch `sqlite.agni` exec/cache only; avoid `conn.agni` tx code (R1 territory).
 
 ## 8. Profiling plan (host tools only; never install)
 
 On host: `wpr.exe` (System32), `xperf.exe` + `wpa.exe` (Windows Kits 10 WPT), `cargo`, `go`. WSL Ubuntu:
 `gprofng` (used for P3 profile, benchmarks/performance/p3-profile), no `perf`. No VTune / samply.
 
-- Symbols: build bench with `cruxc build crux/main.cx --release --debug=lines` (CodeView/PDB; debug info
+- Symbols: build bench with `cruxc build crux/main.agni --release --debug=lines` (CodeView/PDB; debug info
   never changes code, spec "Debug info and sanitizers" rule 2). Vendored SQLite archive has no debug
   info -> profiling-only scratch rebuild with recipe `flags = ["-gcodeview"]` via
   `scripts/vendor_c.py build sqlite --out C:\repos\tmp\sqlprof` (not committed). Rust twin: `debug = 1`
@@ -460,7 +460,7 @@ On host: `wpr.exe` (System32), `xperf.exe` + `wpa.exe` (Windows Kits 10 WPT), `c
 - STATIC binds: soundness rests on "borrow covers step + clear on exit"; ASan + test guard. Cursor path
   stays TRANSIENT unless `from params` lands.
 - `LIKE_DOESNT_MATCH_BLOBS` semantic change; `DEFAULT_MEMSTATUS=0` loses memory stats (unused by std).
-- Builder on `fix/sql-correctness` may move line numbers / touch `table.cx`, `odbc.cx`: rebase S-steps after
+- Builder on `fix/sql-correctness` may move line numbers / touch `table.agni`, `odbc.agni`: rebase S-steps after
   merge; ODBC work strictly after R6.
 - Bench fairness: modernc reports `MUTEX_NOOP`; Rust twin flips to NO_MUTEX in S6 - record both in JSON.
 
@@ -554,7 +554,7 @@ On host: `wpr.exe` (System32), `xperf.exe` + `wpa.exe` (Windows Kits 10 WPT), `c
   `to_row` / `decode<T>`; SQLite backend reads cells on demand (`SqliteRowRef`), ODBC backend lends
   a reused owned `Row` buffer. Same error kinds as the owned path. Guard
   `test_std_sql_row_ref_borrowed_reads`: holding `text()` across `next_ref()` = E0202; reads, errors
-  and escape hatches agree on cxx + clynx. `scan_ref` twins: Rust `get_ref` + `as_str` / `as_blob`,
+  and escape hatches agree on cxx + agni. `scan_ref` twins: Rust `get_ref` + `as_str` / `as_blob`,
   Go `sql.RawBytes`. Crux scan_ref = 2.6x its own scan_raw, within noise of rusqlite (0.89x).
   `SqlValueRef` (enum view) not added: `text` / `bytes` / `get<T>` / `is_null` cover the cases.
 
@@ -574,7 +574,7 @@ On host: `wpr.exe` (System32), `xperf.exe` + `wpa.exe` (Windows Kits 10 WPT), `c
   `RowHeader` per query (query_rows / cursor) instead of copying every column name into every row;
   `OdbcRows.next_into` refills one row per cursor (`Row.clear_values`, value buffer kept) so
   `Rows.next_ref` on ODBC allocates the row once per cursor. Guard
-  `test_std_sql_odbc_localdb_row_ref` (live LocalDB, cxx + clynx): names, per-row values, NULLs,
+  `test_std_sql_odbc_localdb_row_ref` (live LocalDB, cxx + agni): names, per-row values, NULLs,
   decode / to_row through the reused buffer; fails (rc 1) if the refill skips clearing. `from_col`
   via value (R6) not done: waits for the S4-deferred `from_col` / ColumnMap work.
 - S11 (stretch: SQLite PGO / -O3, utf8 word-at-a-time) deferred: host at 100% CPU in every round of
@@ -612,14 +612,14 @@ As built:
 - Direct typed decode (`5316f889d`): `SqlDecode.from_col(&SqlCol)` (default = materialize once +
   `from_sql`, so user impls are unchanged; std overrides for `i64` / `f64` / `String` / `SqlBytes` /
   `Option` read SQLite's buffer in place, UTF-8 still validated). `SqlCol` reads through the
-  std-internal `ColReader` interface implemented in sqlite.cx (`StmtCells`): value.cx must not
+  std-internal `ColReader` interface implemented in sqlite.agni (`StmtCells`): value.agni must not
   import `std::sys::vendor::sqlite`, since vendored libs link per used module (main.cpp
   `module_vendor_links`) and ODBC-only programs would then link SQLite (`test_std_sql_odbc_smoke`
   caught it). Per-statement field -> column map cached by `TypeId` in `StmtMeta`, dropped when the
   header is rebuilt (re-prepare / ALTER). `query` / `query_one` / `scalar` / `scalar_opt` /
   `next_as` / `RowRef.get|decode` stream-decode on SQLite; ODBC keeps the `Row` path.
 - `exec_args(sql, &a, &b, ..)` (`920a14edf`): variadic `params Slice<&SqlEncode>`, bound through
-  `SqlEncode.bind_to(&mut ParamSink)` (also a std-internal interface, `StmtSink` in sqlite.cx):
+  `SqlEncode.bind_to(&mut ParamSink)` (also a std-internal interface, `StmtSink` in sqlite.agni):
   numbers direct, `String` / `StringView` / `SqlBytes` / `SqlParam` text + bytes `SQLITE_STATIC`
   under the existing call-scoped bind invariant, user types via default (`to_sql_param`, copied).
   Count check, exactly-one-bind check, `clear_bindings` on any failure. Gap: `Option<T>` does not

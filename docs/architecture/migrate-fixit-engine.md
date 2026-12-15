@@ -10,7 +10,7 @@ and **L11.4** (consumer package migrations).
 
 ## Problem
 
-`clynx fix` (`src/project_main.cpp:1525-1748`) already consumes
+`agni fix` (`src/project_main.cpp:1525-1748`) already consumes
 `machine_applicable` entries from `fixes[]` emitted by `cruxc check --lint --format json`,
 but it cannot serve as the language migration engine required by L11.2 for five
 reasons:
@@ -20,9 +20,9 @@ reasons:
    migrations emit compiler **errors** (e.g., `E0003` for `pub(std)` / `inline` /
    `noinline`, `E0863` / `E0102` for capability promises, `E0204` / `E0205`), so
    migration mode must collect mechanical `fixes[]` even when compilation fails.
-2. **Write-by-default.** `clynx fix` writes files unless `--dry-run` is passed,
+2. **Write-by-default.** `agni fix` writes files unless `--dry-run` is passed,
    whereas L11.2 requires **dry-run unified diff as the default** for
-   `clynx fix --migrate <id>` and `--migrate all`.
+   `agni fix --migrate <id>` and `--migrate all`.
 3. **Silent skip of stale/overlapping edits.** `run_fix_command` silently drops
    edits whose `original_sha256` mismatches or whose byte range overlaps
    (`src/project_main.cpp:1663-1668`) and applies remaining files sequentially
@@ -30,32 +30,32 @@ reasons:
 4. **No migration ID filter or judgment deferral.** JSON 1.2 diagnostics (`docs/diagnostics-1.2.schema.json`)
    encode `code`, `rule`, `title`, and `applicability` (`machine_applicable` vs
    `requires_review`), but carry no mapping to L11.1 migration IDs (`L7.12`,
-   `LC3`, `LC6`, `L-OWN.5`, `L-OWN.6`, `L-OWN.7`, `L-DX.2`, etc.), and `clynx fix`
+   `LC3`, `LC6`, `L-OWN.5`, `L-OWN.6`, `L-OWN.7`, `L-DX.2`, etc.), and `agni fix`
    ignores `requires_review` diagnostics without directing callers to
    [the migration guide](../migration/language.md).
 5. **No post-apply recheck.** `run_fix_command` does not re-run `cruxc check`
    after writing to verify idempotence (empty second diff) or surface remaining
    manual items.
 
-*(Note: `clynx migrate` in `src/project.cpp:6145` converts package manifests and
-lockfiles from `crux.toml`/`crux.lock` to `clynx.toml`/`clynx.lock`. It stays
-separate from `clynx fix --migrate`, which rewrites `.cx` source code.)*
+*(Note: `agni migrate` in `src/project.cpp:6145` converts package manifests and
+lockfiles from `crux.toml`/`crux.lock` to `agni.toml`/`agni.lock`. It stays
+separate from `agni fix --migrate`, which rewrites `.agni` source code.)*
 
 ## Approach
 
-### 1. CLI surface (`clynx fix --migrate`)
+### 1. CLI surface (`agni fix --migrate`)
 
-Extend `clynx fix` in `src/project_main.cpp`:
+Extend `agni fix` in `src/project_main.cpp`:
 
-- `clynx fix --migrate <id>` — run migration fixes matching `<id>` (e.g., `L7.12`,
+- `agni fix --migrate <id>` — run migration fixes matching `<id>` (e.g., `L7.12`,
   `LC3`, `LC6`, `L-OWN.7`, `L-OWN.6`, `L-OWN.5`, `L-DX.2`) across the project
   graph; unknown `<id>` rejects with `PKG0001` listing valid migration IDs.
-- `clynx fix --migrate all` — run all enabled mechanical migration rules.
+- `agni fix --migrate all` — run all enabled mechanical migration rules.
 - **Dry-run diff default:** Under `--migrate`, `dry_run` defaults to `true`
   and outputs a unified diff (or JSON edit plan under `--format json`) without
   modifying any file on disk. Pass `--apply` (or `--no-dry-run` if aliased) to
   write validated edits to disk.
-- Keep existing `clynx fix [--dry-run]` behavior unchanged when `--migrate` is
+- Keep existing `agni fix [--dry-run]` behavior unchanged when `--migrate` is
   omitted so lint auto-fixing preserves backward compatibility.
 
 ### 2. L3.3 `fixes[]` integration & migration metadata
@@ -78,7 +78,7 @@ needs declaration previews):
   `borrow.redundant-from`, `capability.redundant-unsafe`, `capability.pub-promise`)
   to its L11.1 guide ID and anchor in `docs/migration/language.md`. Add an
   optional `migration_id` field (or stable rule-prefix table shared between
-  `cruxc` and `clynx`) validated in `docs/diagnostics-1.2.schema.json`.
+  `cruxc` and `agni`) validated in `docs/diagnostics-1.2.schema.json`.
 - **Whole-fix atomicity:** Every `fix` in `fixes[]` is an atomic vector of
   `edits[]`. Either **all** edits in a `fix` validate and apply together, or
   the entire `fix` is rejected.
@@ -116,7 +116,7 @@ When diagnostics matching the requested migration ID(s) have
 `applicability: "requires_review"` or `fixes: []` (for instance `LC1` recursive
 copy redesigns, `L3.7` `Order`/`Eq` semantics, `L3.3` `from` field choice,
 `L10.0` `@task::local` vs transferable refactor, `L10.0b` linear rollback),
-`clynx fix --migrate`:
+`agni fix --migrate`:
 
 - Never guesses or mutates those spans automatically.
 - Prints a concise grouped list (`file:line:col [code/rule] -> see docs/migration/language.md#<anchor>`)
@@ -134,13 +134,13 @@ copy redesigns, `L3.7` `Order`/`Eq` semantics, `L3.3` `from` field choice,
 
 ## Verification
 
-1. **Dry-run default & no writes:** Run `clynx fix --migrate <id>` and
-   `clynx fix --migrate all` on a fixture with recorded file mtimes and SHA-256
+1. **Dry-run default & no writes:** Run `agni fix --migrate <id>` and
+   `agni fix --migrate all` on a fixture with recorded file mtimes and SHA-256
    digests; confirm exit succeeds (or reports planned diff), stdout/stderr
    prints unified diff, and **no** source file is modified.
 2. **Preview == applied parity & idempotence:** Apply with `--apply`, confirm
    resulting file contents equal the previewed diff exactly, re-run
-   `clynx fix --migrate <id>` (and `cruxc check`), and assert an empty second
+   `agni fix --migrate <id>` (and `cruxc check`), and assert an empty second
    diff and zero remaining mechanical fixes for that ID.
 3. **Stale & overlapping rejection:**
    - Modify a target file after capturing JSON diagnostics (or inject mismatched

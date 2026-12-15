@@ -97,14 +97,14 @@ void write_to_fd(void* fd, const char* data, size_t size) {
 // got. Async-signal safe: one lock-free exchange, then pause / Sleep.
 void claim_report() {
     if (reporting) {
-        static const char clynx_note[] =
-            "\nclynxc: internal compiler error: crashed while reporting\n";
+        static const char agni_note[] =
+            "\nagnic: internal compiler error: crashed while reporting\n";
         static const char crux_note[] =
             "\ncruxc: internal compiler error: crashed while reporting\n";
         if (invoked_as_legacy_crux()) {
             write_all(2, crux_note, sizeof crux_note - 1);
         } else {
-            write_all(2, clynx_note, sizeof clynx_note - 1);
+            write_all(2, agni_note, sizeof agni_note - 1);
         }
         end_process(crash_exit_code);
     }
@@ -127,12 +127,12 @@ void write_crash() {
     if (const auto* envelope = active.load()) {
         write_all(envelope->fd, envelope->crash.data(), envelope->crash.size());
     } else {
-        static const char clynx_fallback[] = "clynxc: internal compiler error: compiler crashed\n";
+        static const char agni_fallback[] = "agnic: internal compiler error: compiler crashed\n";
         static const char crux_fallback[] = "cruxc: internal compiler error: compiler crashed\n";
         if (invoked_as_legacy_crux()) {
             write_all(2, crux_fallback, sizeof crux_fallback - 1);
         } else {
-            write_all(2, clynx_fallback, sizeof clynx_fallback - 1);
+            write_all(2, agni_fallback, sizeof agni_fallback - 1);
         }
     }
 }
@@ -333,12 +333,12 @@ void crash_fatal_error(const char* reason) noexcept {
             raise_crash_for_test();
         }
     } else {
-        static const char clynx_prefix[] = "clynxc: LLVM fatal error: ";
+        static const char agni_prefix[] = "agnic: LLVM fatal error: ";
         static const char crux_prefix[] = "cruxc: LLVM fatal error: ";
         if (invoked_as_legacy_crux()) {
             write_all(fd, crux_prefix, sizeof crux_prefix - 1);
         } else {
-            write_all(fd, clynx_prefix, sizeof clynx_prefix - 1);
+            write_all(fd, agni_prefix, sizeof agni_prefix - 1);
         }
     }
     escape_fatal_reason(reason, envelope && envelope->json, write_to_fd, &fd);

@@ -150,7 +150,7 @@ ProcessPriority resolve_process_priority(std::string_view flag_value) {
             return *parsed;
         }
     }
-    if (const auto env = clynx_env("PRIORITY"); env && !env->empty()) {
+    if (const auto env = agni_env("PRIORITY"); env && !env->empty()) {
         if (const auto parsed = parse_process_priority(*env)) {
             return *parsed;
         }

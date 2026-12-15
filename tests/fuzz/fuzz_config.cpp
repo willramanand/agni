@@ -52,7 +52,7 @@ namespace cp = crux::project;
 
 struct Scratch {
     fs::path base, root;
-    fs::path manifest_file, lock_file; // clynx.toml / clynx.lock (`crux new` names them)
+    fs::path manifest_file, lock_file; // agni.toml / agni.lock (`crux new` names them)
     std::string manifest, lock;
 };
 
@@ -116,7 +116,7 @@ void exercise(std::string_view bytes) {
     guarded("formatter config", [&] {
         const auto config = s.root / "crux-fmt.toml";
         crux::write_file(config, bytes);
-        const auto read = crux::format_configuration(s.root / "src" / "main.cx", config);
+        const auto read = crux::format_configuration(s.root / "src" / "main.agni", config);
         const auto& options = read.options;
         if (options.indent_width < 1 || options.indent_width > 16 || options.line_width < 40 ||
             options.line_width > 240) {

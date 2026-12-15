@@ -3,14 +3,14 @@
 // Phase 4A: Resident Compiler Daemon (`cruxc --daemon-serve` + transparent client path).
 //
 // Transport & Security (strictly local, current-user only):
-//   - Windows: Named Pipe `\\.\pipe\clynx-daemon-<endpoint_key>` created with
+//   - Windows: Named Pipe `\\.\pipe\agni-daemon-<endpoint_key>` created with
 //     `PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS` and an
 //     explicit owner-only DACL granting access strictly to the current user's SID (NEVER NULL).
-//   - POSIX: Unix Domain Socket at `$XDG_RUNTIME_DIR/clynx/daemon-<endpoint_key>.sock` (or
-//     `$HOME/.cache/clynx/daemon-<endpoint_key>.sock`), parent dir `0700`, socket `0600`, peer UID
+//   - POSIX: Unix Domain Socket at `$XDG_RUNTIME_DIR/agni/daemon-<endpoint_key>.sock` (or
+//     `$HOME/.cache/agni/daemon-<endpoint_key>.sock`), parent dir `0700`, socket `0600`, peer UID
 //     verified via `SO_PEERCRED` / `getpeereid` before reading requests.
 //   - Never placed in `%TEMP%` / `$TMPDIR`.
-//   - The default endpoint key includes the build ID. An explicit CLYNX_DAEMON_SOCKET
+//   - The default endpoint key includes the build ID. An explicit AGNI_DAEMON_SOCKET
 //     bypasses that key, so each compile also carries the expected build ID.
 
 #include <cstddef>

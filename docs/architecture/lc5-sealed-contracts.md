@@ -13,14 +13,14 @@ LC5 replaces compiler name-keyed checks against `std.memory.arena`, `std.dylib`,
    - Added `ContractRole` / `contract_items` descriptor table (`region`, `region_create`, `region_try_create`, `stable_list`, `stable_list_push`, `stable_list_get`, `scope_entry`, `scoped_spawn`, `foreign_symbol`, `foreign_table`) for Part 2 binding without triggering `checker.cpp:1221` (`unknown function lang item`) prematurely.
 2. **`src/builtin_roles.hpp`**
    - Added `CapabilityContract` / `capability_contracts` registry enumerating structural bounds (`Copy`, `Plain`, `Zeroable`, `Transfer`, `Share`, `ReloadSafe`, `Owned`, `NoDrop`).
-3. **`stdlib/std/memory/core.cx` & `stdlib/std/memory.cx`**
+3. **`stdlib/std/memory/core.agni` & `stdlib/std/memory.agni`**
    - Defined `@runtime::lang_item("Unique") pub struct Unique<linear T>` (`!Copy` via `Unique<T> impl not Copy;`, conditional `impl unsafe Share / Transfer / ReloadSafe`), `new_unchecked`, `dangling`, `as_ptr`, `as_mut_ptr`, `into_raw`.
    - Defined `pub unsafe interface Region { unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError; }` (uses `Layout` because `checker.cpp:30457` refuses generic methods on interfaces).
    - Defined `pub unsafe interface StableList {}`.
 4. **Stdlib Migrations**
-   - `stdlib/std/memory/arena.cx`: `Arena impl unsafe Region` (`Arena.alloc_raw`) and `ArenaList<ref T> impl Copy, unsafe StableList`.
-   - `stdlib/std/collection/small_list.cx`: migrated `SmallList<linear T, const N>.heap_ptr` to `Unique<T>` and removed its 3 manual `impl unsafe Share / Transfer / ReloadSafe` opt-ins.
-   - `stdlib/std/collection/array_list.cx`: migrated `ArrayListIntoIter<T>.ptr` and `FrozenList<T>.ptr` to `Unique<T>` and removed all 5 of their manual `impl unsafe` opt-ins.
+   - `stdlib/std/memory/arena.agni`: `Arena impl unsafe Region` (`Arena.alloc_raw`) and `ArenaList<ref T> impl Copy, unsafe StableList`.
+   - `stdlib/std/collection/small_list.agni`: migrated `SmallList<linear T, const N>.heap_ptr` to `Unique<T>` and removed its 3 manual `impl unsafe Share / Transfer / ReloadSafe` opt-ins.
+   - `stdlib/std/collection/array_list.agni`: migrated `ArrayListIntoIter<T>.ptr` and `FrozenList<T>.ptr` to `Unique<T>` and removed all 5 of their manual `impl unsafe` opt-ins.
    - Deferred to LC5 Part 2 / LC4: `ArrayList<linear T>.ptr: T*` (`runtime/debug/{crux.natvis,crux_gdb.py,crux_lldb.py}` inspect `ArrayList.ptr` directly as a raw `T*`), plus remaining `Deque`/`Map`/`Set`/`OrderedMap`/`Store` migrations alongside `ArrayList`.
 
 ## 3. Exact `src/checker.cpp` Tables to Delete in LC5 Part 2
@@ -42,5 +42,5 @@ Roadmap original line references correspond to the current `src/checker.cpp` sit
 - Extend `checker.cpp:bind_reflect_item` (or unified `bind_function_lang_item`) to accept `contract_items` markers and remove the `std.memory.arena`, `std.dylib`, `std.thread`, `std.jobs` string compares above.
 - Implement `NoDrop` & `Owned` structural bounds in `checker.cpp:resolve_bounds` / `check_bounds` (`!needs_cleanup()`, `!borrows && !ref_struct`) and `Unique<T>` structural capability rule (`!Copy`, `!Plain`, `!Zeroable`, conditional `Transfer`/`Share`/`ReloadSafe`).
 - Add `@runtime::lang_item("region_create")` generic helper `pub fn create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T` (and `try_create`) in `std::memory::core` once `fresh_loan` + `NoDrop` are bound in `checker.cpp`, plus annotate `std::thread`, `std::jobs`, `std::dylib`, and `ArenaList`.
-- Sync `tools/fmt-cx/layout.cx` `lang_item` choice string with `src/lang_items.hpp` (`Unique`, `Region`, `StableList`) and retire `contracts` in `tests/test_lang_item_inventory.py:90`.
+- Sync `tools/fmt-cx/layout.agni` `lang_item` choice string with `src/lang_items.hpp` (`Unique`, `Region`, `StableList`) and retire `contracts` in `tests/test_lang_item_inventory.py:90`.
 - Update `runtime/debug/{crux.natvis,crux_gdb.py,crux_lldb.py}` when migrating `ArrayList<T>.ptr` to `Unique<T>`.

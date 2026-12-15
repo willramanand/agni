@@ -1,5 +1,5 @@
 // Reference twin (not built in CI). Rust std has no generational store either; games use a
-// crate (slotmap, generational-arena) or hand-write this. Hand-written here to match crux.cx.
+// crate (slotmap, generational-arena) or hand-write this. Hand-written here to match crux.agni.
 #[derive(Clone, Copy, PartialEq)]
 struct NodeHandle { index: u32, generation: u32 }
 

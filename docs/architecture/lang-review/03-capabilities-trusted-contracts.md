@@ -6,7 +6,7 @@ Scope (user prompt §7, §9): structural capabilities (Copy, Transfer, Share, Pl
 destruction, linear, layout; proposed Owned / NoDrop / Zeroable / Unpin / Sized); where each is computed and
 duplicated; unified memoized model; audit of every place compiler knows std (A/B/C/D); trusted contracts +
 provenance; `impl unsafe` + `unsafe {}` counts and audit grouping.
-Base: cairn `16a3fbaf5` (worktree), prebuilt `build-release/clynxc.exe`. Directive applied: breaking changes
+Base: cairn `16a3fbaf5` (worktree), prebuilt `build-release/agnic.exe`. Directive applied: breaking changes
 allowed → migration = work item, never reason to keep worse design.
 Probes: `C:/repos/tmp/lang-review/capabilities/p0N-*` (one dir each). Line numbers = `src/checker.cpp` unless named.
 
@@ -15,14 +15,14 @@ Probes: `C:/repos/tmp/lang-review/capabilities/p0N-*` (one dir each). Line numbe
 | probe | what | result |
 |---|---|---|
 | p01-fake-std-memory | user entry unit `module std::memory::core;` declares own `InteriorMut<T>{value:T}`, passes `&m` to `fn takes_share<T: Share>` | E0863 "is InteriorMut" in both frontends → non-std type gets InteriorMut capability by module name |
-| p02-fake-uninit/drop.cx | user `module std::memory::core;` declares `Uninit<T>{v:T}` holding `Guard` whose `drop fn` calls `exit(7)` | **exit 0** (destructor skipped = `never_drops` privilege gained). Control `module probe;` (p02 ctl2) → exit 7. **Sealing hole confirmed.** |
+| p02-fake-uninit/drop.agni | user `module std::memory::core;` declares `Uninit<T>{v:T}` holding `Guard` whose `drop fn` calls `exit(7)` | **exit 0** (destructor skipped = `never_drops` privilege gained). Control `module probe;` (p02 ctl2) → exit 7. **Sealing hole confirmed.** |
 | p03-unsafe-audit | scan `impl unsafe` + `unsafe {` in std + consumers, heuristic classes | counts §8 |
-| p04-redundant/probe.cx | user copies of std types' field lists, *no* opt-in, checked against `T: Share/Transfer/ReloadSafe` | FixedBitSet-like, Store Handle, PgConn, TdsConn pass structurally → std `impl unsafe` lines redundant; MySqlConn **fails** (raw `u8*` in `CompressCodecBox`) → SAFETY comment `sql/mysql/conn.cx:660` false |
+| p04-redundant/probe.agni | user copies of std types' field lists, *no* opt-in, checked against `T: Share/Transfer/ReloadSafe` | FixedBitSet-like, Store Handle, PgConn, TdsConn pass structurally → std `impl unsafe` lines redundant; MySqlConn **fails** (raw `u8*` in `CompressCodecBox`) → SAFETY comment `sql/mysql/conn.agni:660` false |
 | p05-std-knowledge | regex scan of compiler sources for std names/modules/annotations; `classify.py` A/B/C/D | 725 token sites, §6 |
 | p07-mainthread | `need<T: Transfer>(&MainThread<u32>)` | E0863 via `value: InteriorMut<u32>` → InteriorMut kills Transfer too |
 | p06-marker-blowup | diamond DAG `S{i}{a:(own S{i-1})?; b:(own S{i-1})?}`, `need<T: Share>(&S{n})` | **2^n check time**: n=16 0.17 s, 20 0.83 s, 22 3.35 s, 24 12.83 s; no-bound control 0.12 s flat; both frontends (cxx 3.05 s / crux 3.14 s at n=22); Transfer same |
 
-Measure command (p06): `clynxc.exe check g_Share_<n>.cx --no-daemon`, wall time via PowerShell `Measure-Command`.
+Measure command (p06): `agnic.exe check g_Share_<n>.agni --no-daemon`, wall time via PowerShell `Measure-Command`.
 
 ## 1. Capability inventory (current)
 
@@ -44,16 +44,16 @@ released_linear. Markers + Plain are **not** in it: recomputed per query.
 | Layout guarantees | `c struct`, `u struct`, `distinct` | layout code, `layout_text` build_cache.cpp:211 | — | per layout |
 
 Negative markers: **no syntax**. std fakes them with phantom raw-ptr fields `not_share: (const u8*)?` (8 sites:
-`sql/async_sql.cx:1139,2337,2910,3267,3374,4028,4164`, `task/reactor.cx:120` `local_only`) → field also kills
+`sql/async_sql.agni:1139,2337,2910,3267,3374,4028,4164`, `task/reactor.agni:120` `local_only`) → field also kills
 Transfer → type then needs `impl unsafe Transfer` = unsafe line written only to undo a hack.
 
 Marker recognition by bare name: `marker_override` matches "Share"/"Transfer"/"ReloadSafe" unless shadowed
 (`scope_item` 27416). OK (no privilege: still `unsafe`).
 
-Side effect of InteriorMut rule: it fails Transfer too, not only Share. `std/thread.cx:576-577`
+Side effect of InteriorMut rule: it fails Transfer too, not only Share. `std/thread.agni:576-577`
 `MainThread<T>` "never Transfer" holds only because field `value: InteriorMut<T>` happens to kill Transfer
 (p07: E0863 "is InteriorMut"). Intent rides on accidental structure → with `impl not Transfer` (C2) intent
-explicit. (Rust: `UnsafeCell` is Send if T Send; Clynx stricter → every `Cell`-holding owner type needs
+explicit. (Rust: `UnsafeCell` is Send if T Send; Agni stricter → every `Cell`-holding owner type needs
 `impl unsafe Transfer`, part of the 101 Transfer opt-ins. Open Q1.)
 
 ## 2. Duplication (same fact, several implementations)
@@ -69,19 +69,19 @@ Copyable composition alone has ≥8 implementations:
 | 5 | `make_instance` init ~4761 | instance seed |
 | 6 | `apply_instance_overrides` 3694 | closure_once, async_fn |
 | 7 | `src/program_import.cpp:1389-1410` tuple settle + `param_type_of` 1283 | **drift**: tuple settle omits results / released_linear / mutable_borrows / loan_drop bits |
-| 8 | Clynx `compiler/src/check/declare.cx` `copyable` 20500, `settled_copyable` 14983/15094, `copy_reason` 20532 | port, punts (return 2) to C++ |
+| 8 | Agni `compiler/src/check/declare.agni` `copyable` 20500, `settled_copyable` 14983/15094, `copy_reason` 20532 | port, punts (return 2) to C++ |
 
-Markers / Plain / ZeroValid / Linear also ported in Clynx frontend with punts: `plain_leaf/record/nominal/size`
-declare.cx:20605-20807, `plain_type_field` 2285, `zero_valid` 21273, `marker_leaf/part/nominal` 21341-21520,
-`marker/marker_needs/marker_override` 3130-3376, linear 12604/12633/22850/23062/23209/23376; `body.cx`
+Markers / Plain / ZeroValid / Linear also ported in Agni frontend with punts: `plain_leaf/record/nominal/size`
+declare.agni:20605-20807, `plain_type_field` 2285, `zero_valid` 21273, `marker_leaf/part/nominal` 21341-21520,
+`marker/marker_needs/marker_override` 3130-3376, linear 12604/12633/22850/23062/23209/23376; `body.agni`
 `plain_type/plain_value/plain_bits` 12333/12340/22973, `type_needs_cleanup` 11855. Arena seal duplicated
-(declare.cx:11189, 15849 via `c.u_std`). `copy_reason` exists twice (C++ + Clynx) → E0102 text can differ.
+(declare.agni:11189, 15849 via `c.u_std`). `copy_reason` exists twice (C++ + Agni) → E0102 text can differ.
 std_snapshot (`src/std_snapshot.cpp` ~105-145) serializes 15 TypeTraits bits + generic bound flags
 (share/transfer/reload_safe 860-895) + unsafe opt-in flags (1792-1794); markers themselves recomputed on load.
 LSP: uses checker output (9 std-name sites in `lsp/features_completion`), no own capability logic found.
 
 Consequence: L2 parity families (frontend-diff 233 type diffs) partly = these ports disagreeing; every capability
-rule change = ≥3 edits (C++, Clynx, snapshot) + test per frontend.
+rule change = ≥3 edits (C++, Agni, snapshot) + test per frontend.
 
 ## C1. Copy
 
@@ -118,10 +118,10 @@ SAFETY doc (E0863/E0864), dup E0418, conditional statement form with needs bits.
 - **Exponential check time** (p06): no memo + coinductive walk re-expands shared subterms → 2^n on DAG-shaped
   types. 24-level chain of two optional owning ptrs = 12.8 s for one bound. DoS for LSP on hostile / generated
   code; realistic deep generic nests (ASTs, `Result<Option<Box<...>>>` instances) pay polynomial waste.
-- Redundant unsafe opt-ins verified (p04): `collection/fixed_bit_set.cx:15/18/21`, `collection/store.cx:116/119/122`,
-  `sql/pg/conn.cx:6533/6535`, `sql/tds/conn.cx:155/157` → structural verdict already true. Each = unsafe audit
+- Redundant unsafe opt-ins verified (p04): `collection/fixed_bit_set.agni:15/18/21`, `collection/store.agni:116/119/122`,
+  `sql/pg/conn.agni:6533/6535`, `sql/tds/conn.agni:155/157` → structural verdict already true. Each = unsafe audit
   surface with zero value. weft ~13 more with docs "only String/ArrayList/scalars" (likely same).
-- **Wrong SAFETY comment** (p04): `sql/mysql/conn.cx:660` claims "contains only String, Secret, Duration,
+- **Wrong SAFETY comment** (p04): `sql/mysql/conn.agni:660` claims "contains only String, Secret, Duration,
   primitives, bool"; `MySqlConfig.compress_codec: CompressCodecBox?` holds `data: u8*`. Opt-in may still be
   right (codec owned uniquely?) but stated justification false → audit unanchored.
 - Phantom `not_share` fields (8) → forced `impl unsafe Transfer`.
@@ -141,7 +141,7 @@ lines, 8 phantom fields → `impl not Share;`, re-tag 175 SAFETY docs (audit = L
 **Rec: 2.** Class: consolidate + simplify syntax + fix (perf bug).
 
 ```
-// now (sql/async_sql.cx)                     // proposed
+// now (sql/async_sql.agni)                     // proposed
 pub struct Stmt { ...; not_share: (const u8*)?; }   pub struct Stmt { ...; }
 /// SAFETY: ... uniquely owned                 Stmt impl not Share;
 Stmt impl unsafe Transfer;                    // Transfer inferred, no unsafe line
@@ -150,7 +150,7 @@ Stmt impl unsafe Transfer;                    // Transfer inferred, no unsafe li
 ## C3. Plain / ZeroValid / layout
 
 **Current.** `plain_rule` layout-based (1244-1432), `zero_valid_failure` 1454; both recompute layout per call,
-no memo; Clynx ports. Used by byte casts, `c_zeroed`, `std.memory` ops.
+no memo; Agni ports. Used by byte casts, `c_zeroed`, `std.memory` ops.
 **Friction.** Same recomputation + port drift; no user way to *require* Plain at decl (silent loss when field
 added); Zeroable not separable from Plain (a type with padding can still be zero-valid).
 **Options.** 1 keep. 2 fold into capability set (C9) as two bits `plain`, `zero_valid`; pub decl form
@@ -178,7 +178,7 @@ uniquely owns → Share iff T Share, Transfer iff T Transfer. **Option:** std pr
 
 - **Unpin:** async frames immovable story belongs to 04-async C3 (flow-based pinning). Capability model: one bit
   `immovable` (frame with self-borrow); no user-facing Unpin trait. Rec: internal bit only.
-- **Sized:** every Clynx type sized except slice / str views (fat ptr, never by value). No dyn-sized values →
+- **Sized:** every Agni type sized except slice / str views (fat ptr, never by value). No dyn-sized values →
   no `?Sized` machinery needed. Rec: reject (§Rejected).
 
 ## C7. Borrowed-ness (ref struct)
@@ -207,7 +207,7 @@ caps(type_id) -> Caps            // type_id = interned canonical instance id
 ```
 - **Leaf table:** one row per type form (int, float, ptr, `&T`, `&mut T`, fn ptr, slice, array, optional, tuple,
   interface object, closure, async frame) → rule over component caps. Lives in one data file (e.g.
-  `src/capabilities.def`) included by C++ and generated into Clynx (`compiler/src/check/caps_table.cx`) → no
+  `src/capabilities.def`) included by C++ and generated into Agni (`compiler/src/check/caps_table.agni`) → no
   hand port.
 - **Nominal:** `caps(S<args>) = meet(caps(fields)) ⊕ declared(S)` where declared = `impl unsafe X` (adds, needs
   bits over params), `impl not X` (removes), `copy`/`plain` assertions (checked), sealed lang-item roots
@@ -230,16 +230,16 @@ Internal only: cleanup/destructor detail, interior, never_drops, borrows bits, i
 
 ## 6. Compiler knowledge of std (audit)
 
-Method: `p05-std-knowledge/scan.py` greps compiler sources (C++ `src/**`, Clynx `compiler/src/**`) for std
+Method: `p05-std-knowledge/scan.py` greps compiler sources (C++ `src/**`, Agni `compiler/src/**`) for std
 module strings, std item names in string compares, `crux_rt_` hooks, sealed annotations → `sites.tsv` (725 token
 sites; one line can hold several names). `classify.py` maps keys → classes. Heuristic: token-level, includes
 both frontends (each concept counted per frontend).
 
 | class | meaning | token sites | distinct keys | top files |
 |---|---|---|---|---|
-| A fundamental | syntax desugars to std item (ops, `?`/Option/Result, slices, string/CStr literals, Fn*, for/Iterator, Range, async Poll/Context, Caller, PanicInfo, provenance checks `shipped_std`) | 268 | 71 | checker.cpp 110, declare.cx 58, parser.cpp 25, body.cx 15 |
-| B intrinsic | compiler implements op: std.meta / reflect builtins, Atomic + MemoryOrder, memory ops, InteriorMut, Uninit, Simd, math.fast, hint, `@runtime::builtin`/`print`, allocate hooks, from_raw_parts | 352 | 66 | checker.cpp 137, const_eval.cpp 81, codegen/instances.cpp 57, body.cx 28 |
-| C trusted contract | std Clynx code + compiler trusts unprovable invariant: Arena/ArenaList, Scope.start / Pool.scope, dylib symbol/load_table | 44 | 12 | checker.cpp 31, declare.cx 8, body.cx 3 |
+| A fundamental | syntax desugars to std item (ops, `?`/Option/Result, slices, string/CStr literals, Fn*, for/Iterator, Range, async Poll/Context, Caller, PanicInfo, provenance checks `shipped_std`) | 268 | 71 | checker.cpp 110, declare.agni 58, parser.cpp 25, body.agni 15 |
+| B intrinsic | compiler implements op: std.meta / reflect builtins, Atomic + MemoryOrder, memory ops, InteriorMut, Uninit, Simd, math.fast, hint, `@runtime::builtin`/`print`, allocate hooks, from_raw_parts | 352 | 66 | checker.cpp 137, const_eval.cpp 81, codegen/instances.cpp 57, body.agni 28 |
+| C trusted contract | std Agni code + compiler trusts unprovable invariant: Arena/ArenaList, Scope.start / Pool.scope, dylib symbol/load_table | 44 | 12 | checker.cpp 31, declare.agni 8, body.agni 3 |
 | D ordinary library | removable: Flags/Hash sugar, fmt Handler, test, linalg, runtime hooks by import, vendor link table, const_constructors, Vec/Box hint text | 61 | 37 | modules.cpp 17, checker.cpp 14, llvm_sink 6, build_cache 5 |
 
 Key path:line rows (representative; full list in sites.tsv):
@@ -293,14 +293,14 @@ Also: reserve `std` root for user `module` decls (E: "module std::… reserved")
 
 | contract | invariant | why safe code can't establish | recognition | impl | violation → | tests (+ / −) |
 |---|---|---|---|---|---|---|
-| Arena.create / try_create fresh_loan | returned `&mut T` disjoint from every other live loan from same `&self`; lives ≤ arena borrow | `&self` → `&mut` needs aliasing proof over bump state in `Cell` | shipped_std + module std.memory.arena + fn name (27133-27142; Clynx declare.cx:11189/15849) | `stdlib/std/memory/arena.cx` create (transmute slot + `SliceMut.from_raw_parts_mut`) | aliased `&mut` → UB | + test_std_arena_fresh_loans 36659, chunks 36705, try_create sweep 36752; − same-shape user fn in `module std::memory::arena` stays E0204 (36659), destructor E0102 36795. **Missing:** guard that no `&self` method frees chunks (whole arena.cx = trust surface; `reset` must stay `&mut self`) |
+| Arena.create / try_create fresh_loan | returned `&mut T` disjoint from every other live loan from same `&self`; lives ≤ arena borrow | `&self` → `&mut` needs aliasing proof over bump state in `Cell` | shipped_std + module std.memory.arena + fn name (27133-27142; Agni declare.agni:11189/15849) | `stdlib/std/memory/arena.agni` create (transmute slot + `SliceMut.from_raw_parts_mut`) | aliased `&mut` → UB | + test_std_arena_fresh_loans 36659, chunks 36705, try_create sweep 36752; − same-shape user fn in `module std::memory::arena` stays E0204 (36659), destructor E0102 36795. **Missing:** guard that no `&self` method frees chunks (whole arena.agni = trust surface; `reset` must stay `&mut self`) |
 | Arena no-destructor rule | T has no cleanup (D959) | arena never runs drops | special branch 11723-11731 | checker | leak / skipped drop | + 36795. Rec: becomes `T: NoDrop` bound |
-| ArenaList.get carried_view, ArenaList.push store plan | element addresses stable while list borrowed (chunked, never moves) | address stability not expressible | names 26670-26675 | arena.cx ArenaList | dangling ref | + test_arena_list_ref 10643; − missing (user ArenaList-named fn) |
+| ArenaList.get carried_view, ArenaList.push store plan | element addresses stable while list borrowed (chunked, never moves) | address stability not expressible | names 26670-26675 | arena.agni ArenaList | dangling ref | + test_arena_list_ref 10643; − missing (user ArenaList-named fn) |
 | sealed_carrier (Arena.create/try_create, ArenaList.get, std.meta Field.*) | loan carried through returned ref | — | names 26670 | std | dangling | partial |
-| Scope.start / Pool.scope scoped_spawn / scope_entry | scope joins all spawned before return → borrows outlive threads | join-before-return = control-flow property of std impl | names 26923-26951 | std/thread.cx, std/jobs.cx | use-after-free across threads | + scoped tests; − user `Scope.start` shape missing |
+| Scope.start / Pool.scope scoped_spawn / scope_entry | scope joins all spawned before return → borrows outlive threads | join-before-return = control-flow property of std impl | names 26923-26951 | std/thread.agni, std/jobs.agni | use-after-free across threads | + scoped tests; − user `Scope.start` shape missing |
 | Library.symbol / load_table | symbol ptr valid while Library alive; fn type matches | foreign ABI | names 27133-27142 | std/dylib | crash | partial |
-| InteriorMut | only `&` mutation path; kills Share/Transfer | primitive | **module name** 30433 | memory/core.cx:175 | data race | − p01 shows spoof → missing negative test |
-| Uninit | never drops content | primitive | **module name** 3979 | memory/core.cx:137 | leak / double drop | − p02 spoof works → missing |
+| InteriorMut | only `&` mutation path; kills Share/Transfer | primitive | **module name** 30433 | memory/core.agni:175 | data race | − p01 shows spoof → missing negative test |
+| Uninit | never drops content | primitive | **module name** 3979 | memory/core.agni:137 | leak / double drop | − p02 spoof works → missing |
 | Atomic + MemoryOrder | atomic lowering | intrinsic | **module name** | std/atomic | race | − missing |
 | `impl unsafe Share/Transfer/ReloadSafe` (175) | type-specific sync / ownership | not structural | `unsafe` keyword + `///` doc | each type | data race | L9.2 |
 | `pub(std)` / is_std_only 565 | std-internal API | — | shipped_std | — | — | ok |
@@ -314,7 +314,7 @@ can't get it; user arenas impossible without `unsafe` returning `&mut` (no check
 **Option A (keep names).** Each new allocator = compiler edit. Rejected: grows C class, no provenance story.
 **Option B: sealed `unsafe interface` with compiler-understood signature.**
 ```
-// std/memory/region.cx (shipped std only)
+// std/memory/region.agni (shipped std only)
 @runtime::lang_item("region")
 pub unsafe interface Region {
     /// Returns storage disjoint from every other live allocation of `self`; valid until `&mut self` use.
@@ -345,9 +345,9 @@ same pattern: compiler knows one lang item per *contract shape*, never per std t
 ## 8. `impl unsafe` + `unsafe {}` audit grouping
 
 Counts (std, `stdlib/std`, p03 scripts): `impl unsafe` marker lines **175** (Transfer 101, Share 60, ReloadSafe
-15; raw grep 176 incl 1 doc-comment false positive `h2.cx:1440`). `unsafe {` blocks **1798**; `unsafe fn` 101;
+15; raw grep 176 incl 1 doc-comment false positive `h2.agni:1440`). `unsafe {` blocks **1798**; `unsafe fn` 101;
 `extern "C" fn` 958; `@runtime::builtin` 77. SAFETY comment near block: 356 / 1798 (**20%**).
-Consumers: clynx-packages 115 opt-ins (weft 84, rhift 31) / 6383 unsafe blocks; ProjectThoth 16 / 80; veyl 0 / 585.
+Consumers: agni-packages 115 opt-ins (weft 84, rhift 31) / 6383 unsafe blocks; ProjectThoth 16 / 80; veyl 0 / 585.
 
 Marker opt-ins by invariant class (heuristic, doc keywords; C7 = needs human):
 
@@ -376,7 +376,7 @@ signatures (`extern "C" safe fn` for pure-value C fns) would drop large share of
 2. **Unsealed std recognition by module name**: user `module std::memory::core;` gains Uninit never-drop (p02 run
    exit 0 vs 7) + InteriorMut (p01). Violates "no privilege by name". 13 `is_memory_module` + 9
    `is_atomic_module` + other module-string sites.
-3. **Capability logic implemented ≥8× (Copy) + Clynx ports of every marker / plain / linear rule** + snapshot
+3. **Capability logic implemented ≥8× (Copy) + Agni ports of every marker / plain / linear rule** + snapshot
    partial; tuple-settle drift in `program_import.cpp:1389-1410`. Root of parity families.
 4. **Redundant / wrong unsafe opt-ins**: ≥10 std `impl unsafe` lines structurally redundant (p04); MySql SAFETY
    doc false; only 20% unsafe blocks have SAFETY comment; 49 opt-ins with unclear justification.
@@ -392,9 +392,9 @@ signatures (`extern "C" safe fn` for pure-value C fns) would drop large share of
 Objective: one `caps(type_id)` with SCC fixpoint + per-generic formula; replaces marker_rule / plain_rule /
 zero_valid / traits() copy loops / type_facts / program_import tuple settle. Files: new `src/capabilities.{hpp,cpp}`
 + `capabilities.def`, checker.cpp (1244-1748, 3661-3706, 6330, 30416-30573), program_import.cpp 1283/1389,
-std_snapshot.cpp, Clynx `compiler/src/check/declare.cx` / `body.cx` (generated table). Steps: (1) design note
+std_snapshot.cpp, Agni `compiler/src/check/declare.agni` / `body.agni` (generated table). Steps: (1) design note
 [structural capabilities](../structural-capabilities.md); (2) C++ impl behind same answers, diff harness over std + tests (verdict
-equality per type); (3) switch C++; (4) generate Clynx table, delete ports; (5) snapshot carries caps.
+equality per type); (3) switch C++; (4) generate Agni table, delete ports; (5) snapshot carries caps.
 Tests: p06 diamond n=24 < 0.3 s (perf gate), tuple-of-ref-struct cross-module, every existing marker test.
 Accept: zero verdict diffs over std + test corpus; p06 linear. Deps: L0. Risk: medium (coinductive semantics
 must match: start-true greatest fixpoint).
@@ -428,7 +428,7 @@ reserved, phantom field removal.
 
 ## Open questions
 
-Q1 InteriorMut kills Transfer (Clynx) vs Rust `UnsafeCell: Send if T: Send`. Rust rule = sound (moving
+Q1 InteriorMut kills Transfer (Agni) vs Rust `UnsafeCell: Send if T: Send`. Rust rule = sound (moving
 unique owner moves the cell) and would delete many `impl unsafe Transfer` lines on Cell-holding owners
 (e.g. Arena). Count not measured; candidate for LC1 rule change + explicit `impl not Transfer` where
 thread-affinity is the intent (MainThread, reactor `local_only`). Needs soundness review: shared `&InteriorMut`
@@ -443,7 +443,7 @@ or require bound?
 - User `impl unsafe Plain` / `impl Copy` opt-in: layout / copy facts are computable; opt-in adds unsound or
   boilerplate surface.
 - Rust auto-trait leakage through async bodies (see 04 C4): body → interface edge, breaks incremental.
-- `?Sized` / Sized trait: Clynx has no unsized by-value types.
+- `?Sized` / Sized trait: Agni has no unsized by-value types.
 - User-visible Unpin trait: pinning handled by compiler-tracked immovable frames (04 C3), bit stays internal.
 - Region / lifetime types (Cyclone-style) for allocators: large type-system cost; sealed `Region` contract covers
   arenas / pools / slabs with one audited unsafe fn each.

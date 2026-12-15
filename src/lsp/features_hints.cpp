@@ -500,7 +500,7 @@ Json Server::inlay_hints(Document& document, const Json& params) {
     if (hints.size() > max_inlay_hints) {
         hints.resize(max_inlay_hints);
         ++stats.truncated_responses;
-        show_message(2, "Clynx inlay hints cut at " + std::to_string(max_inlay_hints) +
+        show_message(2, "Agni inlay hints cut at " + std::to_string(max_inlay_hints) +
                             " hints for " + document.uri);
     }
     auto result = Json::array();

@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "stdlib" / "std" / "string" / "float_tables.cx"
+OUT = ROOT / "stdlib" / "std" / "string" / "float_tables.agni"
 
 EM_MIN_Q = -342
 EM_MAX_Q = 308

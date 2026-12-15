@@ -15,7 +15,7 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> Path:
+def find_agnic() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
@@ -25,13 +25,13 @@ def find_clynxc() -> Path:
     if env_val and Path(env_val).is_file():
         return Path(env_val).resolve()
     for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"clynxc{EXE}"
+        cand = REPO / d / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 
 HELPER_CX = r'''module helper;
 
@@ -77,15 +77,15 @@ def base_env() -> dict[str, str]:
             if cand.is_dir():
                 env["CRUX_INTERNAL_VENDOR_ROOT"] = str(cand)
                 break
-    env["CLYNX_STD_CACHE"] = "off"
-    env["CLYNX_DAEMON"] = "off"
-    env["CLYNX_COLOR"] = "never"
+    env["AGNI_STD_CACHE"] = "off"
+    env["AGNI_DAEMON"] = "off"
+    env["AGNI_COLOR"] = "never"
     return env
 
 
-def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -111,14 +111,14 @@ class DeferredStaticAssertTests(unittest.TestCase):
                 p = root / name
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
-            main_cx = root / "main.cx"
+            main_cx = root / "main.agni"
             cache_dir = root / "cache"
             if check_only:
-                res = run_clynxc(["check", str(main_cx), "--cache-root", str(cache_dir), "--format", "json"], root)
+                res = run_agnic(["check", str(main_cx), "--cache-root", str(cache_dir), "--format", "json"], root)
                 return parse_json_envelope(res)
 
             exe = root / f"app{EXE}"
-            res = run_clynxc(
+            res = run_agnic(
                 ["build", str(main_cx), "-o", str(exe), "--cache-root", str(cache_dir), "--format", "json"],
                 root,
             )
@@ -166,7 +166,7 @@ fn main(): i32 {
     return a + b;
 }
 '''
-        self._run_module_case({"helper.cx": HELPER_CX, "main.cx": main_cx}, check_only=False)
+        self._run_module_case({"helper.agni": HELPER_CX, "main.agni": main_cx}, check_only=False)
 
     def test_failing_generic_fn_reports_e0835(self) -> None:
         main_cx = r'''module main;
@@ -187,7 +187,7 @@ fn main() {
     verify_generic<HasSkip>();
 }
 '''
-        data = self._run_module_case({"helper.cx": HELPER_CX, "main.cx": main_cx}, check_only=True)
+        data = self._run_module_case({"helper.agni": HELPER_CX, "main.agni": main_cx}, check_only=True)
         diags = data.get("diagnostics", [])
         self.assertTrue(any(d["code"] == "E0835" and "fn rejects @Skip" in d["message"] for d in diags), data)
 
@@ -206,7 +206,7 @@ fn main(): i32 {
     return b.codec_ok();
 }
 '''
-        data = self._run_module_case({"helper.cx": HELPER_CX, "main.cx": default_fail_cx}, check_only=True)
+        data = self._run_module_case({"helper.agni": HELPER_CX, "main.agni": default_fail_cx}, check_only=True)
         diags = data.get("diagnostics", [])
         self.assertTrue(
             any(d["code"] == "E0835" and "codec does not support @Skip" in d["message"] for d in diags),
@@ -241,7 +241,7 @@ fn main(): i32 {
     return forward_wrap<BadInner>(&w);
 }
 '''
-        data2 = self._run_module_case({"helper.cx": HELPER_CX, "main.cx": generic_impl_fail_cx}, check_only=True)
+        data2 = self._run_module_case({"helper.agni": HELPER_CX, "main.agni": generic_impl_fail_cx}, check_only=True)
         diags2 = data2.get("diagnostics", [])
         self.assertTrue(
             any(d["code"] == "E0835" and "wrap rejects @Skip" in d["message"] for d in diags2),
@@ -272,11 +272,11 @@ fn main(): i32 {
 '''
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            (root / "helper.cx").write_text(HELPER_CX, encoding="utf-8")
-            main_cx = root / "main.cx"
+            (root / "helper.agni").write_text(HELPER_CX, encoding="utf-8")
+            main_cx = root / "main.agni"
             main_cx.write_text(conformance_fail_cx, encoding="utf-8")
             exe = root / f"app{EXE}"
-            res = run_clynxc(
+            res = run_agnic(
                 ["build", str(main_cx), "-o", str(exe), "--cache-root", str(root / "cache"), "--format", "json"],
                 root,
             )
@@ -306,7 +306,7 @@ fn main() {
     need_tag<Plain>();
 }
 '''
-        data = self._run_module_case({"helper.cx": HELPER_CX, "main.cx": main_cx}, check_only=True)
+        data = self._run_module_case({"helper.agni": HELPER_CX, "main.agni": main_cx}, check_only=True)
         diags = data.get("diagnostics", [])
         self.assertTrue(any(d["code"] == "E0835" and "missing @Tag" in d["message"] for d in diags), data)
 
@@ -321,7 +321,7 @@ fn f<T>() {
 
 fn main() {}
 '''
-        data = self._run_module_case({"main.cx": main_cx}, check_only=True)
+        data = self._run_module_case({"main.agni": main_cx}, check_only=True)
         diags = data.get("diagnostics", [])
         self.assertTrue(
             any(d["code"] == "E0835" and "not a constant" in d["message"] for d in diags),

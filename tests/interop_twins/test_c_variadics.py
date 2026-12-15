@@ -220,9 +220,9 @@ def ir_only(probe, work):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     clang = vendor_c.find_tool(None, ["clang"])
-    (work / "main.cx").write_text(CRUX_SOURCE, encoding="utf-8")
+    (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")
     (work / "twin.c").write_text(C_IR, encoding="utf-8")
-    probed = subprocess.run([str(probe), "--calls", str(work / "main.cx")], capture_output=True,
+    probed = subprocess.run([str(probe), "--calls", str(work / "main.agni")], capture_output=True,
                             text=True, timeout=300)
     if not expect("probe runs on every target", probed.returncode == 0,
                   probed.stdout + probed.stderr):
@@ -256,8 +256,8 @@ def run_twins(cruxc, work):
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "lib.c").write_text(C_LIBRARY + (COUNT_LIBRARY if SYSV_X64 else ""), encoding="utf-8")
     (work / "twin.c").write_text(C_TWIN, encoding="utf-8")
-    (work / "main.cx").write_text(CRUX_SOURCE, encoding="utf-8")
-    (work / "driver.cx").write_text(CRUX_DRIVER, encoding="utf-8")
+    (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")
+    (work / "driver.agni").write_text(CRUX_DRIVER, encoding="utf-8")
     lib = work / "vendor" / "cva"
     lib.mkdir(parents=True)
     objects = []
@@ -289,14 +289,14 @@ def run_twins(cruxc, work):
         return True
 
     twin = work / f"twin-c{EXE}"
-    if not build("driver.cx", twin, [], "cache-c"):
+    if not build("driver.agni", twin, [], "cache-c"):
         return
     reference = subprocess.run([str(twin)], capture_output=True, timeout=60)
     expect("C twin runs", reference.returncode == 0 and reference.stdout.count(b"\n") == 9,
            reference.stdout.decode(errors="replace"))
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
-        if not build("main.cx", exe, flags, f"cache-{level}", fast=SYSV_X64 and level == "O0"):
+        if not build("main.agni", exe, flags, f"cache-{level}", fast=SYSV_X64 and level == "O0"):
             continue
         ran = subprocess.run([str(exe)], capture_output=True, timeout=60)
         expect(f"{level} variadic calls: stdout == C twin ({len(reference.stdout)} bytes)",
@@ -304,9 +304,9 @@ def run_twins(cruxc, work):
                f"exit {ran.returncode}\ncrux:\n{ran.stdout!r}\nC:\n{reference.stdout!r}")
 
     if SYSV_X64:
-        (work / "counts.cx").write_text(COUNT_SOURCE, encoding="utf-8")
+        (work / "counts.agni").write_text(COUNT_SOURCE, encoding="utf-8")
         exe = work / "counts"
-        if build("counts.cx", exe, [], "cache-counts", fast=True):
+        if build("counts.agni", exe, [], "cache-counts", fast=True):
             ran = subprocess.run([str(exe)], capture_output=True, timeout=60)
             expect("SysV vector register counts", ran.returncode == 0,
                    f"exit {ran.returncode}\n{ran.stderr!r}")

@@ -7,7 +7,7 @@ Design note for `L7.4` and `L7.7` (per `language-simplification-design.md` D4.2â
 ## 1. L7.4 `&mut FnOnce(A): R [+ Transfer]`
 
 ### Problem
-Callables invoked at most once through a borrowed handle previously required `own FnOnce` heap allocation (`Box`) or unsafe erasure (`erase_borrowed_once` in `stdlib/std/os/windows/service.cx`). `&mut FnOnce(A): R [+ Transfer]` lets callers pass stack-allocated closures or owned callables by `&mut` without heap allocation, while guaranteeing single call + leak-free cleanup.
+Callables invoked at most once through a borrowed handle previously required `own FnOnce` heap allocation (`Box`) or unsafe erasure (`erase_borrowed_once` in `stdlib/std/os/windows/service.agni`). `&mut FnOnce(A): R [+ Transfer]` lets callers pass stack-allocated closures or owned callables by `&mut` without heap allocation, while guaranteeing single call + leak-free cleanup.
 
 ### Semantics & Ownership
 - **Type & Capabilities**: Callable interfaces accept optional `+ Transfer` (`Fn(A): R + Transfer`, `FnMut(A): R + Transfer`, `FnOnce(A): R + Transfer`). `&mut Fn*(A): R + Transfer` satisfies `MarkerKind::Transfer` in both `capability_graph.cpp` (`CapLeafRule::MutRef`) and `checker.cpp` (`marker_rule`), allowing cross-thread passing into scoped threads (`thread::Scope.start`). `+ Transfer` erases cleanly (`coerce`) to non-`Transfer` of the same kind/signature. `&FnOnce(..)` remains `E0901`.

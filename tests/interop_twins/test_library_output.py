@@ -102,7 +102,7 @@ def main():
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    source = work / "mathlib.cx"
+    source = work / "mathlib.agni"
     source.write_text(CRUX_SOURCE, encoding="utf-8")
     host_c = work / "host.c"
     host_c.write_text(C_HOST, encoding="utf-8")
@@ -155,7 +155,7 @@ def main():
         images.append(library.read_bytes() if library.exists() else b"")
     check("repro identical", images[0] == images[1] and images[0], "bytes differ")
     # One root, one artifact kind.
-    with_main = work / "withmain.cx"
+    with_main = work / "withmain.agni"
     with_main.write_text("module withmain;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
     refused = run([cruxc, "build", with_main, "--lib", "shared", "-o", work / "x.dll"], cwd=work)
     check("main refused", refused.returncode == 1 and "E0005" in refused.stderr and

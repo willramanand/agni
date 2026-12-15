@@ -115,17 +115,17 @@ SecretLocation secret_location() {
         throw std::runtime_error(
             "cannot locate the cache key: LOCALAPPDATA is not an absolute path");
     }
-    return {*local, fs::path("clynx") / "cache-key"};
+    return {*local, fs::path("agni") / "cache-key"};
 #else
     // XDG Base Directory: a relative XDG_CACHE_HOME is invalid and ignored.
     if (const auto xdg = environment_path("XDG_CACHE_HOME"); xdg && xdg->is_absolute()) {
-        return {*xdg, fs::path("clynx") / "cache-key"};
+        return {*xdg, fs::path("agni") / "cache-key"};
     }
     const auto home = environment_path("HOME");
     if (!home || !home->is_absolute()) {
         throw std::runtime_error("cannot locate the cache key: HOME is not an absolute path");
     }
-    return {*home / ".cache", fs::path("clynx") / "cache-key"};
+    return {*home / ".cache", fs::path("agni") / "cache-key"};
 #endif
 }
 

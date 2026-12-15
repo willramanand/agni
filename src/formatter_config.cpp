@@ -16,7 +16,7 @@ FormatConfiguration format_configuration(const fs::path& logical_file,
         auto directory = fs::absolute(logical_file).lexically_normal().parent_path();
         for (;;) {
             fs::path candidate;
-            for (const char* filename : {"clynx-fmt.toml", "crux-fmt.toml"}) {
+            for (const char* filename : {"agni-fmt.toml", "crux-fmt.toml"}) {
                 auto probe = directory / filename;
                 if (fs::exists(probe)) {
                     candidate = std::move(probe);

@@ -142,7 +142,7 @@ void late_singleton() {
     // Resolve a real singleton through the checker. The later token makes
     // the optional owner of Self a released obligation. Looking only for
     // groups with more than one member would miss this cross-property edge.
-    Source source{"singleton.cx",
+    Source source{"singleton.agni",
                   "module main; linear struct Token { value: i32; } "
                   "struct Cell<T> { next: own Cell<T>?; token: Token; v: T; } "
                   "drop fn Cell(self: &mut Self) {} "

@@ -40,8 +40,8 @@ def main(argv: list[str]) -> int:
     work.mkdir(parents=True)
     full = work / "doc.json"
     modules = sorted("::".join(p.relative_to(STD_ROOT).with_suffix("").parts)
-                     for p in (STD_ROOT / "std").rglob("*.cx"))
-    entry = work / "main.cx"
+                     for p in (STD_ROOT / "std").rglob("*.agni"))
+    entry = work / "main.agni"
     # Aliased: several std modules share a last segment (`error`, `os`), which would collide.
     entry.write_text("module doc_entry;\n"
                      + "".join(module_import(m) for m in modules)

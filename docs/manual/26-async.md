@@ -7,6 +7,71 @@ primitives (`WaitOnAddress` / futex; use `block_on_spin` for explicit spin loops
 (Windows `WaitForMultipleObjectsEx`, Linux epoll). Nothing here is linked unless a program
 imports it.
 
+## Mental model: state machines, polling, pinning, and cancellation
+
+Unlike an OS thread (which carries a 2 MiB kernel-scheduled stack), an `async fn` compiles into a
+**plain struct**—a state machine that lives inline inside the caller's stack frame, a `Task<O>`,
+or an explicit heap buffer (`erased::boxed`).
+
+```text
+  let op = fetch(&sock);       ──▶ constructs state machine ($state = 0), runs 0 lines of body
+  task::block_on(move op)      ──▶ calls op.poll(&mut cx)  [pins op in place!]
+        │
+        ├──▶ hits `await child` ─▶ if child returns Poll.pending:
+        │                             1. leaf registered cx.waker() with OsReactor / timer heap
+        │                             2. frame saves $state + live locals + child
+        │                             3. returns Poll.pending (zero thread stack used!)
+        └──▶ waker fires ────────▶ executor calls op.poll(&mut cx) ─▶ resumes at saved $state
+```
+
+Four rules make this mental model click:
+
+1. **Zero work until polled.** Calling `fetch()` returns an unpolled `Operation` holding its
+   by-value arguments and borrows. Dropping it before polling cancels it cleanly without running
+   the body.
+2. **Cooperative suspension at `await` only.** An async task only yields control at `await` points.
+   CPU-heavy loops without `await` starve sibling tasks on a single-threaded `LocalExecutor`.
+3. **Flow-based pinning (`pin self`).** Once `poll` or `LocalExecutor.spawn_in` runs, the frame
+   may store self-references (like a local buffer `var buf: u8[4096]` sliced across an `await`).
+   The borrow checker marks that storage *pinned* so moving or overwriting it fails with `E0211`.
+4. **Synchronous cancellation by drop (`E0208`) + optional `defer await`.** Dropping an unfinished
+   operation cancels it immediately, running destructors in LIFO order for only the `$live` locals
+   and active child at the suspended `$state`. Because cancellation is a rollback exit, any
+   `linear` value live across a cancellation point needs a synchronous `drop fn` (`E0208`).
+
+## Why this design
+
+- **Flow-based `pin` (`pin self`, `E0211`) instead of Rust's `Pin<&mut Self>` + `Unpin`.** In Rust,
+  self-referential futures force callers to wrap pointers in `Pin<Box<F>>` / `pin!` and use macros
+  (`pin-project`) to access fields. In Crux, pinning is a *compile-time flow fact* tracked by the
+  borrow checker: `Operation.poll(pin self: &mut Self, ...)` and `LocalExecutor.spawn_in(pin slot)`
+  pin the caller's place in situ with zero wrapper types and zero `unsafe`, while `gen fn`
+  (`Iterator.next(&mut self)`) stays unpinned (`E0209`) so iterators can always move freely.
+- **No hidden heap allocation.** C#, Kotlin, and JavaScript allocate every async frame on the heap;
+  Go allocates dynamic goroutine stacks. Crux keeps every `async fn` inline by default so game
+  engines and network servers can run frame loops with flat zero-allocation counts (`LocalExecutor` +
+  `ErasedOp.in_buffer`), opting into `std::task::erased::boxed` only for recursion or dynamic lists.
+- **Linear rollback at cancellation points (`E0208`) and single-statement `defer await`.** A
+  destructor runs synchronously, so linear resources held across `await` (or passed by value before
+  the first poll) must provide a synchronous rollback `drop fn` (`E0208`), while explicit async
+  teardown such as `AsyncTlsStream.close_notify()` uses `defer await expr;` (shielded under grace).
+- **Separate `@task::not_across_await` (`E0923`) and `@task::local` / `@task::no_share` (`E0865`).**
+  Holding a `MutexGuard` across `await` risks deadlocking the executor thread, while holding a
+  `Shared<T>` breaks `Transfer` if a task migrates between worker threads. Both are caught at
+  compile time at the exact `await` site.
+
+## Coming from C / C++ / Rust
+
+| Concept | C++20 Coroutines | Rust (`async` / `tokio`) | Go | Crux (`std::task` / `async fn`) |
+|---|---|---|---|---|
+| Frame allocation | heap by default (HALO opt) | inline `Future` (user boxes) | growable heap stack | inline `Operation` (`erased::boxed` opt-in) |
+| Self-referential borrows | manual frame lifetime | `Pin<&mut Self>` + `Unpin` | safe (stack copies/GCs) | flow-based `pin self` (`E0211`, no `Pin` type) |
+| Generators vs async | `co_yield` / `co_await` | unstable `gen` / `Future` | channels / iterators | `gen fn` (`&mut self`, `E0209`) vs `async fn` (`pin self`) |
+| Cancellation | destroy `coroutine_handle` | drop `Future` (sync `Drop`) | `context.Context` (manual) | drop `Operation` (linear rollback `E0208`) + `defer await` + `CancelScope` / `Context` |
+| Lock across suspend | UB / deadlock | `Send` error on `MutexGuard` | allowed (blocks M:N thread) | compile error `@task::not_across_await` (`E0923`) |
+| Thread safety check | none | `Send` + `Sync` across `.await` | runtime race detector | `Transfer` + `Share` across `await` (`E0865`) |
+| Recursion | heap frame | `Box::pin(...)` | normal stack growth | `std::task::erased::boxed(...)` (`E0901` unboxed) |
+
 ## Leaves: `task::Operation`
 
 A leaf implements `task::Operation` by hand, polling with `cx: &mut task::Cx` (re-exporting
@@ -261,7 +326,11 @@ fn main() {}
 
 Within an `async fn`, `async let name = expr;` spawns a child operation into an implicit local scope that can safely borrow disjoint locals from the enclosing frame, joining or cancelling-and-draining in LIFO order before leaving the block. Dynamic sets of borrowing children use `std::task::Group<ref O>` (`try_spawn(op: O): void fails O from op` returns `err(move op)` synchronously when full so callers recover the unspawned operation).
 
-Inside an `async fn`, `defer await expr;` (or `defer { ... await ...; }`) registers asynchronous cleanup that runs shielded under executor grace on completion, early return, `try` error, and cooperative cancellation — such as flushing `AsyncTlsStream.close_notify()` before closing a connection:
+Inside an `async fn`, `defer await expr;` (or `defer discard await expr;`) registers asynchronous
+cleanup that runs shielded under executor grace on completion, early return, `try` error, and
+cooperative cancellation — such as flushing `AsyncTlsStream.close_notify()` before closing a
+connection (nested `await` inside `defer`'s operand or multi-statement `defer { ... }` blocks are
+rejected with `E0901`):
 
 ```crux run expect-exit=42
 module manual::async_let_defer_await;
@@ -768,3 +837,65 @@ gen fn bad(): i32 {
 
 fn main() {}
 ```
+
+## Counter-intuitive behavior and watch-outs
+
+1. **Passing a `linear` value without a `drop fn` into an `async fn` fails `E0208` even with zero `await`s!**
+   Why? The caller receives an unpolled `Operation` and may drop it *before the first poll* (`cancel-before-poll`).
+   Because the body has not started yet, its parameters can only be released by a synchronous `drop fn`
+   rollback. The same rule rejects holding an `ArrayList<Ticket>` across `await` when `Ticket` is
+   linear without a `drop fn`, because the compiler cannot assume the list is empty at suspension:
+
+```crux expect-error=E0208
+module manual::async_linear_param_no_drop;
+
+import std::task;
+
+linear struct Ticket {
+    id: u32;
+}
+
+fn Ticket.redeem(self: Ticket): u32 {
+    return self.id;
+}
+
+async fn use_ticket(t: Ticket): u32 {
+    return (move t).redeem();
+}
+
+fn main() {}
+```
+
+2. **Polling a completed operation panics at runtime (`P0012`).** Once `poll` returns `Poll.ready`,
+   its frame state is finished and locals have been moved or dropped. Never poll an `Operation`
+   again after `Poll.ready` (`LocalExecutor` and `task::join`/`select` fuse this automatically).
+
+3. **Why `gen fn` still rejects frame borrows (`E0209`) while `async fn` allows them.**
+   `Operation.poll` takes `pin self`, locking the async frame's address after the first poll, whereas
+   `Iterator.next` takes an unpinned `&mut self`, so a `gen fn` iterator can be moved between
+   `yield` calls. Thus `var x = 1; let r = &x; yield 1;` in a `gen fn` is `E0209`, while the exact
+   same borrow across `await` in an `async fn` compiles and runs safely.
+
+4. **Only `defer await expr;` (and `defer discard await expr;`) may suspend in `defer` (`E0901`).**
+   Writing `defer log(await one());` or a multi-statement `defer { await one(); }` fails with
+   `E0901`. Keep the cleanup helper as a single `async fn` call (`defer discard await stream.close_notify();`).
+
+5. **Sequential `await`s do not run concurrently.** Writing `let a = await f(); let b = await g();`
+   completes `f()` before even polling `g()`. Use `async let`, `task::join(a, b)`, `task::select(a, b)`,
+   or `std::task::Group<ref O>` (`try_spawn`) to drive child operations concurrently.
+
+6. **Partial moves in an `async fn` that suspends are rejected (`E0901`).** If an `async fn` body
+   contains any `await`, moving a single field out of a local struct (`let x = move s.field;`) fails
+   with `E0901`; destructure the whole struct (`let S { field, .. } = move s;`) or move fields in a
+   synchronous helper instead.
+
+7. **Windows `WaitHandle` 63-object limit vs. unlimited sockets and timers.** `OsReactor` uses
+   `std::task::poll::Poller` (IOCP + `\Device\Afd` on Windows, `epoll` on Linux) for sockets with no
+   63-handle ceiling, and a shared user-space timer heap for `timer::sleep` and deadlines (zero OS
+   handles per timer). Only raw `os::WaitHandle` registrations share Windows' 63-handle limit.
+
+8. **Two cancellation systems bridge cleanly via `task::scope::from_context`.** `std::task::Scope` /
+   `CancelScope` (`cx.scope()` / `task::timeout` / `task::shield`) is core/no-OS, while
+   `std::context::Context` / `CancelSource` drives blocking OS I/O (`std::net`, `std::http`) and OS
+   signals. Use `std::task::scope::from_context(&ctx)` when passing a `std::context::Context` into
+   `task::block_on_ctx` or `Task.with_scope`.

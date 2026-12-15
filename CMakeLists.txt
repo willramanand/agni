@@ -1,14 +1,14 @@
 cmake_minimum_required(VERSION 3.25)
-project(Clynx VERSION 0.4.1 LANGUAGES CXX)
+project(Agni VERSION 0.4.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# Preserve an explicitly configured pre-rename toolchain: canonical CLYNX_* settings map to the
+# Preserve an explicitly configured pre-rename toolchain: canonical AGNI_* settings map to the
 # internal CRUX_* build variables, followed by interim COVAL_* / CAIRN_* fallbacks.
 foreach(setting LLVM_VERSION CLANG HOST_INCLUDE HOST_LIB LLD VENDOR_STAGE SANITIZE SANITIZE_THREAD FUZZ)
-  if(DEFINED CLYNX_${setting} AND NOT DEFINED CRUX_${setting})
-    set(CRUX_${setting} "${CLYNX_${setting}}" CACHE STRING "Clynx toolchain setting")
+  if(DEFINED AGNI_${setting} AND NOT DEFINED CRUX_${setting})
+    set(CRUX_${setting} "${AGNI_${setting}}" CACHE STRING "Agni toolchain setting")
   endif()
 endforeach()
 foreach(legacy COVAL CAIRN) # rename-crux:keep
@@ -377,10 +377,10 @@ target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/
 target_include_directories(crux_codegen SYSTEM PUBLIC third_party/llvm/include)
 target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIBS})
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-add_executable(clynxc src/main.cpp src/verify_incremental.cpp)
-target_link_libraries(clynxc PRIVATE crux_frontend crux_codegen crux_runtime)
-target_compile_options(clynxc PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-# The clynx tool minus its main(): the project driver, formatter and language server, shared
+add_executable(agnic src/main.cpp src/verify_incremental.cpp)
+target_link_libraries(agnic PRIVATE crux_frontend crux_codegen crux_runtime)
+target_compile_options(agnic PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+# The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
 add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/format_main.cpp
   src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/features_completion.cpp src/lsp/features_format.cpp
@@ -394,34 +394,34 @@ if(WIN32)
 endif()
 target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_tool PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-add_executable(clynx src/project_main.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
-target_link_libraries(clynx PRIVATE crux_tool)
-target_include_directories(clynx SYSTEM PRIVATE third_party/tomlplusplus)
-target_compile_options(clynx PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-install(TARGETS clynxc clynx RUNTIME DESTINATION bin)
-# Primary Clynx CLI and compiler executables (`crux`/`cruxc` kept as backwards-compatible aliases).
+add_executable(agni src/project_main.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
+target_link_libraries(agni PRIVATE crux_tool)
+target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+install(TARGETS agnic agni RUNTIME DESTINATION bin)
+# Primary Agni CLI and compiler executables (`crux`/`cruxc` kept as backwards-compatible aliases).
 set(CRUX_BIN "${CMAKE_CURRENT_BINARY_DIR}/crux${CMAKE_EXECUTABLE_SUFFIX}")
 set(CRUXC_BIN "${CMAKE_CURRENT_BINARY_DIR}/cruxc${CMAKE_EXECUTABLE_SUFFIX}")
 add_custom_command(OUTPUT "${CRUX_BIN}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:clynx>" "${CRUX_BIN}"
-  DEPENDS clynx COMMENT "Publishing legacy crux CLI alias" VERBATIM)
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:agni>" "${CRUX_BIN}"
+  DEPENDS agni COMMENT "Publishing legacy crux CLI alias" VERBATIM)
 add_custom_command(OUTPUT "${CRUXC_BIN}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:clynxc>" "${CRUXC_BIN}"
-  DEPENDS clynxc COMMENT "Publishing legacy cruxc compiler alias" VERBATIM)
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:agnic>" "${CRUXC_BIN}"
+  DEPENDS agnic COMMENT "Publishing legacy cruxc compiler alias" VERBATIM)
 add_custom_target(crux-bins ALL DEPENDS "${CRUX_BIN}" "${CRUXC_BIN}")
 install(PROGRAMS "${CRUX_BIN}" "${CRUXC_BIN}" DESTINATION bin)
-# S1 slice 8: the Clynx formatter CLI `fmt-cx` (tools/fmt-cx/main.cx), built by the in-tree clynxc.
-# D-C263 (S1.9b slice 2): every configuration builds it and installs it beside `clynx`, so a
-# shipped `clynx fmt` runs the Clynx engine (src/format_main.cpp run_fmt_cx looks next to itself).
-file(GLOB CRUX_FMT_CX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/fmt-cx/*.cx")
-file(GLOB_RECURSE CRUX_FMT_CX_STD CONFIGURE_DEPENDS "${CRUX_STDLIB_DIR}/*.cx")
+# S1 slice 8: the Agni formatter CLI `fmt-cx` (tools/fmt-cx/main.agni), built by the in-tree agnic.
+# D-C263 (S1.9b slice 2): every configuration builds it and installs it beside `agni`, so a
+# shipped `agni fmt` runs the Agni engine (src/format_main.cpp run_fmt_cx looks next to itself).
+file(GLOB CRUX_FMT_CX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/fmt-cx/*.agni")
+file(GLOB_RECURSE CRUX_FMT_CX_STD CONFIGURE_DEPENDS "${CRUX_STDLIB_DIR}/*.agni")
 set(CRUX_FMT_CX "${CMAKE_CURRENT_BINARY_DIR}/fmt-cx${CMAKE_EXECUTABLE_SUFFIX}")
 # S1 slice 9: every non-Debug config (Release / RelWithDebInfo / MinSizeRel) builds it at -O2
-# (`--release`): O0 fmt-cx is ~2.2x slower than C++ `clynx fmt`, O2 ~0.6x (history.md#crux-fmt-s1 slice 9).
+# (`--release`): O0 fmt-cx is ~2.2x slower than C++ `agni fmt`, O2 ~0.6x (history.md#crux-fmt-s1 slice 9).
 add_custom_command(OUTPUT "${CRUX_FMT_CX}"
-  COMMAND clynxc build "${CMAKE_CURRENT_SOURCE_DIR}/tools/fmt-cx/main.cx" "$<$<NOT:$<CONFIG:Debug>>:--release>" -o "${CRUX_FMT_CX}"
-  DEPENDS clynxc ${CRUX_FMT_CX_SOURCES} ${CRUX_FMT_CX_STD}
-  COMMENT "Building fmt-cx (Clynx formatter CLI)" VERBATIM COMMAND_EXPAND_LISTS)
+  COMMAND agnic build "${CMAKE_CURRENT_SOURCE_DIR}/tools/fmt-cx/main.agni" "$<$<NOT:$<CONFIG:Debug>>:--release>" -o "${CRUX_FMT_CX}"
+  DEPENDS agnic ${CRUX_FMT_CX_SOURCES} ${CRUX_FMT_CX_STD}
+  COMMENT "Building fmt-cx (Agni formatter CLI)" VERBATIM COMMAND_EXPAND_LISTS)
 # Target name != output name: off Windows the output is `fmt-cx` (no suffix), and ninja rejects a
 # phony target with the same path as the file it depends on ("multiple rules generate fmt-cx").
 add_custom_target(fmt-cx-tool ALL DEPENDS "${CRUX_FMT_CX}")
@@ -448,14 +448,14 @@ if(WIN32)
   # 8 MiB; the Windows default is 1 MiB): the depth guards of a thread not started by
   # run_on_frontend_stack (test drivers, fuzz harnesses, the thread-start fallback) assume it.
   target_link_options(crux_frontend INTERFACE "LINKER:/STACK:8388608")
-  # P2 a2 / V-007: SegmentHeap on clynxc, plus longPathAware manifest on clynxc and clynx.
-  target_link_options(clynxc PRIVATE "LINKER:/MANIFEST:EMBED"
+  # P2 a2 / V-007: SegmentHeap on agnic, plus longPathAware manifest on agnic and agni.
+  target_link_options(agnic PRIVATE "LINKER:/MANIFEST:EMBED"
     "LINKER:/INCLUDE:crux_compiler_identity"
     "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
-  set_property(TARGET clynxc APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
-  target_link_options(clynx PRIVATE "LINKER:/MANIFEST:EMBED"
+  set_property(TARGET agnic APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
+  target_link_options(agni PRIVATE "LINKER:/MANIFEST:EMBED"
     "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
-  set_property(TARGET clynx APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
+  set_property(TARGET agni APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
   execute_process(COMMAND "${CRUX_CLANG}" --print-runtime-dir OUTPUT_VARIABLE CLANG_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
   find_library(CRUX_BUILTINS NAMES clang_rt.builtins-x86_64 HINTS "${CLANG_RUNTIME_DIR}" "${CLANG_RUNTIME_DIR}/../windows" REQUIRED NO_DEFAULT_PATH)
   target_link_libraries(crux_frontend PUBLIC "${CRUX_BUILTINS}")
@@ -596,12 +596,12 @@ if(BUILD_TESTING)
   add_test(NAME capability-graph COMMAND crux-capability-tests)
   set_tests_properties(capability-graph PROPERTIES LABELS fast)
   add_test(NAME late-capabilities COMMAND "${Python3_EXECUTABLE}" -I
-           "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_late_capabilities.py" "$<TARGET_FILE:clynxc>")
+           "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_late_capabilities.py" "$<TARGET_FILE:agnic>")
   set_tests_properties(late-capabilities PROPERTIES LABELS fast TIMEOUT 300)
   add_executable(crux-doc-tests tests/doc_comment.cpp src/lsp/docs.cpp)
   target_link_libraries(crux-doc-tests PRIVATE crux_frontend)
   target_compile_options(crux-doc-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  add_test(NAME doc-comment COMMAND crux-doc-tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/doc/basic.cx")
+  add_test(NAME doc-comment COMMAND crux-doc-tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/doc/basic.agni")
   add_executable(crux-resolution-tests tests/resolution_spans.cpp)
   target_link_libraries(crux-resolution-tests PRIVATE crux_frontend)
   target_compile_options(crux-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -770,7 +770,7 @@ if(BUILD_TESTING)
   add_test(NAME process-capture COMMAND crux-capture-tests)
   if(WIN32 AND NOT CRUX_FUZZ)
     # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
-    set(CRUX_STACK_CHECKED clynxc clynx crux-fuzz-formatter-inject crux-type-tests crux-target-tests
+    set(CRUX_STACK_CHECKED agnic agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
         crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
     foreach(stage IN LISTS CRUX_FUZZ_STAGES)
       list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
@@ -1124,16 +1124,16 @@ if(BUILD_TESTING)
   # The registry feeds the compiler, language server and manual chapter 13.
   add_test(NAME diagnostic-registry COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_registry.py")
   set_tests_properties(diagnostic-registry PROPERTIES LABELS fast)
-  add_test(NAME diagnostics-a7 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostics_a7.py" "$<TARGET_FILE:clynxc>")
+  add_test(NAME diagnostics-a7 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostics_a7.py" "$<TARGET_FILE:agnic>")
   set_tests_properties(diagnostics-a7 PROPERTIES LABELS fast TIMEOUT 300)
-  add_test(NAME diagnostics-parity COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_parity.py" "$<TARGET_FILE:clynxc>" "$<TARGET_FILE:clynx>")
+  add_test(NAME diagnostics-parity COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_parity.py" "$<TARGET_FILE:agnic>" "$<TARGET_FILE:agni>")
   set_tests_properties(diagnostics-parity PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lang-item-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lang_item_inventory.py")
   set_tests_properties(lang-item-inventory PROPERTIES LABELS fast)
-  add_test(NAME diagnostic-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_explain.py" "$<TARGET_FILE:clynx>")
+  add_test(NAME diagnostic-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_explain.py" "$<TARGET_FILE:agni>")
   set_tests_properties(diagnostic-index PROPERTIES LABELS fast)
   # L0.4: lexer / parser fixtures (tests/syntax_fixtures/) against their recorded diagnostics.
-  add_test(NAME syntax-fixtures COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_syntax_fixtures.py" "$<TARGET_FILE:clynxc>")
+  add_test(NAME syntax-fixtures COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_syntax_fixtures.py" "$<TARGET_FILE:agnic>")
   set_tests_properties(syntax-fixtures PROPERTIES LABELS fast)
   # AX (D-C250): docs/std-index.md (every `pub` std item) in sync with stdlib/.
   add_test(NAME std-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_std_index.py" --check)
@@ -1192,7 +1192,7 @@ if(BUILD_TESTING)
     CompilerTests.test_borrow_scaling_slow CompilerTests.test_borrow_work_ceiling_slow)
   set_tests_properties(borrow-scaling PROPERTIES LABELS slow ENVIRONMENT CRUX_SLOW_TESTS=1
                        FAIL_REGULAR_EXPRESSION "skipped")
-  # Conformance runs with CLYNX_STD_CACHE=off; this lane reruns the std thread / jobs / sync tests
+  # Conformance runs with AGNI_STD_CACHE=off; this lane reruns the std thread / jobs / sync tests
   # against one shared std cache, so all but the first build hydrate std from `std.cxmod` (generic
   # closure envs in std generics broke only there). CRUX_TEST_EXPECT_STD_SNAPSHOT makes every
   # build prove a snapshot hit (tests/test_compiler.py invoke); the STRICT switch fails a publish
@@ -1205,7 +1205,7 @@ if(BUILD_TESTING)
     CompilerTests.test_async_await_generic_operation_instance CompilerTests.test_async_generic_fn
     CompilerTests.test_net_async_tcp_connect_cancel)
   set_tests_properties(std-snapshot-threads PROPERTIES TIMEOUT 600 ENVIRONMENT
-    "CLYNX_STD_CACHE=${CMAKE_CURRENT_BINARY_DIR}/test-std-snapshot-work/std-cache;CLYNX_STD_SNAPSHOT=on;CRUX_TEST_EXPECT_STD_SNAPSHOT=1;CRUX_INTERNAL_STD_SNAPSHOT_STRICT=1;CRUX_TEST_NO_FAILFAST=1")
+    "AGNI_STD_CACHE=${CMAKE_CURRENT_BINARY_DIR}/test-std-snapshot-work/std-cache;AGNI_STD_SNAPSHOT=on;CRUX_TEST_EXPECT_STD_SNAPSHOT=1;CRUX_INTERNAL_STD_SNAPSHOT_STRICT=1;CRUX_TEST_NO_FAILFAST=1")
   # project-tool and lsp run as ctest shards (tests/ctest_shard.py, CRUX_TEST_SHARD=i/n): together every
   # test exactly once, in parallel under ctest -j (history.md#gate-speed-t1 ### 8).
   set(CRUX_FAST_SHARDS "")
@@ -1221,29 +1221,29 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME formatter COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_formatter.py" "${CRUX_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-formatter-work")
   foreach(shard RANGE 3)
-    add_test(NAME lsp-${shard} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-work-${shard}")
+    add_test(NAME lsp-${shard} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-work-${shard}")
     set_tests_properties(lsp-${shard} PROPERTIES TIMEOUT 300 ENVIRONMENT CRUX_TEST_SHARD=${shard}/4)
     list(APPEND CRUX_FAST_SHARDS lsp-${shard})
   endforeach()
   # C bench 8: the real bounds.hpp semantic token cap (200000), ~10 s Debug -> full tier only.
-  add_test(NAME lsp-semantic-cap COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-semantic-cap-work"
+  add_test(NAME lsp-semantic-cap COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-semantic-cap-work"
     LspTests.test_semantic_tokens_cut_at_the_real_cap)
   set_tests_properties(lsp-semantic-cap PROPERTIES LABELS slow TIMEOUT 300 ENVIRONMENT CRUX_SLOW_TESTS=1
                        FAIL_REGULAR_EXPRESSION "skipped")
   # C bench 8b: rename over the real max_rename_edits cap (100001 sites), ~8 s Debug -> full tier.
-  add_test(NAME lsp-rename-cap COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-rename-cap-work"
+  add_test(NAME lsp-rename-cap COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-rename-cap-work"
     LspTests.test_rename_over_the_edit_cap_is_refused_whole)
   set_tests_properties(lsp-rename-cap PROPERTIES LABELS slow TIMEOUT 300 ENVIRONMENT CRUX_SLOW_TESTS=1
                        FAIL_REGULAR_EXPRESSION "skipped")
-  add_test(NAME lsp-bench COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_bench.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-bench-work")
+  add_test(NAME lsp-bench COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_bench.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-bench-work")
   set_tests_properties(lsp-bench PROPERTIES TIMEOUT 300)
   # Root recheck equivalence (R3c.2, D241-D244): seeded edit sequences, each edit's analysis
   # equal to a fresh full one; non-import edits recheck one unit. Fast tier: 50 sequences (plus the
   # fixed bounded / cancelled cases); lsp-incremental-full (not "fast": G3 full ctest, phase ends)
   # runs the full 300 (history.md#gate-speed-t1 ### 8).
-  add_test(NAME lsp-incremental COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_incremental.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-incremental-work" --sequences 50)
+  add_test(NAME lsp-incremental COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_incremental.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-incremental-work" --sequences 50)
   set_tests_properties(lsp-incremental PROPERTIES TIMEOUT 300)
-  add_test(NAME lsp-incremental-full COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_incremental.py" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-incremental-full-work" --sequences 300)
+  add_test(NAME lsp-incremental-full COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp_incremental.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-incremental-full-work" --sequences 300)
   set_tests_properties(lsp-incremental-full PROPERTIES TIMEOUT 600)
   # Editor grammars (Tree-sitter + TextMate) parse the syntax corpus without ERROR nodes (R3 D219).
   # Missing npm dependencies (`npm ci` in editors/tree-sitter-crux and editors/vscode) make the
@@ -1254,146 +1254,146 @@ if(BUILD_TESTING)
   # Tree-sitter grammar name (R3b.7b; stdlib only, so it never skips).
   add_test(NAME editor-manifests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_editor_manifests.py")
   set_tests_properties(editor-manifests PROPERTIES LABELS fast)
-  add_test(NAME clynx-migration COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clynx_migration.py"
-    "${CRUX_BIN}" "$<TARGET_FILE:clynx>" "${CRUXC_BIN}" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-clynx-migration-work")
-  set_tests_properties(clynx-migration PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME agni-migration COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_agni_migration.py"
+    "${CRUX_BIN}" "$<TARGET_FILE:agni>" "${CRUXC_BIN}" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-agni-migration-work")
+  set_tests_properties(agni-migration PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME migrate-fixit COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_migrate_fixit.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-migrate-fixit-work")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-migrate-fixit-work")
   set_tests_properties(migrate-fixit PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME lc4a-containers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4a_containers.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc4a-containers PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME stringview-eq COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stringview_eq.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(stringview-eq PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l4-5-manifest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_5_manifest.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-5-manifest-work")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-5-manifest-work")
   set_tests_properties(l4-5-manifest PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l4-6-sqluuid-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_6_sqluuid_snapshot.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-6-sqluuid-snapshot-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-6-sqluuid-snapshot-work")
   set_tests_properties(l4-6-sqluuid-snapshot PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l4-7-xpkg-inline COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_7_xpkg_inline.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-7-xpkg-inline-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-7-xpkg-inline-work")
   set_tests_properties(l4-7-xpkg-inline PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
-    "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
+    "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
   set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l5-0-comdat COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_0_comdat.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-0-comdat-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-0-comdat-work")
   set_tests_properties(l5-0-comdat PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l10-2-block-on COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_2_block_on.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-2-block-on PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-6a-combinators COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6a_combinators.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-6a-combinators PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l5-1b-link-demand COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_1b_link_demand.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-1b-link-demand-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-1b-link-demand-work")
   set_tests_properties(l5-1b-link-demand PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME ld035-bufwriter COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld035_bufwriter.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(ld035-bufwriter PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-1-async-diag COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_1_async_diag.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l10-1-async-diag-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l10-1-async-diag-work")
   set_tests_properties(l10-1-async-diag PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l9-3-backend-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l9_3_backend_matrix.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l9-3-backend-matrix-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l9-3-backend-matrix-work")
   set_tests_properties(l9-3-backend-matrix PROPERTIES LABELS fast TIMEOUT 240)
   add_test(NAME lc3-lc6 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc3_lc6.py")
   set_tests_properties(lc3-lc6 PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l7-12-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_12_surface.py")
   set_tests_properties(l7-12-surface PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l1-4-emit-deps COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l1_4_emit_deps.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l1-4-emit-deps-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l1-4-emit-deps-work")
   set_tests_properties(l1-4-emit-deps PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME ld033-error-trace COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld033_error_trace.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-ld033-error-trace-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-ld033-error-trace-work")
   set_tests_properties(ld033-error-trace PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l5-4-contract-cards COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_4_contract_cards.py"
-    "$<TARGET_FILE:clynx>")
+    "$<TARGET_FILE:agni>")
   set_tests_properties(l5-4-contract-cards PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l8-2-discard-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l8_2_discard_lint.py"
-    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l8-2-discard-lint-work")
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l8-2-discard-lint-work")
   set_tests_properties(l8-2-discard-lint PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l8-1-papercuts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l8_1_papercuts.py"
-    "$<TARGET_FILE:clynx>")
+    "$<TARGET_FILE:agni>")
   set_tests_properties(l8-1-papercuts PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l4-2-effect-replay COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2_effect_replay.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-2-effect-replay-work")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-2-effect-replay-work")
   set_tests_properties(l4-2-effect-replay PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l5-1a-import-hygiene COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_1a_import_hygiene.py")
   set_tests_properties(l5-1a-import-hygiene PROPERTIES LABELS fast TIMEOUT 180
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l5-2-export-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_2_export_index.py")
   set_tests_properties(l5-2-export-index PROPERTIES LABELS fast TIMEOUT 240
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l5-3-decl-only-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_3_decl_only_std.py")
   set_tests_properties(l5-3-decl-only-std PROPERTIES LABELS fast TIMEOUT 240
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l7-6-cleanup-hovers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_6_cleanup_and_hovers.py")
   set_tests_properties(l7-6-cleanup-hovers PROPERTIES LABELS fast TIMEOUT 240
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l10-3-task-cx COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_3_task_cx.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-3-task-cx PROPERTIES LABELS fast TIMEOUT 240)
   add_test(NAME l10-7-cancellation COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_7_cancellation.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-7-cancellation PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-6c-group-local COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6c_group_local.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-6c-group-local PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-9-not-across-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_9_not_across_await.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-9-not-across-await PROPERTIES LABELS fast TIMEOUT 240)
   add_test(NAME ld039-borrowed-errors COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld039_borrowed_errors.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(ld039-borrowed-errors PROPERTIES LABELS fast TIMEOUT 240)
   add_test(NAME l10-11-runtime COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_11_runtime.py")
   set_tests_properties(l10-11-runtime PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+    ENVIRONMENT "AGNI_COMPILER=$<TARGET_FILE:agnic>;AGNI_CLI=$<TARGET_FILE:agni>")
   add_test(NAME l7-3-closure-typing COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_3_closure_typing.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-3-closure-typing PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-4-l7-7-fnonce-defer COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_4_l7_7_fnonce_defer.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-4-l7-7-fnonce-defer PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-5-result-adapters COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_5_result_adapters.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-5-result-adapters PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l5-6-consolidation COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_6_consolidation.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l5-6-consolidation PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc4-safety-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4_safety_lint.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc4-safety-lint PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-8-l7-11-ldx4 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_8_l7_11_ldx4.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-8-l7-11-ldx4 PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-2b-partition-memo COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2b_partition_memo.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(l4-2b-partition-memo PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-own-7-from-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_7_from_lint.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-7-from-lint PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-10-callable-hygiene COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_10_callable_hygiene.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-10-callable-hygiene PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l5-5-naming COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_5_naming.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l5-5-naming PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-3-instance-verdict-cache COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_3_instance_verdict_cache.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(l4-3-instance-verdict-cache PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc7-d-bucket COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc7_d_bucket.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc7-d-bucket PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc8-interior-mut COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc8_interior_mut.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc8-interior-mut PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-own-7-union-default COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_7_union_default.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-7-union-default PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-5-async-borrow-defer COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_5_async_borrow_defer.py")
   set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300)
@@ -1401,109 +1401,109 @@ if(BUILD_TESTING)
   set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-4-pinning-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pinning_matrix.py")
   set_tests_properties(l10-4-pinning-matrix PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-8-defer-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_defer_await.py")
   set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc5-sealed-contracts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc5_sealed_contracts.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc5-sealed-contracts PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-dx-7-l7-2-stdlib COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_7_l7_2_stdlib.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-dx-7-l7-2-stdlib PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l5-7-driver-decoupling COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_7_driver_decoupling.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l5-7-driver-decoupling PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc7-const-constructors COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc7_const_constructors.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(lc7-const-constructors PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-dx-3-derived-ops COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_3_derived_ops.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-dx-3-derived-ops PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-dx-6-own-interface-any COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_6_own_interface_any.py")
   set_tests_properties(l-dx-6-own-interface-any PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-6b-async-let COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6b_async_let.py")
   set_tests_properties(l10-6b-async-let PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-9-ffi-callback COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_9_ffi_callback.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-9-ffi-callback PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-10-callable-fails COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_10_callable_fails.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-10-callable-fails PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-10-body-result COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_10_body_result.py")
   set_tests_properties(l4-10-body-result PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l4-9-pkg-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_9_pkg_snapshot.py")
   set_tests_properties(l4-9-pkg-snapshot PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-8-tls-close-notify COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_tls_close_notify.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-10-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_parser.py")
   set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-10-async-ergonomics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_async_ergonomics.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-10-async-ergonomics PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-4-split-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_4_split_surface.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l4-4-split-surface PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-own-8-receiver-view COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_8_receiver_view.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-8-receiver-view PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-own-5-borrowedness COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_5_borrowedness.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-5-borrowedness PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-own-6-borrowed-generics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_6_borrowed_generics.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-6-borrowed-generics PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-dx-7-exclusive-for COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_7_exclusive_for.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(l-dx-7-exclusive-for PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-2-deref COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_2_deref.py"
-    "$<TARGET_FILE:clynxc>" "$<TARGET_FILE:clynx>")
+    "$<TARGET_FILE:agnic>" "$<TARGET_FILE:agni>")
   set_tests_properties(l7-2-deref PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g0-14-16-2-6-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_14_g0_16_g2_6_std.py")
   set_tests_properties(g0-14-16-2-6-std PROPERTIES LABELS fast TIMEOUT 300
-    ENVIRONMENT "CRUX_BIN=$<TARGET_FILE:clynxc>")
+    ENVIRONMENT "CRUX_BIN=$<TARGET_FILE:agnic>")
   add_test(NAME g2-7-data-formats COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g2_7_data_formats.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(g2-7-data-formats PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g5-1-http-core COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g5_1_http_core.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(g5-1-http-core PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g5-1-async-server COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g5_1_async_server.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(g5-1-async-server PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g0-3-c-import COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_c_import.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(g0-3-c-import PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g0-3-c-import-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_c_import_project.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(g0-3-c-import-project PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g0-3-vendor-bindings COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_g0_3_vendor_bindings.py"
-    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(g0-3-vendor-bindings PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME registry-cli COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_cli.py")
   set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME p1-deferred-static-assert COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p1_deferred_static_assert.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(p1-deferred-static-assert PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME fable-std-ergonomics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_ergonomics.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-std-ergonomics PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME fable-std-clone COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_clone.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-std-clone PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME fable-std-display COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_std_display.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-std-display PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME fable-lang-ergonomics-1 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_lang_ergonomics_1.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-lang-ergonomics-1 PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME g0-compiler-batch2-bugs COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_batch2_bugs.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(g0-compiler-batch2-bugs PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME fable-lang-ergonomics-3 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_lang_ergonomics_3.py"
-    "$<TARGET_FILE:clynxc>")
+    "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-lang-ergonomics-3 PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
@@ -1536,7 +1536,7 @@ if(BUILD_TESTING)
   add_test(NAME wsl-mirror COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_wsl_mirror.py")
   # C batch 13: a relative WORK arg never lands in the caller's CWD (tests/work_dir.py).
   add_test(NAME features-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_features.py"
-    "$<TARGET_FILE:clynxc>" "$<TARGET_FILE:clynx>" "${CMAKE_CURRENT_BINARY_DIR}/test-features-work")
+    "$<TARGET_FILE:agnic>" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-features-work")
   set_tests_properties(features-inventory PROPERTIES LABELS fast TIMEOUT 600)
   if(NOT CRUX_LIBCLANG_LIBRARY)
     set_tests_properties(features-inventory PROPERTIES ENVIRONMENT "CRUX_TEST_NO_LIBCLANG=1")
@@ -1600,7 +1600,7 @@ if(BUILD_TESTING)
   # Perf architecture tracks 1-4: single-binary test harness, fast-x64 coverage, daemon RAM cache, sig-only + ThinLTO cache.
   add_test(NAME perf-single-binary-test COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_single_binary_test.py")
-  set_tests_properties(perf-single-binary-test PROPERTIES LABELS fast ENVIRONMENT "CLYNX_BIN=${CRUX_BIN}")
+  set_tests_properties(perf-single-binary-test PROPERTIES LABELS fast ENVIRONMENT "AGNI_BIN=${CRUX_BIN}")
   add_test(NAME perf-fast-x64 COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_fast_x64.py"
     "${CRUXC_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-perf-fast-x64-work")
@@ -1664,14 +1664,14 @@ if(BUILD_TESTING)
   # "fast" = everything but the full conformance run; scripts/gates.ps1 G2 runs ctest -C Fast -L fast.
   set_tests_properties(type-parser doc-comment resolution-spans doc-markdown utf8-core utf8-oracle target-model analysis-cancel arch-table hash layout-vs-llvm ir-failure ir-builder llvm-smoke llvm-sink process-capture lowering-escapes llvm-vendor compiler-rt-vendor llvm-libc-vendor core-math-vendor runtime-embed build-id find-libclang ${CRUX_FAST_SHARDS}
     formatter borrow-regions lsp-interval-index lsp-bench lsp-incremental editor-grammars ${CRUX_SMOKE_SHARDS} generic-recheck host-lease job-guard check-cpp-tests bench-units wsl-mirror runtime-struct-step PROPERTIES LABELS fast)
-  # Phase 3/4B harness isolation: default CLYNX_STD_CACHE=off on every ctest so tests never read
+  # Phase 3/4B harness isolation: default AGNI_STD_CACHE=off on every ctest so tests never read
   # or pollute the user's global stdlib cache (tests exercising StdlibCache set an explicit
-  # scratch CLYNX_STD_CACHE per subprocess). APPEND keeps each test's own ENVIRONMENT.
+  # scratch AGNI_STD_CACHE per subprocess). APPEND keeps each test's own ENVIRONMENT.
   get_property(crux_all_tests DIRECTORY PROPERTY TESTS)
-  # std-snapshot-threads sets its own scratch CLYNX_STD_CACHE (an appended =off would win).
+  # std-snapshot-threads sets its own scratch AGNI_STD_CACHE (an appended =off would win).
   set(crux_std_cache_off_tests ${crux_all_tests})
   list(REMOVE_ITEM crux_std_cache_off_tests std-snapshot-threads)
-  set_property(TEST ${crux_std_cache_off_tests} APPEND PROPERTY ENVIRONMENT CLYNX_STD_CACHE=off)
+  set_property(TEST ${crux_std_cache_off_tests} APPEND PROPERTY ENVIRONMENT AGNI_STD_CACHE=off)
   # D152: TSan runs every compile ~3-10x slower and unevenly by phase, so tests scale their absolute CPU-time
   # bounds by this factor and gate scaling by work units instead of CPU ratios. Unset (= 1) in every other
   # build: no bound moves outside the sanitizer build. APPEND keeps each test's own ENVIRONMENT.

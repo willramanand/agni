@@ -163,14 +163,14 @@ private standard library caches. Both revisions received identical source
 text. The generated project contained 772,801 lines across 1,500 modules
 and 12 packages.
 
-Use the harness from `e52dec6f8` for both compilers. Set `CLYNX_DAEMON=off`
-and `CLYNX_STD_CACHE` to a fresh baseline directory.
+Use the harness from `e52dec6f8` for both compilers. Set `AGNI_DAEMON=off`
+and `AGNI_STD_CACHE` to a fresh baseline directory.
 
 ```text
 python -I scripts/benchmark_builds.py --shape vortex --command build
   --tools crux --opts O0 --debug full,full
   --crux <candidate> --baseline-crux <baseline>
-  --crux-env CLYNX_STD_CACHE=<fresh-candidate-directory>
+  --crux-env AGNI_STD_CACHE=<fresh-candidate-directory>
   --work <fresh-work> --out <report.json> --keep-work
   --scenarios one-body,new-instance --samples 12 --seed 1 --order-seed 1760
   --check --wait-idle 12 --max-wait 90 --quiet-cpu 25 --timeout 300
@@ -180,7 +180,7 @@ Repeat in fresh directories with `--samples 1 --crux-counters` for counts.
 The count pass omitted the idle wait. The harness shuffled each pair.
 Each compiler ran first six times per workload.
 
-For the borrow check, generate `load.cx` with the following Python code
+For the borrow check, generate `load.agni` with the following Python code
 and the same harness revision. Each of 2,048 functions returns a named
 owner with the explicit spelling both revisions accept.
 
@@ -198,10 +198,10 @@ for i in range(1024):
     ):
         statements = body.split("{", 1)[1][:-1]
         lines.append(f"fn {name}{i}({args}p:own Item):own Item{{{statements} return move p;}}")
-Path("load.cx").write_bytes(("\n".join(lines) + "\n").encode())
+Path("load.agni").write_bytes(("\n".join(lines) + "\n").encode())
 ```
 
-Set `CLYNX_STD_CACHE=off`. Run `cruxc check load.cx --format json --borrow-work-scale 0`
+Set `AGNI_STD_CACHE=off`. Run `cruxc check load.agni --format json --borrow-work-scale 0`
 with each compiler once for warm-up, then use the harness's `execute` and
 `gate` helpers for 12 pairs in the same order as one-body. Start a fresh
 Python `random.Random(1760)` and shuffle a new candidate-first list per
@@ -222,7 +222,7 @@ module app; import api; fn main():i32{let owner=api::get(42); return owner.n;}
 module api; pub struct Item{pub n:i32;} pub fn get(n:i32):own Item{let p=new Item{n:n};return move p;}
 ```
 
-With the daemon and standard library cache off, use `cruxc build main.cx`
+With the daemon and standard library cache off, use `cruxc build main.agni`
 with `-o <output> --cache-root <directory> --format json --timings <file> --explain-cache`.
 Build the explicit version, remove only the `move` after `return` and
 rebuild. Restore the keyword and rebuild again. Keep the output path and

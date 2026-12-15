@@ -15,8 +15,8 @@ class L102BlockOnTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -33,7 +33,7 @@ class L102BlockOnTests(unittest.TestCase):
         )
 
     def build_and_run(self, source, expected_exit=0):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))
@@ -521,7 +521,7 @@ fn main(): i32 {{
         )
 
     def test_freestanding_spin_and_with_ir_omits_reactor_and_threads(self):
-        src = self.root / "spin_only.cx"
+        src = self.root / "spin_only.agni"
         ll = self.root / "spin_only.ll"
         exe = self.root / ("spin_only.exe" if os.name == "nt" else "spin_only")
         source = """module main;

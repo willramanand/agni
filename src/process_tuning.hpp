@@ -16,7 +16,7 @@ bool valid_process_priority(std::string_view value);
 std::optional<ProcessPriority> parse_process_priority(std::string_view value);
 std::string_view process_priority_name(ProcessPriority priority);
 
-// Resolves priority from an explicit CLI value, else CLYNX_PRIORITY / CRUX_PRIORITY, else
+// Resolves priority from an explicit CLI value, else AGNI_PRIORITY / CRUX_PRIORITY, else
 // BelowNormal when hardware concurrency > 2 (so builds yield immediately to interactive foreground
 // apps while saturating idle CPUs), else Normal.
 ProcessPriority resolve_process_priority(std::string_view flag_value);

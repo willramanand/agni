@@ -2,13 +2,13 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-A private-body edit in a clean-summary module changes only that module's private bodies, leaving public interfaces, generic definitions, reachability edges, and monomorphized instance placement intact. Without partition memoization (`L4.2b`), `clynxc` still runs whole-program generic reachability expansion, instantiates every reachable generic body from scratch, and re-assigns every CGU.
+A private-body edit in a clean-summary module changes only that module's private bodies, leaving public interfaces, generic definitions, reachability edges, and monomorphized instance placement intact. Without partition memoization (`L4.2b`), `agnic` still runs whole-program generic reachability expansion, instantiates every reachable generic body from scratch, and re-assigns every CGU.
 
 `L4.2b` caches the partition and placement result (`.pmem`) keyed by the compiler/target/optimization slot and each unit's placement digest (masked provider context plus canonical unit effect multiset).
 
 ## Cache Key Composition
 
-A `.pmem` record is stored at `<dir>/<slot_key>.pmem`, where `<dir>` is `CLYNX_PARTITION_CACHE` or `<cache_secret_dir>/partition-memo` (`CRUX_INTERNAL_PARTITION_MEMO=off|0|false`, `--no-incremental`, `--emit-whole-program`, and `--verify-incremental` forced instance rechecks bypass reuse).
+A `.pmem` record is stored at `<dir>/<slot_key>.pmem`, where `<dir>` is `AGNI_PARTITION_CACHE` or `<cache_secret_dir>/partition-memo` (`CRUX_INTERNAL_PARTITION_MEMO=off|0|false`, `--no-incremental`, `--emit-whole-program`, and `--verify-incremental` forced instance rechecks bypass reuse).
 
 1. **Slot key (`compute_partition_slot_key`)**: Keyed BLAKE3 over `partition_compiler_fingerprint` (the compiler identity header from `body_summaries->context`, or exe `FileStat` fallback), target/LLVM identity inputs, optimization level, `O2Cgus` mode, reachability options, and ordered module unit names (`partition-slot-v1`).
 2. **Per-unit placement digest (`unit_placement_digest`)**:
@@ -33,7 +33,7 @@ On a memo hit (`materialize_partition_memo`):
 
 ## Observed Measurements
 
-Measured on Windows x64 Release (`CLYNX_DAEMON=off`) across private-body edits on 1,500-module synthetic trees (note: contention from parallel host work can add spread; quiet-host confirmation belongs to Hardening Phase):
+Measured on Windows x64 Release (`AGNI_DAEMON=off`) across private-body edits on 1,500-module synthetic trees (note: contention from parallel host work can add spread; quiet-host confirmation belongs to Hardening Phase):
 
 | Workload | Baseline (`CRUX_INTERNAL_PARTITION_MEMO=off` / Cold) | With Memo | Speedup / Ratio |
 | --- | --- | --- | --- |

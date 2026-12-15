@@ -4,29 +4,29 @@
 
 > **Shipped (G2.7 + P0-4):** `std::json`, `std::toml`, `std::xml`, and `std::csv` are top-level peers sharing `std::serial` (`@serial::{Rename, Skip, Default, DenyUnknown}`, `Limits`, `ErrorClass`), unified `Options`/`Error` shapes, XML `Document` + typed mapping, and P1 deferred `static_assert` support. Native struct field defaults (`P0-4`) have also shipped in the compiler.
 
-Roadmap: `clynx-packages:ROADMAP.md` G2.7 (decisions fixed, user-approved). Slot: after G0.10,
+Roadmap: `agni-packages:ROADMAP.md` G2.7 (decisions fixed, user-approved). Slot: after G0.10,
 before warp/loom grow more format users. Caps: doc ≤ ~400 lines; ≤ 10 steps per phase → phase a (10) + phase b.
 Open calls in §12: lead accepted all defaults (2026-12-11).
 
 ## 1. Problem
 
 - Layout lies. `std::json` top-level; toml / xml / csv buried in `std::encoding` next to byte codecs
-  (`stdlib/std/encoding.cx` facade re-exports `TomlDocument`, `XmlReader`, `CsvConfig`, ...).
+  (`stdlib/std/encoding.agni` facade re-exports `TomlDocument`, `XmlReader`, `CsvConfig`, ...).
 - Same concepts named four ways → users relearn per format:
-  - options: `json::Options` (`json/error.cx:145-164`, ctor `.new()` :168), `TomlOptions` (`encoding/toml/error.cx:23`),
-    `XmlOptions` (`encoding/xml/error.cx:23-38`, `.defaults()` + `.new()` alias), `CsvConfig` (`encoding/csv.cx:41-58`).
-  - errors: `json::Error` (line/col `u32`, no io, `json/error.cx:61-70`) + separate `WriteError<E>` (`json/writer.cx:46`)
-    + `file::LoadError`; `TomlError` (:178) / `XmlError` / `CsvError` (`csv.cx:182-196`) use `u64` + io.
-  - typed entry: json `decode` / `decode_bytes` / `encode` (panics, `json/typed.cx:1249`); toml `from_str` /
-    `from_bytes` / `to_string` (`toml/typed.cx:1021-1064`); csv `decode` / `encode` (`csv.cx:2218-2246`); xml none.
+  - options: `json::Options` (`json/error.agni:145-164`, ctor `.new()` :168), `TomlOptions` (`encoding/toml/error.agni:23`),
+    `XmlOptions` (`encoding/xml/error.agni:23-38`, `.defaults()` + `.new()` alias), `CsvConfig` (`encoding/csv.agni:41-58`).
+  - errors: `json::Error` (line/col `u32`, no io, `json/error.agni:61-70`) + separate `WriteError<E>` (`json/writer.agni:46`)
+    + `file::LoadError`; `TomlError` (:178) / `XmlError` / `CsvError` (`csv.agni:182-196`) use `u64` + io.
+  - typed entry: json `decode` / `decode_bytes` / `encode` (panics, `json/typed.agni:1249`); toml `from_str` /
+    `from_bytes` / `to_string` (`toml/typed.agni:1021-1064`); csv `decode` / `encode` (`csv.agni:2218-2246`); xml none.
   - limits: json has no count cap; toml has `max_keys`; xml has `max_attributes`; csv has `max_fields`.
-    toml reports over-long number as `.invalid_number` (`toml/parser.cx:1110`) / `.invalid_datetime` (:830), not as a limit.
-- Annotations copied per format: `@json::{Member, Skip, SkipIfNull, Default, DenyUnknown}` (`json/typed.cx:33-54`),
-  `@toml::{Rename, Skip, SkipIfNull, Default, DenyUnknown}` (`toml/typed.cx:33-54`),
-  `@csv::{Column, Skip, Default, DenyUnknown}` (`csv.cx:1364-1381`). A struct used with json + toml needs `@json::Skip`
+    toml reports over-long number as `.invalid_number` (`toml/parser.agni:1110`) / `.invalid_datetime` (:830), not as a limit.
+- Annotations copied per format: `@json::{Member, Skip, SkipIfNull, Default, DenyUnknown}` (`json/typed.agni:33-54`),
+  `@toml::{Rename, Skip, SkipIfNull, Default, DenyUnknown}` (`toml/typed.agni:33-54`),
+  `@csv::{Column, Skip, Default, DenyUnknown}` (`csv.agni:1364-1381`). A struct used with json + toml needs `@json::Skip`
   and `@toml::Skip` on the same field. Forgetting one → the field silently gets serialized.
-- xml: no typed mapping, no DOM (events only), event struct `Attribute` (`xml/event.cx:11`) takes the natural annotation name.
-- `@toml::SkipIfNull` redundant: `Option.should_skip_toml` already skips null (`toml/typed.cx:814-818`).
+- xml: no typed mapping, no DOM (events only), event struct `Attribute` (`xml/event.agni:11`) takes the natural annotation name.
+- `@toml::SkipIfNull` redundant: `Option.should_skip_toml` already skips null (`toml/typed.agni:814-818`).
 - At review time the JSON module headers cited the [former JSON design](../history.md#std-json), removed in 76cfb9886.
 
 ## 2. Decisions (fixed by G2.7)
@@ -38,17 +38,17 @@ Open calls in §12: lead accepted all defaults (2026-12-11).
    unsupported use = compile error, never ignored. New formats (yaml, msgpack, shuttle protobuf) read the shared set via `meta`.
 3. Same shape per format: `Reader` / `Writer` / DOM `Document` / `decode<T>` / `encode<T>` / one error shape
    (kind + line/col) / one `Limits`. xml gains typed mapping.
-4. Sweep cairn + clynx-packages in same step (G0.10 migrate-on-change); migration rows; no aliases.
+4. Sweep cairn + agni-packages in same step (G0.10 migrate-on-change); migration rows; no aliases.
 
 Derived calls (default taken; user may overrule, see §12):
 
-- Home of shared vocabulary = new `std::serial` (`stdlib/std/serial.cx`, layer core). `serial` not in reserved
+- Home of shared vocabulary = new `std::serial` (`stdlib/std/serial.agni`, layer core). `serial` not in reserved
   namespaces (`src/annotations.hpp`: target build link codegen layout runtime meta).
 - DOM name = `Document` everywhere: owning parse result. json + toml already use `Document` for the owner and
   `Value` for the node view → `Value` stays the node name, never the root. xml and csv gain `Document`.
 - Errors: per-format `Error` + `ErrorKind` (prefix dropped: `TomlError` → `toml::Error`). Overrides std-vocabulary OC5
   (std-wide error names untouched) only inside these four modules: module path already disambiguates.
-- Ctor = `Options.default()` (std-vocabulary N2, `clynx-packages:docs/architecture/std-vocabulary.md:80`).
+- Ctor = `Options.default()` (std-vocabulary N2, `agni-packages:docs/architecture/std-vocabulary.md:80`).
 
 ## 3. Current → target API
 
@@ -58,12 +58,12 @@ Legend: `—` = absent today. Rename = migration row.
 |---|---|---|---|---|---|
 | module | `std::json` | `std::encoding::toml` | `std::encoding::xml` | `std::encoding::csv` | `std::{json,toml,xml,csv}` |
 | options | `Options` `.new()` | `TomlOptions` `.defaults()`/`.new()` | `XmlOptions` `.defaults()`/`.new()` | `CsvConfig` `.defaults()` `.no_headers()` `.tsv()` | `Options` `.default()` (+ csv `.no_headers()` `.tsv()`) holding `limits: serial::Limits` |
-| limit consts | — | `DEFAULT_MAX_*` (`toml/error.cx:12-20`) | `DEFAULT_MAX_*` | `DEFAULT_MAX_*` | removed → `Options.default().limits` |
+| limit consts | — | `DEFAULT_MAX_*` (`toml/error.agni:12-20`) | `DEFAULT_MAX_*` | `DEFAULT_MAX_*` | removed → `Options.default().limits` |
 | error | `Error` + `WriteError<E>` + `LoadError` | `TomlError` | `XmlError` | `CsvError` | `Error` (one per format) |
 | error kind | `ErrorKind` | `TomlErrorKind` | `XmlErrorKind` | `CsvErrorKind` | `ErrorKind` + `.class(): serial::ErrorClass` |
 | line/col | `u32` | `u64` | `u64` | `u64` | `u64` |
 | io field | — | `io` | `io` | `io` | `io: io::Error?` |
-| pull reader | `Reader.new(bytes,&opts)` (`json/reader.cx:399`) | — (n/a, §12) | `Reader.new/with_options/from_str/from_bytes/_with` + free `from_*` dups | `Reader.new/with_config/from_*` + free dups (`csv.cx:448-465`) | `Reader.new(inner)`, `.with_options(inner, Options)`, `.from_str`, `.from_bytes`, `.from_str_with`, `.from_bytes_with`; free dups removed |
+| pull reader | `Reader.new(bytes,&opts)` (`json/reader.agni:399`) | — (n/a, §12) | `Reader.new/with_options/from_str/from_bytes/_with` + free `from_*` dups | `Reader.new/with_config/from_*` + free dups (`csv.agni:448-465`) | `Reader.new(inner)`, `.with_options(inner, Options)`, `.from_str`, `.from_bytes`, `.from_str_with`, `.from_bytes_with`; free dups removed |
 | writer | `Writer.new(out, Format)` | free `write_to` / `write_table` / `write_value` | `Writer` | `Writer` | `Writer` (toml streaming Writer → phase b) |
 | DOM | `Document` + `Value` + `Kind` | `Document` + `Table` + `Value` | — | `parse_all` → `ArrayList<Record>` | `Document`; json `Kind` → `ValueKind` |
 | DOM parse | `parse(text)`, `parse_bytes(bytes,&opts)` | `parse`, `parse_with`, `parse_bytes(bytes)`, `parse_bytes_with` | — | `parse_all`, `parse_all_with` | `parse(text)`, `parse_with(text,&opts)`, `parse_bytes(bytes,&opts)` |
@@ -83,11 +83,11 @@ Annotation rename list:
 | `@toml::SkipIfNull` | removed (always skips null; behaviour row) |
 | `@json::SkipIfNull`, `@toml::Rename`, `@csv::Column` | kept (format overrides) |
 | — | `@serial::Rename`, `@xml::{Rename, Root, Attribute, Text, Wrapper}` |
-| `xml::Attribute` (event struct, `xml/event.cx:11`) | `xml::Attr` (matches `attr_*` methods; frees annotation name) |
+| `xml::Attribute` (event struct, `xml/event.agni:11`) | `xml::Attr` (matches `attr_*` methods; frees annotation name) |
 
 ## 4. Shared annotation design
 
-### 4.1 Declaration (`std/serial.cx`)
+### 4.1 Declaration (`std/serial.agni`)
 
 ```crux
 @meta::annotation("field", "variant") pub ref struct Rename { pub name: StringView; }
@@ -115,7 +115,7 @@ Spelling: `@serial::Rename { name: "id" }`. User needs `import std::serial;`.
 ### 4.2 Lookup + precedence
 
 `meta::Field` cannot escape `const for` (E0805) → no helper may take `f`. Precedence = inline idiom, written once per
-format inside its derived bodies (and in weft `openapi.cx:1167-1168`):
+format inside its derived bodies (and in weft `openapi.agni:1167-1168`):
 
 ```crux
 var wire = f.name();
@@ -134,7 +134,7 @@ Each format module:
 const SERIAL: serial::Support = serial::Support { rename: true, skip: true, default: true, deny_unknown: true };
 ```
 
-Top of each derived default body (`json/typed.cx:210`, :401; `toml/typed.cx:154`, :294; `csv.cx:1469`, :1571,
+Top of each derived default body (`json/typed.agni:210`, :401; `toml/typed.agni:154`, :294; `csv.agni:1469`, :1571,
 :1683, :1702; new xml bodies), next to the existing `has_hidden` assert:
 
 ```crux
@@ -218,14 +218,14 @@ Kind unification (shared names where meaning matches):
 | config | new `invalid_config` | same | same | same |
 | io | new `io_error` (+ `LoadError` folded) | same | same | same |
 
-Fold safe: `io::Write.write` fails `io::Error` only (`stdlib/std/io/stream.cx:22-25`) → `WriteError<E>` generic
+Fold safe: `io::Write.write` fails `io::Error` only (`stdlib/std/io/stream.agni:22-25`) → `WriteError<E>` generic
 buys nothing; weft's 12× `WriteError<IoError>` → `json::Error`.
 
 Security rule: every limit hit → class `limit` (table test, §9.4). No limit reported as syntax.
 
 ## 6. xml typed mapping
 
-### 6.1 Annotations (`std/xml/typed.cx`)
+### 6.1 Annotations (`std/xml/typed.agni`)
 
 | Annotation | Target | Meaning |
 |---|---|---|
@@ -252,7 +252,7 @@ Default mapping:
 
 ### 6.2 Interfaces
 
-Mirror json `Decode` / `Encode` (`json/typed.cx:199-421`): `xml::Decode` with `decode_xml_element(r: &mut Reader)`,
+Mirror json `Decode` / `Encode` (`json/typed.agni:199-421`): `xml::Decode` with `decode_xml_element(r: &mut Reader)`,
 `decode_xml_text(text: StringView)` (default → `type_mismatch`), `default_xml()`, list hooks for repeated
 append; `xml::Encode` with `encode_xml_element(w, name)`, `encode_xml_text(w)`, `is_null_xml()`. Struct default
 bodies use `const for` + FieldMask + `memory::Uninit` slots exactly like json. Internally, `Text` (the `@xml::Text` annotation) collides with
@@ -261,7 +261,7 @@ std string `Text` interface → files import it `as TextIface` (no public effect
 ### 6.3 Reader additions
 
 Public `Reader.skip_element()` (skip subtree, depth-bounded) and `Reader.read_element_text(): String` (concat text
-+ CDATA until matching end; nested element → `type_mismatch`). Built on private `read_text` (`xml/reader.cx:1428`).
++ CDATA until matching end; nested element → `type_mismatch`). Built on private `read_text` (`xml/reader.agni:1428`).
 `max_string_bytes` bounds the concatenation.
 
 ### 6.4 `xml::Document`
@@ -279,20 +279,20 @@ Arena DOM: `Document` owns node arena + string bytes; `Element` / `Node` borrowe
 
 | Action | Path (cairn unless noted) |
 |---|---|
-| git mv | `stdlib/std/encoding/toml.cx` + `toml/` → `stdlib/std/toml.cx` + `toml/` |
-| git mv | `stdlib/std/encoding/xml.cx` + `xml/` → `stdlib/std/xml.cx` + `xml/` |
-| git mv | `stdlib/std/encoding/csv.cx` → `stdlib/std/csv.cx` (split `csv/{reader,writer,typed,error,document}.cx` = builder [O], optional) |
-| trim | `stdlib/std/encoding.cx` → byte codecs only |
-| new | `stdlib/std/serial.cx`, `stdlib/std/xml/typed.cx`, `stdlib/std/xml/document.cx` |
-| edit | `json/{error,writer,file,typed,document,reader}.cx`, `json.cx`; `toml/{error,parser,typed,writer}.cx`; `xml/{error,event,reader,writer}.cx` |
-| edit | std users: `http/client.cx:21,165-166,216-218`, `http/message.cx:29-30,437-440`, `validate.cx:12-14`, `benchmarks/http/crux/server.cx` |
+| git mv | `stdlib/std/encoding/toml.agni` + `toml/` → `stdlib/std/toml.agni` + `toml/` |
+| git mv | `stdlib/std/encoding/xml.agni` + `xml/` → `stdlib/std/xml.agni` + `xml/` |
+| git mv | `stdlib/std/encoding/csv.agni` → `stdlib/std/csv.agni` (split `csv/{reader,writer,typed,error,document}.agni` = builder [O], optional) |
+| trim | `stdlib/std/encoding.agni` → byte codecs only |
+| new | `stdlib/std/serial.agni`, `stdlib/std/xml/typed.agni`, `stdlib/std/xml/document.agni` |
+| edit | `json/{error,writer,file,typed,document,reader}.agni`, `json.agni`; `toml/{error,parser,typed,writer}.agni`; `xml/{error,event,reader,writer}.agni` |
+| edit | std users: `http/client.agni:21,165-166,216-218`, `http/message.agni:29-30,437-440`, `validate.agni:12-14`, `benchmarks/http/crux/server.agni` |
 | edit | `src/checker.cpp:16696`, `src/codegen/instances.cpp:1539` (P1) |
 | rename docs | `docs/architecture/std-encoding-{toml,xml,csv}.md` → `std-{toml,xml,csv}.md`; `std-encoding-g24.md` links updated |
 | new docs | this doc; manual chapter `docs/manual/NN-data-formats.md` (NN = next free); `docs/std-index.md` regenerated |
 | fix | Link the JSON module headers to this document. |
-| new fuzz | `tests/fuzz/{toml_std,xml,xml_typed,csv}/main.cx` (mirror `tests/fuzz/json/main.cx`) |
+| new fuzz | `tests/fuzz/{toml_std,xml,xml_typed,csv}/main.agni` (mirror `tests/fuzz/json/main.agni`) |
 | tests | `tests/test_compiler.py` (63 json + 16 toml/xml/csv refs, 43 annotation uses), `test_lsp.py` (5), `test_project.py` (3), `test_formatter.py` (2) |
-| clynx-packages | `packages/weft/src/{advice,auth,binding,config,controller,negotiate,openapi,ops,testkit,ws}.cx`, 14 test files, `samples/todo_api` (2); weft m1/m2/m3 docs; `clynx-packages:docs/std-migration.md` §8; `clynx-packages:ROADMAP.md` |
+| agni-packages | `packages/weft/src/{advice,auth,binding,config,controller,negotiate,openapi,ops,testkit,ws}.agni`, 14 test files, `samples/todo_api` (2); weft m1/m2/m3 docs; `agni-packages:docs/std-migration.md` §8; `agni-packages:ROADMAP.md` |
 
 Snapshot: std digest covers content → move invalidates automatically. `std_snapshot_version` (`src/std_snapshot.hpp:38`,
 = 4) bumps → 5 only if P1 changes `ProgramStaticAssertReq` layout (default: no change).
@@ -300,7 +300,7 @@ Snapshot: std digest covers content → move invalidates automatically. `std_sna
 ## 8. Migration plan
 
 - No aliases. Each step that renames / removes public std API sweeps both repos in same step and adds rows to
-  `clynx-packages:docs/std-migration.md` new section:
+  `agni-packages:docs/std-migration.md` new section:
 
 ```markdown
 ## 8. Data formats (G2.7, design cairn docs/architecture/data-formats.md)
@@ -316,10 +316,10 @@ Snapshot: std digest covers content → move invalidates automatically. `std_sna
 
   Status flips planned → branch → main per row as steps land.
 - Measured blast radius: cairn std json users 3 files + 7 internal; toml/xml/csv 13 std files; tests ~110 refs.
-  clynx-packages: 26 `.cx` import `std::json` (all weft); toml only `weft/src/config.cx:14-16`; no
-  `@json::`/`@toml::`/`@csv::` annotation uses; `openapi.cx:68-69,1167-1168` reads `Member`/`Skip` via meta → idiom;
-  `WriteError<IoError>` 12× (auth 6, openapi 4, advice 3, ops 2); panicking `encode` at `testkit.cx:941`,
-  `samples/todo_api/src/domain.cx:65`.
+  agni-packages: 26 `.agni` import `std::json` (all weft); toml only `weft/src/config.agni:14-16`; no
+  `@json::`/`@toml::`/`@csv::` annotation uses; `openapi.agni:68-69,1167-1168` reads `Member`/`Skip` via meta → idiom;
+  `WriteError<IoError>` 12× (auth 6, openapi 4, advice 3, ops 2); panicking `encode` at `testkit.agni:941`,
+  `samples/todo_api/src/domain.agni:65`.
 - Grep gates at phase end = 0 hits in both repos (excluding this doc + migration table):
   `std::encoding::(toml|xml|csv)`, `@json::(Member|Skip|Default|DenyUnknown)`, `@(toml|csv)::(Skip|Default|DenyUnknown|SkipIfNull)`,
   `WriteError<`, `LoadError`, `TomlError|XmlError|CsvError|CsvConfig|TomlOptions|XmlOptions`, `DEFAULT_MAX_`.
@@ -369,10 +369,10 @@ json uses override, others use shared.
 
 Gates: cairn `scripts/gates.ps1` G1 (build) G8 (check-cpp) G2 (fast-ctest) on every step; single tests via
 `python tests/test_compiler.py <cruxc> <work> CompilerTests.<name>`; `python scripts/gen_std_index.py --check` when
-std public API moves; weft `python tools/check.py --clynx C:/repos/cairn/build-release/clynx` when weft touched.
+std public API moves; weft `python tools/check.py --agni C:/repos/cairn/build-release/agni` when weft touched.
 Steps 1 + 2 = parallel lanes (max 2).
 
-1. `[S]` Module moves. git mv per §7; trim `encoding.cx`; sweep cairn tests/docs + weft `config.cx:14-16`; rename
+1. `[S]` Module moves. git mv per §7; trim `encoding.agni`; sweep cairn tests/docs + weft `config.agni:14-16`; rename
    std-encoding docs; fix json doc links; migration rows (module paths). Gate: G1 G8 G2, std-index check, renamed
    toml/xml/csv tests, weft check.
 2. `[O]` P1 compiler deferral (§4.4). Broaden `asks_generic_query`; resolver + generic hooks in
@@ -381,7 +381,7 @@ Steps 1 + 2 = parallel lanes (max 2).
 3. `[O]` `std::serial`: annotations, `Support`, `unsupported` / `unsupported_enum`, `Limits`, `ErrorClass`. Gate:
    G1 G2; unit tests for const fns at module level + package-format compile-fail fixture (needs 2); std-index.
 4. `[O]` Adopt shared annotations in json / toml / csv: precedence idiom, `SERIAL` + assert in every derived body,
-   remove per-format twins, `Member` → `@json::Rename`, drop `@toml::SkipIfNull`; weft `openapi.cx` idiom; migration
+   remove per-format twins, `Member` → `@json::Rename`, drop `@toml::SkipIfNull`; weft `openapi.agni` idiom; migration
    rows. Gate: G1 G8 G2; annotation tests (43 uses) migrated; §9.3 rows 1-4; weft check.
 5. `[O]` json Options / Error unification: `Options.default()` + `limits`, `max_items`, `invalid_config`,
    u64 line/col + io, fold `WriteError` + `LoadError`, kind renames, `Kind` → `ValueKind`, `class()`. Sweep weft
@@ -432,4 +432,4 @@ P2 (`meta::implements`, `static_assert` in `const for`); toml streaming Writer; 
 resolution, `@xml::Namespace`); vendor toml-test (MIT) + W3C xmlconf (license check first) as conformance ctests;
 json typed decode from `Value`; std-wide ctor naming sweep (`.defaults()` ×9 / `.new()` ×13 → N2); tighten json
 default limits; csv / xml scalar codecs over `string::Parse` + `fmt::Display` once std-vocabulary E6 lands
-(`string.cx:1103`); `@serial::Flatten` (adds `Support.flatten` → every format opts in or out).
+(`string.agni:1103`); `@serial::Flatten` (adds `Support.flatten` → every format opts in or out).

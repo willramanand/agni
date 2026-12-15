@@ -1,5 +1,5 @@
 // R5.10b bench twin (C++): std::unordered_map / unordered_set with the same rows, keys and op
-// counts as ../crux/main.cx. absl::flat_hash_map is not on the host (bench-ref not fetched):
+// counts as ../crux/main.agni. absl::flat_hash_map is not on the host (bench-ref not fetched):
 // scripts/bench_collections.py notes the missing comparator. Prints `<row> <n> <ns per op>`.
 #include <chrono>
 #include <cstdint>

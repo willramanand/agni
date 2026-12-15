@@ -41,14 +41,14 @@ def manual_programs():
 
 
 def program(name, want, programs, cwd):
-    if name.endswith(".cx"):
+    if name.endswith(".agni"):
         return ROOT / name
     matches = programs.get(name, [])
     require(len(matches) == 1, f"expected one example with module {name}, found {len(matches)}")
     group = matches[0]
     for block in group:
         require(not block.error and "ignore" not in block.attrs, f"unusable block {block.chapter}:{block.line}")
-        path = test_manual.safe_relative(block.attrs.get("file", "main.cx"))
+        path = test_manual.safe_relative(block.attrs.get("file", "main.agni"))
         require(path, "invalid manual fixture path")
         entry = cwd / path
         entry.parent.mkdir(exist_ok=True, parents=True)
@@ -93,7 +93,7 @@ def llvm_objects(cc, cwd, src):
     # Two independently compiled modules exercise the worker pool. Give each
     # invocation a fresh cache and compare the serial and parallel artifacts.
     src.write_text("module main; import alpha; fn main(): i32 { return alpha::answer(); }\n", encoding="utf-8")
-    (cwd / "alpha.cx").write_text("module alpha; pub fn answer(): i32 { return 42; }\n", encoding="utf-8")
+    (cwd / "alpha.agni").write_text("module alpha; pub fn answer(): i32 { return 42; }\n", encoding="utf-8")
     for target in profiles(cc, cwd):
         objects = []
         for jobs in ("1", "2"):
@@ -170,7 +170,7 @@ def projections(inventory, cwd, cc, tool):
 
 def cli_probe(name, want, cwd, cc, tool, programs):
     require(name in CLI_OUTCOMES and CLI_OUTCOMES[name] == want, f"{name}: incompatible CLI outcome {want}")
-    src = cwd / "main.cx"
+    src = cwd / "main.agni"
     src.write_text("module main;\nfn main(): i32 { return 42; }\n", encoding="utf-8")
     if name == "@formatter":
         invoke(cwd, tool, "fmt", src)
@@ -209,12 +209,12 @@ def cli_probe(name, want, cwd, cc, tool, programs):
     elif name == "@sources":
         plan = cwd / "plan.toml"
         plan.write_text('schema_version=2\nentry_package="p_main"\n[[packages]]\nid="p_main"\nroot='
-                        + json.dumps(cwd.as_posix()) + '\nsource_root="."\nentry="main.cx"\n', encoding="utf-8")
+                        + json.dumps(cwd.as_posix()) + '\nsource_root="."\nentry="main.agni"\n', encoding="utf-8")
         report(cwd, cc, "check", src, "--source-plan", plan)
     elif name == "@missing_plan":
         report(cwd, cc, "check", src, "--source-plan", cwd / "missing.toml", want=want)
     elif name == "@native":
-        src.write_bytes((ROOT / "examples/ownership.cx").read_bytes())
+        src.write_bytes((ROOT / "examples/ownership.agni").read_bytes())
         exe = cwd / ("main.exe" if os.name == "nt" else "main")
         timing = cwd / "build.json"
         for hit in (False, True):
@@ -239,21 +239,21 @@ def cli_probe(name, want, cwd, cc, tool, programs):
         header = cwd / "demo.h"
         header.write_text("int sum(int a, int b);\n", encoding="utf-8")
         for target in profiles(cc, cwd):
-            out = cwd / (target + ".cx")
+            out = cwd / (target + ".agni")
             invoke(cwd, tool, "bind-c", "--header", header, "--module", "demo", "--target", target, "--out", out)
             require("sum(" in out.read_text(encoding="utf-8"), f"{target}: no generated function")
             report(cwd, cc, "check", out, "--target", target)
     elif name == "@binding_collision":
         header = cwd / "bad.h"
         header.write_text("int match(void);\nint match_(void);\n", encoding="utf-8")
-        out = cwd / "bad.cx"
+        out = cwd / "bad.agni"
         failure = invoke(cwd, tool, "bind-c", "--header", header, "--module", "demo", "--target", CROSS,
                          "--out", out, exit_code=1)
         require(not out.exists() and re.findall(rb"error\[(E\d{4})\]", failure.stderr) == [want.encode()],
                 failure.stderr)
     elif name == "@project":
         report(cwd, tool, "new", "demo")
-        manifest = "demo/crux.toml" if tool.stem.lower().startswith("crux") else "demo/clynx.toml"
+        manifest = "demo/crux.toml" if tool.stem.lower().startswith("crux") else "demo/agni.toml"
         report(cwd, tool, "check", "--offline", "--manifest-path", manifest)
     elif name == "@bad_project":
         report(cwd, tool, "check", "--offline", "--manifest-path", "missing.toml", want=want)
@@ -267,8 +267,8 @@ def evidence(inventory, root, cc, tool):
     if os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
         # Keep unavailable probes out of the pass count. The tool can still consume existing bindings.
         invoke(root, tool, "bind-c", "--help")
-        src = root / "shapes.cx"
-        src.write_bytes((ROOT / f"tests/bind_c/fixture/shapes.{HOST}.cx.golden").read_bytes())
+        src = root / "shapes.agni"
+        src.write_bytes((ROOT / f"tests/bind_c/fixture/shapes.{HOST}.agni.golden").read_bytes())
         report(root, cc, "check", src)
         print("No libclang. Verified pre-generated bindings only. Skipping @bind and @binding_collision.")
     for key, feature in inventory["feature"].items():
@@ -299,7 +299,7 @@ def evidence(inventory, root, cc, tool):
 if __name__ == "__main__":
     cc, tool = (Path(arg).resolve() for arg in sys.argv[1:3])
     work = work_dir(sys.argv[3])
-    os.environ.setdefault("CLYNX_DAEMON", "off")
+    os.environ.setdefault("AGNI_DAEMON", "off")
     inventory = tomllib.loads((ROOT / "features.toml").read_text(encoding="utf-8"))
     gen_features.generate(inventory, check=True)
     validation_controls(inventory)

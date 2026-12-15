@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `d209485ea`.
 
-All `stdlib/std` trust boundaries are now tagged (LC4 Part 1 + Part 2 complete) with `/// SAFETY(<class>): ...` (`0` `W0932` across `windows-x64`, `linux-x64`, and `macos-arm64` under `CLYNX_STD_SAFETY_LINT=1`) and enforced by the regression gate in `tests/test_lc4_safety_lint.py`. See
+All `stdlib/std` trust boundaries are now tagged (LC4 Part 1 + Part 2 complete) with `/// SAFETY(<class>): ...` (`0` `W0932` across `windows-x64`, `linux-x64`, and `macos-arm64` under `AGNI_STD_SAFETY_LINT=1`) and enforced by the regression gate in `tests/test_lc4_safety_lint.py`. See
 [structural-capabilities.md](structural-capabilities.md) §9 and
 [language-simplification-roadmap.md](language-simplification-roadmap.md).
 
@@ -21,17 +21,17 @@ Implemented in `src/lint.cpp` (`W0932`, rules `safety.missing-tag` and `safety.i
 - Legacy two-slash `// SAFETY: ...` comments, untagged `/// SAFETY: ...`, empty `/// SAFETY()`,
   and unknown class names are flagged with `W0932`.
 - Enforcement split:
-  - **User packages**: active under `clynxc check --lint` / `clynx lint` as warning `W0932` (and
+  - **User packages**: active under `agnic check --lint` / `agni lint` as warning `W0932` (and
     rejected under `--deny-warnings`).
-  - **Shipped `std`**: opt-in via `CLYNX_STD_SAFETY_LINT=1` (or `CRUX_STD_SAFETY_LINT=1`) so
-    `clynxc check <std_file> --lint --deny-warnings` enforces `W0932` on `std` cleanly at `0`
-    diagnostics across all `stdlib/std/**/*.cx` files (`tests/test_lc4_safety_lint.py` strict
+  - **Shipped `std`**: opt-in via `AGNI_STD_SAFETY_LINT=1` (or `CRUX_STD_SAFETY_LINT=1`) so
+    `agnic check <std_file> --lint --deny-warnings` enforces `W0932` on `std` cleanly at `0`
+    diagnostics across all `stdlib/std/**/*.agni` files (`tests/test_lc4_safety_lint.py` strict
     stdlib gate).
 
 ## 2. Stdlib Recount (`89336185a` Baseline vs `90374994f`)
 
 All code scans strip `//` and `/* ... */` comments and string/char literals across
-`stdlib/std/**/*.cx`.
+`stdlib/std/**/*.agni`.
 
 ### 2.1 `impl unsafe` Opt-Ins
 
@@ -50,8 +50,8 @@ Top modules holding current `unsafe <Trait>` opt-in lines (`119` lines / `134` c
 - `http/*`: 8 lines (`client`, `h2`, `h3`, `message`, `server`, `websocket/transport`)
 - `memory/*`: 7 lines (`Arena` + 6 `impl unsafe Allocator` adapters/core `Heap`)
 - `net/*`: 7 lines (`tls`, `quic/tls`, `quic/engine`)
-- `crypto/*`, `diag/*`, `os/*`: 5 lines each (including `os/windows/com.cx` `impl unsafe Interface`)
-- `jobs.cx` (3), `task/*` + `task.cx` (4), `thread.cx` (2), `atomic.cx` (1), `context.cx` (1), `io/stdio.cx` (1)
+- `crypto/*`, `diag/*`, `os/*`: 5 lines each (including `os/windows/com.agni` `impl unsafe Interface`)
+- `jobs.agni` (3), `task/*` + `task.agni` (4), `thread.agni` (2), `atomic.agni` (1), `context.agni` (1), `io/stdio.agni` (1)
 
 Why opt-ins decreased since `89336185a`:
 1. **LC4a** (`0424dc136`, `8e1c23815`): wrapped `ResponseBody` fields and deleted `h2`/`h3` `impl unsafe Transfer`.
@@ -68,7 +68,7 @@ Note: Once `Unique<T>` lands (LC5 / LC4 Part 2), `collection/*` (`ArrayList`, `D
 | Blocks with nearby `SAFETY` text | 356 (19.8%) | 353 (19.3%) | -3 |
 | Blocks with `/// SAFETY(<class>)` | 0 | 1,832 / 1,832 (100%) | +1,832 |
 
-Actual verified `/// SAFETY(<class>)` tag distribution after LC4 Part 2 (`144` `.cx` files with unsafe code; `1,966` total class tags across `134` opt-in clauses and `1,832` blocks, `0` invalid, `0` missing, and `0` `W0932` across `185` files × `3` targets = `555` compiler checks):
+Actual verified `/// SAFETY(<class>)` tag distribution after LC4 Part 2 (`144` `.agni` files with unsafe code; `1,966` total class tags across `134` opt-in clauses and `1,832` blocks, `0` invalid, `0` missing, and `0` `W0932` across `185` files × `3` targets = `555` compiler checks):
 
 #### 2.2.1 `impl unsafe <Trait>` Opt-In Clauses (`134`)
 
@@ -81,37 +81,37 @@ Actual verified `/// SAFETY(<class>)` tag distribution after LC4 Part 2 (`144` `
 | `carried` | 11 | Bounded erased listeners & closures (`ErasedMetric`, `ErasedTrace`, `diag/*`, `crypto/*`, `net/*`) |
 | `alloc` | 6 | Allocator adapters/core (`Heap`, `AllocRef`, `ByShared`, `Cleansing`, `Failing`, `Counting`) |
 | `confined` | 3 | Main-thread / single-thread cells (`MainThread`, `LocalExecutor`, `context`) |
-| `ffi` | 1 | `IUnknown impl unsafe Interface` (`os/windows/com.cx`) |
+| `ffi` | 1 | `IUnknown impl unsafe Interface` (`os/windows/com.agni`) |
 
 #### 2.2.2 `unsafe { ... }` Blocks (`1,832`)
 
 | Class | Count | Share | Primary Modules |
 |---|---:|---:|---|
 | `ffi` | 932 | 50.9% | `sys/*`, `net/*`, `crypto/*`, `sql/*`, `os/*`, `http/*`, `compress/*` |
-| `raw-rw` | 430 | 23.5% | `collection/*`, `slice.cx`, `string*`, `memory/*`, `http/*`, `sql/*` |
+| `raw-rw` | 430 | 23.5% | `collection/*`, `slice.agni`, `string*`, `memory/*`, `http/*`, `sql/*` |
 | `pun` | 204 | 11.1% | `net/*`, `crypto/*`, `sql/*`, `sys/*`, `ffi*`, `os/windows/*` |
-| `alloc` | 80 | 4.4% | `memory/*`, `collection/*`, `task/*`, `jobs.cx`, `thread.cx` |
-| `init` | 58 | 3.2% | `collection/*`, `encoding/csv.cx`, `encoding/toml/typed.cx`, `json/typed.cx`, `sync/once.cx` |
-| `sync` | 53 | 2.9% | `sync/*`, `task/*`, `jobs.cx`, `thread.cx`, `atomic.cx`, `io/stdio.cx` |
-| `handle` | 33 | 1.8% | `task/*`, `os/windows/com.cx`, `fs/watch.cx`, `process/child.cx`, `dylib*` |
-| `parts` | 25 | 1.4% | `collection/*`, `slice.cx`, `crypto/*` |
-| `confined` | 11 | 0.6% | `task/local.cx`, `task/reactor.cx`, `thread.cx`, `context.cx` |
+| `alloc` | 80 | 4.4% | `memory/*`, `collection/*`, `task/*`, `jobs.agni`, `thread.agni` |
+| `init` | 58 | 3.2% | `collection/*`, `encoding/csv.agni`, `encoding/toml/typed.agni`, `json/typed.agni`, `sync/once.agni` |
+| `sync` | 53 | 2.9% | `sync/*`, `task/*`, `jobs.agni`, `thread.agni`, `atomic.agni`, `io/stdio.agni` |
+| `handle` | 33 | 1.8% | `task/*`, `os/windows/com.agni`, `fs/watch.agni`, `process/child.agni`, `dylib*` |
+| `parts` | 25 | 1.4% | `collection/*`, `slice.agni`, `crypto/*` |
+| `confined` | 11 | 0.6% | `task/local.agni`, `task/reactor.agni`, `thread.agni`, `context.agni` |
 | `owner` | 3 | 0.2% | Container backing transfers in `collection/*` |
-| `carried` | 3 | 0.2% | Stack-frame closure erasure (`erase_borrowed_once` in `os/windows/service.cx`) and crypto handle callbacks |
+| `carried` | 3 | 0.2% | Stack-frame closure erasure (`erase_borrowed_once` in `os/windows/service.agni`) and crypto handle callbacks |
 
 ### 2.3 M7 / Allocation & Erasure Audit Notes
 
-- `stdlib/std/sql/mysql/conn.cx`: `MySqlConn` mutex-guards codec state (`sync`) and pins `WakeBox.intr` inside heap allocation for cancellation pointer stability (`pun`).
-- `stdlib/std/task/blocking.cx`: `BlockingOp<T>` synchronizes state/waker under `Packet<T>.mu` (`sync`), refcounts ownership (`handle`/`alloc`), and joins workers before freeing `PoolState`.
-- `stdlib/std/diag/listener.cx`: `ErasedMetric` and `ErasedTrace` construct erased closures solely from `AtomicShared<L>` with `L: Share + Transfer` bounds (`carried`).
-- Generic uninstantiated bodies (`encoding/csv.cx`, `encoding/toml/typed.cx`, `json/typed.cx`): audited at source level and tagged (`init`) across every field-offset `Uninit<Self>` initialization and error-unwind drop loop.
+- `stdlib/std/sql/mysql/conn.agni`: `MySqlConn` mutex-guards codec state (`sync`) and pins `WakeBox.intr` inside heap allocation for cancellation pointer stability (`pun`).
+- `stdlib/std/task/blocking.agni`: `BlockingOp<T>` synchronizes state/waker under `Packet<T>.mu` (`sync`), refcounts ownership (`handle`/`alloc`), and joins workers before freeing `PoolState`.
+- `stdlib/std/diag/listener.agni`: `ErasedMetric` and `ErasedTrace` construct erased closures solely from `AtomicShared<L>` with `L: Share + Transfer` bounds (`carried`).
+- Generic uninstantiated bodies (`encoding/csv.agni`, `encoding/toml/typed.agni`, `json/typed.agni`): audited at source level and tagged (`init`) across every field-offset `Uninit<Self>` initialization and error-unwind drop loop.
 
 Why blocks increased slightly (`1,798 -> 1,832`, `+34`): L10.2, L10.6a, and L10.11b-d added
 executor/futex parking, `blocking::Pool`, `jobs::Handle`, async DNS, and sync channels (`task/*`,
-`task.cx`), partially offset by L5.6 wrapper consolidation.
+`task.agni`), partially offset by L5.6 wrapper consolidation.
 
 ## 3. LC4 Part 2 Execution Checklist
 
 1. [x] Tag all `134` explicit `unsafe <Trait>` opt-in clauses (`119` lines, 100%). (Follow-on LC5 `Unique<T>` migration can delete boilerplate opt-ins in `collection/*` once `Unique<T>` lands.)
-2. [x] Tag all `1,832` `unsafe { ... }` blocks across `stdlib/std/**/*.cx` using `/// SAFETY(<class>):` and audit `mysql/conn.cx`, `BlockingOp`, and `Erased*` boundaries (`0` `W0932` across `windows-x64`, `linux-x64`, `macos-arm64`).
-3. [x] Enforce strict 0-untagged `W0932` stdlib gate in `tests/test_lc4_safety_lint.py` under `CLYNX_STD_SAFETY_LINT=1` across all 3 targets + source-level generic-body check (flipping default `--lint` unconditionally once CI/stdlib-only consumers opt in).
+2. [x] Tag all `1,832` `unsafe { ... }` blocks across `stdlib/std/**/*.agni` using `/// SAFETY(<class>):` and audit `mysql/conn.agni`, `BlockingOp`, and `Erased*` boundaries (`0` `W0932` across `windows-x64`, `linux-x64`, `macos-arm64`).
+3. [x] Enforce strict 0-untagged `W0932` stdlib gate in `tests/test_lc4_safety_lint.py` under `AGNI_STD_SAFETY_LINT=1` across all 3 targets + source-level generic-body check (flipping default `--lint` unconditionally once CI/stdlib-only consumers opt in).

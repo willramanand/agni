@@ -131,14 +131,14 @@ template <class Put> void write_input_seeds(const Put& put) {
     valid.cgu_manifest = make_key(61);
     valid.cgu_count = 3;
     valid.executable = make_key(62);
-    valid.files.push_back({"main.cx", 42, make_key(63)});
-    valid.files.push_back({"dep 1:\n.cx", crux::object_size_limit, make_key(64)});
+    valid.files.push_back({"main.agni", 42, make_key(63)});
+    valid.files.push_back({"dep 1:\n.agni", crux::object_size_limit, make_key(64)});
     valid.probes.push_back({crux::InputProbe::Exists, "dep.crn", "", "0"});
     valid.probes.push_back({crux::InputProbe::Equivalent, "a", "b", "1"});
     const auto text = crux::format_input_manifest(secret, valid, small_input_bound).value();
     const auto head = "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +
                       crux::to_hex(make_key(61)) + " 0\nexe " + crux::to_hex(make_key(62)) + '\n';
-    const auto file = "file " + crux::to_hex(make_key(63)) + " 1 7:main.cx\n";
+    const auto file = "file " + crux::to_hex(make_key(63)) + " 1 7:main.agni\n";
     put("accept-input-valid", text);
     put("accept-input-minimal", sign_input(secret, head + file + "end\n"));
     put("refuse-input-truncated", text.substr(0, text.size() - 1));
@@ -156,17 +156,17 @@ template <class Put> void write_input_seeds(const Put& put) {
     put("refuse-input-no-files", sign_input(secret, head + "end\n"));
     put("refuse-input-no-end", sign_input(secret, head + file));
     put("refuse-input-field-overrun",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 99:main.cx\nend\n"));
+        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + ' ' +
-                               std::to_string(crux::object_size_limit + 1) + " 7:main.cx\nend\n"));
+                               std::to_string(crux::object_size_limit + 1) + " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 01 7:main.cx\nend\n"));
+        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 01 7:main.agni\nend\n"));
     put("refuse-input-probe-kind", sign_input(secret, head + file + "probe z 1:a 0: 1:0\nend\n"));
     put("refuse-input-probe-first",
         sign_input(secret, head + "probe e 1:a 0: 1:0\n" + file + "end\n"));
     put("refuse-input-crlf",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 7:main.cx\r\nend\n"));
+        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 7:main.agni\r\nend\n"));
     put("refuse-input-trailing-bytes", sign_input(secret, head + file + "end\nx"));
     put("refuse-input-cgu-count",
         sign_input(secret, "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +

@@ -20,8 +20,8 @@ from host_timing import SCALE
 from schema_check import validate
 
 SCHEMA_1_2 = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
-COMPILER = Path(os.environ.get("CLYNX_COMPILER") or (ROOT / "build-release/clynxc.exe"))
-CLI = Path(os.environ.get("CLYNX_CLI") or (ROOT / "build-release/clynx.exe"))
+COMPILER = Path(os.environ.get("AGNI_COMPILER") or (ROOT / "build-release/agnic.exe"))
+CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release/agni.exe"))
 
 
 def apply_single_fix(text: str, diag: dict) -> str:
@@ -39,14 +39,14 @@ class L712SurfaceTests(unittest.TestCase):
     def invoke_check(self, source: str, *, extra_files: dict[str, str] | None = None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            main_path = root / "main.cx"
+            main_path = root / "main.agni"
             main_path.write_bytes(source.encode("utf-8"))
             if extra_files:
                 for rel, body in extra_files.items():
                     p = root / rel
                     p.parent.mkdir(parents=True, exist_ok=True)
                     p.write_bytes(body.encode("utf-8"))
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
             res = subprocess.run(
                 [str(COMPILER), "check", str(main_path), "--module-root", str(root),
                  "--format", "json", "--diagnostics-version", "1.2"],
@@ -60,10 +60,10 @@ class L712SurfaceTests(unittest.TestCase):
     def run_native(self, source: str, expected_exit: int = 0):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            src = root / "main.cx"
+            src = root / "main.agni"
             exe = root / ("prog.exe" if os.name == "nt" else "prog")
             src.write_bytes(source.encode("utf-8"))
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
             bld = subprocess.run(
                 [str(COMPILER), "build", str(src), "--module-root", str(root), "-o", str(exe)],
                 cwd=root, capture_output=True, text=True, env=env, timeout=120 * SCALE,
@@ -165,14 +165,14 @@ class L712SurfaceTests(unittest.TestCase):
         self.assertEqual(rc_m, 1, data_m)
         self.assertEqual(data_m["diagnostics"][0]["code"], "E0801", data_m)
 
-    def test_clynx_fix_migrate_l712_end_to_end(self):
+    def test_agni_fix_migrate_l712_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             app = root / "app"
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
             init = subprocess.run([str(CLI), "new", str(app), "--offline"], capture_output=True, text=True, env=env)
             self.assertEqual(init.returncode, 0, init.stderr + init.stdout)
-            main_cx = app / "src" / "main.cx"
+            main_cx = app / "src" / "main.agni"
             main_cx.write_text(
                 "module app;\n"
                 "pub(std) fn helper(): i32 { return 3; }\n"
@@ -247,9 +247,9 @@ class L712SurfaceTests(unittest.TestCase):
     def test_daemon_std_namespace_e0116_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            src = root / "main.cx"
-            env = dict(os.environ, CLYNX_DAEMON="1", CLYNX_DAEMON_ID="l712-" + uuid.uuid4().hex,
-                       CLYNX_STD_CACHE="off")
+            src = root / "main.agni"
+            env = dict(os.environ, AGNI_DAEMON="1", AGNI_DAEMON_ID="l712-" + uuid.uuid4().hex,
+                       AGNI_STD_CACHE="off")
             try:
                 src.write_text("module app;\nfn main() {}\n", encoding="utf-8")
                 warm = subprocess.run(

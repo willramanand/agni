@@ -79,7 +79,7 @@ def run_seed(cruxc, work, seed):
         model_ok, why = verdict.ok, f"{verdict.function}: {verdict.kind} {verdict.detail}"
     except model.Budget:
         return seed, "model_budget", "", [], text
-    path = work / f"s{seed}.cx"
+    path = work / f"s{seed}.agni"
     path.write_text(text, encoding="utf-8")
     compiler, codes, detail = compile_verdict(cruxc, path)
     cls = classify(model_ok, compiler)
@@ -114,14 +114,14 @@ def main():
     count = args.seeds or tier.get("seeds") or (300 if args.tier == "fast" else 20000)
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
-    for stale in work.glob("s*.cx"):  # disagreements of an earlier run
+    for stale in work.glob("s*.agni"):  # disagreements of an earlier run
         stale.unlink()
 
     failures = self_test()
     print(f"self-test: {len(seeds.model_cases()) - len(failures)}/{len(seeds.model_cases())} model cases")
 
     for sid, text, target in seeds.compiler_seeds():
-        path = work / f"{sid}.cx"
+        path = work / f"{sid}.agni"
         path.write_text(text, encoding="utf-8")
         compiler, codes, detail = compile_verdict(args.cruxc, path)
         print(f"seed {sid}: target {target}; cruxc {compiler} {','.join(codes) or '-'} {detail[:80]}")
@@ -141,7 +141,7 @@ def main():
             examples.setdefault(cls, []).append((seed, why, codes))
     for cls in ("unsound", "invalid", "model_budget", "over_strict", "imprecise"):
         for seed, why, codes in sorted(examples.get(cls, []))[:5]:
-            print(f"  {cls} seed {seed}: {','.join(codes) or '-'} {why[:120]}  ({work / f's{seed}.cx'})")
+            print(f"  {cls} seed {seed}: {','.join(codes) or '-'} {why[:120]}  ({work / f's{seed}.agni'})")
     line = " ".join(f"{k}={v}" for k, v in counts.items())
     print(f"borrow-model {args.tier} seeds {args.start}..{args.start + count - 1}: {line}")
 

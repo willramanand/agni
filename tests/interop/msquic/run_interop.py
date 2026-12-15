@@ -55,7 +55,7 @@ def main() -> int:
         ext = ".exe" if os.name == "nt" else ""
         peer_exe = tmp_path / f"crux_peer{ext}"
         build_res = subprocess.run(
-            [str(cruxc), "build", str(INTEROP_DIR / "crux_peer.cx"), "--release", "-o", str(peer_exe)],
+            [str(cruxc), "build", str(INTEROP_DIR / "crux_peer.agni"), "--release", "-o", str(peer_exe)],
             cwd=str(ROOT),
             capture_output=True,
             text=True,

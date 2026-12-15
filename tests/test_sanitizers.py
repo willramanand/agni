@@ -390,7 +390,7 @@ def main() -> int:
     symbolizer = symbolizer_argument(sys.argv[3] if len(sys.argv) == 4 else "")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    source, cache, out = work / "overflow.cx", work / "cache", work / "out"
+    source, cache, out = work / "overflow.agni", work / "cache", work / "out"
     source.write_text(SOURCE, encoding="utf-8")
     suffix = ".exe" if WINDOWS else ""
     exe, traced, timing = out / f"o{suffix}", out / f"t{suffix}", work / "timing.json"
@@ -420,7 +420,7 @@ def main() -> int:
         f.check(fault.returncode != 0, f"{what}: heap-overflow fault did not fail the program")
         f.check("AddressSanitizer: heap-buffer-overflow" in fault.stderr,
                 f"{what}: no ASan report: {fault.stderr[-2000:]}")
-        f.check(f"overflow.cx:{ALLOC_LINE}" in fault.stderr,
+        f.check(f"overflow.agni:{ALLOC_LINE}" in fault.stderr,
                 f"{what}: report names no Crux file:line: {fault.stderr[-2000:]}")
 
     asan = ("--sanitize=address", "--debug=lines")
@@ -452,7 +452,7 @@ def main() -> int:
     if not WINDOWS:
         # D514: an empty ASAN_SYMBOLIZER_PATH counts as unset, so the baked path still symbolizes.
         empty = run({"CRUX_INTERNAL_RUNTIME_FAULT": "heap-overflow", "ASAN_SYMBOLIZER_PATH": ""})
-        f.check(f"overflow.cx:{ALLOC_LINE}" in empty.stderr,
+        f.check(f"overflow.agni:{ALLOC_LINE}" in empty.stderr,
                 f"empty ASAN_SYMBOLIZER_PATH: report names no Crux file:line: {empty.stderr[-2000:]}")
     build(*asan, "--trace-resources", output=traced)
     reports_line(traced, "sanitized --trace-resources program")
@@ -482,9 +482,9 @@ def main() -> int:
     # option turns the fake stack on). A block-scoped local is not caught (no lifetime markers).
     for name, text, kind, line, extra in (
             ("a15", A15_SOURCE, "attempting double-free", None, {}),
-            ("a17", A17_SOURCE, "stack-use-after-return", "a17.cx:10",
+            ("a17", A17_SOURCE, "stack-use-after-return", "a17.agni:10",
              {"ASAN_OPTIONS": "detect_stack_use_after_return=1"})):
-        program_source, program = work / f"{name}.cx", out / f"{name}{suffix}"
+        program_source, program = work / f"{name}.agni", out / f"{name}{suffix}"
         program_source.write_text(text, encoding="utf-8")
         result = cruxc_run(cruxc, "build", str(program_source), "-o", str(program), "--cache-root",
                            str(cache), "--format", "json", *asan)
@@ -495,7 +495,7 @@ def main() -> int:
         f.check(not line or line in report.stderr, f"{name}: report names no {line}: {report.stderr[-2000:]}")
     # R5.1a: over-aligned `new` (_aligned_malloc / aligned_alloc + the matching free, trace
     # header padded to align) runs clean under ASan, plain and traced.
-    aligned_source = work / "aligned.cx"
+    aligned_source = work / "aligned.agni"
     aligned_source.write_text(ALIGNED_SOURCE, encoding="utf-8")
     for flags in ((), ("--trace-resources",)):
         program = out / f"aligned{len(flags)}{suffix}"
@@ -505,7 +505,7 @@ def main() -> int:
         clean = run(program=program)
         f.check(clean.returncode == 0, f"aligned {flags}: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.2a: std Heap round trip through the Allocator interface runs clean under ASan.
-    heap_source = work / "heap.cx"
+    heap_source = work / "heap.agni"
     heap_source.write_text(HEAP_SOURCE, encoding="utf-8")
     program = out / f"heap{suffix}"
     result = cruxc_run(cruxc, "build", str(heap_source), "-o", str(program), "--cache-root",
@@ -514,7 +514,7 @@ def main() -> int:
     clean = run(program=program)
     f.check(clean.returncode == 0, f"heap: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.3a: Shared / Weak drop + free order runs clean under ASan.
-    shared_source = work / "shared.cx"
+    shared_source = work / "shared.agni"
     shared_source.write_text(SHARED_SOURCE, encoding="utf-8")
     program = out / f"shared{suffix}"
     result = cruxc_run(cruxc, "build", str(shared_source), "-o", str(program), "--cache-root",
@@ -523,7 +523,7 @@ def main() -> int:
     clean = run(program=program)
     f.check(clean.returncode == 0, f"shared: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.3b: AllocRef shared + heap round trips and drop-slot release run clean under ASan.
-    alloc_ref_source = work / "alloc_ref.cx"
+    alloc_ref_source = work / "alloc_ref.agni"
     alloc_ref_source.write_text(ALLOCREF_SOURCE, encoding="utf-8")
     program = out / f"alloc_ref{suffix}"
     result = cruxc_run(cruxc, "build", str(alloc_ref_source), "-o", str(program), "--cache-root",
@@ -532,7 +532,7 @@ def main() -> int:
     clean = run(program=program)
     f.check(clean.returncode == 0, f"alloc_ref: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.4a: ArrayList growth (realloc), pops, element drops and the block free run clean.
-    arraylist_source = work / "arraylist.cx"
+    arraylist_source = work / "arraylist.agni"
     arraylist_source.write_text(ARRAYLIST_SOURCE, encoding="utf-8")
     program = out / f"arraylist{suffix}"
     result = cruxc_run(cruxc, "build", str(arraylist_source), "-o", str(program), "--cache-root",
@@ -542,7 +542,7 @@ def main() -> int:
     f.check(clean.returncode == 0, f"arraylist: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.5a: String growth, clear, from_utf8's error path (bytes dropped) run clean. R5.5b:
     # push_utf8_lossy over truncated ill-formed tails + try_reserve run clean.
-    string_source = work / "string.cx"
+    string_source = work / "string.agni"
     string_source.write_text(STRING_SOURCE, encoding="utf-8")
     program = out / f"string{suffix}"
     result = cruxc_run(cruxc, "build", str(string_source), "-o", str(program), "--cache-root",
@@ -551,7 +551,7 @@ def main() -> int:
     clean = run(program=program)
     f.check(clean.returncode == 0, f"string: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # R5.6b: Arena chunks (doubling, an over-aligned own chunk, resets, drop) run clean.
-    arena_source = work / "arena.cx"
+    arena_source = work / "arena.agni"
     arena_source.write_text(ARENA_SOURCE, encoding="utf-8")
     program = out / f"arena{suffix}"
     result = cruxc_run(cruxc, "build", str(arena_source), "-o", str(program), "--cache-root",
@@ -560,7 +560,7 @@ def main() -> int:
     clean = run(program=program)
     f.check(clean.returncode == 0, f"arena: exit {clean.returncode}: {clean.stderr[-2000:]}")
     # DF.1a: owned array elements stored, overwritten and dropped run clean.
-    owned_array_source = work / "owned_array.cx"
+    owned_array_source = work / "owned_array.agni"
     owned_array_source.write_text(OWNED_ARRAY_SOURCE, encoding="utf-8")
     program = out / f"owned_array{suffix}"
     result = cruxc_run(cruxc, "build", str(owned_array_source), "-o", str(program), "--cache-root",
@@ -577,7 +577,7 @@ def main() -> int:
         slack_cases.append(("slack_aligned", SLACK_ALIGNED_SOURCE, "AddressSanitizer: use-after-poison"))
     for name, text, want in (*slack_cases,
                              ("bad_free", BAD_FREE_SOURCE, "P0009: free with a size or align")):
-        program_source, program = work / f"{name}.cx", out / f"{name}{suffix}"
+        program_source, program = work / f"{name}.agni", out / f"{name}{suffix}"
         program_source.write_text(text, encoding="utf-8")
         result = cruxc_run(cruxc, "build", str(program_source), "-o", str(program), "--cache-root",
                            str(cache), "--format", "json", *asan)

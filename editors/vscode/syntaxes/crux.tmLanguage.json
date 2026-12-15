@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "Crux",
   "scopeName": "source.crux",
-  "fileTypes": ["cx"],
+  "fileTypes": ["agni"],
   "patterns": [
     { "include": "#comments" },
     { "include": "#strings" },

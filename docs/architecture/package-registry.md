@@ -2,21 +2,21 @@
 
 > Status — implemented. Reviewed at `6d5078379`.
 
-> **Shipped:** Live at `https://pkg.willram.dev` (static index & archives at `https://static.pkg.willram.dev`). The Worker (`cairn/registry/`) runs **Hono + Drizzle ORM + D1 + R2** and serves a bundled **React 19 SPA** (`registry/web/`, Clynx Design System) via Cloudflare Workers Static Assets. See [registry/README.md](../../registry/README.md) for local dev, test, and deployment instructions.
+> **Shipped:** Live at `https://pkg.agnilang.org` (static index & archives at `https://static.pkg.agnilang.org`). The Worker (`cairn/registry/`) runs **Hono + Drizzle ORM + D1 + R2** and serves a bundled **React 19 SPA** (`registry/web/`, Agni Design System) via Cloudflare Workers Static Assets. See [registry/README.md](../../registry/README.md) for local dev, test, and deployment instructions.
 
-> Architecture and implementation specification for `cairn` toolchain G0.2 (`clynx` public package registry on Cloudflare Workers + R2 + D1, sparse index, scoped API tokens, `clynx publish` / `yank` / `owner` / `login`, and integration with the G0.1 SemVer resolver and `clynx.lock`).
+> Architecture and implementation specification for `cairn` toolchain G0.2 (`agni` public package registry on Cloudflare Workers + R2 + D1, sparse index, scoped API tokens, `agni publish` / `yank` / `owner` / `login`, and integration with the G0.1 SemVer resolver and `agni.lock`).
 > Extends [tool-git-deps.md](tool-git-deps.md) (`src/git_source.{hpp,cpp}`, `src/project.{hpp,cpp}`, `src/project_main.cpp`).
 
 ---
 
 ## 1. Goals, Hosting Architecture & Domains
 
-G0.2 delivers an official Clynx package registry without putting application compute or database queries on the dependency download hot path:
+G0.2 delivers an official Agni package registry without putting application compute or database queries on the dependency download hot path:
 
-1. **API / Control Plane (`https://pkg.willram.dev`)**: Cloudflare Worker written in TypeScript (`cairn/registry/`) backed by Cloudflare D1 (SQLite) for package/version metadata, ownership, yanks, rate limits, audit logging, GitHub OAuth exchange, and SHA-256 hashed scoped API tokens.
-2. **Static Index & Archive Plane (`https://static.pkg.willram.dev`)**: Cloudflare R2 bucket (`clynx-pkg-static`) exposed behind an R2 custom domain with CDN caching. The Worker writes Cargo-style sparse index files and immutable content-addressed `.tar.gz` archives into R2 on `publish` / `yank`, and stays **completely off the read/download path**.
-3. **Configurable Registry URLs**: `https://pkg.willram.dev` is a default configuration value (`[registries]`), never baked into `clynx` as an unchangeable constant. Migrating later to a dedicated root domain requires only updating default configuration and serving a redirect + `config.json`.
-4. **Lockfile Content Pinning**: Reuses the G0.1 SemVer 2.0.0 matcher (`src/git_source.{hpp,cpp}`) and extends `clynx.lock` (`format_version = 4`) to pin both `archive_sha256` (`.tar.gz` archive SHA-256) and `checksum` (`tree_checksum()` 64-hex BLAKE3 over unpacked regular files). A compromised registry or CDN cannot silently swap a previously locked package version.
+1. **API / Control Plane (`https://pkg.agnilang.org`)**: Cloudflare Worker written in TypeScript (`cairn/registry/`) backed by Cloudflare D1 (SQLite) for package/version metadata, ownership, yanks, rate limits, audit logging, GitHub OAuth exchange, and SHA-256 hashed scoped API tokens.
+2. **Static Index & Archive Plane (`https://static.pkg.agnilang.org`)**: Cloudflare R2 bucket (`agni-pkg-static`) exposed behind an R2 custom domain with CDN caching. The Worker writes Cargo-style sparse index files and immutable content-addressed `.tar.gz` archives into R2 on `publish` / `yank`, and stays **completely off the read/download path**.
+3. **Configurable Registry URLs**: `https://pkg.agnilang.org` is a default configuration value (`[registries]`), never baked into `agni` as an unchangeable constant. Migrating later to a dedicated root domain requires only updating default configuration and serving a redirect + `config.json`.
+4. **Lockfile Content Pinning**: Reuses the G0.1 SemVer 2.0.0 matcher (`src/git_source.{hpp,cpp}`) and extends `agni.lock` (`format_version = 4`) to pin both `archive_sha256` (`.tar.gz` archive SHA-256) and `checksum` (`tree_checksum()` 64-hex BLAKE3 over unpacked regular files). A compromised registry or CDN cannot silently swap a previously locked package version.
 
 ### 1.1 Subproject & R2 Object Layout
 
@@ -48,10 +48,10 @@ cairn/registry/                 # Cloudflare Worker (TypeScript + Hono + Drizzle
     lifecycle.test.ts           # Yank, unyank, and owner lifecycle tests
     publish.test.ts             # @cloudflare/vitest-pool-workers Miniflare publish suite
     web.test.ts                 # Web browse/search API tests
-  web/                          # React 19 SPA (Vite + Tailwind CSS + Clynx Design System)
+  web/                          # React 19 SPA (Vite + Tailwind CSS + Agni Design System)
 ```
 
-R2 bucket `clynx-pkg-static` (`https://static.pkg.willram.dev`) object keys:
+R2 bucket `agni-pkg-static` (`https://static.pkg.agnilang.org`) object keys:
 
 | Key Pattern | Content & Encoding | Cache Policy |
 |---|---|---|
@@ -65,9 +65,9 @@ R2 bucket `clynx-pkg-static` (`https://static.pkg.willram.dev`) object keys:
 #### `config.json` Schema
 ```json
 {
-  "dl": "https://static.pkg.willram.dev/archives",
-  "api": "https://pkg.willram.dev/api/v1",
-  "index": "https://static.pkg.willram.dev/index"
+  "dl": "https://static.pkg.agnilang.org/archives",
+  "api": "https://pkg.agnilang.org/api/v1",
+  "index": "https://static.pkg.agnilang.org/index"
 }
 ```
 
@@ -98,7 +98,7 @@ CREATE TABLE tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    token_prefix TEXT NOT NULL,           -- first 12 chars (`clynx_xxxxxx`) for display only
+    token_prefix TEXT NOT NULL,           -- first 12 chars (`agni_xxxxxx`) for display only
     token_hash TEXT NOT NULL UNIQUE,      -- lowercase hex SHA-256(raw_token); raw secret never stored
     scopes TEXT NOT NULL,                 -- sorted comma list: e.g. "owner,publish,yank"
     expires_at TEXT,                      -- nullable ISO-8601 UTC expiry
@@ -151,7 +151,7 @@ CREATE INDEX idx_owners_user ON owners(user_id);
 CREATE TABLE oauth_states (
     state_hash TEXT PRIMARY KEY,          -- SHA-256(256-bit state)
     pkce_challenge TEXT NOT NULL,         -- S256 code challenge sent to CLI PKCE verifier binding
-    loopback_port INTEGER,                -- non-null for `clynx login` localhost callback (1024..65535)
+    loopback_port INTEGER,                -- non-null for `agni login` localhost callback (1024..65535)
     expires_at INTEGER NOT NULL,          -- Unix seconds (TTL = 600s)
     consumed_at INTEGER
 );
@@ -190,29 +190,29 @@ CREATE INDEX idx_audit_pkg_time ON audit_log(package_name, created_at);
 ## 3. Authentication & Scoped API Tokens
 
 1. **Identity Provider (GitHub OAuth, minimal `read:user` scope)**:
-   - Worker registers one GitHub OAuth App (`https://pkg.willram.dev/auth/github/callback`) requesting **only `read:user`** (no email, org, or repo write permissions).
+   - Worker registers one GitHub OAuth App (`https://pkg.agnilang.org/auth/github/callback`) requesting **only `read:user`** (no email, org, or repo write permissions).
    - `GET /auth/github/start`: generates 256-bit random `state` + PKCE `S256` challenge, stores `SHA-256(state)` and optional loopback port (`127.0.0.1:<port>`) in `oauth_states` (`TTL = 600s`), redirects to `https://github.com/login/oauth/authorize`.
    - `GET /auth/github/callback`: atomically marks `oauth_states` consumed (`consumed_at IS NULL AND expires_at > now`), rejects reused/expired states with `400`, exchanges code with GitHub, fetches `https://api.github.com/user` (keyed off immutable numeric `id`, refreshing `github_login`), upserts `users`.
    - **Browser vs CLI Login (No Bearer Tokens in URLs)**:
      - **Browser session**: sets a short-lived HMAC-signed `HttpOnly; Secure; SameSite=Lax` OAuth session cookie plus CSRF double-submit token so users can manage/mint tokens in browser UI with strict CSP + `escape_js_string`-equivalent escaping.
-     - **`clynx login` (loopback PKCE)**: NEVER puts `?token=` in any redirect URL (preventing exposure in browser history, proxy logs, and localhost capture). Instead, `/auth/github/callback` inserts a single-use 60-second exchange code into `oauth_codes` bound to `(pkce_challenge, loopback_port)` and redirects to `http://127.0.0.1:<port>/callback?code=<opaque>&state=<state>`. CLI verifies `state` and calls **`POST /api/v1/auth/exchange`** over HTTPS TLS with `{ code, code_verifier, loopback_port, token_name, scopes }`; the Worker atomically consumes `oauth_codes`, verifies `SHA-256(code_verifier) == pkce_challenge`, mints the scoped bearer token, and returns it once in the `no-store` JSON body.
-     - **Headless / SSH (`clynx login --device`)**: supports **GitHub Device Flow** (`POST /api/v1/auth/device/start` -> user completes GitHub user-code verification -> `POST /api/v1/auth/device/poll` returns scoped token once over TLS) as well as `clynx login --token` reading a pre-minted token from stdin/prompt.
+     - **`agni login` (loopback PKCE)**: NEVER puts `?token=` in any redirect URL (preventing exposure in browser history, proxy logs, and localhost capture). Instead, `/auth/github/callback` inserts a single-use 60-second exchange code into `oauth_codes` bound to `(pkce_challenge, loopback_port)` and redirects to `http://127.0.0.1:<port>/callback?code=<opaque>&state=<state>`. CLI verifies `state` and calls **`POST /api/v1/auth/exchange`** over HTTPS TLS with `{ code, code_verifier, loopback_port, token_name, scopes }`; the Worker atomically consumes `oauth_codes`, verifies `SHA-256(code_verifier) == pkce_challenge`, mints the scoped bearer token, and returns it once in the `no-store` JSON body.
+     - **Headless / SSH (`agni login --device`)**: supports **GitHub Device Flow** (`POST /api/v1/auth/device/start` -> user completes GitHub user-code verification -> `POST /api/v1/auth/device/poll` returns scoped token once over TLS) as well as `agni login --token` reading a pre-minted token from stdin/prompt.
 2. **Bearer Token Format, Privilege Boundaries & Storage**:
-   - Raw token: `clynx_` + `Base64URL-nopad(32 OS-random bytes)` (total length 49 chars).
+   - Raw token: `agni_` + `Base64URL-nopad(32 OS-random bytes)` (total length 49 chars).
    - Worker receives `Authorization: Bearer <token>`, verifies length/prefix, hashes via WebCrypto `SHA-256`, queries `tokens` (`token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now)`), updates `last_used_at` (throttled), and authorizes required scopes:
      - `publish`: upload new `(name, version)` via `PUT /api/v1/packages/<name>/<version>`.
      - `yank`: toggle yank state via `POST /api/v1/packages/<name>/<version>/{yank,unyank}`.
      - `owner`: add/remove package co-owners (`POST/DELETE /api/v1/packages/<name>/owners`).
-     - **No bearer-token mint escalation**: `POST /api/v1/tokens` and `GET /api/v1/tokens` require an active **CSRF-protected interactive OAuth session cookie** (or completing `POST /api/v1/auth/exchange` / Device Flow) — **bearer API tokens (`clynx_...`) are strictly forbidden (`403`) from minting or listing tokens**, preventing scope/TTL escalation if a scoped token leaks. (`DELETE /api/v1/tokens/:id` permits an OAuth session OR self-revocation of the caller's own presented token hash.)
+     - **No bearer-token mint escalation**: `POST /api/v1/tokens` and `GET /api/v1/tokens` require an active **CSRF-protected interactive OAuth session cookie** (or completing `POST /api/v1/auth/exchange` / Device Flow) — **bearer API tokens (`agni_...`) are strictly forbidden (`403`) from minting or listing tokens**, preventing scope/TTL escalation if a scoped token leaks. (`DELETE /api/v1/tokens/:id` permits an OAuth session OR self-revocation of the caller's own presented token hash.)
 3. **Client Credential Storage**:
-   - Stored in `<config_dir>/credentials.toml` (`%APPDATA%\clynx\credentials.toml` on Windows; `$XDG_CONFIG_HOME/clynx/credentials.toml` or `~/.config/clynx/credentials.toml` on POSIX; overridden by `$CLYNX_HOME/credentials.toml`).
+   - Stored in `<config_dir>/credentials.toml` (`%APPDATA%\agni\credentials.toml` on Windows; `$XDG_CONFIG_HOME/agni/credentials.toml` or `~/.config/agni/credentials.toml` on POSIX; overridden by `$AGNI_HOME/credentials.toml`).
    - File permissions enforced strictly (`0600` on POSIX, owner-only ACL via `SetNamedSecurityInfoW` / explicit DACL on Windows; refusal with `PKG0003` if existing file is group/world-readable on POSIX).
-   - Supports CI override via `CLYNX_REGISTRY_TOKEN` environment variable (stripped before child processes; never logged).
+   - Supports CI override via `AGNI_REGISTRY_TOKEN` environment variable (stripped before child processes; never logged).
 
 ```toml
 # <config_dir>/credentials.toml
-[registries."https://pkg.willram.dev"]
-token = "clynx_..."
+[registries."https://pkg.agnilang.org"]
+token = "agni_..."
 ```
 
 ---
@@ -241,7 +241,7 @@ token = "clynx_..."
 All uploaded payloads are untrusted:
 
 1. **Package Name & Version**:
-   - Name: `1..=64` ASCII bytes matching `^[a-z][a-z0-9_-]*$`, cannot end with `-` or `_`, cannot contain `--` or `__`, and cannot equal reserved identifiers (`std`, `core`, `c`, `main`, `test`, `clynx`, `crux`). Rejects `foo-bar` / `foo_bar` typosquatting cleanly at the database level via `canonical_name TEXT NOT NULL UNIQUE` (`canonical_name = name.replace('-', '_')`) on `packages` (`409` if canonical collision with a package owned by a different user).
+   - Name: `1..=64` ASCII bytes matching `^[a-z][a-z0-9_-]*$`, cannot end with `-` or `_`, cannot contain `--` or `__`, and cannot equal reserved identifiers (`std`, `core`, `c`, `main`, `test`, `agni`, `crux`). Rejects `foo-bar` / `foo_bar` typosquatting cleanly at the database level via `canonical_name TEXT NOT NULL UNIQUE` (`canonical_name = name.replace('-', '_')`) on `packages` (`409` if canonical collision with a package owned by a different user).
    - Version: strict SemVer 2.0.0 (`X.Y.Z` or `X.Y.Z-pre`, no `+build` metadata disambiguation ambiguity). Existing `(name, version)` returns `409 Conflict` unconditionally — **versions are strictly immutable, even after yank**.
 2. **Body & Decompression Bounds**:
    - Reject `Content-Length` or streamed body `> 10 MiB` (`10 * 1024 * 1024`) with `413 Payload Too Large`.
@@ -249,30 +249,30 @@ All uploaded payloads are untrusted:
 3. **Tar Entry Security Rules**:
    - Accept **only** POSIX ustar regular files (`'0'` / `'\0'`) and directories (`'5'`); optionally allow PAX extended headers (`'x'`) strictly bounded to `<= 8 KiB` for UTF-8 path/size overrides and reject PAX global headers (`'g'`), symlinks (`'2'`), hardlinks (`'1'`), device nodes, FIFOs, and sparse extensions.
    - Normalize and validate every entry path: relative non-empty POSIX path, no leading `/` or `./` prefix escape, no `\`, no `:`, no `..` segment, no control bytes, no NUL, no trailing dot `.` or trailing space `' '` on any segment, **reject Windows reserved device names** across every segment stem (case-insensitive, stripping optional extension: `CON`, `PRN`, `AUX`, `NUL`, `COM1`..`COM9`, `LPT1`..`LPT9`), and case-insensitive duplicate path check (prevents cross-platform extraction collisions).
-   - Reject forbidden paths inside published tarballs (`.git/`, `.clynx/`, `.crux/`, `.env*`).
+   - Reject forbidden paths inside published tarballs (`.git/`, `.agni/`, `.crux/`, `.env*`).
 4. **Manifest Verification**:
-   - Archive MUST contain root `clynx.toml` (`<= 256 KiB`).
+   - Archive MUST contain root `agni.toml` (`<= 256 KiB`).
    - Parsed `[package].name` and `[package].version` MUST match `:name` and `:version` route params.
    - All dependencies in `[dependencies]` MUST reference registry dependencies (`foo = "^1.2"` or `{ version = "...", registry = ... }`) — **reject local `path = ...` or `git = ...` dependencies** in published registry packages (`400 Bad Request`, keeping published transitive graphs self-contained and auditable, matching Cargo/crates.io rules).
 5. **Cryptographic Digests & Atomic Commit Sequence**:
    - Compute `archive_sha256` over raw uploaded `.tar.gz` bytes (verify against optional `X-Archive-Sha256` client header) and deterministic `tree_blake3` using **exact `tree_checksum()` framing matching `src/git_source.cpp:508`** (`"crux-git-tree-1\n"` prefix, followed in sorted UTF-8 `name` order by `name + "\0" + decimal_size + "\0" + file_bytes` hashed with BLAKE3).
    - Store content-addressed archive at `archives/<name>/<version>/<sha256>.tar.gz` **without failing on idempotent same-SHA256 re-puts** (`onlyIf` unnecessary because identical `(name, version, sha256)` bytes are identical; true immutability is enforced atomically in D1!).
    - D1 batch transaction inserts `packages` (if new, checking `canonical_name`), `owners` (if new), `versions` (`PRIMARY KEY (package_name, version)` returning `409 Conflict` on duplicate version), and `audit_log`. If D1 fails with a non-conflict error after uploading a fresh archive object that no committed row references, delete the orphaned R2 archive object cleanly so retries never leak or deadlock.
-   - Fetch all `versions` rows for `<name>`, **sort ascending in TypeScript using full SemVer 2.0.0 comparator** (matching `SemVer::operator<` in `src/git_source.hpp` so `1.0.0-alpha.1 < 1.0.0`, unlike naive SQL text sort), render the NDJSON index, and write `index/<prefix>/<name>` to R2 using a **`head()` + `onlyIf: { etagMatches }` (or `etagDoesNotMatch: '*'` on first creation) CAS retry loop** (re-reading D1 on `412` conflict so concurrent publishes/yanks never drop lines), then call Cloudflare Cache Purge API on `https://static.pkg.willram.dev/index/<prefix>/<name>`.
+   - Fetch all `versions` rows for `<name>`, **sort ascending in TypeScript using full SemVer 2.0.0 comparator** (matching `SemVer::operator<` in `src/git_source.hpp` so `1.0.0-alpha.1 < 1.0.0`, unlike naive SQL text sort), render the NDJSON index, and write `index/<prefix>/<name>` to R2 using a **`head()` + `onlyIf: { etagMatches }` (or `etagDoesNotMatch: '*'` on first creation) CAS retry loop** (re-reading D1 on `412` conflict so concurrent publishes/yanks never drop lines), then call Cloudflare Cache Purge API on `https://static.pkg.agnilang.org/index/<prefix>/<name>`.
    - Rate limits enforced in D1 (`rate_limits` fixed window): e.g. `10 publishes / hour` per user, `3 new package creations / day` per user, `60 yanks / hour`, `20 auth exchanges / 10 min` per IP hash -> `429 Too Many Requests` with `Retry-After`.
 
 ---
 
-## 5. `clynx` CLI, Resolver & Lockfile Integration
+## 5. `agni` CLI, Resolver & Lockfile Integration
 
 ### 5.1 Configuration (`[registries]`)
 
-User config (`<config_dir>/config.toml`) and optional project override (`.clynx/config.toml`) declare registries; `clynx` ships an in-memory default table pointing `default` at `"https://pkg.willram.dev"` when no config file overrides it:
+User config (`<config_dir>/config.toml`) and optional project override (`.agni/config.toml`) declare registries; `agni` ships an in-memory default table pointing `default` at `"https://pkg.agnilang.org"` when no config file overrides it:
 
 ```toml
 # <config_dir>/config.toml (optional override)
 [registries]
-default = "https://pkg.willram.dev"
+default = "https://pkg.agnilang.org"
 
 [registries.corp]
 api = "https://pkg.internal.corp/api/v1"
@@ -280,7 +280,7 @@ index = "https://static.pkg.internal.corp/index"
 dl = "https://static.pkg.internal.corp/archives"
 ```
 
-CLI overrides: `--registry <name-or-https-url>` (accepted on `login`, `logout`, `add`, `publish`, `yank`, `owner`). URLs must satisfy `valid_git_url`-grade HTTPS validation (`https://`, clean host, no whitespace/fragments/`@`, or `http://127.0.0.1:<port>` permitted **only** when `CLYNX_ALLOW_INSECURE_REGISTRY=1` for local Miniflare/integration tests).
+CLI overrides: `--registry <name-or-https-url>` (accepted on `login`, `logout`, `add`, `publish`, `yank`, `owner`). URLs must satisfy `valid_git_url`-grade HTTPS validation (`https://`, clean host, no whitespace/fragments/`@`, or `http://127.0.0.1:<port>` permitted **only** when `AGNI_ALLOW_INSECURE_REGISTRY=1` for local Miniflare/integration tests).
 
 ### 5.2 Manifest Syntax & Resolver Integration (`src/project.{hpp,cpp}`, `src/git_source.{hpp,cpp}`)
 
@@ -294,15 +294,15 @@ internal_auth = { version = "~1.4.2", registry = "corp" }
 ```
 
 - **Mutual exclusivity**: A dependency entry specifies at most one source kind: local `path`, `{ git = ... }`, or registry (`foo = "<req>"` / `{ version = "<req>", registry = ... }`). Mixing `git` or `path` with `registry` fails `PKG0001`.
-- **Sparse Index Resolution (`clynx fetch`, `build`, `check`, `add`, `update`)**:
+- **Sparse Index Resolution (`agni fetch`, `build`, `check`, `add`, `update`)**:
   - Client fetches `<index_base>/<prefix>/<name>` over HTTPS (libcurl / OS TLS stack in host `cairn` driver), storing `ETag` + cached index file under `<cache_root>/registry/<registry_id>/index/<prefix>/<name>`.
   - Conditional `If-None-Match: "<etag>"` avoids re-downloading unchanged index entries (`304 Not Modified`). `--offline` reads strictly from warm local index + archive cache (failing `PKG0002` on cold miss).
   - Reuses G0.1's `parse_semver` and `semver_req_matches` (`src/git_source.hpp`) across the entire dependency graph: intersects all compatible `version` constraints for the same `(registry, package_name)` and picks the highest **non-yanked** matching SemVer release. Incompatible constraints fail with `PKG0001` naming both requirers (matching `tool-git-deps.md` §3.3).
-  - Version preference when a package already appears in `clynx.lock`: plain builds (`fetch`/`build`/`check`/`test`) use the locked exact version without hitting the registry index, even if a newer version exists or the locked version was later yanked (printing a non-fatal warning on `--locked` or `update` if cached index notes `yanked = true`).
+  - Version preference when a package already appears in `agni.lock`: plain builds (`fetch`/`build`/`check`/`test`) use the locked exact version without hitting the registry index, even if a newer version exists or the locked version was later yanked (printing a non-fatal warning on `--locked` or `update` if cached index notes `yanked = true`).
 
 ### 5.3 Lockfile Schema (`format_version = 4`) & Verification
 
-`clynx.lock` (`format_version = 4`; format-3 lockfiles without registry entries upgrade cleanly or prompt `clynx fetch` cleanly):
+`agni.lock` (`format_version = 4`; format-3 lockfiles without registry entries upgrade cleanly or prompt `agni fetch` cleanly):
 
 - **Top-level lock root** (`src/project.cpp` `locked_graph`): keeps `root = "p_<64-hex>"` for single-package projects (or `members = [ "p_...", ... ]` for multi-package workspaces).
 - **Package identity (`id`)**: matches `src/project.cpp`:
@@ -327,7 +327,7 @@ id = "p_9f8e7d6c5b4a392817263544536271809f8e7d6c5b4a39281726354453627180"
 name = "knot"
 version = "0.1.0"
 source = "registry"
-registry = "https://pkg.willram.dev"
+registry = "https://pkg.agnilang.org"
 archive_sha256 = "<64-hex SHA-256 of .tar.gz>"
 checksum = "<64-hex BLAKE3 tree_checksum>"
 declaration = "<64-hex>"
@@ -344,17 +344,17 @@ dependencies = { }
 ### 5.4 New CLI Commands (`src/project_main.cpp`)
 
 ```text
-clynx login [--registry R] [--device | --token]
-clynx logout [--registry R]
-clynx add <ALIAS> [<VERSION_REQ>] [--registry R]
-clynx publish [--dry-run] [--allow-dirty] [--registry R]
-clynx yank [--undo] <PKG>@<VER> [--registry R]
-clynx owner (--add <LOGIN> | --remove <LOGIN> | --list) <PKG> [--registry R]
+agni login [--registry R] [--device | --token]
+agni logout [--registry R]
+agni add <ALIAS> [<VERSION_REQ>] [--registry R]
+agni publish [--dry-run] [--allow-dirty] [--registry R]
+agni yank [--undo] <PKG>@<VER> [--registry R]
+agni owner (--add <LOGIN> | --remove <LOGIN> | --list) <PKG> [--registry R]
 ```
 
-- **`clynx publish`**:
+- **`agni publish`**:
   1. Validates manifest (`[package].{name,version,description,license}`), checks no `path`/`git` dependencies, checks clean VCS worktree unless `--allow-dirty` (ignored files skipped).
-  2. Packs deterministic `.tar.gz` (sorted paths, zeroed mtime/uid/gid, stripping `.clynx/`, `.crux/`, `.git/`, `build*/`, `.env*`, symlinks refused `PKG0001`).
+  2. Packs deterministic `.tar.gz` (sorted paths, zeroed mtime/uid/gid, stripping `.agni/`, `.crux/`, `.git/`, `build*/`, `.env*`, symlinks refused `PKG0001`).
   3. Under `--dry-run`: prints packed file list, compressed/uncompressed byte counts, `archive_sha256`, and `tree_checksum`, and exits `0` without touching network.
   4. Otherwise uploads `PUT /api/v1/packages/<name>/<version>` with stored bearer token and prints concise publish confirmation.
 
@@ -369,11 +369,11 @@ clynx owner (--add <LOGIN> | --remove <LOGIN> | --list) <PKG> [--registry R]
      - Concurrent publish index regeneration preserving all versions without dropped lines.
      - `yank` / `unyank` keeping R2 archive intact while toggling `"yanked": true|false` in sparse index; `owners` add/remove + last-owner deletion refusal.
 2. **Client & End-to-End CTest (`tests/test_registry.py`)**:
-   - Local HTTP test harness in Python (`127.0.0.1:<port>` with `CLYNX_ALLOW_INSECURE_REGISTRY=1` and isolated `CLYNX_HOME` + `CLYNX_CONFIG_DIR`) exercising:
-     - `clynx publish --dry-run` deterministic packing + rejection of `.git`/symlinks/`path` deps.
-     - Full `clynx login --token`, `publish`, `add`, `fetch`, `build`, `update`, `--locked`, `--offline`, `ETag` `304` caching, `yank`/`unyank` behavior, and archive `archive_sha256` / `checksum` tampering failure (`PKG0007`).
+   - Local HTTP test harness in Python (`127.0.0.1:<port>` with `AGNI_ALLOW_INSECURE_REGISTRY=1` and isolated `AGNI_HOME` + `AGNI_CONFIG_DIR`) exercising:
+     - `agni publish --dry-run` deterministic packing + rejection of `.git`/symlinks/`path` deps.
+     - Full `agni login --token`, `publish`, `add`, `fetch`, `build`, `update`, `--locked`, `--offline`, `ETag` `304` caching, `yank`/`unyank` behavior, and archive `archive_sha256` / `checksum` tampering failure (`PKG0007`).
      - Multi-package SemVer graph intersection and conflict diagnostics (`PKG0001`).
      - Local end-to-end smoke check against `wrangler dev` when Wrangler is installed.
 3. **Production Deployment Gate (Requires Explicit User Confirmation)**:
-   - Interactive user login (`wrangler login`), provisioning Cloudflare D1 DB (`wrangler d1 create clynx-pkg-db`), R2 bucket (`wrangler r2 bucket create clynx-pkg-static`) + custom domain DNS for `pkg.willram.dev` & `static.pkg.willram.dev`, and setting secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET`, `CF_CACHE_PURGE_TOKEN`).
+   - Interactive user login (`wrangler login`), provisioning Cloudflare D1 DB (`wrangler d1 create agni-pkg-db`), R2 bucket (`wrangler r2 bucket create agni-pkg-static`) + custom domain DNS for `pkg.agnilang.org` & `static.pkg.agnilang.org`, and setting secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET`, `CF_CACHE_PURGE_TOKEN`).
    - Production deployment (`wrangler deploy`) MUST pause and request explicit user confirmation before executing against live Cloudflare resources.

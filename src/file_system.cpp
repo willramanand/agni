@@ -538,11 +538,11 @@ FileLock::~FileLock() {
 #endif
 }
 
-std::optional<std::string> clynx_env(const char* suffix) {
+std::optional<std::string> agni_env(const char* suffix) {
     if (!suffix || !*suffix) {
         return std::nullopt;
     }
-    const std::string primary = std::string("CLYNX_") + suffix;
+    const std::string primary = std::string("AGNI_") + suffix;
     if (auto value = environment_value(primary.c_str())) {
         return value;
     }
@@ -580,11 +580,11 @@ bool invoked_as_legacy_crux() {
 }
 
 std::string_view invoked_brand_cli() {
-    return invoked_as_legacy_crux() ? "crux" : "clynx";
+    return invoked_as_legacy_crux() ? "crux" : "agni";
 }
 
 std::string_view invoked_brand_compiler() {
-    return invoked_as_legacy_crux() ? "cruxc" : "clynxc";
+    return invoked_as_legacy_crux() ? "cruxc" : "agnic";
 }
 
 void set_stderr_is_terminal_override(std::optional<bool> value) {
@@ -609,10 +609,10 @@ bool should_warn_legacy_binary() {
     if (!invoked_as_legacy_crux()) {
         return false;
     }
-    if (const auto quiet = clynx_env("NO_DEPRECATION_WARNINGS"); quiet && *quiet == "1") {
+    if (const auto quiet = agni_env("NO_DEPRECATION_WARNINGS"); quiet && *quiet == "1") {
         return false;
     }
-    if (const auto forced = clynx_env("DEPRECATION_WARNINGS"); forced && *forced == "always") {
+    if (const auto forced = agni_env("DEPRECATION_WARNINGS"); forced && *forced == "always") {
         return true;
     }
     return stderr_is_terminal();

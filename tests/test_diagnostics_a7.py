@@ -25,12 +25,12 @@ SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encodi
 
 def run(compiler, command, source, cache):
     args = [compiler, command, source, "--format", "json", "--diagnostics-version", "1.2"]
-    if source.name == "main.cx":
+    if source.name == "main.agni":
         args.extend(["--module-root", source.parent])
     if command == "build":
         args.extend(["-o", source.parent / "program.exe"])
     result = subprocess.run(args, cwd=source.parent, capture_output=True, timeout=90 * SCALE,
-                            env=dict(os.environ, CLYNX_STD_CACHE=str(cache), CLYNX_DAEMON="off"))
+                            env=dict(os.environ, AGNI_STD_CACHE=str(cache), AGNI_DAEMON="off"))
     assert result.returncode in (0, 1), (args, result.returncode, result.stderr)
     data = json.loads(result.stdout)
     validate(data, SCHEMA)
@@ -42,7 +42,7 @@ def location(span, root, *, related=False):
     # The frozen examples are ASCII. Verify both byte and editor coordinates.
     file = Path(span["file"]).resolve(strict=True)
     if related and file.is_relative_to(STD):
-        assert file.suffix == ".cx", span
+        assert file.suffix == ".agni", span
         name = "stdlib/std/" + file.relative_to(STD).as_posix()
     else:
         assert file.is_relative_to(root), span
@@ -109,7 +109,7 @@ def verify_discard(compiler, source, cache, d, baseline):
     fix, = d["fixes"]
     edit, = fix["edits"]
     for bad in [dict(fix, applicability="machine_applicable"),
-                dict(fix, edits=[dict(edit, file=str(source.parent / "other.cx"))]),
+                dict(fix, edits=[dict(edit, file=str(source.parent / "other.agni"))]),
                 dict(fix, edits=[dict(edit, original_sha256="0" * 64)]),
                 dict(fix, edits=[dict(edit, start_byte=0, end_byte=0)]),
                 dict(fix, edits=[dict(edit, replacement="&")])]:
@@ -173,7 +173,7 @@ def reject_invalid_origin(diagnostic, baseline, source):
     field = [item for item in diagnostic["origin"] if item["role"] == "field"][0]
     span = field["span"]
     original = Path(span["file"])
-    other = source.parent.parent / "other/stdlib/std/cell.cx"
+    other = source.parent.parent / "other/stdlib/std/cell.agni"
     other.parent.mkdir(parents=True)
     shutil.copyfile(original, other)
     for changed in (dict(span, file=str(other)), dict(span, end_byte=original.stat().st_size + 1), None):
@@ -224,7 +224,7 @@ def main():
             folder = root / probe
             if fixture.is_dir():
                 shutil.copytree(fixture, folder)
-                source = folder / "main.cx"
+                source = folder / "main.agni"
             else:
                 folder.mkdir()
                 source = folder / fixture.name

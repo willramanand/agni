@@ -128,7 +128,7 @@ L7.10 in Phase 4 and L-OWN.6 in Phase 2.)*
 | Annotations & registry | `src/annotations.cpp`, `src/diagnostic_rules.hpp`, `src/diagnostic_index.inc`, `src/lang_items.hpp`, `src/builtin_roles.hpp` | Add `@codegen::inline` / `@codegen::noinline`, register migration/conflict rules, add `$Iterator` alias if needed |
 | Module loading, driver & checking | `src/modules.cpp`, `src/checker.cpp`, `src/lint.cpp`, `src/main.cpp`, `src/project.cpp`, `src/std_snapshot.cpp` | Remove `std_only` checks (`refuse_std_only` in `modules.cpp`/`main.cpp`) and serialization (bump snapshot version), unreserve `"public"` in `project.cpp` `valid_alias`, auto-load `Iterator` and `std.memory.core` lang items, preserve shadowing |
 | Formatter & LSP | `src/formatter.cpp`, `src/lsp/documents.cpp`, `src/lsp/features_completion.cpp`, `src/lsp/features_actions.cpp` | Remove `spawn` spacing rule, remove `refuse_std_only`, update keyword completion and code-action fix-its |
-| Standard library & tests | `stdlib/std/**/*.cx` (~816 `pub(std)` sites), `tests/test_compiler.py`, `tests/test_fmt_cx.py`, `tests/test_lsp.py`, `tests/test_diagnostic_parity.py`, `tests/test_features.py` | Sweep `pub(std)` → `pub(pkg)` and `inline`/`noinline` → `@codegen::*`, test unreserved identifiers, migration diagnostics, fix-its, and import-free `gen fn` / `size_of` / `align_of` / `offset_of` |
+| Standard library & tests | `stdlib/std/**/*.agni` (~816 `pub(std)` sites), `tests/test_compiler.py`, `tests/test_fmt_cx.py`, `tests/test_lsp.py`, `tests/test_diagnostic_parity.py`, `tests/test_features.py` | Sweep `pub(std)` → `pub(pkg)` and `inline`/`noinline` → `@codegen::*`, test unreserved identifiers, migration diagnostics, fix-its, and import-free `gen fn` / `size_of` / `align_of` / `offset_of` |
 | Docs, inventory & editors | `features.toml`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md`, `editors/tree-sitter-crux/*`, `editors/vscode/*`, `editors/zed/*` | Update spec/manual/inventory/migration guide and syntax grammars/highlights |
 
 ## Verification
@@ -144,8 +144,8 @@ L7.10 in Phase 4 and L-OWN.6 in Phase 2.)*
    `size_of<T>()` / `align_of<T>()` / `offset_of<T>(.f)` without `std::iter` or
    `std::memory` imports, plus shadowing tests where user code defines `size_of`.
 4. **Snapshot, cache & suites:** Rebuild std snapshot, verify cold vs warm vs
-   snapshot-off parity, run `clynx fix --migrate` sweep on `stdlib/std/`,
-   `clynx-packages`, and `vortex`, and run:
+   snapshot-off parity, run `agni fix --migrate` sweep on `stdlib/std/`,
+   `agni-packages`, and `vortex`, and run:
    - `ctest --test-dir BUILD -LE "debugger-ext|perf-target" --no-tests=error --output-on-failure`
    - `python -I scripts/check_doc_links.py`, `python -I scripts/check_rationale.py`,
      and `features-inventory` / `doc-examples-std` gates.

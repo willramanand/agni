@@ -105,7 +105,7 @@ def module_rows(path: Path):
 
 def render(root: Path) -> str:
     modules = []
-    for path in sorted((root / "stdlib").rglob("*.cx")):
+    for path in sorted((root / "stdlib").rglob("*.agni")):
         module, rows = module_rows(path)
         if module and rows:
             modules.append((module, path.relative_to(root).as_posix(), rows))

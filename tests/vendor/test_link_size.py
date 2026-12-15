@@ -77,7 +77,7 @@ def expect(name, condition, detail=""):
     return condition
 
 
-def build(cruxc, work, label, *extra, source="hello.cx"):
+def build(cruxc, work, label, *extra, source="hello.agni"):
     """Fresh-cache cruxc build of `source`; returns (run, exe, link line, map text)."""
     exe = work / (label + EXE)
     line_file, map_file = work / f"{label}.link", work / f"{label}.map"
@@ -167,7 +167,7 @@ def main():
     work.mkdir(parents=True)
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
-    (work / "hello.cx").write_text("module hello;\n\nfn main(): i32 {\n    return 0;\n}\n", encoding="utf-8")
+    (work / "hello.agni").write_text("module hello;\n\nfn main(): i32 {\n    return 0;\n}\n", encoding="utf-8")
 
     run, exe, line, release_map = build(cruxc, work, "release", "--release")
     if not expect("hello builds", run.returncode == 0 and exe.is_file(), run.stdout + run.stderr):
@@ -223,14 +223,14 @@ def main():
     # Crux functions are dropped even at O0 with debug info. O2 inlines the rest into `main`:
     # D-P2.30 per-module CGUs copy small callee bodies (validate) into main's CGU, and with them
     # every private function they reach (step, 2.5 KB), so all of it inlines as whole-program did.
-    (work / "multi.cx").write_text(
+    (work / "multi.agni").write_text(
         "module multi;\nimport std::string::utf8;\n\n"
         "fn used_helper(x: i32): i32 {\n    return x + 1;\n}\n\n"
         "fn unused_helper(x: i32): i32 {\n    return x * 7;\n}\n\n"
         "fn main(): i32 {\n    if (!utf8::validate(\"h\\u{E9}llo\".bytes())) {\n        return 100;\n    }\n"
         "    return used_helper(41) - 42;\n}\n", encoding="utf-8")
     for label, extra, pinned in (("multi", ["--release"], {"main"}), ("multi-debug", ["--debug=full"], MULTI_DEBUG)):
-        built, multi_exe, multi_line, text = build(cruxc, work, label, *extra, source="multi.cx")
+        built, multi_exe, multi_line, text = build(cruxc, work, label, *extra, source="multi.agni")
         if expect(f"{label}: builds", built.returncode == 0 and multi_exe.is_file(), built.stdout + built.stderr):
             expect(f"{label}: runs", subprocess.run([str(multi_exe)]).returncode == 0)
             # Crux functions pinned exactly; the O0 bounds checks reach the panic runtime, whose
@@ -243,13 +243,13 @@ def main():
     # 5. R6a.2a io-only: a program writing stdout through std::io keeps only the stream path
     # (stdout, write_all, the backend write + its error map); no read / stdin / read_to_end,
     # no process / fs symbols, at O0 with debug info too.
-    (work / "io.cx").write_text(
+    (work / "io.agni").write_text(
         "module io_only;\nimport std::io;\n\n"
         "fn main(): i32 {\n    var out = io::stdout();\n"
         "    match io::write_all(&mut out, \"io-ok\".bytes()) {\n        ok() => {\n            return 0;\n"
         "        },\n        err(e) => {\n            return 1;\n        },\n    }\n}\n", encoding="utf-8")
     for label, extra in (("io", ["--release"]), ("io-debug", ["--debug=full"])):
-        built, io_exe, io_line, text = build(cruxc, work, label, *extra, source="io.cx")
+        built, io_exe, io_line, text = build(cruxc, work, label, *extra, source="io.agni")
         if expect(f"{label}: builds", built.returncode == 0 and io_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(io_exe)], capture_output=True)
             expect(f"{label}: runs", ran.returncode == 0 and ran.stdout == b"io-ok", f"{ran}")
@@ -269,21 +269,21 @@ def main():
 
     # Positive control for the check above: a program calling `.sin()` links a CR math member
     # (Windows map rows name it `builtins:crux_math_<fn>.o`), so the filter can see one.
-    (work / "math.cx").write_text(
+    (work / "math.agni").write_text(
         "module math_only;\n\n"
         "fn main(): i32 {\n    let x: f32 = 0.5;\n    return (x.sin() * 2.0) as i32;\n}\n", encoding="utf-8")
-    built, math_exe, math_line, text = build(cruxc, work, "math", "--release", source="math.cx")
+    built, math_exe, math_line, text = build(cruxc, work, "math", "--release", source="math.agni")
     if expect("math: builds", built.returncode == 0 and math_exe.is_file(), built.stdout + built.stderr):
         math = sorted(s for s in surviving_symbols(text, crux_inputs(math_line, work)) if s.startswith("crux_math_"))
         expect("math: a `.sin()` program links a CR math member", bool(math), f"{math}")
 
     # 6. R6a.3 args-only: a program counting env::args keeps the args path (Windows: own
     # command-line split; POSIX: the runtime argv hook) and no var / current_dir / stdout code.
-    (work / "args.cx").write_text(
+    (work / "args.agni").write_text(
         "module args_only;\nimport std::env;\n\n"
         "fn main(): i32 {\n    return env::args().len() as i32;\n}\n", encoding="utf-8")
     for label, extra in (("args", ["--release"]), ("args-debug", ["--debug=full"])):
-        built, args_exe, args_line, text = build(cruxc, work, label, *extra, source="args.cx")
+        built, args_exe, args_line, text = build(cruxc, work, label, *extra, source="args.agni")
         if expect(f"{label}: builds", built.returncode == 0 and args_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(args_exe), "one", "two words", ""])
             expect(f"{label}: runs", ran.returncode == 4, f"{ran}")
@@ -299,14 +299,14 @@ def main():
 
     # 7. R6a.4b fs read-only: a program calling fs::read_file keeps the open / read / close path
     # and no write / atomic / remove / stream / env code.
-    (work / "fs_read.cx").write_text(
+    (work / "fs_read.agni").write_text(
         "module fs_read;\nimport std::fs;\nimport std::memory::AllocRef;\nimport std::path::PathView;\n\n"
-        "fn main(): i32 {\n    match fs::read_file(\"fs_read.cx\") {\n"
+        "fn main(): i32 {\n    match fs::read_file(\"fs_read.agni\") {\n"
         "        ok(data) => {\n            if (data.len() > 10) {\n                return 0;\n            }\n"
         "            return 1;\n        },\n        err(e) => {\n            return 2;\n        },\n    }\n}\n",
         encoding="utf-8")
     for label, extra in (("fs", ["--release"]), ("fs-debug", ["--debug=full"])):
-        built, fs_exe, fs_line, text = build(cruxc, work, label, *extra, source="fs_read.cx")
+        built, fs_exe, fs_line, text = build(cruxc, work, label, *extra, source="fs_read.agni")
         if expect(f"{label}: builds", built.returncode == 0 and fs_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(fs_exe)], cwd=work)
             expect(f"{label}: runs", ran.returncode == 0, f"{ran}")
@@ -335,8 +335,8 @@ def main():
                        "    return (m.len() as i32) - 1;\n}\n",
     }
     for label, body in vg5.items():
-        (work / f"{label}.cx").write_text(f"module {label};\n" + body, encoding="utf-8")
-        built, vg_exe, vg_line, text = build(cruxc, work, label, "--release", source=f"{label}.cx")
+        (work / f"{label}.agni").write_text(f"module {label};\n" + body, encoding="utf-8")
+        built, vg_exe, vg_line, text = build(cruxc, work, label, "--release", source=f"{label}.agni")
         if not expect(f"{label}: builds", built.returncode == 0 and vg_exe.is_file(), built.stdout + built.stderr):
             continue
         expect(f"{label}: runs", subprocess.run([str(vg_exe)]).returncode == 0)

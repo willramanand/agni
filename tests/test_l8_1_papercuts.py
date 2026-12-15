@@ -16,8 +16,8 @@ class L81PapercutsTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -25,7 +25,7 @@ class L81PapercutsTests(unittest.TestCase):
 
     def _run(self, args, cwd):
         return subprocess.run(
-            [str(CLYNX), *args],
+            [str(AGNI), *args],
             cwd=cwd,
             env=self.env,
             capture_output=True,
@@ -34,16 +34,16 @@ class L81PapercutsTests(unittest.TestCase):
         )
 
     def _fmt(self, text, cfg_path=None, engine=None):
-        args = ["fmt", "--stdin", "--stdin-filepath", str(self.root / "fmt_probe.cx")]
+        args = ["fmt", "--stdin", "--stdin-filepath", str(self.root / "fmt_probe.agni")]
         if cfg_path is not None:
             args.extend(["--config", str(cfg_path)])
         fmt_env = dict(self.env)
         if engine:
-            fmt_env["CLYNX_FMT_ENGINE"] = engine
+            fmt_env["AGNI_FMT_ENGINE"] = engine
         else:
-            fmt_env.pop("CLYNX_FMT_ENGINE", None)
+            fmt_env.pop("AGNI_FMT_ENGINE", None)
         return subprocess.run(
-            [str(CLYNX), *args],
+            [str(AGNI), *args],
             cwd=self.root,
             env=fmt_env,
             input=text.encode("utf-8"),
@@ -55,24 +55,24 @@ class L81PapercutsTests(unittest.TestCase):
         pkg = self.root / "target_test_pkg"
         (pkg / "src").mkdir(parents=True)
         (pkg / "tests").mkdir(parents=True)
-        manifest = pkg / "clynx.toml"
+        manifest = pkg / "agni.toml"
         manifest.write_text(
-            '[package]\nname = "target_test_pkg"\nversion = "0.1.0"\nentry = "src/lib.cx"\n',
+            '[package]\nname = "target_test_pkg"\nversion = "0.1.0"\nentry = "src/lib.agni"\n',
             encoding="utf-8",
         )
-        (pkg / "src" / "lib.cx").write_text(
+        (pkg / "src" / "lib.agni").write_text(
             "module lib;\npub fn answer(): i32 { return 42; }\nfn main(): void {}\n",
             encoding="utf-8",
         )
         # Linux-only broken test: passes host-independent `check`, fails `--target linux-amd64 --test`.
-        (pkg / "tests" / "linux_only.cx").write_text(
+        (pkg / "tests" / "linux_only.agni").write_text(
             'module linux_only;\nimport target_test_pkg;\n'
             '@target::os("linux") fn broken_on_linux(): i32 { return "bad"; }\n'
             'fn main(): i32 { return target_test_pkg::answer(); }\n',
             encoding="utf-8",
         )
 
-        # Plain check without --test ignores tests/*.cx.
+        # Plain check without --test ignores tests/*.agni.
         plain_chk = self._run(
             ["check", "--manifest-path", str(manifest), "--target", "linux-x64"], pkg
         )
@@ -95,7 +95,7 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertNotEqual(linux_chk.returncode, 0, linux_chk.stdout + linux_chk.stderr)
         linux_report = json.loads(linux_chk.stdout)
         self.assertTrue(linux_report["tests"])
-        self.assertTrue(any("linux_only.cx" in t["path"] and t["exit_code"] != 0 for t in linux_report["tests"]))
+        self.assertTrue(any("linux_only.agni" in t["path"] and t["exit_code"] != 0 for t in linux_report["tests"]))
 
         # Windows target skips @target::os("linux") test body cleanly.
         win_chk = self._run(
@@ -105,7 +105,7 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertEqual(win_chk.returncode, 0, win_chk.stdout + win_chk.stderr)
 
         # Always-active broken test fails even on host target.
-        (pkg / "tests" / "bad_host.cx").write_text(
+        (pkg / "tests" / "bad_host.agni").write_text(
             'module bad_host;\nimport target_test_pkg;\n'
             'fn main(): i32 { return "not_an_i32"; }\n',
             encoding="utf-8",
@@ -118,11 +118,11 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertIn("E0102", host_fail.stdout + host_fail.stderr)
 
         # Fix tests -> both targets pass `--test`.
-        (pkg / "tests" / "linux_only.cx").write_text(
+        (pkg / "tests" / "linux_only.agni").write_text(
             "module linux_only;\nimport target_test_pkg;\nfn main(): i32 { return target_test_pkg::answer(); }\n",
             encoding="utf-8",
         )
-        (pkg / "tests" / "bad_host.cx").write_text(
+        (pkg / "tests" / "bad_host.agni").write_text(
             "module bad_host;\nimport target_test_pkg;\nfn main(): i32 { return target_test_pkg::answer(); }\n",
             encoding="utf-8",
         )
@@ -134,17 +134,17 @@ class L81PapercutsTests(unittest.TestCase):
         pkg = self.root / "lint_pkg"
         (pkg / "src").mkdir(parents=True)
         (pkg / "tests").mkdir(parents=True)
-        manifest = pkg / "clynx.toml"
+        manifest = pkg / "agni.toml"
         manifest.write_text(
-            '[package]\nname = "lint_pkg"\nversion = "0.1.0"\nentry = "src/lib.cx"\n',
+            '[package]\nname = "lint_pkg"\nversion = "0.1.0"\nentry = "src/lib.agni"\n',
             encoding="utf-8",
         )
-        (pkg / "src" / "lib.cx").write_text(
+        (pkg / "src" / "lib.agni").write_text(
             "module lib;\npub fn clean(): i32 { return 7; }\nfn main(): void {}\n",
             encoding="utf-8",
         )
-        # Counting C-style for-loop triggers lint W0920 inside tests/*.cx.
-        (pkg / "tests" / "lint_issue.cx").write_text(
+        # Counting C-style for-loop triggers lint W0920 inside tests/*.agni.
+        (pkg / "tests" / "lint_issue.agni").write_text(
             "module lint_issue;\nimport lint_pkg;\n"
             "fn main(): i32 {\n"
             "    var total: i32 = 0;\n"
@@ -162,16 +162,16 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertEqual(chk_lint.returncode, 0, chk_lint.stdout + chk_lint.stderr)
         data = json.loads(chk_lint.stdout)
         self.assertTrue(
-            any("lint_issue.cx" in t["path"] and "W0920" in t["compiler_report_json"] for t in data["tests"]),
+            any("lint_issue.agni" in t["path"] and "W0920" in t["compiler_report_json"] for t in data["tests"]),
             data,
         )
 
-        # `clynx lint --deny-warnings` surfaces test violations and fails nonzero.
+        # `agni lint --deny-warnings` surfaces test violations and fails nonzero.
         cmd_lint_deny = self._run(
             ["lint", "--manifest-path", str(manifest), "--deny-warnings"], pkg
         )
         self.assertNotEqual(cmd_lint_deny.returncode, 0, cmd_lint_deny.stdout + cmd_lint_deny.stderr)
-        self.assertIn("lint_issue.cx", cmd_lint_deny.stdout + cmd_lint_deny.stderr)
+        self.assertIn("lint_issue.agni", cmd_lint_deny.stdout + cmd_lint_deny.stderr)
 
         chk_deny = self._run(
             ["check", "--manifest-path", str(manifest), "--lint", "--deny-warnings"], pkg
@@ -223,7 +223,7 @@ class L81PapercutsTests(unittest.TestCase):
                         self.assertEqual(pcx.stdout, p1.stdout, ("parity", width, wrap, commas, idx))
 
     def test_lockfile_line_endings_are_canonical_lf_and_idempotent(self):
-        # Package with a local path dependency so clynx.lock has full package rows.
+        # Package with a local path dependency so agni.lock has full package rows.
         dep = self.root / "dep_pkg"
         res_new_dep = self._run(["new", str(dep), "--lib"], self.root)
         self.assertEqual(res_new_dep.returncode, 0, res_new_dep.stdout + res_new_dep.stderr)
@@ -235,7 +235,7 @@ class L81PapercutsTests(unittest.TestCase):
         add_res = self._run(["add", "dep", "--path", str(dep)], app)
         self.assertEqual(add_res.returncode, 0, add_res.stdout + add_res.stderr)
 
-        lock = app / "clynx.lock"
+        lock = app / "agni.lock"
         self.assertTrue(lock.exists())
         initial_bytes = lock.read_bytes()
         self.assertIn(b"\n", initial_bytes)
@@ -248,7 +248,7 @@ class L81PapercutsTests(unittest.TestCase):
             self.assertEqual(lock.read_bytes(), initial_bytes)
             self.assertNotIn(b"\r", lock.read_bytes())
 
-        # Poison clynx.lock with CRLF -> `clynx fetch` normalizes back to canonical LF cleanly.
+        # Poison agni.lock with CRLF -> `agni fetch` normalizes back to canonical LF cleanly.
         crlf_bytes = initial_bytes.replace(b"\n", b"\r\n")
         self.assertIn(b"\r\n", crlf_bytes)
         lock.write_bytes(crlf_bytes)
@@ -258,8 +258,8 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertNotIn(b"\r", lock.read_bytes())
 
     def test_slice_eq_generic_inference(self):
-        clynxc = CLYNX.with_name("clynxc.exe" if os.name == "nt" else "clynxc")
-        src = self.root / "slice_eq_infer.cx"
+        agnic = AGNI.with_name("agnic.exe" if os.name == "nt" else "agnic")
+        src = self.root / "slice_eq_infer.agni"
         src.write_text(
             """module main;
 import std::collection::ArrayList;
@@ -287,7 +287,7 @@ fn main(): i32 {
             encoding="utf-8",
         )
         res = subprocess.run(
-            [str(clynxc), "run", str(src)],
+            [str(agnic), "run", str(src)],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -297,9 +297,9 @@ fn main(): i32 {
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_u8_ascii_import_rule(self):
-        clynxc = CLYNX.with_name("clynxc.exe" if os.name == "nt" else "clynxc")
+        agnic = AGNI.with_name("agnic.exe" if os.name == "nt" else "agnic")
         for idx, imp in enumerate(("std::string::ascii", "std::string", "std::string::StringView")):
-            src = self.root / f"u8_ascii_ok_{idx}.cx"
+            src = self.root / f"u8_ascii_ok_{idx}.agni"
             src.write_text(
                 f"""module main;
 import {imp};
@@ -316,7 +316,7 @@ fn main(): i32 {{
                 encoding="utf-8",
             )
             res = subprocess.run(
-                [str(clynxc), "run", str(src)],
+                [str(agnic), "run", str(src)],
                 cwd=self.root,
                 env=self.env,
                 capture_output=True,
@@ -325,13 +325,13 @@ fn main(): i32 {{
             )
             self.assertEqual(res.returncode, 0, (imp, res.stdout + res.stderr))
 
-        no_imp = self.root / "u8_ascii_missing_import.cx"
+        no_imp = self.root / "u8_ascii_missing_import.agni"
         no_imp.write_text(
             "module main;\nfn main(): i32 { return if (b'7'.is_ascii_digit()) { 0 } else { 1 }; }\n",
             encoding="utf-8",
         )
         chk = subprocess.run(
-            [str(clynxc), "check", str(no_imp), "--format", "json"],
+            [str(agnic), "check", str(no_imp), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -343,5 +343,5 @@ fn main(): i32 {{
 
 
 if __name__ == "__main__":
-    CLYNX = Path(sys.argv.pop(1)).resolve(strict=True)
+    AGNI = Path(sys.argv.pop(1)).resolve(strict=True)
     unittest.main()

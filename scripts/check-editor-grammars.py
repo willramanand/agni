@@ -4,7 +4,7 @@
 Tree-sitter (editors/tree-sitter-crux): every source must parse without ERROR or MISSING
 nodes. Corpus:
 
-* gate: examples/**/*.cx, tests/formatter/*.cx, accepted-program fixtures extracted
+* gate: examples/**/*.agni, tests/formatter/*.agni, accepted-program fixtures extracted
   from tests/test_compiler.py (string literals passed to the native/resources helpers in
   tests that never call reject), and the valid cases of docs/*_cases.json (archived
   syntax converted through tests/legacy_syntax.canonical_source).
@@ -216,7 +216,7 @@ def json_case_fixtures() -> list[tuple[str, str]]:
             if case.get("expected", {}).get("status") not in VALID_CASE_STATUSES:
                 continue
             for name, text in case.get("files", {}).items():
-                if name.endswith((".crn", ".cx")):
+                if name.endswith((".crn", ".cx", ".agni")):
                     label = f"docs/{document.name}::{case['id']}/{name}"
                     fixtures.append((label, canonical_source(text)))
     return fixtures
@@ -319,7 +319,7 @@ def main() -> int:
     binary = tree_sitter_binary()
     if args.vscode:
         textmate_setup()
-    files_gate = sorted(ROOT.glob("examples/**/*.cx")) + sorted(TESTS.glob("formatter/*.cx"))
+    files_gate = sorted(ROOT.glob("examples/**/*.agni")) + sorted(TESTS.glob("formatter/*.agni"))
     files_gate += [p.resolve() for p in args.extra]
     extracted_gate, extracted_report = compiler_test_fixtures()
     extracted_gate += json_case_fixtures()
@@ -333,7 +333,7 @@ def main() -> int:
             if not MODULE_HEADER.match(text):
                 # Test helpers prepend a module header (e.g. `resources`); so do we.
                 text = "module fixture; " + text
-            path = work / f"{kind}_{number:04}.cx"
+            path = work / f"{kind}_{number:04}.agni"
             path.write_text(text, encoding="utf-8", newline="\n")
             labels[path.resolve()] = label
             paths.append(path)

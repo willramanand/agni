@@ -25,8 +25,8 @@ def alternate_compiler(source, destination, build_id):
 
 
 def daemon_environment(name):
-    env = {**os.environ, "CLYNX_DAEMON_ID": name, "CLYNX_DAEMON_IDLE_SECS": "60",
-           "CRUX_INTERNAL_BORROW_SMALL": "", "CLYNX_DAEMON_SOCKET": "", "CRUX_DAEMON_SOCKET": ""}
-    for key in ("CLYNX_COMPILER", "CRUX_COMPILER"):
+    env = {**os.environ, "AGNI_DAEMON_ID": name, "AGNI_DAEMON_IDLE_SECS": "60",
+           "CRUX_INTERNAL_BORROW_SMALL": "", "AGNI_DAEMON_SOCKET": "", "CRUX_DAEMON_SOCKET": ""}
+    for key in ("AGNI_COMPILER", "CRUX_COMPILER"):
         env.pop(key, None)
     return env

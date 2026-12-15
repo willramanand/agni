@@ -1,6 +1,6 @@
 """Snapshot the LLVM IR the compiler emits for a fixture corpus, and diff two snapshots.
 
-  freeze SUITE_RUN CORPUS     copy every */main.cx fixture dir left by a test_compiler.py run
+  freeze SUITE_RUN CORPUS     copy every */main.agni fixture dir left by a test_compiler.py run
   snapshot COMPILER CORPUS OUT  build each fixture (plain + --trace-resources), keep its IR
                                 (the ir/<cgu>.ll texts concatenated in CGU order, P1c D35)
   diff A B [--normalize-prologue] [--normalize-host]
@@ -28,14 +28,14 @@ MODES = {"plain": [], "trace": ["--trace-resources"]}
 
 
 def fixtures(corpus):
-    return sorted(path.parent for path in corpus.rglob("main.cx") if ".crux" not in path.parent.parts)
+    return sorted(path.parent for path in corpus.rglob("main.agni") if ".crux" not in path.parent.parts)
 
 
 def freeze(args):
     source, corpus = args.suite_run.resolve(), args.corpus.resolve()
     if corpus.exists():
         sys.exit(f"{corpus} exists; choose a new corpus directory")
-    # Fixture dirs may nest modules (and further main.cx files); copy each top-level dir whole.
+    # Fixture dirs may nest modules (and further main.agni files); copy each top-level dir whole.
     for folder in sorted(source.iterdir()):
         if folder.is_dir() and folder.name != ".crux":
             shutil.copytree(folder, corpus / folder.name,
@@ -48,7 +48,7 @@ def build(compiler, corpus, out, folder, mode):
     work = out / "work" / mode / name
     work.mkdir(parents=True, exist_ok=True)
     binary = work / ("program.exe" if os.name == "nt" else "program")
-    command = [str(compiler), "build", str(folder / "main.cx"), "-o", str(binary), "--format", "json",
+    command = [str(compiler), "build", str(folder / "main.agni"), "-o", str(binary), "--format", "json",
                "--cache-root", str(work / "cache"), "--emit-llvm", *MODES[mode]]
     try:
         run = subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8",

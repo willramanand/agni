@@ -13,7 +13,7 @@ STDLIB = ROOT / "stdlib" / "std"
 
 
 def _default_compiler() -> Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -31,8 +31,8 @@ class L103TaskCxTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -49,7 +49,7 @@ class L103TaskCxTests(unittest.TestCase):
         )
 
     def build_and_run(self, source: str, expected_exit: int = 0):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))
@@ -226,7 +226,7 @@ fn main(): i32 {
         )
 
         # Negative test: std::context::Context is rejected where task::Cx is required, and vice versa.
-        bad = self.root / "bad_mismatch.cx"
+        bad = self.root / "bad_mismatch.agni"
         bad.write_text(
             """module main;
 import std::context::Context;
@@ -246,7 +246,7 @@ fn main(): i32 { return 0; }
         res = self.invoke("check", "-j", "1", str(bad), "--cache-root", str(self.root / "cache"))
         self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
 
-        old_name = self.root / "old_name.cx"
+        old_name = self.root / "old_name.agni"
         old_name.write_text(
             """module main;
 import std::task::Context;
@@ -259,19 +259,19 @@ fn main(): i32 { return 0; }
 
     def test_stdlib_checks_across_windows_and_linux(self):
         modules = [
-            STDLIB / "task.cx",
-            STDLIB / "task" / "waker.cx",
-            STDLIB / "task" / "poll.cx",
-            STDLIB / "task" / "reactor.cx",
-            STDLIB / "task" / "local.cx",
-            STDLIB / "task" / "timer.cx",
-            STDLIB / "context.cx",
-            STDLIB / "net" / "async_tcp.cx",
-            STDLIB / "net" / "async_tls.cx",
+            STDLIB / "task.agni",
+            STDLIB / "task" / "waker.agni",
+            STDLIB / "task" / "poll.agni",
+            STDLIB / "task" / "reactor.agni",
+            STDLIB / "task" / "local.agni",
+            STDLIB / "task" / "timer.agni",
+            STDLIB / "context.agni",
+            STDLIB / "net" / "async_tcp.agni",
+            STDLIB / "net" / "async_tls.agni",
         ]
         for target in ("windows-x64", "linux-x64"):
             cache_dir = self.root / f"std-cache-{target}"
-            env = dict(self.env, CLYNX_STD_CACHE=str(cache_dir))
+            env = dict(self.env, AGNI_STD_CACHE=str(cache_dir))
             for mod in modules:
                 with self.subTest(target=target, module=mod.name):
                     res = subprocess.run(

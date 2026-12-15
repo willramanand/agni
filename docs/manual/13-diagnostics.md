@@ -3,9 +3,38 @@
 Codes have a letter and four digits. Compile errors use `E`, warnings use `W`, runtime traps use `P`
 and formatter safety checks use `F`. Match on the code because message text can change between versions.
 
+## Mental Model
+
+Crux treats diagnostics as **structured stage reports**, not unstructured compiler prose. Every `check`,
+`build`, or `run` walks the program through ordered gates:
+
+```text
+  [1. syntax] ──► [2. types] ──► [3. ownership] ──► [4. code_generation] ──► [5. link / panics / docs]
+```
+
+- **Prefix families:**
+  - `E0xxx`: compile-time errors (`E00xx` lex/parse/CLI, `E01xx` names/types/targets, `E02xx` ownership/borrows/linearity, `E03xx` results/patterns, `E04xx` interfaces, `E05xx` constants, `E06xx` C ABI, `E07xx` doc-check errors, `E08xx` annotations/unsafe/SIMD/atomics/variadics, `E09xx` unsupported/analysis limits/labels/async).
+  - `E9xxx`: host, file, object-emission, linker, or internal compiler errors.
+  - `W0xxx`: non-fatal warnings (`W07xx` doc-check warnings, `W09xx` opt-in `--lint` and capability warnings).
+  - `P00xx`: runtime panic traps printed to stderr (exit code 3) in both debug and release builds.
+  - `F0001`: formatter (`crux fmt`) round-trip verification refusal (leaves the file untouched).
+  - `PKGxxxx` / `FMTxxxx`: project-tool (`crux` / `agni`) manifest/lockfile/build errors and formatter messages.
+- **How to read the three diagnostic kinds (1.2 / `--diagnostic-style=plain|rich`):**
+  - `[rule violation]` (`"kind": "proven"`): the compiler proved a language rule or contract was broken (e.g., type mismatch, use-after-move, `unsafe fn` called without `unsafe { }`).
+  - `[analysis limit]` (`"kind": "conservative"`): the compiler could not construct a safety proof across all control-flow paths or through a nested indirection (for example, a borrow that may conflict on one incoming branch, or an opaque array of references). Simplifying control flow or naming an intermediate owner usually resolves it.
+  - `[unsupported feature]` (`"kind": "unsupported"`): the construct falls outside the compiler's implemented surface (such as linking a non-host target binary without `--emit-obj`).
+- **Two CLI families (`crux`/`cruxc` and `agni`/`agnic`):** Both names invoke the exact same compiler/project tool and share the same diagnostic codes, schemas, and `explain <CODE>` lookup.
+
+## Why This Design
+
+1. **Code-first identity (`E0xxx`):** Wording improves over time to give clearer hints and concrete fixes. Relying on stable four-digit codes keeps editor extensions, CI scripts, and `expect-error=...` tests immune to prose edits.
+2. **Stage gating avoids cascading noise:** When a function fails type checking, running borrow checking on half-typed expressions would produce misleading ownership errors. Skipping `ownership` on ill-typed functions—while still recovering across declarations to report independent errors—keeps diagnostics actionable.
+3. **Dual-coordinate spans and SHA-256-guarded edits:** JSON diagnostics include *both* 1-based line/character columns (`start_line`/`start_column`) for human displays and raw UTF-8 byte offsets (`start_byte`/`end_byte`) plus `original_sha256` on every `fixes[]` edit. Automated tools never corrupt multi-byte UTF-8 files or apply patches to modified files.
+4. **Opt-in 1.2 structured facts (`dependentRequired`):** Existing tooling targeting schema `"1.1"` continues to receive compact reports. Tools opting into `--diagnostics-version 1.2` receive `kind`, `rule`, `attempted`, and `origin` as an atomic quartet (`dependentRequired` in `docs/diagnostics-1.2.schema.json`), separating proven errors from conservative analysis limits and classifying automated edits as `"machine_applicable"` vs `"requires_review"`.
+
 ## The human format
 
-Run `clynxc check FILE --diagnostic-style=plain` for compact location lines
+Run `agnic check FILE --diagnostic-style=plain` for compact location lines
 with explanations. Use `--diagnostic-style=rich` for source excerpts. Both
 styles show the locations behind a decision and the next step when the
 compiler has that information. Read `[rule violation]` as an established
@@ -13,15 +42,15 @@ conflict with a rule or contract. Read `[analysis limit]` as a missing
 proof, including possible conflicts across branches. An
 `[unsupported feature]` needs an alternative the compiler implements.
 
-The project commands `clynx check` and `clynx build` accept the same flag.
-`CLYNX_DIAGNOSTIC_STYLE` sets a default for both tools. Without an override
+The project commands `agni check` and `agni build` accept the same flag.
+`AGNI_DIAGNOSTIC_STYLE` sets a default for both tools. Without an override
 or forced color, `auto` selects rich output in a terminal and short output
 when redirected. Use `--diagnostic-style=short` for the original compact
-format below. Run `clynx explain E0202` to see an example and manual links.
+format below. Run `agni explain E0202` to see an example and manual links.
 
 ```text
-main.cx:14:16: error E0202: access conflicts with exclusive loan at 13:16
-main.cx:13:16: note: exclusive loan taken here
+main.agni:14:16: error E0202: access conflicts with exclusive loan at 13:16
+main.agni:13:16: note: exclusive loan taken here
 ```
 
 - `file:line:col` is 1-based; columns count characters, not bytes (`é` is one column). Editors that understand
@@ -80,7 +109,7 @@ schema `docs/diagnostics.schema.json`):
 {"schema_version":"1.1","command":"check","status":"error","target":"windows-x64",
  "checks":{"syntax":"passed","types":"passed","ownership":"failed"},
  "diagnostics":[{"code":"E0202","severity":"error","message":"access conflicts with exclusive loan at 13:16",
-   "primary_span":{"file":"main.cx","start_line":14,"start_column":16,"end_line":14,"end_column":28,...},
+   "primary_span":{"file":"main.agni","start_line":14,"start_column":16,"end_line":14,"end_column":28,...},
    "related":[{"message":"exclusive loan taken here","span":{...}}],"notes":[],"fixes":[]}]}
 ```
 
@@ -126,12 +155,22 @@ For E0830 or E0601 the editor can offer to enclose a statement in
 An unsafe block alone cannot make a forbidden pointer operator or a safe
 reference to C storage valid.
 
+| Field (`1.1` / `1.2`) | Where | Meaning |
+|---|---|---|
+| `schema_version` | Top-level | `"1.1"` (default) or `"1.2"` (`--diagnostics-version 1.2`) |
+| `language_version`, `compiler_version` | Top-level | Compiler and language version strings |
+| `command`, `status`, `target` | Top-level | `"check"`/`"build"`, `"success"`/`"error"`/`"unsupported"`, profile name |
+| `checks` | Top-level | Stage statuses (`syntax`, `types`, `ownership`, optional `code_generation`, `link`, `panics`, `docs`) |
+| `primary_span`, `related[]` | Per diagnostic | 1-based char line/column + UTF-8 byte range (`start_byte`..`end_byte`) |
+| `fixes[]` | Per diagnostic | `title`, `applicability` (`machine_applicable` \| `requires_review`), `edits[]` with `original_sha256` |
+| `kind`, `rule`, `attempted`, `origin[]` | `1.2` only | Atomic quartet (`proven`/`conservative`/`unsupported`/`config`, rule slug, op/place, origin spans) |
+
 ## Runtime traps
 
 A failed runtime check prints `file:line:col: PXXXX: category` to stderr and the process exits with code 3:
 
 ```text
-main.cx:4:18: P0001: integer overflow
+main.agni:4:18: P0001: integer overflow
 ```
 
 The path is relative to the module root, so binaries embed no absolute source path. Traps fire in debug and
@@ -250,7 +289,7 @@ declare it; a statement in the type's own module is refused too (list it on the 
 statement into the interface's module. The method below is written `pub` (see `E0417`), so only the coherence
 rule fires.
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometry;
 
 pub interface Shape {
@@ -258,7 +297,7 @@ pub interface Shape {
 }
 ```
 
-```crux file=shapes/square.cx
+```crux file=shapes/square.agni
 module shapes::square;
 
 pub struct Square {
@@ -266,7 +305,7 @@ pub struct Square {
 }
 ```
 
-```crux expect-error=E0415 file=main.cx
+```crux expect-error=E0415 file=main.agni
 module diagnostics::coherence;
 
 import shapes::geometry;
@@ -441,6 +480,45 @@ because `E07xx` belongs to the doc check, which uses `E0700`, `E0702`, `E0704`, 
 promotes `W0701` (D723). `E0701` (the old `impl I for T { .. }` block) is retired (SA.11): that spelling is
 a syntax error with a note naming `struct T impl I`.
 
+## Coming from C, C++, and Rust
+
+| Concept | GCC / Clang (C / C++) | Rust (`rustc` / `cargo`) | Crux (`cruxc` / `agni`) |
+|---|---|---|---|
+| Machine-readable output | `-fdiagnostics-format=json` | `--error-format=json` | `--format json` (`1.1` default, `--diagnostics-version 1.2`) |
+| Code lookup | `-W<name>` flags (no unified code) | `rustc --explain E0xxx` | `crux explain E0xxx` / `agni explain E0xxx` |
+| Proven vs heuristic split | N/A | N/A (prose-based) | `kind`: `"proven"` vs `"conservative"` (`[analysis limit]`) |
+| Safe auto-fix markers | Fix-it hints | `MachineApplicable` vs `MaybeIncorrect` | `machine_applicable` vs `requires_review` + `original_sha256` |
+| Doc-comment validation | `-Wdocumentation` (Clang) | `rustdoc` / `missing_docs` lint | `--doc-check` (`W07xx`; strict errors in `--std-root`) |
+| Extra code quality checks | `-Wall -Wextra` / `clang-tidy` | `cargo clippy` | `--lint` (`W09xx`) |
+| Integer/bounds failures | Undefined behavior (or UBSan) | Panic in debug, wrap in release | `P0001`–`P0012` traps in **both** debug and release |
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+1. **Fixing one error can reveal new errors from later stages.**
+   Because `types` stops on the first error inside each function body and `ownership` does not run at all unless `types` passes (`ownership: "not_run"`), a file with one `E0102` type mismatch hides any `E0201`/`E0202` borrow errors inside the same or dependent functions. Similarly, `--format json` reports `"types": "partial"` when the parser recovered from syntax errors: it checked the declarations that parsed, and skipped `ownership`.
+2. **Columns count Unicode scalar characters; byte ranges count UTF-8 bytes.**
+   Human formats display 1-based character columns (`é` is 1 column), which matches editor cursor positions. Machine edits in `fixes[]`, however, carry `start_byte` / `end_byte` and `original_sha256` over the raw UTF-8 bytes. Never apply `fixes[]` using character offsets on non-ASCII source files.
+3. **Doc-check warnings escalate to errors under `--std-root`.**
+   Outside `std`, `--doc-check` reports missing doc comments (`W0700`) and unknown doc tags as non-fatal warnings, while broken `@param` (`E0702`), `@fails` (`E0704`), and `{@link}` (`E0705`) references are always errors. Inside `--std-root`, missing docs (`E0700`) and unknown tags (`E0707`) become hard errors, whereas a detached `///` block (`W0701`) stays a warning everywhere.
+4. **Never blindly accept `"requires_review"` edits.**
+   Unlike mechanical cleanups (such as prefixing an unused local with `_` or removing a redundant `from` clause), `1.2` fixes for `E0205` (`take(move x)`), `E0301` (`try` vs `discard`), and `E0830` / `E0601` (`unsafe { ... }`) alter ownership, error propagation, or safety invariants. Check the safety contract before applying them.
+5. **Opt-in checks are not run by bare `cruxc check`.**
+   A clean `cruxc check` proves syntax, types, and ownership for the **host** target only. Cross-target issues (`--target`), lint warnings (`--lint`), doc-comment errors (`--doc-check`), and panic-freedom proofs (`--deny-panic-from`) require their respective flags.
+6. **Intentionality comments silence opt-in lints without suppressing real checks.**
+   When `--lint` flags an unused local/parameter, unreachable code after a diverging statement, or a narrowing `as` cast, adding a brief comment explaining the intent (or prefixing `_` for unused bindings) satisfies the lint cleanly.
+
+```crux expect-error=E0202
+module diagnostics::stage_order;
+
+fn main(): i32 {
+    var x = 10;
+    let r = &x;
+    x = 20;
+    discard r;
+    return x;
+}
+```
+
 ## Code index
 
 The diagnostic registry supplies this table and the explanations in the editor and project tool.
@@ -496,7 +574,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0213` | generic parameter does not admit borrowed arguments (declare `<ref T>`) | [6](06-borrowing.md), [14](14-unsafe-raw-memory.md) |
 | `E0301` | unhandled result | [9](09-errors.md) |
 | `E0302` | `try` outside a matching fallible function | [9](09-errors.md) |
-| `E0303` | fallible deferred call | [7](07-cleanup.md) |
+| `E0303` | `try` inside a `defer` (bare fallible calls in `defer` require handling or `discard` via `E0301`) | [7](07-cleanup.md) |
 | `E0304` | two `wraps` variants for one type, or a type-parameter wrap that is not the sole one | [9](09-errors.md) |
 | `E0305` | wrap of an optional / reference / result, or a wrap chain (one step only) | [9](09-errors.md) |
 | `E0310` | non-exhaustive `match` (enum variants, integer / char values) | [8](08-optionals-enums.md) |

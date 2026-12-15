@@ -16,10 +16,10 @@ export function Card({
   return (
     <div
       className={`rounded-xl bg-surface-elevated ${
-        accent ? "clynx-gradient-border" : "border border-border-subtle"
+        accent ? "agni-gradient-border" : "border border-border-subtle"
       } ${
         interactive
-          ? "transition duration-150 hover:-translate-y-0.5 hover:border-clynx-violet/60 hover:shadow-lg hover:shadow-clynx-violet/10"
+          ? "transition duration-150 hover:-translate-y-0.5 hover:border-agni-orange/60 hover:shadow-lg hover:shadow-agni-orange/10"
           : ""
       } ${className}`}
     >

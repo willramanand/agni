@@ -86,7 +86,7 @@ def main() -> int:
     cruxc, work = sys.argv[1], Path(sys.argv[2])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    source, cache, timing = work / "fuzz.cx", work / "cache", work / "timing.json"
+    source, cache, timing = work / "fuzz.agni", work / "cache", work / "timing.json"
     source.write_text(SOURCE, encoding="utf-8")
     suffix = ".exe" if WINDOWS else ""
     failures = []
@@ -141,7 +141,7 @@ def main() -> int:
         planted.write_bytes(b"FUZ")
         found = subprocess.run([str(exe), str(planted)], capture_output=True, text=True, timeout=120,
                                cwd=work)
-        check(found.returncode != 0 and "P0001" in found.stderr and "fuzz.cx:9" in found.stderr,
+        check(found.returncode != 0 and "P0001" in found.stderr and "fuzz.agni:9" in found.stderr,
               f"{fuzz_set}: planted input not a P0001 finding: exit {found.returncode}: {found.stderr[-2000:]}")
         clean = work / "clean"
         clean.write_bytes(b"FUX")
@@ -155,13 +155,13 @@ def main() -> int:
     # into a discarded section (Linux link error). Plain `address` and every fuzzer set.
     multi = work / "multi"
     multi.mkdir()
-    (multi / "multi.cx").write_text(MULTI_MAIN, encoding="utf-8")
-    (multi / "helper.cx").write_text(MULTI_HELPER, encoding="utf-8")
+    (multi / "multi.agni").write_text(MULTI_MAIN, encoding="utf-8")
+    (multi / "helper.agni").write_text(MULTI_HELPER, encoding="utf-8")
     for multi_set in (["address"] if "address" in caps["sanitizers"] else []) + sets:
         fuzzing = "fuzzer" in multi_set
         exe = work / f"multi-{multi_set.replace(',', '-')}{suffix}"
         flags = [f"--sanitize={multi_set}", "--debug=lines"] + (["--fuzz-target=parse"] if fuzzing else [])
-        result = cruxc_run("build", str(multi / "multi.cx"), "-o", str(exe), "--cache-root", str(cache / "multi"),
+        result = cruxc_run("build", str(multi / "multi.agni"), "-o", str(exe), "--cache-root", str(cache / "multi"),
                            "--format", "json", *flags)
         check(result.returncode == 0, f"two modules, {multi_set}: build failed: {result.stdout}{result.stderr}")
         if result.returncode != 0:

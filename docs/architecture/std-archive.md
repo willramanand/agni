@@ -2,9 +2,9 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/hash.cx` (`crc32` / `Crc32`), `stdlib/std/compress/gzip.cx` (`raw_deflate_*`),
-`stdlib/std/archive.cx` facade, and `stdlib/std/archive/{error,path,tar,zip}.cx`.
-Follows Clynx stdlib idioms (`fails`/`try`, `ref struct` borrows, `<ref T: Text>` / `<ref P: PathLike>`
+Scope: `stdlib/std/hash.agni` (`crc32` / `Crc32`), `stdlib/std/compress/gzip.agni` (`raw_deflate_*`),
+`stdlib/std/archive.agni` facade, and `stdlib/std/archive/{error,path,tar,zip}.agni`.
+Follows Agni stdlib idioms (`fails`/`try`, `ref struct` borrows, `<ref T: Text>` / `<ref P: PathLike>`
 parameters, `std::io::{Read, Write, Seek}` streaming, `Eq` + `fmt::Describe` errors, and
 pay-for-what-you-use linkage so `std::hash` stays `Layer: core` and `std::archive::tar` links zero
 `zlib-ng`).
@@ -14,14 +14,14 @@ pay-for-what-you-use linkage so `std::hash` stays `Layer: core` and `std::archiv
 ## 1. Module Structure & Pay-For-What-You-Use
 
 ```
-stdlib/std/hash.cx               # re-exports `crc32`, `Crc32` (satisfies V32; Layer: core)
-stdlib/std/hash/crc32.cx         # IEEE 802.3 CRC-32 slicing-by-8 implementation (Layer: core)
-stdlib/std/compress/gzip.cx      # adds `raw_deflate_compress` / `raw_deflate_decompress` (wbits = -15; Layer: os)
-stdlib/std/archive.cx            # facade: re-exports shared types, tar/zip readers & writers, + tar.gz helpers (Layer: os)
-stdlib/std/archive/error.cx      # ArchiveError, ArchiveErrorKind, ArchiveLimits, EntryKind, ExtractOptions (Layer: os)
-stdlib/std/archive/path.cx       # validate_archive_path, safe path normalization, symlink/parent confinement (Layer: os)
-stdlib/std/archive/tar.cx        # USTAR + PAX TarReader<ref R: io::Read>, TarWriter<ref W: io::Write>, TarEntry (Layer: os; no zlib-ng)
-stdlib/std/archive/zip.cx        # ZipReader<ref R: io::Read + io::Seek>, ZipWriter<ref W: io::Write>, ZipEntry (Layer: os)
+stdlib/std/hash.agni               # re-exports `crc32`, `Crc32` (satisfies V32; Layer: core)
+stdlib/std/hash/crc32.agni         # IEEE 802.3 CRC-32 slicing-by-8 implementation (Layer: core)
+stdlib/std/compress/gzip.agni      # adds `raw_deflate_compress` / `raw_deflate_decompress` (wbits = -15; Layer: os)
+stdlib/std/archive.agni            # facade: re-exports shared types, tar/zip readers & writers, + tar.gz helpers (Layer: os)
+stdlib/std/archive/error.agni      # ArchiveError, ArchiveErrorKind, ArchiveLimits, EntryKind, ExtractOptions (Layer: os)
+stdlib/std/archive/path.agni       # validate_archive_path, safe path normalization, symlink/parent confinement (Layer: os)
+stdlib/std/archive/tar.agni        # USTAR + PAX TarReader<ref R: io::Read>, TarWriter<ref W: io::Write>, TarEntry (Layer: os; no zlib-ng)
+stdlib/std/archive/zip.agni        # ZipReader<ref R: io::Read + io::Seek>, ZipWriter<ref W: io::Write>, ZipEntry (Layer: os)
 ```
 
 ### Linkage Isolation
@@ -40,7 +40,7 @@ stdlib/std/archive/zip.cx        # ZipReader<ref R: io::Read + io::Seek>, ZipWri
 IEEE 802.3 CRC-32 (polynomial `0x04C11DB7`, reflected `0xEDB88320`, initial state `0xFFFFFFFF`,
 final XOR `0xFFFFFFFF`):
 - Reference vector: `crc32("".bytes()) == 0x00000000`, `crc32("123456789".bytes()) == 0xCBF43926`.
-- Uses a static 8x256 `const` lookup table (slicing-by-8) in pure Clynx for multi-GiB/s throughput
+- Uses a static 8x256 `const` lookup table (slicing-by-8) in pure Agni for multi-GiB/s throughput
   on bulk payloads without C FFI.
 
 ```crux
@@ -65,7 +65,7 @@ pub fn crc32(bytes: Slice<u8>): u32
 
 ## 3. `std::compress::gzip` Raw Deflate Helpers
 
-Over existing `compress_with_wbits` / `decompress_with_wbits` in `stdlib/std/compress/gzip.cx`:
+Over existing `compress_with_wbits` / `decompress_with_wbits` in `stdlib/std/compress/gzip.agni`:
 
 ```crux
 const RAW_DEFLATE_WBITS: i32 = -15;

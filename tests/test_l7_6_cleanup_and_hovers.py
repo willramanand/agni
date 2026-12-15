@@ -12,8 +12,8 @@ from urllib.parse import quote
 
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CRUXC = ROOT / "build-release" / ("clynxc.exe" if os.name == "nt" else "clynxc")
-DEFAULT_CRUX = ROOT / "build-release" / ("clynx.exe" if os.name == "nt" else "clynx")
+DEFAULT_CRUXC = ROOT / "build-release" / ("agnic.exe" if os.name == "nt" else "agnic")
+DEFAULT_CRUX = ROOT / "build-release" / ("agni.exe" if os.name == "nt" else "agni")
 
 
 def uri(path: Path) -> str:
@@ -157,13 +157,13 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             cls.tmp.cleanup()
 
     def run_cruxc(self, *args):
-        env = dict(os.environ, CLYNX_STD_CACHE="off", CLYNX_DAEMON="off")
+        env = dict(os.environ, AGNI_STD_CACHE="off", AGNI_DAEMON="off")
         return subprocess.run([str(self.cruxc), *args], capture_output=True, text=True, timeout=60, env=env)
 
     def write_case(self, name: str, source: str) -> Path:
         d = Path(self.tmp.name) / name
         d.mkdir(parents=True, exist_ok=True)
-        p = d / "main.cx"
+        p = d / "main.agni"
         p.write_text(source, encoding="utf-8")
         return p
 
@@ -587,7 +587,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "    return heap_obj.val + cv;\n"
             "}\n"
         )
-        main_path = Path(self.tmp.name) / "lsp_hover" / "main.cx"
+        main_path = Path(self.tmp.name) / "lsp_hover" / "main.agni"
         main_path.parent.mkdir(parents=True, exist_ok=True)
         main_path.write_text(text, encoding="utf-8")
 

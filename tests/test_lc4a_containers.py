@@ -16,8 +16,8 @@ class Lc4aAuditTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -34,13 +34,13 @@ class Lc4aAuditTests(unittest.TestCase):
         )
 
     def check_ok(self, source):
-        path = self.root / "main.cx"
+        path = self.root / "main.agni"
         path.write_text(source, encoding="utf-8")
         res = self.invoke("check", str(path), "--format", "json", "--diagnostics-version", "1.2")
         self.assertEqual(res.returncode, 0, (source, res.stdout, res.stderr))
 
     def check_reject(self, source, code, needle=""):
-        path = self.root / "main.cx"
+        path = self.root / "main.agni"
         path.write_text(source, encoding="utf-8")
         res = self.invoke("check", str(path), "--format", "json", "--diagnostics-version", "1.2")
         self.assertNotEqual(res.returncode, 0, ("expected reject", source, res.stdout))
@@ -52,7 +52,7 @@ class Lc4aAuditTests(unittest.TestCase):
             self.assertTrue(any(needle in d["message"] for d in errors), report)
 
     def build_and_run(self, source, expected_exit=0, expected_stdout=None):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))

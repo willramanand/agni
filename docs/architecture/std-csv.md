@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/csv.cx`.
+Scope: `stdlib/std/csv.agni`.
 Follows `std::serial` and `std::{json,toml,xml}` idioms (`fails`/`try`, `ref struct` borrows,
 `<ref T: Text>` parameters, `std::io::{Read, Write}` streaming, `Eq` + `fmt::Describe` +
 `ErrorKind.class(): serial::ErrorClass` errors, `serial::Limits`, compile-time `meta` + `const for`
@@ -13,7 +13,7 @@ typed row codecs, and `Layer: coll` pay-for-what-you-use with zero OS/net/crypto
 ## 1. Module Structure
 
 ```
-stdlib/std/csv.cx   # RFC 4180 streaming Reader/Writer, Record, Document DOM, Options, Error, typed meta Decode/Encode
+stdlib/std/csv.agni   # RFC 4180 streaming Reader/Writer, Record, Document DOM, Options, Error, typed meta Decode/Encode
 ```
 
 `std::csv` imports only `std::collection::ArrayList`, `std::fmt`, `std::io`,
@@ -280,7 +280,7 @@ while (try r.read_record(&mut rec)) {
 
 ## 8. Cross-Platform & Benchmark Targets
 
-- **Cross-platform**: Pure Clynx code in `Layer: coll`; operates identically on Windows and Linux over
+- **Cross-platform**: Pure Agni code in `Layer: coll`; operates identically on Windows and Linux over
   UTF-8 byte streams with either `\r\n` or `\n` line endings.
 - **Benchmark results** (Release `--release --opt-level=2` using `std::time::Instant` on Windows x64,
   200 iterations over 2,000-row / 1,000-row synthetic RFC 4180 payloads):

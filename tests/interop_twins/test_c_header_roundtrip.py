@@ -121,7 +121,7 @@ def main():
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    source = work / "api.cx"
+    source = work / "api.agni"
     source.write_bytes(fixture.CRUX_SOURCE.encode())
     source_aliases = {m.group(1): m.group(2) for m in
                       re.finditer(r"(?:c enum|distinct) (\w+): (\w+)", fixture.CRUX_SOURCE)}
@@ -139,7 +139,7 @@ def main():
         check(f"{kind} build", built.returncode == 0, built.stdout + built.stderr)
         if built.returncode:
             continue
-        bound = out_dir / "bound" / "api.cx"
+        bound = out_dir / "bound" / "api.agni"
         bound.parent.mkdir()
         bind = run([crux, "bind-c", "--header", header, "--module", "api", "--target", TARGET,
                     "--out", bound, "--system-include", Path(resource) / "include"])

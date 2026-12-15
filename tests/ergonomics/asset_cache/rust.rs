@@ -1,6 +1,6 @@
 // Reference twin (not built in CI). The natural shape (`if let Some(t) = self.find(id) { return t; }`
 // then insert) is E0499 under today's NLL ("problem case 3", accepted only by Polonius); stable
-// Rust needs a second lookup by index. Crux accepts the natural shape (crux.cx).
+// Rust needs a second lookup by index. Crux accepts the natural shape (crux.agni).
 #[derive(Clone, Copy)]
 struct Texture { id: u32, width: u32 }
 

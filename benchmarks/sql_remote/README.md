@@ -8,9 +8,9 @@ Paired benchmark of Crux `std::sql` against real database servers (the docker co
 
 | impl | dir | client stack | servers |
 |---|---|---|---|
-| `crux_native` | `crux/native.cx` | `std::sql::Connection` (`postgres://` / `mysql://` / `sqlserver://`), `SqlBatch`, `Tx.bulk_insert<T>`, `Pool.connect` | PostgreSQL, MySQL, SQL Server |
-| `crux_async` | `crux/async.cx` | `std::sql::AsyncConnection` + `Pool.acquire_async` + `OsReactor` + `LocalExecutor` | PostgreSQL, MySQL, SQL Server |
-| `crux_odbc` | `crux/odbc.cx` | `std::sql::Connection.connect_odbc` + `Pool.odbc` | PostgreSQL, MySQL, SQL Server |
+| `crux_native` | `crux/native.agni` | `std::sql::Connection` (`postgres://` / `mysql://` / `sqlserver://`), `SqlBatch`, `Tx.bulk_insert<T>`, `Pool.connect` | PostgreSQL, MySQL, SQL Server |
+| `crux_async` | `crux/async.agni` | `std::sql::AsyncConnection` + `Pool.acquire_async` + `OsReactor` + `LocalExecutor` | PostgreSQL, MySQL, SQL Server |
+| `crux_odbc` | `crux/odbc.agni` | `std::sql::Connection.connect_odbc` + `Pool.odbc` | PostgreSQL, MySQL, SQL Server |
 | `rust_pg` | `rust/src/bin/rust_pg.rs` | `tokio-postgres` + `deadpool-postgres` (`BinaryCopyInWriter`, `try_join_all` pipeline) | PostgreSQL |
 | `rust_sqlx` | `rust/src/bin/rust_sqlx.rs` | `sqlx` (`MySqlPool`, `runtime-tokio`, `test_before_acquire(false)`) | MySQL |
 | `rust_mysql` | `rust/src/bin/rust_mysql.rs` | `mysql` sync crate (`Conn`, `Pool`, `with_reset_connection(false)`) | MySQL |

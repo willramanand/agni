@@ -12,7 +12,7 @@
 - **L-DX.1 (D2.4, LD-025 — Checked `&mut T -> &T` Shared Reborrow Coercion)**:
   - `src/checker.cpp` (`Checker::coerce`): generalized the `SliceMut<T> -> Slice<T>` branch to accept any `&mut T` where a known, non-generic `&T` (`*e->type.element == *target.element && !target.interface_reference()`) is expected (call arguments, annotated `let`, struct/enum initializers, and `return`), lowering it to `Borrow("&", Dereference(e))`.
   - Bare generic type inference (`Checker::unify`) does **not** coerce `T`: `id(&mut x)` continues to infer `T = &mut Boxed`, while mixed `&mut X` / `&X` against a single `T` rejects (`E0102`), and writes through the exclusive reference while the coerced shared loan is live continue to fail with `E0202`.
-  - Updated `docs/Crux_Language_Spec.md` (§6) and `tests/test_scenarios.py` / `tests/ergonomics/scenarios/s26_arenas/main.cx` (all three `s26_arenas` `L-DX.1` variants now pass).
+  - Updated `docs/Crux_Language_Spec.md` (§6) and `tests/test_scenarios.py` / `tests/ergonomics/scenarios/s26_arenas/main.agni` (all three `s26_arenas` `L-DX.1` variants now pass).
 
 - **L-DX.8 (D2.9 — Receiver-Driven Method Lookup)**:
   - `src/checker.cpp` (`Checker::find_method`):

@@ -135,15 +135,15 @@ class BackendSafetyMatrixTests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def build_cell(self, probe_name, backend_label, flags, expect_fast):
         case_dir = self.root / f"{probe_name}_{backend_label}"
         case_dir.mkdir(parents=True, exist_ok=True)
-        src = case_dir / "main.cx"
+        src = case_dir / "main.agni"
         exe = case_dir / ("main.exe" if os.name == "nt" else "main")
         timings_path = case_dir / "timings.json"
         src.write_text(PROBE_SOURCES[probe_name], encoding="utf-8")

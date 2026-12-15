@@ -482,10 +482,10 @@ class Crux(Tool):
     def env(self):
         env = dict(os.environ)
         env.update(self.extra_env)
-        if "CLYNX_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-            env["CLYNX_STD_CACHE"] = "off"
-        if "CLYNX_DAEMON" not in env and "CRUX_DAEMON" not in env:
-            env["CLYNX_DAEMON"] = "off"
+        if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
+            env["AGNI_STD_CACHE"] = "off"
+        if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
+            env["AGNI_DAEMON"] = "off"
         return env
 
     def app(self):

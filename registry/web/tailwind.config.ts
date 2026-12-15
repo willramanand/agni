@@ -6,14 +6,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        clynx: {
-          magenta: "rgb(var(--rgb-clynx-magenta) / <alpha-value>)",
-          violet: "rgb(var(--rgb-clynx-violet) / <alpha-value>)",
-          cyan: "rgb(var(--rgb-clynx-cyan) / <alpha-value>)",
+        agni: {
+          gold: "rgb(var(--rgb-agni-gold) / <alpha-value>)",
+          orange: "rgb(var(--rgb-agni-orange) / <alpha-value>)",
+          ember: "rgb(var(--rgb-agni-ember) / <alpha-value>)",
+          crimson: "rgb(var(--rgb-agni-crimson) / <alpha-value>)",
         },
-        magenta: "rgb(var(--rgb-clynx-magenta) / <alpha-value>)",
-        violet: "rgb(var(--rgb-clynx-violet) / <alpha-value>)",
-        cyan: "rgb(var(--rgb-clynx-cyan) / <alpha-value>)",
         surface: {
           DEFAULT: "rgb(var(--rgb-surface) / <alpha-value>)",
           elevated: "rgb(var(--rgb-surface-elevated) / <alpha-value>)",
@@ -40,7 +38,7 @@ export default {
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       boxShadow: {
-        brand: "0 10px 30px -10px rgba(86, 8, 214, 0.35), 0 4px 14px -4px rgba(0, 196, 230, 0.25)",
+        brand: "0 10px 30px -10px rgba(249, 115, 22, 0.35), 0 4px 14px -4px rgba(220, 38, 38, 0.25)",
       },
     },
   },

@@ -3,9 +3,9 @@
 > Status — implemented. Reviewed at `89336185a`.
 > The initial design dates from 2026-12-10.
 
-Scope: `stdlib/std/uuid.cx`, `stdlib/std/math/decimal.cx`,
-`stdlib/std/random/os.cx` (`OsRng` / `try_fill`), and transition re-exports in
-`stdlib/std/sql/types.cx`.
+Scope: `stdlib/std/uuid.agni`, `stdlib/std/math/decimal.agni`,
+`stdlib/std/random/os.agni` (`OsRng` / `try_fill`), and transition re-exports in
+`stdlib/std/sql/types.agni`.
 
 Vocabulary targets: V6, V7, V23, V28, E4.
 
@@ -42,7 +42,7 @@ vocabulary across `std` and packages without duplicating representations.
 
 ---
 
-## 2. `std::uuid` (`stdlib/std/uuid.cx`)
+## 2. `std::uuid` (`stdlib/std/uuid.agni`)
 
 ### 2.1 Types
 
@@ -165,7 +165,7 @@ To support fallible OS entropy without panicking, `std::random::os` adds:
 
 ---
 
-## 3. `std::math::decimal` (`stdlib/std/math/decimal.cx`)
+## 3. `std::math::decimal` (`stdlib/std/math/decimal.agni`)
 
 ### 3.1 Representation & SQL Compatibility
 
@@ -265,7 +265,7 @@ Rounding semantics (for a discarded remainder `r` relative to `0.5` ULP):
 
 ## 4. Transition Re-exports in `std::sql::types`
 
-`stdlib/std/sql/types.cx` re-exports the canonical types:
+`stdlib/std/sql/types.agni` re-exports the canonical types:
 
 ```crux
 pub import std::uuid::Uuid;
@@ -289,7 +289,7 @@ favor of `Uuid.to_string()` (and SQL/test callers were updated accordingly), whi
 
 ## 5. Benchmarks (Release `-O2`)
 
-These historical Windows x64 measurements used `cruxc build --opt-level=2 --frontend=clynx`
+These historical Windows x64 measurements used `cruxc build --opt-level=2 --frontend=agni`
 with `--target=windows-x64`. Omit the retired `--frontend` option for new measurements.
 
 | Operation | Iterations | Total Time (us) | Latency (ns/op) | Notes |

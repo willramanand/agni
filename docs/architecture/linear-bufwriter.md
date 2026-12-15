@@ -4,8 +4,8 @@
 
 Design note for `LD-035` ([language-decision-ledger.md](language-decision-ledger.md),
 [language-simplification-design.md](language-simplification-design.md) §D4.6) implemented in
-[stdlib/std/io/buffered.cx](../../stdlib/std/io/buffered.cx) and re-exported from
-[stdlib/std/io.cx](../../stdlib/std/io.cx).
+[stdlib/std/io/buffered.agni](../../stdlib/std/io/buffered.agni) and re-exported from
+[stdlib/std/io.agni](../../stdlib/std/io.agni).
 
 ## 1. Problem
 

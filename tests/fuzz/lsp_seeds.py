@@ -25,7 +25,7 @@ def frame(message):
     body = json.dumps(message).encode()
     return b'Content-Length: %d\r\n\r\n' % len(body) + body
 
-uri = 'file:///nowhere/fuzz.cx'
+uri = 'file:///nowhere/fuzz.agni'
 stream = frame({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {
     'uri': uri, 'languageId': 'crux', 'version': 1, 'text': 'module fuzz;\nfn f(): i32 { return 1; }\n'}}})
 stream += frame({'jsonrpc': '2.0', 'id': 90, 'method': 'textDocument/hover',

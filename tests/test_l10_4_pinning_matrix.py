@@ -20,13 +20,13 @@ def _default_build_dir() -> Path:
         return Path(env_dir).resolve()
     for cand in ("build-release", "build", "build-debug"):
         p = ROOT / cand
-        if (p / f"clynxc{EXE}").is_file():
+        if (p / f"agnic{EXE}").is_file():
             return p.resolve()
     return (ROOT / "build-release").resolve()
 
 
 BUILD_DIR = _default_build_dir()
-COMPILER = BUILD_DIR / f"clynxc{EXE}"
+COMPILER = BUILD_DIR / f"agnic{EXE}"
 
 PROBE_CPP = r'''
 #include "crux.hpp"
@@ -114,7 +114,7 @@ void emit_diag(const Diagnostic& d, bool& first) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "usage: pin_probe [--audit] <file.cx>\n";
+        std::cerr << "usage: pin_probe [--audit] <file.agni>\n";
         return 2;
     }
     bool run_audit = false;
@@ -283,14 +283,14 @@ class L104PinningMatrixTests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
-            CLYNX_PKG_SNAPSHOT="off",
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_PKG_SNAPSHOT="off",
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def run_pin_probe(self, name: str, source: str, audit: bool = False) -> tuple[int, dict]:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         cmd = [str(self._probe_exe)]
         if audit:
@@ -319,7 +319,7 @@ class L104PinningMatrixTests(unittest.TestCase):
             )
 
     def build_and_run_both(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for tag, opt_flag in (("debug", "--opt-level=0"), ("release", "--opt-level=2")):
             exe = self.root / f"{name}_{tag}{EXE}"
@@ -1170,7 +1170,7 @@ fn main(): i32 {
         self.assert_pin_accept("c28_ok", accept_src)
         self.build_and_run_both("c28_ok_run", accept_src, 0)
 
-        gen_src = self.root / "c28_gen.cx"
+        gen_src = self.root / "c28_gen.agni"
         gen_src.write_text(
             """module c28_gen;
 import std::iter::Iterator;
@@ -1304,7 +1304,7 @@ fn main(): i32 { return 0; }
         self.assert_pin_reject("c30_move", src_p2_move, "E0211", "pinned")
         self.assert_pin_reject("c30_p3", src_p3, "E0211", "non-pin parameter")
 
-    def test_case31_clynxc_cli_rejects_e0211_end_to_end(self):
+    def test_case31_agnic_cli_rejects_e0211_end_to_end(self):
         bad_single = """module c31_bad;
 import std::memory::core as memory;
 
@@ -1317,7 +1317,7 @@ fn bad_replace(pin x: &mut FixedBox, y: FixedBox) {
 
 fn main(): i32 { return 0; }
 """
-        bad_src = self.root / "c31_bad.cx"
+        bad_src = self.root / "c31_bad.agni"
         bad_src.write_text(bad_single, encoding="utf-8")
         cache_dir = self.root / "c31_cache"
 
@@ -1363,10 +1363,10 @@ fn main(): i32 { return 0; }
         self.assertNotEqual(bld.returncode, 0, (bld.stdout, bld.stderr))
         self.assertIn("E0211", bld.stdout + bld.stderr)
 
-        # Imported module `E0211` must also surface cleanly through `clynxc check`.
+        # Imported module `E0211` must also surface cleanly through `agnic check`.
         mod_dir = self.root / "c31_pkg"
         mod_dir.mkdir(exist_ok=True)
-        (mod_dir / "helper.cx").write_text(
+        (mod_dir / "helper.agni").write_text(
             """module helper;
 
 @task::fixed
@@ -1383,7 +1383,7 @@ pub fn bad_import(): i32 {
 """,
             encoding="utf-8",
         )
-        root_mod = mod_dir / "main.cx"
+        root_mod = mod_dir / "main.agni"
         root_mod.write_text(
             """module main;
 import helper;
@@ -1417,7 +1417,7 @@ fn main(): i32 {
     def test_case32_warm_snapshot_preserves_operation_poll_pinning(self):
         op_dir = self.root / "c32_warm_pin"
         op_dir.mkdir(exist_ok=True)
-        op_src = op_dir / "main.cx"
+        op_src = op_dir / "main.agni"
         good_template = """module c32_warm_pin;
 import std::task::Cx;
 import std::task::Operation;
@@ -1448,8 +1448,8 @@ fn main(): i32 {
         cache_dir = self.root / "c32_cache"
         std_cache = self.root / "c32_std_cache"
         env = dict(self.env)
-        env["CLYNX_STD_CACHE"] = str(std_cache)
-        env["CLYNX_STD_SNAPSHOT"] = "on"
+        env["AGNI_STD_CACHE"] = str(std_cache)
+        env["AGNI_STD_SNAPSHOT"] = "on"
 
         op_src.write_text(good_template.replace("%VAL%", "42"), encoding="utf-8")
         cold_timings = op_dir / "cold_timings.json"
@@ -1508,7 +1508,7 @@ fn main(): i32 {
         self.assertEqual(warm_counters["std_snapshot_hit"], 1, warm_counters)
 
         # Negative warm check: overwriting/replacing pinned `self` inside `poll(pin self)` fails E0211.
-        bad_src = op_dir / "bad.cx"
+        bad_src = op_dir / "bad.agni"
         bad_src.write_text(
             """module c32_warm_pin_bad;
 import std::memory::core as memory;

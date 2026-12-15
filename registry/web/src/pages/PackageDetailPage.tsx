@@ -129,7 +129,7 @@ export function PackageDetailPage() {
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between min-w-0">
         <div className="space-y-3 max-w-2xl min-w-0">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <PackageIcon className="h-7 w-7 shrink-0 text-clynx-violet" />
+            <PackageIcon className="h-7 w-7 shrink-0 text-agni-orange" />
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary break-words min-w-0">
               {data.package.name}
             </h1>
@@ -152,11 +152,11 @@ export function PackageDetailPage() {
 
         <div className="w-full min-w-0 lg:w-96 lg:shrink-0">
           <CodeCopyBar
-            label="Install with Clynx CLI"
+            label="Install with Agni CLI"
             command={
               latestActive
-                ? `clynx add ${data.package.name}@${latestActive.version}`
-                : `clynx add ${data.package.name}`
+                ? `agni add ${data.package.name}@${latestActive.version}`
+                : `agni add ${data.package.name}`
             }
           />
         </div>
@@ -244,7 +244,7 @@ export function PackageDetailPage() {
                           {dep.in_registry ? (
                             <Link
                               to={`/packages/${encodeURIComponent(dep.package_name)}`}
-                              className="font-mono text-sm font-semibold text-clynx-violet hover:text-clynx-magenta transition break-all"
+                              className="font-mono text-sm font-semibold text-agni-orange hover:text-agni-crimson transition break-all"
                             >
                               {dep.package_name}
                             </Link>
@@ -309,7 +309,7 @@ export function PackageDetailPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
                             to={`/packages/${encodeURIComponent(item.name)}`}
-                            className="font-mono text-sm font-semibold text-clynx-violet hover:text-clynx-magenta transition break-all"
+                            className="font-mono text-sm font-semibold text-agni-orange hover:text-agni-crimson transition break-all"
                           >
                             {item.name}
                           </Link>
@@ -458,7 +458,7 @@ export function PackageDetailPage() {
                     href={data.package.repository}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-clynx-violet/60 transition"
+                    className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                   >
                     <span>Source Repository</span>
                     <ExternalLinkIcon className="h-3.5 w-3.5 text-text-muted" />
@@ -469,7 +469,7 @@ export function PackageDetailPage() {
                     href={data.package.homepage}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-clynx-violet/60 transition"
+                    className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                   >
                     <span>Homepage</span>
                     <ExternalLinkIcon className="h-3.5 w-3.5 text-text-muted" />

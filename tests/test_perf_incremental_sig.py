@@ -8,7 +8,7 @@ Verifies:
       private helpers called by generic templates DO invalidate downstream CGUs.
   (c) Warm `--release --lto=thin` links populate and reuse a deterministic per-project
       `thinlto-cache` directory, measure cold vs warm link times, and respect
-      `CLYNX_NO_INCREMENTAL=1` by omitting the persistent ThinLTO cache flag.
+      `AGNI_NO_INCREMENTAL=1` by omitting the persistent ThinLTO cache flag.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BUILD_DIR = Path(os.environ.get("CRUX_BUILD_DIR", REPO / "build-release"))
 EXE = ".exe" if os.name == "nt" else ""
-CLYNXC = BUILD_DIR / f"clynxc{EXE}"
+AGNIC = BUILD_DIR / f"agnic{EXE}"
 
 
 LIB_V0 = """module lib;
@@ -63,8 +63,8 @@ fn main(): i32 {
 class PerfIncrementalSigTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if not CLYNXC.is_file():
-            raise RuntimeError(f"clynxc binary not found at {CLYNXC}")
+        if not AGNIC.is_file():
+            raise RuntimeError(f"agnic binary not found at {AGNIC}")
 
     def _run_build(
         self,
@@ -76,13 +76,13 @@ class PerfIncrementalSigTests(unittest.TestCase):
         extra_env: dict[str, str] | None = None,
     ) -> tuple[dict, str]:
         env = dict(os.environ)
-        env.pop("CLYNX_NO_INCREMENTAL", None)
+        env.pop("AGNI_NO_INCREMENTAL", None)
         env.pop("CRUX_NO_INCREMENTAL", None)
         if extra_env:
             env.update(extra_env)
         proc = subprocess.run(
             [
-                str(CLYNXC),
+                str(AGNIC),
                 "build",
                 str(entry),
                 "-o",
@@ -101,7 +101,7 @@ class PerfIncrementalSigTests(unittest.TestCase):
         self.assertEqual(
             proc.returncode,
             0,
-            f"clynxc build failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            f"agnic build failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
         )
         data = json.loads(timings.read_text(encoding="utf-8"))
         return data, proc.stderr
@@ -113,8 +113,8 @@ class PerfIncrementalSigTests(unittest.TestCase):
     def test_private_edits_keep_downstream_cached(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="t4_priv_"))
         try:
-            lib = tmp / "lib.cx"
-            main = tmp / "main.cx"
+            lib = tmp / "lib.agni"
+            main = tmp / "main.agni"
             out = tmp / f"app{EXE}"
             timings = tmp / "timings.json"
 
@@ -160,7 +160,7 @@ class PerfIncrementalSigTests(unittest.TestCase):
 
             # 4) Soundness verification via --verify-incremental on the private-helper edit.
             verify = subprocess.run(
-                [str(CLYNXC), "build", str(main), "-o", str(out), "--verify-incremental"],
+                [str(AGNIC), "build", str(main), "-o", str(out), "--verify-incremental"],
                 cwd=str(tmp),
                 capture_output=True,
                 text=True,
@@ -173,8 +173,8 @@ class PerfIncrementalSigTests(unittest.TestCase):
     def test_public_signature_and_generic_body_invalidate_downstream(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="t4_sound_"))
         try:
-            lib = tmp / "lib.cx"
-            main = tmp / "main.cx"
+            lib = tmp / "lib.agni"
+            main = tmp / "main.agni"
             out = tmp / f"app{EXE}"
             timings = tmp / "timings.json"
 
@@ -217,8 +217,8 @@ class PerfIncrementalSigTests(unittest.TestCase):
     def test_release_thinlto_cache_populated_and_respects_no_incremental(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="t4_lto_"))
         try:
-            lib = tmp / "lib.cx"
-            main = tmp / "main.cx"
+            lib = tmp / "lib.agni"
+            main = tmp / "main.agni"
             out = tmp / f"app{EXE}"
             timings = tmp / "timings.json"
             link_line = tmp / "link_line.txt"
@@ -289,7 +289,7 @@ fn helper(x: i32): i32 {{
                 f"(cgus_built={warm['counters']['cgus_built']}, cgus_reused={warm['counters']['cgus_reused']})"
             )
 
-            # CLYNX_NO_INCREMENTAL=1 must omit persistent ThinLTO cache flag.
+            # AGNI_NO_INCREMENTAL=1 must omit persistent ThinLTO cache flag.
             self._run_build(
                 tmp,
                 main,
@@ -298,7 +298,7 @@ fn helper(x: i32): i32 {{
                 extra_args=("--release", "--lto=thin"),
                 extra_env={
                     "CRUX_INTERNAL_LINK_LINE": str(link_line),
-                    "CLYNX_NO_INCREMENTAL": "1",
+                    "AGNI_NO_INCREMENTAL": "1",
                 },
             )
             no_inc_args = link_line.read_text(encoding="utf-8").splitlines()
@@ -306,7 +306,7 @@ fn helper(x: i32): i32 {{
             self.assertEqual(
                 no_inc_cache_flags,
                 [],
-                f"Expected no ThinLTO cache flag under CLYNX_NO_INCREMENTAL=1, got {no_inc_cache_flags}",
+                f"Expected no ThinLTO cache flag under AGNI_NO_INCREMENTAL=1, got {no_inc_cache_flags}",
             )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

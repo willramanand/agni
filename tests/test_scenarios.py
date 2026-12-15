@@ -1,6 +1,6 @@
 """L-DX.10 consumer examples from docs/architecture/lang-review/08-consumer-friction-dx.md.
 
-Each main.cx must pass check. Variants record the complete sequence of error codes.
+Each main.agni must pass check. Variants record the complete sequence of error codes.
 When a language change makes a variant valid, retain its source and set its entry
 to the empty string. Programs may use real files, services or foreign functions,
 so these tests never execute them.
@@ -13,24 +13,24 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent / "ergonomics" / "scenarios"
-S09 = "s09_higher_order/ice_own_fn_as_ref.cx"
+S09 = "s09_higher_order/ice_own_fn_as_ref.agni"
 SCENARIOS = {
     "s01_basics": {},
-    "s02_structs_methods": {"fail_return_field_no_move.cx": ""},  # L-DX.2 by-value receiver
+    "s02_structs_methods": {"fail_return_field_no_move.agni": ""},  # L-DX.2 by-value receiver
     "s03_borrowed_views": {},
     "s04_borrowed_aggregates": {},
-    "s05_generic_containers": {"fail_return_no_move.cx": ""},  # L-DX.2 generic optional
+    "s05_generic_containers": {"fail_return_no_move.agni": ""},  # L-DX.2 generic optional
     "s06_generic_fns": {},
-    "s07_interfaces": {"fail_own_iface.cx": ""},  # L-DX.6 + L7.2: own Shape derefs via (&own Shape).area().
-    "s08_iteration": {"fail_iter_mut_slice.cx": "E0414"},  # L-DX.7 fixed SliceMut for-in; filter fn(&i32) != FnMut(&&i32) stays E0414.
+    "s07_interfaces": {"fail_own_iface.agni": ""},  # L-DX.6 + L7.2: own Shape derefs via (&own Shape).area().
+    "s08_iteration": {"fail_iter_mut_slice.agni": "E0414"},  # L-DX.7 fixed SliceMut for-in; filter fn(&i32) != FnMut(&&i32) stays E0414.
     "s09_higher_order": {
-        "fail_untyped_params.cx": "",  # L7.3: untyped closure params inferred from context.
-        "ice_own_fn_as_ref.cx": "",  # L3.7 checks lowering separately.
+        "fail_untyped_params.agni": "",  # L7.3: untyped closure params inferred from context.
+        "ice_own_fn_as_ref.agni": "",  # L3.7 checks lowering separately.
     },
     "s10_closures": {},
     "s11_stored_callbacks": {  # L-DX.4: fn items and capture-free new fn coerce with null env.
-        "fail_fn_ptr_to_own_fnmut.cx": "",
-        "fail_new_fn_no_capture.cx": "",
+        "fail_fn_ptr_to_own_fnmut.agni": "",
+        "fail_new_fn_no_capture.agni": "",
     },
     "s12_error_propagation": {},
     "s13_resource_cleanup": {},
@@ -39,24 +39,24 @@ SCENARIOS = {
     "s16_db_transaction": {},
     "s17_worker_threads": {},
     "s18_scoped_concurrency": {
-        "fail_first_try.cx": "E0102",  # L-DX.7 fixed SliceMut for-in; shared split_at_mut receiver stays E0102.
-        "fail_void_task.cx": "E0102",  # L3.7
+        "fail_first_try.agni": "E0102",  # L-DX.7 fixed SliceMut for-in; shared split_at_mut receiver stays E0102.
+        "fail_void_task.agni": "E0102",  # L3.7
     },
     "s19_async": {
-        "fail_spawn_fallible.cx": "",  # L3.7 tracks the slot until the executor finishes.
-        "probe_seq.cx": "",
+        "fail_spawn_fallible.agni": "",  # L3.7 tracks the slot until the executor finishes.
+        "probe_seq.agni": "",
     },
-    "s20_cancellation": {"probe_enum_eq.cx": ""},  # L-DX.3
-    "s21_ecs_update": {"fail_spawn_keyword.cx": ""},  # L7.12: spawn is unreserved.
-    "s22_event_dispatch": {"fail_first_try.cx": "E0110"},  # L3.7: remaining HashMap import
+    "s20_cancellation": {"probe_enum_eq.agni": ""},  # L-DX.3
+    "s21_ecs_update": {"fail_spawn_keyword.agni": ""},  # L7.12: spawn is unreserved.
+    "s22_event_dispatch": {"fail_first_try.agni": "E0110"},  # L3.7: remaining HashMap import
     "s23_asset_loading": {},
-    "s24_gpu_resources": {"fail_leak_buf.cx": "E0208", "fail_leak_mesh.cx": "E0208"},
-    "s25_custom_allocator": {"fail_unsafe_fn_body.cx": "E0830"},
+    "s24_gpu_resources": {"fail_leak_buf.agni": "E0208", "fail_leak_mesh.agni": "E0208"},
+    "s25_custom_allocator": {"fail_unsafe_fn_body.agni": "E0830"},
     "s26_arenas": {
-        "fail_mut_to_shared_field.cx": "",  # L-DX.1: &mut T -> &T coercion
-        "fail_no_mut_to_shared_coercion.cx": "",  # L-DX.1: &mut T -> &T coercion
-        "fail_return_ref_to_ref_enum.cx": "",  # L3.7 + L-DX.1: &mut T -> &T coercion
-        "probe_reb2.cx": "",
+        "fail_mut_to_shared_field.agni": "",  # L-DX.1: &mut T -> &T coercion
+        "fail_no_mut_to_shared_coercion.agni": "",  # L-DX.1: &mut T -> &T coercion
+        "fail_return_ref_to_ref_enum.agni": "",  # L3.7 + L-DX.1: &mut T -> &T coercion
+        "probe_reb2.agni": "",
     },
     "s27_c_interop": {},
 }
@@ -100,8 +100,8 @@ def main():
         return lower_s09(args)
 
     cases = {f"{name}/{file}": codes.split() for name, variants in SCENARIOS.items()
-             for file, codes in {"main.cx": "", **variants}.items()}
-    actual = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.cx")}
+             for file, codes in {"main.agni": "", **variants}.items()}
+    actual = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.agni")}
     if actual != cases.keys():
         print(f"FAIL missing fixtures: {sorted(cases.keys() - actual)}, unregistered: {sorted(actual - cases.keys())}")
         return 1

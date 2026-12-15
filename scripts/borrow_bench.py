@@ -67,7 +67,7 @@ def measure(cruxc, work, shape, n, repeat=1, want_cpu=False):
     """-> {"n", "bytes", "units", "cpu"} for `shape` at size n (budget lifted)."""
     folder = work / f"{shape}-{n}"
     folder.mkdir(parents=True, exist_ok=True)
-    source = folder / "main.cx"
+    source = folder / "main.agni"
     source.write_bytes(("module scaling; " + borrow_shapes.scaling_probes(n)[shape]).encode())
     timing = folder / "timings.json"
     best = None

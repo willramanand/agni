@@ -14,7 +14,7 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> Path:
+def find_agnic() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
@@ -24,35 +24,35 @@ def find_clynxc() -> Path:
     if env_val and Path(env_val).is_file():
         return Path(env_val).resolve()
     for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"clynxc{EXE}"
+        cand = REPO / d / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 
 
 def base_env() -> dict[str, str]:
     env = os.environ.copy()
-    env.setdefault("CLYNX_STDLIB_DIR", str(REPO / "stdlib"))
-    if "CLYNX_INTERNAL_VENDOR_ROOT" not in env:
+    env.setdefault("AGNI_STDLIB_DIR", str(REPO / "stdlib"))
+    if "AGNI_INTERNAL_VENDOR_ROOT" not in env:
         for cand in (
             REPO / "build-release" / "vendor-stage",
             REPO.parent / "cairn" / "build-release" / "vendor-stage",
         ):
             if cand.is_dir():
-                env["CLYNX_INTERNAL_VENDOR_ROOT"] = str(cand)
+                env["AGNI_INTERNAL_VENDOR_ROOT"] = str(cand)
                 break
-    env["CLYNX_STD_CACHE"] = "off"
-    env["CLYNX_DAEMON"] = "off"
-    env["CLYNX_COLOR"] = "never"
+    env["AGNI_STD_CACHE"] = "off"
+    env["AGNI_DAEMON"] = "off"
+    env["AGNI_COLOR"] = "never"
     return env
 
 
-def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -64,15 +64,15 @@ def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def build_and_run_cx(code: str, tmp: Path, name: str, mode: str) -> int:
-    src = tmp / f"{name}_{mode}.cx"
+    src = tmp / f"{name}_{mode}.agni"
     exe = tmp / f"{name}_{mode}{EXE}"
     src.write_text(code, encoding="utf-8")
     flags = ["build", str(src), "-o", str(exe)]
     if mode == "release":
         flags.append("--release")
-    res = run_clynxc(flags, tmp)
+    res = run_agnic(flags, tmp)
     if res.returncode != 0:
-        raise AssertionError(f"clynxc {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
+        raise AssertionError(f"agnic {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
     run = subprocess.run(
         [str(exe)],
         cwd=tmp,
@@ -117,14 +117,14 @@ fn main(): i32 {
     let u: u32 = 255;
     let flag = true;
     let ch = 'λ';
-    let name = String.from("clynx");
+    let name = String.from("agni");
     let pi: f64 = 3.14159;
     let e = MyErr { code: 7 };
     match s.try_write($"n={n} hex={u,4:X2} hex4={u:X4} b={flag} c={ch} s={name,-6} f={pi:F2} e={e}") {
         ok() => {},
         err(_) => { return 1; },
     }
-    if (s != "n=-42 hex=  FF hex4=00FF b=true c=λ s=clynx  f=3.14 e=bad_input") {
+    if (s != "n=-42 hex=  FF hex4=00FF b=true c=λ s=agni  f=3.14 e=bad_input") {
         return 2;
     }
 
@@ -212,7 +212,7 @@ fn main(): i32 {
 
         bad_cases = [
             (
-                "read_guard_no_mut.cx",
+                "read_guard_no_mut.agni",
                 "module main;\nimport std::sync::rwlock::RwLock;\n"
                 "struct C { pub x: i32; }\n"
                 "fn main(): i32 {\n"
@@ -223,7 +223,7 @@ fn main(): i32 {
                 "}\n",
             ),
             (
-                "mutex_no_deref.cx",
+                "mutex_no_deref.agni",
                 "module main;\nimport std::sync::mutex::Mutex;\n"
                 "struct C { pub x: i32; }\n"
                 "fn main(): i32 {\n"
@@ -238,7 +238,7 @@ fn main(): i32 {
                 with self.subTest(neg=fname):
                     p = tdir / fname
                     p.write_text(bad, encoding="utf-8")
-                    res = run_clynxc(["check", str(p)], tdir)
+                    res = run_agnic(["check", str(p)], tdir)
                     self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
 
     def test_03_p1_11_option_result_combinators(self) -> None:

@@ -48,7 +48,7 @@ Feature probe (`buildperf/taint/run_taint.py`): project = `main` + control unit 
 one plain fn using the feature; build, edit only `main`'s body, rebuild. `units_summarized` = 1 → only `ctl`
 reused (cat tainted); 2 → cat reused too.
 
-| cat.cx plain fn uses | units_summarized | verdict |
+| cat.agni plain fn uses | units_summarized | verdict |
 |---|---:|---|
 | arithmetic only | 2 | reused |
 | call of own `id<T>(x)` | 1 | **tainted** |
@@ -58,7 +58,7 @@ reused (cat tainted); 2 → cat reused too.
 | tuple `(x, x+1)` | 2 | reused (tuple type already existed) |
 | interface method call on concrete struct | 2 | reused |
 
-Classic vs Vortex shape (seed 1, `--debug=none`, `CLYNX_DAEMON=off`, own build; scripts `classic_edit.py`,
+Classic vs Vortex shape (seed 1, `--debug=none`, `AGNI_DAEMON=off`, own build; scripts `classic_edit.py`,
 `vortex_run.py`; JSON in `buildperf/ce/`, `buildperf/v1/`):
 
 | shape | units | units_summarized on body edit | bodies_unparsed | borrow_work edit / cold |
@@ -91,7 +91,7 @@ So in Vortex the `summary_plain_function` exclusion list costs only ~9% of body 
 excluded") is true but points at the smaller lever. The 24 / 1 units that do get summarized are units without a
 vortex layer (main, std leftovers).
 
-Real code: 261 / 325 `.cx` files in `clynx-packages/packages` and 242 / 308 in `stdlib/std` spell a generic type
+Real code: 261 / 325 `.agni` files in `agni-packages/packages` and 242 / 308 in `stdlib/std` spell a generic type
 instance (`[A-Z]\w*<\w` grep; upper bound — some only in signatures). Expect real projects to look like Vortex,
 not classic.
 
@@ -115,7 +115,7 @@ idempotent but had no record of *which* lookups a body did, so they could not re
 | artifact_validation + summary_verify | 239 | re-hashing every unit's input digest, store probes | whole-program recompute per edit |
 | cgu_codegen | 26 | 1 CGU | — (already minimal) |
 
-Classic benchmark, own build (`scripts/benchmark_builds.py --opts O0 --tools crux --samples 3`, `CLYNX_DAEMON=off`;
+Classic benchmark, own build (`scripts/benchmark_builds.py --opts O0 --tools crux --samples 3`, `AGNI_DAEMON=off`;
 `buildperf/classic-O0.{json,log}`), every block flagged CONTENDED by the harness — medians ms, audit Linux O0 in
 parentheses: 10k noop 98 (13), link-only 325 (53), one-body 2,925 (68), public 2,695 (72), cold 5,408 (166);
 100k noop 256 (24), link-only 4,893 (147), one-body 3,771 (166), public 5,281 (201), cold 8,974 (1,010). Breakdown
@@ -254,9 +254,9 @@ the fact ("`Conn.write` receiver view gained field `buf` → 41 units re-keyed")
 | `src/main.cpp` | 5,522 | option parsing, identity / contexts (1314, 1560), daemon warm program, std snapshot, summaries enable rule (2032-2060), frontend path choice (2288-2440), partition / CGU store / backend / link orchestration (2920-4900), summary + std publish | production |
 | `src/std_snapshot.cpp` | 7,142 | checked-std serialization (`.cxmod`), MAC + manifest digest, per-unit BLAKE3 freshness, hydration, merge publish | production |
 | `src/summary.cpp` | 780 | summary file format, MAC, predict / take / collect | production |
-| `compiler/src/check/declare.cx` | 24,885 | Clynx port of `Phases::prepare/declare` (shadow, D-P3.33) | **shadow** (dump only) except standalone path |
-| `compiler/src/check/body.cx` | 28,076 | Clynx port of `Checker::body` scalar subset (shadow, D-P3.70) | shadow |
-| `compiler/src/borrow/flow.cx` | 11,209 | Clynx port of the borrow forward pass, ≤64 loans / body (D-P3.234) | shadow (dump only) |
+| `compiler/src/check/declare.agni` | 24,885 | Agni port of `Phases::prepare/declare` (shadow, D-P3.33) | **shadow** (dump only) except standalone path |
+| `compiler/src/check/body.agni` | 28,076 | Agni port of `Checker::body` scalar subset (shadow, D-P3.70) | shadow |
+| `compiler/src/borrow/flow.agni` | 11,209 | Agni port of the borrow forward pass, ≤64 loans / body (D-P3.234) | shadow (dump only) |
 | `src/frontend_cx/*.cpp` | 9 TUs | bridge: tokens, AST export / import, resolve, check, program_import (standalone rehydration), borrow hook | mixed |
 | `tests/test_compiler.py` | 82,911 | 1,265 test methods in one `CompilerTests` class; 94 mention `--frontend` | — |
 
@@ -264,20 +264,20 @@ the fact ("`Conn.write` receiver view gained field `buf` → 41 units re-keyed")
 
 | phase | default `--frontend=crux` (default for check/build/run when linked, `main.cpp:612-624`) | `--frontend=cxx` |
 |---|---|---|
-| lex | Clynx (`lex_hook`, `parser.cpp:443-470`) — **production** | C++ |
-| parse | Clynx (`parse_hook`, `parser.cpp:6182`; C++ only for layout / type-scan modes) — **production** | C++ |
-| resolve | C++; Clynx `names/resolve.cx` only under `CRUX_INTERNAL_DUMP=resolve` (`resolve_dump.cpp:107`) | C++ |
-| type check | C++ `check()`; Clynx `cx.check`+`cx.import` only if `standalone_eligible` (`main.cpp:2299-2309`): no std snapshot hit, not library / test / bench / lint / doc / layout / panic-gate, has `main`, and `can_potentially_rehydrate_standalone` (`program_import.cpp:4562`): no interfaces, conformances, associated defs, generic structs / enums, non-primitive aliases, c_enum, backed enums ... ⇒ **practically no program that imports std**; otherwise Clynx checker runs only for the types dump | C++ |
-| borrow | **always C++** `check_borrows` (`main.cpp:2450`); Clynx borrow only inside `write_borrow_dump` (`borrow_dump.cpp:251-262`) | C++ |
-| summaries | C++ format; Clynx reader / writer hooks round-trip under dump (`summary.cpp:752`) | C++ |
+| lex | Agni (`lex_hook`, `parser.cpp:443-470`) — **production** | C++ |
+| parse | Agni (`parse_hook`, `parser.cpp:6182`; C++ only for layout / type-scan modes) — **production** | C++ |
+| resolve | C++; Agni `names/resolve.agni` only under `CRUX_INTERNAL_DUMP=resolve` (`resolve_dump.cpp:107`) | C++ |
+| type check | C++ `check()`; Agni `cx.check`+`cx.import` only if `standalone_eligible` (`main.cpp:2299-2309`): no std snapshot hit, not library / test / bench / lint / doc / layout / panic-gate, has `main`, and `can_potentially_rehydrate_standalone` (`program_import.cpp:4562`): no interfaces, conformances, associated defs, generic structs / enums, non-primitive aliases, c_enum, backed enums ... ⇒ **practically no program that imports std**; otherwise Agni checker runs only for the types dump | C++ |
+| borrow | **always C++** `check_borrows` (`main.cpp:2450`); Agni borrow only inside `write_borrow_dump` (`borrow_dump.cpp:251-262`) | C++ |
+| summaries | C++ format; Agni reader / writer hooks round-trip under dump (`summary.cpp:752`) | C++ |
 
 Fallbacks: standalone rehydration failure → C++ `check()` (`main.cpp:2345`); std snapshot parametric mismatch →
 full reload + C++ check (`main.cpp:2374-2405`); parse hook `nullopt` → C++ parser; `SummaryStale` → rerun without
-summaries. Run frequency: lex / parse Clynx on every build; every semantic verdict that ships comes from C++
+summaries. Run frequency: lex / parse Agni on every build; every semantic verdict that ships comes from C++
 (Vortex timings show no `cx.check` stage key).
 
 So: the "two large implementations" risk (audit §5A) is real for *maintenance*, but **no production verdict comes
-from the Clynx checker or borrow checker today** — the 233 / 12 diffs are shadow-only. That bounds their safety
+from the Agni checker or borrow checker today** — the 233 / 12 diffs are shadow-only. That bounds their safety
 impact to zero today and makes the authority-switch decision the real hazard.
 
 ### 4.3 Frontend diff classification
@@ -319,7 +319,7 @@ should key on (module, fn, class) — the corpus-id view overcounts ~10×.
 3. `main.cpp`: extract `plan` (what to check / reuse: summaries, std snapshot, warm program, standalone choice — the
    ~15 boolean eligibility conditions at 2039-2044 and 2299-2305 become one `BuildPlan` struct with a printed
    reason per decision, `--explain-cache`), `reuse` (store, manifest), `publish`.
-4. Clynx frontend: same BodyResult contract → diff **structured** results (effects + exports + verdict), not
+4. Agni frontend: same BodyResult contract → diff **structured** results (effects + exports + verdict), not
    text dumps; that is what L2.1 needs.
 5. `tests/test_compiler.py`: split by feature into modules with stable IDs (`test_<feature>.py`), shared runner;
    prerequisite for a feature manifest (L2.3).
@@ -332,7 +332,7 @@ should key on (module, fn, class) — the corpus-id view overcounts ~10×.
 
 `CRUX_IDENTITY_INPUTS` = non-recursive globs `src/*.{cpp,hpp,h,in}`, `src/lowering/*`, `src/codegen/*.{cpp,hpp,def}`,
 tomlplusplus, plus a hand list (CMakeLists, runtime `panic.c args.c stdout.c crash.c`, 2 cmake scripts, natvis,
-llvm MANIFEST). **Missing** (verified by `ls`): `compiler/**/*.cx` (Clynx lexer + parser = production, §4.2),
+llvm MANIFEST). **Missing** (verified by `ls`): `compiler/**/*.agni` (Agni lexer + parser = production, §4.2),
 `src/frontend_cx/*.cpp` (bridge), `runtime/{cpu.c, os_random.c, math.cpp}`, `src/*.inc` incl.
 `src/diagnostic_index.inc`, `src/codegen/*.inc` (`arch_intrinsics*.inc` — semantic), `src/doc/*`, `src/lsp/*`,
 `src/bind_c/*`, and the std modules compiled *into* `cxfront.lib`. The builder survey is right.
@@ -345,7 +345,7 @@ llvm MANIFEST). **Missing** (verified by `ls`): `compiler/**/*.cx` (Clynx lexer 
   objects are, `CMakeLists.txt:346`); found at run time via `CRUX_STDLIB_DIR`.
 - Putting `stdlib/**` in the ID makes every std edit (incl. doc comments) a cold cache for every project, daemon
   restart, CGU store miss — pure cost, no soundness gain.
-- The one real dependency: std modules the Clynx frontend imports are compiled into `cxfront.lib` (rule at
+- The one real dependency: std modules the Agni frontend imports are compiled into `cxfront.lib` (rule at
   `CMakeLists.txt:426-431`, `DEPENDS ... ${CRUX_CXFRONT_STD}` = whole stdlib glob). Those affect cruxc behavior →
   must reach the final ID, but via the **built artifact**, not the source tree: final ID = H(bootstrap ID,
   BLAKE3(cxfront.lib), BLAKE3(bridge objects)). Deterministic build (cruxc's own invariant) gives early cutoff for
@@ -357,7 +357,7 @@ Make-style depfile (`out: in1 in2 ...`) of every file the compiler read: sources
 std units, vendored C inputs. Source of truth = the input manifest the no-op fast path already validates
 (`noop.cpp`) — one list, no second tracker to drift. Uses: (1) `add_custom_command(... DEPFILE ...)` for cxfront →
 exact rebuild set instead of the whole-stdlib glob; (2) the final-ID input closure (§5.2) can be computed from it
-if artifact hashing is rejected; (3) external build systems (CMake / Meson / Bazel) integrating Clynx; (4) a CI
+if artifact hashing is rejected; (3) external build systems (CMake / Meson / Bazel) integrating Agni; (4) a CI
 completeness test: `ninja -t inputs cruxc` ∪ depfile ⊆ identity inputs. Security: paths only, no content; written
 atomically.
 
@@ -372,9 +372,9 @@ atomically.
    files spell generic instances → behave like Vortex.
 2. Fix order: effect log + replay (C) first (~90% of Vortex body lines), *then* generic-instance verdict cache.
    The audit / roadmap L4.3 order (generic slices first) attacks ~6.5%.
-3. No shipped semantic verdict comes from the Clynx checker / borrow checker; only lex + parse are Clynx in
+3. No shipped semantic verdict comes from the Agni checker / borrow checker; only lex + parse are Agni in
    production. Frontend diffs are shadow-only → zero current safety impact; real risk = switching authority.
-4. Build ID misses production code (Clynx lexer / parser, bridge, `.inc` tables, 3 runtime files). Don't add
+4. Build ID misses production code (Agni lexer / parser, bridge, `.inc` tables, 3 runtime files). Don't add
    stdlib; hash built cxfront.lib instead. Add `--emit-deps`.
 5. Partition / placement / input-digest recompute is whole-program per edit (~1.1 s of 5 s on Vortex Linux); needs
    per-unit memo keyed by effect sets.
@@ -404,7 +404,7 @@ atomically.
 - **Generic-slice caching before effect replay** — attacks ~6.5% of Vortex body lines while taint blocks ~90%.
 - **Per-function taint as the fix** — finer but tests / vortex fns that call generics (41% of lines) stay tainted;
   subsumed by replay.
-- **Switch borrow / type authority to the Clynx checker on exit-code parity** — shadow covers ~63% of bodies
+- **Switch borrow / type authority to the Agni checker on exit-code parity** — shadow covers ~63% of bodies
   (audit `types bodies: 359,407 same of 574,273`); verdicts would change silently.
 - **Faster backend / linker as the edit-loop fix for generic code** — codegen 26 ms of 4.9 s on Vortex (audit +
   ours: `cgu_codegen` 7–8 ms on our edits).

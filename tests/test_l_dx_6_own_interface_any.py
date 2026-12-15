@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -39,9 +39,9 @@ class LDx6OwnInterfaceAnyTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE="off",
-            CLYNX_COLOR="never",
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE="off",
+            AGNI_COLOR="never",
         )
 
     def _invoke(self, *args: str) -> subprocess.CompletedProcess[str]:
@@ -59,7 +59,7 @@ class LDx6OwnInterfaceAnyTests(unittest.TestCase):
     def _build_and_run(
         self, name: str, source: str, *build_flags: str, expected_exit: int = 0
     ) -> subprocess.CompletedProcess[str]:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / f"{name}{'.exe' if os.name == 'nt' else ''}"
         src.write_text(source, encoding="utf-8")
         res = self._invoke(
@@ -87,7 +87,7 @@ class LDx6OwnInterfaceAnyTests(unittest.TestCase):
     def _check_reject(
         self, name: str, source: str, expected_codes: tuple[str, ...]
     ) -> list[str]:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self._invoke(
             "check",
@@ -382,7 +382,7 @@ fn main(): i32 {
 
     // 7. Owned String + ZST drop tracking in `Any`.
     {
-        let s_any = Any.new(String.from("clynx-any"));
+        let s_any = Any.new(String.from("agni-any"));
         let s_got = (move s_any).downcast<String>();
         if let s = move s_got {
             if (s.len() != 9) {

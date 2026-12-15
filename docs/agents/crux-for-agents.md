@@ -430,7 +430,7 @@ fn main(): i32 {
 `module a::b;` is the first line of every file and must match its path under the module root. `import a::b;`
 binds `b` (use `b::item`); `import a::b::Item;` binds `Item`; `pub import a::b::Item;` re-exports.
 
-```crux file=geo/shapes.cx
+```crux file=geo/shapes.agni
 module geo::shapes;
 
 pub fn area(w: i32, h: i32): i32 {
@@ -438,13 +438,13 @@ pub fn area(w: i32, h: i32): i32 {
 }
 ```
 
-```crux file=geo.cx
+```crux file=geo.agni
 module geo;
 
 pub import geo::shapes::area;
 ```
 
-```crux run expect-exit=42 file=main.cx
+```crux run expect-exit=42 file=main.agni
 module agents::app;
 
 import geo;

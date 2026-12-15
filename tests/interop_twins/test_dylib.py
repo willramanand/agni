@@ -413,7 +413,7 @@ def main():
     library = build_library(work)
     if failures:
         return
-    (work / "main.cx").write_text(CRUX_SOURCE, encoding="utf-8")
+    (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")
     plant = work / "plant"
     plant.mkdir()
     shutil.copy(library, plant / PLANTED)
@@ -422,7 +422,7 @@ def main():
         bin_dir = work / f"bin-{level}"
         bin_dir.mkdir()
         exe = bin_dir / f"dl{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work)
         if not expect(f"{level} builds", built.returncode == 0, built.stdout + built.stderr):

@@ -208,8 +208,8 @@ def ir_only(probe, work):
     work.mkdir(parents=True)
     clang = vendor_c.find_tool(None, ["clang"])
     # One Crux source for every target (the C model only changes the C twin's types).
-    (work / "main.cx").write_text(crux_source(False, scalars(False), True), encoding="utf-8")
-    probed = subprocess.run([str(probe), str(work / "main.cx")], capture_output=True, text=True,
+    (work / "main.agni").write_text(crux_source(False, scalars(False), True), encoding="utf-8")
+    probed = subprocess.run([str(probe), str(work / "main.agni")], capture_output=True, text=True,
                             timeout=300)
     if not expect("probe lowers every target", probed.returncode == 0,
                   probed.stdout + probed.stderr):
@@ -260,7 +260,7 @@ def main():
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(c_source(), encoding="utf-8")
-    (work / "main.cx").write_text(crux_source(), encoding="utf-8")
+    (work / "main.agni").write_text(crux_source(), encoding="utf-8")
     lib = work / "vendor" / "ctwin"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
@@ -279,7 +279,7 @@ def main():
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         cache = work / f"cache-{level}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(cache), "--emit-llvm"] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=env)
         if not expect(f"{level} builds", built.returncode == 0, built.stdout + built.stderr):

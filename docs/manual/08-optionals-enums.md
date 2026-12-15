@@ -3,6 +3,18 @@
 Crux has no null pointers in ordinary types. "Maybe a value" is spelled `T?`; "one of several shapes" is an
 `enum` whose variants may carry fields, taken apart with an exhaustive `match`.
 
+## Mental model
+
+- **Absence is part of the type (`T?`).** In languages with nullable references everywhere, any variable can
+  unexpectedly be `null` and crash at runtime. In Agni, `Score` always holds a real `Score`, while
+  `Score?` explicitly represents "either a `Score` or `null`". You cannot access fields on `Score?` until
+  you unwrap it with `if let` or `??`.
+- **An `enum` is a closed set of tagged shapes.** Unlike a C `enum` (which is just a named integer), an
+  Agni `enum` can attach different payload fields to each variant — like a type-safe tagged union where
+  the compiler guarantees you only read `.resize`'s `width` and `height` when the tag is actually `.resize`.
+- **`match` is a compiler-verified switch.** Every `match` checks that all variants (or all integer/`char`
+  values) are handled (`E0310`) and rejects unreachable or overlapping arms (`E0311`).
+
 ## Optionals: `T?`
 
 ```crux run expect-exit=42
@@ -28,7 +40,10 @@ fn main(): i32 {
 ```
 
 - `T?` holds a `T` or `null`. A plain `T` converts to `T?` where one is expected (`return { points: 42 };`).
-- `a ?? b` is `a`'s payload, or `b` when `a` is `null`.
+- `a ?? b` is `a`'s payload, or `b` when `a` is `null`. `??` short-circuits (skipping `b` when `a` is
+  present) and is right-associative (`a ?? b ?? c` means `a ?? (b ?? c)`).
+- `x == null` and `x != null` work on any optional `T?` without unwrapping (even though `a == b` between
+  two `T?` values is rejected below).
 - `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`; as an expression (`let x = if let v = opt { v } else { return ...; };`), each branch yields a value or diverges.
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
 - A `T?` is never used as a `T` by accident: that is a type error (`E0102`).
@@ -403,3 +418,80 @@ fn head(xs: Slice<i32>): i32 {
 
 fn main() {}
 ```
+
+## Why this design
+
+- **`T?` as a built-in wrapper with implicit `T -> T?` promotion.** Writing `return { points: 42 };` in a
+  `Score?` function avoids wrapping every return in `Some(...)`, while still forcing callers to unwrap `T?`
+  before using it as `T` (`E0102`).
+- **Exhaustive `match` (`E0310`) without silent fallthrough.** Unlike C `switch` (which silently falls
+  through without `break` and accepts missing cases), Agni executes only the matched arm and fails
+  compilation if a new variant is added later without updating every `match`.
+- **Non-overlapping integer/`char` patterns (`E0311`).** Forbidding overlapping numeric ranges lets the
+  compiler dispatch arms in any order (jump tables or binary search) without changing program behavior.
+- **Explicit `match move` for owning enums.** Prevents accidental partial destruction of move-only
+  payloads while still allowing read-only matching through `&Enum`.
+- **No moves inside `match` guards (`E0313`).** If a guard evaluates to `false`, execution falls through
+  to the remaining arms; forbidding moves inside guards guarantees no variable is half-consumed before
+  later arms or outer code run.
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Agni |
+|---|---|---|---|
+| Nullable value | `T*` (`NULL`) / `std::optional<T>` | `Option<T>` (`Some(x)` / `None`) | `T?` (`x` promotes to `T?`; `null`) |
+| Fallback operator | `opt.value_or(d)` | `opt.unwrap_or(d)` / `unwrap_or_else` | `opt ?? d` (short-circuiting, right-assoc.) |
+| Tagged union | `enum` + `union` / `std::variant` | `enum` (tuple or struct variants) | `enum` (bare or `{ field: Type }` variants) |
+| Branching / destructuring | `switch` / `std::visit` | `match` / `if let` | `match` / `if let` (exhaustive, no fallthrough) |
+| Move scrutinee | `std::move` | `match val` moves by default | `match val` copies; `match move val` moves |
+| Variant shorthand | C++20 `using enum E;` | Full `E::V` (or `use E::*;`) | `.variant` inferred when type is known |
+
+## Watch-outs
+
+- **Guarded arms never satisfy exhaustiveness, and `E0313` bans moving *any* local inside a guard.** Even
+  moving an unrelated owned variable inside a guard expression triggers `E0313`, and mutating a matched
+  `&mut` scrutinee inside a guard triggers `E0202` because the guard holds a shared loan on it:
+
+```crux expect-error=E0313
+module enums::guard_move_unrelated;
+
+import std::string::String;
+
+fn take(s: String): bool => s.len() > 0;
+
+fn main(): i32 {
+    let label = String.from("hi");
+    let x = 1;
+    return match x {
+        1 if take(move label) => 1,
+        _ => 0,
+    };
+}
+```
+
+- **Omitting or `_`-binding a `Result` or `linear` payload field is rejected (`E0301`, `E0208`).**
+  Ignoring a variant payload field with `.has {}` or `.has { r: _ }` only works for ordinary values; if
+  the omitted field holds a `Result` or a `linear` value, you must bind and handle it:
+
+```crux expect-error=E0301
+module enums::match_omit_result;
+
+enum ErrKind { bad }
+enum Boxed { has { r: Result<i32, ErrKind> }, empty }
+
+fn main(): i32 {
+    let b = Boxed.has { r: ok(1) };
+    return match b {
+        .has {} => 1,
+        .empty => 0,
+    };
+}
+```
+
+- **`if` expression arms vs. value `match` block arms.** An `if` expression arm (`let x = if cond { break; } else { 1 };`)
+  lifts to statement form and allows `break`, `continue`, and nested control flow, whereas a block arm in
+  a value-producing `match` only allows straight-line statements ending in `return` or a panic (`E0901`).
+- **`|` patterns must bind identical names and types (`E0102`).** In `.a { x } | .b { x }`, both variants
+  must bind `x` with the exact same type.
+- **`char` exhaustiveness skips surrogates.** Covering `'\\u{0}'..='\\u{D7FF}'` and `'\\u{E000}'..='\\u{10FFFF}'`
+  satisfies `E0310` without `_`, because surrogate code points are not valid `char` values.

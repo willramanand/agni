@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# HTTP bench twin of ../crux/server.cx and ../go/server.go: hyper 1.x for HTTP/1.1 + HTTP/2
+# HTTP bench twin of ../crux/server.agni and ../go/server.go: hyper 1.x for HTTP/1.1 + HTTP/2
 # (rustls, ALPN "h2"), quinn + h3 for HTTP/3. ring crypto provider (no aws-lc-sys C build).
 [[bin]]
 name = "http_bench_rust"

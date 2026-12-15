@@ -1,7 +1,7 @@
 """L-OWN.8 tests: resolve_call_receiver_view, package-scoped receiver views, fix-it, and autoref.
 
 Usage:
-  python -I tests/test_l_own_8_receiver_view.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l_own_8_receiver_view.py [<agnic>] [<work_dir>]
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -46,9 +46,9 @@ WORK_ROOT = (
 
 def run_cmd(exe: Path, *args, expected=0, timeout=240):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_STD_CACHE"] = "off"
-    merged["CLYNX_COLOR"] = "never"
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_STD_CACHE"] = "off"
+    merged["AGNI_COLOR"] = "never"
     proc = subprocess.run(
         [str(exe), *(str(a) for a in args)],
         env=merged,
@@ -93,7 +93,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_tree(
             proj,
             {
-                "storage.cx": (
+                "storage.agni": (
                     "module storage;\n\n"
                     "pub struct Pair {\n"
                     "    pub a: i32;\n"
@@ -106,7 +106,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                     "    return self.inner_a();\n"
                     "}\n"
                 ),
-                "ops.cx": (
+                "ops.agni": (
                     "module ops;\n"
                     "import storage::Pair;\n\n"
                     "pub struct Holder {\n"
@@ -117,7 +117,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                     "    return self.p.outer_a();\n"
                     "}\n"
                 ),
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "import storage::Pair;\n"
                     "import ops::Holder;\n\n"
@@ -139,11 +139,11 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             },
         )
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
-            proj / ".clynx",
+            proj / ".agni",
             "--timings",
             tim,
             "-o",
@@ -167,7 +167,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             write_tree(
                 pkg_lib,
                 {
-                    "src/lib.cx": (
+                    "src/lib.agni": (
                         "module lib;\n\n"
                         "pub struct Pair {\n"
                         "    pub a: i32;\n"
@@ -188,7 +188,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_tree(
             pkg_app,
             {
-                "src/main.cx": (
+                "src/main.agni": (
                     "module main;\n"
                     "import lib::Pair;\n\n"
                     "fn main(): i32 {\n"
@@ -208,14 +208,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             'id = "p_lib"\n'
             f'root = {json.dumps(pkg_lib.as_posix())}\n'
             'source_root = "src"\n'
-            'entry = "src/lib.cx"\n'
+            'entry = "src/lib.agni"\n'
             'name = "lib"\n'
             'version = "0.1.0"\n'
             '[[packages]]\n'
             'id = "p_app"\n'
             f'root = {json.dumps(pkg_app.as_posix())}\n'
             'source_root = "src"\n'
-            'entry = "src/main.cx"\n'
+            'entry = "src/main.agni"\n'
             'name = "app"\n'
             'version = "0.1.0"\n'
             '[packages.dependencies]\n'
@@ -225,9 +225,9 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
 
         # Cross-package without explicit .{a}: rejected with E0202 + publisher fix-it!
         rej = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "check",
-            pkg_app / "src" / "main.cx",
+            pkg_app / "src" / "main.agni",
             "--source-plan",
             plan,
             expected=1,
@@ -239,13 +239,13 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         # Explicit `.{ a }` on pkg_lib enables cross-package disjoint borrow!
         write_lib(explicit_view=True)
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            pkg_app / "src" / "main.cx",
+            pkg_app / "src" / "main.agni",
             "--source-plan",
             plan,
             "--cache-root",
-            ws / ".clynx",
+            ws / ".agni",
             "-o",
             exe,
         )
@@ -255,13 +255,13 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_lib(explicit_view=True, extra_body="return self.a + self.b;")
         tim = ws / "tim.json"
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            pkg_app / "src" / "main.cx",
+            pkg_app / "src" / "main.agni",
             "--source-plan",
             plan,
             "--cache-root",
-            ws / ".clynx",
+            ws / ".agni",
             "--timings",
             tim,
             "-o",
@@ -272,7 +272,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
 
     def test_incremental_callee_view_edit_invalidates_same_pkg_caller(self) -> None:
         proj = self.root / "inc_view"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         exe = self.root / f"inc_view{EXE}"
 
         def write_proj(reads_b: bool) -> None:
@@ -280,7 +280,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             write_tree(
                 proj,
                 {
-                    "storage.cx": (
+                    "storage.agni": (
                         "module storage;\n\n"
                         "pub struct Pair {\n"
                         "    pub a: i32;\n"
@@ -290,7 +290,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                         f"    {ret}\n"
                         "}\n"
                     ),
-                    "main.cx": (
+                    "main.agni": (
                         "module main;\n"
                         "import storage::Pair;\n\n"
                         "fn main(): i32 {\n"
@@ -305,15 +305,15 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             )
 
         write_proj(reads_b=False)
-        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", exe)
+        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
 
         # Widen callee to read self.b too -> incremental build must re-borrow-check main and fail E0202!
         write_proj(reads_b=True)
         bad = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "-o",
@@ -325,9 +325,9 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         # Revert -> compiles cleanly and matches cold build.
         write_proj(reads_b=False)
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--verify-incremental",
@@ -344,7 +344,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_tree(
             proj,
             {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
                     "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
@@ -362,14 +362,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "-o", exe)
+        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "-o", exe)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
 
         # Explicit `&mut b` passed to static method `Buf.add_val(&mut b, b.get_val())` rejects E0202.
         write_tree(
             proj,
             {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
                     "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
@@ -384,14 +384,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        res = run_cmd(CLYNXC_EXE, "check", proj / "main.cx", expected=1)
+        res = run_cmd(AGNIC_EXE, "check", proj / "main.agni", expected=1)
         self.assertIn("E0202", res.stderr)
 
         # Explicit `(&mut b).add_val(b.get_val())` also has autoref == false -> rejects E0202.
         write_tree(
             proj,
             {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
                     "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
@@ -406,7 +406,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        res2 = run_cmd(CLYNXC_EXE, "check", proj / "main.cx", expected=1)
+        res2 = run_cmd(AGNIC_EXE, "check", proj / "main.agni", expected=1)
         self.assertIn("E0202", res2.stderr)
 
     def test_shipped_std_isolated_from_loose_build_and_fn_reorder(self) -> None:
@@ -416,7 +416,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_tree(
             loose,
             {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "import std::collection::ArrayList;\n\n"
                     "fn main(): i32 {\n"
@@ -428,11 +428,11 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             },
         )
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            loose / "main.cx",
+            loose / "main.agni",
             "--cache-root",
-            loose / ".clynx",
+            loose / ".agni",
             "--timings",
             tim,
             "-o",
@@ -443,9 +443,9 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
         c_loose = json.loads(tim.read_text(encoding="utf-8"))["counters"]
 
-        # Function reorder + insertion + widened view in `storage.cx` must still invalidate `main.cx`.
+        # Function reorder + insertion + widened view in `storage.agni` must still invalidate `main.agni`.
         proj = self.root / "reorder"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         re_exe = self.root / f"reorder{EXE}"
 
         def write_reordered(widen_and_reorder: bool) -> None:
@@ -465,8 +465,8 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             write_tree(
                 proj,
                 {
-                    "storage.cx": storage,
-                    "main.cx": (
+                    "storage.agni": storage,
+                    "main.agni": (
                         "module main;\n"
                         "import storage::Pair;\n\n"
                         "fn main(): i32 {\n"
@@ -481,14 +481,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             )
 
         write_reordered(widen_and_reorder=False)
-        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", re_exe)
+        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", re_exe)
         self.assertEqual(run_cmd(re_exe, expected=None).returncode, 42)
 
         write_reordered(widen_and_reorder=True)
         bad = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "-o",

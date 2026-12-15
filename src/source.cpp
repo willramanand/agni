@@ -755,7 +755,7 @@ uint32_t scan_char_literal(Source& source, size_t& at) {
                 "E0008", "char literal holds exactly one scalar; use a text literal for more", span,
                 source.locate(span)};
             diagnostic.related.push_back(
-                {source.locate(span), "Clynx has no lifetime parameters (`'a`); a returned borrow "
+                {source.locate(span), "Agni has no lifetime parameters (`'a`); a returned borrow "
                                       "names its source with `from param` after the result type"});
             source.fail(std::move(diagnostic));
         }

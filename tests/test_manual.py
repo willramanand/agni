@@ -19,7 +19,7 @@ Bounds: TIMEOUT s per invocation, MAX_BLOCKS blocks and TOTAL_BUDGET s per run (
 Usage: test_manual.py CRUXC WORK_DIR [--docs DIR]   (exit 1 on any failure; WORK_DIR is wiped first)
        test_manual.py CRUXC WORK_DIR --doc-json FILE [--module-root DIR]
   --doc-json: the `@example` blocks of a `cruxc doc --format json` file (history.md#crux-doc "`@example` doc-tests",
-  schema 1.1 `examples[]` on every module + item) run as single blocks; failures read `file.cx:LINE: mode: FAIL`.
+  schema 1.1 `examples[]` on every module + item) run as single blocks; failures read `file.agni:LINE: mode: FAIL`.
   --module-root DIR: examples get `--module-root DIR`, so they can import the documented modules.
 """
 from __future__ import annotations
@@ -166,9 +166,9 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
         i += 1
         words = info.split(None, 1)
         lang = words[0] if words else ""
-        if lang != "crux":
+        if lang not in ("agni", "crux"):
             missing_limit_example()
-        if lang == "crux":
+        if lang in ("agni", "crux"):
             if pending_output is not None:
                 errors.append(f"{name}:{pending_output.line}: runner: expect-output block has no ```output block")
                 pending_output = None
@@ -431,18 +431,18 @@ def run_group(group: list[Block], cruxc: list[str], work: Path, cache: Path, rep
             report.notes.append(f"{last.chapter}:{last.line}: vendor skip: run needs vendored "
                                 f"{', '.join(missing)}, not installed under {root}; checked only")
     # a manual chapter -> its stem; a doc-json source file -> a short hash of its whole path (deep std
-    # paths stay under MAX_PATH; `a/b.cx` and `a_b.cx` never share a directory)
+    # paths stay under MAX_PATH; `a/b.agni` and `a_b.agni` never share a directory)
     if last.chapter.endswith(".md"):
         place = Path(last.chapter).stem
     else:
         place = "doc-" + hashlib.sha1(last.chapter.encode("utf-8")).hexdigest()[:12]
     chapter_dir = work / place / str(last.line)
     chapter_dir.mkdir(parents=True, exist_ok=True)
-    entry = "main.cx"
+    entry = "main.agni"
     extra: list[str] = []
     seen: set[str] = set()
     for block in group:
-        name = "main.cx"
+        name = "main.agni"
         if multi:
             name = safe_relative(block.attrs["file"] or "")
             if name is None:

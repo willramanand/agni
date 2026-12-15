@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-release" / "clynxc.exe"
+COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-release" / "agnic.exe"
 
 
 class Phase4CallablesCleanupTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class Phase4CallablesCleanupTests(unittest.TestCase):
         )
 
     def build_and_run(self, name: str, source: str, extra_args=()):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / f"{name}.exe"
         src.write_text(source, encoding="utf-8")
         cache = self.root / f"cache_{name}"
@@ -39,7 +39,7 @@ class Phase4CallablesCleanupTests(unittest.TestCase):
         return res, cache
 
     def check_reject(self, name: str, source: str, expected_codes):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("check", "-j", "1", str(src), "--format", "json", "--cache-root", str(self.root / "cache"))
         self.assertNotEqual(res.returncode, 0, (name, res.stdout, res.stderr))
@@ -285,7 +285,7 @@ fn main() {}
         )
 
         # Reject: consume self; outside defining module.
-        lib = self.root / "txmod.cx"
+        lib = self.root / "txmod.agni"
         lib.write_text(
             """module txmod;
 pub linear struct ForeignTx { id: i32; }
@@ -339,7 +339,7 @@ fn main(): i32 {
 """
         # Build & run cleanly, AND verify emitted IR has ZERO crux_allocate for capture-free coercion
         # and uses null env pointer (`insertvalue ... ptr null, 0`).
-        ir_src = self.root / "ldx4_ir_only.cx"
+        ir_src = self.root / "ldx4_ir_only.agni"
         ir_src.write_text(
             """module main;
 fn inc(x: i32): i32 => x + 1;

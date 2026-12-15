@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -32,15 +32,15 @@ class Lc8InteriorMutTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def check_src(self, name: str, source: str, extra_args=(), extra_env=None):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         env = dict(self.env)
         if extra_env:
@@ -66,7 +66,7 @@ class Lc8InteriorMutTests(unittest.TestCase):
         return res, json.loads(res.stdout)
 
     def build_and_run(self, name: str, source: str, expected_rc: int = 42):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / (f"{name}.exe" if os.name == "nt" else name)
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
@@ -285,7 +285,7 @@ fn main() { need_share<LocalExecutor>(); }
 
     def test_sync_structural_transfer_after_deleting_unsafe_overrides(self):
         # Mutex<T>, Once<T>, RwLock<T> deleted `impl unsafe Transfer` and now infer Transfer structurally.
-        for rel in ("sync/mutex.cx", "sync/once.cx", "sync/rwlock.cx", "task/reactor.cx"):
+        for rel in ("sync/mutex.agni", "sync/once.agni", "sync/rwlock.agni", "task/reactor.agni"):
             text = (ROOT / "stdlib" / "std" / rel).read_text(encoding="utf-8")
             self.assertNotIn("unsafe Transfer", text, rel)
 

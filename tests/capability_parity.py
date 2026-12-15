@@ -94,7 +94,7 @@ def cases(work, focused):
     def write(name, code):
         folder = work / name
         folder.mkdir()
-        source = folder / "main.cx"
+        source = folder / "main.agni"
         source.write_bytes(code.encode())
         return source
 
@@ -105,14 +105,14 @@ def cases(work, focused):
 
     std = ROOT / "stdlib"
     modules = sorted("::".join(p.relative_to(std).with_suffix("").parts)
-                     for p in (std / "std").rglob("*.cx"))
+                     for p in (std / "std").rglob("*.agni"))
     if not modules:
         raise ValueError("no std modules")
     code = "module doc_entry;\n" + "".join(map(module_import, modules)) + "fn main() {}\n"
     for target in ("windows-x64", "linux-x64"):
         yield Case(target, write(target, code), target)
     for directory in (std, ROOT / "tests"):
-        files = sorted(directory.rglob("*.cx"))
+        files = sorted(directory.rglob("*.agni"))
         if not files:
             raise ValueError(f"no fixtures in {directory}")
         for source in files:
@@ -139,8 +139,8 @@ def check(compiler, case, work):
             "-j", "1"]
     if case.target:
         args += ["--target", case.target]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CRUX_", "CLYNX_"))}
-    env.update(CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CRUX_", "AGNI_"))}
+    env.update(AGNI_DAEMON="off", AGNI_STD_CACHE="off")
     run = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=240)
     try:
         data = json.loads(run.stdout)

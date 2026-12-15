@@ -8,9 +8,9 @@ Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md)
 
 ## 1. Problem
 
-Async operations may hold internal self-borrows across suspension points once `E0209` is lifted for `async fn`. Today, suspended `Operation` values move freely between polls (D1088), so `async_transform.cpp:792` (`frame_loans`) conservatively rejects *every* frame-local borrow live across `await` with `E0209`, forcing ordinary async code (probes `p02`, `p09`, `p18`) and stdlib code (`std/sql/async_sql.cx`: 92 `AtomicShared` + 90 `.lock()` calls) into heap + atomic refcounting workarounds.
+Async operations may hold internal self-borrows across suspension points once `E0209` is lifted for `async fn`. Today, suspended `Operation` values move freely between polls (D1088), so `async_transform.cpp:792` (`frame_loans`) conservatively rejects *every* frame-local borrow live across `await` with `E0209`, forcing ordinary async code (probes `p02`, `p09`, `p18`) and stdlib code (`std/sql/async_sql.agni`: 92 `AtomicShared` + 90 `.lock()` calls) into heap + atomic refcounting workarounds.
 
-Meanwhile, `std::task::Operation.poll` documents "not moved after first poll (D1058)" (`stdlib/std/task.cx:256`), and `LocalExecutor.spawn_in` (`stdlib/std/task/local.cx:132`) is `unsafe` solely because nothing statically enforces that the spawned `Task<O>` stays unmoved until drop.
+Meanwhile, `std::task::Operation.poll` documents "not moved after first poll (D1058)" (`stdlib/std/task.agni:256`), and `LocalExecutor.spawn_in` (`stdlib/std/task/local.agni:132`) is `unsafe` solely because nothing statically enforces that the spawned `Task<O>` stays unmoved until drop.
 
 **Rejected alternatives** (per `04-async-concurrency.md §C3` and `LD-023`):
 - **Rust `Pin<P>` + `Unpin`**: wrapper noise, pin-projection boilerplate across all APIs.
@@ -88,7 +88,7 @@ Each function analysis tracks two flow maps per CFG block:
 
 **Complementary invariants scheduled cleanly across L10.4 + L10.5:**
 - **Audit #13 (Frame drop order):** `lowering/async.cpp:282-292` (`drop_async_frame`) drops active state slots in reverse declaration order. L10.5 keeps slot order = declaration order (including `$await` child op slots), prohibits D1085 layout-overlap aliasing from reordering drops across self-borrowed locals and `$await` fields, and validates every async state under ASan.
-- **Audit #20 (Unsafe raw-address executors):** Keep `poll_task` thunk invariant (`stdlib/std/task/local.cx:249`) guarded by optional debug-only self-address stamp (`P0008`-class assert: record `addr` on first poll, panic if `addr != &raw *slot` on subsequent poll, compiled out in release).
+- **Audit #20 (Unsafe raw-address executors):** Keep `poll_task` thunk invariant (`stdlib/std/task/local.agni:249`) guarded by optional debug-only self-address stamp (`P0008`-class assert: record `addr` on first poll, panic if `addr != &raw *slot` on subsequent poll, compiled out in release).
 
 ---
 
@@ -110,7 +110,7 @@ Keep `E0210` solely for invalid destructor result/effect (`src/diagnostic_index.
 
 ## 5. Implementation Architecture: Single Shared Post-Check Pass
 
-Pinning uses occur in **both** async and synchronous code (`LocalExecutor.spawn_in`, wrapper ops, combinators), so checking cannot live solely inside `async_transform.cpp`. Meanwhile, keeping two copies in `src/borrowing.cpp` (C++ frontend) and `compiler/src/borrow/flow.cx` would reintroduce borrow-checker parity drift.
+Pinning uses occur in **both** async and synchronous code (`LocalExecutor.spawn_in`, wrapper ops, combinators), so checking cannot live solely inside `async_transform.cpp`. Meanwhile, keeping two copies in `src/borrowing.cpp` (C++ frontend) and `compiler/src/borrow/flow.agni` would reintroduce borrow-checker parity drift.
 
 **Decision:** Implement L10.4 checking as **one shared post-check pass** (`src/pinning.hpp` / `src/pinning.cpp`: `check_pinning(Program&, Source&)`), invoked cleanly from the pipeline right after `check_borrows` (and before `async_transform`):
 
@@ -126,14 +126,14 @@ Pinning uses occur in **both** async and synchronous code (`LocalExecutor.spawn_
 
 ## 6. `std` Library Updates & Audit
 
-### 6.1 `Operation.poll(pin self)` (`stdlib/std/task.cx`)
+### 6.1 `Operation.poll(pin self)` (`stdlib/std/task.agni`)
 
-- Update `Operation.poll` (`stdlib/std/task.cx:263`):
+- Update `Operation.poll` (`stdlib/std/task.agni:263`):
   ```crux
   fn poll(pin self: &mut Self, cx: &mut Context): Poll<Self.Output>;
   ```
-- Combinators (`Join.poll`, `Join3.poll`, `Select.poll` at `stdlib/std/task.cx:728,795,872`) and ~45 hand-written leaf `Operation` implementations automatically inherit `pin self` (explicitly spelling `pin self` on `Join`/`Join3`/`Select` keeps intent crystal-clear; inner field projections `self.left.poll(cx)` / `self.first.poll(cx)` legally produce `pin` sub-places because `Join`/`Select` hold ops structurally by value).
-- **Important nuance on `Select` (`stdlib/std/task.cx:694,872`):** `Select<A, B>` holds `A` and `B` **by value** (not `&mut A`/`&mut B`), so `Select` cleanly complies with **P4**. Loops calling `select(&mut a, &mut b)` remain disallowed under P4 until a future `pin` field modifier is justified.
+- Combinators (`Join.poll`, `Join3.poll`, `Select.poll` at `stdlib/std/task.agni:728,795,872`) and ~45 hand-written leaf `Operation` implementations automatically inherit `pin self` (explicitly spelling `pin self` on `Join`/`Join3`/`Select` keeps intent crystal-clear; inner field projections `self.left.poll(cx)` / `self.first.poll(cx)` legally produce `pin` sub-places because `Join`/`Select` hold ops structurally by value).
+- **Important nuance on `Select` (`stdlib/std/task.agni:694,872`):** `Select<A, B>` holds `A` and `B` **by value** (not `&mut A`/`&mut B`), so `Select` cleanly complies with **P4**. Loops calling `select(&mut a, &mut b)` remain disallowed under P4 until a future `pin` field modifier is justified.
 
 ### 6.2 Std `&mut self` Audit for `Fixed` Holders (Audit Row #19)
 
@@ -141,9 +141,9 @@ If a generic/container type can hold a `Fixed` value `O` by value, any `&mut sel
 
 | Type / Function | Holds `Fixed` by value? | Current `&mut self` / `&mut` signature | Audit Decision |
 | --- | --- | --- | --- |
-| `task::Operation.poll` | `Self` (`O: Operation`) | `fn poll(self: &mut Self, cx: &mut Context)` | **Change to `pin self: &mut Self`** (`task.cx:263`). |
-| `task::Join/Join3/Select.poll` | `A, B, (C): Operation` | `fn poll(self: &mut Self, ...)` | **Inherits / spells `pin self: &mut Self`** (`task.cx:728,795,872`). |
-| `task::local::Task<O>` (`op: O`, `output: O.Output?`) | Yes (`op: O` by value) | `Task.is_spawned(&self)`, `Task.operation(&self): &O from self`, `Task.take(self: &mut Self): O.Output?` | **Change `Task.take` to `pin self: &mut Self`** (`local.cx:77`); body only calls `memory::replace(&mut self.output, null)` and never touches/relocates `self.op`, so safe on a pinned `Task<O>`. `is_spawned` & `operation` stay `&self`. |
+| `task::Operation.poll` | `Self` (`O: Operation`) | `fn poll(self: &mut Self, cx: &mut Context)` | **Change to `pin self: &mut Self`** (`task.agni:263`). |
+| `task::Join/Join3/Select.poll` | `A, B, (C): Operation` | `fn poll(self: &mut Self, ...)` | **Inherits / spells `pin self: &mut Self`** (`task.agni:728,795,872`). |
+| `task::local::Task<O>` (`op: O`, `output: O.Output?`) | Yes (`op: O` by value) | `Task.is_spawned(&self)`, `Task.operation(&self): &O from self`, `Task.take(self: &mut Self): O.Output?` | **Change `Task.take` to `pin self: &mut Self`** (`local.agni:77`); body only calls `memory::replace(&mut self.output, null)` and never touches/relocates `self.op`, so safe on a pinned `Task<O>`. `is_spawned` & `operation` stay `&self`. |
 | `memory::replace`, `memory::swap` | Generic `T` | `(dst: &mut T, val: T)` / `(a: &mut T, b: &mut T)` | **Keep non-`pin`** (mandatory! Passing a pinned `Task`/`async fn` op MUST fail with `E0211`). |
 | `ArrayList<T>`, `Deque<T>`, `HashMap<K, V>` | Generic element (if admitted by generics) | `push`, `pop`, `get_mut` / `[]` (`&mut T` indexing) | **Keep non-`pin`**: containers may reallocate, so `list[i].poll(cx)` is blocked by **P1** (untracked `&mut` return from `index_mut`). Dynamic collections of pinned ops use dedicated pinned arenas / `task::Group`. |
 | `Cell<T>`, `RefCell<T>`, `Mutex<T>`, `RwLock<T>` | Inner `T` | `get_mut(&mut self)`, `lock(&mut self)` | **Keep non-`pin`**: raw interior mutability / guards do not track pin state across guard release; pinning through `*cell.get_mut()` is rejected by **P1**. |
@@ -151,14 +151,14 @@ If a generic/container type can hold a `Fixed` value `O` by value, any `&mut sel
 
 *Tooling aid (Audit #19):* Add a small verification query in `check_pinning` (under `--explain` or unit test hook) listing every `&mut self` method on structs containing `Operation`-bounded or `@task::fixed` fields without `pin self`, ensuring future stdlib additions are audited automatically.
 
-### 6.3 Making `LocalExecutor.spawn_in` Safe (`stdlib/std/task/local.cx`)
+### 6.3 Making `LocalExecutor.spawn_in` Safe (`stdlib/std/task/local.agni`)
 
-Currently `stdlib/std/task/local.cx:132` is `pub unsafe fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, slot: &mut Task<O>): bool` for two reasons (`local.cx:130`):
+Currently `stdlib/std/task/local.agni:132` is `pub unsafe fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, slot: &mut Task<O>): bool` for two reasons (`local.agni:130`):
 1. `slot` (`Task<O>`) must not move while linked to the executor (until finished or dropped).
 2. `self` (`LocalExecutor`) must not move while spawned tasks exist because `slot.link.owner` and `Waker` store `&raw *self` / `&raw *entry`.
 
 **Eliminating `unsafe` cleanly in L10.4:**
-1. **`Task<O>` `@task::fixed` + `slot` safety via `pin slot`:** Marking `Task<O>` `@task::fixed` ensures *every* `Task<O>` (including non-`Fixed` leaves like `Task<Sleep>`) is `Fixed` and tracked under pinning rules, closing UAF if a `Task<Sleep>` moves after `spawn_in`. Changing parameter `slot: &mut Task<O>` to **`pin slot: &mut Task<O>`** triggers caller pinning (`pinned(slot)` until `slot` is overwritten or dropped). Either overwrite or scope exit runs `drop fn Task` **in place** (`local.cx:81`), which clears the executor entry via `release_entry` before `slot`'s address is ever reused or freed.
+1. **`Task<O>` `@task::fixed` + `slot` safety via `pin slot`:** Marking `Task<O>` `@task::fixed` ensures *every* `Task<O>` (including non-`Fixed` leaves like `Task<Sleep>`) is `Fixed` and tracked under pinning rules, closing UAF if a `Task<Sleep>` moves after `spawn_in`. Changing parameter `slot: &mut Task<O>` to **`pin slot: &mut Task<O>`** triggers caller pinning (`pinned(slot)` until `slot` is overwritten or dropped). Either overwrite or scope exit runs `drop fn Task` **in place** (`local.agni:81`), which clears the executor entry via `release_entry` before `slot`'s address is ever reused or freed.
 2. **`LocalExecutor` movability (`async.md:81`):** Allocate the executor's `Entry` array & metadata behind a single heap-owned header (`TableBox` / `own` backing struct allocated once in `LocalExecutor.using`) and store that **table header address** in `Link.owner` instead of `&raw *self` (`LocalExecutor`). Moving the `LocalExecutor` wrapper handle on the caller's stack then leaves `entries` and `Link.owner` invariant, so `LocalExecutor.spawn_in` has **no caller address contract on `self`** and becomes completely **safe** (`pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mut Task<O>): bool`). Remove `unsafe` at the ~8 manual/test/fixture call sites listed in `async.md:94-96`.
 
 ---
@@ -237,8 +237,8 @@ All rejection cases expect **`E0211`** (except P5 `E04xx`/trait rejection and `g
 | `src/pinning.hpp`, `src/pinning.cpp` *(new)* | `check_pinning(Program&, Source&)` | Single shared post-check pass implementing `pinned_places` (`moved_at`-style prefix/extension), `pin_refs`, rules **P1–P5**, CFG join union, overwrite clearing, and `E0211` diagnostics with pinning-site notes. |
 | `src/main.cpp` | Pipeline after `check_borrows` | Call `check_pinning(program, source)` after borrow-check in both `check` and `build`/`run` paths. |
 | `src/diagnostic_index.inc` | `E0211` (`:46`), `E0209` (`:44`) | Activate `E0211` diagnostic message/chapter text; narrow `E0209` description ahead of L10.5 (`async_transform.cpp` keeps `E0209` gated for `async fn` until L10.5 lands reverse-drop verification). |
-| `src/formatter.cpp`, `tools/fmt-cx/writer.cx` | Parameter prefix spacing | Emit `pin` before parameter name / `self` cleanly (`clynx fmt` round-trip). |
-| `stdlib/std/task.cx` | `Operation.poll` (`:263`), `Join`/`Join3`/`Select.poll` (`:728,795,872`) | Mark `pin self: &mut Self`. |
-| `stdlib/std/task/local.cx` | `Task<O>` (`:25`), `Task.take` (`:77`), `LocalExecutor.spawn_in` (`:132`), heap entry header | Annotate `Task<O>` `@task::fixed`; `Task.take(pin self)`; move `entries` behind heap-owned table header so `Link.owner` is executor-move-safe; drop `unsafe` from `spawn_in(self: &mut Self, pin slot: &mut Task<O>)`; optional debug address stamp assert in `poll_task`. |
-| `tests/fixtures/**`, `tests/std_os/**`, `examples/async/frame_loop.cx`, `docs/manual/26-async.md` | `spawn_in` call sites | Remove `unsafe { ... }` wrappers around `LocalExecutor.spawn_in`. |
+| `src/formatter.cpp`, `tools/fmt-cx/writer.agni` | Parameter prefix spacing | Emit `pin` before parameter name / `self` cleanly (`agni fmt` round-trip). |
+| `stdlib/std/task.agni` | `Operation.poll` (`:263`), `Join`/`Join3`/`Select.poll` (`:728,795,872`) | Mark `pin self: &mut Self`. |
+| `stdlib/std/task/local.agni` | `Task<O>` (`:25`), `Task.take` (`:77`), `LocalExecutor.spawn_in` (`:132`), heap entry header | Annotate `Task<O>` `@task::fixed`; `Task.take(pin self)`; move `entries` behind heap-owned table header so `Link.owner` is executor-move-safe; drop `unsafe` from `spawn_in(self: &mut Self, pin slot: &mut Task<O>)`; optional debug address stamp assert in `poll_task`. |
+| `tests/fixtures/**`, `tests/std_os/**`, `examples/async/frame_loop.agni`, `docs/manual/26-async.md` | `spawn_in` call sites | Remove `unsafe { ... }` wrappers around `LocalExecutor.spawn_in`. |
 | `tests/test_compiler.py` *(new `test_async_pin`)* | `test_async_pin` matrix | Implement the 28-case debug+release adversarial matrix (§8); run ASan suite. |

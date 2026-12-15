@@ -26,8 +26,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -39,13 +39,13 @@ class Lc7ConstConstructorsTests(unittest.TestCase):
         self.tmp = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.tmp / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.tmp / "std-cache"),
         )
 
     def test_std_const_and_static_constructors(self):
         inactive_os = "macos" if sys.platform != "darwin" else "linux"
-        src = self.tmp / "std_const.cx"
+        src = self.tmp / "std_const.agni"
         src.write_text(
             f"""module main;
 
@@ -144,7 +144,7 @@ fn main(): i32 {{
         )
         exe = self.tmp / f"std_const{EXE}"
         b = subprocess.run(
-            [str(CLYNXC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(self.tmp / "c1")],
+            [str(AGNIC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(self.tmp / "c1")],
             capture_output=True,
             text=True,
             env=self.env,
@@ -156,13 +156,13 @@ fn main(): i32 {{
 
     def test_negative_generic_const_constraints(self):
         # Free generic const fn with bare T remains refused (E0901).
-        bad_free = self.tmp / "bad_free.cx"
+        bad_free = self.tmp / "bad_free.agni"
         bad_free.write_text(
             "module main;\nconst fn id<T>(x: T): T { return x; }\nconst A: i32 = id<i32>(1);\nfn main() {}\n",
             encoding="utf-8",
         )
         r1 = subprocess.run(
-            [str(CLYNXC_EXE), "check", str(bad_free), "--format", "json"],
+            [str(AGNIC_EXE), "check", str(bad_free), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,
@@ -174,14 +174,14 @@ fn main(): i32 {{
         self.assertIn("type const fn v1 cannot hold", d1[0]["message"])
 
         # Generic const constructor instantiated with non-const raw pointer fails const eval.
-        bad_inst = self.tmp / "bad_inst.cx"
+        bad_inst = self.tmp / "bad_inst.agni"
         bad_inst.write_text(
             "module main;\nimport std::memory::core::Uninit;\n"
             "const BAD: Uninit<i32*> = Uninit<i32*>.new();\nfn main() {}\n",
             encoding="utf-8",
         )
         r2 = subprocess.run(
-            [str(CLYNXC_EXE), "check", str(bad_inst), "--format", "json"],
+            [str(AGNIC_EXE), "check", str(bad_inst), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,
@@ -191,7 +191,7 @@ fn main(): i32 {{
 
         # Enum with no active variant for current target fails uninit_value evaluation cleanly.
         inactive_os = "macos" if sys.platform != "darwin" else "linux"
-        all_inactive = self.tmp / "all_inactive.cx"
+        all_inactive = self.tmp / "all_inactive.agni"
         all_inactive.write_text(
             "module main;\nimport std::memory::core::Uninit;\n"
             f'enum EmptyForHost {{ @target::os("{inactive_os}") only }}\n'
@@ -200,7 +200,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         r3 = subprocess.run(
-            [str(CLYNXC_EXE), "check", str(all_inactive), "--format", "json"],
+            [str(AGNIC_EXE), "check", str(all_inactive), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,

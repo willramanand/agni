@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _default_compiler() -> Path:
     if len(sys.argv) > 1 and sys.argv[1] and not sys.argv[1].startswith("-"):
         return Path(sys.argv[1]).resolve()
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -32,8 +32,8 @@ class Lc5SealedContractsTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -49,7 +49,7 @@ class Lc5SealedContractsTests(unittest.TestCase):
         )
 
     def check_reject(self, name: str, source: str, expected_codes: list[str], extra_substr: str = ""):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check", "-j", "1", str(src), "--format", "json", "--cache-root", str(self.root / "cache")
@@ -64,7 +64,7 @@ class Lc5SealedContractsTests(unittest.TestCase):
         return report
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 42):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / (f"{name}.exe" if os.name == "nt" else name)
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))

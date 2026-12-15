@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/xml.cx` and submodules under `stdlib/std/xml/`.
+Scope: `stdlib/std/xml.agni` and submodules under `stdlib/std/xml/`.
 Follows `std::serial`, `std::{csv,toml,json}`, and `std::encoding::escape` idioms (`fails`/`try`,
 `ref struct` borrows, `<ref T: Text>` string parameters, `std::io::{Read, Write}` streaming,
 `Eq` + `fmt::Describe` + `ErrorKind.class(): serial::ErrorClass` errors, `serial::Limits`, and
@@ -13,14 +13,14 @@ Follows `std::serial`, `std::{csv,toml,json}`, and `std::encoding::escape` idiom
 ## 1. Module Structure
 
 ```
-stdlib/std/xml.cx           # std::xml facade + DOM, typed, streaming, and escape re-exports
-stdlib/std/xml/error.cx     # Options (holding serial::Limits), ErrorKind, Error (Layer: core)
-stdlib/std/xml/chars.cx     # XML 1.0 Char, NameStartChar, NameChar, whitespace & UTF-8 validators (Layer: core)
-stdlib/std/xml/event.cx     # EventKind, Attribute, Event (Layer: coll)
-stdlib/std/xml/reader.cx    # Streaming pull Reader<ref R: io::Read> + next_event(), next(), skip_element(), read_element_text() (Layer: coll)
-stdlib/std/xml/writer.cx    # Streaming Writer<ref W: io::Write> + well-formedness validation + std::encoding::escape reuse (Layer: coll)
-stdlib/std/xml/document.cx  # Arena-backed DOM Document, Element, Node, Attr, parse/parse_with/write_document (Layer: coll)
-stdlib/std/xml/typed.cx     # meta-driven Decode/Encode, @xml::{Root,Attribute,Text,Wrapper,Rename} + @serial::*, decode/encode (Layer: coll)
+stdlib/std/xml.agni           # std::xml facade + DOM, typed, streaming, and escape re-exports
+stdlib/std/xml/error.agni     # Options (holding serial::Limits), ErrorKind, Error (Layer: core)
+stdlib/std/xml/chars.agni     # XML 1.0 Char, NameStartChar, NameChar, whitespace & UTF-8 validators (Layer: core)
+stdlib/std/xml/event.agni     # EventKind, Attribute, Event (Layer: coll)
+stdlib/std/xml/reader.agni    # Streaming pull Reader<ref R: io::Read> + next_event(), next(), skip_element(), read_element_text() (Layer: coll)
+stdlib/std/xml/writer.agni    # Streaming Writer<ref W: io::Write> + well-formedness validation + std::encoding::escape reuse (Layer: coll)
+stdlib/std/xml/document.agni  # Arena-backed DOM Document, Element, Node, Attr, parse/parse_with/write_document (Layer: coll)
+stdlib/std/xml/typed.agni     # meta-driven Decode/Encode, @xml::{Root,Attribute,Text,Wrapper,Rename} + @serial::*, decode/encode (Layer: coll)
 ```
 
 `std::xml` imports only `std::collection`, `std::encoding::escape`, `std::fmt`,
@@ -315,7 +315,7 @@ import std::xml;
 import std::io::buffered::ByteWriter;
 
 // Streaming pull parse in a few lines
-var r = xml::Reader<io::SliceReader>.from_str("<book id=\"1\"><title>Clynx &amp; XML</title></book>");
+var r = xml::Reader<io::SliceReader>.from_str("<book id=\"1\"><title>Agni &amp; XML</title></book>");
 while (true) {
     match try r.next() {
         .start_element { name, attributes } => { /* ... */ },
@@ -334,7 +334,7 @@ var bw = ByteWriter.new();
     try w.start_element("book");
     try w.attr("id", "1");
     try w.start_element("title");
-    try w.write_text("Clynx & XML");
+    try w.write_text("Agni & XML");
     try w.end_element();
     try w.end_element();
     try w.finish();
@@ -345,7 +345,7 @@ var bw = ByteWriter.new();
 
 ## 7. Cross-Platform & Benchmark Targets
 
-- **Cross-platform**: Pure Clynx code in `Layer: core`/`coll`; identical behavior on Windows and
+- **Cross-platform**: Pure Agni code in `Layer: core`/`coll`; identical behavior on Windows and
   Linux over UTF-8 streams with `\n`, `\r\n`, or `\r` line endings.
 - **Benchmark results** (Release `--release --opt-level=2` using `std::time::Instant` on Windows x64,
   400 iterations over a 46,857-byte structured XML catalog with 400 `<item>` elements, 17.87 MiB total):

@@ -2,8 +2,8 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/term.cx` facade and leaves `stdlib/std/term/{ansi,style,tty,sys_win32,sys_posix}.cx`.
-Follows Clynx stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>`
+Scope: `stdlib/std/term.agni` facade and leaves `stdlib/std/term/{ansi,style,tty,sys_win32,sys_posix}.agni`.
+Follows Agni stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>`
 string parameters, `std::io::Write` zero-alloc streaming, `Eq` + `fmt::Describe`, and pay-for-what-you-use
 module layering so pure ANSI/style callers pay zero OS or environment linkage).
 
@@ -12,12 +12,12 @@ module layering so pure ANSI/style callers pay zero OS or environment linkage).
 ## 1. Module Structure & Pay-For-What-You-Use
 
 ```
-stdlib/std/term.cx              # facade: re-exports public types and functions from ansi, style, tty (Layer: os)
-stdlib/std/term/ansi.cx         # pure ANSI/VT SGR & CSI constants and zero-alloc io::Write writers (Layer: core)
-stdlib/std/term/style.cx        # Color, Style, StyledText, write_styled, to_string (Layer: coll)
-stdlib/std/term/tty.cx          # Stream, TermSize, is_terminal, size, enable_virtual_terminal, RawModeGuard, should_color (Layer: os)
-stdlib/std/term/sys_win32.cx    # @target::os("windows") Win32 console FFI (GetFileType, GetConsoleMode, SetConsoleMode, GetConsoleScreenBufferInfo)
-stdlib/std/term/sys_posix.cx    # @target::family("posix") POSIX FFI (isatty, ioctl(TIOCGWINSZ), tcgetattr, cfmakeraw, tcsetattr)
+stdlib/std/term.agni              # facade: re-exports public types and functions from ansi, style, tty (Layer: os)
+stdlib/std/term/ansi.agni         # pure ANSI/VT SGR & CSI constants and zero-alloc io::Write writers (Layer: core)
+stdlib/std/term/style.agni        # Color, Style, StyledText, write_styled, to_string (Layer: coll)
+stdlib/std/term/tty.agni          # Stream, TermSize, is_terminal, size, enable_virtual_terminal, RawModeGuard, should_color (Layer: os)
+stdlib/std/term/sys_win32.agni    # @target::os("windows") Win32 console FFI (GetFileType, GetConsoleMode, SetConsoleMode, GetConsoleScreenBufferInfo)
+stdlib/std/term/sys_posix.agni    # @target::family("posix") POSIX FFI (isatty, ioctl(TIOCGWINSZ), tcgetattr, cfmakeraw, tcsetattr)
 ```
 
 ### Linkage Isolation

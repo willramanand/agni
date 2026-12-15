@@ -430,8 +430,8 @@ def run_shapes(crux, work, sequences, rng, checker):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    (root / "lib.cx").write_text(LIB, encoding="utf-8")
-    main = root / "main.cx"
+    (root / "lib.agni").write_text(LIB, encoding="utf-8")
+    main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
     session = Session(crux, root)
     try:
@@ -599,9 +599,9 @@ def run_cancelled(crux, work, poll, checker):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    (root / "lib.cx").write_text(LIB, encoding="utf-8")
-    main = root / "main.cx"
-    session = Session(crux, root, env={"CRUX_INTERNAL_ANALYSIS_STALL": f"main.cx:{CANCEL_HOLD_MS}:{poll}"})
+    (root / "lib.agni").write_text(LIB, encoding="utf-8")
+    main = root / "main.agni"
+    session = Session(crux, root, env={"CRUX_INTERNAL_ANALYSIS_STALL": f"main.agni:{CANCEL_HOLD_MS}:{poll}"})
     failures_before = checker.failures
     label = f"cancelled recheck at poll {poll}"
     try:
@@ -676,9 +676,9 @@ def run_refusals(crux, work, checker):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    lib = root / "lib.cx"
+    lib = root / "lib.agni"
     lib.write_text(LIB, encoding="utf-8")
-    main = root / "main.cx"
+    main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
     session = Session(crux, root)
     edit = [0]
@@ -731,8 +731,8 @@ def run_refusals(crux, work, checker):
     (root / "src").mkdir(parents=True)
     manifest = root / "crux.toml"
     manifest.write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (root / "src" / "lib.cx").write_text(LIB, encoding="utf-8")
-    main = root / "src" / "main.cx"
+    (root / "src" / "lib.agni").write_text(LIB, encoding="utf-8")
+    main = root / "src" / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
     session = Session(crux, root)
     try:
@@ -779,8 +779,8 @@ def run_bounded(crux, work):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    (root / "lib.cx").write_text(LIB, encoding="utf-8")
-    main = root / "main.cx"
+    (root / "lib.agni").write_text(LIB, encoding="utf-8")
+    main = root / "main.agni"
     session = Session(crux, root, oracle=False)
     failures = []
     try:
@@ -828,8 +828,8 @@ def run_version_generation_isolation(crux, work, checker):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    (root / "lib.cx").write_text(LIB, encoding="utf-8")
-    main = root / "main.cx"
+    (root / "lib.agni").write_text(LIB, encoding="utf-8")
+    main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
     session = Session(crux, root)
     failures_before = checker.failures
@@ -847,7 +847,7 @@ def run_version_generation_isolation(crux, work, checker):
         # Same-version invalidation via configuration change must bump generation without bumping version.
         gen_before_cfg = session.last_generation[main]
         ver_before_cfg = session.versions[main]
-        session._both("workspace/didChangeConfiguration", {"settings": {"clynx": {"target": "linux-x64"}}})
+        session._both("workspace/didChangeConfiguration", {"settings": {"agni": {"target": "linux-x64"}}})
         after_cfg = session.dump(main)
         if not after_cfg or after_cfg.get("document_version") != ver_before_cfg or after_cfg.get("generation", 0) <= gen_before_cfg:
             checker.failures += 1

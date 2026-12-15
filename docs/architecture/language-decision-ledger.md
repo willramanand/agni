@@ -110,7 +110,7 @@ captures (`e765d4640`) and interface coercions
 **Original decision on 2026-12-12 (superseded).** Option A allowed whole bindings and required
 explicit field moves because partial cleanup, destructors and deferred reads need special care.
 A receiver-only exception would have distinguished otherwise identical parameters.
-A search for `^\s*return move self\.\w+;` in Clynx sources found 9 lines in std, 0 in packages and 1 in Vortex,
+A search for `^\s*return move self\.\w+;` in Agni sources found 9 lines in std, 0 in packages and 1 in Vortex,
 excluding output and reference trees. This narrow count omits wrapped returns and other formatting.
 
 **LD-032 — Closure bindings.** Use an immediate expected type or locally annotated parameters. For `=>` infer the
@@ -122,7 +122,7 @@ in both orders and a closure with a non-void expression body.
 **LD-035 — Buffered output.** Use a linear writer with recoverable, fallible completion or explicit
 abandonment. Preserve the unwritten tail on a partial write. On failure give the caller control over retry or
 abandonment without an implicit retry at destruction. Today `flush()` and `into_inner()` can report errors, but
-drop calls `flush()` and ignores errors (`stdlib/std/io/buffered.cx:373,407,511`). This makes ordinary use easy
+drop calls `flush()` and ignores errors (`stdlib/std/io/buffered.agni:373,407,511`). This makes ordinary use easy
 and can conceal loss or repeat an attempted write. Separate strict and best-effort types make policy explicit
 at the price of a second API. Test a writer accepting a prefix and then failing. The observed output must
 contain that prefix once. Durability requires a separate storage guarantee even when a flush succeeds.
@@ -137,6 +137,6 @@ does not make incidental Plain eligibility a permanent public commitment.
 ## Scenario baseline clarifications (F18)
 
 In `tests/test_scenarios.py` (`ergonomics-scenarios`, 49/49 passing):
-- `s08_iteration`: `main.cx` passes with exclusive `for` over `SliceMut<T>`, while `fail_iter_mut_slice.cx` retains its expected `E0414` rejection (`filter` taking `fn(&i32)` against `FnMut(&&i32)`).
-- `s18_scoped_concurrency`: `main.cx` passes, while `fail_first_try.cx` (`E0102` on shared `split_at_mut` receiver) and `fail_void_task.cx` (`E0102`) remain negative regression cases.
-- `s22_event_dispatch`: `main.cx` passes, while `fail_first_try.cx` retains its expected `E0110` negative check for an unresolved legacy `HashMap` import.
+- `s08_iteration`: `main.agni` passes with exclusive `for` over `SliceMut<T>`, while `fail_iter_mut_slice.agni` retains its expected `E0414` rejection (`filter` taking `fn(&i32)` against `FnMut(&&i32)`).
+- `s18_scoped_concurrency`: `main.agni` passes, while `fail_first_try.agni` (`E0102` on shared `split_at_mut` receiver) and `fail_void_task.agni` (`E0102`) remain negative regression cases.
+- `s22_event_dispatch`: `main.agni` passes, while `fail_first_try.agni` retains its expected `E0110` negative check for an unresolved legacy `HashMap` import.

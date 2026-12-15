@@ -18,31 +18,31 @@ def _resolve_compiler() -> Path:
         if arg.is_file():
             sys.argv.pop(1)
             return arg.resolve()
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if raw := os.environ.get(key, "").strip():
             cand = Path(raw).expanduser().resolve()
             if cand.is_file():
                 return cand
     for rel in (
-        REPO / "build-release" / f"clynxc{EXE}",
-        REPO / "build" / f"clynxc{EXE}",
-        REPO / "build-debug" / f"clynxc{EXE}",
+        REPO / "build-release" / f"agnic{EXE}",
+        REPO / "build" / f"agnic{EXE}",
+        REPO / "build-debug" / f"agnic{EXE}",
     ):
         if rel.is_file():
             return rel.resolve()
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = _resolve_compiler()
+AGNIC = _resolve_compiler()
 
 
-def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
-    env["CLYNX_STDLIB_DIR"] = str(REPO / "stdlib")
-    env["CLYNX_STD_CACHE"] = "off"
-    env.pop("CLYNX_DAEMON", None)
+    env["AGNI_STDLIB_DIR"] = str(REPO / "stdlib")
+    env["AGNI_STD_CACHE"] = "off"
+    env.pop("AGNI_DAEMON", None)
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -53,15 +53,15 @@ def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def build_and_run_cx(source: str, tmpdir: Path, name: str, mode: str) -> int:
-    src = tmpdir / f"{name}_{mode}.cx"
+    src = tmpdir / f"{name}_{mode}.agni"
     exe = tmpdir / f"{name}_{mode}{EXE}"
     src.write_text(source, encoding="utf-8")
     args = ["build", str(src), "-o", str(exe), "--cache-root", str(tmpdir / "cache")]
     if mode == "release":
         args.append("--release")
-    res = run_clynxc(args, tmpdir)
+    res = run_agnic(args, tmpdir)
     if res.returncode != 0:
-        raise AssertionError(f"clynxc {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
+        raise AssertionError(f"agnic {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
     run = subprocess.run(
         [str(exe)],
         cwd=tmpdir,

@@ -30,7 +30,7 @@ def program(body):
 class Embed(unittest.TestCase):
     def package(self, name, files):
         """A fresh tree WORK/name/pkg holding `files` (str -> text, bytes -> bytes); returns its
-        main.cx. WORK/name/outside.txt sits just outside the tree for escape attempts."""
+        main.agni. WORK/name/outside.txt sits just outside the tree for escape attempts."""
         top = WORK / name
         shutil.rmtree(top, ignore_errors=True)
         root = top / "pkg"
@@ -43,7 +43,7 @@ class Embed(unittest.TestCase):
                 target.write_bytes(content)
             else:
                 target.write_text(content, encoding="utf-8", newline="\n")
-        return root / "main.cx"
+        return root / "main.agni"
 
     def cruxc(self, *args, cwd=None, env=None):
         return subprocess.run([str(COMPILER), *map(str, args)], capture_output=True, text=True,
@@ -61,7 +61,7 @@ class Embed(unittest.TestCase):
         return [d["code"] for d in report.get("diagnostics", [])], result.stdout
 
     def refuse(self, name, call, code, why, files=None, env=None):
-        main = self.package(name, {"main.cx": program("    let v = " + call + ";\n    return 0;"),
+        main = self.package(name, {"main.agni": program("    let v = " + call + ";\n    return 0;"),
                                    "ok.txt": "ok", **(files or {})})
         codes, text = self.codes(main, env)
         self.assertIn(code, codes, text)
@@ -71,7 +71,7 @@ class Embed(unittest.TestCase):
     # Accept.
     def test_bytes_text_nested(self):
         main = self.package("accept", {
-            "main.cx": "module app;\n\n"
+            "main.agni": "module app;\n\n"
                        "fn total(bytes: Slice<u8>): i32 {\n    return bytes.len() as i32;\n}\n\n"
                        "fn main(): i32 {\n"
                        "    let bytes = @build::embed(\"assets/deep/blob.bin\");\n"
@@ -84,22 +84,22 @@ class Embed(unittest.TestCase):
 
     def test_imported_module_relative_to_its_file(self):
         main = self.package("imported", {
-            "main.cx": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
+            "main.agni": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
                        "    return assets::size();\n}\n",
-            "lib/assets.cx": "module lib::assets;\n\npub fn size(): i32 {\n"
+            "lib/assets.agni": "module lib::assets;\n\npub fn size(): i32 {\n"
                              "    return @build::embed(\"blob.bin\").len() as i32;\n}\n",
             "lib/blob.bin": b"12345678"})
         self.assertEqual(self.run_exit(main), 8)
         escape = self.package("imported_escape", {
-            "main.cx": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
+            "main.agni": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
                        "    return assets::size();\n}\n",
-            "lib/assets.cx": "module lib::assets;\n\npub fn size(): i32 {\n"
+            "lib/assets.agni": "module lib::assets;\n\npub fn size(): i32 {\n"
                              "    return @build::embed(\"../../outside.txt\").len() as i32;\n}\n"})
         codes, text = self.codes(escape)
         self.assertIn("E0890", codes, text)
 
     def test_empty_file(self):
-        main = self.package("empty", {"main.cx": program(
+        main = self.package("empty", {"main.agni": program(
             "    return @build::embed(\"e.bin\").len() as i32 + 3;"), "e.bin": b""})
         self.assertEqual(self.run_exit(main), 3)
 
@@ -107,9 +107,9 @@ class Embed(unittest.TestCase):
     def test_dotdot_inside_accepted(self):
         # `..` is fine while the canonical target stays inside the root (the `src/` + `assets/` layout).
         main = self.package("dotdot_in", {
-            "main.cx": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
+            "main.agni": "module app;\n\nimport lib::assets;\n\nfn main(): i32 {\n"
                        "    return @build::embed(\"sub/../ok.txt\").len() as i32 * 10 + assets::size();\n}\n",
-            "lib/assets.cx": "module lib::assets;\n\npub fn size(): i32 {\n"
+            "lib/assets.agni": "module lib::assets;\n\npub fn size(): i32 {\n"
                              "    return @build::embed(\"../data/x.bin\").len() as i32;\n}\n",
             "data/x.bin": b"12345", "sub/x": "x", "ok.txt": "ab"})
         self.assertEqual(self.run_exit(main), 2 * 10 + 5)
@@ -146,7 +146,7 @@ class Embed(unittest.TestCase):
         self.refuse("empty", '@build::embed("")', "E0890", "the path is empty")
 
     def test_symlink_escape(self):
-        main = self.package("symlink", {"main.cx": program(
+        main = self.package("symlink", {"main.agni": program(
             '    let v = @build::embed("link.txt");\n    return 0;')})
         try:
             os.symlink(main.parent.parent / "outside.txt", main.parent / "link.txt")
@@ -157,7 +157,7 @@ class Embed(unittest.TestCase):
         self.assertIn("outside the package root", text)
 
     def test_symlink_inside_accepted(self):
-        main = self.package("symlink_in", {"main.cx": program(
+        main = self.package("symlink_in", {"main.agni": program(
             '    return @build::embed("link.txt").len() as i32;'), "real.txt": "abcd"})
         try:
             os.symlink(main.parent / "real.txt", main.parent / "link.txt")
@@ -167,7 +167,7 @@ class Embed(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "directory junctions are Windows-only")
     def test_junction_escape(self):
-        main = self.package("junction", {"main.cx": program(
+        main = self.package("junction", {"main.agni": program(
             '    let v = @build::embed("j/outside.txt");\n    return 0;')})
         made = subprocess.run(["cmd", "/c", "mklink", "/J", str(main.parent / "j"),
                                str(main.parent.parent)], capture_output=True, text=True)
@@ -179,7 +179,7 @@ class Embed(unittest.TestCase):
     def test_hard_link_refused(self):
         # HX1.7 (L1348, D-C331): a hard link inside the package naming a file outside has a
         # canonical path inside; a second name is refused whatever it points at.
-        main = self.package("hardlink", {"main.cx": program(
+        main = self.package("hardlink", {"main.agni": program(
             '    let v = @build::embed("hl.txt");\n    return 0;')})
         try:
             os.link(main.parent.parent / "outside.txt", main.parent / "hl.txt")
@@ -193,7 +193,7 @@ class Embed(unittest.TestCase):
         # HX1.7 (L1346): the race replayed through the CRUX_INTERNAL_EMBED_RACE seam: `d` passes
         # the canonical-path check, then a junction / symlink to a directory outside takes its
         # name before the read. The opened handle's final path is outside: refused.
-        main = self.package("race", {"main.cx": program(
+        main = self.package("race", {"main.agni": program(
             '    let v = @build::embed("d/data.txt");\n    return 0;'), "d/data.txt": "inside"})
         outside = main.parent.parent / "out"
         outside.mkdir()
@@ -219,14 +219,14 @@ class Embed(unittest.TestCase):
     def test_over_size(self):
         env = dict(os.environ, CRUX_INTERNAL_EMBED_LIMIT="4")
         self.refuse("size", '@build::embed("big.bin")', "E0892", "exceeds the embed limit", {"big.bin": b"12345"}, env)
-        main = self.package("size_ok", {"main.cx": program(
+        main = self.package("size_ok", {"main.agni": program(
             '    return @build::embed("four.bin").len() as i32;'), "four.bin": b"1234"})
         result = self.cruxc("run", main, cwd=main.parent, env=env)
         self.assertEqual(result.returncode, 4, result.stderr)
 
     def test_invalid_utf8_text(self):
         self.refuse("utf8", '@build::embed_text("bad.txt")', "E0894", "is not valid UTF-8", {"bad.txt": b"ok\xff"})
-        main = self.package("utf8_bytes", {"main.cx": program(
+        main = self.package("utf8_bytes", {"main.agni": program(
             '    return @build::embed("bad.bin").len() as i32;'), "bad.bin": b"ok\xff"})
         self.assertEqual(self.run_exit(main), 3)
 
@@ -237,7 +237,7 @@ class Embed(unittest.TestCase):
                     "@build::embed does not support options such as `align = N`")
 
     def test_declaration_position(self):
-        main = self.package("declaration", {"main.cx":
+        main = self.package("declaration", {"main.agni":
             "module app;\n\n@build::embed(\"ok.txt\")\nfn main(): i32 {\n    return 0;\n}\n",
             "ok.txt": "ok"})
         codes, text = self.codes(main)
@@ -247,7 +247,7 @@ class Embed(unittest.TestCase):
     def test_inactive_target_not_read(self):
         # A declaration for another target is dropped before any embed file is read.
         other = "linux" if os.name == "nt" else "windows"
-        main = self.package("inactive", {"main.cx":
+        main = self.package("inactive", {"main.agni":
             "module app;\n\n@target::os(\"" + other + "\")\nfn other(): i32 {\n"
             "    return @build::embed(\"missing.bin\").len() as i32;\n}\n\n"
             "fn main(): i32 {\n    return 5;\n}\n"})
@@ -255,7 +255,7 @@ class Embed(unittest.TestCase):
 
     # Cache: an edit rebuilds; no edit is a no-op.
     def test_edit_rebuilds(self):
-        main = self.package("cache", {"main.cx": program(
+        main = self.package("cache", {"main.agni": program(
             '    return @build::embed("data.bin").len() as i32;'), "data.bin": b"abc"})
         output = main.parent / ("out" + EXE)
         timing = main.parent / "timings.json"
@@ -289,14 +289,14 @@ class Embed(unittest.TestCase):
                               encoding="utf-8", timeout=180)
 
     def project(self, name, main_body, files=None, library=None):
-        """WORK/name/app (crux.toml + src/main.cx + `files`), plus WORK/name/lib when `library`
-        is {"src/lib.cx": text, ...}; returns (app manifest, lib root or None)."""
+        """WORK/name/app (crux.toml + src/main.agni + `files`), plus WORK/name/lib when `library`
+        is {"src/lib.agni": text, ...}; returns (app manifest, lib root or None)."""
         top = WORK / name
         shutil.rmtree(top, ignore_errors=True)
         app = top / "app"
         (app / "src").mkdir(parents=True)
-        (app / "crux.toml").write_text("[package]\nname = 'app'\nversion = '0.1.0'\nentry = 'src/main.cx'\n")
-        (app / "src" / "main.cx").write_text(
+        (app / "crux.toml").write_text("[package]\nname = 'app'\nversion = '0.1.0'\nentry = 'src/main.agni'\n")
+        (app / "src" / "main.agni").write_text(
             "module main;\n\n" + ("import lib;\n\n" if library else "") + "fn main(): i32 {\n" +
             main_body + "\n}\n")
         (top / "outside.txt").write_text("secret")
@@ -308,7 +308,7 @@ class Embed(unittest.TestCase):
             lib = top / "lib"
             (lib / "src").mkdir(parents=True)
             (lib / "crux.toml").write_text(
-                "[package]\nname = 'lib'\nversion = '0.1.0'\nentry = 'src/lib.cx'\n")
+                "[package]\nname = 'lib'\nversion = '0.1.0'\nentry = 'src/lib.agni'\n")
             for path, content in library.items():
                 (lib / path).parent.mkdir(parents=True, exist_ok=True)
                 (lib / path).write_bytes(content) if isinstance(content, bytes) else \
@@ -327,7 +327,7 @@ class Embed(unittest.TestCase):
         # Past the package root (crux.toml's directory): refused, existing or missing target.
         for target in ("../../outside.txt", "../../nope.txt"):
             with self.subTest(target=target):
-                main = manifest.parent / "src" / "main.cx"
+                main = manifest.parent / "src" / "main.agni"
                 main.write_text("module main;\n\nfn main(): i32 {\n    return @build::embed(\"" + target +
                                 "\").len() as i32;\n}\n")
                 result = self.tool("check", "--manifest-path", manifest)
@@ -335,7 +335,7 @@ class Embed(unittest.TestCase):
                 self.assertIn("E0890", result.stdout + result.stderr)
 
     def test_project_dependency_bound_to_its_own_root(self):
-        library = {"src/lib.cx": "module lib;\n\npub fn size(): i32 {\n"
+        library = {"src/lib.agni": "module lib;\n\npub fn size(): i32 {\n"
                                  "    return @build::embed(\"../assets/d.bin\").len() as i32;\n}\n",
                    "assets/d.bin": b"1234"}
         manifest, lib = self.project("dep_ok", "    return lib::size();", library=library)
@@ -346,12 +346,12 @@ class Embed(unittest.TestCase):
         for name, target in escapes.items():
             with self.subTest(name=name):
                 manifest, lib = self.project("dep_" + name, "    return lib::size();", {"shared.txt": b"s"},
-                                             {"src/lib.cx": library["src/lib.cx"].replace("../assets/d.bin", target)})
+                                             {"src/lib.agni": library["src/lib.agni"].replace("../assets/d.bin", target)})
                 result = self.tool("check", "--manifest-path", manifest)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("E0890", result.stdout + result.stderr)
         manifest, lib = self.project("dep_symlink", "    return lib::size();", {"shared.txt": b"s"},
-                                     {"src/lib.cx": library["src/lib.cx"].replace("../assets/d.bin", "link.txt")})
+                                     {"src/lib.agni": library["src/lib.agni"].replace("../assets/d.bin", "link.txt")})
         try:
             os.symlink(manifest.parent / "shared.txt", lib / "src" / "link.txt")
         except (OSError, NotImplementedError) as error:

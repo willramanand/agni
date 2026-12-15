@@ -2,7 +2,7 @@
 
 Usage: test_r4_paper.py CRUXC WORK_DIR
 
-Every tests/r4_paper/<name>.cx builds at O0 (default) and O2 (--release), runs, exits 0 and
+Every tests/r4_paper/<name>.agni builds at O0 (default) and O2 (--release), runs, exits 0 and
 prints exactly tests/r4_paper/<name>.expected (line endings normalized). Deviations from the
 paper code are listed in each program's header and in docs/history.md#friction-log (R4d d5 entries).
 """
@@ -46,7 +46,7 @@ def main():
     work = pathlib.Path(sys.argv[2])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    sources = sorted(CORPUS.glob("*.cx"))
+    sources = sorted(CORPUS.glob("*.agni"))
     if not sources:
         print(f"FAIL: no programs under {CORPUS}")
         return 1

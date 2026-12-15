@@ -29,7 +29,7 @@ class FormatterTests(unittest.TestCase):
 
     def format(self,source,config=None,logical=None,tool=TOOL,env=None):
         if isinstance(source,str): source=source.encode()
-        arguments=['--stdin','--stdin-filepath',logical or self.root/'main.cx']
+        arguments=['--stdin','--stdin-filepath',logical or self.root/'main.agni']
         if config is not None:
             path=self.root/'explicit.toml'; path.write_text(config,encoding='utf-8')
             arguments+=['--config',path]
@@ -117,13 +117,13 @@ class FormatterTests(unittest.TestCase):
 
     def test_invalid_target_annotations_refuse_edits(self):
         for annotation in ('@target::os("guess")','@target::family("guess")','@target::unknown("linux")','@target::os(false)'):
-            path=self.root/'invalid-target.cx';content=f'module test;{annotation} fn f(){{}}'.encode();path.write_bytes(content)
+            path=self.root/'invalid-target.agni';content=f'module test;{annotation} fn f(){{}}'.encode();path.write_bytes(content)
             report=json.loads(self.invoke(path,'--format','json',expected=2).stdout)
             self.assertEqual(report['diagnostics'][0]['code'],'FMT0003')
             self.assertEqual(path.read_bytes(),content)
 
     def test_golden_fixtures(self):
-        for path in sorted((ROOT/'tests/formatter').glob('*.input.cx')):
+        for path in sorted((ROOT/'tests/formatter').glob('*.input.agni')):
             with self.subTest(path=path.name):
                 expected=path.with_name(path.name.replace('.input.','.expected.')).read_bytes()
                 # newline_* fixtures are CRLF / mixed bytes (.gitattributes -text): compared
@@ -207,7 +207,7 @@ class FormatterTests(unittest.TestCase):
 
     def test_newline_check_and_stdin_file_parity(self):
         crlf=self.with_endings([b'\r\n'])
-        path=self.root/'main.cx'; path.write_bytes(crlf)
+        path=self.root/'main.agni'; path.write_bytes(crlf)
         (self.root/'crux-fmt.toml').write_text('newline="crlf"\n')
         stdin=self.format(crlf,logical=path)
         self.invoke(path)
@@ -270,12 +270,12 @@ class FormatterTests(unittest.TestCase):
                     config=f'wrap="{wrapping}"\ntrailing_commas="{commas}"\nbrace_style="{braces}"\nline_width=40\n'
                     for name in ('scalars','imports','results','arrays','aliases'):
                         with self.subTest(wrap=wrapping,commas=commas,braces=braces,fixture=name):
-                            self.stable((ROOT/'tests/formatter'/f'{name}.input.cx').read_bytes(),config)
+                            self.stable((ROOT/'tests/formatter'/f'{name}.input.agni').read_bytes(),config)
 
     def test_configuration_discovery_and_stdin_file_parity(self):
         (self.root/'crux-fmt.toml').write_text('indent_width=2\n')
         nested=self.root/'nested'; nested.mkdir()
-        path=nested/'main.cx'; path.write_bytes(b'module test;fn f(){return;}')
+        path=nested/'main.agni'; path.write_bytes(b'module test;fn f(){return;}')
         before=path.read_bytes()
         expected=self.format(before,logical=path)
         report=json.loads(self.invoke(path,'--format','json').stdout)
@@ -291,7 +291,7 @@ class FormatterTests(unittest.TestCase):
         self.assertIn(b'\n     return;',result.stdout)
 
     def test_ci_check_and_unchanged_files(self):
-        path=self.root/'main.cx'; path.write_bytes(b'module test;fn f(){}')
+        path=self.root/'main.agni'; path.write_bytes(b'module test;fn f(){}')
         initial=(path.read_bytes(),path.stat().st_mtime_ns)
         report=json.loads(self.invoke(path,'--check','--format','json',expected=1).stdout)
         self.assertEqual(report['status'],'needs_formatting')
@@ -307,13 +307,13 @@ class FormatterTests(unittest.TestCase):
     def test_stdin_json_and_check_have_no_disk_writes(self):
         source=b'module test;fn f(){}'
         before=set(self.root.iterdir())
-        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'unsaved.cx','--format','json',data=source).stdout)
+        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'unsaved.agni','--format','json',data=source).stdout)
         self.assertEqual(report['formatted_source'].encode(),self.format(source))
         self.assertFalse(report['files'][0]['written'])
         self.assertEqual(set(self.root.iterdir()),before)
-        result=self.invoke('--stdin','--stdin-filepath',self.root/'unsaved.cx','--check',data=source,expected=1)
+        result=self.invoke('--stdin','--stdin-filepath',self.root/'unsaved.agni','--check',data=source,expected=1)
         self.assertEqual(result.stdout,b'')
-        self.assertFalse((self.root/'unsaved.cx').exists())
+        self.assertFalse((self.root/'unsaved.agni').exists())
 
     def test_raw_pointer_types(self):
         # H2.1a: pointer suffixes attach to the pointee, `const` stays spaced.
@@ -337,7 +337,7 @@ class FormatterTests(unittest.TestCase):
                b'module test;interface I{fn a(self:&Self):i32;}struct S{}impl I for S{fn a(self:&S):i32{return 1;}}']
         for source in cases:
             with self.subTest(source=source):
-                path=self.root/'bad.cx'; path.write_bytes(source)
+                path=self.root/'bad.agni'; path.write_bytes(source)
                 report=json.loads(self.invoke(path,'--format','json',expected=2).stdout)
                 self.assertEqual(path.read_bytes(),source)
                 self.assertEqual(report['diagnostics'][0]['code'],'FMT0003')
@@ -345,8 +345,8 @@ class FormatterTests(unittest.TestCase):
                 self.assertFalse(self.invoke('--stdin','--stdin-filepath',path,data=source,expected=2).stdout)
 
     def test_batch_validation_precedes_all_writes(self):
-        good=self.root/'good.cx'; good.write_bytes(b'module test;fn f(){}')
-        bad=self.root/'bad.cx'; bad.write_bytes(b'module test;fn f(')
+        good=self.root/'good.agni'; good.write_bytes(b'module test;fn f(){}')
+        bad=self.root/'bad.agni'; bad.write_bytes(b'module test;fn f(')
         original=good.read_bytes()
         report=json.loads(self.invoke(good,bad,'--format','json',expected=2).stdout)
         self.assertEqual(good.read_bytes(),original)
@@ -355,13 +355,13 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(good.read_bytes(),original)
         nested=self.root/'nested';nested.mkdir()
         (nested/'crux-fmt.toml').write_text('unknown=true')
-        second=nested/'second.cx';second.write_bytes(original)
+        second=nested/'second.agni';second.write_bytes(original)
         report=json.loads(self.invoke(good,second,'--format','json',expected=2).stdout)
         self.assertEqual(good.read_bytes(),original)
         self.assertFalse(report['files'][0]['written'])
 
     def test_invalid_configuration_and_arguments(self):
-        source=self.root/'main.cx'; source.write_bytes(b'module test;fn f(){}')
+        source=self.root/'main.agni'; source.write_bytes(b'module test;fn f(){}')
         cases=['indent_width=0','indent_width=17','indent_width=2.0','use_tabs=1','line_width=39',
                'line_width=241','brace_style="guess"','wrap="binary"','trailing_commas="never"',
                'unknown=true','[format]\nindent_width=4','indent_width=','newline="cr"','newline=true',
@@ -390,7 +390,7 @@ class FormatterTests(unittest.TestCase):
         self.assertFalse((self.root/'.crux').exists())
 
     def test_examples_and_adversarial_whitespace(self):
-        for path in sorted((ROOT/'examples').rglob('*.cx')):
+        for path in sorted((ROOT/'examples').rglob('*.agni')):
             if path.is_file():
                 with self.subTest(path=path.relative_to(ROOT)):
                     self.stable(path.read_bytes())
@@ -404,8 +404,8 @@ class FormatterTests(unittest.TestCase):
         # The parser's depth guard is stack-derived (the old fixed cap was 256): 400 levels format,
         # absurd nesting gets a structured E0002 instead of overflowing the stack.
         deep=lambda n:b'module test;fn f():i32{return '+b'('*n+b'1'+b')'*n+b';}'
-        self.invoke('--stdin','--stdin-filepath',self.root/'main.cx','--format','json',data=deep(400),expected=0)
-        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'main.cx','--format','json',data=deep(100000),expected=2).stdout)
+        self.invoke('--stdin','--stdin-filepath',self.root/'main.agni','--format','json',data=deep(400),expected=0)
+        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'main.agni','--format','json',data=deep(100000),expected=2).stdout)
         self.assertTrue(any(item['code']=='E0002' for item in report['diagnostics']))
 
     def limited(self,limit):
@@ -418,7 +418,7 @@ class FormatterTests(unittest.TestCase):
         # 120 KB that formats to ~4.4 MB (indentation), against a 4 MiB bound.
         limit=4*1024*1024
         source=b'module test;fn f(){'+b'{'*100+b'discard 1;'*12000+b'}'*100+b'}'
-        path=self.root/'large.cx';path.write_bytes(source)
+        path=self.root/'large.agni';path.write_bytes(source)
         report=json.loads(self.invoke(path,'--format','json',expected=2,env=self.limited(limit)).stdout)
         self.assertEqual(report['diagnostics'][0]['code'],'FMT0001')
         self.assertIn('per-file source limit of %d bytes'%limit,report['diagnostics'][0]['message'])
@@ -429,7 +429,7 @@ class FormatterTests(unittest.TestCase):
         # command line under the Windows 32767-character limit however deep the work directory is.
         names=[]
         for index in range(300):
-            path=self.root/('m%d.cx'%index);path.write_bytes(b'module m%d;\n'%index);names.append(path.name)
+            path=self.root/('m%d.agni'%index);path.write_bytes(b'module m%d;\n'%index);names.append(path.name)
         self.invoke('--check',*names)
 
     def checked(self,*arguments,cwd=None,expected=0,env=None):
@@ -441,24 +441,24 @@ class FormatterTests(unittest.TestCase):
 
     def test_package_directory_and_list_inputs(self):
         # Project-scale input without one argument per file (a Windows command line holds about
-        # 270 deep paths): no operand = the package's sources, DIR = its .cx files, @LIST = paths.
+        # 270 deep paths): no operand = the package's sources, DIR = its .agni files, @LIST = paths.
         package=self.root/'pkg'
-        files={'crux.toml':"[package]\nentry = 'src/main.cx'\nname = 'pkg'\nversion = '0.1.0'\n",
-               'src/main.cx':'module main;\n','src/sub/deep.cx':'module sub;\n',
-               'tests/t.cx':'module t;\n','examples/e.cx':'module e;\n',
-               'src/.hidden/h.cx':'module h;\n','src/vendor/v.cx':'module v;\n',
-               'src/nested/crux.toml':"[package]\nentry = 'src/n.cx'\nname = 'nested'\nversion = '0.1.0'\n",
-               'src/nested/src/n.cx':'module n;\n','other/o.cx':'module o;\n','src/notes.txt':'x'}
+        files={'crux.toml':"[package]\nentry = 'src/main.agni'\nname = 'pkg'\nversion = '0.1.0'\n",
+               'src/main.agni':'module main;\n','src/sub/deep.agni':'module sub;\n',
+               'tests/t.agni':'module t;\n','examples/e.agni':'module e;\n',
+               'src/.hidden/h.agni':'module h;\n','src/vendor/v.agni':'module v;\n',
+               'src/nested/crux.toml':"[package]\nentry = 'src/n.agni'\nname = 'nested'\nversion = '0.1.0'\n",
+               'src/nested/src/n.agni':'module n;\n','other/o.agni':'module o;\n','src/notes.txt':'x'}
         for name,text in files.items():
             path=package/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(text.encode())
         paths=lambda report:sorted(Path(item['path']).relative_to(package.resolve()).as_posix() for item in report['files'])
-        expected=['examples/e.cx','src/main.cx','src/sub/deep.cx','tests/t.cx']
+        expected=['examples/e.agni','src/main.agni','src/sub/deep.agni','tests/t.agni']
         self.assertEqual(paths(self.checked(cwd=package)),expected)
         self.assertEqual(paths(self.checked(cwd=package/'src/sub')),expected)  # found upwards
-        self.assertEqual(paths(self.checked('other','src/sub',cwd=package)),['other/o.cx','src/sub/deep.cx'])
+        self.assertEqual(paths(self.checked('other','src/sub',cwd=package)),['other/o.agni','src/sub/deep.agni'])
         # A file also reached through a directory is formatted once; naming it twice is an error.
-        self.assertEqual(paths(self.checked('src','src/main.cx',cwd=package)),['src/main.cx','src/nested/src/n.cx','src/sub/deep.cx'])
-        twice=self.checked('src/main.cx','src/main.cx',cwd=package,expected=2)
+        self.assertEqual(paths(self.checked('src','src/main.agni',cwd=package)),['src/main.agni','src/nested/src/n.agni','src/sub/deep.agni'])
+        twice=self.checked('src/main.agni','src/main.agni',cwd=package,expected=2)
         self.assertIn('duplicate formatter target',twice['diagnostics'][0]['message'])
         outside=self.checked(cwd=self.root,expected=2)
         self.assertEqual(outside['diagnostics'][0]['code'],'FMT0001')
@@ -466,7 +466,7 @@ class FormatterTests(unittest.TestCase):
         many=self.root/'many';many.mkdir()
         names=[]
         for index in range(3000):
-            path=many/('module_with_a_long_descriptive_name_%04d.cx'%index)
+            path=many/('module_with_a_long_descriptive_name_%04d.agni'%index)
             path.write_bytes(b'module m%d;\n'%index);names.append(str(path.resolve()))
         listing=self.root/'list.txt';listing.write_bytes(b'\xef\xbb\xbf'+'\r\n'.join(names).encode()+b'\r\n\r\n')
         self.assertEqual(len(self.checked('@'+str(listing))['files']),3000)
@@ -475,7 +475,7 @@ class FormatterTests(unittest.TestCase):
         # The list is untrusted metadata: exactly the metadata limit is read, one byte more refused.
         limit={'CRUX_INTERNAL_METADATA_LIMIT':'65536'}
         bounded=self.root/'bounded.txt'
-        head=(str((many/'module_with_a_long_descriptive_name_0000.cx').resolve())+'\n').encode()
+        head=(str((many/'module_with_a_long_descriptive_name_0000.agni').resolve())+'\n').encode()
         bounded.write_bytes(head+b'\n'*(65536-len(head)))
         self.assertEqual(len(self.checked('@'+str(bounded),env=limit)['files']),1)
         bounded.write_bytes(head+b'\n'*(65537-len(head)))
@@ -484,12 +484,12 @@ class FormatterTests(unittest.TestCase):
         self.assertIn('path list exceeds',refused['diagnostics'][0]['message'])
         # Review finding: listed paths are relative to the current directory (not the list's).
         lists=self.root/'lists';lists.mkdir()
-        relative=lists/'relative.txt';relative.write_bytes(b'many/module_with_a_long_descriptive_name_0001.cx\n')
+        relative=lists/'relative.txt';relative.write_bytes(b'many/module_with_a_long_descriptive_name_0001.agni\n')
         self.assertEqual(len(self.checked('@'+str(relative),cwd=self.root)['files']),1)
         self.assertEqual(self.checked('@'+str(relative),cwd=lists,expected=2)['diagnostics'][0]['code'],'FMT0002')
         # A NUL cut the path at the OS boundary silently, and invalid UTF-8 surfaced a bare OS
         # error: both are refused as FMT0001 naming the list and line, before anything is read.
-        for name,line in (('nul',head.rstrip(b'\n')+b'\0.bak'),('utf8',b'bad\xff.cx')):
+        for name,line in (('nul',head.rstrip(b'\n')+b'\0.bak'),('utf8',b'bad\xff.agni')):
             with self.subTest(name=name):
                 listing=lists/(name+'.txt');listing.write_bytes(b'\n'+head.rstrip(b'\n')+b'\r\n'+line+b'\n')
                 report=self.checked('@'+str(listing),expected=2)
@@ -500,7 +500,7 @@ class FormatterTests(unittest.TestCase):
     def test_help_names_every_operand_kind(self):
         # Review finding: `crux --help` still advertised `crux fmt FILE...` only.
         top=subprocess.run([str(TOOL),'--help'],capture_output=True,text=True,timeout=60)
-        self.assertIn('crux fmt [FILE|DIR|@LIST]...',top.stdout+top.stderr)
+        self.assertIn(f'{Path(TOOL).stem} fmt [FILE|DIR|@LIST]...',top.stdout+top.stderr)
         own=subprocess.run([str(TOOL),'fmt','--help'],capture_output=True,text=True,timeout=60)
         self.assertIn('relative to the current directory',own.stdout)
 
@@ -508,18 +508,18 @@ class FormatterTests(unittest.TestCase):
         # Review finding: a symlinked file or directory below a DIR operand or the package is
         # neither followed nor formatted (a rename would replace the link with a file).
         package=self.root/'linked';(package/'src').mkdir(parents=True)
-        (package/'crux.toml').write_bytes(b"[package]\nentry = 'src/main.cx'\nname = 'linked'\nversion = '0.1.0'\n")
-        (package/'src/main.cx').write_bytes(b'module main;\n')
+        (package/'crux.toml').write_bytes(b"[package]\nentry = 'src/main.agni'\nname = 'linked'\nversion = '0.1.0'\n")
+        (package/'src/main.agni').write_bytes(b'module main;\n')
         outside=self.root/'outside';outside.mkdir()
-        (outside/'o.cx').write_bytes(b'module o;\n')
+        (outside/'o.agni').write_bytes(b'module o;\n')
         try:
-            os.symlink(outside/'o.cx',package/'src/file_link.cx')
+            os.symlink(outside/'o.agni',package/'src/file_link.agni')
             os.symlink(outside,package/'src/dir_link',target_is_directory=True)
         except OSError as error:
             self.skipTest(f'cannot create symlinks here: {error}')
         names=lambda report:sorted(Path(item['path']).name for item in report['files'])
-        self.assertEqual(names(self.checked('src',cwd=package)),['main.cx'])
-        self.assertEqual(names(self.checked(cwd=package)),['main.cx'])
+        self.assertEqual(names(self.checked('src',cwd=package)),['main.agni'])
+        self.assertEqual(names(self.checked(cwd=package)),['main.agni'])
 
     def refused(self,path,text,*arguments,env=None):
         report=json.loads(self.invoke(path,*arguments,'--format','json',expected=2,env=env).stdout)
@@ -527,17 +527,17 @@ class FormatterTests(unittest.TestCase):
         self.assertIn(text,report['diagnostics'][0]['message'])
 
     def test_source_and_configuration_over_limit_are_refused(self):
-        source=self.root/'main.cx';source.write_text('module test;\n')
+        source=self.root/'main.agni';source.write_text('module test;\n')
         config=self.root/'large.toml';config.write_bytes(b'#'*65536+b'\n')
         self.refused(source,'64 KiB','--config',config)
         limit=64*1024
-        large=self.root/'large.cx';large.write_bytes(b' '*(limit+1))
+        large=self.root/'large.agni';large.write_bytes(b' '*(limit+1))
         self.refused(large,'per-file source limit of %d bytes'%limit,env=self.limited(limit))
         large.write_bytes(b'module test;\n'.ljust(limit-1,b' ')+b'\n')
         self.invoke(large,env=self.limited(limit))
         self.assertEqual(large.read_bytes(),b'module test;\n')
         # Standard input has the same bound.
-        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'main.cx','--format','json',
+        report=json.loads(self.invoke('--stdin','--stdin-filepath',self.root/'main.agni','--format','json',
                                       data=b' '*(limit+1),expected=2,env=self.limited(limit)).stdout)
         self.assertIn('per-file source limit of %d bytes'%limit,report['diagnostics'][0]['message'])
 
@@ -550,7 +550,7 @@ class FormatterTests(unittest.TestCase):
             if len(kallsyms.read(65537))<=65536:
                 self.skipTest('/proc/kallsyms is under 64 KiB here')
         nested=self.root/'proc';nested.mkdir()
-        source=nested/'main.cx';source.write_text('module test;\n')
+        source=nested/'main.agni';source.write_text('module test;\n')
         os.symlink('/proc/kallsyms',nested/'crux-fmt.toml')
         self.refused(source,'64 KiB')
 
@@ -622,7 +622,7 @@ class FormatterTests(unittest.TestCase):
         # short-rev git dependencies even before `crux fetch` or without network access.
         pkg=self.root/'git_fmt_pkg'
         (pkg/'src').mkdir(parents=True)
-        (pkg/'src/main.cx').write_text('module main;\nfn main(): i32 {\n    return 0;\n}\n')
+        (pkg/'src/main.agni').write_text('module main;\nfn main(): i32 {\n    return 0;\n}\n')
         for selector in ('tag = "v1.0.0"',
                          'branch = "main"',
                          'version = "^1.0"',

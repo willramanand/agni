@@ -1,7 +1,7 @@
 """L4.2 tests: body effect capture, replay, SummaryStale tamper fallback, and Vortex-scale savings.
 
 Usage:
-  python -I tests/test_l4_2_effect_replay.py [<clynx>] [<clynxc>] [<work_dir>]
+  python -I tests/test_l4_2_effect_replay.py [<agni>] [<agnic>] [<work_dir>]
 """
 
 import json
@@ -32,16 +32,16 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNX_EXE = find_bin("clynx", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
-CLYNXC_EXE = find_bin("clynxc", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
+AGNI_EXE = find_bin("agni", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
+AGNIC_EXE = find_bin("agnic", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
 WORK_ROOT = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
 
 
 def run_cmd(exe: Path, *args, cwd=None, env=None, expected=0, timeout=240):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_STD_CACHE"] = "off"
-    merged["CLYNX_COLOR"] = "never"
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_STD_CACHE"] = "off"
+    merged["AGNI_COLOR"] = "never"
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -68,7 +68,7 @@ def write_module_tree(root: Path, files: dict[str, str]) -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    return root / "main.cx"
+    return root / "main.agni"
 
 
 def find_summary_file(cache_dir: Path) -> Path:
@@ -80,7 +80,7 @@ def find_summary_file(cache_dir: Path) -> Path:
 
 def make_synthetic_vortex_tree(root: Path, leaf_count: int = 1500, main_offset: int = 1) -> Path:
     files: dict[str, str] = {
-        "shared.cx": (
+        "shared.agni": (
             "module shared;\n"
             "pub struct Err { pub code: i32; }\n"
             "pub struct Box<T: Copy> impl Copy { pub v: T; }\n"
@@ -94,7 +94,7 @@ def make_synthetic_vortex_tree(root: Path, leaf_count: int = 1500, main_offset: 
     group_size = 50
     group_count = (leaf_count + group_size - 1) // group_size
     for i in range(leaf_count):
-        files[f"m{i:04d}.cx"] = (
+        files[f"m{i:04d}.agni"] = (
             f"module m{i:04d};\n"
             "import shared;\n"
             f"pub fn step_{i:04d}(x: i32): i32 {{\n"
@@ -109,14 +109,14 @@ def make_synthetic_vortex_tree(root: Path, leaf_count: int = 1500, main_offset: 
         end = min(leaf_count, start + group_size)
         imports = "".join(f"import m{i:04d};\n" for i in range(start, end))
         calls = " + ".join(f"m{i:04d}::step_{i:04d}(x)" for i in range(start, end))
-        files[f"g{g:02d}.cx"] = (
+        files[f"g{g:02d}.agni"] = (
             f"module g{g:02d};\n"
             + imports
             + f"pub fn sum_{g:02d}(x: i32): i32 {{ return {calls}; }}\n"
         )
     root_imports = "".join(f"import g{g:02d};\n" for g in range(group_count))
     root_calls = " + ".join(f"g{g:02d}::sum_{g:02d}(1)" for g in range(group_count))
-    files["main.cx"] = (
+    files["main.agni"] = (
         "module app;\n"
         + root_imports
         + f"fn main(): i32 {{ return ({root_calls}) % 97 + {main_offset}; }}\n"
@@ -138,7 +138,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
     def _classic_files(self, main_extra: int) -> dict[str, str]:
         return {
-            "shared.cx": (
+            "shared.agni": (
                 "module shared;\n"
                 "import std::task::Cx;\n"
                 "import std::task::Operation;\n"
@@ -162,7 +162,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return ok(x + 1);\n"
                 "}\n"
             ),
-            "effects.cx": (
+            "effects.agni": (
                 "module effects;\n"
                 "import shared;\n"
                 "import std::collection::ArrayList;\n"
@@ -188,7 +188,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return r + ar + opr;\n"
                 "}\n"
             ),
-            "closure_mod.cx": (
+            "closure_mod.agni": (
                 "module closure_mod;\n"
                 "pub fn with_closure(x: i32): i32 {\n"
                 "    let k = 4;\n"
@@ -196,7 +196,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return f(x);\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import effects;\n"
                 "import closure_mod;\n"
@@ -218,13 +218,13 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t1 = self.root / "t1.json"
         r1 = run_cmd(
-            CLYNXC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t1, "--format", "json",
         )
         self.assertIn("matches a clean build", r1.stderr)
         out1 = run_cmd(exe, expected=None)
 
-        run_cmd(CLYNXC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out1 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out1.returncode, clean_out1.returncode)
         self.assertEqual(out1.stdout, clean_out1.stdout)
@@ -237,35 +237,35 @@ class L42EffectReplayTests(unittest.TestCase):
         )
         self.assertIn(b"\nfx ", summary_bytes)
 
-        # Warm edit 1: edit main.cx only -> shared & effects replay their fx and summarize!
-        (proj / "main.cx").write_text(self._classic_files(2)["main.cx"], encoding="utf-8")
-        (clean_proj / "main.cx").write_text(self._classic_files(2)["main.cx"], encoding="utf-8")
+        # Warm edit 1: edit main.agni only -> shared & effects replay their fx and summarize!
+        (proj / "main.agni").write_text(self._classic_files(2)["main.agni"], encoding="utf-8")
+        (clean_proj / "main.agni").write_text(self._classic_files(2)["main.agni"], encoding="utf-8")
         t2 = self.root / "t2.json"
         r2 = run_cmd(
-            CLYNXC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t2, "--format", "json",
         )
         self.assertIn("matches a clean build", r2.stderr)
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
         self.assertGreaterEqual(c2["units_summarized"], 2, c2)
         out2 = run_cmd(exe, expected=None)
-        run_cmd(CLYNXC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out2 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out2.returncode, clean_out2.returncode)
 
         # Warm edit 2: verifies carried-forward `recorded` effects survive Build 2 -> Build 3.
-        (proj / "main.cx").write_text(self._classic_files(3)["main.cx"], encoding="utf-8")
-        (clean_proj / "main.cx").write_text(self._classic_files(3)["main.cx"], encoding="utf-8")
+        (proj / "main.agni").write_text(self._classic_files(3)["main.agni"], encoding="utf-8")
+        (clean_proj / "main.agni").write_text(self._classic_files(3)["main.agni"], encoding="utf-8")
         t3 = self.root / "t3.json"
         r3 = run_cmd(
-            CLYNXC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t3, "--format", "json",
         )
         self.assertIn("matches a clean build", r3.stderr)
         c3 = json.loads(t3.read_text(encoding="utf-8"))["counters"]
         self.assertGreaterEqual(c3["units_summarized"], 2, c3)
         out3 = run_cmd(exe, expected=None)
-        run_cmd(CLYNXC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out3 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out3.returncode, clean_out3.returncode)
 
@@ -277,7 +277,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t1 = self.root / "t1.json"
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t1, "--format", "json",
         )
         summary_file = find_summary_file(cache_dir)
@@ -285,15 +285,15 @@ class L42EffectReplayTests(unittest.TestCase):
         fx_pos = orig.find(b"\nfx ")
         self.assertNotEqual(fx_pos, -1, orig[:200])
 
-        # Corrupt one byte in the first `fx ` line and also edit main.cx so it builds.
+        # Corrupt one byte in the first `fx ` line and also edit main.agni so it builds.
         corrupt = bytearray(orig)
         corrupt[fx_pos + 4] = ord("X") if corrupt[fx_pos + 4] != ord("X") else ord("Y")
         summary_file.write_bytes(bytes(corrupt))
-        (proj / "main.cx").write_text(self._classic_files(11)["main.cx"], encoding="utf-8")
+        (proj / "main.agni").write_text(self._classic_files(11)["main.agni"], encoding="utf-8")
 
         t2 = self.root / "t2.json"
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t2, "--format", "json",
         )
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
@@ -301,16 +301,16 @@ class L42EffectReplayTests(unittest.TestCase):
         warm_out = run_cmd(exe, expected=None)
 
         clean_exe = self.root / f"tamper_clean{EXE}"
-        run_cmd(CLYNXC_EXE, "build", main_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", main_src, "-o", clean_exe, "--format", "json")
         clean_out = run_cmd(clean_exe, expected=None)
         self.assertEqual(warm_out.returncode, clean_out.returncode)
         self.assertEqual(warm_out.stdout, clean_out.stdout)
 
         # Follow-up warm edit uses the regenerated summary file cleanly.
-        (proj / "main.cx").write_text(self._classic_files(12)["main.cx"], encoding="utf-8")
+        (proj / "main.agni").write_text(self._classic_files(12)["main.agni"], encoding="utf-8")
         t3 = self.root / "t3.json"
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t3, "--format", "json",
         )
         c3 = json.loads(t3.read_text(encoding="utf-8"))["counters"]
@@ -322,22 +322,22 @@ class L42EffectReplayTests(unittest.TestCase):
         cache_dir = self.root / "cache"
         exe = self.root / f"diag{EXE}"
         main_src = write_module_tree(proj, self._classic_files(1))
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
 
         bad_main = (
             "module app;\n"
             "import effects;\n"
             "fn main(): i32 { return effects::exercise_all(\"wrong\"); }\n"
         )
-        (proj / "main.cx").write_text(bad_main, encoding="utf-8")
-        clean_src = write_module_tree(clean_proj, {**self._classic_files(1), "main.cx": bad_main})
+        (proj / "main.agni").write_text(bad_main, encoding="utf-8")
+        clean_src = write_module_tree(clean_proj, {**self._classic_files(1), "main.agni": bad_main})
 
         warm_err = run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--format", "json", expected=1,
         )
         clean_err = run_cmd(
-            CLYNXC_EXE, "build", clean_src, "-o", self.root / f"diag_clean{EXE}",
+            AGNIC_EXE, "build", clean_src, "-o", self.root / f"diag_clean{EXE}",
             "--format", "json", expected=1,
         )
         warm_codes = [d["code"] for d in json.loads(warm_err.stdout)["diagnostics"]]
@@ -357,18 +357,18 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t_cold = self.root / "t_cold.json"
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t_cold, "--format", "json", timeout=300,
         )
         c_cold = json.loads(t_cold.read_text(encoding="utf-8"))["counters"]
 
-        # Private edit to root main.cx only.
-        lines = (proj / "main.cx").read_text(encoding="utf-8").replace("+ 1;", "+ 2;")
-        (proj / "main.cx").write_text(lines, encoding="utf-8")
+        # Private edit to root main.agni only.
+        lines = (proj / "main.agni").read_text(encoding="utf-8").replace("+ 1;", "+ 2;")
+        (proj / "main.agni").write_text(lines, encoding="utf-8")
 
         t_warm = self.root / "t_warm.json"
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t_warm, "--format", "json", timeout=300,
         )
         c_warm = json.loads(t_warm.read_text(encoding="utf-8"))["counters"]
@@ -385,7 +385,7 @@ class L42EffectReplayTests(unittest.TestCase):
         self.assertLessEqual(borrow_warm, borrow_cold * 0.30, (c_cold, c_warm))
 
         warm_run = run_cmd(exe, expected=None)
-        run_cmd(CLYNXC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json", timeout=300)
+        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json", timeout=300)
         clean_run = run_cmd(clean_exe, expected=None)
         self.assertEqual(warm_run.returncode, clean_run.returncode)
         self.assertEqual(warm_run.stdout, clean_run.stdout)
@@ -397,7 +397,7 @@ class L42EffectReplayTests(unittest.TestCase):
         m1 = write_module_tree(
             p1,
             {
-                "main.cx": (
+                "main.agni": (
                     "module app1;\n"
                     "import std::collection::ArrayList;\n"
                     "import std::io::stdio;\n"
@@ -412,7 +412,7 @@ class L42EffectReplayTests(unittest.TestCase):
         m2 = write_module_tree(
             p2,
             {
-                "main.cx": (
+                "main.agni": (
                     "module app2;\n"
                     "import std::collection::ArrayList;\n"
                     "import std::io::stdio;\n"
@@ -428,10 +428,10 @@ class L42EffectReplayTests(unittest.TestCase):
         exe2 = self.root / f"p2{EXE}"
         t1 = self.root / "std_t1.json"
         t2 = self.root / "std_t2.json"
-        env = {"CLYNX_STD_CACHE": str(std_cache)}
+        env = {"AGNI_STD_CACHE": str(std_cache)}
 
         run_cmd(
-            CLYNXC_EXE, "build", m1, "--cache-root", self.root / "c1",
+            AGNIC_EXE, "build", m1, "--cache-root", self.root / "c1",
             "-o", exe1, "--timings", t1, "--format", "json", env=env,
         )
         self.assertEqual(run_cmd(exe1, expected=None).returncode, 19)
@@ -443,21 +443,21 @@ class L42EffectReplayTests(unittest.TestCase):
             "expected fx lines in std_cache summary files",
         )
         # Second build disables std snapshot so stdlib populates via summary/*.sum effect replay.
-        env_sum = {**env, "CLYNX_STD_SNAPSHOT": "0"}
+        env_sum = {**env, "AGNI_STD_SNAPSHOT": "0"}
         run_cmd(
-            CLYNXC_EXE, "build", m2, "--cache-root", self.root / "c2",
+            AGNIC_EXE, "build", m2, "--cache-root", self.root / "c2",
             "-o", exe2, "--timings", t2, "--format", "json", env=env_sum,
         )
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
         self.assertGreater(c2["units_summarized"], 0, c2)
         self.assertEqual(run_cmd(exe2, expected=None).returncode, 23)
 
-        # Clean build parity without CLYNX_STD_CACHE.
+        # Clean build parity without AGNI_STD_CACHE.
         clean_exe = self.root / "clean.exe"
         clean_env = os.environ.copy()
-        clean_env.pop("CLYNX_STD_CACHE", None)
+        clean_env.pop("AGNI_STD_CACHE", None)
         run_cmd(
-            CLYNXC_EXE, "build", m2, "--cache-root", self.root / "c_clean",
+            AGNIC_EXE, "build", m2, "--cache-root", self.root / "c_clean",
             "-o", clean_exe, env=clean_env,
         )
         self.assertEqual(run_cmd(clean_exe, expected=None).returncode, 23)
@@ -472,7 +472,7 @@ class L42EffectReplayTests(unittest.TestCase):
         clean_exe = self.root / f"fuzz_clean{EXE}"
 
         files = {
-            "base.cx": (
+            "base.agni": (
                 "module base;\n"
                 "pub struct Err { pub code: i32; }\n"
                 "pub struct Holder<T: Copy> impl Copy { pub v: T; }\n"
@@ -482,7 +482,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return ok(a + b);\n"
                 "}\n"
             ),
-            "mid_a.cx": (
+            "mid_a.agni": (
                 "module mid_a;\n"
                 "import base;\n"
                 "pub fn calc_a(x: i32): i32 {\n"
@@ -491,7 +491,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return match base::ok_add(p.0, p.1) { ok(v) => v, err(_) => 0, };\n"
                 "}\n"
             ),
-            "mid_b.cx": (
+            "mid_b.agni": (
                 "module mid_b;\n"
                 "import base;\n"
                 "pub fn calc_b(x: i32): i32 {\n"
@@ -499,7 +499,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return h.v.0 + h.v.1;\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import mid_a;\n"
                 "import mid_b;\n"
@@ -507,18 +507,18 @@ class L42EffectReplayTests(unittest.TestCase):
             ),
         }
         main_src = write_module_tree(proj, files)
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
 
         for step in range(8):
             target = rng.choice(["main", "mid_a", "mid_b"])
             k = rng.randint(1, 20)
             if target == "main":
-                files["main.cx"] = (
+                files["main.agni"] = (
                     "module app;\nimport mid_a;\nimport mid_b;\n"
                     f"fn main(): i32 {{ return (mid_a::calc_a({k}) + mid_b::calc_b({k + 1})) % 120; }}\n"
                 )
             elif target == "mid_a":
-                files["mid_a.cx"] = (
+                files["mid_a.agni"] = (
                     "module mid_a;\nimport base;\n"
                     f"pub fn calc_a(x: i32): i32 {{\n"
                     f"    let h = base::hold<i32>(x + {k});\n"
@@ -527,7 +527,7 @@ class L42EffectReplayTests(unittest.TestCase):
                     "}\n"
                 )
             else:
-                files["mid_b.cx"] = (
+                files["mid_b.agni"] = (
                     "module mid_b;\nimport base;\n"
                     f"pub fn calc_b(x: i32): i32 {{\n"
                     f"    let h = base::hold<(i32, i32)>((x, x + {k}));\n"
@@ -536,7 +536,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 )
             write_module_tree(proj, files)
             res = run_cmd(
-                CLYNXC_EXE, "build", main_src, "--verify-incremental",
+                AGNIC_EXE, "build", main_src, "--verify-incremental",
                 "--cache-root", cache_dir, "-o", exe, "--format", "json",
             )
             self.assertIn("matches a clean build", res.stderr, f"step {step} ({target})")
@@ -544,17 +544,17 @@ class L42EffectReplayTests(unittest.TestCase):
 
             clean_dir = self.root / f"fuzz_clean_{step}"
             clean_src = write_module_tree(clean_dir, files)
-            run_cmd(CLYNXC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+            run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
             clean_out = run_cmd(clean_exe, expected=None)
             self.assertEqual(warm_out.returncode, clean_out.returncode, f"step {step}")
 
     def test_const_generic_arg_warm_replay(self) -> None:
         proj = self.root / "const_generic"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         exe = self.root / f"const_gen{EXE}"
         timings_path = self.root / "const_timings.json"
         files = {
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "pub struct Fixed<T: Copy, const N: usize> impl Copy {\n"
                 "    pub items: T[N];\n"
@@ -563,7 +563,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return x + K;\n"
                 "}\n"
             ),
-            "helper.cx": (
+            "helper.agni": (
                 "module helper;\n"
                 "import defs;\n"
                 "pub fn compute(x: i32): i32 {\n"
@@ -571,7 +571,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "    return defs::add_const<-3>(a.items[0] + a.items[3]);\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import helper;\n"
                 "fn main(): i32 {\n"
@@ -581,7 +581,7 @@ class L42EffectReplayTests(unittest.TestCase):
         }
         main_src = write_module_tree(proj, files)
         run_cmd(
-            CLYNXC_EXE, "build", main_src, "--verify-incremental",
+            AGNIC_EXE, "build", main_src, "--verify-incremental",
             "--cache-root", cache_dir, "-o", exe, "--format", "json",
         )
         self.assertEqual(run_cmd(exe, expected=None).returncode, 10)
@@ -591,7 +591,7 @@ class L42EffectReplayTests(unittest.TestCase):
         self.assertIn(b"N2:-3", summary_bytes)
 
         # Warm edit in app must replay helper cleanly without SummaryStale on const-generic args.
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n"
             "import helper;\n"
             "fn main(): i32 {\n"
@@ -600,7 +600,7 @@ class L42EffectReplayTests(unittest.TestCase):
         )
         write_module_tree(proj, files)
         res = run_cmd(
-            CLYNXC_EXE, "build", main_src, "--verify-incremental",
+            AGNIC_EXE, "build", main_src, "--verify-incremental",
             "--cache-root", cache_dir, "-o", exe,
             "--explain-cache", "--timings", timings_path, "--format", "json",
         )

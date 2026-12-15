@@ -622,14 +622,14 @@ def compare_ir(label, ir, c_defs, c_decls, require_decls, names=None):
 def refusals(cruxc, work):
     """Every target has a record rule (R6a.6c AArch64); an f16 / bf16 record is AArch64 only
     (HFA rule), x86_64 refuses it by value, never guesses (E0609)."""
-    src = work / "refuse.cx"
+    src = work / "refuse.agni"
     src.write_text("module app;\nc struct P { a: i32; b: i32; }\n"
                    "extern C fn f(p: P): i32;\nextern C fn g(): P;\n"
                    "extern C fn w(): i128;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
-    half = work / "half.cx"
+    half = work / "half.agni"
     half.write_text("module app;\nc struct H { a: f16; b: f16; }\n"
                     "extern C fn h(x: H): H;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
-    simd = work / "simd.cx"
+    simd = work / "simd.agni"
     simd.write_text("module app;\nc struct V { a: Simd<f32, 4>; }\n"
                     "export C fn v(x: V): V { return x; }\nfn main(): i32 { return 0; }\n",
                     encoding="utf-8")
@@ -743,9 +743,9 @@ def probe_groups(probe, source, targets):
 def probe_arm(probe, clang, work):
     """AArch64-only shapes on the three arm64 targets vs clang --target."""
     cx, c = arm_sources()
-    (work / "arm.cx").write_text(cx, encoding="utf-8")
+    (work / "arm.agni").write_text(cx, encoding="utf-8")
     (work / "arm.c").write_text(c, encoding="utf-8")
-    groups = probe_groups(probe, work / "arm.cx", ARM_TARGETS)
+    groups = probe_groups(probe, work / "arm.agni", ARM_TARGETS)
     names = [f"{stem}_{n}" for n, *_ in ARM_SHAPES for stem in ("echo", "mix")]
     for name in ARM_TARGETS:
         if not expect(f"probe printed {name} (arm shapes)", name in groups):
@@ -756,7 +756,7 @@ def probe_arm(probe, clang, work):
                                   capture_output=True, text=True, check=True).stdout
         compare_ir(f"probe {name} arm", "\n".join(lines), headers(clang_ir, "define"),
                    headers(clang_ir, "declare"), True, names)
-    for source in ("main.cx", "arm.cx"):
+    for source in ("main.agni", "arm.agni"):
         for name in ARM_TARGETS:
             backend_accepts(probe, clang, work, source, name)
 
@@ -789,7 +789,7 @@ def backend_accepts(probe, clang, work, source, target):
 
 def probe_ir(probe, clang, work):
     """Every target's signatures (crux-c-abi-probe, no linking) vs clang --target."""
-    groups = probe_groups(probe, work / "main.cx", X86_TARGETS + ARM_TARGETS)
+    groups = probe_groups(probe, work / "main.agni", X86_TARGETS + ARM_TARGETS)
     for name in X86_TARGETS + ARM_TARGETS:
         if not expect(f"probe printed {name}", name in groups):
             continue
@@ -810,7 +810,7 @@ def main():
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(c_source(), encoding="utf-8")
-    (work / "main.cx").write_text(crux_source(), encoding="utf-8")
+    (work / "main.agni").write_text(crux_source(), encoding="utf-8")
     if probe:
         probe_ir(probe, clang, work)
         probe_arm(probe, clang, work)
@@ -832,7 +832,7 @@ def main():
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         cache = work / f"cache-{level}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(cache), "--emit-llvm"] + flags,
                                capture_output=True, text=True, timeout=600, cwd=work, env=env)
         if not expect(f"{level} builds", built.returncode == 0, built.stdout + built.stderr):

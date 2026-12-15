@@ -372,7 +372,7 @@ def main():
         return 1
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
-    (work / "main.cx").write_text(PROGRAM, encoding="utf-8")
+    (work / "main.agni").write_text(PROGRAM, encoding="utf-8")
     lib = work / "vendor" / "faultshim"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-O2", "-c", str(HERE / "fault_shim.c"), "-o", str(work / "fault_shim.o")],
@@ -387,7 +387,7 @@ def main():
     want = bytes(ord("a") + i % 26 for i in range(SIZE)) + b"-12345 printed tail\nbuffered dropped tail\n"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"fault-{level}{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=env)
         if not expect(f"{level} builds", built.returncode == 0, built.stdout + built.stderr):
@@ -399,10 +399,10 @@ def main():
                f"{len(ran.stdout)} bytes: {ran.stdout[:80]!r}")
     fs_dir = work / "fs"
     fs_dir.mkdir()
-    (fs_dir / "main.cx").write_text(FS_PROGRAM, encoding="utf-8")
+    (fs_dir / "main.agni").write_text(FS_PROGRAM, encoding="utf-8")
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = fs_dir / f"fs-{level}{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(fs_dir / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(fs_dir / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-fs-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=fs_dir, env=env)
         if not expect(f"{level} fs builds", built.returncode == 0, built.stdout + built.stderr):
@@ -419,10 +419,10 @@ def main():
     # R6a.4d: the global stdout buffer over failing writes (mid-buffer, at exit).
     out_dir = work / "stdout"
     out_dir.mkdir()
-    (out_dir / "main.cx").write_text(STDOUT_PROGRAM, encoding="utf-8")
+    (out_dir / "main.agni").write_text(STDOUT_PROGRAM, encoding="utf-8")
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = out_dir / f"out-{level}{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(out_dir / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(out_dir / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-out-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=out_dir, env=env)
         if not expect(f"{level} stdout builds", built.returncode == 0, built.stdout + built.stderr):
@@ -436,7 +436,7 @@ def main():
     # R6a.4d: the fs fault program under ASan (no leak / bad access on the error paths), where
     # this build carries the ASan runtime (E0816 otherwise).
     exe = fs_dir / f"fs-asan{EXE}"
-    built = subprocess.run([str(cruxc), "build", str(fs_dir / "main.cx"), "-o", str(exe),
+    built = subprocess.run([str(cruxc), "build", str(fs_dir / "main.agni"), "-o", str(exe),
                             "--sanitize=address", "--cache-root", str(work / "cache-fs-asan")],
                            capture_output=True, text=True, timeout=300, cwd=fs_dir, env=env)
     if "E0816" in built.stdout + built.stderr:

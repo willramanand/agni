@@ -92,7 +92,7 @@ class DocSiteTests(unittest.TestCase):
         if not node:
             self.skipTest("node not on PATH")
         site = WORK / "search"
-        build_site(ROOT / "tests/doc/links/app.cx", site)
+        build_site(ROOT / "tests/doc/links/app.agni", site)
         harness = str(ROOT / "tests/doc_search_harness.js")
 
         def run(*args):
@@ -121,9 +121,9 @@ class DocSiteTests(unittest.TestCase):
         self.assertEqual(run("", "--no-index", "geo"), {"hidden": True, "queries": {"geo": {"rows": [], "enter": None}}})
 
     def test_links_fixture(self):
-        pages = build_site(ROOT / "tests/doc/links/app.cx", WORK / "links")
+        pages = build_site(ROOT / "tests/doc/links/app.agni", WORK / "links")
         self.assertEqual(sorted(pages), [
-            "all.html", "index.html", "m/app.html", "m/geo.html", "src/app.cx.html", "src/geo.cx.html",
+            "all.html", "index.html", "m/app.html", "m/geo.html", "src/app.agni.html", "src/geo.agni.html",
             "t/geo.Point.html", "t/geo.Side.html"])
         check_links(self, pages)
         geo = pages["m/geo.html"][1]
@@ -132,7 +132,7 @@ class DocSiteTests(unittest.TestCase):
         self.assertIn('<a href="../t/geo.Side.html#left">the left side</a>', geo)
         self.assertIn("{@link not_a_link_in_a_fence}", geo)
         self.assertIn('shift(p: <a href="../t/geo.Point.html">Point</a>', geo)
-        self.assertIn('href="../src/geo.cx.html#L22">source</a>', geo)
+        self.assertIn('href="../src/geo.agni.html#L22">source</a>', geo)
         self.assertIn('<section class="item" id="shift">', geo)
         point = pages["t/geo.Point.html"][1]
         self.assertIn('<h2>Fields</h2>', point)
@@ -140,7 +140,7 @@ class DocSiteTests(unittest.TestCase):
         app = pages["m/app.html"][1]
         self.assertIn('<a href="../t/geo.Side.html#right"><code>geo::Side.right</code></a>', app)
         self.assertIn('<span class="badge">private</span>', app)
-        source = pages["src/geo.cx.html"][1]
+        source = pages["src/geo.agni.html"][1]
         self.assertIn('<span id="L22"><a class="n" href="#L22">22</a>pub fn shift(', source)
         index = pages["index.html"][1]
         self.assertIn('<a href="m/geo.html"><code>geo</code></a>', index)
@@ -165,7 +165,7 @@ class DocSiteTests(unittest.TestCase):
         self.assertTrue((WORK / "links/search.js").read_text(encoding="utf-8").startswith("(function"))
 
     def test_badges_methods_escaping(self):
-        source = WORK / "badges" / "lib.cx"
+        source = WORK / "badges" / "lib.agni"
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(
             "/// Badge cases.\nmodule lib;\n"
@@ -183,7 +183,7 @@ class DocSiteTests(unittest.TestCase):
         self.assertIn('<section class="item" id="read">', item)
         self.assertIn('<span class="badge deprecated">deprecated</span>', item)
         self.assertIn("<code>a &lt; b</code>", item)
-        self.assertIn('href="../src/lib.cx.html#L', item)
+        self.assertIn('href="../src/lib.agni.html#L', item)
         lib = pages["m/lib.html"][1]
         self.assertTrue('<span class="badge">windows</span>' in lib or
                         '<span class="badge">linux</span>' in lib, lib)
@@ -191,15 +191,15 @@ class DocSiteTests(unittest.TestCase):
         self.assertIn("Raw &lt;b&gt; is not in the subset.", lib)
 
     def test_stems_never_collide(self):
-        # Review carry (D327): `Foo` / `foo` and `a b.cx` / `a_b.cx` must stay separate pages
+        # Review carry (D327): `Foo` / `foo` and `a b.agni` / `a_b.agni` must stay separate pages
         # on case-insensitive file systems; `[x]({@link T})` links in a Markdown link target.
         folder = WORK / "stems"
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
-        (folder / "a_b.cx").write_text(
+        (folder / "a_b.agni").write_text(
             "/// Helper.\nmodule a_b;\n/// One.\npub fn one(): i32 { return 1; }\n",
             encoding="utf-8")
-        source = folder / "a b.cx"
+        source = folder / "a b.agni"
         source.write_text(
             "/// Case pair. CRUXDOCLINK0Z stays text.\nmodule app;\nimport a_b;\n"
             "/// Upper; see [the lower one]({@link foo}).\npub struct Foo { pub x: i32; }\n"
@@ -220,24 +220,24 @@ class DocSiteTests(unittest.TestCase):
         folder = WORK / "nested"
         shutil.rmtree(folder, ignore_errors=True)
         (folder / "util").mkdir(parents=True)
-        (folder / "util" / "math.cx").write_bytes(
+        (folder / "util" / "math.agni").write_bytes(
             b"/// Math.\nmodule util::math;\n/// Two.\npub fn two(): i32 { return 2; }\n")
-        source = folder / "app.cx"
+        source = folder / "app.agni"
         source.write_bytes(b"/// App.\r\nmodule app;\r\nimport util::math;\r\n"
                            b"/// Entry.\r\nfn main() { let v = util::math::two(); }\r\n")
         pages = build_site(source, folder / "site")
         check_links(self, pages)
-        self.assertIn("src/util/math.cx.html", pages)
-        app_source = pages["src/app.cx.html"][1]
-        self.assertNotIn(b"\r", (folder / "site/src/app.cx.html").read_bytes())  # read_text drops \r
+        self.assertIn("src/util/math.agni.html", pages)
+        app_source = pages["src/app.agni.html"][1]
+        self.assertNotIn(b"\r", (folder / "site/src/app.agni.html").read_bytes())  # read_text drops \r
         self.assertEqual(re.findall(r'<span id="(L\d+)">', app_source), [f"L{n}" for n in range(1, 6)])
         self.assertIn('<a class="n" href="#L5">5</a>fn main()', app_source)
-        math = pages["src/util/math.cx.html"][1]
+        math = pages["src/util/math.agni.html"][1]
         self.assertIn('<script src="../../search.js" data-root="../../"></script>', math)
-        self.assertIn('href="../src/util/math.cx.html#L4">source</a>', pages["m/util.math.html"][1])
+        self.assertIn('href="../src/util/math.agni.html#L4">source</a>', pages["m/util.math.html"][1])
 
     def test_cli_errors(self):
-        source = ROOT / "tests/doc/links/app.cx"
+        source = ROOT / "tests/doc/links/app.agni"
         result = subprocess.run([COMPILER, "doc", source, "--format", "html"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

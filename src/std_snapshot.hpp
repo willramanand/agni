@@ -1,6 +1,6 @@
 #pragma once
 
-// Phase 8A: MAC-verified binary pre-compiled stdlib snapshot (`std.cxmod`) in `CLYNX_STD_CACHE`.
+// Phase 8A: MAC-verified binary pre-compiled stdlib snapshot (`std.cxmod`) in `AGNI_STD_CACHE`.
 //
 // Stores a self-contained, position-independent binary bundle of checked & borrow-checked
 // `shipped_std` units (source text + target-selected, checked `Module` AST + borrow results +
@@ -57,7 +57,7 @@ inline constexpr size_t std_snapshot_max_export_hops = 32;
 inline constexpr size_t std_snapshot_max_strings = size_t{1} << 22;
 inline constexpr size_t std_snapshot_max_depth = 512;
 
-// Returns false when `CLYNX_STD_SNAPSHOT` (fallback `CRUX_STD_SNAPSHOT`) is `"off"`, `"0"`,
+// Returns false when `AGNI_STD_SNAPSHOT` (fallback `CRUX_STD_SNAPSHOT`) is `"off"`, `"0"`,
 // or `"false"`; true otherwise.
 bool std_snapshot_enabled();
 

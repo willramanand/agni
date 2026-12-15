@@ -129,17 +129,17 @@ class FastX64PerfTests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
         self.env.pop("CRUX_DAEMON", None)
-        self.env.pop("CLYNX_BACKEND", None)
+        self.env.pop("AGNI_BACKEND", None)
         self.env.pop("CRUX_BACKEND", None)
 
     def build_and_run(self, label, flags, env_override=None, cache_dir=None, incremental=False):
         case_dir = self.root / label
         case_dir.mkdir(parents=True, exist_ok=True)
-        src = case_dir / "main.cx"
+        src = case_dir / "main.agni"
         exe = case_dir / ("main.exe" if os.name == "nt" else "main")
         timings_path = case_dir / "timings.json"
         src.write_text(PARITY_SOURCE, encoding="utf-8")
@@ -181,13 +181,13 @@ class FastX64PerfTests(unittest.TestCase):
         self.assertEqual(c_lf["fast_cgus"], 0, f"--backend=llvm used fast_x64: {c_lf}")
         self.assertGreater(c_lf["llvm_cgus"], 0, f"--backend=llvm did not use LLVM: {c_lf}")
 
-        # 3. CLYNX_BACKEND=llvm env override forces LLVM.
+        # 3. AGNI_BACKEND=llvm env override forces LLVM.
         t_llvm_env, out_llvm_env = self.build_and_run(
-            "env_llvm", [], env_override={"CLYNX_BACKEND": "llvm"}
+            "env_llvm", [], env_override={"AGNI_BACKEND": "llvm"}
         )
         c_le = t_llvm_env["counters"]
-        self.assertEqual(c_le["fast_cgus"], 0, f"CLYNX_BACKEND=llvm used fast_x64: {c_le}")
-        self.assertGreater(c_le["llvm_cgus"], 0, f"CLYNX_BACKEND=llvm did not use LLVM: {c_le}")
+        self.assertEqual(c_le["fast_cgus"], 0, f"AGNI_BACKEND=llvm used fast_x64: {c_le}")
+        self.assertGreater(c_le["llvm_cgus"], 0, f"AGNI_BACKEND=llvm did not use LLVM: {c_le}")
 
         # 4. --release uses LLVM.
         t_release, out_release = self.build_and_run("release_o2", ["--release"])

@@ -29,13 +29,13 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def check_src(self, source_text):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         src.write_text(source_text, encoding="utf-8")
         r_json = subprocess.run(
             [str(COMPILER), "check", str(src), "--format", "json", "--diagnostics-version", "1.2"],

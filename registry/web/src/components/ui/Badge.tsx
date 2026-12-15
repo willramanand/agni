@@ -9,13 +9,13 @@ interface BadgeProps {
 }
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
-  brand: "clynx-gradient-border text-text-primary font-mono",
+  brand: "agni-gradient-border text-text-primary font-mono",
   stable:
     "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium",
   yanked:
     "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300 font-medium",
   semver:
-    "border border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 font-mono",
+    "border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-mono",
   neutral:
     "border border-border-subtle bg-surface-muted text-text-secondary font-medium",
 };

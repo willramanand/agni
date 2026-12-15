@@ -12,7 +12,7 @@ for `sqlite`, `aws-lc`, `argon2`, and platform system libraries even when the pr
 `Uuid.nil()`.
 
 `L5.1b` deletes both hardcoded module tables and derives native link demand exclusively from the
-set of `extern C` declarations reached by whole-program reachability, annotated directly in `.cx`
+set of `extern C` declarations reached by whole-program reachability, annotated directly in `.agni`
 source with `@link::library(...)`.
 
 ## Annotation and validation (`src/annotations.cpp`, `src/modules.cpp`)
@@ -30,7 +30,7 @@ source with `@link::library(...)`.
     `E0801`.
   - Per-attribute, per-module, and whole-program distinct library counts are bounded by
     `max_link_libraries` (`256`). Multiple `extern C` declarations within a module sharing the
-    same library name (e.g. `stdlib/std/sys/vendor/awslc.cx`) count once toward the distinct limit.
+    same library name (e.g. `stdlib/std/sys/vendor/awslc.agni`) count once toward the distinct limit.
 
 ## Reachability and demand collection (`src/codegen/reachability.cpp`, `src/codegen/cgu.cpp`, `src/main.cpp`)
 
@@ -52,7 +52,7 @@ source with `@link::library(...)`.
   - All other `@link::library` names feed `system_links` (`link_library_argument`), joined by any OS
     system libraries (`vendor_archive_system_links`) required by the linked `vendored.libs` closure
     on the selected target OS.
-- `scripts/gen_vendor_bindings.py`, `stdlib/std/sys/vendor/*.cx`, `stdlib/std/net/{tcp,udp,wait,tls}.cx`,
-  `stdlib/std/crypto/x509/system_roots.cx`, `stdlib/std/context/wake.cx`, `stdlib/std/task/poll.cx`,
-  and `stdlib/std/os/windows/{ole,bstr,eventlog,service}.cx` declare their native libraries directly
+- `scripts/gen_vendor_bindings.py`, `stdlib/std/sys/vendor/*.agni`, `stdlib/std/net/{tcp,udp,wait,tls}.agni`,
+  `stdlib/std/crypto/x509/system_roots.agni`, `stdlib/std/context/wake.agni`, `stdlib/std/task/poll.agni`,
+  and `stdlib/std/os/windows/{ole,bstr,eventlog,service}.agni` declare their native libraries directly
   on their `extern C` declarations.

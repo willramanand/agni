@@ -19,9 +19,9 @@ spellings below are proposals. Part of the language simplification set:
 | Copy implemented ≥8 times; Plain/ZeroValid recomputed per query; markers outside the `TypeTraits` bitset | A3 §1–§2; `TypeTraits` crux.hpp:499–529 |
 | Marker check is exponential: `marker_rule` (checker 1552–1748) has no memo | probe p06: n=24 → 12.8 s for one bound |
 | Std privilege by module **name**: a user unit declaring `module std::memory::core;` gains InteriorMut and Uninit semantics | probes p01, p02 (exit 0 vs 7); 13 `is_memory_module` + 9 `is_atomic_module` sites |
-| No negative marker: std fakes `impl not Share` with phantom raw-ptr fields, which also kill Transfer, which then needs an `impl unsafe Transfer` | 8 sites: sql/async_sql.cx:1139, 2337, 2910, 3267, 3374, 4028, 4164; task/reactor.cx:120 |
-| Redundant unsafe opt-ins (structural verdict already true) | fixed_bit_set.cx:15/18/21, store.cx:116/119/122, pg/conn.cx:6533/6535, tds/conn.cx:155/157 (p04) |
-| Wrong SAFETY justification | mysql/conn.cx:660 (claims scalars only; `compress_codec` holds `u8*`) |
+| No negative marker: std fakes `impl not Share` with phantom raw-ptr fields, which also kill Transfer, which then needs an `impl unsafe Transfer` | 8 sites: sql/async_sql.agni:1139, 2337, 2910, 3267, 3374, 4028, 4164; task/reactor.agni:120 |
+| Redundant unsafe opt-ins (structural verdict already true) | fixed_bit_set.agni:15/18/21, store.agni:116/119/122, pg/conn.agni:6533/6535, tds/conn.agni:155/157 (p04) |
+| Wrong SAFETY justification | mysql/conn.agni:660 (claims scalars only; `compress_codec` holds `u8*`) |
 | Intent riding on accident | MainThread is non-Transfer only because InteriorMut kills Transfer (p07) |
 | Trusted contracts keyed by fn names (Arena.create fresh_loan, ArenaList, Scope.start, Library.symbol) | checker 26670–26675, 26923–26951, 27133–27142 |
 | Pub Copy is implicit: adding a private `String` field silently breaks downstream copies | A3 C1 |
@@ -160,4 +160,4 @@ unsafe storage, erased owners and thread handoff. That audit precedes L-OWN.5, L
 | LD-041 (approved) | Checked public Copy and Plain promises | Preview inferred capabilities before migration. Let maintainers select public promises, including conditional assertions for generics. Keep private inference and prohibit unsafe overrides |
 | LD-014 | InteriorMut currently prevents Transfer | Consider changing this rule only after LC3 and the affinity audit |
 | Q3 (A3) | does a user `module std::atomic;` fn get intrinsic lowering? | moot after LC2 rule 3; add a negative test anyway |
-| Q2 (A3) | tuple-settle loan-fact drift | moot after L0.4 (path is `src/frontend_cx/program_import.cpp`, Clynx bridge only) |
+| Q2 (A3) | tuple-settle loan-fact drift | moot after L0.4 (path is `src/frontend_cx/program_import.cpp`, Agni bridge only) |

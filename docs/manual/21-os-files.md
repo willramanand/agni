@@ -8,6 +8,54 @@ text (`not found`, `permission denied`, ..). Input the OS would misread is refus
 WTF-8 (the OS would see U+FFFD there, so two different paths would name one file). The last section
 covers standard output next to C code.
 
+## Mental model: lexical paths vs. live filesystem vs. process state
+
+Working with operating systems is easier to reason about when you separate **three layers**:
+
+1. **Process surroundings (`std::env`)** — snapshots and process-wide settings (`args`, `var_os`,
+   `var_str`, `vars`, `current_dir`, `set_current_dir`, `temp_dir`, `current_exe`). Everything
+   arrives as raw OS bytes (`OsString`: arbitrary non-NUL bytes on POSIX, WTF-8 on Windows) so valid
+   OS data never gets corrupted by lossy UTF-8 decoding.
+2. **Lexical path algebra (`std::path`)** — pure string/byte manipulation (`PathView`, `Path`,
+   `Component`). Calling `join`, `parent`, `extension`, or `normalize` touches **zero** files and
+   makes **zero** OS calls; it cannot see symlinks, case-insensitivity, or permissions.
+3. **Kernel objects (`std::fs`, `std::process`, `std::os`)** — system calls (`File`, `Metadata`,
+   `Command`, `Child`, `WaitHandle`). Every path is validated for NUL bytes and valid OS encoding
+   before the syscall, and every handle is created non-inheritable (`O_CLOEXEC` / non-inheritable
+   Win32 handle) and closed deterministically on `drop`.
+
+## Why this design
+
+- **WTF-8 in `OsString` and `Path` instead of strict UTF-8 or raw `u16`.** Windows filenames and
+  environment strings are UTF-16 and may contain unpaired surrogates; POSIX paths are arbitrary
+  bytes. Strict UTF-8 would make some real files unopenable, while `u16` on Windows / `u8` on POSIX
+  would break cross-platform APIs. Encoding unpaired surrogates as 3-byte WTF-8 sequences lets every
+  platform store `OsString` as bytes and round-trip Windows `*W` APIs losslessly.
+- **Borrowed `PathView` (`ref struct`) + owned `Path` + `PathLike`.** Reading or joining paths for an
+  OS call rarely needs a heap allocation. `PathView` is a zero-copy `ref struct impl Copy`, while
+  `Path` owns an `OsString`, and `PathLike` lets `fs::read_file("a.txt")`, `fs::read_file(&path)`,
+  and `fs::read_file(view)` all share one signature.
+- **Explicit durability tiers (`write_file`, `write_atomic`, `write_atomic_durable`).** Truncating
+  a file in place (`write_file`) risks half-written data if the process crashes. `write_atomic`
+  creates an exclusive sibling temp file and renames it atomically so readers see old or new bytes,
+  never a mix, without paying `fsync` latency. `write_atomic_durable` adds `File.sync_all()`,
+  write-through rename, and `fs::sync_dir` on the parent directory for power-cut durability.
+- **No implicit shell in `std::process::Command`.** `Command.new(prog)` executes `prog` directly
+  with an explicit `args` list rather than passing a single command string through `/bin/sh` or
+  `cmd.exe`, eliminating shell-injection bugs by construction.
+
+## Coming from C / C++ / Rust
+
+| Task | C | C++ (`<filesystem>`) | Rust | Crux (`std::env` / `path` / `fs`) |
+|---|---|---|---|---|
+| Program args / env | `argc`/`argv`, `getenv` | `argc`/`argv`, `std::getenv` | `env::args_os`, `env::var_os` | `env::args()`, `env::var_os()` / `var_str()` |
+| Borrowed vs owned path | `const char*` / `char[]` | `std::filesystem::path` (always owns) | `Path` (borrowed) / `PathBuf` (owned) | `PathView` (borrowed `ref struct`) / `Path` (owned) |
+| Lexical normalize | manual | `path.lexically_normal()` | manual / crate | `PathView.normalize()` |
+| Exclusive create | `open(..., O_CREAT\|O_EXCL)` | none standard | `OpenOptions::create_new(true)` | `OpenOptions { create_new: true, write: true, .. }` |
+| Atomic / durable write | manual temp + `rename` + `fsync` | manual | `tempfile` crate | `fs::write_atomic` / `fs::write_atomic_durable` |
+| Child process | `fork` + `execve` / `CreateProcessW` | none in C++20 | `std::process::Command` | `std::process::Command` (no shell) |
+| Error model | `errno` / `GetLastError()` | `std::filesystem::filesystem_error` / `error_code` | `io::Result<T>` | `T fails io::IoError` |
+
 ## Arguments, environment, current directory: `std::env`
 
 `env::args()` returns the command-line arguments, the program name first, as an
@@ -67,10 +115,10 @@ that import `std::env`, so others pay nothing.
 ## Paths: `std::path`
 
 A `PathView` borrows path bytes; a `Path` owns them (an `OsString` inside). Build a view from text,
-`PathView.new("src/main.cx")` (or `.posix(..)` / `.windows(..)` for a fixed style), from OS bytes,
+`PathView.new("src/main.agni")` (or `.posix(..)` / `.windows(..)` for a fixed style), from OS bytes,
 `PathView.from_bytes(os_string.as_bytes())`, or from a `Path`, `path.view()`. Each borrows its input; no
 copy. Functions that take a path (`join`, `push`, `fs::read_file`, `File.open`, ..) accept any
-`PathLike`: a `StringView`, `PathView` or `Path`, or a reference to one, so `dir.join("lib.cx")`,
+`PathLike`: a `StringView`, `PathView` or `Path`, or a reference to one, so `dir.join("lib.agni")`,
 `fs::exists("out")` and `fs::exists(&path)` need no wrapper. Everything in `std::path` is lexical: no call reaches the file system.
 
 The rules follow Rust's `std::path`. `next_component` walks prefix, root, a leading `.`, then names and
@@ -86,15 +134,15 @@ import std::path::Path;
 import std::path::PathView;
 
 fn main(): i32 {
-    let p = PathView.posix("src/fmt/main.cx");
+    let p = PathView.posix("src/fmt/main.agni");
     if let ext = p.extension() {
-        if (ext.len() != 2) {
+        if (ext.len() != 4) { // "agni"
             return 1;
         }
     }
     if let parent = p.parent() {
-        let joined = parent.join("lib.cx");
-        if (joined.len() != 14) { // src/fmt/lib.cx
+        let joined = parent.join("lib.agni");
+        if (joined.len() != 16) { // src/fmt/lib.agni
             return 2;
         }
     }
@@ -358,3 +406,94 @@ fn main() fails io::IoError {
 ```output
 before the C call, after it
 ```
+
+## Counter-intuitive behavior and watch-outs
+
+1. **`PathView` is a `ref struct` — it cannot outlive its backing string (`E0207` / `E0204`).** Because
+   `PathView` borrows the bytes of a `StringView`, `Path`, or `Slice<u8>`, you cannot store it in
+   an ordinary owned `struct` (`E0207`) or return a `PathView` borrowing a local `String`. Convert
+   with `Path.from_view(view)` when ownership is needed:
+
+```crux expect-error=E0207
+module os::pathview_in_struct;
+
+import std::path::PathView;
+
+struct Config {
+    root: PathView;
+}
+
+fn main() {}
+```
+
+2. **`OpenOptions.new()` starts with *every* permission set to `false`.** Passing `OpenOptions.new()`
+   unchanged to `File.open_with`, or setting `truncate: true` without `write: true`, or combining
+   `truncate: true` with `append: true`, or setting `create`/`create_new` without `write`/`append`,
+   all fail immediately with `ErrorKind.invalid_input` (`code: 0`) before any OS syscall. Set
+   `regular_only: true` when untrusted paths could name a FIFO, device, or directory: on POSIX,
+   `std::fs` opens with `O_NONBLOCK` until the regular-file check passes so opening a named pipe
+   never hangs the caller.
+
+3. **`fs::exists` returns `bool fails io::IoError`, and its answer can go stale.** Only
+   `not_found` maps to `ok(false)`; `permission_denied` or an invalid path returns `err(e)` so
+   access errors are never disguised as missing files. Never use `if (!try fs::exists(p))` followed
+   by `File.create(p)` for locking or exclusive creation (classic TOCTOU race); use
+   `OpenOptions` with `create_new: true` and `write: true`:
+
+```crux run expect-exit=0
+module os::exclusive_create;
+
+import std::fs;
+import std::fs::File;
+import std::fs::OpenOptions;
+import std::io;
+
+fn main() fails io::IoError {
+    let p = "manual-exclusive-demo.lock";
+    var opts = OpenOptions.new();
+    opts.write = true;
+    opts.create_new = true;
+    {
+        var f = try File.open_with(p, &opts);
+        try io::write_all(&mut f, "pid".bytes());
+    }
+    match File.open_with(p, &opts) {
+        ok(_) => {
+            try fs::remove_file(p);
+            return err(io::IoError { kind: .other, code: 0 });
+        },
+        err(e) => {
+            match e.kind {
+                .already_exists => {},
+                _ => {
+                    try fs::remove_file(p);
+                    return err(e);
+                },
+            }
+        },
+    }
+    try fs::remove_file(p);
+    return ok();
+}
+```
+
+4. **Windows drive-relative paths, verbatim `\\?\` rules, and read-only replacement.**
+   - `PathView.windows("C:a").is_absolute()` and `PathView.windows("\\work").is_absolute()` are
+     both `false` because they depend on the current directory of a drive or the current drive.
+   - Inside a verbatim path (`\\?\...`), `/` is **not** a separator and `.` / `..` are treated as
+     ordinary directory names.
+   - `fs::write_atomic` cannot replace a file marked read-only on Windows (`permission_denied`), and
+     it copies POSIX `0777` mode bits (dropping setuid/setgid/sticky) while leaving owner/group and
+     per-file Windows ACLs uncopied.
+
+5. **`Command.new` does not search `PATH` implicitly on Windows edge cases and blocks batch/quote smuggling.**
+   `Command.new(prog)` runs `prog` literally (with explicit `Command.find_in_path` / OS resolution
+   helpers when needed). On Windows, `std::process::command` rejects `"` in the program path, `:`
+   outside the `C:` drive prefix, and trailing space/dot obfuscations, requiring `.exe` or `.com`
+   targets (preventing `cmd.exe` argument-smuggling pitfalls like CVE-2024-24576).
+
+6. **`fs::File` has no destructor flush error and `io::read_to_end` / `fs::copy` keep partial progress.**
+   Closing a `File` on drop closes the OS handle cleanly, and `File.flush()` is a no-op (use
+   `File.sync_data()` or `File.sync_all()` to force OS page-cache writes to disk). `fs::copy(from, to)`
+   fails `invalid_input` if `from` and `to` resolve to the same canonical file, preventing silent
+   self-truncation.

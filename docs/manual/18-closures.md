@@ -6,6 +6,38 @@ function pointers. A closure can also borrow or move values from its
 surroundings. Use `Fn`, `FnMut` and `FnOnce` bounds to accept closures in
 generic code, or an owned callback such as `own Fn(i32): i32` to store one.
 
+## Mental Model
+
+Under the hood, every closure literal `fn [captures](params): R { body }` compiles to **two ordinary Crux constructs**:
+
+1. **A compiler-generated environment struct** (`$env`) containing one field for each outer variable the closure body uses:
+   - By default, outer variables are captured **by borrow**: `&x` if the body only reads `x`, or `&mut x` if the body mutates `x` (assigns it, takes `&mut x`, or calls a `&mut self` method). That makes the environment a `ref struct` tied to the caller's stack frame.
+   - Listing `[move x]` (or moving an owned value inside the body) moves or copies `x` **by value** into the environment struct instead. If *every* capture is moved/copied, the environment holds no loans and becomes an ordinary non-`ref` struct.
+   - If the closure captures **nothing**, there is no environment struct at all, so the literal is just a plain `fn(A): R` code pointer (`Copy`, one machine word).
+2. **A generated function** whose hidden first parameter receives that environment:
+   - **`Fn`**: takes `&Env` (shared, read-only; callable through `let`).
+   - **`FnMut`**: takes `&mut Env` (exclusive; mutates captures and requires `var` at the call site).
+   - **`FnOnce`**: takes `Env` by value (consumes owned captures when called; callable at most once).
+
+Heap-boxing with `new fn [move x](...)` allocates that environment struct on the heap and pairs it with a vtable (`{env, vtable}`) as `own Fn` / `own FnMut` / `own FnOnce` so the callback can outlive the frame where it was created.
+
+## Why This Design
+
+- **Per-variable `[move x]` instead of C++ `[=]`/`[&]` or Rust all-or-nothing `move ||`**: C++ `[=]` silently copies pointers or large values, while `[&]` makes dangling stack references easy to write. Rust's `move ||` forces *every* captured name to move, requiring extra `let copy = x.clone();` bindings before the closure when only one value should move and another should borrow. Crux lets you mix borrows and explicit moves in one list (`fn [move job](i32) => job.id + bonus`), while still inferring moves when a closure consumes an owned local (`finish(move a)`) and inferring copies for unmutated `Copy` values inside `new fn`.
+- **Explicit `new fn` for heap allocation**: Generic bounds (`F: Fn`) and borrowed callbacks (`&Fn`) execute with zero heap allocations. Requiring `new fn` to create a storable `own Fn` makes heap allocation visible at the call site—while capture-free functions and literals coerce to `own Fn` with a `null` environment and zero allocation.
+- **`Fn` / `FnMut` / `FnOnce` as compiler-known interfaces**: Separating shared (`Fn`), exclusive (`FnMut`), and consuming (`FnOnce`) calls integrates closures directly with borrow checking and `var` vs `let` mutability, preventing aliased mutation inside callbacks at compile time.
+
+## Coming from C / C++ / Rust
+
+| Concept | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Stateless callback | Function pointer `R (*)(A)` / captureless lambda `[](){}` | `fn(A) -> R` | `fn(A): R` (or capture-free `fn(A): R => ...`) |
+| Default capture mode | C++: explicit `[&]`, `[=]`, `[x, &y]` (no borrow checker) | By borrow (`&`/`&mut`/`move` inferred per use) | By borrow (`&`/`&mut`), with `[move x]` per binding |
+| Move-capture syntax | C++14 init-capture `[x = std::move(x)]` | `move \|\| ...` (moves *all* captures) | `fn [move x](...)` (per binding; inferred on move-out) |
+| Generic static callback | Template `template<typename F>` | `F: Fn(A) -> R` / `FnMut` / `FnOnce` | `<F: Fn(A): R>(f: F)` / `(var f: F)` for `FnMut` |
+| Borrowed type-erased callback | `std::function_ref` (C++26) | `&dyn Fn(A) -> R` / `&mut dyn FnMut` | `&Fn(A): R` / `&mut FnMut(A): R` |
+| Owned heap-boxed callback | `std::function<R(A)>` / `std::move_only_function` | `Box<dyn FnOnce(A) -> R>` | `new fn [move ...]` -> `own Fn` / `own FnMut` / `own FnOnce` |
+
 ## Choosing a callback form
 
 Pick the narrowest callable representation that matches lifetime, mutation, and storage needs:
@@ -465,12 +497,14 @@ fn main(): i32 {
 The closure owns each captured value and drops any it still holds when the closure is dropped.
 Using `x` after the closure took it is `E0201`. A
 closure whose captures are all moved borrows nothing, so it is an ordinary struct rather than a
-ref struct. Unlisted names still borrow. A body that moves an owned capture out (`move x`) makes
+ref struct. Unlisted names still borrow unless the body itself consumes an owned local (such as
+`finish(move x)` or calling a captured `own FnOnce`), in which case the compiler infers `[move x]`
+and marks the closure `FnOnce` automatically. A body that moves an owned capture out (`move x`) makes
 the closure `FnOnce`: the call takes the closure by value, so a second call is `E0201`, and it is
 neither an `Fn` / `FnMut` bound argument (`E0414`, an `FnOnce` bound takes it) nor a `&Fn`
-(`E0423`); moving a copyable
-capture out copies it, so only noncopyable ones make `FnOnce`. Moving out a capture that was
-only borrowed is `E0205` (list it with `move`).
+(`E0423`); moving a copyable capture out copies it, so only noncopyable ones make `FnOnce`. Moving
+out a capture that was taken through a non-owning borrow reports `E0205` (or `E0901` for partial
+moves through `&T`).
 
 For a pair with an owned `left` field, `fn [move pair]() => pair.left` returns that owner.
 The call consumes the closure (`FnOnce`) and drops the remaining fields. If `left.size` is
@@ -513,7 +547,9 @@ fn main(): i32 {
 
 A closure nested in a closure may list an enclosing closure's capture too (`fn [move x]` inside
 `fn [move x]`): the enclosing closure then gives it away, so it becomes `FnOnce`. If the
-enclosing closure only borrows `x`, that is `E0205` (list it with `move` there first).
+enclosing closure captures a noncopyable binding by reference while the nested closure attempts
+`[move x]`, moving it out from the enclosing borrow fails (`E0901`; list `[move x]` on the
+enclosing closure as well, or let both infer the move when `x` is an owned local).
 
 ## Owned closures
 
@@ -523,12 +559,15 @@ struct field can hold, a function can return and a caller can drop at any time. 
 items, `fn(A): R` function pointers, and capture-free closure literals (`fn(x) => x + 1`) also
 coerce directly to `own Fn`, `own FnMut`, or `own FnOnce` with zero heap allocation (`null` env).
 Captured boxes must own everything they use (the all-owned rule): a boxed closure that still
-borrows a name is `E0207` (list it with `move`). Calling `own Fn` borrows it; calling `own FnMut` needs a `var` binding (`E0104`
+borrows a name is `E0207` (list it with `move`; note that inside `new fn`, an unmutated `Copy`
+capture without borrows is inferred copied automatically, while mutating an un-listed `Copy`
+capture fails with `E0207` to prevent silently mutating a copy—write `new fn [move x]` if an
+independent copy should mutate). Calling `own Fn` borrows it; calling `own FnMut` needs a `var` binding (`E0104`
 otherwise); calling `own FnOnce` consumes it (a second call is `E0201`) and frees the box. Each
 capture is dropped once, when the owner is dropped or the `FnOnce` call ends. A closure that moves
 a capture out (`FnOnce` by its body) boxes only as `own FnOnce` (`E0423` as `own Fn` / `own
 FnMut`). A closure calling a captured `own FnMut` is itself `FnMut`; calling a captured `own FnOnce`
-moves it out, so list it as `[move f]` (`E0205` otherwise) and the closure becomes `FnOnce`.
+consumes it (inferred `[move f]` for an owned local, or list `[move f]` explicitly) and the closure becomes `FnOnce`.
 
 Pass `&f` for an `own Fn` where a matching `&Fn` is expected. Pass `&mut f`
 for an `own FnMut` where a matching `&mut FnMut` is expected. The owner keeps
@@ -757,3 +796,57 @@ fn main() { let f = first; }
 
 An `export C fn` uses the C calling convention. Its address has the type
 `extern C fn(T): R` described in [chapter 17](17-c-interop.md).
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **`FnMut` bound parameters and `own FnMut` bindings require `var`, even in generics (`E0104`)**: Writing `fn repeat<F: FnMut()>(f: F)` without `var f: F` fails with `E0104` at `f()` because calling `FnMut` takes `&mut f`. The same `E0104` applies to `let g: own FnMut() = ...; g();` and to a `let` closure that captures and calls an `FnMut` closure (`let o = fn [move c]() => c(); o();`).
+- **`new fn` infers copies for unmutated `Copy` captures, but rejects mutating them without `[move x]` (`E0207`)**: In `new fn() => x + 1`, a `Copy` local `x` is implicitly copied; however, `new fn() { count += 1; }` fails with `E0207` so you never mutate a hidden copy by accident. Write `new fn [move count]() { count += 1; }` if you want the box to own and mutate its own copy.
+- **Unlisted owned move-out infers `[move x]` (`FnOnce`)**: Writing `let once = fn() => finish(move a);` without `[move a]` compiles and infers `[move a]`, moving `a` out of the outer scope (`E0201` if you still use `a` afterwards).
+- **`--lint` warns on over-strict bounds (`W0934`) and redundant `ref` (`W0935`)**: `cruxc check --lint` suggests relaxing `<F: Fn()>` to `FnMut` / `FnOnce` when appropriate (`W0934`) and flags redundant `<ref F: Fn()>` without `+ Transfer` (`W0935`, because `Fn` bounds already imply `ref`).
+- **Generic parameter order with `Fn` + markers**: `F: Fn(): i32 + Share + Transfer` is allowed, whereas combining `Fn` with an ordinary user interface (`F: Fn() + Label`) is `E0901`.
+
+An `FnMut` generic parameter or a closure calling a captured `FnMut` must be bound with `var`, otherwise calling it fails with `E0104`:
+
+```crux expect-error=E0104
+module closures::fnmut_let_bound;
+
+fn call_twice<F: FnMut()>(f: F) {
+    f();
+    f();
+}
+
+fn main() {
+    var count = 0;
+    call_twice(fn() { count += 1; });
+}
+```
+
+Mutating a `Copy` variable inside `new fn` without `[move x]` fails with `E0207`:
+
+```crux expect-error=E0207
+module closures::box_mut_copy;
+
+fn main() {
+    var k = 0;
+    var f: own FnMut(): i32 = new fn(): i32 { k += 1; return k; };
+    discard f();
+}
+```
+
+An unmutated `Copy` capture inside `new fn` is copied automatically, and moving an owned local out inside a closure infers `[move a]`:
+
+```crux run expect-exit=42
+module closures::inferred_captures;
+
+struct Token { v: i32; }
+drop fn Token(self: &mut Token) {}
+fn consume(t: Token): i32 { return t.v; }
+
+fn main(): i32 {
+    let offset = 2;
+    let add: own Fn(i32): i32 = new fn(x: i32): i32 => x + offset;
+    let tok = Token { v: 30 };
+    let once = fn(): i32 => consume(move tok);
+    return add(10) + once();
+}
+```

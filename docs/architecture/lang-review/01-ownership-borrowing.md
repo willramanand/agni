@@ -4,7 +4,7 @@
 
 Scope: user prompt §4 (4.1 inferred borrowed aggregates, 4.2 `<ref T>`, 4.3 `from`), §5 (field-scoped receiver
 contracts), receiver-view frontend divergence (roadmap L1.2), compiler bugs L3.1 / L3.2 / L3.4.
-Base: cairn main 16a3fbaf5, prebuilt `C:/repos/cairn/build-release/clynxc.exe` (Dec 10; behaviour matched the
+Base: cairn main 16a3fbaf5, prebuilt `C:/repos/cairn/build-release/agnic.exe` (Dec 10; behaviour matched the
 review's evidence dumps byte-for-byte, so not stale for these paths). Probes: `C:/repos/tmp/lang-review/ownership/pNN-*`.
 Breaking changes allowed (user 2026-12-11): migration = work item, never a reason to keep a worse design.
 
@@ -26,24 +26,24 @@ disappear from the teaching surface) and which are irreducible.
 |---|---|---|---|---|---|
 | implicit copy / explicit move | `move x`; Copy types copy | borrowing.cpp `Expr::Member` E0205/E0902 (6115); lowering backstop `lowering/statements.cpp:235` | no hidden ownership transfer | `move` uses 6136 / 8646 / 14720 / 2490 / 2131 | keep |
 | `&` / `&mut`, last-use loans | `&x`, `&mut x` | borrowing.cpp `BorrowChecker` (dense + sparse engines, 8560-8660) | core | — | keep |
-| two-phase reborrow | `f(r, r.n)`, autoref `v.push(v.len())` | borrowing.cpp 6386 (reborrow), `autoref_two_phase` 3358 | D1123, D129, F4 review | — | keep (Clynx shadow retired, §6) |
+| two-phase reborrow | `f(r, r.n)`, autoref `v.push(v.len())` | borrowing.cpp 6386 (reborrow), `autoref_two_phase` 3358 | D1123, D129, F4 review | — | keep (Agni shadow retired, §6) |
 | returned borrow `from` | `): &T from a` | borrowing.cpp `verify_return`; defaults in checker | spec §6 "readable dependency contracts", D949 multi | `from` on 764 / 252 / 178 / 28 / 36 fns; **bare `from self` 505 / 223 / 113 / 18 / 29 — all redundant** (methods default to `self`, [p10/f1,f6]) | improve inference + lint (§3) |
 | `from self.field` | `): StringView? from self.text` | `borrow_field` in return facts (frontend_cx/borrow.cpp:909) | lending iterators | 86 / 0 / 0 / 0 / 0 | keep (real information) |
 | `ref struct` | `ref struct W { r: &T; }` | checker E0207 storage; borrowing.cpp ref-struct params (format 10 paths) | spec §6 "marker explicit, part of interface" | 195 / 69 / 28 / 18 / 2 decls | infer (§1) |
 | `ref enum` | `ref enum P { one { r: &i32 } }` | same | R4-13, D948 | 8 / 2 / 0 / 2 / 0 | infer (§1) |
 | `<ref T>` | `fn id<ref T>(x: T): T` | checker E0204 "declare `<ref T>`" (instantiate_type ~3985) | DF.3a | 592 occurrences, 88 std files; 62 of 232 std free generic fns; 23 std generic struct heads (`TarReader<ref R>`, iterator adaptors) / 47 / 101 / 4 / 0 | redesign: flip default (§2) |
 | `ref type` | `ref type Item;` | checker conformance E0204 | lending iterators | 2 / 0 / 0 / 0 / 0 | remove with §2 flip |
-| field-scoped receiver | `self: &mut World.{events, &velocities}` | borrowing.cpp `infer_receiver_views` 9152, `rv_eligible_method` ~8780, call-site narrowing 6279-6306 + 6436-6460 + 6483-6520; lint W0929 lint.cpp:1110 | D-C118, GE.2 | **published views: 0 uses in std or any consumer** (only `tools/fmt-cx/layout.cx` + tests) | keep inference; change contract model (§5) |
+| field-scoped receiver | `self: &mut World.{events, &velocities}` | borrowing.cpp `infer_receiver_views` 9152, `rv_eligible_method` ~8780, call-site narrowing 6279-6306 + 6436-6460 + 6483-6520; lint W0929 lint.cpp:1110 | D-C118, GE.2 | **published views: 0 uses in std or any consumer** (only `tools/fmt-cx/layout.agni` + tests) | keep inference; change contract model (§5) |
 | field-sensitive borrowing | `&mut s.a` + `&s.b` | borrowing.cpp Path field projections | — | — | keep |
 | cross-fn / cross-module | signature only | callers read `exported_receiver_view` / `from` | separate compilation | — | keep |
 | across `await` | E0209 | async_transform.cpp:756 | frame may move once suspended | — | keep until stable frames (L10.4) |
 | temporaries | `make(&buf).len()`; E0902 "bind the owning temporary" | borrowing.cpp `store_scan` 4960, `Expr::Temporary` 5244 | full-expression temporaries | see L3.2 (§7) | fix |
 | owning pointers | `own T`, `&owner` coercion | spec §6; checker owner coercion | — | — | keep |
-| collections | `ArrayList<T>` plain T; dynamic index = overlap; `get_two_mut` | sealed std list (spec §6) | — | `ArrayList<StringView>` impossible (`<linear T>` only), offsets workaround e.g. packages `weft/src/testkit.cx:584` `ArrayList<(usize, usize)>` | generalize (§2) |
+| collections | `ArrayList<T>` plain T; dynamic index = overlap; `get_two_mut` | sealed std list (spec §6) | — | `ArrayList<StringView>` impossible (`<linear T>` only), offsets workaround e.g. packages `weft/src/testkit.agni:584` `ArrayList<(usize, usize)>` | generalize (§2) |
 | store plans | `fn Bag.put(self: &mut Bag<T>, v: T)` | SA.12, D-C314, D1023-1025 | `replace`/`swap`, containers of borrows | — | keep (becomes the general container rule) |
 | carried referent loans | `& &T`, `&mut &T`, `&R` | D1031, D745 | — | E0902 for `(&R)?`, `&R[2]` | keep, shrink E0902 list |
 | move-restore / holes | `self.rest = (move self.rest)[1..n]` | spec §6 bullets | `IterMut` without unsafe | advanced only | keep (advanced chapter) |
-| interior mutability | `Cell<T: Copy>`, ch15 | std/cell.cx:23 | no hidden sync | Cell/RefCell 36 / 9 / 5 / 0 / 9 | keep (library) |
+| interior mutability | `Cell<T: Copy>`, ch15 | std/cell.agni:23 | no hidden sync | Cell/RefCell 36 / 9 / 5 / 0 / 9 | keep (library) |
 | `Shared<T>` | explicit `.clone()` | library | no auto refcount | `Shared.new` 1 in std | keep (library) |
 | arenas | `Arena.create` (`&` → `&mut`), `ArenaList.push/get` | sealed by path (spec §6 "audited list") | D1018, D1032, D1034 | `.create(` 0 / 373 / 207 / 162 / 205 | keep sealed; ledger it (L9.1). With §2 `ArenaList.push` becomes an ordinary store-plan fn → one fewer sealed item |
 | scoped threads / tasks | `Scope.start` | borrowing.cpp `scoped_spawn` (6389 et al.) | R8.3 | — | keep |
@@ -102,7 +102,7 @@ Edge cases checked against I2:
 - cross-module / caching: borrowedness depends only on field types + args = already in the interface fingerprint
   (layout + field types). **No new invalidation edge.**
 - API compat: adding a borrowed private field flips a pub type to borrowed → downstream E0207. I3 forces the
-  author to say so; I2 needs `clynx api-diff` to flag it.
+  author to say so; I2 needs `agni api-diff` to flag it.
 
 **Recommendation: I1 + I3** (classification: improve inference + simplify syntax). `ref` dropped from generic
 heads and private types; remains as a required, checked word on `pub` types that *literally* hold borrows (fields
@@ -201,7 +201,7 @@ no other param of unknown type): 47 / 13 / 8 / 6 / 2 (lower bound; params of nam
 
 **Options.**
 - (K) keep + nothing.
-- (L) lint W09xx "redundant `from`" + `clynx fix` + std/consumer sweep. Zero semantic change.
+- (L) lint W09xx "redundant `from`" + `agni fix` + std/consumer sweep. Zero semantic change.
 - (U) default for ≥2 borrowed inputs (free fns) = union of all borrowed inputs (today's `from a, b, ..`).
   Signature-only (never body-derived), never weaker than any explicit choice (it is the strongest dependency), and
   stable under body edits. Narrowing later is caller-compatible. Diagnostic at a caller conflict: "result may borrow
@@ -251,7 +251,7 @@ most one input" but `:167` teaches `from a, b` → fix (also L6.2).
 | incremental invalidation | none cross-module | callee body edit → interface fingerprint changes when view changes → callers recheck (early cutoff L4.4 needed) | as B | as B but only intra-package; external fingerprint excludes inferred views |
 | separate compilation | yes | yes (summary in interface, like inferred types in .cmi) but body → interface edge | same | yes across packages; intra-package body → summary edge |
 | latency | baseline | + summary edge | same | same as B, smaller blast radius |
-| diagnostics | must teach "publish a view" at the first rejected call (L7.6) | precise, but errors can appear far from the edit that caused them | error "view frozen" on violation | intra-package: "conflict because `World.emit` (world.cx:12) now writes `chunks`"; cross-package: fix-it with inferred `.{..}` |
+| diagnostics | must teach "publish a view" at the first rejected call (L7.6) | precise, but errors can appear far from the edit that caused them | error "view frozen" on violation | intra-package: "conflict because `World.emit` (world.agni:12) now writes `chunks`"; cross-package: fix-it with inferred `.{..}` |
 
 **Recommendation: D** (classification: improve inference + tooling). Rationale: A's explicit contract is right at
 the versioning boundary but has 0 adoption, so in practice moving a helper into a sibling module silently widens
@@ -259,19 +259,19 @@ borrows (review §1) — friction with no API benefit inside one package. B leak
 B plus a knob nobody sets. D gives A's stability where it matters and B's precision everywhere else.
 Requirements: (1) inferred view stored in the module summary in a *package-internal* section, excluded from the
 external interface fingerprint; (2) early cutoff: a callee body edit that leaves the view unchanged must not
-recheck callers (L4.4); (3) `clynx fix` writes the inferred `.{..}` on `pub` methods when an external caller is
+recheck callers (L4.4); (3) `agni fix` writes the inferred `.{..}` on `pub` methods when an external caller is
 rejected; W0929 stays; (4) LSP hover shows the effective view; `api-diff` lists view changes; (5) counter for
 summary-edge rechecks (L4.1). Rejected-call diagnostic names the conflicting field path and, for cross-package
 calls, prints the exact narrower signature the body proves.
 Open: module import cycles inside a package → SCC fixpoint cost (measure); whether the C++ `program_import` path
-can carry a per-package summary section (C++ only; Clynx frontend retired 2026-12-11).
+can carry a per-package summary section (C++ only; Agni frontend retired 2026-12-11).
 
 ---
 
 ## 6. Receiver-view divergence (L1.2) — root cause + fix design
 
-> **Superseded (user 2026-12-11):** Clynx frontend retired (C++ = only implementation, tag `frontend-cx-final`,
-> retirement = L0.4). Do NOT port to flow.cx. L1.2 → close as "resolved by retirement". Keep from this section:
+> **Superseded (user 2026-12-11):** Agni frontend retired (C++ = only implementation, tag `frontend-cx-final`,
+> retirement = L0.4). Do NOT port to flow.agni. L1.2 → close as "resolved by retirement". Keep from this section:
 > (1) the root cause below as the record of why the shadow drifted (feeds the later self-host port, L-SH);
 > (2) the C++-side regression tests p01-p04 (valid / invalid receiver, autoref two-phase, single-arg view, pg shape,
 > cross-module with / without written view, incremental callee view change) — add them to the C++ suite now, since
@@ -279,30 +279,30 @@ can carry a per-package summary section (C++ only; Clynx frontend retired 2026-1
 > borrowing.cpp anyway (used by L-OWN.8 package-scoped views). Replace the span-equality autoref test with an
 > explicit checker `autoref` flag (fragile today).
 
-Reproduced (`[p01]`, `[p02]`, `[p03]`, `[p04]`; `CRUX_INTERNAL_DUMP=borrow:<f> clynxc check --frontend=cxx|clynx`):
+Reproduced (`[p01]`, `[p02]`, `[p03]`, `[p04]`; `CRUX_INTERNAL_DUMP=borrow:<f> agnic check --frontend=cxx|agni`):
 
-| case | cxx verdict | Clynx flow.cx shadow |
+| case | cxx verdict | Agni flow.agni shadow |
 |---|---|---|
 | `w.emit(&w.chunks)`, emit writes `events` [p01/receiver] | accept | E0202 212..221 "conflicts with exclusive loan at 6:5" |
 | same, emit writes `chunks` [p01/conflict] | E0202 at call 205..222 "conflicts with shared loan at 6:12" | E0202 at **arg** 212..221 (different primary) |
 | `w.set(w.chunks)`, set writes whole `*self` (autoref two-phase only) [p02/twophase] | accept | E0202 "exclusive loan at 6:5" |
 | `let c=&mut w.chunks; w.emit(); *c+=1` (view only, 1 arg) [p02/fields] | accept | E0202 at `w.emit()` |
-| pg shape: `self.write_all(self.buf[0..4])`, `self: &mut Conn` [p03] (= `std/sql/pg/conn.cx:2532`) | accept, exit 4 | E0202 199..229 "conflicts with shared loan at 4:68" |
+| pg shape: `self.write_all(self.buf[0..4])`, `self: &mut Conn` [p03] (= `std/sql/pg/conn.agni:2532`) | accept, exit 4 | E0202 199..229 "conflicts with shared loan at 4:68" |
 | cross-module, written `.{events}` [p04] | accept | E0202 |
 
-Public exits agree because the C++ checker decides; flow.cx is shadow (frontend_cx/borrow.cpp:1-5).
+Public exits agree because the C++ checker decides; flow.agni is shadow (frontend_cx/borrow.cpp:1-5).
 
-**Root cause (two independent gaps in compiler/src/borrow/flow.cx `call`, 6394ff):**
+**Root cause (two independent gaps in compiler/src/borrow/flow.agni `call`, 6394ff):**
 1. **No receiver view at all.** C++ narrows arg 0 to view entries in both the reborrow path (borrowing.cpp
    6436-6460: per `arg0_view` entry, field-projected `Access`, exclusive only if entry/`view_all_exclusive`) and the
    autoref path (6483-6520). The bridge never sends the view: `return_facts` / parameter facts
    (frontend_cx/borrow.cpp:871-960) carry `from` sources, store plans, mut params — nothing per call; the only view
    data crossing is the *declaration* (`receiver_view_written/entries`, ast_schema.hpp:361-367), never the
-   resolved `inferred_receiver_view` / `exported_receiver_view` nor the callee-unit choice. flow.cx has no
+   resolved `inferred_receiver_view` / `exported_receiver_view` nor the callee-unit choice. flow.agni has no
    receiver-view concept (`grep -i receiver_view compiler/src/borrow` → none). → pg case, fields case,
    cross-module case.
 2. **No autoref two-phase.** C++ `autoref_two_phase` (3358; F4 review) reserves an autoref `&mut w` receiver while
-   later args run. flow.cx only two-phases `reborrow_root` args (6458); an autoref `Borrow` arg goes through
+   later args run. flow.agni only two-phases `reborrow_root` args (6458); an autoref `Borrow` arg goes through
    `expression()` → immediate exclusive whole-`w` loan → the arg `&w.chunks` conflicts (explains the different
    primary span in the invalid case and the `twophase` case).
 
@@ -313,16 +313,16 @@ Public exits agree because the C++ checker decides; flow.cx is shadow (frontend_
 - Bridge: per Call node, emit `rv` words (entry count; per entry: field-index path, exclusive bit; flags
   all_exclusive, autoref_two_phase) — new CxfTag on the call expr; bump borrow facts format. Replace the
   span-equality autoref test with an explicit checker flag `autoref` on the Borrow node (span trick is fragile).
-- flow.cx `call`: (a) arg 0 with `rv` present → expand base places by entries in both reborrow and Borrow paths,
+- flow.agni `call`: (a) arg 0 with `rv` present → expand base places by entries in both reborrow and Borrow paths,
   mirroring C++ (shared reservation for exclusive entries, `taken` for shared ones); (b) Borrow arg with
   `autoref_two_phase` → reservation + activation like the reborrow path.
 - Dump: add `loans` section to `crux-borrow-1` (per call: arg index, place path, kind, reserved?) and make
   `tests/borrow_diff.py` compare structured loan sets before message text (review §1 "next change").
 
-**Regression tests** (each shown failing on old flow.cx via shadow dump diff, passing after):
-1. p01/receiver (valid, cxx = clynx accept); 2. p01/conflict (invalid, same primary span 205..222 + related);
+**Regression tests** (each shown failing on old flow.agni via shadow dump diff, passing after):
+1. p01/receiver (valid, cxx = agni accept); 2. p01/conflict (invalid, same primary span 205..222 + related);
 3. p02/twophase (autoref two-phase, whole-self callee); 4. p02/fields (single-arg, live `&mut` field);
-5. p03/pg (self reborrow + field-slice arg) + the real `std/sql/pg/conn.cx` unit in borrow_diff corpus (expect the
+5. p03/pg (self reborrow + field-slice arg) + the real `std/sql/pg/conn.agni` unit in borrow_diff corpus (expect the
 12 SQL diffs → 0 or each explained); 6. p04 cross-module with written view (accept) / without (reject, both sides);
 7. incremental: caller cached, callee edited from `events` → `chunks` same module → clean == incremental == LSP
 reject; 8. F4: `&mut` result `from self` with a view (all-exclusive); 9. generic instance call
@@ -349,7 +349,7 @@ referent place. (Exact line that empties the value not pinned without a debugger
 autoref receivers) into explicit `&mut *place` — the form that already works — instead of a fourth reborrow
 shape in borrowing.cpp. Tests: v1, v2, v7 accept; a conflicting variant
 (`let a = &self.conn.n; take(self.conn); use(a)`) rejects E0202; then delete 38 workarounds
-(`let x = &mut *self.f;`: std 31, packages 7 — e.g. std `collection/array_list.cx:686`, weft `src/ws.cx:337..433`).
+(`let x = &mut *self.f;`: std 31, packages 7 — e.g. std `collection/array_list.agni:686`, weft `src/ws.agni:337..433`).
 
 ### L3.2 — E0902 on temporaries: two different causes
 `[p06]`:
@@ -391,7 +391,7 @@ release + recheck; std snapshot + LSP hover show distinct instances.
 ## 8. Ranked top findings
 1. **Generic instance cache unsound** (L3.4): bounded/unbounded methods share a spelled instance → false accepts of
    copies of opaque `V`, caught only as E9000 in lowering. Priority above other L3 rows.
-2. **Clynx borrow shadow lacked receiver views *and* autoref two-phase** (L1.2) — two causes; moot after frontend
+2. **Agni borrow shadow lacked receiver views *and* autoref two-phase** (L1.2) — two causes; moot after frontend
    retirement, but the C++ suite lacks tests for those shapes → add them.
 3. **`ref struct<ref T>` borrows for every instance** → `TarReader<File>`, iterator adaptors over owned data can't
    be stored; std twins. Instance-level borrowedness (§1) fixes it with zero new analysis.
@@ -410,8 +410,8 @@ release + recheck; std snapshot + LSP hover show distinct instances.
   (measure `instance_name_bytes`, std snapshot size). Deps: none.
 - **L-OWN.2 (= L1.2) — REVISED: frontend retired.** Close L1.2 via L0.4; only add the C++ regression tests
   p01-p04 + incremental callee-view-change test + `autoref` checker flag + helper extraction. Original plan kept
-  for reference: receiver view + autoref two-phase in flow.cx. Files: borrowing.cpp (extract helper),
-  frontend_cx/borrow.cpp + ast_schema (call `rv` words), checker (autoref flag), compiler/src/borrow/flow.cx `call`,
+  for reference: receiver view + autoref two-phase in flow.agni. Files: borrowing.cpp (extract helper),
+  frontend_cx/borrow.cpp + ast_schema (call `rv` words), checker (autoref flag), compiler/src/borrow/flow.agni `call`,
   borrow_dump + tests/borrow_diff.py (structured loans). Tests §6 list. Acceptance: borrow_diff SQL diffs 12 → 0
   (or each minimised); p01-p04 identical dumps. Deps: L1.1. Risk: format bump touches std snapshot.
 - **L-OWN.3 (= L3.1)** checker canonicalises implicit `&mut` place reborrow → `&mut *place`. Tests p05 v1/v2/v7 +
@@ -428,7 +428,7 @@ release + recheck; std snapshot + LSP hover show distinct instances.
   (L9.2), manual ch6. Tests: p09 r4-r6 accept; `spawn` of borrowed closure → "needs Owned"; `ArrayList<StringView>`
   local accept, stored in owned struct reject; borrow-work counter A/B on synthetic Vortex (L4.1) ≤ +5%.
   Deps: L-OWN.5, L4.1. Risk: highest of the set (soundness of std unsafe containers).
-- **L-OWN.7** `from` cleanup: redundant-`from` lint + `clynx fix` + sweep (888+76 sites); then union default for
+- **L-OWN.7** `from` cleanup: redundant-`from` lint + `agni fix` + sweep (888+76 sites); then union default for
   multi-input fns + caller diagnostic. Tests: p10 f1-f6 + union case. Manual ch6:4 fix.
 - **L-OWN.8** receiver views package-scoped (§5 D): package-internal summary section, early cutoff, fix-it for
   cross-package rejects, hover + api-diff. Deps: L4.4, L-OWN.2. Tests: §6 #6-7 extended to two modules in one

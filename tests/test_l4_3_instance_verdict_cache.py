@@ -1,7 +1,7 @@
 """L4.3 tests: bounded instance verdict cache, selective invalidation, and tamper fallback.
 
 Usage:
-  python -I tests/test_l4_3_instance_verdict_cache.py [<clynx>] [<clynxc>] [<work_dir>]
+  python -I tests/test_l4_3_instance_verdict_cache.py [<agni>] [<agnic>] [<work_dir>]
 """
 
 import json
@@ -31,12 +31,12 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNX_EXE = find_bin(
-    "clynx",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -48,9 +48,9 @@ WORK_ROOT = (
 
 def run_cmd(exe: Path, *args, cwd=None, env=None, expected=0, timeout=240):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_STD_CACHE"] = "off"
-    merged["CLYNX_COLOR"] = "never"
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_STD_CACHE"] = "off"
+    merged["AGNI_COLOR"] = "never"
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -77,7 +77,7 @@ def write_tree(root: Path, files: dict[str, str]) -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    return root / "main.cx"
+    return root / "main.agni"
 
 
 def find_iver_files(root: Path) -> list[Path]:
@@ -116,7 +116,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         vec_attr = "@layout::align(32)\n" if align_vec else ""
         extra_line = "    let wu = defs::wrap<u64>(2 as u64);\n    let ex = wu.v as i32;\n" if extra_u64_call else "    let ex = 0;\n"
         return {
-            "types.cx": (
+            "types.agni": (
                 "module types;\n"
                 "pub struct ErrA { pub code: i32; }\n"
                 "pub interface Score { fn score(self: &Self): i32; }\n"
@@ -131,7 +131,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                 "pub struct Holder<T: Copy> impl Copy { pub items: T[2]; pub count: usize; }\n"
                 "pub fn Holder.first(self: &Self.{ items }): &T { return &self.items[0]; }\n"
             ),
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "import types;\n"
                 "import std::task;\n"
@@ -170,7 +170,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                 "    return cyc_a<T>(x, n - 1);\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import types;\n"
                 "import defs;\n"
@@ -218,7 +218,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         verify_inc: bool = True,
     ) -> tuple[dict, subprocess.CompletedProcess]:
         env = {
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
             "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(report),
             "CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS": "1",
             "CRUX_INTERNAL_PARTITION_MEMO": "off",
@@ -227,10 +227,10 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             env.update(extra_env)
         if report.exists():
             report.unlink()
-        args = ["build", proj / "main.cx", "--cache-root", cache_dir, "-o", exe, "--format", "json"]
+        args = ["build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe, "--format", "json"]
         if timings is not None:
             args.extend(["--timings", timings])
-        res = run_cmd(CLYNXC_EXE, *args, env=env)
+        res = run_cmd(AGNIC_EXE, *args, env=env)
         self.assertTrue(report.exists(), f"missing verdict report {report}\nSTDERR:\n{res.stderr}")
         data = json.loads(report.read_text(encoding="utf-8"))
         if verify_inc:
@@ -238,9 +238,9 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             clean_cache = self.root / f"{exe.stem}_clean_cache"
             shutil.rmtree(clean_cache, ignore_errors=True)
             run_cmd(
-                CLYNXC_EXE,
+                AGNIC_EXE,
                 "build",
-                proj / "main.cx",
+                proj / "main.agni",
                 "--no-incremental",
                 "--cache-root",
                 clean_cache,
@@ -261,7 +261,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_cold_vs_warm_reuse_and_new_instance_accounting(self) -> None:
         proj = self.root / "proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "iver"
         exe = self.root / f"app{EXE}"
         rep0 = self.root / "rep0.json"
@@ -338,7 +338,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_single_input_invalidations_per_axis(self) -> None:
         proj = self.root / "axes"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "axes_iver"
         exe = self.root / f"axes{EXE}"
         rep = self.root / "rep.json"
@@ -399,7 +399,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # 6. Receiver-view contract edit on Holder.first: invalidates Holder.first, reuses wrap/score!
         reset_baseline()
         mod_files = self._rich_files()
-        mod_files["types.cx"] = mod_files["types.cx"].replace(
+        mod_files["types.agni"] = mod_files["types.agni"].replace(
             "pub fn Holder.first(self: &Self.{ items }): &T { return &self.items[0]; }",
             "pub fn Holder.first(self: &Self.{ count, items }): &T { return &self.items[0]; }",
         )
@@ -461,14 +461,14 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         if rep.exists():
             rep.unlink()
         env_linux = {
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
             "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
             "CRUX_INTERNAL_PARTITION_MEMO": "off",
         }
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj_a / "main.cx",
+            proj_a / "main.agni",
             "--cache-root",
             cache_dir,
             "--target",
@@ -488,7 +488,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_tamper_truncation_trailing_and_oversize_fallback_heals(self) -> None:
         proj = self.root / "tamper"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "tamper_iver"
         exe = self.root / f"tamper{EXE}"
         rep = self.root / "rep.json"
@@ -538,7 +538,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_bypass_controls(self) -> None:
         proj = self.root / "bypass"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "bypass_iver"
         exe = self.root / f"bypass{EXE}"
         rep = self.root / "rep.json"
@@ -563,14 +563,14 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         if rep.exists():
             rep.unlink()
         env_noinc = {
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
             "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
             "CRUX_INTERNAL_PARTITION_MEMO": "off",
         }
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--no-incremental",
@@ -584,7 +584,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_nongeneric_nominal_type_arg_and_recheck_fault(self) -> None:
         proj = self.root / "nom_fault"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "nom_fault_iver"
         exe = self.root / f"nom_fault{EXE}"
 
@@ -594,7 +594,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             write_tree(
                 proj,
                 {
-                    "item.cx": (
+                    "item.agni": (
                         "module item;\n\n"
                         + non_copy
                         + "pub struct Item {\n"
@@ -602,7 +602,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                         + extra_fld
                         + "}\n"
                     ),
-                    "gen.cx": (
+                    "gen.agni": (
                         "module gen;\n"
                         "import std::meta;\n\n"
                         "pub fn check_copy_fields<T: meta::Record>(v: &T): i32 {\n"
@@ -613,7 +613,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                         "    return 40;\n"
                         "}\n"
                     ),
-                    "main.cx": (
+                    "main.agni": (
                         "module main;\n"
                         "import item;\n"
                         "import gen::check_copy_fields;\n\n"
@@ -630,20 +630,20 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             )
 
         env = {
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
             "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
         }
         write_proj(bad_item=False, nonce=2)
-        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe, env=env)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
         self.assertEqual(len(find_iver_files(iver_dir)), 1)
 
         # Editing non-generic `Item` MUST invalidate cached `check_copy_fields<Item>` verdict!
         write_proj(bad_item=True, nonce=2)
         bad_res = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "-o",
@@ -657,13 +657,13 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         write_proj(bad_item=False, nonce=3)
         fault_tim = self.root / "fault_t.json"
         fault_env = {
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
             "CRUX_INTERNAL_RECHECK_INSTANCES": "fault",
         }
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "check",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--timings",
@@ -675,7 +675,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_verify_incremental_byte_parity(self) -> None:
         proj = self.root / "verify_parity"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         iver_dir = self.root / "verify_parity_iver"
         exe = self.root / f"verify_parity{EXE}"
         rep = self.root / "verify_rep.json"
@@ -687,16 +687,16 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
         write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=3))
         ver = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--verify-incremental",
             "--cache-root",
             cache_dir,
             "-o",
             exe,
             env={
-                "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+                "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
                 "CRUX_INTERNAL_PARTITION_MEMO": "off",
             },
         )
@@ -717,7 +717,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
     def test_default_config_partition_memo_on_and_verdict_cache(self) -> None:
         proj = self.root / "default_memo"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "pmem"
         iver_dir = self.root / "iver"
         exe = self.root / f"default_memo{EXE}"
@@ -728,14 +728,14 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # Default config: CRUX_INTERNAL_PARTITION_MEMO and CRUX_INTERNAL_RECHECK_INSTANCES unset.
         # Isolate only cache directory locations under `self.root` so cold build starts clean.
         default_env = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
-            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
         }
         write_tree(proj, self._rich_files())
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--timings",
@@ -751,9 +751,9 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # Edit adding wrap<u64> misses partition memo -> exercises `.iver` verdict cache in default mode!
         write_tree(proj, self._rich_files(extra_u64_call=True))
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--timings",
@@ -769,9 +769,9 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # Body-only nonce edit preserves partition memo on unchanged units while hitting `.pmem`.
         write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=5))
         pmem_res = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--timings",

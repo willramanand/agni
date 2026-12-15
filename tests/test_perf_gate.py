@@ -14,10 +14,10 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if "CLYNX_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["CLYNX_STD_CACHE"] = "off"
-if "CLYNX_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
-    os.environ["CLYNX_DAEMON"] = "off"
+if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
+    os.environ["AGNI_STD_CACHE"] = "off"
+if "AGNI_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
+    os.environ["AGNI_DAEMON"] = "off"
 sys.path.insert(0, str(ROOT / "scripts"))
 import perf_gate  # noqa: E402
 
@@ -288,7 +288,7 @@ class EndToEnd(unittest.TestCase):
         # (above 600000, or 7+ digits) must not spin at all - those would take minutes, so the
         # 120 s timeout (x FACTOR; a 600001 ms spin still outlasts 3 x 120 s) fails them.
         cruxc = Path(CRUX).resolve().with_name("cruxc" + perf_gate.EXE)
-        source = self.work / "hook" / "main.cx"
+        source = self.work / "hook" / "main.agni"
         source.parent.mkdir(exist_ok=True)
         source.write_text("module main; fn main():i32{return 0;}\n")
 

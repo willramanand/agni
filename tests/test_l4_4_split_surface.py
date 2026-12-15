@@ -1,7 +1,7 @@
 """L4.4 Part 2 tests: split interface_text (Decl/Layout/BorrowExport/Inline) early cutoff.
 
 Usage:
-  python -I tests/test_l4_4_split_surface.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l4_4_split_surface.py [<agnic>] [<work_dir>]
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -46,9 +46,9 @@ WORK_ROOT = (
 
 def run_cmd(exe: Path, *args, env=None, expected=0, timeout=240):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_STD_CACHE"] = "off"
-    merged["CLYNX_COLOR"] = "never"
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_STD_CACHE"] = "off"
+    merged["AGNI_COLOR"] = "never"
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -74,7 +74,7 @@ def write_tree(root: Path, files: dict[str, str]) -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    return root / "main.cx"
+    return root / "main.agni"
 
 
 class L44SplitSurfaceTests(unittest.TestCase):
@@ -102,7 +102,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         comment_block = "// padding line 1\n// padding line 2\n" if pad_comment else ""
         extra_fn = "\npub fn dep_added(v: i32): i32 { return v + 9; }\n" if extra_decl else ""
         return {
-            "dep.cx": (
+            "dep.agni": (
                 "module dep;\n\n"
                 f"@layout::align({align})\n"
                 "pub struct Boxed {\n"
@@ -128,7 +128,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 + extra_fn
             ),
             # Consumes Decl only on dep (passes &Boxed through, calls dep_calc + inspect_ref).
-            "decl_caller.cx": (
+            "decl_caller.agni": (
                 "module decl_caller;\n"
                 "import dep::Boxed;\n"
                 "import dep::dep_calc;\n"
@@ -138,7 +138,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 "}\n"
             ),
             # Consumes Decl | Inline on dep.
-            "inline_caller.cx": (
+            "inline_caller.agni": (
                 "module inline_caller;\n"
                 "import dep::dep_fast;\n\n"
                 "pub fn run_inline(v: i32): i32 {\n"
@@ -146,7 +146,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 "}\n"
             ),
             # Consumes Decl | Layout on dep (holds Boxed by value and accesses fields).
-            "layout_caller.cx": (
+            "layout_caller.agni": (
                 "module layout_caller;\n"
                 "import dep::Boxed;\n\n"
                 "pub fn run_layout(v: i32): i32 {\n"
@@ -155,7 +155,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 "}\n"
             ),
             # Consumes Decl | BorrowExport on dep (calls method with explicit receiver view).
-            "borrow_caller.cx": (
+            "borrow_caller.agni": (
                 "module borrow_caller;\n"
                 "import dep::Boxed;\n\n"
                 "pub fn run_borrow(v: i32): i32 {\n"
@@ -166,7 +166,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 "    return b.x + *ry;\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import dep::Boxed;\n"
                 "import decl_caller::run_decl;\n"
@@ -186,9 +186,9 @@ class L44SplitSurfaceTests(unittest.TestCase):
         if timings_path.exists():
             timings_path.unlink()
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--verify-incremental",
@@ -202,9 +202,9 @@ class L44SplitSurfaceTests(unittest.TestCase):
         clean_cache = self.root / f"clean_cache_{step}"
         shutil.rmtree(clean_cache, ignore_errors=True)
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--no-incremental",
             "--cache-root",
             clean_cache,
@@ -218,7 +218,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
 
     def test_split_surface_facet_cutoffs_and_invalidations(self) -> None:
         proj = self.root / "proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         exe = self.root / f"app{EXE}"
 
         write_tree(proj, self._files())
@@ -265,9 +265,9 @@ class L44SplitSurfaceTests(unittest.TestCase):
         )
         # Disjoint borrow in `borrow_caller` (`let ry = &mut b.y; b.read_x()`) now fails E0202 cleanly!
         fail_res = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
-            proj / "main.cx",
+            proj / "main.agni",
             "--cache-root",
             cache_dir,
             "--timings",
@@ -290,10 +290,10 @@ class L44SplitSurfaceTests(unittest.TestCase):
 
     def test_corrupted_summary_falls_back_cleanly(self) -> None:
         proj = self.root / "tamper"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         exe = self.root / f"tamper{EXE}"
         write_tree(proj, self._files())
-        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", exe)
+        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
         summaries = list(cache_dir.rglob("summaries"))
         self.assertTrue(summaries, "expected written summaries file")
         for s in summaries:
@@ -308,7 +308,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
 
     def test_pub_import_facade_rebind_and_const_count_invalidation(self) -> None:
         proj = self.root / "facade"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         exe = self.root / f"facade{EXE}"
 
         def write_facade(*, use_right: bool, count_val: int, leaf_bias: int = 0) -> None:
@@ -316,19 +316,19 @@ class L44SplitSurfaceTests(unittest.TestCase):
             write_tree(
                 proj,
                 {
-                    "left.cx": "module left;\npub fn val(): i32 { return 11; }\n",
-                    "right.cx": "module right;\npub fn val(): i32 { return 29; }\n",
-                    "facade.cx": f"module facade;\npub import {target};\n",
-                    "leaf_const.cx": (
+                    "left.agni": "module left;\npub fn val(): i32 { return 11; }\n",
+                    "right.agni": "module right;\npub fn val(): i32 { return 29; }\n",
+                    "facade.agni": f"module facade;\npub import {target};\n",
+                    "leaf_const.agni": (
                         "module leaf_const;\n"
                         f"pub const fn leaf_val(): usize {{ return {leaf_bias}; }}\n"
                     ),
-                    "consts.cx": (
+                    "consts.agni": (
                         "module consts;\n"
                         "import leaf_const::leaf_val;\n"
                         f"pub const fn buf_len(): usize {{ return {count_val} + leaf_val(); }}\n"
                     ),
-                    "caller.cx": (
+                    "caller.agni": (
                         "module caller;\n"
                         "import facade::val;\n"
                         "import consts::buf_len;\n\n"
@@ -337,7 +337,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
                         "    return val() + (arr.len() as i32);\n"
                         "}\n"
                     ),
-                    "main.cx": (
+                    "main.agni": (
                         "module main;\n"
                         "import caller::compute;\n\n"
                         "fn main(): i32 { return compute(); }\n"

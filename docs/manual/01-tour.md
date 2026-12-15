@@ -3,6 +3,22 @@
 This chapter walks through one small program end to end. If you know C, C++ or Rust, most of it will look
 familiar; the differences that matter are called out as they come up.
 
+## Mental model
+
+If this is your first compiled systems language, think of a program as a set of named **modules** made of
+**functions** and **data**:
+
+- **Every value has a fixed type** known before the program runs (`i32` for a 32-bit signed integer, `bool`
+  for `true`/`false`). The compiler checks that operations match those types so nonsense like adding a
+  boolean to a number never reaches the CPU.
+- **Bindings are boxes with rules.** `let` creates a name whose value cannot be reassigned; `var` creates a
+  mutable box you can update. Neither can ever exist uninitialized: every box holds a valid value from the
+  moment it is created.
+- **Statements do things; expressions compute values.** `return 1;` or `while (...) { ... }` are statements
+  (ending in `;` or a block). `a + b` or `if cond { 1 } else { 2 }` are expressions that evaluate to a value.
+- **Runtime bugs trap cleanly.** Dividing by zero or overflowing a signed or unsigned integer stops the
+  program immediately with a clear `P000N` error line instead of corrupting memory or wrapping silently.
+
 ## A whole program
 
 ```crux run expect-exit=30
@@ -37,7 +53,7 @@ Line by line:
   OS keeps the low bits. A `fn main()` with no result exits with 0.
 - `//` starts a line comment.
 
-Build and run it with `cruxc run sum.cx`, or put it in a project and use `crux run` (chapter 2). The exit
+Build and run it with `cruxc run sum.agni`, or put it in a project and use `crux run` (chapter 2). The exit
 code is 30 here, which is also how this manual checks the example.
 
 ## `let` and `var`
@@ -57,6 +73,47 @@ fn main(): i32 {
 `E0104` is the diagnostic code. Every compiler error has a stable code like this; chapter 13 lists them.
 Types on locals are optional when there is an initializer (`let count: i32 = 1;` is the explicit form).
 There is no uninitialized local and no implicit zero value.
+
+Leaving off the initializer is rejected (`E0901`):
+
+```crux expect-error=E0901
+module tour::uninitialized;
+
+fn main(): i32 {
+    let count: i32;
+    return 0;
+}
+```
+
+### Shadowing vs. redeclaration
+
+Two bindings with the same name in the **same** block are a duplicate-name error (`E0101`), even with
+`let`. An inner `{ ... }` block creates a nested scope and *can* shadow an outer binding without modifying it:
+
+```crux expect-error=E0101
+module tour::same_block_shadow;
+
+fn main(): i32 {
+    let x = 1;
+    let x = 2;
+    return x;
+}
+```
+
+```crux run expect-exit=1
+module tour::inner_block_shadow;
+
+fn main(): i32 {
+    let x = 1;
+    {
+        let x = 2;
+        if (x != 2) {
+            return 99;
+        }
+    }
+    return x;
+}
+```
 
 ## Control flow
 
@@ -336,6 +393,66 @@ fn main() {
 
 When the compiler can see the overflow, it is an error at compile time instead (`E0501`). Chapter 3 has the
 full rules.
+
+## Why this design
+
+- **Explicit function signatures, local type inference.** Requiring parameter and return types on `fn`
+  declarations keeps module boundaries self-documenting, speeds up incremental compilation, and anchors
+  error messages at the function where a mismatch begins. Inside bodies, `let x = ...` infers locally.
+- **No implicit zeroing or uninitialized locals.** A forgotten initializer cannot silently read `0` or stale
+  stack bytes. Every binding starts with a deliberate value.
+- **`let` by default, `var` when mutating.** Making immutability the shorter keyword nudges code toward
+  read-only data, which also reduces borrow conflicts later (chapter 6).
+- **Checked arithmetic in debug and release builds.** Silent integer wrap and C-style signed overflow UB
+  cause security bugs and subtle numeric errors; trapping on overflow makes failures immediate and
+  diagnosable.
+- **No integer truthiness.** Requiring an explicit `!= 0` prevents assignment-in-condition typos and makes
+  boolean intent unmistakable.
+- **Strict `::` vs `.` separation.** `::` always walks module paths and `.` always accesses members or
+  associated items, so readers never have to guess whether `a.b` is a namespace or a field.
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Agni (Crux) |
+|---|---|---|---|
+| Immutable / mutable local | `const T x` / `T x` (uninit allowed) | `let x` / `let mut x` (init before read) | `let x = ...` / `var x = ...` (init required at declaration) |
+| Same-block redeclaration | Error (redefinition) | Allowed (`let x = ...; let x = ...;`) | `E0101` in same block; allowed in inner `{ ... }` |
+| `if` statement syntax | `if (cond) stmt` (braces optional) | `if cond { ... }` (parens discouraged) | `if (cond) { ... }` (parens and braces required) |
+| `if` expression syntax | `cond ? a : b` | `if cond { a } else { b }` | `if cond { a } else { b }` (no parens around `cond`) |
+| Truthiness | `if (n)` / `if (ptr)` allowed | `bool` only | `bool` only (`E0102` otherwise) |
+| Signed overflow | UB (C/C++) | Panic in debug, wrap in release | Panic `P0001` in both debug and release (`E0501` if constant) |
+| Unsigned overflow | Wraps modulo $2^n$ | Panic in debug, wrap in release | Panic `P0001` in both debug and release (`+%` to wrap) |
+| Non-returning function | `[[noreturn]]` / `_Noreturn` | `-> !` | `: never` (result position only; `E0815` if it can return) |
+| Module path vs member | `ns::fn()` vs `obj.m()` | `mod::fn()` vs `obj.m()` / `T::new()` | `mod::fn()` vs `obj.m()` / `T.new()` (dot for type members too) |
+
+## Watch-outs
+
+- **`main` signature is strict (`E0107`).** The entry point must be `fn main()` or `fn main(): <int_type>`
+  with zero parameters. Returning a non-integer or taking parameters is rejected at compile time.
+- **All-leaving `if` expressions need a type context (`E0102`).** If every arm of an `if` expression exits
+  with `return`, `break`, or a panic, the `if` has no value type unless an expected type is present (e.g. a
+  typed binding). Otherwise, write an `if (...) { ... } else { ... }` statement instead:
+
+```crux expect-error=E0102
+module tour::if_all_leave;
+
+fn pick(flag: bool): i32 {
+    let x = if flag { return 1; } else { return 2; };
+    return x;
+}
+
+fn main() {}
+```
+
+- **Order restriction on statement-form `if` expressions (`E0901`).** An `if` expression that contains
+  statements or `if let` lifts ahead of its enclosing statement so control flow stays linear. Only constants
+  and immutable `let` bindings may appear to its left in the same expression; bind mutable subexpressions
+  with `let` beforehand.
+- **Unused or shadowed loop labels are errors (`E0912`, `E0911`).** Unlike C/Rust warnings, an unused
+  loop label fails compilation with `E0912`, and reusing an outer loop's label inside a nested loop fails
+  with `E0911`.
+- **Counting `for` loops trigger `--lint` (`W0920`).** A C-style `for (var i = 0; i < n; i += 1)` works,
+  but `cruxc check --lint` suggests `for (i in 0..n)` when the step and bounds match a simple range.
 
 ## Where to go next
 

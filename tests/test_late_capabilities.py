@@ -30,7 +30,7 @@ class LateCapabilities(unittest.TestCase):
         work = tempfile.TemporaryDirectory(prefix="late-caps-")
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
-        self.env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off",
+        self.env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off",
                         CRUX_INTERNAL_SINK_CHECK="", CRUX_INTERNAL_BORROW_SMALL="")
         self.env.pop("CRUX_DAEMON", None)
 
@@ -39,7 +39,7 @@ class LateCapabilities(unittest.TestCase):
                               capture_output=True, text=True, timeout=120)
 
     def check(self, text, code=None, message="", *, workers=1, **env):
-        path = self.root / "main.cx"
+        path = self.root / "main.agni"
         path.write_bytes(text.encode("utf-8"))
         result = self.invoke("check", path, "--format", "json", "--diagnostics-version", "1.2",
                              "-j", str(workers), **env)
@@ -57,7 +57,7 @@ class LateCapabilities(unittest.TestCase):
         errors = self.check(text, code, message, **options)
         self.assertEqual(len(errors), 1, errors)
         span = errors[0]["primary_span"]
-        self.assertEqual(Path(span["file"]).resolve(), (self.root / "main.cx").resolve())
+        self.assertEqual(Path(span["file"]).resolve(), (self.root / "main.agni").resolve())
         self.assertEqual(text.encode()[span["start_byte"]:span["end_byte"]], spelling.encode())
         return errors[0]["message"]
 
@@ -94,7 +94,7 @@ class LateCapabilities(unittest.TestCase):
         self.check(source("struct A<T: Copy> { tag: Guard<T>; v: T; }", "", extra=guard, body=""))
 
     def test_recursive_copy_edit(self):
-        daemon = dict(CLYNX_DAEMON="1", CLYNX_DAEMON_ID="copy-" + uuid.uuid4().hex)
+        daemon = dict(AGNI_DAEMON="1", AGNI_DAEMON_ID="copy-" + uuid.uuid4().hex)
         self.addCleanup(self.invoke, "--daemon-stop", **daemon)
         field = "tag: Guard<B<T>>;"
         text = source(A.replace("v: T;", field + " v: T;"),
@@ -107,7 +107,7 @@ class LateCapabilities(unittest.TestCase):
 
     def test_recursive_copy_origin(self):
         field = "tag: Guard<A<T>>;"
-        dep = self.root / "dep.cx"
+        dep = self.root / "dep.agni"
         content = ("module dep;\nstruct Guard<X: Copy> { n: u8; }\n"
                    f"struct A<T> {{ {field} next: own A<T>?; v: T; }}\n"
                    "pub struct Holder<T> { a: A<T>?; }")
@@ -160,7 +160,7 @@ class LateCapabilities(unittest.TestCase):
         a = "struct A<T> { next: own B<T>?; table: own Bag<T>?; v: T; }"
         site = "items: B<T>[1];"
         bag = f"struct Bag<T> {{ {site} }}"
-        daemon = dict(CLYNX_DAEMON="1", CLYNX_DAEMON_ID="array-" + uuid.uuid4().hex)
+        daemon = dict(AGNI_DAEMON="1", AGNI_DAEMON_ID="array-" + uuid.uuid4().hex)
         self.addCleanup(self.invoke, "--daemon-stop", **daemon)
         for order in ((a, B, bag), (bag, B, a)):
             prefix = "\n".join(("module main;", "enum Err { bad }", *order))
@@ -213,13 +213,13 @@ class LateCapabilities(unittest.TestCase):
             with self.subTest(case=i):
                 folder = self.root / str(i)
                 folder.mkdir()
-                src = folder / "main.cx"
+                src = folder / "main.agni"
                 src.write_text(text, encoding="utf-8")
                 exe = folder / ("main.exe" if os.name == "nt" else "main")
                 timing = folder / "time.json"
                 result = self.invoke("build", src, "-o", exe, "--cache-root", folder / "cache",
                                      "--timings", timing, "-j", "2", *([] if i < 3 else ["--release"]),
-                                     CLYNX_STD_CACHE=str(self.root / "std"), CLYNX_STD_SNAPSHOT="on",
+                                     AGNI_STD_CACHE=str(self.root / "std"), AGNI_STD_SNAPSHOT="on",
                                      CRUX_INTERNAL_RECHECK_INSTANCES=str(int(i == 5)))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 if i == 1:
@@ -230,7 +230,7 @@ class LateCapabilities(unittest.TestCase):
                                  run.stderr)
 
     def test_failed_group_and_retry(self):
-        daemon = dict(CLYNX_DAEMON="1", CLYNX_DAEMON_ID="late-" + uuid.uuid4().hex)
+        daemon = dict(AGNI_DAEMON="1", AGNI_DAEMON_ID="late-" + uuid.uuid4().hex)
         self.addCleanup(self.invoke, "--daemon-stop", **daemon)
         bad = source(A.replace("own B<T>?", "B<T>"), body="let again: B<u8>? = null;")
         self.check(bad, "E0102", "recursive by-value", **daemon)
@@ -309,18 +309,18 @@ fn need_plain<T: Plain>(v: T) {}
         ]
         for label, text, expected in cases:
             with self.subTest(case=label):
-                src = self.root / f"{label}.cx"
+                src = self.root / f"{label}.agni"
                 src.write_text(text, encoding="utf-8")
                 t_clean = self.root / f"{label}.clean.json"
                 t_warm = self.root / f"{label}.warm.json"
                 clean = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
-                                    "--timings", t_clean, "-j", "2", CLYNX_STD_SNAPSHOT="off")
+                                    "--timings", t_clean, "-j", "2", AGNI_STD_SNAPSHOT="off")
                 # First run writes std snapshot if needed; run twice for warm hit.
                 self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
-                            "-j", "2", CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+                            "-j", "2", AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
                 warm = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
                                    "--timings", t_warm, "-j", "2",
-                                   CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+                                   AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
                 self.assertEqual(clean.returncode, int(expected is not None), clean.stdout + clean.stderr)
                 self.assertEqual(warm.returncode, clean.returncode, warm.stdout + warm.stderr)
                 clean_rep = json.loads(clean.stdout)
@@ -343,16 +343,16 @@ fn need_plain<T: Plain>(v: T) {}
             raw[-17] ^= 0xFF
             snap.write_bytes(bytes(raw))
         t_corrupt = self.root / "corrupt.json"
-        rebuilt = self.invoke("check", self.root / "ok.cx", "--format", "json",
+        rebuilt = self.invoke("check", self.root / "ok.agni", "--format", "json",
                               "--diagnostics-version", "1.2", "--timings", t_corrupt, "-j", "2",
-                              CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+                              AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
         self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
         corrupt_counters = json.loads(t_corrupt.read_text(encoding="utf-8"))["counters"]
         self.assertEqual(corrupt_counters["std_snapshot_hit"], 0, corrupt_counters)
 
     def test_p06_linear_scaling(self):
         std_cache = self.root / "std-p06-cache"
-        env = dict(CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+        env = dict(AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
         def make_p06(depth, late=False):
             lines = ["module main;", "struct S0 { v: u64; }"]
             for i in range(1, depth + 1):
@@ -365,12 +365,12 @@ fn need_plain<T: Plain>(v: T) {}
                 lines.append(f"fn probe(s: &S{depth}) {{ need(s); }}")
             return "\n".join(lines) + "\n"
 
-        warm_src = self.root / "p06_warm.cx"
+        warm_src = self.root / "p06_warm.agni"
         warm_src.write_text(make_p06(8), encoding="utf-8")
         self.assertEqual(self.invoke("check", warm_src, **env).returncode, 0)
 
         for depth in (8, 16, 24):
-            src = self.root / f"p06_{depth}.cx"
+            src = self.root / f"p06_{depth}.agni"
             src.write_text(make_p06(depth), encoding="utf-8")
             best = float("inf")
             for _ in range(3):
@@ -382,7 +382,7 @@ fn need_plain<T: Plain>(v: T) {}
             if depth == 24:
                 self.assertLess(best, 0.3, f"p06 depth 24 took {best:.3f}s (>= 0.3s)")
 
-        late_src = self.root / "p06_24_late.cx"
+        late_src = self.root / "p06_24_late.agni"
         late_src.write_text(make_p06(24, late=True), encoding="utf-8")
         self.check(make_p06(24, late=True), "E0863", "E.bad.ptr", **env)
 

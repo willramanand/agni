@@ -24,10 +24,10 @@ import {
 export type TokenScope = "publish" | "yank" | "owner";
 
 const VALID_SCOPES = new Set<TokenScope>(["publish", "yank", "owner"]);
-const TOKEN_PREFIX = "clynx_";
-const SESSION_COOKIE = "clynx_session";
-const CSRF_COOKIE = "clynx_csrf";
-const OAUTH_RETURN_COOKIE = "clynx_oauth_next";
+const TOKEN_PREFIX = "agni_";
+const SESSION_COOKIE = "agni_session";
+const CSRF_COOKIE = "agni_csrf";
+const OAUTH_RETURN_COOKIE = "agni_oauth_next";
 
 function sanitizeReturnTo(raw: string | undefined): string | null {
   if (!raw) {
@@ -389,7 +389,7 @@ async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login
     headers: {
       authorization: `Bearer ${accessToken}`,
       accept: "application/vnd.github+json",
-      "user-agent": "clynx-registry/0.1",
+      "user-agent": "agni-registry/0.1",
     },
   });
   if (!resp.ok) {
@@ -568,7 +568,7 @@ export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response
     resp = new Response(null, { status: 302, headers: { location: targetUrl } });
   } else {
     const safeLogin = escapeHtml(user.githubLogin);
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>clynx Registry Login</title></head><body><h1>Signed in as ${safeLogin}</h1><p>OAuth session cookie is active. Use <code>POST /api/v1/tokens</code> with your CSRF token or close this window.</p></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>agni Registry Login</title></head><body><h1>Signed in as ${safeLogin}</h1><p>OAuth session cookie is active. Use <code>POST /api/v1/tokens</code> with your CSRF token or close this window.</p></body></html>`;
     resp = htmlResponse(html, 200);
   }
   resp.headers.append(
@@ -646,7 +646,7 @@ export async function handleAuthExchange(c: Context<AppEnv>): Promise<Response> 
 
   const scopes = body.scopes !== undefined ? normalizeScopes(body.scopes) : (["publish", "yank", "owner"] as TokenScope[]);
   const ttlDays = typeof body.ttl_days === "number" && body.ttl_days > 0 ? Math.min(365, Math.floor(body.ttl_days)) : 90;
-  const tokenName = typeof body.token_name === "string" ? body.token_name : "clynx-cli";
+  const tokenName = typeof body.token_name === "string" ? body.token_name : "agni-cli";
   const minted = await mintApiToken(env, row.userId, tokenName, scopes, ttlDays, ipHash);
 
   return jsonResponse({
@@ -668,11 +668,11 @@ export async function handleDeviceStart(c: Context<AppEnv>): Promise<Response> {
   await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
 
   const body = await parseJsonBodyBounded<{ token_name?: unknown; scopes?: unknown }>(c.req.raw).catch(() => ({
-    token_name: "clynx-cli-device",
+    token_name: "agni-cli-device",
     scopes: undefined,
   }));
   const scopes = body.scopes !== undefined ? normalizeScopes(body.scopes) : (["publish", "yank", "owner"] as TokenScope[]);
-  const tokenName = typeof body.token_name === "string" ? body.token_name : "clynx-cli-device";
+  const tokenName = typeof body.token_name === "string" ? body.token_name : "agni-cli-device";
 
   const ghResp = await fetch("https://github.com/login/device/code", {
     method: "POST",

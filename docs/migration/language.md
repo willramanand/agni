@@ -9,8 +9,8 @@ with the same compiler revision. Keep both successful and failing cases.
 
 Compiler revision `4e752f1ad` replaces two conflicting feature lists with
 [capability schema 2.0](../architecture/feature-inventory.md). This change
-affects consumers of `clynxc capabilities` (formerly schema 0.1) and
-`clynx capabilities` (formerly 1.0), including both Crux command aliases.
+affects consumers of `agnic capabilities` (formerly schema 0.1) and
+`agni capabilities` (formerly 1.0), including both Crux command aliases.
 Build and diagnostic reports keep their own version numbers.
 
 Search integration code and stored reports with
@@ -60,7 +60,7 @@ version with the experimental frontend is tagged `frontend-cx-final` (`16a3fbaf5
 Run this search in each project, including scripts, CI jobs and editor settings.
 
 ~~~sh
-rg -n --hidden -g '!.git' -- '--frontend|CLYNX_FRONTEND\b|CRUX_FRONTEND(_CX)?\b|cruxc0|cxfront'
+rg -n --hidden -g '!.git' -- '--frontend|AGNI_FRONTEND\b|CRUX_FRONTEND(_CX)?\b|cruxc0|cxfront'
 ~~~
 
 Check externally managed build commands and environment settings too. If a wrapper constructs
@@ -68,12 +68,12 @@ a compiler option dynamically, inspect the command it actually runs.
 
 ### Rewrite
 
-Remove the entire `--frontend=cxx`, `--frontend=crux` or `--frontend=clynx` argument.
-For example, replace `cruxc check examples/arithmetic.cx --frontend=clynx` with
-`cruxc check examples/arithmetic.cx`. The old invocation reports
-`E0005: unknown option '--frontend=clynx'`. The same rule applies to the `clynxc` alias.
+Remove the entire `--frontend=cxx`, `--frontend=crux` or `--frontend=agni` argument.
+For example, replace `cruxc check examples/arithmetic.agni --frontend=agni` with
+`cruxc check examples/arithmetic.agni`. The old invocation reports
+`E0005: unknown option '--frontend=agni'`. The same rule applies to the `agnic` alias.
 
-Remove the ignored `CLYNX_FRONTEND` and `CRUX_FRONTEND` variables and the obsolete
+Remove the ignored `AGNI_FRONTEND` and `CRUX_FRONTEND` variables and the obsolete
 `CRUX_FRONTEND_CX` CMake option. Leave the separate frontend thread-count settings alone.
 Build `cruxc` directly in place of `cruxc0` or `cxfront-lib`. Remove any custom steps that
 copy the private `cxfront` library or generated bridge header. No source syntax edits are required.
@@ -81,7 +81,7 @@ copy the private `cxfront` library or generated bridge header. No source syntax 
 ### Verify
 
 From the compiler checkout, put the new compiler on your path and run
-`cruxc check examples/arithmetic.cx`. Expect exit code zero. Then rerun your project's normal
+`cruxc check examples/arithmetic.agni`. Expect exit code zero. Then rerun your project's normal
 build and tests using the updated command or wrapper.
 
 ## L1.3 — Update diagnostic consumers
@@ -92,7 +92,7 @@ editor integrations and scripts. Use the [code mapping](../architecture/diagnost
 to update each case. For example, a builtin argument count test expecting
 `E0102` should expect `E0127`. An ordinary type mismatch still reports
 `E0102`. Avoid a global replacement. Run both fixtures with
-`cruxc check path/to/main.cx --format json` and verify the codes.
+`cruxc check path/to/main.agni --format json` and verify the codes.
 
 ## LC2 — Rename local modules under std
 
@@ -104,7 +104,7 @@ declarations. Naming a local type `Uninit` cannot suppress its cleanup.
 If you need a library type, import that declaration. When renaming an
 unrelated local type or module, check that its destructor runs exactly once.
 
-Search your source tree with `rg -n 'module\s+std\s*(::|;)' -g '*.cx'`.
+Search your source tree with `rg -n 'module\s+std\s*(::|;)' -g '*.agni'`.
 Rename the first component of a local declaration, for example from
 `module std::widgets;` to `module app::widgets;`. Move imported sources to
 match the new path and change their local imports. Leave imports of the
@@ -112,11 +112,11 @@ shipped library alone. A hand-written source plan that uses `std` as a
 package ID or dependency alias reports `E0005`. Update the ID and its
 references or choose a different alias.
 
-Look for `std` keys under `[dependencies]` in `clynx.toml` or `crux.toml`.
+Look for `std` keys under `[dependencies]` in `agni.toml` or `crux.toml`.
 The package manager reports `PKG0004` for that alias. Rename it to a project
-name such as `widgets`, change the matching imports and run `clynx fetch` to
+name such as `widgets`, change the matching imports and run `agni fetch` to
 refresh the lockfile. A package named `std` can still run tests. Rename the
-package if its `tests/*.cx` programs need to import it by name. Check the
+package if its `tests/*.agni` programs need to import it by name. Check the
 entry file with `cruxc check` and rerun the package tests.
 
 ## L10.0 — Check async operation handoffs
@@ -195,7 +195,7 @@ stays committed.
 
 ## L10.0b — Preserve linear arguments and hidden results
 
-Search for generic consumers with `rg -n -g '*.cx' '<linear\s|fn\s+[^ (]+<|Result<|\bfails\b|new\s+fn\b'`.
+Search for generic consumers with `rg -n -g '*.agni' '<linear\s|fn\s+[^ (]+<|Result<|\bfails\b|new\s+fn\b'`.
 Start with the body named by the diagnostic and follow its calls. These
 repairs depend on who owns the value and who must see an error.
 
@@ -236,7 +236,7 @@ See [generic result obligations](../architecture/generic-result-obligations.md).
 
 Changes starting at `afd57a84e` keep generic parameters scoped to their
 declarations. A method can no longer inherit a sibling's `Copy` bound
-by accident. Find shared receivers with `rg -n -g '*.cx' 'self:\s*&Self'`.
+by accident. Find shared receivers with `rg -n -g '*.agni' 'self:\s*&Self'`.
 For `struct Box2<V> { v: V; }`, the unbounded
 `fn Box2.get(self: &Self): V { return self.v; }` reports `E0205`.
 If the method requires a copy, use
@@ -250,7 +250,7 @@ calls with a copyable type and an owning type. See [instance identity](../archit
 
 Revision `3553e23f4` added deadlines to the reactor to avoid exhausting
 Windows wait slots. Changes through `4932f0084` preserve wakes during mixed
-waits. Run `rg -n -g '*.cx' '\bReactor\b'` and check each implementation,
+waits. Run `rg -n -g '*.agni' '\bReactor\b'` and check each implementation,
 including imports under another name. Programs using `OsReactor` directly
 need no source changes. A custom implementation with only `register`
 and `register_socket` reports `E0412`. Add both methods below and
@@ -277,7 +277,7 @@ No source changes are required. The [return rules](../architecture/return-moves.
 transfer of an owned noncopyable binding or field. Explicit `move` remains valid, including when
 supporting earlier compilers that report `E0205` for an omitted return move.
 
-To find candidates, run `rg -n -g '*.cx' 'return\s+(?:(?:ok|err)\(\s*)?move\s+'`. Review each
+To find candidates, run `rg -n -g '*.agni' 'return\s+(?:(?:ok|err)\(\s*)?move\s+'`. Review each
 match in context. For example, a by-value receiver can return an owned field directly.
 
 | Existing spelling | Optional spelling |
@@ -301,7 +301,7 @@ in the original order. See [Moves at calls and returns](../manual/05-ownership.m
 
 Revision `ce55ff928` began inferring expression results. Changes through
 `6e83b5346` preserve immediate context for borrowed callbacks.
-Run `rg -n -g '*.cx' '\bfn\b.*=>'`. A closure such as
+Run `rg -n -g '*.agni' '\bfn\b.*=>'`. A closure such as
 `fn(x: i32) => x * 2` now returns the expression's value. Previously the
 missing result type made it a void closure. Code with a written result
 type or a block body keeps its meaning.
@@ -321,7 +321,7 @@ its return value or intended side effect. See [closure results](../architecture/
 ## L3.7 — Supply a value when a callback result is stored
 
 Revisions `9b8f684ec` and `da0a961f1` diagnose `void` callback results
-used as values. Run `rg -n -g '*.cx' 'FnOnce\(|\.start\(|fn\s*\(\)\s*\{'`.
+used as values. Run `rg -n -g '*.agni' 'FnOnce\(|\.start\(|fn\s*\(\)\s*\{'`.
 If `make` saves its callback's result in a field `val: R;` of `Handle<R>`, then
 `make(fn() {});` would require a field of type `void`. Look for `E0102`
 on the callback or the call, with the field declaration as a related location.
@@ -340,7 +340,7 @@ Since `2c20516f7`, decoding a row into a record with hidden fields reports
 The decoder must be able to inspect every field. An unrelated use of
 `meta::Record` can still accept the same type.
 
-Run `rg -n -g '*.cx' '\b(query(_as|_one(_args)?)?|decode_row|next_as)\s*<'`.
+Run `rg -n -g '*.agni' '\b(query(_as|_one(_args)?)?|decode_row|next_as)\s*<'`.
 Follow generic wrappers to the actual row type. For example, given a
 SQLite connection and `let none: sql::SqlParam[0] = [];`, the call
 `db.query_as<Account>("SELECT 1 AS id", &none)` cannot decode into
@@ -361,7 +361,7 @@ borrow from. The compiler previously counted a hidden capture argument as
 the first user parameter. Revision `8642e56b0` also tracks borrowed results
 and stores through generic `Fn`, `FnMut` and `FnOnce` bounds.
 
-Search with `rg -n -g '*.cx' '\b(fn\s*(\[|\()|Fn(Mut|Once)?\s*\()'`.
+Search with `rg -n -g '*.agni' '\b(fn\s*(\[|\()|Fn(Mut|Once)?\s*\()'`.
 Review closures that return references or values containing them. Include
 closures whose result type comes from the surrounding call.
 
@@ -416,7 +416,7 @@ example, if `p.y` holds `&c`, writing to `c` before the last use of the
 result can report `E0202` even when `p.x` is empty. Move that write
 after the last use if the order is right for the program.
 
-Run `rg -n -g '*.cx' '\(\s*null\b|\bfrom\s+\w+'` and follow calls
+Run `rg -n -g '*.agni' '\(\s*null\b|\bfrom\s+\w+'` and follow calls
 that pass empty optionals or enum variants. Review any `E0202` or `E0204`
 after the call, including on unrelated variables. For example, change
 `let r = &a; discard label(null); a = 4; discard *r;` to
@@ -437,7 +437,7 @@ checks. The checker now rejects those copies and invalid containers, and runs
 the destructor once.
 
 Search for recursive generic definitions and their callers with
-`rg -n -g '*.cx' ':\s*Copy\b|own\s+\w+<|\[\d+\]'`. Check mutually recursive
+`rg -n -g '*.agni' ':\s*Copy\b|own\s+\w+<|\[\d+\]'`. Check mutually recursive
 `struct`, `enum`, and tuple types instantiated in bodies rather than function
 signatures.
 
@@ -467,8 +467,8 @@ To migrate:
   `B<u8>[1]` (`E0301`) with `ArrayList<B<u8>>` or handle the `Result` before
   storing.
 
-Run `cruxc check` and `cruxc build` with both `CLYNX_STD_SNAPSHOT=on` and
-`CLYNX_STD_SNAPSHOT=off`. Verify that signature-first and body-first
+Run `cruxc check` and `cruxc build` with both `AGNI_STD_SNAPSHOT=on` and
+`AGNI_STD_SNAPSHOT=off`. Verify that signature-first and body-first
 instantiation orders produce the same diagnostics and that custom destructors
 execute once on scope exit. See [capability derivation](../architecture/capability-derivation.md#instances-first-formed-after-signatures).
 
@@ -482,7 +482,7 @@ could satisfy an unqualified `ops::Eq` condition on `Box<T: ops::Eq>` or
 conditional specialization's operand requirements.
 
 Search conformances and generic bounds with
-`rg -n -g '*.cx' '\bimpl\s+[^;]*\b(Eq|Order)\b|<[^>]*:\s*[^>]*(Eq|Order)\b'`.
+`rg -n -g '*.agni' '\bimpl\s+[^;]*\b(Eq|Order)\b|<[^>]*:\s*[^>]*(Eq|Order)\b'`.
 
 For example, `P` below implements equality only against `i32`, not `Self`, so
 `need<Box<P>>()` now reports `E0414` and `a < a` reports `E0102` (`Order requires Eq`):
@@ -511,7 +511,7 @@ cross-type equality operand without breaking `Order`, keep
 specialization `Box<T: ops::Eq<i32>> impl ops::Eq<i32>;` with
 `fn Box<T: ops::Eq<i32>>.ops::Eq<i32>.eq(self: &Self, other: &i32): bool`.
 
-Run `cruxc check` and `cruxc build` with `CLYNX_STD_SNAPSHOT=on` and `off`, and
+Run `cruxc check` and `cruxc build` with `AGNI_STD_SNAPSHOT=on` and `off`, and
 exercise both `==` and `<` on the affected generic instances. See
 [equality in an ordering bound](../architecture/order-equality-bound.md).
 
@@ -521,7 +521,7 @@ Revision `43c61ddb9` checks mutable return variants against the specific field
 named in a `from` clause rather than letting a mutable sibling field satisfy
 an exclusive return path from a shared-only field.
 
-Search field-projected return origins with `rg -n -g '*.cx' '\bfrom\s+\w+\.\w+'`.
+Search field-projected return origins with `rg -n -g '*.agni' '\bfrom\s+\w+\.\w+'`.
 
 For example, when `P` holds both a shared optional field and a mutable sibling,
 returning `&mut u8?` from `p.x` now reports `E0204` ("exclusive input"):
@@ -540,18 +540,18 @@ Check callers with `cruxc check` on both empty and populated variants, and
 verify that writing to the source target while the returned loan remains live
 reports `E0202`.
 
-## L6.6 — Adopt canonical Clynx naming over legacy Crux aliases
+## L6.6 — Adopt canonical Agni naming over legacy Crux aliases
 
-Revision `e16da0495` makes **Clynx** the canonical name across CLI binaries
-(`clynx`, `clynxc`), project manifests and lockfiles (`clynx.toml`,
-`clynx.lock`), formatter configs (`clynx-fmt.toml`), workspace directories
-(`.clynx/`), environment variables (`CLYNX_*`), JSON diagnostic reports
-(`"component": "clynx"` / `urn:clynx:diagnostics:1.2`), and LSP methods/settings
-(`clynx/stats`, `clynx/dumpAnalysis`, `clynx.*`). Legacy `crux` / `cruxc`
+Revision `e16da0495` makes **Agni** the canonical name across CLI binaries
+(`agni`, `agnic`), project manifests and lockfiles (`agni.toml`,
+`agni.lock`), formatter configs (`agni-fmt.toml`), workspace directories
+(`.agni/`), environment variables (`AGNI_*`), JSON diagnostic reports
+(`"component": "agni"` / `urn:agni:diagnostics:1.2`), and LSP methods/settings
+(`agni/stats`, `agni/dumpAnalysis`, `agni.*`). Legacy `crux` / `cruxc`
 invocations and `CRUX_*` aliases remain backwards-compatible for now to avoid
-breaking existing scripts, with TTY/`CLYNX_DEPRECATION_WARNINGS=always`
+breaking existing scripts, with TTY/`AGNI_DEPRECATION_WARNINGS=always`
 warnings ahead of eventual alias removal. See
-[Clynx naming sweep](../architecture/clynx-naming-sweep.md).
+[Agni naming sweep](../architecture/agni-naming-sweep.md).
 
 Search affected manifests, scripts, CI configs, and editor settings:
 
@@ -566,52 +566,52 @@ Before (legacy `Crux` names):
 ~~~
 
 ~~~sh
-CRUX_STD_CACHE=/tmp/cache cruxc build src/main.cx -o app
+CRUX_STD_CACHE=/tmp/cache cruxc build src/main.agni -o app
 crux check --format json
 ~~~
 
-After (canonical `Clynx` names):
+After (canonical `Agni` names):
 
 ~~~sh
-CLYNX_STD_CACHE=/tmp/cache clynxc build src/main.cx -o app
-clynx check --format json
+AGNI_STD_CACHE=/tmp/cache agnic build src/main.agni -o app
+agni check --format json
 ~~~
 
 To migrate:
 
-- Run `clynx migrate --dry-run` and then `clynx migrate` in package roots to
-  rename `crux.toml` -> `clynx.toml`, `crux.lock` -> `clynx.lock`, `.crux/` ->
-  `.clynx/`, and `/.crux/` gitignore rules -> `/.clynx/`.
-- Rename `crux-fmt.toml` to `clynx-fmt.toml` and switch `CRUX_*` environment
-  variables (e.g. `CLYNX_DAEMON`, `CLYNX_STD_CACHE`, `CLYNX_STD_SNAPSHOT`) and
-  LSP settings (`clynx.*`) to `CLYNX_*` / `clynx.*`.
+- Run `agni migrate --dry-run` and then `agni migrate` in package roots to
+  rename `crux.toml` -> `agni.toml`, `crux.lock` -> `agni.lock`, `.crux/` ->
+  `.agni/`, and `/.crux/` gitignore rules -> `/.agni/`.
+- Rename `crux-fmt.toml` to `agni-fmt.toml` and switch `CRUX_*` environment
+  variables (e.g. `AGNI_DAEMON`, `AGNI_STD_CACHE`, `AGNI_STD_SNAPSHOT`) and
+  LSP settings (`agni.*`) to `AGNI_*` / `agni.*`.
 
-Diagnostics: placing both `clynx.toml` and `crux.toml` in the same package
+Diagnostics: placing both `agni.toml` and `crux.toml` in the same package
 directory fails with `PKG0001`. Legacy `crux` / `cruxc` CLI invocations emit a
-deprecation warning when `stderr` is a TTY or `CLYNX_DEPRECATION_WARNINGS=always`
+deprecation warning when `stderr` is a TTY or `AGNI_DEPRECATION_WARNINGS=always`
 is set.
 
-Verify with `clynx check`, `clynx build`, and `tests/test_clynx_migration.py`.
+Verify with `agni check`, `agni build`, and `tests/test_agni_migration.py`.
 
 ## LC4a — Enforce Transfer wrappers on HTTP ResponseBody callbacks and Mutex protection on MySqlConnector
 
 Revision `8e1c23815` fixes cross-thread capability soundness in `std::http`
 and `std::sql::mysql`:
-- `ResponseBody` (`stdlib/std/http/message.cx`) previously declared
+- `ResponseBody` (`stdlib/std/http/message.agni`) previously declared
   `impl unsafe Transfer` despite holding bare `ChunkProducer` / `UpgradeCallback`
   closures without `+ Transfer`; its `.stream` and `.upgrade` payloads now hold
   `TransferChunkProducer` and `TransferUpgradeCallback`, and `H2SendUpgradeCb` /
   `H3DoneItem` no longer carry `impl unsafe Transfer`.
-- `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx`) previously asserted
+- `MySqlConnector` (`stdlib/std/sql/mysql/conn.agni`) previously asserted
   `impl unsafe Share` over a `CompressCodecBox?` (`Transfer + !Share`); it now
   extracts `compress_codec` into `codec: Mutex<CompressCodecBox?>`.
-- `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx`) removes
+- `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.agni`) removes
   `impl unsafe Transfer` and restricts `from_ref` to `pub(pkg)`.
 
 Search HTTP streaming/upgrade callers and unsafe adapter uses:
 
 ~~~sh
-rg -n -g '*.cx' '\b(ChunkProducer|UpgradeCallback|ResponseBody\.(stream|upgrade)|RawUpgradeAdapter\.from_ref)\b'
+rg -n -g '*.agni' '\b(ChunkProducer|UpgradeCallback|ResponseBody\.(stream|upgrade)|RawUpgradeAdapter\.from_ref)\b'
 ~~~
 
 Before (bare callback lacking `Transfer` inside `ResponseBody`):
@@ -660,7 +660,7 @@ inside `Operation.poll` when no reactor/timer is attached.
 Search callers of `block_on` and no-reactor leaf operations:
 
 ~~~sh
-rg -n -g '*.cx' '\b(task::block_on|block_on|timer::sleep|Watcher\.changed|SignalListener\.next|Child\.exited)\b'
+rg -n -g '*.agni' '\b(task::block_on|block_on|timer::sleep|Watcher\.changed|SignalListener\.next|Child\.exited)\b'
 ~~~
 
 Before (busy-polling loop without OS parking, or custom operation expecting spin):
@@ -716,7 +716,7 @@ now accepts `<linear ref W: Write>`.
 Search all `BufWriter` constructions and `into_inner` / `flush` callers:
 
 ~~~sh
-rg -n -g '*.cx' '\b(BufWriter|BufFinishError|into_inner)\b'
+rg -n -g '*.agni' '\b(BufWriter|BufFinishError|into_inner)\b'
 ~~~
 
 Before (relying on `drop` to flush silently or failing `into_inner` with `io::Error`):
@@ -767,7 +767,7 @@ tail retry, zero-retry abort/error/cancel, and `E0208` rejections) and
 
 ## L5.5 — Standard library naming sweep (`try_*`, allocators, `Duration`, iterators, `<Domain>Error`, `_to`)
 
-Phase 5 (`L5.5`) aligns `stdlib/std/**` with canonical Clynx naming rules across six categories:
+Phase 5 (`L5.5`) aligns `stdlib/std/**` with canonical Agni naming rules across six categories:
 
 1. **`try_` functions return `fails E` only.** Non-failing `try_*` functions were renamed, and `std::random::os::try_fill` / `OsRng.try_fill_bytes` now fail with `std::random::os::RandomError`:
    - Integer checked conversions: `*.try_to_*()` -> `*.checked_to_*()` (`T?`).
@@ -798,7 +798,7 @@ Phase 5 (`L5.5`) aligns `stdlib/std/**` with canonical Clynx naming rules across
 Search for affected callsites and type names:
 
 ~~~sh
-rg -n -g '*.cx' '\b(try_to_|try_get_two_mut|try_lock|try_read|try_write|try_advance|try_close_cursor_nowait|empty_in|new_in|spawn_in|busy_timeout_ms|sqlite_busy_timeout_ms|max_age_secs|FrozenKeys|FrozenValues|(io|json|compress|crypto|saslprep|quic)::Error)\b'
+rg -n -g '*.agni' '\b(try_to_|try_get_two_mut|try_lock|try_read|try_write|try_advance|try_close_cursor_nowait|empty_in|new_in|spawn_in|busy_timeout_ms|sqlite_busy_timeout_ms|max_age_secs|FrozenKeys|FrozenValues|(io|json|compress|crypto|saslprep|quic)::Error)\b'
 ~~~
 
 Before:
@@ -855,11 +855,11 @@ Verify with `tests/test_l5_5_naming.py`, `tests/test_ld035_bufwriter.py`, `tests
 
 ## L5.7 — Extracted SQL drivers, QUIC/H3, SMTP, and policy helpers to packages
 
-Concrete SQL backends, `std::net::quic`, `std::http::h3`, `std::net::smtp`, `std::validate`, `std::jobs`, and `std::http::conditional` moved from `stdlib/std` into standalone first-party packages in `clynx-packages/packages/` per [std-driver-extraction-l5-7.md](../architecture/std-driver-extraction-l5-7.md). Core `std::sql` (`conn`, `pool`, `async_sql`, `value`, `types`, `error`, `control`, `dialect`, `wire::{boxed,buf,driver,transport}`) and `std::http` (`client`, `server`, `h2`, `message`, `websocket`) remain in `std`.
+Concrete SQL backends, `std::net::quic`, `std::http::h3`, `std::net::smtp`, `std::validate`, `std::jobs`, and `std::http::conditional` moved from `stdlib/std` into standalone first-party packages in `agni-packages/packages/` per [std-driver-extraction-l5-7.md](../architecture/std-driver-extraction-l5-7.md). Core `std::sql` (`conn`, `pool`, `async_sql`, `value`, `types`, `error`, `control`, `dialect`, `wire::{boxed,buf,driver,transport}`) and `std::http` (`client`, `server`, `h2`, `message`, `websocket`) remain in `std`.
 
-Add the needed package path(s) under `[dependencies]` in `clynx.toml` and update imports:
+Add the needed package path(s) under `[dependencies]` in `agni.toml` and update imports:
 
-| Previous `std` Import | Package (`clynx.toml`) | Replacement Import |
+| Previous `std` Import | Package (`agni.toml`) | Replacement Import |
 |---|---|---|
 | `std::sql::sqlite` / `std::sys::vendor::sqlite` | `sql-sqlite` | `sql_sqlite` |
 | `std::sql::odbc` | `sql-odbc` | `sql_odbc` |
@@ -932,7 +932,7 @@ Verify with `ctest -R "l-dx-7|l7-2-deref|ergonomics-scenarios"`.
 
 ## L4.10 & L10.10 — Parallel body checking and async ergonomics
 
-1. **Deterministic parallel body checking (`L4.10`).** `-j N` checks independent bodies concurrently in isolated `BodyResult` arenas with byte-identical output to `-j 1` (`CLYNX_PARALLEL_BODIES=off` disables worker threads).
+1. **Deterministic parallel body checking (`L4.10`).** `-j N` checks independent bodies concurrently in isolated `BodyResult` arenas with byte-identical output to `-j 1` (`AGNI_PARALLEL_BODIES=off` disables worker threads).
 2. **Async interfaces, closures, boxed recursion, lending `Fn` (`L10.10`).** Lending `Fn` / `FnMut(): R from self` closures support sequential reuse; interfaces accept `async fn` requirements (static `H.m.Op` dispatch) alongside `async fn(...)` closures; recursive async functions use `std::task::erased::boxed(...)`; and `async fn main()` works without importing `std::task`.
 
 Verify with `ctest -R "l4-10|l10-10"`.
@@ -944,7 +944,7 @@ Revisions `aa08f632a` and `8ad16bb7c` introduce `@task::not_across_await` and en
 Search async functions holding lock guards or thread-local guards:
 
 ~~~sh
-rg -n -g '*.cx' -U 'async\s+fn[\s\S]*(\.lock\(|\.read\(|\.write\(|MainThread)'
+rg -n -g '*.agni' -U 'async\s+fn[\s\S]*(\.lock\(|\.read\(|\.write\(|MainThread)'
 ~~~
 
 Before (`MutexGuard` held across `await` or dropped at end of block after `await`):
@@ -987,7 +987,7 @@ Revisions `fe9415c29`, `4d4af234c`, and `9333f7212` replace implicit phantom-fie
 Search capability markers and unsafe marker overrides:
 
 ~~~sh
-rg -n -g '*.cx' '\bimpl\s+(unsafe\s+)?(Share|Transfer|ReloadSafe|Copy|Plain)\b|PhantomNot'
+rg -n -g '*.agni' '\bimpl\s+(unsafe\s+)?(Share|Transfer|ReloadSafe|Copy|Plain)\b|PhantomNot'
 ~~~
 
 Before (phantom dummy fields or redundant `impl unsafe` without invariant):
@@ -1032,7 +1032,7 @@ Revisions `fe9415c29`, `4d4af234c`, and `9333f7212` require exported `pub` struc
 Search exported public value types lacking explicit `Copy` / `Plain` promises:
 
 ~~~sh
-rg -n -g '*.cx' '^\s*pub\s+(struct|enum)\s+\w+'
+rg -n -g '*.agni' '^\s*pub\s+(struct|enum)\s+\w+'
 ~~~
 
 Before (relying on implicit cross-module `Copy` / `Plain` inference for a `pub` type):
@@ -1077,7 +1077,7 @@ Revisions `0e2b7b592` and `4ebee29a5` replace legacy surface spellings (`pub(std
 Search deprecated visibility modifiers and inlining keywords:
 
 ~~~sh
-rg -n -g '*.cx' '\b(pub\(std\)|public|inline|noinline)\b'
+rg -n -g '*.agni' '\b(pub\(std\)|public|inline|noinline)\b'
 ~~~
 
 Before:
@@ -1100,7 +1100,7 @@ pub(pkg) @codegen::inline fn helper(): i32 {
 
 To migrate:
 
-- Replace `pub(std)` with `pub(pkg)` (or apply `clynx fix --migrate L7.12 --apply`).
+- Replace `pub(std)` with `pub(pkg)` (or apply `agni fix --migrate L7.12 --apply`).
 - Replace declaration-level `inline fn` / `noinline fn` modifiers with `@codegen::inline` / `@codegen::noinline` (note: putting both modifier and annotation emits `E0803`).
 - Replace mistaken `public fn` / `public struct` keywords with `pub`; `public`, `spawn`, and `tasks` are now ordinary identifiers.
 
@@ -1115,7 +1115,7 @@ Revisions `a3082ed18`, `7d57ae884`, `69cb4d7d6`, and `ff5a4c5b5` add `fails E` s
 Search redundant `Result<T, E>` callback spellings and over-constrained closure bounds:
 
 ~~~sh
-rg -n -g '*.cx' '\b(ref\s+\w+\s*:\s*Fn(Mut|Once)?|Fn(Mut|Once)?\([^)]*\):\s*Result<)'
+rg -n -g '*.agni' '\b(ref\s+\w+\s*:\s*Fn(Mut|Once)?|Fn(Mut|Once)?\([^)]*\):\s*Result<)'
 ~~~
 
 Before:
@@ -1151,7 +1151,7 @@ Revision `09e52ddf8` unifies buffered stream and flush interfaces (`std::io::str
 Search removed wrapper types and legacy helper names:
 
 ~~~sh
-rg -n -g '*.cx' '\b(SqlCancel|AsyncIoResult|AsyncTlsResult|cancel_handle|hex_nibble|base64_encode_bytes)\b'
+rg -n -g '*.agni' '\b(SqlCancel|AsyncIoResult|AsyncTlsResult|cancel_handle|hex_nibble|base64_encode_bytes)\b'
 ~~~
 
 Before:
@@ -1190,7 +1190,7 @@ Revisions `af9e6f286` and `6b87717eb` make `StringView` conform directly to `std
 Search manual `StringView` comparison helpers and byte-by-byte equality loops:
 
 ~~~sh
-rg -n -g '*.cx' '\b(same_sv|sv_eq|eq_sv|cmp_sv)\b'
+rg -n -g '*.agni' '\b(same_sv|sv_eq|eq_sv|cmp_sv)\b'
 ~~~
 
 Before:
@@ -1225,7 +1225,7 @@ Revision `d778d1f58` equips `Result<T, E>` with zero-allocation cause-preserving
 Search manual `Result` conversion `match` blocks that discard the error payload:
 
 ~~~sh
-rg -n -g '*.cx' -U 'match\s+[^\{]+\{\s*ok\([^)]+\)\s*=>\s*ok\([^)]+\)\s*,\s*err\(_\)\s*=>'
+rg -n -g '*.agni' -U 'match\s+[^\{]+\{\s*ok\([^)]+\)\s*=>\s*ok\([^)]+\)\s*,\s*err\(_\)\s*=>'
 ~~~
 
 Before (boilerplate `match` discarding original cause or unwrapping manually):
@@ -1265,7 +1265,7 @@ Revision `b240238d7` renames `std::task::Context` to `std::task::Cx` (disambigua
 Search old `task::Context` poll signatures and direct waker imports:
 
 ~~~sh
-rg -n -g '*.cx' '\b(std::task::Context|task::Context)\b'
+rg -n -g '*.agni' '\b(std::task::Context|task::Context)\b'
 ~~~
 
 Before:

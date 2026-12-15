@@ -14,17 +14,17 @@ type TokenKind =
   | "operator";
 
 const TOKEN_CLASSES: Record<TokenKind, string> = {
-  plain: "text-[#F4F2FA]",
-  comment: "text-[#7A7299] italic",
-  string: "text-[#7EE787]",
-  number: "text-[#F7B955]",
-  keyword: "text-[#E066FF] font-medium",
-  type: "text-[#38E4FF]",
-  annotation: "text-[#FF8FD8]",
-  function: "text-[#B794FF]",
-  key: "text-[#38E4FF]",
-  section: "text-[#E066FF] font-semibold",
-  operator: "text-[#A9A2C3]",
+  plain: "text-[#F5F5F5]",
+  comment: "text-[#737373] italic",
+  string: "text-[#FDE047]",
+  number: "text-[#FDBA74]",
+  keyword: "text-[#F87171] font-medium",
+  type: "text-[#FB923C]",
+  annotation: "text-[#FACC15]",
+  function: "text-[#FED7AA]",
+  key: "text-[#FB923C]",
+  section: "text-[#F87171] font-semibold",
+  operator: "text-[#A3A3A3]",
 };
 
 interface Token {
@@ -32,7 +32,7 @@ interface Token {
   text: string;
 }
 
-const CLYNX_KEYWORDS = new Set([
+const AGNI_KEYWORDS = new Set([
   "module",
   "import",
   "export",
@@ -40,51 +40,51 @@ const CLYNX_KEYWORDS = new Set([
   "fn",
   "struct",
   "enum",
-  "trait",
+  "interface",
   "impl",
   "type",
+  "distinct",
   "const",
   "static",
   "let",
   "var",
   "mut",
+  "own",
   "ref",
+  "linear",
+  "reflect",
   "move",
-  "copy",
+  "new",
+  "from",
   "if",
   "else",
   "match",
   "while",
   "for",
   "in",
-  "loop",
   "break",
   "continue",
   "return",
   "defer",
+  "drop",
   "fails",
   "try",
-  "catch",
-  "throw",
   "async",
   "await",
+  "gen",
   "yield",
   "as",
-  "is",
   "unsafe",
   "extern",
-  "test",
-  "where",
-  "sealed",
-  "inline",
   "discard",
+  "params",
   "true",
   "false",
   "null",
   "self",
 ]);
 
-const CLYNX_TYPES = new Set([
+const AGNI_TYPES = new Set([
   "bool",
   "char",
   "void",
@@ -122,7 +122,7 @@ const CLYNX_TYPES = new Set([
   "Decimal",
 ]);
 
-function tokenizeClynx(code: string): Token[] {
+function tokenizeAgni(code: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const n = code.length;
@@ -227,9 +227,9 @@ function tokenizeClynx(code: string): Token[] {
         j += 1;
       }
       const word = code.slice(i, j);
-      if (CLYNX_KEYWORDS.has(word)) {
+      if (AGNI_KEYWORDS.has(word)) {
         push("keyword", word);
-      } else if (CLYNX_TYPES.has(word) || (/^[A-Z][A-Za-z0-9_]*$/.test(word) && !/^[A-Z0-9_]+$/.test(word))) {
+      } else if (AGNI_TYPES.has(word) || (/^[A-Z][A-Za-z0-9_]*$/.test(word) && !/^[A-Z0-9_]+$/.test(word))) {
         push("type", word);
       } else if (j < n && code[j] === "(") {
         push("function", word);
@@ -489,15 +489,15 @@ export function highlightCode(code: string, rawLanguage: string): ReactNode {
   const lang = rawLanguage.trim().toLowerCase();
   let tokens: Token[] | null = null;
 
-  if (lang === "clynx" || lang === "cx" || lang === "crux" || lang === "rust" || lang === "rs") {
-    tokens = tokenizeClynx(code);
+  if (lang === "agni" || lang === "cx" || lang === "crux" || lang === "rust" || lang === "rs") {
+    tokens = tokenizeAgni(code);
   } else if (lang === "toml" || lang === "ini") {
     tokens = tokenizeTomlOrYaml(code, true);
   } else if (lang === "yaml" || lang === "yml") {
     tokens = tokenizeTomlOrYaml(code, false);
   } else if (lang === "json" || lang === "jsonc") {
     tokens = tokenizeJson(code);
-  } else if (lang === "bash" || lang === "sh" || lang === "shell" || lang === "zsh" || lang === "pwsh" || lang === "powershell" || lang === "text" && code.trimStart().startsWith("clynx ")) {
+  } else if (lang === "bash" || lang === "sh" || lang === "shell" || lang === "zsh" || lang === "pwsh" || lang === "powershell" || lang === "text" && code.trimStart().startsWith("agni ")) {
     tokens = tokenizeShell(code);
   }
 

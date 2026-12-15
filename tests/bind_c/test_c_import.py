@@ -94,7 +94,7 @@ def project(work, name, manifest=MANIFEST, header=HEADER, main=MAIN):
     # LF on every host: the CRLF cases below start from a known line end.
     (root / "c" / "demo.h").write_text(header, encoding="utf-8", newline="\n")
     (root / "c" / "inc" / "extra.h").write_text(EXTRA, encoding="utf-8", newline="\n")
-    (root / "src" / "main.cx").write_text(main, encoding="utf-8")
+    (root / "src" / "main.agni").write_text(main, encoding="utf-8")
     return root
 
 
@@ -125,7 +125,7 @@ def link_dir(link, target):
 
 def build_cases(crux, work):
     root = project(work, "app")
-    output = root / ".crux" / "c-import" / "c" / "demo.cx"
+    output = root / ".crux" / "c-import" / "c" / "demo.agni"
     cold = crux_run(crux, "check", root, no_libclang(work))
     expect("cold check -> PKG0002 run crux build, libclang not loaded, nothing generated",
            cold.returncode != 0 and "PKG0002" in cold.stdout + cold.stderr
@@ -160,13 +160,13 @@ def module_case(crux, work):
     root = project(work, "custom", manifest=manifest, main=main)
     ran = crux_run(crux, "run", root)
     expect("module = \"vk::raw\" -> import vk::raw resolves, program exit 0",
-           ran.returncode == 0 and (root / ".crux" / "c-import" / "vk" / "raw.cx").is_file(),
+           ran.returncode == 0 and (root / ".crux" / "c-import" / "vk" / "raw.agni").is_file(),
            ran.stdout + ran.stderr)
 
 
 def lsp_session(crux, root, requests=(), env=None):
-    """Runs one LSP session on `root/src/main.cx`; returns (replies by id, diagnostics)."""
-    main = root / "src" / "main.cx"
+    """Runs one LSP session on `root/src/main.agni`; returns (replies by id, diagnostics)."""
+    main = root / "src" / "main.agni"
     uri = main.resolve().as_uri()
     text = main.read_text(encoding="utf-8")
     messages = [
@@ -205,7 +205,7 @@ def lsp_session(crux, root, requests=(), env=None):
 def lsp_case(crux, root):
     """One LSP session on the generated project: diagnostics clean, hover + completion see the
     imported names."""
-    uri = (root / "src" / "main.cx").resolve().as_uri()
+    uri = (root / "src" / "main.agni").resolve().as_uri()
     # `if (demo::DEMO_ANSWER` on line 5 (0-based): hover inside the name, complete after `::`.
     replies, diagnostics = lsp_session(crux, root, [
         {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
@@ -223,7 +223,7 @@ def lsp_case(crux, root):
     expect("LSP: hover marks a C import from its header",
            "C import from `demo.h`" in hover, hover)
     definition = json.dumps(replies.get(4, {}).get("result"))
-    generated = (root / ".crux" / "c-import" / "c" / "demo.cx").resolve().as_uri()
+    generated = (root / ".crux" / "c-import" / "c" / "demo.agni").resolve().as_uri()
     expect("LSP: go-to-definition opens the generated module",
            generated.lower() in definition.lower(), definition)
     completion = json.dumps(replies.get(3, {}).get("result"))
@@ -235,7 +235,7 @@ def lsp_cold_case(crux, work):
     """Spec Step 9e: a cold cache in the LSP is one PKG0002 "run crux build" project-context
     note (the file is analyzed standalone) and libclang is never loaded or named."""
     root = project(work, "coldlsp")
-    uri = (root / "src" / "main.cx").resolve().as_uri()
+    uri = (root / "src" / "main.agni").resolve().as_uri()
     # A request makes the server finish analyzing (and publishing diagnostics) before shutdown.
     _, diagnostics = lsp_session(crux, root, [
         {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
@@ -247,7 +247,7 @@ def lsp_cold_case(crux, work):
            and "run crux build" in notes[0]["message"], str(diagnostics))
     expect("LSP cold cache: libclang never named, nothing generated",
            "libclang" not in json.dumps(diagnostics)
-           and not (root / ".crux" / "c-import" / "c" / "demo.cx").exists(), str(diagnostics))
+           and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), str(diagnostics))
 
 
 REJECTS = [
@@ -314,7 +314,7 @@ def reject_cases(crux, work):
         '[package]\nname = "lib"\nversion = "0.1.0"\n\n[c-import.x]\nheader = "c/x.h"\n',
         encoding="utf-8")
     (root / "lib" / "c" / "x.h").write_text("#define X 1\n", encoding="utf-8")
-    (root / "lib" / "src" / "lib.cx").write_text("module lib;\n", encoding="utf-8")
+    (root / "lib" / "src" / "lib.agni").write_text("module lib;\n", encoding="utf-8")
     result = crux_run(crux, "check", root)
     output = result.stdout + result.stderr
     expect("reject [c-import] in a dependency: PKG0001 'only in the root package'",
@@ -344,7 +344,7 @@ def reject_cases(crux, work):
         output = result.stdout + result.stderr
         expect("include swapped for a link after the manifest check: bind-c --confine refusal",
                result.returncode != 0 and "resolves outside the --confine directories" in output
-               and not (root / ".crux" / "c-import" / "c" / "demo.cx").exists(), output)
+               and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
     else:
         print("skip include swap race (no junction / symlink support)")
     # bind-c's own inclusion-root check: the header includes a file outside every root.
@@ -354,7 +354,7 @@ def reject_cases(crux, work):
     output = result.stdout + result.stderr
     expect("header #include outside the roots: bind-c refusal, nothing generated",
            result.returncode != 0 and "outside the declared include roots" in output
-           and not (root / ".crux" / "c-import" / "c" / "demo.cx").exists(), output)
+           and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
     # A linked `.crux/c-import` cache directory is refused before anything is written there.
     root = project(work, "cachelink")
     (root / ".crux").mkdir()
@@ -455,15 +455,15 @@ def vendor_case(crux, work):
     vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
                                str(root / "crux.toml")], capture_output=True, text=True,
                               timeout=300)
-    target = root / "vendor" / "c-import" / "c" / "demo.cx"
-    expect("crux bind-c --vendor writes vendor/c-import/c/demo.cx + its manifest",
+    target = root / "vendor" / "c-import" / "c" / "demo.agni"
+    expect("crux bind-c --vendor writes vendor/c-import/c/demo.agni + its manifest",
            vendored.returncode == 0 and target.is_file()
            and (target.parent / "demo.bind-c.toml").is_file(),
            vendored.stdout + vendored.stderr)
     shutil.rmtree(root / ".crux", ignore_errors=True)
     ran = crux_run(crux, "run", root, no_libclang(work))
     expect("vendored project runs with libclang unavailable, nothing generated in .crux",
-           ran.returncode == 0 and not (root / ".crux" / "c-import" / "c" / "demo.cx").exists(),
+           ran.returncode == 0 and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(),
            ran.stdout + ran.stderr)
     checked = locked_build(crux, root, no_libclang(work))
     expect("vendored project: --locked build passes without libclang", checked.returncode == 0,
@@ -540,7 +540,7 @@ def vendor_drift_cases(crux, work):
     expect("re-run bind-c --vendor after the edit: lock row updated", again.returncode == 0
            and lock_text(root) != text, again.stdout + again.stderr)
     # The re-vendored struct has the new field `z`: the program must now name it.
-    main = root / "src" / "main.cx"
+    main = root / "src" / "main.agni"
     main.write_text(main.read_text(encoding="utf-8").replace("{ x: 1, y: 2 }",
                                                              "{ x: 1, y: 2, z: 0 }"),
                     encoding="utf-8")
@@ -778,7 +778,7 @@ def env_root_cases(crux, work):
         output = result.stdout + result.stderr
         expect("env-rooted include swapped for a link after the manifest check: --confine refusal",
                result.returncode != 0 and "resolves outside the --confine directories" in output
-               and not (root / ".crux" / "c-import" / "c" / "demo.cx").exists(), output)
+               and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
     else:
         print("skip env-rooted include swap race (no junction / symlink support)")
     builtins = MANIFEST + "clang_builtins = true\n"
@@ -799,7 +799,7 @@ def dylib_table_case(crux, work):
                         "    if (t != null) {\n        return 5;\n    }\n    return 0;\n}")
     root = project(work, "dylibtable", manifest=manifest, header=header, main=main)
     ran = crux_run(crux, "run", root)
-    output = root / ".crux" / "c-import" / "c" / "demo.cx"
+    output = root / ".crux" / "c-import" / "c" / "demo.agni"
     text = output.read_text(encoding="utf-8") if output.is_file() else ""
     expect("dylib_table = \"DemoApi\" -> the module declares the table, exit 0",
            ran.returncode == 0 and "pub reflect c struct DemoApi {\n"

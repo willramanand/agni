@@ -200,12 +200,12 @@ def main():
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(C_SOURCE, encoding="utf-8")
-    (work / "main.cx").write_text(CRUX_SOURCE, encoding="utf-8")
+    (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
                    check=True)
     subprocess.run([ar, "rcs", str(work / "catomic-1.0.a"), str(work / "twin.o")], check=True)
     vendor(work, "catomic", work / "catomic-1.0.a")
-    build_and_run(cruxc, work, work / "main.cx", "app=catomic", "atomic")
+    build_and_run(cruxc, work, work / "main.agni", "app=catomic", "atomic")
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

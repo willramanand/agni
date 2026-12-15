@@ -12,8 +12,8 @@ the dictionary inserted, two lines swapped, a span spliced in from another seed)
 the same --seed and --runs replay the same inputs.
 
 Seeds (default): tests/fuzz/regressions, tests/fuzz/text, tests/fuzz/fmt, tests/fuzz/r4,
-tests/syntax_fixtures and examples/ (*.cx), plus every *.cx under each --seeds DIR. Findings are
-written to <scratch>/findings/<n>.cx with a <n>.txt note; exit 0 = no finding, 1 = findings,
+tests/syntax_fixtures and examples/ (*.agni), plus every *.agni under each --seeds DIR. Findings are
+written to <scratch>/findings/<n>.agni with a <n>.txt note; exit 0 = no finding, 1 = findings,
 2 = usage.
 """
 import argparse
@@ -50,7 +50,7 @@ DICTIONARY = [
 def seeds_of(dirs, max_bytes):
     found = []
     for d in dirs:
-        for p in sorted(Path(d).rglob("*.cx")):
+        for p in sorted(Path(d).rglob("*.agni")):
             if ".crux" in p.parts:
                 continue
             data = p.read_bytes()
@@ -129,7 +129,7 @@ def main():
         data = mutate(rng, rng.choice(seeds), seeds, args.max_bytes)
         work = scratch / "runs" / str(n)
         work.mkdir(parents=True, exist_ok=True)
-        src = work / "main.cx"
+        src = work / "main.agni"
         src.write_bytes(data)
         code, out, err = run(args.cruxc, src, work)
         note = ""
@@ -139,7 +139,7 @@ def main():
         elif b"E9000" in out or b"E9000" in err:
             note = "internal compiler error (E9000)\n"
         if note:
-            (findings / f"{n}.cx").write_bytes(data)
+            (findings / f"{n}.agni").write_bytes(data)
             (findings / f"{n}.txt").write_text(note, encoding="utf-8")
         shutil.rmtree(work, ignore_errors=True)
         return n, note

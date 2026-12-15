@@ -53,7 +53,7 @@ def main():
         help_run = run([str(fmt_cx), "--help"])
         if help_run.returncode != 0 or b"fmt-cx" not in help_run.stdout:
             failures.append(f"staged fmt-cx --help: exit {help_run.returncode}")
-        stdin_args = [str(crux), "fmt", "--stdin", "--stdin-filepath", str(prefix / "sample.cx")]
+        stdin_args = [str(crux), "fmt", "--stdin", "--stdin-filepath", str(prefix / "sample.agni")]
         engine = dict(os.environ)
         oracle = dict(engine, CRUX_FMT_ENGINE="cxx")
         engine["CRUX_FMT_ENGINE"] = "crux"

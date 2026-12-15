@@ -572,7 +572,7 @@ class StdCacheLock {
 } // namespace
 
 uint64_t resolve_stdlib_cache_max_bytes() {
-    if (const auto raw = clynx_env("STD_CACHE_MAX_MIB"); raw && !raw->empty()) {
+    if (const auto raw = agni_env("STD_CACHE_MAX_MIB"); raw && !raw->empty()) {
         if (*raw == "0") {
             return 0;
         }
@@ -588,12 +588,12 @@ std::optional<fs::path> resolve_stdlib_cache_dir(bool no_incremental, bool verif
         environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1")) {
         return std::nullopt;
     }
-    if (const auto raw = clynx_env("STD_CACHE"); raw && !raw->empty()) {
+    if (const auto raw = agni_env("STD_CACHE"); raw && !raw->empty()) {
         if (ascii_iequals(*raw, "off") || *raw == "0" || ascii_iequals(*raw, "false")) {
             return std::nullopt;
         }
         // Prefer wide path on Windows for non-ASCII paths.
-        std::optional<fs::path> configured = env_path("CLYNX_STD_CACHE");
+        std::optional<fs::path> configured = env_path("AGNI_STD_CACHE");
         if (!configured) {
             configured = env_path("CRUX_STD_CACHE");
         }
@@ -607,15 +607,15 @@ std::optional<fs::path> resolve_stdlib_cache_dir(bool no_incremental, bool verif
     }
 #ifdef _WIN32
     if (const auto local = env_path("LOCALAPPDATA"); local && local->is_absolute()) {
-        return (*local / "clynx" / "std-cache").lexically_normal();
+        return (*local / "agni" / "std-cache").lexically_normal();
     }
     return std::nullopt;
 #else
     if (const auto xdg = env_path("XDG_CACHE_HOME"); xdg && xdg->is_absolute()) {
-        return (*xdg / "clynx" / "std-cache").lexically_normal();
+        return (*xdg / "agni" / "std-cache").lexically_normal();
     }
     if (const auto home = env_path("HOME"); home && home->is_absolute()) {
-        return (*home / ".cache" / "clynx" / "std-cache").lexically_normal();
+        return (*home / ".cache" / "agni" / "std-cache").lexically_normal();
     }
     return std::nullopt;
 #endif

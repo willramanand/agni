@@ -4,6 +4,21 @@ Crux's scalar types are the ones you know from C and Rust, with fixed widths and
 conversions. Integer arithmetic is checked: a result that does not fit is a panic at run time or an error at
 compile time, never a silent wrap and never undefined behavior.
 
+## Mental model
+
+If you are newer to systems languages, keep four core ideas in mind:
+
+- **Integers have fixed bit-buckets.** An `i8` holds `-128..=127`; a `u8` holds `0..=255`. If a calculation
+  steps outside its bucket, Agni stops with a panic (`P0001`) instead of wrapping around silently.
+- **Widening is free; narrowing is explicit.** Converting `u8` to `u32` or `i32` to `i64` can never lose
+  information, so it happens automatically. Anything that can drop bits, change sign, or round (`i64` to
+  `i32`, `i32` to `u32`, `f64` to `i32`) requires `as` and is range-checked at runtime (`P0004`).
+- **Text has three distinct jobs, so it has distinct types.** `char` is one Unicode scalar (`'😀'`),
+  `u8` / `b"..."` are raw bytes, `StringView` (`"hello"`) is a borrowed read-only slice of UTF-8 text, and
+  `String` owns growable UTF-8 text on the heap.
+- **C strings are separate (`c"..."` / `w"..."`).** Ordinary Agni text does not carry a trailing NUL byte;
+  C interop uses `CStr` / `WStr` explicitly so NUL bytes inside strings (`E0010`) cannot truncate data silently.
+
 ## Scalar types
 
 | Type | Meaning |
@@ -187,6 +202,21 @@ fn main() {
 }
 ```
 
+A `distinct` type inherits only `==` and `!=` from its representation. Arithmetic operators such as `+` are
+rejected (`E0102`) unless you unwrap with `.repr()` or conform via `std::ops` (chapter 16):
+
+```crux expect-error=E0102
+module types::distinct_no_math;
+
+distinct Meter: i32;
+
+fn main(): i32 {
+    let a = Meter.from_repr(1);
+    let b = Meter.from_repr(2);
+    return (a + b).repr();
+}
+```
+
 ## Checked arithmetic
 
 `+`, `-`, `*`, `/`, `%` and unary `-` on integers trap when the true result does not fit the type:
@@ -325,7 +355,7 @@ When a few ulp of error buy speed (graphics, audio, physics), `std::math::fast` 
 `sin_cos`, `tan`, `atan`, `atan2`, `exp`, `exp2`, `ln`, `log2`, `pow`, `rsqrt` and `recip` for `f32` and
 `Simd<f32, N>`. They are inline polynomials with no FMA and no library call, so they still give the same
 bits everywhere, and lane `i` of `fast::sin(v)` equals `fast::sin(v[i])`. The error table (1-8 ulp, with
-domains such as `abs(x) <= 8192` for `sin`) is in `stdlib/std/math/fast.cx`. A float `Simd` also has the
+domains such as `abs(x) <= 8192` for `sin`) is in `stdlib/std/math/fast.agni`. A float `Simd` also has the
 correctly rounded methods (`v.sin()`, `v.powf(w)`), one scalar call per lane.
 
 ```crux run expect-exit=1
@@ -1018,3 +1048,77 @@ the whole call.
 
 Operands, function arguments and initializer fields evaluate left to right, always. Precedence follows C's
 arithmetic hierarchy.
+
+## Why this design
+
+- **Checked arithmetic in all build modes (`P0001`–`P0004`).** In C and C++, signed overflow is undefined
+  behavior (compilers may delete safety checks assuming it never happens), while in Rust release builds
+  wrap silently by default. Agni keeps overflow, division-by-zero, shift-range, and `as` range checks
+  active in both dev and `--release`, reserving wrapping (`+%`, `-%`, `*%`) and bit-reinterpretation
+  (`.cast_signed()`, `.to_bits()`) for explicit call sites.
+- **Asymmetric implicit widening, linted `as` casts.** Implicitly widening `u8` -> `u32` or `u32` -> `i64`
+  removes noisy boilerplate without risking data loss, while `W0921` flags redundant widening `as` casts and
+  `W0925` flags unannotated lossy/sign-changing `as` casts under `--lint`.
+- **`distinct` types over raw typedefs.** C `typedef` creates only an alias (`type Name = Other;`), so
+  `Meters` and `Seconds` mix by accident. `distinct` gives nominal type safety with zero runtime overhead.
+- **`StringView` as a `ref struct` (`E0207`) and no `String + String`.** Borrowing text views cannot
+  silently escape into long-lived structs without `ref struct` tracking, and forbidding `+` on heap
+  `String`s avoids accidental $O(n^2)$ allocation chains in loops.
+- **Left-to-right evaluation everywhere.** Eliminates C/C++ unspecified-order bugs when expressions mutate
+  state or call functions inside arguments and `$"..."` holes.
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Agni |
+|---|---|---|---|
+| Type alias vs newtype | `typedef` / `using` (alias only) | `type` (alias) / `struct Id(u64);` | `type` (alias) / `distinct Id: u64;` |
+| Implicit integer widening | Usual arithmetic conversions (can flip sign!) | None (`as` everywhere) | Lossless only (`u8`->`i16`, `i32`->`i64`, `u32`->`usize`) |
+| `as` cast semantics | Truncates / UB if float out of range | Truncates / saturates float->int | Checked (`P0004` panic on overflow/NaN; `E0501` if const) |
+| Same-width bit reinterpret | `memcpy` / `std::bit_cast` | `cast_signed` / `to_bits` | `.cast_signed()`, `.cast_unsigned()`, `.to_bits()`, `from_bits` |
+| Integer overflow | Signed: UB; Unsigned: wrap | Debug: panic; Release: wrap | Always panic `P0001` (`+%`/`-%`/`*%` to wrap) |
+| Character type | `char` (1 byte, signedness impl-defined) | `char` (4-byte Unicode scalar) | `char` (4-byte Unicode scalar; `b'x'` is `u8`) |
+| String slice / owned | `std::string_view` / `std::string` | `&str` / `String` | `StringView` (`ref struct`) / `String` |
+| Evaluation order | Mostly unspecified | Left-to-right | Left-to-right everywhere |
+
+## Watch-outs
+
+- **Mixed signed/unsigned operands depend on expected type.** Because `u32` and `i32` neither widen to
+  the other, `let s = a + b;` fails with `E0102`. Yet `fn f(): i64 { return a + b; }` succeeds because
+  both `u32` and `i32` widen implicitly into the expected `i64` result:
+
+```crux expect-error=E0102
+module types::mixed_sign_no_ctx;
+
+fn main(): i64 {
+    let a: u32 = 1;
+    let b: i32 = 2;
+    let sum = a + b;
+    return sum;
+}
+```
+
+- **Unary `-` on unsigned integers traps on any non-zero value (`P0001`).** `-x` on a `u8` evaluates as
+  `0 - x` and panics at runtime unless `x == 0`; use `-% x` when two's-complement negation is wanted.
+  Likewise, negating the minimum signed value (`-(-128 as i8)`) is `E0501` when constant and `P0001` at
+  runtime:
+
+```crux run expect-panic="integer overflow"
+module types::unary_neg_unsigned_trap;
+
+fn main(): u8 {
+    let x: u8 = 1;
+    return -x;
+}
+```
+
+- **Chained equality is `E0004` too, not just `<`/`>`.** Writing `a == b == true` triggers `E0004`;
+  parenthesize `(a == b) == true` or use `&&`.
+- **Interpolation limits (`E0901`, `E0125`).** `$"..."` rejects 128-bit integer holes (`i128` / `u128`)
+  and `E` / `e` / `G` float specifiers with `E0901`; alignment and precision widths are capped at
+  `999999999` (`E0125`). Note also that `Buffer.try_write($"...")` still runs every hole left-to-right
+  once even if an earlier hole overflowed the buffer (`FormatOverflow`).
+- **`StringView` is a `ref struct` (`E0207`).** Plain `struct` fields and globals cannot store a
+  `StringView`, `CStr`, or `WStr`; mark the enclosing wrapper `ref struct` or store an owned `String`.
+- **Lint catches both extra and risky `as` casts (`W0921`, `W0925`).** Under `--lint`, an `as T` that
+  merely widens an argument or return value emits `W0921`, while narrowing, sign-changing, float-to-int,
+  or pointer/integer `as` casts without an explanatory comment emit `W0925`.

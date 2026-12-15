@@ -2,14 +2,14 @@
 
     python -I tests/test_syntax_fixtures.py <cruxc> [--record]
 
-Each .cx under tests/syntax_fixtures/{lex,parse}/ is checked (`cruxc check <file> --format json`);
+Each .agni under tests/syntax_fixtures/{lex,parse}/ is checked (`cruxc check <file> --format json`);
 its status and every diagnostic's code and primary byte span must equal the line recorded in
 tests/syntax_fixtures/expected.txt:
 
     <rel path> <status> [<code>@<start>..<end> ...]
 
 The fixtures came from the retired two-frontend differential harness (scripts/frontend_diff.py),
-where the C++ and the Clynx lexer / parser had to agree on them; the record is that agreed result.
+where the C++ and the Agni lexer / parser had to agree on them; the record is that agreed result.
 --record rewrites expected.txt (the commit says why).
 """
 import json
@@ -39,7 +39,7 @@ def main():
         print(__doc__, file=sys.stderr)
         return 2
     cruxc = sys.argv[1]
-    files = sorted(p for p in HERE.rglob("*.cx"))
+    files = sorted(p for p in HERE.rglob("*.agni"))
     got = {p.relative_to(HERE).as_posix(): verdict(cruxc, p) for p in files}
     if len(sys.argv) == 3:
         EXPECTED.write_text("".join(f"{rel} {v}\n" for rel, v in got.items()), encoding="utf-8",

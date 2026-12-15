@@ -272,7 +272,7 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     f = Failures()
-    race_source, clean_source, cache = work / "race.cx", work / "clean.cx", work / "cache"
+    race_source, clean_source, cache = work / "race.agni", work / "clean.agni", work / "cache"
     race_source.write_text(RACE, encoding="utf-8")
     clean_source.write_text(CLEAN, encoding="utf-8")
     caps = json.loads(cruxc_run(cruxc, "capabilities").stdout)

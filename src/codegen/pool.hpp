@@ -75,7 +75,7 @@ size_t available_cpus();
 // Physical CPU cores on this host (fallback to available_cpus() if unknown); at least 1.
 size_t physical_cpus();
 // Headroom-aware default worker count for general pools (hashing, verification, frontend),
-// respecting CLYNX_JOBS / CRUX_JOBS and OS CPU affinity; at least 1, at most `count` (or 1 if 0).
+// respecting AGNI_JOBS / CRUX_JOBS and OS CPU affinity; at least 1, at most `count` (or 1 if 0).
 size_t default_workers(size_t count);
 // Headroom-aware default worker count for codegen and linking at `opt_level` (`explicit_jobs` > 0
 // overrides the default); caps O0 at 10 and O1..O3 at min(physical_cpus(), headroom_budget())
@@ -83,7 +83,7 @@ size_t default_workers(size_t count);
 size_t default_codegen_workers(size_t count, int opt_level, size_t explicit_jobs = 0);
 // P2 b3: worker count for the parallel frontend (the loader's prefetch waves) for count items.
 // cruxc `-j N` sets the cap (set_frontend_jobs; 0 = headroom-aware default_workers);
-// CLYNX_FRONTEND_THREADS / CRUX_FRONTEND_THREADS=N overrides it, so 1 runs the serial frontend.
+// AGNI_FRONTEND_THREADS / CRUX_FRONTEND_THREADS=N overrides it, so 1 runs the serial frontend.
 void set_frontend_jobs(size_t jobs);
 size_t frontend_workers(size_t count);
 } // namespace crux

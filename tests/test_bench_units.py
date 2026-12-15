@@ -563,8 +563,8 @@ class CruxEnvTests(unittest.TestCase):
         plain = baseline.env()
         self.assertNotIn("CRUX_INTERNAL_SLOW_LLVM_IR_MS", plain, "the baseline gets no extra env")
         self.assertEqual(plain.get("PATH"), os.environ.get("PATH"), "the baseline inherits the environment")
-        self.assertEqual({k: plain[k] for k in ("CLYNX_STD_CACHE", "CLYNX_DAEMON") if k in plain},
-                         {k: env[k] for k in ("CLYNX_STD_CACHE", "CLYNX_DAEMON") if k in env},
+        self.assertEqual({k: plain[k] for k in ("AGNI_STD_CACHE", "AGNI_DAEMON") if k in plain},
+                         {k: env[k] for k in ("AGNI_STD_CACHE", "AGNI_DAEMON") if k in env},
                          "both sides pin the same build environment")
         self.assertEqual(candidate.describe()["extra_env"], {"CRUX_INTERNAL_SLOW_LLVM_IR_MS": "5"})
         self.assertNotIn("extra_env", baseline.describe())

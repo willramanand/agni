@@ -1,10 +1,10 @@
-# Clynx Package Registry (`pkg.willram.dev`)
+# Agni Package Registry (`pkg.agnilang.org`)
 
-Cloudflare Worker control plane and web UI for the official Clynx package registry.
+Cloudflare Worker control plane and web UI for the official Agni package registry.
 
-- **Control plane & API (`https://pkg.willram.dev`)**: Cloudflare Worker built with **Hono** and **Drizzle ORM** over **Cloudflare D1** (SQLite metadata, users, tokens, rate limits, audit log) and **Cloudflare R2** (`clynx-pkg-static`).
-- **Static index & archives (`https://static.pkg.willram.dev`)**: R2 bucket serving Cargo-style sparse NDJSON indexes (`index/...`) and immutable `.tar.gz` archives (`archives/...`) directly off the read path.
-- **Web UI (`web/`)**: **React 19** SPA (Vite, Tailwind CSS, React Router 7, TanStack Query, Clynx Design System) built into `web/dist/` and served via Cloudflare Workers Static Assets (`ASSETS` binding, `run_worker_first = true`).
+- **Control plane & API (`https://pkg.agnilang.org`)**: Cloudflare Worker built with **Hono** and **Drizzle ORM** over **Cloudflare D1** (SQLite metadata, users, tokens, rate limits, audit log) and **Cloudflare R2** (`agni-pkg-static`).
+- **Static index & archives (`https://static.pkg.agnilang.org`)**: R2 bucket serving Cargo-style sparse NDJSON indexes (`index/...`) and immutable `.tar.gz` archives (`archives/...`) directly off the read path.
+- **Web UI (`web/`)**: **React 19** SPA (Vite, Tailwind CSS, React Router 7, TanStack Query, Agni Design System) built into `web/dist/` and served via Cloudflare Workers Static Assets (`ASSETS` binding, `run_worker_first = true`).
 
 Architecture spec: [docs/architecture/package-registry.md](../docs/architecture/package-registry.md).
 
@@ -28,7 +28,7 @@ npm --prefix web install
 Apply local D1 migrations before running locally:
 
 ```bash
-npx wrangler d1 migrations apply clynx-registry --local
+npx wrangler d1 migrations apply agni-registry --local
 ```
 
 ## Local Development
@@ -43,7 +43,7 @@ npm run dev
 npm --prefix web run dev
 ```
 
-For local CLI integration testing against `http://127.0.0.1:8787`, set `CLYNX_ALLOW_INSECURE_REGISTRY=1` when running `clynx`.
+For local CLI integration testing against `http://127.0.0.1:8787`, set `AGNI_ALLOW_INSECURE_REGISTRY=1` when running `agni`.
 
 ## Testing & Typecheck
 
@@ -67,8 +67,8 @@ Schema definitions live in `src/schema.ts` and SQL migrations in `migrations/`.
 npx drizzle-kit generate
 
 # Apply migrations locally or to production D1
-npx wrangler d1 migrations apply clynx-registry --local
-npx wrangler d1 migrations apply clynx-registry --remote
+npx wrangler d1 migrations apply agni-registry --local
+npx wrangler d1 migrations apply agni-registry --remote
 ```
 
 ## Required Worker Secrets
@@ -78,7 +78,7 @@ Configure production secrets via `npx wrangler secret put <NAME>`:
 - `GITHUB_CLIENT_ID` — GitHub OAuth App client ID (`read:user` scope)
 - `GITHUB_CLIENT_SECRET` — GitHub OAuth App client secret
 - `COOKIE_SECRET` — HMAC secret for browser session cookies
-- `CF_CACHE_PURGE_TOKEN` — (optional) Cloudflare API token for purging updated sparse index entries on `static.pkg.willram.dev`
+- `CF_CACHE_PURGE_TOKEN` — (optional) Cloudflare API token for purging updated sparse index entries on `static.pkg.agnilang.org`
 
 ## Deployment
 
@@ -86,6 +86,6 @@ Build the SPA first so `web/dist/` is up to date for Cloudflare Workers Static A
 
 ```bash
 npm --prefix web run build
-npx wrangler d1 migrations apply clynx-registry --remote
+npx wrangler d1 migrations apply agni-registry --remote
 npx wrangler deploy
 ```

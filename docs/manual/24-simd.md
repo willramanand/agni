@@ -5,6 +5,67 @@ type; `1 <= N <= 64`, else E0850). It needs no import, like `Slice<T>`; `std::si
 names the same type. Every `TxN` whose lanes fill 64, 128, 256 or 512 bits is an alias:
 `f32x4`, `u8x16`, `i64x8`, `f16x4`, ...
 
+## Mental model: data-parallel lanes, masks, and hardware registers
+
+Normally a CPU executes **one operation on one value** at a time (scalar code): adding two 4-element
+arrays takes 4 additions. **SIMD (Single Instruction, Multiple Data)** packs `N` elements into one
+wide vector register (128-bit SSE/NEON, 256-bit AVX2, 512-bit AVX-512) and performs the addition on
+all `N` lanes in a **single instruction**.
+
+- **Lanes (`Simd<T, N>`):** think of `f32x4` as a fixed-width arithmetic register of 4 `f32` lanes.
+  Operators (`+`, `*`, `<<`) act independently across matching lane indices `0..N-1`.
+- **Masks and branchless `select`:** vector registers cannot take a separate `if/else` branch per
+  lane. Instead, comparisons like `a.lanes_gt(b)` return a **mask** (`Simd<iK, N>` where `K` is the
+  bit width of `T`): each true lane is all-ones (`-1`), and each false lane is `0`. Passing that mask
+  to `mask.select(on_true, on_false)` blends both vectors lane-by-lane without branching.
+- **Horizontal vs. vertical:** lane-wise ops (`+`, `min`, `mul_add`) stay fast and parallel
+  (vertical). Reductions (`reduce_add`, `reduce_min`, `any`, `all`) collapse `N` lanes down to 1
+  scalar (horizontal), so do them once at the end of a loop rather than inside the inner loop.
+- **Three layers in Crux:**
+  1. **Portable `Simd<T, N>`:** architecture-independent vectors (`1 <= N <= 64`) that LLVM compiles
+     to SSE/AVX/NEON (or splits/scalarizes cleanly when `N` exceeds one register).
+  2. **Vendor intrinsics (`std::arch::x86_64`, `std::arch::aarch64`):** exact Intel/ARM instructions,
+     statically gated by `arch::has_feature(...)` or `@codegen::target_feature(...)` (`E0851`).
+  3. **Graphics math (`std::math::linalg`):** `Vec2`, `Vec3`, `Vec3A`, `Vec4`, `Quat`, `Mat3`, `Mat4`
+     built on top with deterministic IEEE arithmetic (no FMA differences across targets).
+
+```text
+  a: [ 1.0,  2.0,  3.0,  4.0 ]
+  b: [ 0.5,  0.5,  0.5,  0.5 ]
+  a > 2.0  ──▶ mask: [ 0, 0, -1, -1 ]
+  mask.select(a, b) ──▶ [ 0.5, 0.5, 3.0, 4.0 ]
+```
+
+## Why this design
+
+- **Portable `Simd<T, N>` with strict scalar semantics.** C's GCC/Clang vector extensions leave
+  signed overflow as UB and let `a == b` silently produce a mask vector in one dialect or a bool in
+  another. Crux rejects `==` and `<` on `Simd` (`E0102`) in favor of explicit `lanes_eq` / `lanes_lt`,
+  applies Crux's checked (`+ - *`) vs. wrapping (`+% -% *%`) rules to every lane, forbids implicit
+  scalar widening (`f64` cannot silently broadcast into `f32x4`), and executes float `reduce_add`
+  in deterministic left-to-right IEEE order (no silent `-ffast-math` reassociation).
+- **Static feature-guard verification (`E0851`).** In C/C++, calling `_mm256_fmadd_ps` without a
+  runtime CPUID guard compiles cleanly and crashes with `SIGILL` on older machines. Crux proves
+  feature availability statically across `if (arch::has_feature("..."))` guards, early returns, and
+  `@codegen::target_feature(...)` functions, turning `SIGILL` crashes into compile-time `E0851`
+  errors while honoring `CRUX_CPU_FEATURES=-avx2,-fma` for testing fallback paths.
+- **C-ABI vector layout (`vector_size`).** Power-of-two `Simd<T, N>` types match clang's `__m128` /
+  `float32x4_t` ABI alignment (`align == size`), while non-power-of-two vectors like `Simd<f32, 3>`
+  are visibly flagged non-`Plain` (tail padding) and rejected in `@layout::gpu` (`E0841`) so CPU/GPU
+  buffer mismatches are caught at compile time.
+
+## Coming from C / C++ / Rust
+
+| Concept | C (Clang `vector_size` / intrinsics) | C++ (`std::experimental::simd`) | Rust (`std::simd` / `std::arch`) | Crux (`Simd<T, N>` / `std::arch`) |
+|---|---|---|---|---|
+| Portable vector type | `typedef float f32x4 __attribute__((vector_size(16)))` | `std::experimental::fixed_size_simd<float, 4>` | `Simd<f32, 4>` (nightly) | `Simd<f32, 4>` / `f32x4` (builtin) |
+| Lane range | power-of-two (dialect rules) | implementation-defined | 1..=64 | `1 <= N <= 64` (`E0850` outside) |
+| Unaligned slice load/store | `memcpy` or `_mm_loadu_ps` (`unsafe`) | `copy_from` / `copy_to` | `Simd::from_slice` | `f32x4.load(xs, i)` / `v.store(ys, i)` (bounds-checked `P0006`) |
+| Integer overflow | UB (signed) / wraps (unsigned) | wraps | wraps (`+`) | traps `P0001` (`+ - *`); wraps (`+% -% *%`) |
+| Vector equality | `a == b` returns mask vector | `a == b` returns mask | `a.simd_eq(b)` | `a.lanes_eq(b)` (`==` is `E0102`) |
+| Runtime CPU feature guard | manual `if` (no compiler check -> `SIGILL`) | manual | `is_x86_feature_detected!` + `unsafe` | `arch::has_feature(...)` checked by compiler (`E0851`) |
+| Vendor intrinsics | `<immintrin.h>` / `<arm_neon.h>` | same | `std::arch::{x86_64, aarch64}` (`unsafe`) | `std::arch::{x86_64, aarch64}` (safe except pointer ops!) |
+
 ```crux run expect-exit=0
 module simd::tour;
 
@@ -323,3 +384,63 @@ The same jobs in Crux, Rust [glam](https://docs.rs/glam) and Go
 | compare floats | `a.abs_diff_eq(b, 1e-6)` | `a.abs_diff_eq(b, 1e-6)` | `a.ApproxEqualThreshold(b, 1e-6)` |
 | GPU vec3 member | `@layout::vec` `Vec3` field | `Vec3A` or manual padding (crevice / encase) | manual padding |
 | double precision | `DVec3` / `DMat4` | `DVec3` / `DMat4` | `mgl64` package |
+
+## Counter-intuitive behavior and watch-outs
+
+1. **Integer SIMD `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, and `.abs()` trap on *any* overflowing lane.**
+   Even though hardware SIMD `PADDD` wraps silently, Crux checks every lane so `u8x16` addition
+   with `+` traps `P0001` if any single lane overflows `255`, and `i32x4.abs()` traps `P0001` if any
+   lane holds `i32::MIN`. Use `+%`, `-%`, `*%` whenever wraparound semantics are intended (hashes,
+   pixel blending, bit-twiddling).
+
+2. **`Simd<T, 3>` and `Simd<T, 5>` are NOT `Plain` (`E0832`) and fail `@layout::gpu` (`E0841`).**
+   Non-power-of-two lane counts allocate a next-power-of-two footprint (`Simd<f32, 3>` = 16 bytes,
+   align 16) with 4 bytes of uninitialized tail padding. Consequently `memory::bitcast` rejects them
+   (`E0832`), and GPU shader blocks require `@layout::vec` on a 12-byte `Vec3` / `f32[3]` instead.
+
+3. **Scalar broadcasts forbid implicit widening (`E0102`), and `==` / `<` are rejected (`E0102`).**
+   `v * 2.0` works because `2.0` is an untyped float literal that adopts `f32`, whereas `v * d` with
+   `d: f64` on `f32x4` fails with `E0102`. Also `2 << v` (scalar shifted by a vector) is rejected
+   (`E0102`), whereas `v << 2` broadcasts `2`. And `a == b` fails (`E0102`): write `a.lanes_eq(b).all()`.
+
+```crux expect-error=E0102
+module simd::no_eq;
+
+fn same(a: f32x4, b: f32x4): bool {
+    return a == b;
+}
+
+fn main() {}
+```
+
+4. **Feature guards must appear directly in `if (arch::has_feature("..."))` (`E0851`).** Storing
+   `let ok = arch::has_feature("avx2");` into a local `bool` erases the compiler's static guard
+   proof, causing `E0851` inside `if (ok)`. Only `&&` chains of `arch::has_feature(...)`, `!` / `||`
+   early-exit guards, `@codegen::target_feature` functions, profile features, or `unsafe { }`
+   satisfy `E0851`.
+
+```crux expect-error=E0851
+module simd::unguarded_avx;
+
+import std::arch::x86_64;
+
+fn two(): x86_64::M256 {
+    return x86_64::_mm256_set1_ps(2.0);
+}
+
+fn main() {}
+```
+
+5. **`type V3 = Simd<f32, 3>;` is needed for static `splat`/`from_array`/`load` on non-`TxN` sizes.**
+   While `f32x4.splat(1.0)` works directly on every built-in `TxN` alias, non-power-of-two `Simd<f32, 3>`
+   has no built-in `TxN` alias — define `type Vec3Simd = Simd<f32, 3>;` and call `Vec3Simd.splat(...)`
+   or use an array literal `[1.0, 2.0, 3.0]` with a type annotation.
+
+6. **Valid `Simd` lane types exclude `bool`, `char`, and structs (`E0850`).** Only integer types,
+   floats (`f32`, `f64`), `f16`, and `bf16` with `1 <= N <= 64` are allowed (`E0850`). Masks use
+   signed integer vectors (`Simd<i32, 4>`, etc.) whose sign bit encodes true/false.
+
+7. **Unaligned `load`/`store` still bounds-check the full `[i .. i + N]` window (`P0006`).**
+   `f32x4.load(slice, i)` does not require 16-byte pointer alignment, but `i + 4 <= slice.len()`
+   is checked at runtime and traps `P0006` if the slice ends early. Keep scalar tail loops for the
+   final `len % N` elements!

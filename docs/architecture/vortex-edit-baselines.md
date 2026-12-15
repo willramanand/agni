@@ -79,7 +79,7 @@ cmake --build <build> -j3 --target cruxc crux
 
 Use the Release build of `crux` with its matching `cruxc`. Run the
 following command from the source tree with a fresh work directory and
-a private directory in `CLYNX_STD_CACHE` for each pass. Seed 1 generates
+a private directory in `AGNI_STD_CACHE` for each pass. Seed 1 generates
 1,500 modules across 12 packages and 772,801 lines. The benchmark checks
 each exit against its evaluator, restores the source and builds the base
 again after each edit.
@@ -91,9 +91,9 @@ python -I scripts/benchmark_builds.py --shape vortex --tools crux --opts O0
   --check --crux-arg=--debug=<level>
 ```
 
-For development set `CLYNX_DAEMON=off` and use `full`. For the resident
-profile set `CLYNX_DAEMON=1`, use `none`, give the server a unique
-`CLYNX_DAEMON_ID` and set `CLYNX_DAEMON_MAX_RSS_MIB=8192`. Start
+For development set `AGNI_DAEMON=off` and use `full`. For the resident
+profile set `AGNI_DAEMON=1`, use `none`, give the server a unique
+`AGNI_DAEMON_ID` and set `AGNI_DAEMON_MAX_RSS_MIB=8192`. Start
 `cruxc --daemon-serve` separately before the resident run so the Windows
 benchmark job cannot terminate it between requests. Repeat each profile
 with `--samples 1 --crux-counters` for the work counts. The server handled

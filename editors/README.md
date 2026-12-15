@@ -1,27 +1,27 @@
-# Clynx (formerly Crux) editor support
+# Agni (formerly Crux) editor support
 
 The [first editor milestones](../docs/history.md#crux_editor_tooling_requirements) introduced highlighting,
-bracket matching and indentation for Clynx (`.cx`). The grammars never decide whether code is
+bracket matching and indentation for Agni (`.agni`). The grammars never decide whether code is
 valid and contain no formatting or analysis logic. Language intelligence comes from the language
-server `clynx lsp` (with legacy `crux lsp` fallback), which both extensions start from PATH.
+server `agni lsp` (with legacy `crux lsp` fallback), which both extensions start from PATH.
 
 | Directory | What |
 | --- | --- |
 | `tree-sitter-crux/` | Tree-sitter grammar (error-tolerant), corpus tests, standard queries. Used by Zed; reusable by Neovim, Helix and others. |
-| `zed/` | Zed extension: language config, Zed queries, Rust wasm shim that starts `crux lsp`. |
-| `vscode/` | VS Code extension: TextMate grammar, language configuration, `vscode-languageclient` shim that starts `crux lsp`. |
+| `zed/` | Zed extension: language config, Zed queries, Rust wasm shim that starts `agni lsp`. |
+| `vscode/` | VS Code extension: TextMate grammar, language configuration, `vscode-languageclient` shim that starts `agni lsp`. |
 
 ## Install
 
 ### Zed
 
-1. Put the `crux` toolchain on PATH (`crux lsp` must start from a shell in the project).
+1. Put the `agni` toolchain on PATH (`agni lsp` must start from a shell in the project).
 2. In `zed/extension.toml`, point `[grammars.crux] repository` at your clone as a `file://`
    URL. Keep `rev`.
 3. Check the pinned commit exists in that clone: `git cat-file -t <rev>` prints `commit`.
 4. Command palette -> `zed: install dev extension` -> select `editors/zed`. Zed clones the
    grammar at `rev`, compiles it to wasm and builds the Rust shim.
-5. Open a `.cx` file; the status bar language says `Crux`. Errors: `zed: open log`.
+5. Open a `.agni` file; the status bar language says `Agni`. Errors: `zed: open log`.
 
 Grammar `rev` rule: `rev` is a commit on `main` that contains the current
 `editors/tree-sitter-crux`. After any grammar change, commit the grammar, then bump `rev` to
@@ -40,8 +40,8 @@ bump. Details:
 ```sh
 cd editors/vscode
 npm ci
-npm run package                      # builds crux.vsix
-code --install-extension crux.vsix
+npm run package                      # builds agni.vsix
+code --install-extension agni.vsix
 ```
 
 Details, including a development host and Restricted Mode behaviour:
@@ -49,19 +49,19 @@ Details, including a development host and Restricted Mode behaviour:
 
 ## What works now
 
-Language server (both editors, `crux lsp`): diagnostics while typing (several per file,
+Language server (both editors, `agni lsp`): diagnostics while typing (several per file,
 syntax errors included), hover with `///` docs, go to definition, completion (scope,
 members, `module::`, variants, every type slot, call snippets), signature help, document
-symbols, folding, smart select (selection ranges), formatting (`crux fmt` rules). Since R3c:
+symbols, folding, smart select (selection ranges), formatting (`agni fmt` rules). Since R3c:
 find references, document highlight, workspace symbols, rename (refused outside the
 workspace folders), semantic tokens, inlay hints (types, parameter names, borrow sources;
-settings `crux.inlayHints.*`), quick fixes (fill match arms, import, `let` -> `var`, make
+settings `agni.inlayHints.*`), quick fixes (fill match arms, import, `let` -> `var`, make
 `pub`, `from NAME`), auto-import completion and call hierarchy. Package names appear by name,
 never as internal ids. See the [language server bounds](../src/lsp/bounds.hpp).
 
 Grammars:
 
-- `.cx` file association, syntax highlighting for current and planned syntax (modules,
+- `.agni` file association, syntax highlighting for current and planned syntax (modules,
   imports, `fn ... fails E`, `from` borrow clauses, structs, enums and `.variant` patterns,
   `match`, `if let`, ownership and reference types, optionals, `T*`, `T[N]` (constant length
   expressions), `[value; count]`, `type` aliases, `Slice<T>` / `SliceMut<T>`, generics,
@@ -74,8 +74,8 @@ Grammars:
 ## Pending
 
 - Manual verification in Zed and VS Code beyond automated protocol tests.
-- No download or auto-update of the server: both extensions look for `crux` on PATH (VS Code:
-  setting `crux.server.path`), warn once when it is missing or exits, and keep syntax
+- No download or auto-update of the server: both extensions look for `agni` on PATH (VS Code:
+  setting `agni.server.path`), warn once when it is missing or exits, and keep syntax
   features working.
 - Marketplace / extension-registry publishing, and a public git URL for the Zed grammar.
 

@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/toml.cx` and submodules under `stdlib/std/toml/`.
+Scope: `stdlib/std/toml.agni` and submodules under `stdlib/std/toml/`.
 Follows `std::serial`, `std::{csv,xml,json}` idioms (`fails`/`try`, `ref struct`
 borrows, `<ref T: Text>` string parameters, `std::io::Write` streaming, `Eq` + `fmt::Describe` +
 `ErrorKind.class(): serial::ErrorClass` errors, `serial::Limits`, compile-time `meta` + `const for`
@@ -13,13 +13,13 @@ typed struct codecs, and `Layer: coll` pay-for-what-you-use with zero OS, networ
 ## 1. Module Structure
 
 ```
-stdlib/std/toml.cx             # std::toml facade
-stdlib/std/toml/error.cx       # ErrorKind, Error, Options (holding serial::Limits) (Layer: core)
-stdlib/std/toml/value.cx       # Date, Time, DateTime, ValueKind, Value, TableEntry, Table, TableIter (Layer: coll)
-stdlib/std/toml/document.cx    # Document, Document.{to_string, write_to, root, get, get_path} (Layer: coll)
-stdlib/std/toml/parser.cx      # TOML v1.0.0 parser: parse, parse_bytes, parse_with (Layer: coll)
-stdlib/std/toml/writer.cx      # TOML serializer: write_document, table/value formatting (Layer: coll)
-stdlib/std/toml/typed.cx       # meta-driven Decode/Encode, @toml::Rename + @serial::{Skip, Default, Rename, DenyUnknown}, decode<T>, encode<T>, encode_enum<E> (Layer: coll)
+stdlib/std/toml.agni             # std::toml facade
+stdlib/std/toml/error.agni       # ErrorKind, Error, Options (holding serial::Limits) (Layer: core)
+stdlib/std/toml/value.agni       # Date, Time, DateTime, ValueKind, Value, TableEntry, Table, TableIter (Layer: coll)
+stdlib/std/toml/document.agni    # Document, Document.{to_string, write_to, root, get, get_path} (Layer: coll)
+stdlib/std/toml/parser.agni      # TOML v1.0.0 parser: parse, parse_bytes, parse_with (Layer: coll)
+stdlib/std/toml/writer.agni      # TOML serializer: write_document, table/value formatting (Layer: coll)
+stdlib/std/toml/typed.agni       # meta-driven Decode/Encode, @toml::Rename + @serial::{Skip, Default, Rename, DenyUnknown}, decode<T>, encode<T>, encode_enum<E> (Layer: coll)
 ```
 
 `std::toml` imports only `std::collection`, `std::fmt`, `std::hash::SipHash13`,
@@ -282,7 +282,7 @@ struct Manifest impl toml::Decode, toml::Encode {
     pub package: Package;
 }
 
-// 1-line typed decode & encode (clynx.toml-style manifest)
+// 1-line typed decode & encode (agni.toml-style manifest)
 let manifest = try toml::decode<Manifest>("[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
 let text     = try toml::encode(&manifest);
 
@@ -295,7 +295,7 @@ let port = doc.get_path("server.port");
 
 ## 8. Cross-Platform & Benchmark Targets
 
-- **Cross-platform**: Pure Clynx code in `Layer: core`/`coll`; identical behavior on Windows and
+- **Cross-platform**: Pure Agni code in `Layer: core`/`coll`; identical behavior on Windows and
   Linux over UTF-8 inputs with `\n` or `\r\n` line endings.
 - **Benchmark results** (Release `--release --opt-level=2` using `std::time::Instant` on Windows x64,
   300 iterations over a 34,465-byte multi-section manifest with 400 `[[targets]]` tables, 9.86 MiB total):

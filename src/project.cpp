@@ -96,17 +96,17 @@ bool occupied(const fs::path& path) {
     return true;
 }
 std::optional<fs::path> manifest_in(const fs::path& directory) {
-    std::error_code err_clynx, err_crux;
-    fs::path clynx = directory / "clynx.toml";
+    std::error_code err_agni, err_crux;
+    fs::path agni = directory / "agni.toml";
     fs::path crux = directory / "crux.toml";
-    const bool has_clynx = fs::is_regular_file(clynx, err_clynx);
+    const bool has_agni = fs::is_regular_file(agni, err_agni);
     const bool has_crux = fs::is_regular_file(crux, err_crux);
-    if (has_clynx && has_crux) {
-        fail("PKG0001", "found both clynx.toml and crux.toml in " + directory.string() +
+    if (has_agni && has_crux) {
+        fail("PKG0001", "found both agni.toml and crux.toml in " + directory.string() +
                             "; remove crux.toml or finish migrating");
     }
-    if (has_clynx) {
-        return clynx;
+    if (has_agni) {
+        return agni;
     }
     if (has_crux) {
         return crux;
@@ -115,13 +115,13 @@ std::optional<fs::path> manifest_in(const fs::path& directory) {
 }
 // A directory holding a manifest entry, a dangling symlink included, is its own package.
 bool has_manifest(const fs::path& directory) {
-    return occupied(directory / "clynx.toml") || occupied(directory / "crux.toml");
+    return occupied(directory / "agni.toml") || occupied(directory / "crux.toml");
 }
 fs::path required_manifest_in(const fs::path& directory) {
     if (auto found = manifest_in(directory)) {
         return *found;
     }
-    return directory / "clynx.toml";
+    return directory / "agni.toml";
 }
 std::string normalize_lf(std::string_view value) {
     std::string out;
@@ -237,7 +237,7 @@ bool c_import_identifier(std::string_view text) {
         })) {
         return false;
     }
-    // Segments become cache file names: a Windows device name (`nul.cx`, `com1.cx`) would
+    // Segments become cache file names: a Windows device name (`nul.agni`, `com1.agni`) would
     // write to the device, not a file.
     static const std::set<std::string> devices = {
         "con",  "prn",  "aux",  "nul",  "com1", "com2", "com3", "com4", "com5", "com6", "com7",
@@ -347,9 +347,9 @@ fs::path resolve_build_path(const fs::path& root, const std::string& raw, const 
     if (!raw.starts_with("${")) {
         return resolve_relative_manifest_path(
             root, raw, where, false, true,
-            where + " in " + std::string(is_clynx_project(root) ? "clynx.toml" : "crux.toml") +
+            where + " in " + std::string(is_agni_project(root) ? "agni.toml" : "crux.toml") +
                 " must be a relative path or ${ENV_VAR}/...; use --build-dir / "
-                "--copy-to or CLYNX_BUILD_DIR for absolute paths");
+                "--copy-to or AGNI_BUILD_DIR for absolute paths");
     }
     fs::path base;
     auto path = resolve_env_manifest_path(raw, where, base, false);
@@ -436,7 +436,7 @@ std::map<std::string, CImport> c_imports(const toml::node& node, const fs::path&
     for (const auto& [key, value] : *tables) {
         const std::string name(key.str());
         if (!c_import_identifier(name)) {
-            fail("PKG0001", "[c-import.*] names are ASCII identifiers that are not Clynx "
+            fail("PKG0001", "[c-import.*] names are ASCII identifiers that are not Agni "
                             "reserved words or device names");
         }
         const std::string where = "[c-import." + name + "]";
@@ -501,7 +501,7 @@ std::map<std::string, CImport> c_imports(const toml::node& node, const fs::path&
                                             "by :: (like vk::raw)");
                 }
                 if (segments.front() == "std" || segments.front() == "crux" ||
-                    segments.front() == "clynx") {
+                    segments.front() == "agni") {
                     fail("PKG0001", where + " module must not start with the reserved root " +
                                         segments.front());
                 }
@@ -646,7 +646,7 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
         }
         if (!c_import_identifier(alias)) {
             fail("PKG0001", where + " derived header alias '" + shown_key(alias) +
-                                "' is not a valid Clynx identifier");
+                                "' is not a valid Agni identifier");
         }
         return alias;
     };
@@ -769,7 +769,7 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
                     for (const auto& [hk, hv] : *htbl) {
                         const std::string alias(hk.str());
                         if (!c_import_identifier(alias)) {
-                            fail("PKG0001", where + " headers alias must be a Clynx identifier");
+                            fail("PKG0001", where + " headers alias must be an Agni identifier");
                         }
                         const auto h = text_of(hv, where + " headers." + alias);
                         check_header_spec(h, where + " headers." + alias);
@@ -789,7 +789,7 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
                     !std::all_of(segs.begin(), segs.end(), c_import_identifier)) {
                     fail("PKG0001", where + " module must be identifiers joined by ::");
                 }
-                if (segs.front() == "std" || segs.front() == "crux" || segs.front() == "clynx") {
+                if (segs.front() == "std" || segs.front() == "crux" || segs.front() == "agni") {
                     fail("PKG0001", where + " module must not use reserved root");
                 }
                 out.module = mod;
@@ -983,8 +983,8 @@ std::map<std::string, CSource> c_sources_from_toml(const toml::node& node) {
                 cs.module = text_of(entry, where + " module");
                 const auto segs = c_import_segments(cs.module);
                 if (segs.empty() || !std::all_of(segs.begin(), segs.end(), c_import_identifier) ||
-                    segs.front() == "std" || segs.front() == "crux" || segs.front() == "clynx") {
-                    fail("PKG0001", where + " module must be valid Clynx identifier segments");
+                    segs.front() == "std" || segs.front() == "crux" || segs.front() == "agni") {
+                    fail("PKG0001", where + " module must be valid Agni identifier segments");
                 }
             } else if (k == "license") {
                 cs.license = text_of(entry, where + " license");
@@ -1488,8 +1488,12 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         contained(root, (*declaration)["source_root"].value_or(std::string{"src"}));
     std::string entry = (*declaration)["entry"].value_or(std::string{});
     if (entry.empty()) {
-        entry = "src/lib.cx";
+        entry = "src/lib.agni";
         for (const std::string stem : {"src/main", "src/lib"}) {
+            if (fs::is_regular_file(root / (stem + ".agni"))) {
+                entry = stem + ".agni";
+                break;
+            }
             if (fs::is_regular_file(root / (stem + ".cx"))) {
                 entry = stem + ".cx";
                 break;
@@ -1501,8 +1505,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
     if (!fs::is_regular_file(package.entry, entry_error)) {
         fail("PKG0002", "missing package entry: " + package.entry.string());
     }
-    if (package.entry.extension() != ".cx") {
-        fail("PKG0003", "package entries require .cx sources");
+    if (package.entry.extension() != ".agni" && package.entry.extension() != ".cx") {
+        fail("PKG0003", "package entries require .agni (or legacy .cx) sources");
     }
     if (data.contains("native")) {
         fail("PKG0901", "native recipes are being integrated; foreign-call/binding execution "
@@ -4088,15 +4092,15 @@ bool valid_alias(const std::string& value) {
 std::optional<fs::path> find_manifest_file(const fs::path& directory) {
     return manifest_in(directory);
 }
-bool is_clynx_project(const fs::path& directory) {
+bool is_agni_project(const fs::path& directory) {
     const auto found = manifest_in(directory);
-    return found && found->filename() == "clynx.toml";
+    return found && found->filename() == "agni.toml";
 }
 std::string state_dir_name(const fs::path& root) {
-    return is_clynx_project(root) ? ".clynx" : ".crux";
+    return is_agni_project(root) ? ".agni" : ".crux";
 }
 fs::path lock_path(const fs::path& scope_root) {
-    return scope_root / (is_clynx_project(scope_root) ? "clynx.lock" : "crux.lock");
+    return scope_root / (is_agni_project(scope_root) ? "agni.lock" : "crux.lock");
 }
 fs::path discover(const fs::path& start, fs::path* logical_out) {
     auto root = normalize_logical(start);
@@ -4105,9 +4109,9 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
     }
     if (fs::is_regular_file(root)) {
         const auto name = root.filename().string();
-        if (name != "clynx.toml" && name != "crux.toml") {
+        if (name != "agni.toml" && name != "crux.toml") {
             fail("PKG0001",
-                 "--manifest-path must name clynx.toml, crux.toml, or their containing directory");
+                 "--manifest-path must name agni.toml, crux.toml, or their containing directory");
         }
         root = root.parent_path();
     }
@@ -4119,7 +4123,7 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
             return fs::canonical(root);
         }
         if (root == root.parent_path()) {
-            fail("PKG0002", "no clynx.toml or crux.toml found; create a project with " +
+            fail("PKG0002", "no agni.toml or crux.toml found; create a project with " +
                                 std::string(invoked_brand_cli()) + " new NAME");
         }
         root = root.parent_path();
@@ -4152,7 +4156,8 @@ void collect_sources(const fs::path& directory, const fs::path* package_root,
             }
             continue;
         }
-        if (own == fs::file_type::regular && entry.path().extension() == ".cx") {
+        if (own == fs::file_type::regular &&
+            (entry.path().extension() == ".agni" || entry.path().extension() == ".cx")) {
             sources.insert(entry.path().lexically_normal());
         }
     }
@@ -4164,7 +4169,8 @@ std::vector<fs::path> package_sources(const fs::path& root) {
     for (const auto& directory : {package.source_root, root / "tests", root / "examples"}) {
         collect_sources(directory, &root, sources);
     }
-    if (fs::is_regular_file(package.entry) && package.entry.extension() == ".cx") {
+    if (fs::is_regular_file(package.entry) &&
+        (package.entry.extension() == ".agni" || package.entry.extension() == ".cx")) {
         sources.insert(package.entry.lexically_normal());
     }
     return {sources.begin(), sources.end()};
@@ -4241,7 +4247,7 @@ std::optional<Workspace> workspace_at(const fs::path& directory) {
         auto member = contained(workspace.root, *relative);
         const auto member_manifest = manifest_in(member);
         if (!member_manifest) {
-            fail("PKG0002", where + " has no clynx.toml or crux.toml");
+            fail("PKG0002", where + " has no agni.toml or crux.toml");
         }
         member = fs::canonical(member);
         if (!seen.insert(member).second) {
@@ -4593,7 +4599,7 @@ void member_view(Graph& graph, const fs::path& root, const LockScope& scope) {
 void refuse_virtual_root(const LockScope& scope, const fs::path& root, const char* command) {
     if (scope.workspace && scope.workspace->virtual_root && root == scope.workspace->root) {
         const std::string mname =
-            manifest_in(root) ? manifest_in(root)->filename().string() : std::string("clynx.toml");
+            manifest_in(root) ? manifest_in(root)->filename().string() : std::string("agni.toml");
         fail("PKG0001", std::string(command) +
                             " needs a package; run it in a workspace member (--manifest-path "
                             "MEMBER/" +
@@ -4625,10 +4631,10 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
     git_fetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = lock_scope(root, logical_root);
     const auto lock = lock_path(scope.root);
-    if (is_clynx_project(scope.root) && !fs::is_regular_file(lock) &&
+    if (is_agni_project(scope.root) && !fs::is_regular_file(lock) &&
         fs::is_regular_file(scope.root / "crux.lock") && (locked || !prepare)) {
-        fail("PKG0007", "missing clynx.lock (legacy crux.lock found); run clynx migrate or "
-                        "clynx fetch");
+        fail("PKG0007", "missing agni.lock (legacy crux.lock found); run agni migrate or "
+                        "agni fetch");
     }
     if (fs::is_regular_file(lock)) {
         auto data = document(lock);
@@ -4682,7 +4688,7 @@ fs::path c_import_output(const fs::path& root, const CImport& import) {
     if (segments.size() == 1) {
         path /= "lib";
     }
-    path += ".cx";
+    path += ".agni";
     return path;
 }
 std::string c_import_module_declaration(const CImport& import) {
@@ -4694,8 +4700,18 @@ fs::path c_import_vendored(const fs::path& root, const CImport& import) {
     for (const auto& segment : c_import_segments(import.module)) {
         path /= segment;
     }
-    path += ".cx";
-    return path;
+    auto agni_path = path;
+    agni_path += ".agni";
+    std::error_code ec;
+    if (fs::is_regular_file(agni_path, ec)) {
+        return agni_path;
+    }
+    auto cx_path = path;
+    cx_path += ".cx";
+    if (fs::is_regular_file(cx_path, ec)) {
+        return cx_path;
+    }
+    return agni_path;
 }
 bool c_import_is_vendored(const fs::path& root, const CImport& import) {
     std::error_code error;
@@ -4897,7 +4913,7 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
                 if (segments.size() == 1) {
                     output /= "lib";
                 }
-                output += ".cx";
+                output += ".agni";
             } else {
                 output = vendored ? c_import_vendored(owner.root, import)
                                   : c_import_output(owner.root, import);
@@ -7162,7 +7178,7 @@ std::string graph_json(const Graph& graph) {
     }
     return result + ']';
 }
-void create(const fs::path& destination, bool library, bool clynx_mode) {
+void create(const fs::path& destination, bool library, bool agni_mode) {
     if (fs::exists(destination)) {
         fail("PKG0003", "new project destination already exists: " + destination.string());
     }
@@ -7173,13 +7189,14 @@ void create(const fs::path& destination, bool library, bool clynx_mode) {
         })) {
         fail("PKG0001", "new project requires a directory name");
     }
-    const auto entry = library ? "src/lib.cx" : "src/main.cx";
+    const auto entry = agni_mode ? (library ? "src/lib.agni" : "src/main.agni")
+                                 : (library ? "src/lib.cx" : "src/main.cx");
     const auto manifest = text(toml::table{
         {"package", toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
-    write_file(destination / (clynx_mode ? "clynx.toml" : "crux.toml"), manifest);
+    write_file(destination / (agni_mode ? "agni.toml" : "crux.toml"), manifest);
     write_file(destination / entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
-    write_file(destination / ".gitignore", clynx_mode ? "/.clynx/\n" : "/.crux/\n");
+    write_file(destination / ".gitignore", agni_mode ? "/.agni/\n" : "/.crux/\n");
     resolve(fs::canonical(destination), false, true);
 }
 
@@ -7209,12 +7226,12 @@ MigrationReport migrate(const fs::path& root, bool dry_run) {
         std::string updated = read.text;
         bool changed = false;
         for (const auto& [from_pat, to_pat] :
-             {std::pair<std::string_view, std::string_view>{"/.crux/", "/.clynx/"},
-              std::pair<std::string_view, std::string_view>{".crux/", ".clynx/"},
-              std::pair<std::string_view, std::string_view>{"/.crux", "/.clynx"}}) {
+             {std::pair<std::string_view, std::string_view>{"/.crux/", "/.agni/"},
+              std::pair<std::string_view, std::string_view>{".crux/", ".agni/"},
+              std::pair<std::string_view, std::string_view>{"/.crux", "/.agni"}}) {
             size_t pos = 0;
             while ((pos = updated.find(from_pat, pos)) != std::string::npos) {
-                // Only replace the line/token if it isn't already `.clynx` or `.crux-fmt.toml`
+                // Only replace the line/token if it isn't already `.agni` or `.crux-fmt.toml`
                 if (updated.compare(pos, from_pat.size(), from_pat) == 0 &&
                     (pos + from_pat.size() >= updated.size() ||
                      updated[pos + from_pat.size()] == '\n' ||
@@ -7234,7 +7251,7 @@ MigrationReport migrate(const fs::path& root, bool dry_run) {
                 write_file(gi, updated);
             }
             report.steps.push_back({"update_gitignore", gi.string(), gi.string(),
-                                    "updated .gitignore /.crux -> /.clynx"});
+                                    "updated .gitignore /.crux -> /.agni"});
         }
     };
 
@@ -7254,27 +7271,27 @@ MigrationReport migrate(const fs::path& root, bool dry_run) {
     for (const auto& dir : directories) {
         std::error_code ec;
         const auto legacy_manifest = dir / "crux.toml";
-        const auto new_manifest = dir / "clynx.toml";
+        const auto new_manifest = dir / "agni.toml";
         const bool has_legacy_manifest = fs::is_regular_file(legacy_manifest, ec);
         const bool has_new_manifest = fs::is_regular_file(new_manifest, ec);
         if (has_legacy_manifest && has_new_manifest) {
-            fail("PKG0001", "both clynx.toml and crux.toml exist in " + dir.string() +
+            fail("PKG0001", "both agni.toml and crux.toml exist in " + dir.string() +
                                 "; remove crux.toml or resolve before migrating");
         }
         if (has_legacy_manifest) {
             rename_entry("rename_manifest", legacy_manifest, new_manifest,
-                         "crux.toml -> clynx.toml");
+                         "crux.toml -> agni.toml");
         }
 
         const auto legacy_lock = dir / "crux.lock";
-        const auto new_lock = dir / "clynx.lock";
+        const auto new_lock = dir / "agni.lock";
         const bool has_legacy_lock = fs::is_regular_file(legacy_lock, ec);
         const bool has_new_lock = fs::is_regular_file(new_lock, ec);
         if (has_legacy_lock && has_new_lock) {
             report.warnings.push_back("skipped lock rename in " + dir.string() +
-                                      ": both crux.lock and clynx.lock exist");
+                                      ": both crux.lock and agni.lock exist");
         } else if (has_legacy_lock) {
-            rename_entry("rename_lock", legacy_lock, new_lock, "crux.lock -> clynx.lock");
+            rename_entry("rename_lock", legacy_lock, new_lock, "crux.lock -> agni.lock");
             if (!dry_run && fs::is_regular_file(new_lock, ec)) {
                 const auto raw = read_bounded(new_lock, metadata_size_limit());
                 if (raw.status == BoundedRead::Ok && raw.text.find('\r') != std::string::npos) {
@@ -7284,14 +7301,14 @@ MigrationReport migrate(const fs::path& root, bool dry_run) {
         }
 
         const auto legacy_state = dir / ".crux";
-        const auto new_state = dir / ".clynx";
+        const auto new_state = dir / ".agni";
         const bool has_legacy_state = fs::exists(legacy_state, ec);
         const bool has_new_state = fs::exists(new_state, ec);
         if (has_legacy_state && has_new_state) {
             report.warnings.push_back("skipped state dir rename in " + dir.string() +
-                                      ": both .crux and .clynx exist");
+                                      ": both .crux and .agni exist");
         } else if (has_legacy_state) {
-            rename_entry("rename_state_dir", legacy_state, new_state, ".crux -> .clynx");
+            rename_entry("rename_state_dir", legacy_state, new_state, ".crux -> .agni");
         }
 
         migrate_gitignore(dir);

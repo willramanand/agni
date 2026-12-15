@@ -2310,7 +2310,7 @@ Json Server::hover(Document& document, const Json& params) {
             const auto cli = invoked_brand_cli();
             std::string marker = "C import (" + std::string(cli) + " bind-c).";
             const std::string_view prefix =
-                text.starts_with(bind_c::banner_clynx)  ? bind_c::banner_clynx
+                text.starts_with(bind_c::banner_agni)  ? bind_c::banner_agni
                 : text.starts_with(bind_c::banner_crux) ? bind_c::banner_crux
                                                         : std::string_view{};
             const auto start = prefix.size() + bind_c::banner_from.size();

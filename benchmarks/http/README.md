@@ -4,7 +4,7 @@ Paired benchmark of the same tiny HTTP application on three stacks, over three p
 
 | impl | HTTP/1.1 | HTTP/2 (TLS, ALPN `h2`) | HTTP/3 (QUIC, ALPN `h3`) |
 |---|---|---|---|
-| `crux/server.cx` | `std::http` `App.serve` | `App.serve_tls` (aws-lc TLS) | `std::http::h3::serve_endpoint` (ngtcp2 + aws-lc) |
+| `crux/server.agni` | `std::http` `App.serve` | `App.serve_tls` (aws-lc TLS) | `std::http::h3::serve_endpoint` (ngtcp2 + aws-lc) |
 | `rust/` | hyper 1.x `conn::http1` | hyper `conn::http2` + tokio-rustls (ring) | quinn 0.11 + h3 0.0.8 (rustls, ring) |
 | `go/` | `net/http` | `net/http` (built-in h2) | quic-go `http3` |
 

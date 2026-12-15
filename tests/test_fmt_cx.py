@@ -1,11 +1,11 @@
 """S1 slices 1-2 (docs/history.md#crux-fmt-s1): the Crux formatter lexer
-(tools/fmt-cx/lex.cx) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
-span each, End included) on every .cx file in the repo, and fail where the C++ lexer fails with
+(tools/fmt-cx/lex.agni) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
+span each, End included) on every .agni file in the repo, and fail where the C++ lexer fails with
 the same code + span (corpus files C++ rejects + the SNIPPETS below).
 
-Usage: test_fmt_cx.py [--layout] <cruxc> <crux-lex-probe> <workdir> [file.cx ...]
+Usage: test_fmt_cx.py [--layout] <cruxc> <crux-lex-probe> <workdir> [file.agni ...]
 (`--layout`: slice 3 layout parser roles vs `crux-lex-probe --roles`, see LAYOUT_PROGRAM.)
-       test_fmt_cx.py --render <cruxc> <crux> <fmt-cx> <workdir> [file.cx ...]
+       test_fmt_cx.py --render <cruxc> <crux> <fmt-cx> <workdir> [file.agni ...]
 (`--render`: slice 8 `fmt-cx` exe output bytes vs `crux fmt`, default options + OPTION_SETS;
 generated programs for the safety-net trips NET_TRIPS and BAD_OPTIONS.)
        test_fmt_cx.py --cli|--fuzz <fmt-cx> <crux> <workdir>
@@ -33,9 +33,9 @@ import job_guard
 from git_files import tracked_names  # tests/ is sys.path[0] when run as a script
 
 ROOT =pathlib.Path(__file__).resolve().parents[1]
-LEXER = ROOT / "tools" / "fmt-cx" / "lex.cx"
-LAYOUT = ROOT / "tools" / "fmt-cx" / "layout.cx"
-WRITER = ROOT / "tools" / "fmt-cx" / "writer.cx"
+LEXER = ROOT / "tools" / "fmt-cx" / "lex.agni"
+LAYOUT = ROOT / "tools" / "fmt-cx" / "layout.agni"
+WRITER = ROOT / "tools" / "fmt-cx" / "writer.agni"
 SKIP_DIRS = {".git", ".claude", "third_party"}
 # Worker pool size: CRUX_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
 JOBS = int(os.environ.get("CRUX_TEST_JOBS") or os.cpu_count() or 4)
@@ -53,9 +53,9 @@ def words(values):
 
 
 def corpus(goldens=False):
-    # Git-tracked files only: untracked / ignored .cx (scratch, user work in progress) never count.
-    # `goldens` (render mode, S1.8b slice 2): the bind-c `*.cx.golden` outputs join the corpus.
-    patterns = ["*.cx", "*.cx.golden"] if goldens else ["*.cx"]
+    # Git-tracked files only: untracked / ignored .agni (scratch, user work in progress) never count.
+    # `goldens` (render mode, S1.8b slice 2): the bind-c `*.agni.golden` outputs join the corpus.
+    patterns = ["*.agni", "*.agni.golden"] if goldens else ["*.agni"]
     files = []
     for name in tracked_names(ROOT, patterns):
         parts = pathlib.PurePosixPath(name).parts
@@ -949,14 +949,14 @@ def check_bad_options(cruxc, work, name, assign):
 # Inputs `crux fmt` accepts but the Crux side refuses by a fixed cap (no stack-derived limits in
 # Crux): `$"` nesting over `lex::max_nesting` (D-C48). Crux must refuse them with the nesting-cap
 # code (`failed` 5 = exit 10), not crash and not any other parse error.
-CAP_REFUSALS = {"deep-interpolation.cx"}
+CAP_REFUSALS = {"deep-interpolation.agni"}
 
 
 def run_formatter(command, folder, data, name, toml):
     """`crux fmt` or `fmt-cx` over stdin with config `toml`: (output bytes, "") or (None, stderr)."""
     config = folder / f"{name}.toml"
     config.write_text(toml, encoding="utf-8")
-    run = subprocess.run(command + ["--stdin", "--stdin-filepath", str(folder / "in.cx"),
+    run = subprocess.run(command + ["--stdin", "--stdin-filepath", str(folder / "in.agni"),
                                     "--config", str(config)], input=data, capture_output=True,
                          timeout=120)
     if run.returncode != 0:
@@ -1066,11 +1066,11 @@ def check_fuzz(fmt_cx, crux, work, index, name, data):
     folder.mkdir(parents=True, exist_ok=True)
     problem = differ(fmt_cx, crux, folder, data, "default", "")
     if problem:
-        (work / f"mismatch{index:05d}.cx").write_bytes(data)
+        (work / f"mismatch{index:05d}.agni").write_bytes(data)
         if pathlib.PurePosixPath(name.split("#")[0]).name in CAP_REFUSALS and \
            problem.startswith("Crux refuses"):
             return f"skip {name}: Crux cap refuses (D-C48)", True
-        return f"FAIL {name}: {problem} (input mismatch{index:05d}.cx)", False
+        return f"FAIL {name}: {problem} (input mismatch{index:05d}.agni)", False
     shutil.rmtree(folder, ignore_errors=True)
     return f"ok {name}", True
 
@@ -1083,7 +1083,7 @@ PRETTY_2 = b"module m;\nfn f(a: i32) {\n  g(a);\n}\n"
 # S1.9b: `--help` bytes, pinned across the move of help_text() to a raw `"""` literal.
 HELP = (b"fmt-cx [FILE|DIR|@LIST]... [--check] [--config PATH]\n"
         b"fmt-cx --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
-        b"DIR: every .cx file below it (hidden and build directories and links skipped). @LIST: one\n"
+        b"DIR: every .agni (or legacy .cx) file below it (hidden and build directories and links skipped). @LIST: one\n"
         b"UTF-8 path per line, relative to the current directory.\n"
         b"Files are replaced only after all inputs format safely.\n"
         b"Exit: 0 success, 1 needs formatting in check mode, 2 error.\n")
@@ -1103,94 +1103,94 @@ def check_cli(fmt_cx, crux, work):
             failures.append(f"FAIL cli {label} {detail}".rstrip())
 
     tree = {
-        "a.cx": UGLY, "ok.cx": PRETTY, "sub/b.cx": UGLY, "sub/deep/crux-fmt.toml": b"indent_width = 2\n",
-        "sub/deep/c.cx": UGLY, ".hidden/h.cx": UGLY, "build/x.cx": UGLY, "vendor/v.cx": UGLY,
-        "notes.txt": b"x", "bad.cx": b"module m;\nfn f( {\n",
+        "a.agni": UGLY, "ok.agni": PRETTY, "sub/b.agni": UGLY, "sub/deep/agni-fmt.toml": b"indent_width = 2\n",
+        "sub/deep/c.agni": UGLY, ".hidden/h.agni": UGLY, "build/x.agni": UGLY, "vendor/v.agni": UGLY,
+        "notes.txt": b"x", "bad.agni": b"module m;\nfn f( {\n",
     }
     for name, data in tree.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(data)
     # --stdin: formatted bytes on stdout; --check over stdin: exit 1 + the name on stderr.
-    r = run("--stdin", "--stdin-filepath", "in.cx", data=UGLY)
+    r = run("--stdin", "--stdin-filepath", "in.agni", data=UGLY)
     expect("stdin", (r.returncode, r.stdout) == (0, PRETTY), r.stderr)
-    r = run("--stdin", "--stdin-filepath", "sub/deep/in.cx", data=UGLY)
+    r = run("--stdin", "--stdin-filepath", "sub/deep/in.agni", data=UGLY)
     expect("stdin-config", (r.returncode, r.stdout) == (0, PRETTY_2), r.stderr)
-    r = run("--stdin", "--stdin-filepath", "in.cx", "--check", data=UGLY)
+    r = run("--stdin", "--stdin-filepath", "in.agni", "--check", data=UGLY)
     expect("stdin-check", r.returncode == 1 and b"needs formatting" in r.stderr, r.returncode)
-    r = run("--stdin", "--check", "--stdin-filepath", "in.cx", data=PRETTY)
+    r = run("--stdin", "--check", "--stdin-filepath", "in.agni", data=PRETTY)
     expect("stdin-check-clean", (r.returncode, r.stdout, r.stderr) == (0, b"", b""), r.stderr)
     # --check over a directory: exit 1, the unformatted files listed (hidden / build / vendor
     # skipped), nothing written.
-    r = run("--check", "sub", "a.cx", "ok.cx")
+    r = run("--check", "sub", "a.agni", "ok.agni")
     listed = sorted(line.rsplit(os.sep, 1)[-1] for line in r.stderr.decode().splitlines())
-    expect("check", r.returncode == 1 and listed == ["a.cx", "b.cx", "c.cx"], r.stderr)
-    expect("check-no-write", (root / "a.cx").read_bytes() == UGLY)
-    r = run("--check", "ok.cx")
+    expect("check", r.returncode == 1 and listed == ["a.agni", "b.agni", "c.agni"], r.stderr)
+    expect("check-no-write", (root / "a.agni").read_bytes() == UGLY)
+    r = run("--check", "ok.agni")
     expect("check-clean", (r.returncode, r.stderr) == (0, b""), r.stderr)
     # A refused input: exit 2, no file touched (all inputs format before any write).
-    r = run(".", "bad.cx")
+    r = run(".", "bad.agni")
     expect("refuse", r.returncode == 2 and b"FMT0003" in r.stderr, r.stderr)
-    expect("refuse-no-write", (root / "a.cx").read_bytes() == UGLY)
-    (root / "bad.cx").unlink()
+    expect("refuse-no-write", (root / "a.agni").read_bytes() == UGLY)
+    (root / "bad.agni").unlink()
     # Write mode: a directory walk rewrites the unformatted files (config from the nested dir),
     # leaves formatted / skipped ones alone (mtime kept).
-    old = (root / "ok.cx").stat().st_mtime_ns
+    old = (root / "ok.agni").stat().st_mtime_ns
     time.sleep(0.05)
     r = run(".")
     expect("write", r.returncode == 0, r.stderr)
-    expect("write-a", (root / "a.cx").read_bytes() == PRETTY)
-    expect("write-nested-config", (root / "sub/deep/c.cx").read_bytes() == PRETTY_2)
-    expect("write-unchanged-mtime", (root / "ok.cx").stat().st_mtime_ns == old)
-    expect("skip-hidden", (root / ".hidden/h.cx").read_bytes() == UGLY)
-    expect("skip-build", (root / "build/x.cx").read_bytes() == UGLY)
-    expect("skip-vendor", (root / "vendor/v.cx").read_bytes() == UGLY)
+    expect("write-a", (root / "a.agni").read_bytes() == PRETTY)
+    expect("write-nested-config", (root / "sub/deep/c.agni").read_bytes() == PRETTY_2)
+    expect("write-unchanged-mtime", (root / "ok.agni").stat().st_mtime_ns == old)
+    expect("skip-hidden", (root / ".hidden/h.agni").read_bytes() == UGLY)
+    expect("skip-build", (root / "build/x.agni").read_bytes() == UGLY)
+    expect("skip-vendor", (root / "vendor/v.agni").read_bytes() == UGLY)
     r = run("--check", ".")
     expect("idempotent", (r.returncode, r.stderr) == (0, b""), r.stderr)
     # Config lookup from a nested directory = `crux fmt`'s.
-    (root / "sub/deep/c.cx").write_bytes(UGLY)
-    want = subprocess.run([crux, "fmt", "--stdin", "--stdin-filepath", "sub/deep/c.cx"], input=UGLY,
+    (root / "sub/deep/c.agni").write_bytes(UGLY)
+    want = subprocess.run([crux, "fmt", "--stdin", "--stdin-filepath", "sub/deep/c.agni"], input=UGLY,
                           capture_output=True, cwd=root).stdout
     expect("config-oracle", want == PRETTY_2)
-    r = run("sub/deep/c.cx")
-    expect("config-file", (root / "sub/deep/c.cx").read_bytes() == want, r.stderr)
+    r = run("sub/deep/c.agni")
+    expect("config-file", (root / "sub/deep/c.agni").read_bytes() == want, r.stderr)
     # @LIST, errors: unknown option / bad config key / duplicate file / missing file -> exit 2.
-    (root / "a.cx").write_bytes(UGLY)
-    (root / "list.txt").write_bytes(b"\xef\xbb\xbfa.cx\r\n\r\n")
+    (root / "a.agni").write_bytes(UGLY)
+    (root / "list.txt").write_bytes(b"\xef\xbb\xbfa.agni\r\n\r\n")
     r = run("@list.txt")
-    expect("list", r.returncode == 0 and (root / "a.cx").read_bytes() == PRETTY, r.stderr)
+    expect("list", r.returncode == 0 and (root / "a.agni").read_bytes() == PRETTY, r.stderr)
     # S1.9b slice 4: the list is validated before any path is used (C++ `response_file`): a
     # NUL line / a non-UTF-8 line is FMT0001 `@LIST:LINE`, the earlier line first, nothing written.
-    (root / "a.cx").write_bytes(UGLY)
+    (root / "a.agni").write_bytes(UGLY)
     nul, utf8 = b"path contains a NUL byte", b"path is not valid UTF-8"
-    for label, data, want in (("list-nul", b"a.cx\n\nb\x00.cx\n\xff.cx\n", b"@nul.txt:3: " + nul),
-                              ("list-utf8", b"a.cx\n\xff.cx\nb\x00.cx\n", b"@nul.txt:2: " + utf8),
-                              ("list-same-line", b"\xff\x00.cx\n", b"@nul.txt:1: " + nul)):
+    for label, data, want in (("list-nul", b"a.agni\n\nb\x00.agni\n\xff.agni\n", b"@nul.txt:3: " + nul),
+                              ("list-utf8", b"a.agni\n\xff.agni\nb\x00.agni\n", b"@nul.txt:2: " + utf8),
+                              ("list-same-line", b"\xff\x00.agni\n", b"@nul.txt:1: " + nul)):
         (root / "nul.txt").write_bytes(data)
         r = run("@nul.txt")
         expect(label, r.returncode == 2 and r.stderr.startswith(b"FMT0001: " + want)
-               and (root / "a.cx").read_bytes() == UGLY, r.stderr)
+               and (root / "a.agni").read_bytes() == UGLY, r.stderr)
         oracle = subprocess.run([crux, "fmt", "@nul.txt"], capture_output=True, cwd=root)
         expect(label + "-oracle", oracle.returncode == 2 and want in oracle.stderr, oracle.stderr)
     # A config that is not UTF-8: refused as TOML (C++ toml++ "invalid utf-8 sequence").
     (root / "bad.toml").write_bytes(b"# \xff\nindent_width = 2\n")
-    r = run("--config", "bad.toml", "a.cx")
+    r = run("--config", "bad.toml", "a.agni")
     expect("config-utf8", r.returncode == 2 and b"invalid formatter TOML" in r.stderr
            and b"line 1" in r.stderr, r.stderr)
-    oracle = subprocess.run([crux, "fmt", "--config", "bad.toml", "a.cx"], capture_output=True, cwd=root)
+    oracle = subprocess.run([crux, "fmt", "--config", "bad.toml", "a.agni"], capture_output=True, cwd=root)
     expect("config-utf8-oracle", oracle.returncode == 2 and b"invalid formatter TOML" in oracle.stderr,
            oracle.stderr)
     r = run("--bogus")
     expect("unknown-option", r.returncode == 2 and r.stderr.startswith(b"FMT0001"), r.stderr)
     (root / "bad.toml").write_bytes(b"tabs = true\n")
-    r = run("--config", "bad.toml", "a.cx")
+    r = run("--config", "bad.toml", "a.agni")
     expect("bad-config", r.returncode == 2 and b"unknown formatter setting 'tabs'" in r.stderr,
            r.stderr)
     (root / "bad.toml").write_bytes(b"line_width = 300\n")
-    r = run("--config", "bad.toml", "a.cx")
+    r = run("--config", "bad.toml", "a.agni")
     expect("config-range", r.returncode == 2 and b"invalid formatter setting" in r.stderr, r.stderr)
-    r = run("a.cx", "a.cx")
+    r = run("a.agni", "a.agni")
     expect("duplicate", r.returncode == 2 and b"duplicate formatter target" in r.stderr, r.stderr)
-    r = run("missing.cx")
+    r = run("missing.agni")
     expect("missing", r.returncode == 2 and b"FMT0002" in r.stderr, r.stderr)
     r = run()
     expect("no-operand", r.returncode == 2, r.stderr)
@@ -1200,46 +1200,46 @@ def check_cli(fmt_cx, crux, work):
     # through to its target, link + target named together is a duplicate (POSIX only: Windows
     # symlinks need a privilege).
     if os.name != "nt":
-        (root / "real.cx").write_bytes(UGLY)
-        (root / "link.cx").symlink_to("real.cx")
-        r = run("link.cx")
-        expect("link-write", r.returncode == 0 and (root / "link.cx").is_symlink()
-               and (root / "real.cx").read_bytes() == PRETTY, r.stderr)
-        r = run("link.cx", "real.cx")
+        (root / "real.agni").write_bytes(UGLY)
+        (root / "link.agni").symlink_to("real.agni")
+        r = run("link.agni")
+        expect("link-write", r.returncode == 0 and (root / "link.agni").is_symlink()
+               and (root / "real.agni").read_bytes() == PRETTY, r.stderr)
+        r = run("link.agni", "real.agni")
         expect("link-duplicate", r.returncode == 2 and b"duplicate formatter target" in r.stderr,
                r.stderr)
     else:
         # The same file spelled in another case is one target.
-        r = run("a.cx", "A.CX")
+        r = run("a.agni", "A.AGNI")
         expect("case-duplicate", r.returncode == 2 and b"duplicate formatter target" in r.stderr,
                r.stderr)
     # Many files: a directory of 300 (one sorted walk, one dedup pass) formats each once.
     many = root / "many"
     many.mkdir()
     for n in range(300):
-        (many / f"f{n:03}.cx").write_bytes(UGLY)
-    r = run("many", "many/f007.cx", "many")
-    expect("many", r.returncode == 0 and all((many / f"f{n:03}.cx").read_bytes() == PRETTY
+        (many / f"f{n:03}.agni").write_bytes(UGLY)
+    r = run("many", "many/f007.agni", "many")
+    expect("many", r.returncode == 0 and all((many / f"f{n:03}.agni").read_bytes() == PRETTY
                                               for n in range(300)), r.stderr)
     # S1 slice 9b: the `fmt-cx` CLI limits added from D-C258.
-    (root / "a.cx").write_bytes(UGLY)
-    r = run("--format", "human", "--check", "a.cx")
+    (root / "a.agni").write_bytes(UGLY)
+    r = run("--format", "human", "--check", "a.agni")
     expect("format-human", r.returncode == 1, r.stderr)
     r = run("--help")
     expect("help", r.returncode == 0 and r.stdout == HELP, r.stderr)
-    r = run("-", "--stdin-filepath", "in.cx", data=UGLY)
+    r = run("-", "--stdin-filepath", "in.agni", data=UGLY)
     expect("dash-stdin", (r.returncode, r.stdout) == (0, PRETTY), r.stderr)
     # s1-9b4 nit (D788): a directory entry whose name is not UTF-8 (a lone surrogate on Windows,
     # a 0xFF byte on POSIX) is walked: listed by its lossy name, rewritten. Windows C++ engine
     # (`CRUX_FMT_ENGINE=cxx`) converts the path through the ANSI code page and refuses the
     # whole run instead (FMT0002, nothing written); fmt-cx = shipped default keeps the walk.
-    odd = "x\ud800.cx" if os.name == "nt" else os.fsdecode(b"x\xff.cx")
+    odd = "x\ud800.agni" if os.name == "nt" else os.fsdecode(b"x\xff.agni")
     seen = {}
     for tool, command in (("cx", [fmt_cx]), ("cpp", [crux, "fmt"])):
         folder = root / ("odd-" + tool)
         folder.mkdir()
         (folder / odd).write_bytes(UGLY)
-        (folder / "a.cx").write_bytes(UGLY)
+        (folder / "a.agni").write_bytes(UGLY)
         check = subprocess.run(command + ["--check", "."], capture_output=True, cwd=folder, timeout=60)
         write = subprocess.run(command + ["."], capture_output=True, cwd=folder, timeout=60)
         names = [line.rsplit(os.sep.encode(), 1)[-1] for line in check.stderr.splitlines()]
@@ -1273,50 +1273,50 @@ def check_swap(crux, work):
         return subprocess.run([str(exe), "fmt", *map(str, args)], input=data, capture_output=True,
                               cwd=root, env=run_env, timeout=60)
 
-    (root / "a.cx").write_bytes(UGLY)
-    (root / "bad.cx").write_bytes(b"module m;\nfn f( {\n")
+    (root / "a.agni").write_bytes(UGLY)
+    (root / "bad.agni").write_bytes(b"module m;\nfn f( {\n")
     # Real fmt-cx beside the build's crux: same results as the C++ path.
-    r = fmt("--stdin", "--stdin-filepath", "in.cx", data=UGLY)
+    r = fmt("--stdin", "--stdin-filepath", "in.agni", data=UGLY)
     expect("stdin", (r.returncode, r.stdout) == (0, PRETTY), r.stderr)
-    r = fmt("--check", "a.cx")
+    r = fmt("--check", "a.agni")
     expect("check", r.returncode == 1 and b"needs formatting" in r.stderr, r.stderr)
     # fmt-cx exit 2 -> C++ re-run: its line:col diagnostics, for files and the same stdin bytes.
-    r = fmt("bad.cx")
-    expect("refuse-cxx", r.returncode == 2 and b"bad.cx:2:" in r.stderr, r.stderr)
-    r = fmt("--stdin", "--stdin-filepath", "in.cx", data=b"module m;\nfn f( {\n")
-    expect("refuse-stdin-cxx", r.returncode == 2 and b"in.cx:2:" in r.stderr, r.stderr)
+    r = fmt("bad.agni")
+    expect("refuse-cxx", r.returncode == 2 and b"bad.agni:2:" in r.stderr, r.stderr)
+    r = fmt("--stdin", "--stdin-filepath", "in.agni", data=b"module m;\nfn f( {\n")
+    expect("refuse-stdin-cxx", r.returncode == 2 and b"in.agni:2:" in r.stderr, r.stderr)
     # A stub fmt-cx (prints "stub", exit 1) beside a copy of crux proves which engine ran.
     cruxc = pathlib.Path(crux).with_name("cruxc" + pathlib.Path(crux).suffix)
     alone = root / "bin"
     alone.mkdir()
     copy = alone / pathlib.Path(crux).name
     shutil.copy(crux, copy)
-    r = fmt("--check", "a.cx", exe=copy)
+    r = fmt("--check", "a.agni", exe=copy)
     expect("missing-fmt-cx", r.returncode == 1 and b"needs formatting" in r.stderr, r.stderr)
-    (root / "stub.cx").write_text("module stub;\nimport std::io;\nfn main(): i32 fails io::IoError {\n"
+    (root / "stub.agni").write_text("module stub;\nimport std::io;\nfn main(): i32 fails io::IoError {\n"
                                   "    try io::println(\"stub\");\n    return ok(1);\n}\n",
                                   encoding="utf-8")
     stub = alone / ("fmt-cx" + pathlib.Path(crux).suffix)
-    build = subprocess.run([str(cruxc), "build", str(root / "stub.cx"), "-o", str(stub)],
+    build = subprocess.run([str(cruxc), "build", str(root / "stub.agni"), "-o", str(stub)],
                            capture_output=True, text=True)
     expect("stub-build", build.returncode == 0, build.stdout + build.stderr)
     if build.returncode == 0:
-        r = fmt("--check", "a.cx", exe=copy)
+        r = fmt("--check", "a.agni", exe=copy)
         expect("spawn", (r.returncode, r.stdout.strip()) == (1, b"stub"), r.stderr)
-        r = fmt("--stdin", "--stdin-filepath", "in.cx", data=UGLY, exe=copy)
+        r = fmt("--stdin", "--stdin-filepath", "in.agni", data=UGLY, exe=copy)
         expect("spawn-stdin", (r.returncode, r.stdout.strip()) == (1, b"stub"), r.stderr)
-        r = fmt("--check", "a.cx", exe=copy, cxx=True)
+        r = fmt("--check", "a.agni", exe=copy, cxx=True)
         expect("engine-cxx", r.returncode == 1 and b"needs formatting" in r.stderr, r.stdout)
-        r = fmt("--format", "json", "--check", "a.cx", exe=copy)
+        r = fmt("--format", "json", "--check", "a.agni", exe=copy)
         expect("json-cxx", r.returncode == 1 and r.stdout.startswith(b"{"), r.stdout)
     return failures
 
 
 def build_and_run(cruxc, folder, program):
-    shutil.copy(LEXER, folder / "lex.cx")
-    shutil.copy(LAYOUT, folder / "layout.cx")
-    shutil.copy(WRITER, folder / "writer.cx")
-    main = folder / "main.cx"
+    shutil.copy(LEXER, folder / "lex.agni")
+    shutil.copy(LAYOUT, folder / "layout.agni")
+    shutil.copy(WRITER, folder / "writer.agni")
+    main = folder / "main.agni"
     main.write_text(program, encoding="utf-8")
     exe = folder / ("check.exe" if os.name == "nt" else "check")
     build = subprocess.run([cruxc, "build", str(main), "-o", str(exe)], capture_output=True,
@@ -1333,7 +1333,7 @@ def check(cruxc, probe, work, index, path):
     folder = work / f"{index:03d}_{path.stem}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    # The bytes and C++ tables ride @build::embed files: a corpus file (declare.cx) outgrows
+    # The bytes and C++ tables ride @build::embed files: a corpus file (declare.agni) outgrows
     # the 1 MiB cap on one array-literal value.
     (folder / "src.bin").write_bytes(data)
     expect = path.stem.split("-")[0] + "-" if path.parent.name == "snippets" else ""
@@ -1419,7 +1419,7 @@ def main():
             snippets = work / "render-snippets"
             snippets.mkdir(exist_ok=True)
             for name, data in {**LAYOUT_SNIPPETS, **RENDER_SNIPPETS}.items():
-                case = snippets / f"{name}.cx"
+                case = snippets / f"{name}.agni"
                 case.write_bytes(data)
                 files.append(case)
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
@@ -1447,7 +1447,7 @@ def main():
             snippets = work / "layout-snippets"
             snippets.mkdir(exist_ok=True)
             for name, data in {**LAYOUT_SNIPPETS, **LOAD_SNIPPETS}.items():
-                case = snippets / f"{name}.cx"
+                case = snippets / f"{name}.agni"
                 case.write_bytes(data)
                 files.append(case)
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
@@ -1467,7 +1467,7 @@ def main():
         snippets = work / "snippets"
         snippets.mkdir(exist_ok=True)
         for name, data in SNIPPETS.items():
-            case = snippets / f"{name}.cx"
+            case = snippets / f"{name}.agni"
             case.write_bytes(data)
             files.append(case)
     with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:

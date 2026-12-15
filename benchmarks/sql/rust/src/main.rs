@@ -1,4 +1,4 @@
-//! rusqlite (bundled SQLite) twin of ../../crux/main.cx: same CLI, SQL, PRAGMAs, data and
+//! rusqlite (bundled SQLite) twin of ../../crux/main.agni: same CLI, SQL, PRAGMAs, data and
 //! `ok workload=.. ops=.. ns=.. check=..` output line (see that file's header).
 
 use rusqlite::{params, Connection, OpenFlags};

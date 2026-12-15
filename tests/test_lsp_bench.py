@@ -95,7 +95,7 @@ class Helpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.import_line("module m;\n")
         modules = {"unit0": [], "unit1": ["unit0"], "unit2": ["unit1"], "unit3": ["unit2"], "unit9": []}
-        paths = {name: Path("p") / f"{name}.cx" for name in modules} | {"unit9": Path("q") / "unit9.cx"}
+        paths = {name: Path("p") / f"{name}.agni" for name in modules} | {"unit9": Path("q") / "unit9.agni"}
         # unit3 imports unit2 only: unit0 / unit1 are below it in its package; unit9 is another package.
         self.assertEqual(bench.spare_import(modules, paths, "unit3"), "import unit0;")
         self.assertIsNone(bench.spare_import(modules, paths, "unit0"), "nothing below a leaf")
@@ -155,7 +155,7 @@ class Smoke(unittest.TestCase):
 
     def test_std_case(self):
         result = self.run_bench("std")
-        self.assertEqual(result["active"], "main.cx")
+        self.assertEqual(result["active"], "main.agni")
         self.assertEqual(result["metrics"]["hover"]["n"], 3)
 
     def test_odd_edits_restore_the_active_doc(self):
@@ -166,7 +166,7 @@ class Smoke(unittest.TestCase):
 
     def test_generated_10k_case_opens_mid_dag_module_without_errors(self):
         result = self.run_bench("10k", samples=2, edits=2)
-        self.assertRegex(result["active"], r"^unit\d+\.cx$")
+        self.assertRegex(result["active"], r"^unit\d+\.agni$")
         self.assertGreater(result["active_lines"], 100)
 
     def test_lease_is_renewed_before_each_later_case_and_yields_when_refused(self):

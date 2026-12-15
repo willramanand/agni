@@ -6,12 +6,12 @@
 ## Current checkpoint
 
 **13 December 2026. Final Phase 2/7 integration and Fable Wave 1–Round 3 audit fixes at `dd759619a`.**
-The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `10/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `clynx-packages` is pinned at `33ce86a9`, where master [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md) synced all 105 completed Phase 0–7 rows cleanly.
+The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `10/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `agni-packages` is pinned at `33ce86a9`, where master [ecosystem roadmap](https://github.com/willramanand/agni-packages/blob/master/ROADMAP.md) synced all 105 completed Phase 0–7 rows cleanly.
 
 - **Remaining 4 open/partial/deferred rows at `dd759619a`:**
   - **L11.1 ongoing & L11.3 partial:** `1b3d87820`/`bb41145ae` synced [Crux_Language_Spec.md](../Crux_Language_Spec.md), manuals, and [language.md](../migration/language.md) through `LC3`, `LC6`, `L7.12`, `L7.10`, `L5.6`, `L7.1`, `L7.5`, `L10.3`, `L10.9`, `L4.10`, `L10.10`, `L-OWN.5`–`L-OWN.7`, `L-DX.7`, and `L7.2`; `L11.1` stays ongoing and `L11.3` ([AGENT-BRIEF.md](../migration/AGENT-BRIEF.md), `packages/syn` pilot at `6b87717eb`) awaits `L11.4` consumer sweep repairs for final closure.
   - **L4.8 deferred (`HD-004`/`HD-010`):** Quiet-host Windows baseline (`1,570`-object link + `O2` edit timing) is deferred to the uncontended Hardening Phase (alongside quiet-host timing reruns for `L4.2b`, `L4.7` C1/C3, `L6.7` F4 1% edit budget, `L7.3` `<= 1%` Vortex edit timing and optional closure-annotation drop sweep, and `L10.2` ASan stale-wake run). True `L-OWN.6` Vortex `borrow_work` A/B (`a7c242274` vs `b18bae8d2`, `recheck_off`) passed at `+0.0000%` (`21,036,625`, `90,617` runs), while `dd759619a` F30 measures default-on `L4.3` instance recheck cold Vortex at `+20.24%` `borrow_work` (`24,116,719` → `28,998,544`), kept default-on for soundness with `310/310` warm `.iver` reuse + `.pmem` hits. No quiet-host numbers are fabricated here.
-  - **L11.4 in progress:** Read-only diagnostic baseline (`1a0106b8f`, [l11-4-migration-trial.md](l11-4-migration-trial.md)) across `clynx-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` recorded compiler/migration gaps prior to post-audit package migration (`clynx-packages` → `veyl` → `rhift` → `vortex-crux`).
+  - **L11.4 in progress:** Read-only diagnostic baseline (`1a0106b8f`, [l11-4-migration-trial.md](l11-4-migration-trial.md)) across `agni-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` recorded compiler/migration gaps prior to post-audit package migration (`agni-packages` → `veyl` → `rhift` → `vortex-crux`).
 - **Completed phase highlights (verified on `main` through `dd759619a`):**
   - **Phase 1 (`12/14`):** `L6.7` (`5cdeafae0`), `L11.2` (`a894cb266`/`4b1ee2b99`), `L3.3` (`0db768956`/`e4bf6a639`), `L6.6` (`e98127ba4`/`e16da0495`), `LC1` (`f6a21d371`/`8275a451a`), `LC3`/`LC6` (`fe9415c29`/`9333f7212`), `LC4a` (`0424dc136`/`8e1c23815`), `L7.12` (`0e2b7b592`).
   - **Phase 2 (`10/10`):** `L-OWN.3`/`L-OWN.4`/`L-DX.1`/`L-DX.8` (`d3f1f40b8`/`ebc7f3fe7`), `L-OWN.5`/`L-OWN.6` (`1a6b39cdd`/`b18bae8d2`/`292b567d3`), `L-OWN.7` (`4d82ff8d9`/`9b7ad931f`), `L-DX.7`/`L7.2` (`3bec52266`/`0e2a4e71c`/`ef2cab1bf`/`5c165ac13`).
@@ -24,7 +24,7 @@ branch heads, results and next owner before treating a handoff as complete.
 
 ## Start here
 
-1. Open the [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md)
+1. Open the [ecosystem roadmap](https://github.com/willramanand/agni-packages/blob/master/ROADMAP.md)
    at **L — language + compiler**. Its checkboxes track delivery. Find the first
    incomplete phase and choose a ready row by ID in the [detailed roadmap](language-simplification-roadmap.md).
    Read its objective, dependencies, gate and migration flag. Section 2 explains
@@ -58,10 +58,10 @@ The last command is offline and works with source archives.
 git status --short --branch
 git log -1 --oneline
 git ls-remote origin refs/heads/main
-git -C ../clynx-packages status --short --branch
-git -C ../clynx-packages log -1 --oneline
-git -C ../clynx-packages ls-remote origin refs/heads/master
-python -I scripts/check_language_handoff.py --packages-root ../clynx-packages --self-test
+git -C ../agni-packages status --short --branch
+git -C ../agni-packages log -1 --oneline
+git -C ../agni-packages ls-remote origin refs/heads/master
+python -I scripts/check_language_handoff.py --packages-root ../agni-packages --self-test
 ```
 
 The checker compares IDs, phases, completion marks and the overall row
@@ -226,7 +226,7 @@ auditable boundaries and reproducible upgrades. **Exit** requires all 10
 rows. Recount and classify every current unsafe site against the 173 opt-ins
 and 1,798 blocks in the audit. Explain changes and leave no unreviewed site
 or category D name check. Run backend, panic, formatter and tooling matrices
-and the 20-run stability check. Complete L11.4 in order on clynx-packages,
+and the 20-run stability check. Complete L11.4 in order on agni-packages,
 veyl, rhift and vortex-crux. Record the revision, fixes, build and tests
 for each. Repair the guide and tooling before the next trial. ProjectThoth
 requires a separate request.
@@ -291,7 +291,7 @@ design D4.6. Phase 6 separates L10.6a, L10.6b and L10.6c. L10.10 keeps
 the proposed async forms separate from the approved lending experiment.
 These are accounting changes. They grant no new approvals.
 
-After L11.4 and the language gates, inventory **all Clynx packages**,
+After L11.4 and the language gates, inventory **all Agni packages**,
 including packages added during L. Apply the final guide against the
 released compiler revision, record each package revision and test outcome
 and identify any remaining migration work. A pilot or an earlier sweep

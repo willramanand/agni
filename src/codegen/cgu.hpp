@@ -93,7 +93,7 @@ struct Cgu {
     bool instances = false;
     // Phase 7B: a canonical pure-`shipped_std` generic instance shard (all declaring units,
     // provider units, callee units, and transitively referenced nominal types belong strictly to
-    // `shipped_std` or built-in primitives). Eligible for global `CLYNX_STD_CACHE` sharing across
+    // `shipped_std` or built-in primitives). Eligible for global `AGNI_STD_CACHE` sharing across
     // unrelated projects; its cache key is independent of shard ordinal / total shard count.
     bool std_instances = false;
     // The functions this CGU defines, in program.order and declaration order, then the generic

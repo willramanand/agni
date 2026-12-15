@@ -165,7 +165,7 @@ def find_cruxc(explicit: str | None) -> Path | None:
 
 def crux_env(cruxc: Path) -> dict[str, str]:
     env = dict(os.environ)
-    env.setdefault("CLYNX_DAEMON", "0")
+    env.setdefault("AGNI_DAEMON", "0")
     if "CRUX_INTERNAL_VENDOR_ROOT" not in env:
         vs = cruxc.parent / "vendor-stage"
         if vs.is_dir():
@@ -228,7 +228,7 @@ def build_crux_target(cruxc: Path | None, src_name: str, out_dir: Path, timeout:
     if cruxc is None or not cruxc.is_file():
         return {"skip": "cruxc not found (pass --cruxc or set CRUXC)"}
     exe = out_dir / f"{name}{EXE}"
-    src = BENCH_DIR / "crux" / f"{src_name}.cx"
+    src = BENCH_DIR / "crux" / f"{src_name}.agni"
     env = crux_env(cruxc)
     base = [str(cruxc), "build", str(src), "--release", "-o", str(exe), "--cache-root", str(out_dir / f"{name}-cache")]
     t0 = time.perf_counter()

@@ -50,7 +50,7 @@ export function PackagesPage() {
         <div>
           <h1 className="font-display text-3xl font-bold text-text-primary">Package Directory</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            {data ? `${total} matching package${total === 1 ? "" : "s"}` : "Browse Clynx packages"}
+            {data ? `${total} matching package${total === 1 ? "" : "s"}` : "Browse Agni packages"}
           </p>
         </div>
 
@@ -100,7 +100,7 @@ export function PackagesPage() {
             onChange={(event) => setDraftQuery(event.target.value)}
             placeholder="Search by package name or description..."
             aria-label="Filter package directory"
-            className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-2.5 pl-10 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-clynx-violet focus:outline-none focus:ring-2 focus:ring-clynx-magenta/40"
+            className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-2.5 pl-10 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none focus:ring-2 focus:ring-agni-crimson/40"
           />
         </div>
         <Button type="submit">Filter</Button>

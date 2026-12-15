@@ -2,24 +2,24 @@
 
 > Status — implemented. Reviewed at `6d5078379`.
 
-> **Shipped (G0.3):** Native parser grammar for `import c "<header>" [as <alias>];` and `const <alias> = @import_c("<header>");` (`Import.c_header`, `ast_codec_version = 4`), declarative `[c-interop]` manifest configuration in `clynx.toml`, deterministic `.clynx/cimport/` caching, runtime `libclang` + `clang` AST fallback, and unified C-import scanning across `check`, `build`, `test`, and `clynx-lsp` are implemented.
+> **Shipped (G0.3):** Native parser grammar for `import c "<header>" [as <alias>];` and `const <alias> = @import_c("<header>");` (`Import.c_header`, `ast_codec_version = 4`), declarative `[c-interop]` manifest configuration in `agni.toml`, deterministic `.agni/cimport/` caching, runtime `libclang` + `clang` AST fallback, and unified C-import scanning across `check`, `build`, `test`, and `agni-lsp` are implemented.
 
-> Architecture and migration plan for source-level C header imports (`import c "header.h" as alias;` / `@import_c("header.h")`), declarative `[c-interop]` configuration in `clynx.toml`, Tier 1 `libclang` / AST translation, deterministic `.clynx/cimport/` caching, and migration of `stdlib` and `clynx-packages` C-FFI bindings.
+> Architecture and migration plan for source-level C header imports (`import c "header.h" as alias;` / `@import_c("header.h")`), declarative `[c-interop]` configuration in `agni.toml`, Tier 1 `libclang` / AST translation, deterministic `.agni/cimport/` caching, and migration of `stdlib` and `agni-packages` C-FFI bindings.
 
 ---
 
 ## 1. Problem Statement & Baseline Audit
 
-Clynx already provides low-level C interop primitives (`extern C fn`, `c struct`, `c union`, `c enum`, `c opaque`), a runtime-loaded `libclang` translator (`clynx bind-c`, implemented in `src/bind_c/`), and manifest-based `[c-import.<name>]` / `[c-source.<name>]` tables (`src/project.hpp`, `src/project.cpp`, `docs/manual/17-c-interop.md`).
+Agni already provides low-level C interop primitives (`extern C fn`, `c struct`, `c union`, `c enum`, `c opaque`), a runtime-loaded `libclang` translator (`agni bind-c`, implemented in `src/bind_c/`), and manifest-based `[c-import.<name>]` / `[c-source.<name>]` tables (`src/project.hpp`, `src/project.cpp`, `docs/manual/17-c-interop.md`).
 
 However, real C libraries still require multi-step ceremony:
 
-1. **No direct source import:** Calling a C library requires declaring `[c-import.<name>]` in `clynx.toml` or running `clynx bind-c` / custom Python scripts (`scripts/gen_vendor_bindings.py`, `third_party/vendor/*/bind.toml`, `packages/rhift/tools/gen-bindings.py`) to materialize generated `.cx` files before code can compile.
+1. **No direct source import:** Calling a C library requires declaring `[c-import.<name>]` in `agni.toml` or running `agni bind-c` / custom Python scripts (`scripts/gen_vendor_bindings.py`, `third_party/vendor/*/bind.toml`, `packages/rhift/tools/gen-bindings.py`) to materialize generated `.agni` files before code can compile.
 2. **Split configuration:** Header roots (`include`, `system_include`), preprocessor macros (`define`), link libraries (`libs`, `library-dirs`), vendored stages (`vendor-stage/<lib>/include`), and system package discovery (`pkg-config`) live in separate mechanisms.
-3. **Check / IDE friction:** `[c-import.<name>]` only runs inside `build` / `run` / `test`, causing `clynx check` and `clynx-lsp` to fail with `PKG0002` until an explicit build runs.
+3. **Check / IDE friction:** `[c-import.<name>]` only runs inside `build` / `run` / `test`, causing `agni check` and `agni-lsp` to fail with `PKG0002` until an explicit build runs.
 4. **Tier 1 string `#define` gap:** Object-like integer and float `#define`s are bound, while string literal macros (`#define ZLIB_VERSION "1.3.1"`) are skipped with `E0606`.
 
-G0.3 turns C header interop into a zero-ceremony compiler feature backed by the existing verified C ABI lowering and runtime `libclang` infrastructure, while preserving `unsafe { ... }` boundaries and keeping safe idiomatic Clynx wrappers in `std` and first-party packages.
+G0.3 turns C header interop into a zero-ceremony compiler feature backed by the existing verified C ABI lowering and runtime `libclang` infrastructure, while preserving `unsafe { ... }` boundaries and keeping safe idiomatic Agni wrappers in `std` and first-party packages.
 
 ---
 
@@ -37,11 +37,11 @@ G0.3 recommends **`import c "<header>" [as <alias>];`** as the primary source sy
 | Expression alias | `const zlib = @import_c("zlib.h");` | Compiles identically to `import c`; binds a compile-time C namespace handle |
 
 **Why `import c "<header>" as <alias>;` is preferred:**
-- Matches Clynx's existing module import grammar (`src/parser.cpp` `import std::io as io;`), avoiding ad-hoc nested macro syntax.
+- Matches Agni's existing module import grammar (`src/parser.cpp` `import std::io as io;`), avoiding ad-hoc nested macro syntax.
 - Makes all C symbols visible through an explicit namespace (`zlib::zng_deflate`, `sqlite::sqlite3_open_v2`) so multiple C headers never pollute the calling module scope.
-- Fits cleanly into `clynx-lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
+- Fits cleanly into `agni-lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
 
-Every imported `extern C fn` call, imported C function-pointer invocation, `c union` field read, and raw pointer dereference stays `unsafe` (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Clynx facades encapsulate lifetimes, null checks, and error translation.
+Every imported `extern C fn` call, imported C function-pointer invocation, `c union` field read, and raw pointer dereference stays `unsafe` (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Agni facades encapsulate lifetimes, null checks, and error translation.
 
 Header paths are untrusted input:
 - Local header specifiers (`import c "include/foo.h"`) MUST satisfy `safe_relative_path` (`src/bind_c/manifest.hpp`: normalized `/`-separated path; no `..`, leading `/`, backslash, drive colon, or UNC path).
@@ -113,11 +113,11 @@ pub fn probe_memory(): i32 {
 
 ---
 
-## 3. Package Manifest Configuration (`clynx.toml` `[c-interop]`)
+## 3. Package Manifest Configuration (`agni.toml` `[c-interop]`)
 
 ### 3.1 Declarative `[c-interop]` Table
 
-Projects configure include paths, preprocessor defines, libraries, and external package discovery in a unified `[c-interop]` section in `clynx.toml`:
+Projects configure include paths, preprocessor defines, libraries, and external package discovery in a unified `[c-interop]` section in `agni.toml`:
 
 ```toml
 [c-interop]
@@ -169,15 +169,15 @@ When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages buil
 ### 4.1 Toolchain Architecture: Runtime `libclang` + `clang` AST Dump Fallback
 
 Per `CMakeLists.txt` (`CRUX_CLANG`, `CRUX_LIBCLANG_LIBRARY`, tested at LLVM `23.1.1`) and `src/bind_c/libclang.{hpp,cpp}`:
-- **Primary backend (`libclang`):** Loaded dynamically at runtime (`LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows; `dlopen(..., RTLD_LOCAL)` on POSIX) via `CLYNX_LIBCLANG` -> `CRUX_LIBCLANG` -> build-discovered `CRUX_LIBCLANG_LIBRARY`. Normal `clynx` invocations never pay `libclang` startup cost.
-- **Secondary fallback (`clang -Xclang -ast-dump=json` + `-E -dM`):** If `libclang` is unavailable on a host that has `clang` (`CLYNX_CLANG` / `CRUX_CLANG`), `clynx` runs a paired two-pass invocation: `clang -fsyntax-only -Xclang -ast-dump=json` (for types/functions/structs/enums, omitting `-nostdinc` when host CRT/SDK headers are needed unless explicit `system_includes` supply them) plus `clang -E -dM` (because `-ast-dump=json` omits `#define` macros) normalized into the same internal AST/macro model, failing cleanly if neither `libclang` nor `clang` exists.
+- **Primary backend (`libclang`):** Loaded dynamically at runtime (`LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows; `dlopen(..., RTLD_LOCAL)` on POSIX) via `AGNI_LIBCLANG` -> `CRUX_LIBCLANG` -> build-discovered `CRUX_LIBCLANG_LIBRARY`. Normal `agni` invocations never pay `libclang` startup cost.
+- **Secondary fallback (`clang -Xclang -ast-dump=json` + `-E -dM`):** If `libclang` is unavailable on a host that has `clang` (`AGNI_CLANG` / `CRUX_CLANG`), `agni` runs a paired two-pass invocation: `clang -fsyntax-only -Xclang -ast-dump=json` (for types/functions/structs/enums, omitting `-nostdinc` when host CRT/SDK headers are needed unless explicit `system_includes` supply them) plus `clang -E -dM` (because `-ast-dump=json` omits `#define` macros) normalized into the same internal AST/macro model, failing cleanly if neither `libclang` nor `clang` exists.
 - Both paths share an explicit 600s parse timeout (`--timeout SECONDS`) and read headers strictly inside confined roots (`manifest.cpp`).
 
 ### 4.2 Tier 1 Type, Layout, and Constant Mapping
 
 Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/manual/17-c-interop.md`, `src/bind_c/bind_c.cpp`):
 
-| C Construct | Target-Aware Clynx Emission | Notes |
+| C Construct | Target-Aware Agni Emission | Notes |
 |---|---|---|
 | `char` / `signed char` / `unsigned char` | `c_char` / `c_schar` / `c_uchar` | Exact C signedness per target ABI |
 | `short` / `unsigned short` | `c_short` / `c_ushort` | 16-bit |
@@ -199,9 +199,9 @@ Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/ma
 | Unnamed `enum { N = 4 };` | `pub const N: <underlying> = 4;` | Constant integer values |
 | Integer / float `#define NAME 42` / `2.5` & `static const` | `pub const NAME: <type> = ...;` | Bound when clang constant-evaluates expression |
 | **New in G0.3:** String `#define VER "1.3.1"` | `pub const VER: CStr = c"1.3.1";` | Literal C strings directly usable via `.ptr()` |
-| C name colliding with Clynx keyword (`type`, `in`, ...) | `@link::name("type") pub extern C fn type_(...)` | Symbol preserved; valid Clynx identifier |
+| C name colliding with Agni keyword (`type`, `in`, ...) | `@link::name("type") pub extern C fn type_(...)` | Symbol preserved; valid Agni identifier |
 
-Layout verification invariant: every bound `c struct` / `c union` verifies `size`, `align`, and field `offset_bits` reported by `libclang` against Clynx's `record_layout` engine; any record whose ABI layout cannot be represented identically (for example hidden packed union fields or unnamed nonzero bitfield gaps) is rejected from emission rather than mislaid out.
+Layout verification invariant: every bound `c struct` / `c union` verifies `size`, `align`, and field `offset_bits` reported by `libclang` against Agni's `record_layout` engine; any record whose ABI layout cannot be represented identically (for example hidden packed union fields or unnamed nonzero bitfield gaps) is rejected from emission rather than mislaid out.
 
 ### 4.3 Tier 2 Boundary, Diagnostics & Escape Hatches
 
@@ -223,12 +223,12 @@ Constructs outside Tier 1 **never silently miscompile**:
 
 ### 5.1 Cache Key & On-Disk Layout
 
-Generated modules are stored under `.clynx/cimport/` (project root state directory):
+Generated modules are stored under `.agni/cimport/` (project root state directory):
 
 ```text
-.clynx/
+.agni/
   cimport/
-    <target>-<hash>.cx              # Deterministic LF-normalized generated Clynx module
+    <target>-<hash>.agni              # Deterministic LF-normalized generated Agni module
     <target>-<hash>.manifest.toml   # Inputs (paths + BLAKE3), options digest, [[skipped]] report
 ```
 
@@ -239,36 +239,36 @@ The 64-hex BLAKE3 request `<hash>` determines the cache filename **without** nee
 4. Canonical `[c-interop]` options digest (`defines`, confined `include_dirs`/`system_includes` roots, `clang_builtins`, `strip_prefix`, `dylib_table`, resolved `pkg_config` flags) + optional overlay file `text_digest()`.
 5. Configured `libclang` / `clang` binary identity digest.
 
-The companion `<target>-<hash>.manifest.toml` records the full list of transitively opened headers (`root`, `path`, normalized `text_digest()` BLAKE3) plus the `output` BLAKE3 digest of `<target>-<hash>.cx`.
+The companion `<target>-<hash>.manifest.toml` records the full list of transitively opened headers (`root`, `path`, normalized `text_digest()` BLAKE3) plus the `output` BLAKE3 digest of `<target>-<hash>.agni`.
 
 ### 5.2 Zero-Overhead Warm Path & Tool Integration
 
-- **`clynx build` / `clynx run` / `clynx test`:**
+- **`agni build` / `agni run` / `agni test`:**
   1. Scan `import c` / `@import_c` sites during source planning (`src/source_plan.cpp`) alongside `[c-interop]` manifest rules.
-  2. Compute request `<target>-<hash>`; if `.clynx/cimport/<target>-<hash>.cx` and `.manifest.toml` exist, verify EVERY recorded transitive header's current `text_digest()` matches AND verify `.cx` matches the manifest's `output` digest — on match, **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
-  3. On miss, translate once into `.clynx/cimport/<target>-<hash>.cx`, register its module root in the module graph, and propagate `[c-interop]` `libs` / `library_dirs` / `pkg_config` link args to linking (`scripts/link_command.cmake` / `project.cpp`).
-- **`clynx check`:** Unlike legacy `[c-import]` (`PKG0002` failure until `build`), `clynx check` generates `.clynx/cimport/<target>-<hash>.cx` on cache miss unless `--locked` forbids mutation or `vendor/cimport/` is active.
-- **LSP (`clynx-lsp`, `src/lsp/`):** Resolves cached `.clynx/cimport/<target>-<hash>.cx` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
+  2. Compute request `<target>-<hash>`; if `.agni/cimport/<target>-<hash>.agni` and `.manifest.toml` exist, verify EVERY recorded transitive header's current `text_digest()` matches AND verify `.agni` matches the manifest's `output` digest — on match, **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
+  3. On miss, translate once into `.agni/cimport/<target>-<hash>.agni`, register its module root in the module graph, and propagate `[c-interop]` `libs` / `library_dirs` / `pkg_config` link args to linking (`scripts/link_command.cmake` / `project.cpp`).
+- **`agni check`:** Unlike legacy `[c-import]` (`PKG0002` failure until `build`), `agni check` generates `.agni/cimport/<target>-<hash>.agni` on cache miss unless `--locked` forbids mutation or `vendor/cimport/` is active.
+- **LSP (`agni-lsp`, `src/lsp/`):** Resolves cached `.agni/cimport/<target>-<hash>.agni` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
 - **`--offline` & `--locked`:**
   - `--offline`: fully supported — header translation uses only local/vendored headers and local `libclang`/`clang` with zero network I/O.
-  - `--locked`: verifies `clynx.lock` `[[c_import]]` (`headers`, `output`, `options`, `generator`) digests match; teams without `libclang` in CI can commit `vendor/cimport/` (`clynx bind-c --vendor`) so builds and checks read committed `.cx` snapshots directly while `--locked` guarantees zero header drift (`PKG0007`).
+  - `--locked`: verifies `agni.lock` `[[c_import]]` (`headers`, `output`, `options`, `generator`) digests match; teams without `libclang` in CI can commit `vendor/cimport/` (`agni bind-c --vendor`) so builds and checks read committed `.agni` snapshots directly while `--locked` guarantees zero header drift (`PKG0007`).
 
 ---
 
-## 6. Migration Plan (`stdlib`, `clynx-packages`, and Manual)
+## 6. Migration Plan (`stdlib`, `agni-packages`, and Manual)
 
 ### 6.1 Stdlib Vendored C Bindings (`stdlib/std/sys/vendor/`)
 
-Currently `stdlib/std/sys/vendor/` holds generated low-level files (`argon2.cx`, `awslc.cx`, `blake3.cx`, `llhttp.cx`, `lz4.cx`, `nghttp2.cx`, `zlib.cx`, `zstd.cx`) produced via `scripts/gen_vendor_bindings.py` + `third_party/vendor/*/bind.toml` (plus `c-ares`, `curl`, `ngtcp2`, `sqlite`).
+Currently `stdlib/std/sys/vendor/` holds generated low-level files (`argon2.agni`, `awslc.agni`, `blake3.agni`, `llhttp.agni`, `lz4.agni`, `nghttp2.agni`, `zlib.agni`, `zstd.agni`) produced via `scripts/gen_vendor_bindings.py` + `third_party/vendor/*/bind.toml` (plus `c-ares`, `curl`, `ngtcp2`, `sqlite`).
 
-**Migration rule:** Keep every safe Clynx facade (`std::compress`, `std::crypto`, `std::http::parser`, `std::http::core::h2`, `std::sql`, `std::net`) intact cleanly on top, and replace manual/script-generated vendor leaves with `[c-interop]` + `import c`:
+**Migration rule:** Keep every safe Agni facade (`std::compress`, `std::crypto`, `std::http::parser`, `std::http::core::h2`, `std::sql`, `std::net`) intact cleanly on top, and replace manual/script-generated vendor leaves with `[c-interop]` + `import c`:
 1. Stage 1 (`sqlite`, `zlib-ng`, `zstd`, `lz4`, `blake3`, `argon2`): switch safe wrappers to `import c` referencing `vendor-stage/<lib>/include`; retire corresponding `third_party/vendor/<lib>/bind.toml` allow-lists once symbol parity & zero unused warnings match.
 2. Stage 2 (`llhttp`, `nghttp2`, `ngtcp2`, `aws-lc`, `c-ares`, `curl`): migrate complex callback/crypto bindings, retaining thin `[c-source]` C shims only where C headers rely on inline functions or complex macros.
 3. Retire `scripts/gen_vendor_bindings.py` cleanly once all 11 vendored libraries build through `[c-interop]`.
 
-### 6.2 `clynx-packages` C-FFI Bindings
+### 6.2 `agni-packages` C-FFI Bindings
 
-Each first-party package in `clynx-packages` moves off custom scripts / manual `extern C fn` blocks onto `[c-interop]` + `import c` behind safe package APIs:
+Each first-party package in `agni-packages` moves off custom scripts / manual `extern C fn` blocks onto `[c-interop]` + `import c` behind safe package APIs:
 - **`rhift`:** Replace `packages/rhift/tools/gen-bindings.py` COM/Vulkan binding generation steps with `[c-interop]` (retaining `--com` / overlay integration for `d3d12.h`, `dxgi1_6.h`, `dcomp.h`, `vulkan_core.h`) or phased `[c-interop]` COM flags.
 - **`veyl`:** Migrate DirectWrite (`dwrite_3.h`), FreeType, HarfBuzz, Fontconfig, XCB/Wayland, and UIA/AT-SPI2 C bindings to `[c-interop]` + per-target `[c-interop.target.*]`.
 - **`syn` (secret storage) & OS-driver packages (`warp` SQLite/ODBC drivers):** Replace manual Win32 DPAPI / CredReadW / macOS Keychain / libsecret / ODBC / SQLite `extern C fn` declarations with `import c` behind safe handle wrappers.
@@ -276,9 +276,9 @@ Each first-party package in `clynx-packages` moves off custom scripts / manual `
 ### 6.3 Manual & Documentation Updates
 
 Update `docs/manual/17-c-interop.md` (and `docs/manual/README.md` / `25-native-interop.md` where cross-referenced):
-- Promote `import c "header.h" as alias;` (`@import_c`) + `[c-interop]` as the **primary, recommended** way to call C from Clynx.
+- Promote `import c "header.h" as alias;` (`@import_c`) + `[c-interop]` as the **primary, recommended** way to call C from Agni.
 - Move manual `extern C fn` declarations into an **"Escape hatch: manual declarations"** subsection clearly scoped to inline-assembly/linker-trick shims or environments where headers cannot be supplied.
-- Run the standing migration sweep (G0.10) across `stdlib/`, `tests/`, `examples/`, and `clynx-packages` for remaining hand-written C header duplicates before marking G0.3 complete.
+- Run the standing migration sweep (G0.10) across `stdlib/`, `tests/`, `examples/`, and `agni-packages` for remaining hand-written C header duplicates before marking G0.3 complete.
 
 ---
 
@@ -286,6 +286,6 @@ Update `docs/manual/17-c-interop.md` (and `docs/manual/README.md` / `25-native-i
 
 | Phase | Scope | Verification Gate |
 |---|---|---|
-| **G0.3.1 — Parser & `[c-interop]` Manifest** | Add `import c` / `@import_c` parsing (`src/parser.cpp`), `[c-interop]` schema + `vendor-stage` auto-discovery (`src/project.{hpp,cpp}`), cache key wiring in `.clynx/cimport/` across `check`/`build`/`test` | Unit + integration tests: parse, alias resolution, `PKG0001` untrusted-path & `pkg-config` flag injection rejection, warm cache skips `libclang` load |
-| **G0.3.2 — Tier 1 Engine Polish & AST Fallback** | Add `#define` C string constant emission (`CStr`), `clang -Xclang -ast-dump=json` fallback, clear Tier 2 skip diagnostics, and `clynx-lsp` integration | Differential tests on real headers (`zlib`, `sqlite3`, LLP64 vs LP64 `c_long`, bitfields, `#define` strings, macro/inline skips), offline `--locked` CI test |
-| **G0.3.3 — Migration & Docs Sweep** | Migrate `stdlib/std/sys/vendor/*` + `clynx-packages` (`rhift`, `veyl`, `syn`, SQL drivers) + update `docs/manual/17-c-interop.md` | Full Windows + Linux CI test suites pass; zero broken manual examples (`clynx check` / `clynx test`); clean G0.10 sweep |
+| **G0.3.1 — Parser & `[c-interop]` Manifest** | Add `import c` / `@import_c` parsing (`src/parser.cpp`), `[c-interop]` schema + `vendor-stage` auto-discovery (`src/project.{hpp,cpp}`), cache key wiring in `.agni/cimport/` across `check`/`build`/`test` | Unit + integration tests: parse, alias resolution, `PKG0001` untrusted-path & `pkg-config` flag injection rejection, warm cache skips `libclang` load |
+| **G0.3.2 — Tier 1 Engine Polish & AST Fallback** | Add `#define` C string constant emission (`CStr`), `clang -Xclang -ast-dump=json` fallback, clear Tier 2 skip diagnostics, and `agni-lsp` integration | Differential tests on real headers (`zlib`, `sqlite3`, LLP64 vs LP64 `c_long`, bitfields, `#define` strings, macro/inline skips), offline `--locked` CI test |
+| **G0.3.3 — Migration & Docs Sweep** | Migrate `stdlib/std/sys/vendor/*` + `agni-packages` (`rhift`, `veyl`, `syn`, SQL drivers) + update `docs/manual/17-c-interop.md` | Full Windows + Linux CI test suites pass; zero broken manual examples (`agni check` / `agni test`); clean G0.10 sweep |

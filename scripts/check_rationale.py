@@ -17,12 +17,12 @@ LEDGER = "docs/ledger.md"
 HISTORY = "docs/history.md"
 DOCUMENT = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*[\w][\w.-]*\.md)\b(?:#([\w-]+))?")
 HISTORICAL_LINK = re.compile(
-    r"\[[^]]+\]\(https://github\.com/willramanand/crux/blob/"
+    r"\[[^]]+\]\(https://github\.com/willramanand/(?:agni|crux)/blob/"
     r"([0-9a-f]{40})/(docs/[\w./-]+\.md)#L([1-9][0-9]*)\)"
 )
 TOKEN = r"D(?:[1-9][0-9]*|-[A-Z]+(?:(?:[0-9]+[a-z]?)?[.-])?[0-9]+)"
 ROW = re.compile(
-    rf"\| \[({TOKEN})\]\(https://github\.com/willramanand/crux/blob/"
+    rf"\| \[({TOKEN})\]\(https://github\.com/willramanand/(?:agni|crux)/blob/"
     r"([a-f0-9]{40})/(docs/[\w./-]+\.md|src/[\w./-]+\.[ch]pp)#L([1-9][0-9]*)\)"
     r"(?: \((interface|layout|entries|methods)\))? \| (.+) \|"
 )
@@ -35,7 +35,7 @@ ID = re.compile(rf"(?<!LD-)(?<!U\+)(?<!\\u\{{)\b({TOKEN})\b"
                 rf"(?:\s*(?:[-–—]|\.\.)\s*({TOKEN}|[1-9][0-9]*)\b)?")
 JSON_PROSE = re.compile(r'"(?:_?comment|source|method|what|reason|description)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 SOURCES = {
-    ".c", ".cc", ".cpp", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
+    ".c", ".cc", ".cpp", ".agni", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
     ".cmake", ".py", ".ps1", ".sh", ".toml", ".js", ".ts", ".mjs", ".md",
     ".json", ".scm", ".natvis",
 }
@@ -75,7 +75,8 @@ def references(path, line):
             if token[1] <= "7" and (re.match(r"\.\d", line[match.end():]) or
                                     path.startswith("docs/architecture/language-")):
                 continue
-            if token[1] <= "8" and path in ("stdlib/std/math/big/uint.cx",
+            if token[1] <= "8" and path in ("stdlib/std/math/big/uint.agni",
+                                           "stdlib/std/math/big/uint.cx",
                                            "docs/architecture/std-math-big.md"):
                 continue
             if (path == "tests/interop_twins/test_c_structs.py" and
@@ -207,7 +208,7 @@ def document_references(path, text):
                 in_block = line.rfind("/*") > line.rfind("*/")
         if ".md" not in line:
             continue
-        line = re.sub(r"(?:https?://|clynx-packages[:/])\S+", "", line).replace("\\", "/")
+        line = re.sub(r"(?:https?://|agni-packages[:/])\S+", "", line).replace("\\", "/")
         for match in DOCUMENT.finditer(line):
             target, anchor = match.groups()
             if path == "scripts/nightly.ps1" and Path(target).name in ("summary.md", "latest.md"):

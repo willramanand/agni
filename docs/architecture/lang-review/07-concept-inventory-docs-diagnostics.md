@@ -3,7 +3,7 @@
 > Status — historical. Reviewed at `89336185a`.
 
 Scope: user prompt §3 (concept inventory), §15 (diagnostics + LSP), §16 (docs / capabilities / naming / std doc
-test). Base: cairn `16a3fbaf5`; probes with prebuilt `build-release/clynxc.exe` (Dec 10 22:51) + `clynx.exe`
+test). Base: cairn `16a3fbaf5`; probes with prebuilt `build-release/agnic.exe` (Dec 10 22:51) + `agni.exe`
 (Dec 8; project tool, older; used only for `capabilities` / `explain`). Probes: `C:/repos/tmp/lang-review/inventory/`
 (`diag/` 18 probes + `run.sh` + `tally.py`, `caps/` claim probes, `stddoc/` doc-test replication + `bucket.py`,
 `footprint.py`, `usage.py`, `docrefs.py`). Directive applied: breaking changes allowed, migration = work item only.
@@ -19,12 +19,12 @@ std 239k lines, packages 334k, vortex 4.1M incl. vendored bindings, rhift 184k, 
 Two structural facts dominate every row below:
 
 - **Every concept is implemented twice**: C++ checker (`src/checker.cpp` 34,594 + `src/borrowing.cpp` 9,693 +
-  `src/parser.cpp` 6,242) and Clynx shadow frontend (`compiler/src/check/body.cx` 28,076 + `declare.cx` 24,885 +
-  `borrow/flow.cx` 11,209 + `syntax/grammar.cx` 7,299), plus bridge `src/frontend_cx/*`, LSP text scans
-  (`src/lsp/*` 12,486), formatter, lowering (29k). **User decision 2026-12-11 (roadmap L0.4): Clynx self-hosted
+  `src/parser.cpp` 6,242) and Agni shadow frontend (`compiler/src/check/body.agni` 28,076 + `declare.agni` 24,885 +
+  `borrow/flow.agni` 11,209 + `syntax/grammar.agni` 7,299), plus bridge `src/frontend_cx/*`, LSP text scans
+  (`src/lsp/*` 12,486), formatter, lowering (29k). **User decision 2026-12-11 (roadmap L0.4): Agni self-hosted
   frontend retired** → classify `compiler/`, `src/frontend_cx/`, `--frontend=` flag, frontend-diff tooling,
   `cruxc0` bootstrap = **remove**. Post-removal a concept's cost = 1 checker + LSP + docs; the ~100k-line shadow
-  (79k `.cx` + bridge) leaves; L2 parity rows become moot. Proxy footprints below still count both trees (read
+  (79k `.agni` + bridge) leaves; L2 parity rows become moot. Proxy footprints below still count both trees (read
   as upper bound). Inventory (§5.4) targets the C++ frontend only.
 - **Reserved words 47** (`src/parser.cpp:24-33` `reserved_word`) + **≥ 35 contextual words** the parser matches by
   text (`ref`, `linear`, `wraps`, `reflect`, `c`, `union`, `opaque`, `gen`, `yield`, `test`, `bench`, `params`,
@@ -40,9 +40,9 @@ Two structural facts dominate every row below:
 | Modules + imports | `module a::b;` `import x::Y as Z;` `pub import`, grouped `{}` | no glob, no implicit search (spec §4); `src/modules.cpp`, `resolution.cpp` | high | all | 0 | per-module cache | `pub import` of module = E0901 (`diag/p18`) | keep; finish module re-export |
 | Bindings | `let` / `var`, params `var x:` | no shadow in block; init before use | — | all | 0 | 0 | `let owner: own T` ≠ mutable borrow: extra rule | keep |
 | Functions | `fn`, `Type.method`, `=> expr` body | no overloads; explicit return type | — | `=>` 4.7k std | 0 | 0 | `fn` keyword = decl + closure literal + fn type + `new fn` (4 roles) | keep |
-| Structs / enums | `struct`, `enum` (tagged), `.variant` | all fields init (spec §4); exhaustive match | match/enum 93 files | all | 0 | 0 | optional `match` unsupported (`caps/claims.cx` E0003) | keep; add optional match |
+| Structs / enums | `struct`, `enum` (tagged), `.variant` | all fields init (spec §4); exhaustive match | match/enum 93 files | all | 0 | 0 | optional `match` unsupported (`caps/claims.agni` E0003) | keep; add optional match |
 | Scalars + checked arith | `i8..i128`, `as` | traps in all profiles (spec §1.4) | — | `as` 100k vortex | check cost | 0 | `i128` works (`diag/p15` → 42) | keep |
-| References | `&T` `&mut T` `&raw` | aliasing XOR mutation; `borrowing.cpp` / `borrow/flow.cx` | borrow core ~21k lines ×2 | — | 0 | dominant check cost (L4) | — | keep |
+| References | `&T` `&mut T` `&raw` | aliasing XOR mutation; `borrowing.cpp` / `borrow/flow.agni` | borrow core ~21k lines ×2 | — | 0 | dominant check cost (L4) | — | keep |
 | Ownership + move | `own T`, `new T {}`, `move x` | no use-after-move (E0203); explicit transfer (E0205) | move 12 files | `move` 91k vortex, 6.1k std | 0 | flow-sensitive | `move` 3 roles (expr, `[move x]` capture, `new fn [move]`); `discard s` of owned value needs `discard move s` (E0205, `diag/p02`) | keep; see §2 |
 | Optionals | `T?`, `null`, `??`, `if let` | no null deref | 149 files | all | tag | 0 | — | keep |
 | Errors | `fails E`, `try`, `ok()/err()`, `wraps` | result obligation (unhandled = error) | 54 files | `fails` 4.8k std, `try` 24k vortex | tag | 0 | `try` 3 roles: propagate, `try new` (fallible alloc), `try_` method prefix | keep |
@@ -62,8 +62,8 @@ Two structural facts dominate every row below:
 | `defer` | `defer call;` | scoped cleanup | 21 / 73 | **3 / 1 / 6** | low (drop + linear cover it) | `defer` used 10× in 4.6M lines; no `errdefer` (diag note) | keep (cheap) or move to "rare" docs; don't extend |
 | Closures | `fn (x) => ..`, `[move x]`, `own Fn`, `Fn/FnMut/FnOnce`, `&Fn` | callbacks, no hidden alloc (boxing = `new fn`) | 61 / 1087 | `[move` 44 / 348 / 250 | high | 5-row callback taxonomy; L7.6 table | keep; docs table |
 | async | `async fn`, `await` | state machines, library executors | 31 / 195 + `async_transform.cpp` 991 | 165 / 17 / 17 | medium | E0209 conservative; soundness bug L10.0 | see 05 async |
-| generators | `gen fn`, `yield` | iterator sugar | 11 / 33 | **0 / 0 / 0** | low | needs explicit `import std::iter` else E0901 (`caps/misc.cx`): language construct gated on a std import | experimental; keep behind inventory status; consider removing until used |
-| `distinct` | `distinct Id: u64;` | nominal newtype | 36 / 171 | 10 / 116 / 116 | medium | manual ch3 says "not yet, E0901" — stale (declaration accepted, std `arch/x86_64.cx:17`) | keep; fix docs |
+| generators | `gen fn`, `yield` | iterator sugar | 11 / 33 | **0 / 0 / 0** | low | needs explicit `import std::iter` else E0901 (`caps/misc.agni`): language construct gated on a std import | experimental; keep behind inventory status; consider removing until used |
+| `distinct` | `distinct Id: u64;` | nominal newtype | 36 / 171 | 10 / 116 / 116 | medium | manual ch3 says "not yet, E0901" — stale (declaration accepted, std `arch/x86_64.agni:17`) | keep; fix docs |
 | Type alias | `type A = B;` | synonyms | — | — | — | generic aliases wait | keep |
 | Const generics / const eval | `<const N: usize>`, `const`, `static_assert(c, "msg")` | array lengths | 10 / 52 | — | medium | — | keep |
 | Operators | `T impl std::ops::Add` | operators on user types | 63 / 518 | — | medium | — | keep |
@@ -90,7 +90,7 @@ Two structural facts dominate every row below:
 ### 1.4 Intrinsics / compiler-known std
 
 `memory::size_of/align_of` (need `memory` import; without it E0901 "explicit type arguments are parsed but not
-checked yet", `caps/misc2.cx`), `@runtime::builtin` fns (`std::memory`), `@runtime::lang_item` (StringView, CStr,
+checked yet", `caps/misc2.agni`), `@runtime::builtin` fns (`std::memory`), `@runtime::lang_item` (StringView, CStr,
 WStr), `@runtime::print`, `@runtime::panic`, atomics, SIMD `f32x4` + `std::arch` (`arch_intrinsics.cpp`), `asm`,
 `static_assert`, `meta::fields<T>()` / `meta::variants<E>()` + `const for`, `@build::embed/_text/_dir`,
 `reflect struct` (contextual). Classification: keep; all should be inventory rows with status.
@@ -126,9 +126,9 @@ mirror) but low value.
 ### 1.8 Legacy
 
 `public` reserved word; `impl` block form (rejected, capability case `legacy_impl_block_rejected`);
-`stdcall/fastcall/thiscall` (map to C on x64); `crux.toml` / `crux.lock` accepted beside `clynx.*`
+`stdcall/fastcall/thiscall` (map to C on x64); `crux.toml` / `crux.lock` accepted beside `agni.*`
 (`src/lsp/documents.cpp:48`, `workspace.cpp:85`); `.crux/` cache dir (`src/main.cpp:569`); `cruxc` binaries;
-Clynx self-hosted frontend (`compiler/`, `src/frontend_cx/`, `--frontend=cxx|crux|clynx`, `CLYNX_FRONTEND`,
+Agni self-hosted frontend (`compiler/`, `src/frontend_cx/`, `--frontend=cxx|crux|agni`, `AGNI_FRONTEND`,
 frontend-diff, `cruxc0`) = **remove** (user decision, L0.4; C++ frontend is the only one; self-hosting very
 long term). Classification: remove `public` from reserved set (frees a
 name; error hint can stay as a diagnostic on `public fn`), remove `crux.*` manifest aliases after migration
@@ -139,9 +139,9 @@ command, rename `.crux/`.
 | Item | Status (probe) |
 |---|---|
 | `tasks {}` / `spawn` | reserved keywords, E0901 "statement feature 'tasks' is not implemented" (`diag/p12`) |
-| optional `match` (`null =>`) | E0003 parse error (`caps/claims.cx`) — not even a clean E0901 |
+| optional `match` (`null =>`) | E0003 parse error (`caps/claims.agni`) — not even a clean E0901 |
 | `pub import` of a module | E0901 (`diag/p18`) |
-| `@codegen::naked` | spec §15 rule 7 describes it as live; compiler: E0801 unknown annotation (`caps/naked.cx`) |
+| `@codegen::naked` | spec §15 rule 7 describes it as live; compiler: E0801 unknown annotation (`caps/naked.agni`) |
 | `@layout::cb_element` / `hlsl_cbuffer` | parsed, refused E0901 (capabilities `effective:false`) |
 | generic `gen fn` | E0901 |
 | async v2, Deref (L7.2), user annotations, cyclic imports, registry | planned |
@@ -198,7 +198,7 @@ for the two *opt-out-of-default-restriction* markers (`ref`, `linear` widen what
 
 - Receiver views: inferred inside defining module, whole-`self` across modules (published `.{}` unused) → same
   call compiles or fails depending on file location (`diag/p06` E0202 vs same code single-module accepted per
-  review). Also: C++ and Clynx frontends disagree (L1.2).
+  review). Also: C++ and Agni frontends disagree (L1.2).
 - Language constructs gated on std imports: `gen fn` needs `import std::iter`; `size_of<T>()` without
   `memory` import → misleading E0901; string literals need no import but `StringView` type does
   (E0100 hint says so). Rule proposal: constructs the language defines resolve their std items implicitly
@@ -212,7 +212,7 @@ for the two *opt-out-of-default-restriction* markers (`ref`, `linear` widen what
 
 E0102 "type mismatch" **679 sites** (incl. linear-in-plain-generic, static_assert arity, `as` on non-numeric);
 E0901 149 (unsupported feature AND stale "generics parsed, not checked yet" fallbacks); E0003 122; E0204 72
-(escape, ambiguous origin, borrowed generic arg, static-data rule); E0902 36 (+3 Clynx) incl. formatter
+(escape, ambiguous origin, borrowed generic arg, static-data rule); E0902 36 (+3 Agni) incl. formatter
 ("formatter cannot safely preserve this syntax") and a true unsupported ("partial moves of noncopyable places
 are not implemented"). E0001-E0004 emitted but absent from `diagnostic_index.inc` (generated from manual ch13).
 
@@ -238,7 +238,7 @@ O origin of conflict shown, F fix given; P = proven violation vs conservative li
 | p11 | error propagation | E0302 "try requires the enclosing function's error type or an error enum variant that wraps it" | 2 | 1 | 2 | 0 | 0 | 5 | proven | names neither `ParseError` nor `IoError`; no "add `parse { wraps ParseError }` to IoError" |
 | p12 | unsupported | E0901 "statement feature 'tasks' is not implemented" | 2 | 2 | 1 | – | 0 | 5 | unsupported | no alternative (`thread::scope`, `LocalExecutor`) |
 | p13 | conservative | E0902 "a reference to a ref struct can only be held at the top level" | 2 | 1 | 1 | 0 | 0 | 4 | conservative | text doesn't say "analysis limit, not a proven bug" |
-| p14 | **missing import of generic type** | E0901 "explicit type arguments are parsed but not checked yet" | 0 | 0 | 0 | 0 | 0 | **0** | — | **wrong diagnostic**: real cause = `ArrayList` not imported. Source: `src/checker.cpp:3924-3927` (`instantiate_type` → stale R4c "parsed not checked" for any unresolved `Name<..>`), `:10107` (expr type args); Clynx mirror `compiler/src/check/declare.cx:19513`. Same for `size_of<T>()` w/o import |
+| p14 | **missing import of generic type** | E0901 "explicit type arguments are parsed but not checked yet" | 0 | 0 | 0 | 0 | 0 | **0** | — | **wrong diagnostic**: real cause = `ArrayList` not imported. Source: `src/checker.cpp:3924-3927` (`instantiate_type` → stale R4c "parsed not checked" for any unresolved `Name<..>`), `:10107` (expr type args); Agni mirror `compiler/src/check/declare.agni:19513`. Same for `size_of<T>()` w/o import |
 | p17 | multiple origins, no `from` | E0204 "ambiguous returned borrow; specify 'from NAME'" (span = whole signature) | 2 | 1 | 1 | 0 | 1 | 5 | proven-by-rule | doesn't offer `from a, b` (list form); fix-it trivially mechanical |
 | p18 | `pub import` module | E0901 "re-exporting module … not implemented; re-export its items with 'pub import path::Item;'" | 2 | 2 | 1 | – | 2 | 7+ | unsupported | good |
 
@@ -248,8 +248,8 @@ schema (`docs/diagnostics.schema.json`) has a `fixes` array; the compiler never 
 code matches in `src/lsp/features_actions.cpp`) → rewording a message silently breaks a code action.
 
 Footer on every error: "For more information about this error, try `crux explain EXXXX`"
-(`src/diagnostic_render.cpp:402`) — command is `clynx explain`; `clynxc explain` = E0901 "not implemented".
-`clynx explain E0902` prints only manual pointers, no example, no "conservative vs proven" note.
+(`src/diagnostic_render.cpp:402`) — command is `agni explain`; `agnic explain` = E0901 "not implemented".
+`agni explain E0902` prints only manual pointers, no example, no "conservative vs proven" note.
 
 Ledger leakage: ≥ 50 message string literals in `src/*.cpp` + `compiler/src` embed ledger / milestone ids
 (`(D1088)` `async_transform.cpp:758`, `(D115 recheck)` `borrowing.cpp:9590`, `(D-C59)` `checker.cpp:1996`,
@@ -270,12 +270,12 @@ lines). Internal names leak too: `$closure0$env`, `std::memory::core::InteriorMu
    escape vs ambiguous-origin vs borrowed-generic-arg; move formatter failures off E0902 to an F-code; move
    "partial moves … not implemented" from E0902 to E0901; retire every "parsed but not checked yet" fallback
    (replace with E0100 + import hint). Registry test (L1.3) also bans `D\d+` / `D-C\d+` / milestone ids
-   inside message literals and `$`-mangled names in rendered types (render closures as "closure at f.cx:8:27").
+   inside message literals and `$`-mangled names in rendered types (render closures as "closure at f.agni:8:27").
 3. **Fix-its** (mechanical, all have the data at the emit site): add `from other` (p03), `from a, b` (p17),
    `<ref T>` (p05, already textual), `[move x]` (p07), add `wraps` variant (p11), insert import for unresolved
    `Name<..>` (p14), publish narrowed receiver view (p06 — LSP already computes it: "Write inferred receiver
    view" `features_actions.cpp:1635`), `discard move s` or drop the discard (p02).
-4. `clynx explain` = manual section + minimal failing + fixed example (taken from the manual's `expect-error`
+4. `agni explain` = manual section + minimal failing + fixed example (taken from the manual's `expect-error`
    blocks, so it is tested) + kind (proven/conservative).
 
 ### 3.3 LSP today vs proposed (`src/lsp/*`, 12,486 lines)
@@ -301,7 +301,7 @@ Missing (proposal, all from facts the checkers already compute):
 | Async frame size + values live across each `await` | hover on `await` | async_transform |
 | Generic instance count / constraints of a call | hover | mono table |
 | Conservative vs proven | diagnostic tag | kind field §3.2 |
-`clynx capabilities` advertises LSP features = 7 (diagnostics, symbols, hover, definition, completion,
+`agni capabilities` advertises LSP features = 7 (diagnostics, symbols, hover, definition, completion,
 formatting, range_formatting) — real list ≈ 25 (stale).
 
 ---
@@ -311,10 +311,10 @@ formatting, range_formatting) — real list ≈ 25 (stale).
 Replicated step 1 (`stddoc/run_doc.py`, `bucket.py`):
 
 - **Windows host (default target): fails before any doc check** — 11× E0611 "C symbol 'bind' is declared with a
-  different signature in module std::context::wake" from `std/sys/posix.cx:2902-2917`: the test's entry imports
+  different signature in module std::context::wake" from `std/sys/posix.agni:2902-2917`: the test's entry imports
   *every* std module unconditionally, so posix `extern C fn bind/listen/accept/connect/get*name/setsockopt/
   getsockopt/recv/send/shutdown` collide with Windows winsock decls `@link::name("bind") extern C fn wsa_bind`
-  (`std/context/wake.cx:181`, `net/tcp.cx`). Two problems: (a) test harness ignores `@target` gating;
+  (`std/context/wake.agni:181`, `net/tcp.agni`). Two problems: (a) test harness ignores `@target` gating;
   (b) language: C symbol identity is global across modules with per-module redeclaration → E0611 whenever two
   OS backends coexist in one check. Fix: harness entry wraps posix-only modules in `@target::family("posix")`;
   std: one `extern C` declaration per symbol in `std::sys::*` (pub(pkg)), others import it.
@@ -332,11 +332,11 @@ yet landed red → gate not enforced pre-merge on Linux.
 E0704 (37) categories:
 | n | Cause | Example | Fix |
 |---|---|---|---|
-| 12 | prose `@fails Returns …` (first word taken as case name) | `encoding/hex.cx:181`, `net/url.cx`, `http/qpack.cx`, `compress/gzip.cx:246` | source: `@fails buffer_too_small …`; tooling: E0704 note "first word must name a case of HexError" |
-| 5 | `@fails TypeName …` / `PacketError.malformed` (type, not case) | `sql/tds/packet.cx:114`, `mysql/packet.cx` | source; checker could accept `Type.case` |
-| 11 | **checker bug**: `@fails` on an interface method requirement with `fails` → "on an item without 'fails'" | `sql/wire/driver.cx:167` (`fn prepare(...) : u32 fails SqlError;`), `sql/value.cx:1002` | `src/doc/check.cpp:86-101` routes interface requirements through `item()` (non-function path); fix checker |
-| 7 | `@fails` on async op fns returning `AsyncResultOp<T>` / `AsyncConnectOp` (no `fails` clause) | `sql/pool.cx:542`, `net/async_tcp.cx:823` | language gap: async fallibility isn't `fails` (errors live in op type) → either async fns use `fails` in signature (async v2) or doc tag `@fails` allowed on `*ResultOp` |
-| 1 | two `@fails` for non-enum error `io::Error` | `fs.cx:353` | source (one tag) or allow per-kind tags for `io::Error` (kind enum) |
+| 12 | prose `@fails Returns …` (first word taken as case name) | `encoding/hex.agni:181`, `net/url.agni`, `http/qpack.agni`, `compress/gzip.agni:246` | source: `@fails buffer_too_small …`; tooling: E0704 note "first word must name a case of HexError" |
+| 5 | `@fails TypeName …` / `PacketError.malformed` (type, not case) | `sql/tds/packet.agni:114`, `mysql/packet.agni` | source; checker could accept `Type.case` |
+| 11 | **checker bug**: `@fails` on an interface method requirement with `fails` → "on an item without 'fails'" | `sql/wire/driver.agni:167` (`fn prepare(...) : u32 fails SqlError;`), `sql/value.agni:1002` | `src/doc/check.cpp:86-101` routes interface requirements through `item()` (non-function path); fix checker |
+| 7 | `@fails` on async op fns returning `AsyncResultOp<T>` / `AsyncConnectOp` (no `fails` clause) | `sql/pool.agni:542`, `net/async_tcp.agni:823` | language gap: async fallibility isn't `fails` (errors live in op type) → either async fns use `fails` in signature (async v2) or doc tag `@fails` allowed on `*ResultOp` |
+| 1 | two `@fails` for non-enum error `io::Error` | `fs.agni:353` | source (one tag) or allow per-kind tags for `io::Error` (kind enum) |
 
 ---
 
@@ -347,24 +347,24 @@ E0704 (37) categories:
 | Claim | Where | Reality (probe) | Verdict |
 |---|---|---|---|
 | `i128`/`u128` "not yet" | manual ch3 l.18 | `diag/p15` builds, returns 42; capabilities lists `int128` | stale |
-| `distinct` "not yet, E0901" | manual ch3 l.18 | declaration accepted; std uses (`arch/x86_64.cx:17`); ch13/ch17 document it | stale |
-| `String`/`ArrayList` not `Transfer` | manual ch23 l.57-59 | `diag/p16` moves both into `thread::start`, returns 42; `array_list.cx:46` `ArrayList<T: Transfer> impl unsafe Transfer` | stale |
+| `distinct` "not yet, E0901" | manual ch3 l.18 | declaration accepted; std uses (`arch/x86_64.agni:17`); ch13/ch17 document it | stale |
+| `String`/`ArrayList` not `Transfer` | manual ch23 l.57-59 | `diag/p16` moves both into `thread::start`, returns 42; `array_list.agni:46` `ArrayList<T: Transfer> impl unsafe Transfer` | stale |
 | user-defined borrowed aggregates unsupported | README l.62 | `ref struct` = spec §6 + 203 std uses | stale |
-| "returned reference names at most one input" | manual ch6 l.4 | `from a, b` (D949) works (audit `origin.cx`); README only shows single | stale/contradicts own chapter |
-| Git sources, binding generation, C-call execution unsupported | README l.91 | `clynx capabilities`: `sources.git: supported`, command `bind-c` present; extern C used 1,136× in std | stale |
+| "returned reference names at most one input" | manual ch6 l.4 | `from a, b` (D949) works (audit `origin.agni`); README only shows single | stale/contradicts own chapter |
+| Git sources, binding generation, C-call execution unsupported | README l.91 | `agni capabilities`: `sources.git: supported`, command `bind-c` present; extern C used 1,136× in std | stale |
 | stage table M5 threads / M6 async "Not started" | spec §2 l.50-51 | threads + scoped threads (manual ch23), async v1 (ch26) shipped | stale |
 | §11/§12 headings "later milestone" | spec | generics, closures, threads, async implemented | stale headings |
-| `@codegen::naked` rule | spec §15 rule 7 | E0801 unknown annotation (`caps/naked.cx`) | spec ahead of impl, unmarked |
+| `@codegen::naked` rule | spec §15 rule 7 | E0801 unknown annotation (`caps/naked.agni`) | spec ahead of impl, unmarked |
 | E0209 "at `build`" | manual ch26 l.144 | `check` reports it (`diag/p09`) | imprecise |
 | UTF-8 | spec l.3, l.7, §11/§12 headings | mojibake `â€”`, `â€“` (double-encoded) | broken |
-| `clynxc capabilities` `unsupported` list | `src/main.cpp:242-333` (hand-written string) | `closures`, `anonymous_functions`, `enum_methods`, `partial_moves` (let-struct field moves), `threads_async`, `strings_arrays`, `c_abi`, `packages`, `compiler_format_command`, `cross_compilation` (cross *check* works) **work** — first four by probe (`caps/claims2.cx` → 42, `diag/p16`), the rest by existence (String/ArrayList, 1,136 std `extern C`, `clynx fmt`, `--target linux-x64` check); `annotations` half-true (built-ins work, user annotations don't); `stage: "M0/M1/M2 partial"`; `commands` = 4 | stale, hand-maintained |
-| `clynx capabilities` | project tool | `unsupported: binding_generation` while `bind-c` in `commands`; `C_ABI_execution` unsupported; LSP 7 features; `scheduler: serial` | self-contradictory |
+| `agnic capabilities` `unsupported` list | `src/main.cpp:242-333` (hand-written string) | `closures`, `anonymous_functions`, `enum_methods`, `partial_moves` (let-struct field moves), `threads_async`, `strings_arrays`, `c_abi`, `packages`, `compiler_format_command`, `cross_compilation` (cross *check* works) **work** — first four by probe (`caps/claims2.agni` → 42, `diag/p16`), the rest by existence (String/ArrayList, 1,136 std `extern C`, `agni fmt`, `--target linux-x64` check); `annotations` half-true (built-ins work, user annotations don't); `stage: "M0/M1/M2 partial"`; `commands` = 4 | stale, hand-maintained |
+| `agni capabilities` | project tool | `unsupported: binding_generation` while `bind-c` in `commands`; `C_ABI_execution` unsupported; LSP 7 features; `scheduler: serial` | self-contradictory |
 | version strings | spec "Design draft 0.1", `language_version 0.2-draft`, `syntax_addendum_version 0.3-draft`, `tool_version 0.4.1-prototype` | four unrelated numbers | consolidate |
 
 ### 5.2 More found
 
 - **Design docs deleted, references remain**: `76cfb9886` (2026-12-04 "consolidate docs/scripts") deleted 169
-  doc files (ROADMAP, IMPLEMENTATION.md, LSP.md, PERFORMANCE.md, TOOLCHAIN.md, MIGRATION-CLYNX.md, borrow-sparse,
+  doc files (ROADMAP, IMPLEMENTATION.md, LSP.md, PERFORMANCE.md, TOOLCHAIN.md, MIGRATION-AGNI.md, borrow-sparse,
   aggregate-memory, …). Dangling `.md` names (`docrefs.py`): spec+manual 8 of 40 (simplicity-review,
   variadics, memory-model, core-ergonomics, game-ergonomics, concurrency, r6a-os-interop, IMPLEMENTATION);
   compiler sources 42 of 51; stdlib 12 of 23. Combined with the missing D-ledger (787 ids), the "why" behind
@@ -382,7 +382,7 @@ E0704 (37) categories:
 
 | Layer | Content | Home | Rule |
 |---|---|---|---|
-| 1 Normative | language rules only (no ids, no stages, no perf) | proposed chapter files in docs/spec/, "Clynx Language Specification" | change = language decision |
+| 1 Normative | language rules only (no ids, no stages, no perf) | proposed chapter files in docs/spec/, "Agni Language Specification" | change = language decision |
 | 2 Implemented status | per-feature status / targets / evidence tests | generated from inventory (§5.4) → spec appendix + `capabilities` + README table | never hand-written |
 | 3 Teaching | manual chapters; every "not yet" = `expect-error` block (L6.2) | `docs/manual/` | doc-tested |
 | 4 Proposed / experimental | design docs with `Status: proposed\|accepted\|implemented\|superseded` + analyzed commit | `docs/architecture/` | header mandatory (lint) |
@@ -404,13 +404,13 @@ since = "0.4.0"                  # compiler version first passing evidence
 spec = "spec/06-ownership.md#returned-borrows"
 manual = "manual/06-borrowing.md#several-sources"
 targets = ["*"]                  # or ["windows-x64", "linux-x64"]
-evidence = ["tests/conformance/borrow/origin_list.cx"]          # must pass
-negative = [{ test = "tests/conformance/borrow/origin_missing.cx", code = "E0204" }]
+evidence = ["tests/conformance/borrow/origin_list.agni"]          # must pass
+negative = [{ test = "tests/conformance/borrow/origin_missing.agni", code = "E0204" }]
 limits = []                      # e.g. [{ what = "self-borrow across await", code = "E0209", kind = "conservative" }]
 owners = { parser = "src/parser.cpp", check = "src/borrowing.cpp", lsp = "src/lsp/features_hints.cpp",
-           lowering = "", formatter = "" }   # one frontend (C++); Clynx frontend retired (L0.4)
+           lowering = "", formatter = "" }   # one frontend (C++); Agni frontend retired (L0.4)
 ```
-Consumers: (1) `clynxc capabilities` / `clynx capabilities` embed the generated table (replaces the hand string
+Consumers: (1) `agnic capabilities` / `agni capabilities` embed the generated table (replaces the hand string
 at `src/main.cpp:242-333`; schema 2.0: `features: {id: {status, targets, since, limits}}`); (2) generated spec
 appendix "Implementation status"; (3) README support table; (4) LSP: hover on an unsupported construct shows
 the row + alternative; E0901 text derives from it ("`tasks` = planned (L10.3); use `thread::scope`");
@@ -422,20 +422,20 @@ Build-time cost: zero for compiles (generated at build of the compiler). Checker
 
 ---
 
-## 6. Naming (Cairn / Crux / Clynx)
+## 6. Naming (Cairn / Crux / Agni)
 
 Counts (word-bounded, `grep -rwo`): `crux` docs 735 / src 1,699 / compiler 56 / stdlib 40 / tests 3,351 /
-README 19; `Crux` docs 162 / src 228 / tests 297; `clynx` docs 112 / src 85 / tests 124 / README 1; `Clynx`
+README 19; `Crux` docs 162 / src 228 / tests 297; `agni` docs 112 / src 85 / tests 124 / README 1; `Agni`
 docs 21 / src 5 / stdlib 13 / README **0**; `cairn` docs 20 / tests 28 / README 2. Env vars: all `CRUX_*`
-(`CRUX_INTERNAL_*` 20+ names, `CRUX_PROGRESS`) vs user-facing `CLYNX_*` in `--help`. Binaries: `clynx`,
-`clynxc`, `crux`, `cruxc`, `cruxc0` side by side in `build-release/`. Files: `docs/Crux_Language_Spec.md`,
+(`CRUX_INTERNAL_*` 20+ names, `CRUX_PROGRESS`) vs user-facing `AGNI_*` in `--help`. Binaries: `agni`,
+`agnic`, `crux`, `cruxc`, `cruxc0` side by side in `build-release/`. Files: `docs/Crux_Language_Spec.md`,
 manual "A tour of Crux", `.crux/` cache, `crux.toml` accepted, C++ `namespace crux`, schema
 `urn:crux:diagnostics:1.0`, diagnostic footer `crux explain`. Repo dir `cairn`.
 
-Plan (breaking OK): (1) user-visible strings → Clynx now: diagnostics footer/notes, `capabilities`, README,
-spec title + file name, manual, `explain`, schema URN (bump schema major), cache dir `.clynx/` (read old once,
-migrate); (2) drop `crux.toml`/`crux.lock` acceptance after `clynx migrate` handles them; drop `crux`/`cruxc`
-binary names; env vars `CLYNX_*` with `CRUX_*` read for one release then removed; (3) internals
+Plan (breaking OK): (1) user-visible strings → Agni now: diagnostics footer/notes, `capabilities`, README,
+spec title + file name, manual, `explain`, schema URN (bump schema major), cache dir `.agni/` (read old once,
+migrate); (2) drop `crux.toml`/`crux.lock` acceptance after `agni migrate` handles them; drop `crux`/`cruxc`
+binary names; env vars `AGNI_*` with `CRUX_*` read for one release then removed; (3) internals
 (`namespace crux`, `CRUX_INTERNAL_*`, test names) = mechanical sweep, separate commit, no behavior change;
 (4) "Cairn" = repo name only, one line in README ("repository historically named cairn"); (5) a test greps
 user-visible output strings for `crux` / `Crux` (allow-list for historical docs).
@@ -445,9 +445,9 @@ user-visible output strings for `crux` / `Crux` (allow-list for historical docs)
 ## 7. Ranked top findings
 
 1. **Unresolved generic names report E0901 "parsed but not checked yet"** (missing `ArrayList` / `size_of`
-   import) — wrong diagnosis, newcomer-facing; `src/checker.cpp:3924,10107` (Clynx mirror goes with retirement).
-2. **Three disagreeing sources of truth for feature status**: `clynxc capabilities` (hand string, ≥ 11 false
-   "unsupported"), `clynx capabilities` (self-contradictory), README/manual/spec (≥ 10 stale claims verified).
+   import) — wrong diagnosis, newcomer-facing; `src/checker.cpp:3924,10107` (Agni mirror goes with retirement).
+2. **Three disagreeing sources of truth for feature status**: `agnic capabilities` (hand string, ≥ 11 false
+   "unsupported"), `agni capabilities` (self-contradictory), README/manual/spec (≥ 10 stale claims verified).
    → inventory §5.4.
 3. **Rationale is gone**: design ledger (787 D-ids) + 169 docs deleted in `76cfb9886`; 42/51 doc names cited by
    compiler source dangling; ≥ 50 diagnostics print ledger ids users can't look up.
@@ -463,12 +463,12 @@ user-visible output strings for `crux` / `Crux` (allow-list for historical docs)
    annotations without a stated rule.
 8. **Language constructs gated on std imports** (`gen fn` → `std::iter`, `size_of` → `memory`).
 9. `pub(std)` redundant with `pub(pkg)` (816 sites). `gen fn` / `params` / `defer` near-zero use.
-10. Naming: Clynx absent from README; `crux explain` footer points to a non-working command name.
+10. Naming: Agni absent from README; `crux explain` footer points to a non-working command name.
 
 ## 8. Proposed roadmap tasks
 
 Frontend retirement (L0.4) → L2.1/L2.2 parity rows + L1.2 shadow-divergence + L3.6 `program_import` drop out
-(they exist only for the Clynx path); L2.3 manifest survives as the one-frontend inventory. Rows changed:
+(they exist only for the Agni path); L2.3 manifest survives as the one-frontend inventory. Rows changed:
 **L1.3** widened (8.2), **L2.3 + L6.1** merged into 8.4, **L3.3** generalized (8.3), **L6.2**
 gains rows, **L6.3** rewritten (8.6), **L7.6** gains LSP list (8.5). New: 8.1, 8.7, 8.8, 8.9.
 
@@ -501,4 +501,4 @@ gains rows, **L6.3** rewritten (8.6), **L7.6** gains LSP list (8.5). New: 8.1, 8
   invalidation of callers) vs explicit-only. Needs 02/03 + build-perf input.
 - Async fallibility: should `async fn … fails E` be the only form (doc tag + `try await` uniform)? → 05 async.
 - Is `crux.toml` acceptance still needed by any consumer (vortex-crux name suggests yes)?
-- Probe compiler is Dec 10 build of near-main; `clynx.exe` is Dec 8 (capabilities/explain only).
+- Probe compiler is Dec 10 build of near-main; `agni.exe` is Dec 8 (capabilities/explain only).

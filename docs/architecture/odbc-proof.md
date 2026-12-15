@@ -4,7 +4,7 @@
 
 ## Problem
 
-`std::sql` shipped an ODBC backend (`stdlib/std/sql/odbc.cx`) tested only against LocalDB through
+`std::sql` shipped an ODBC backend (`stdlib/std/sql/odbc.agni`) tested only against LocalDB through
 a handful of `test_compiler.py` cases. No run against real server DBs (SQL Server, PostgreSQL,
 MySQL), no shared conformance suite with SQLite, and gaps vs Rust / Go clients: temporal /
 decimal / uuid types, insert-returning-id, query timeout + cancel, transaction isolation /
@@ -18,7 +18,7 @@ read-only, batch insert, and no perf comparison. Background: `sql-design-review.
    `tests/sql_backends.py` picks an installed ODBC driver per server and builds connection
    strings; each backend skips with a reason when its server or driver is missing. Docker is
    never needed for the default suite: LocalDB + SQLite cover the always-on tier.
-2. **Conformance.** `tests/fixtures/sql_conformance/conformance.cx`: one Crux program, one case
+2. **Conformance.** `tests/fixtures/sql_conformance/conformance.agni`: one Crux program, one case
    per behavior (types round trip, NULLs, unicode, large values, errors -> `SqlCause`,
    transactions / savepoints, statement cache, pool, broken connection, timeout / cancel, tx
    options, batch insert), run per backend from `test_std_sql_conformance_*`. Per-dialect SQL
@@ -26,11 +26,11 @@ read-only, batch insert, and no perf comparison. Background: `sql-design-review.
    checks, NULL bound as the marker's type, DDL / SET via `SQLExecDirect`, lost connection ->
    `broken`, PG / MySQL SQLSTATE mapping, chunk reads bounded by server-claimed lengths.
 3. **Features.**
-   - `Date` / `Time` / `Timestamp` / `Decimal` / `Uuid` (`types.cx`): params bind as ODBC
+   - `Date` / `Time` / `Timestamp` / `Decimal` / `Uuid` (`types.agni`): params bind as ODBC
      structs / text, decode from native C types; SQLite stores ISO text.
    - `insert_returning_id`: `OUTPUT INSERTED.<id>` (SQL Server), `RETURNING` (PostgreSQL,
      SQLite), `LAST_INSERT_ID()` (MySQL); ODBC skips row-count-only results to reach the row.
-   - `Connection.set_query_timeout(Duration?)` + `cancel_handle(): SqlCancel` (`control.cx`).
+   - `Connection.set_query_timeout(Duration?)` + `cancel_handle(): SqlCancel` (`control.agni`).
      SQLite: progress handler deadline + `sqlite3_interrupt`; ODBC: `SQL_ATTR_QUERY_TIMEOUT`
      (seconds, rounded up) + `SQLCancel` on the in-flight statement. Both map to
      `SqlCause.cancelled`.
@@ -51,13 +51,13 @@ read-only, batch insert, and no perf comparison. Background: `sql-design-review.
 
 | file | role |
 |---|---|
-| `stdlib/std/sql/odbc.cx` | ODBC backend: binding, decode, chunked reads, stmt cache, timeout / cancel, tx options |
-| `stdlib/std/sql/sqlite.cx` | SQLite: deadline / interrupt, read-only tx |
-| `stdlib/std/sql/control.cx` | `SqlCancel`, shared cancel target (mutex-guarded) |
-| `stdlib/std/sql/types.cx` | `Date`, `Time`, `Timestamp`, `Decimal`, `Uuid` |
-| `stdlib/std/sql/value.cx` | `SqlParam` / `SqlValue` variants, `IsolationLevel`, `TxOptions` |
-| `stdlib/std/sql/conn.cx` | `Connection` / `Tx` API: `begin_with`, `insert_returning_id`, `insert_many*`, timeout / cancel |
-| `stdlib/std/sql/error.cx` | `SqlCause.cancelled` / `read_only`, PG / MySQL SQLSTATE mapping |
+| `stdlib/std/sql/odbc.agni` | ODBC backend: binding, decode, chunked reads, stmt cache, timeout / cancel, tx options |
+| `stdlib/std/sql/sqlite.agni` | SQLite: deadline / interrupt, read-only tx |
+| `stdlib/std/sql/control.agni` | `SqlCancel`, shared cancel target (mutex-guarded) |
+| `stdlib/std/sql/types.agni` | `Date`, `Time`, `Timestamp`, `Decimal`, `Uuid` |
+| `stdlib/std/sql/value.agni` | `SqlParam` / `SqlValue` variants, `IsolationLevel`, `TxOptions` |
+| `stdlib/std/sql/conn.agni` | `Connection` / `Tx` API: `begin_with`, `insert_returning_id`, `insert_many*`, timeout / cancel |
+| `stdlib/std/sql/error.agni` | `SqlCause.cancelled` / `read_only`, PG / MySQL SQLSTATE mapping |
 | `tests/sql_servers/`, `scripts/sql_servers.py`, `tests/sql_backends.py` | docker servers + backend discovery |
 | `tests/fixtures/sql_conformance/` | shared conformance suite + type unit tests |
 | `benchmarks/sql_remote/` | Remote SQL bench twins (ODBC + native + async + Rust + Go) + `run.py`, results |
@@ -97,7 +97,7 @@ The server (and the driver) is untrusted for sizes and counts:
   chunk = rows x columns <= limit, no unbounded SQL string growth per chunk.
 - Tests: `test_std_sql_odbc_localdb_unicode_cache` section 8 (100 row-count results skipped,
   5000 refused; a 20 MB value read whole past the 16 MiB reservation cap; a timeout beyond `u32`
-  seconds clamps and statements still run); decimal grammar / exponent in `types_unit.cx`;
+  seconds clamps and statements still run); decimal grammar / exponent in `types_unit.agni`;
   identifier check, cancel / timeout and batch chunking in the conformance suite. The
   no-progress chunk guard needs a misbehaving driver to trigger: covered by review only.
 
@@ -111,7 +111,7 @@ The server (and the driver) is untrusted for sizes and counts:
   Regression guard in `test_std_sql_odbc_localdb_unicode_cache` (section 7).
 - **insert_many as methods.** A generic free function `fn<ref E>(e: &mut E, values: Slice<T>)` hits
   E0204 at user call sites when `E` is a ref struct (`Tx`); methods taking `Slice<T>` do not, and
-  methods cannot be added to `Tx` from `table.cx`. So the batch code lives in `conn.cx`.
+  methods cannot be added to `Tx` from `table.agni`. So the batch code lives in `conn.agni`.
   Compiler limitation worth a follow-up.
 - **SQL Server read-only** is only the `SQL_ATTR_ACCESS_MODE` hint; SQL Server does not enforce it
   (writes succeed). Documented on `TxOptions.read_only`; the conformance case skips the

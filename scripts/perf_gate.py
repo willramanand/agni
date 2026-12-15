@@ -33,7 +33,7 @@ Timed gate (`--timed`; phase ends and by hand, not pre-push):
   `--crux-env NAME=VALUE` (test hook) sets a variable for the candidate's builds only, e.g.
   CRUX_INTERNAL_SLOW_LLVM_IR_MS (busy-waits in llvm_ir; tests/test_perf_gate.py).
 
-expected.json (schema "clynx-perf-gate/2", counter_schema "0.2"):
+expected.json (schema "agni-perf-gate/2", counter_schema "0.2"):
   {schema, counter_schema, project: {generator, size, seed}, scenarios: [...],
    platforms: {<os>-<machine>: {counter_schema, project: {format_version, crux_digest}, counters: {<scenario>:
      {<counter>: int}}, recorded_utc, reason, crux_version}},
@@ -57,7 +57,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import benchmark_builds  # noqa: E402
 import gen_project  # noqa: E402
 
-SCHEMA = "clynx-perf-gate/2"
+SCHEMA = "agni-perf-gate/2"
 TIMINGS_SCHEMA = "0.2"
 COUNTER_SCHEMA_VERSION = TIMINGS_SCHEMA
 SIZE, SEED = "10k", 1
@@ -109,10 +109,10 @@ def _is_int(value):
 
 
 def compiler_binary(crux):
-    """Resolve sibling compiler binary (clynxc or cruxc) next to CLI binary `crux`."""
+    """Resolve sibling compiler binary (agnic or cruxc) next to CLI binary `crux`."""
     crux = Path(crux).resolve()
-    preferred = "clynxc" if crux.stem == "clynx" else "cruxc"
-    fallback = "cruxc" if preferred == "clynxc" else "clynxc"
+    preferred = "agnic" if crux.stem == "agni" else "cruxc"
+    fallback = "cruxc" if preferred == "agnic" else "agnic"
     for stem in (preferred, fallback):
         candidate = crux.with_name(stem + EXE)
         if candidate.is_file():
@@ -139,10 +139,10 @@ def build(crux, app, timings):
     # Only the exact-work gate forces a full read. Otherwise crossing the two-second stat
     # guard between samples can turn a stream into an index hit without any source change.
     env["CRUX_INTERNAL_NO_STAT_CACHE"] = "1"
-    if "CLYNX_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["CLYNX_STD_CACHE"] = "off"
-    if "CLYNX_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["CLYNX_DAEMON"] = "off"
+    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
+        env["AGNI_STD_CACHE"] = "off"
+    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
+        env["AGNI_DAEMON"] = "off"
     run = subprocess.run(command, capture_output=True, text=True, timeout=600, env=env)
     if run.returncode:
         raise GateError(f"build failed (exit {run.returncode}): {' '.join(command)}\n{run.stdout}{run.stderr}")

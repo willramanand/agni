@@ -1,12 +1,43 @@
 # Modules, `pub` and imports
 
 Every Crux file is one module. A module's path is its place below the module root: `shapes::geometry` lives in
-`shapes/geometry.cx`. There are no header files and no textual includes (unlike C), and no `mod` tree to
+`shapes/geometry.agni`. There are no header files and no textual includes (unlike C), and no `mod` tree to
 declare (unlike Rust): an `import` finds the file, and only items marked `pub` are visible outside it.
+
+## Mental Model
+
+Think of a Crux program's modules as a directory-mapped filing cabinet where every `.agni` file is both a namespace and a privacy boundary:
+
+1. **Identity header**: Every file starts with `module <path>;`.
+   - For the **entry file** passed to `agnic run` / `agnic build` (or `[package].entry` in `agni.toml`), that module name is freely chosen (for example `module main;` or `module app::demo;`), as long as it does not start with the reserved `std` root (`E0116`).
+   - For every **imported file**, the declared `module` name must match its file path relative to the module root (`shapes/geometry.agni` must declare `module shapes::geometry;`).
+2. **Explicit imports**: An `import a::b;` statement tells the compiler where to look (`<root>/a/b.agni`, or inside a dependency package if `a` is a dependency alias) and binds `b` locally in the current file. Nothing from another file enters scope automatically, and writing an unimported full path like `shapes::geometry::unit` is always an error (`E0110`).
+3. **Three-tier visibility**: Every top-level declaration and struct field defaults to **module-private**. Adding `pub(pkg)` opens it to every module in the same package; adding `pub` opens it to external packages and downstream dependents.
+4. **Module root**: Single-command builds (`agnic run main.agni`) anchor the module root at `main.agni`'s directory (unless `--module-root DIR` overrides it); manifest builds (`agni.toml`) anchor it at the package's source root (`src/` when `entry = "src/main.agni"`).
+
+## Why This Design
+
+- **One file = one module (no headers, no `mod` declarations)**: C/C++ header files duplicate declarations across `.h` and `.c`/`.cpp` and leak preprocessor state across `#include` order. Rust splits directory mapping (`mod foo;`) from name binding (`use foo;`), which frequently confuses newcomers. Crux merges file layout and module identity: the filesystem path *is* the module tree, and `import` both loads the dependency edge and binds the local name.
+- **No glob (`import a::*;`) or whole-module `pub import` re-exports**: Glob imports hide where identifiers come from and can silently break or shadow local names when an upstream module adds a new `pub` item. Explicit item imports and named `pub import` facades keep every symbol's origin obvious and let the incremental build cache track item-level dependencies rather than rebuilding every importer whenever a facade touches an unrelated item.
+- **Private struct fields by default**: Even on a `pub struct`, fields are private unless marked `pub` or `pub(pkg)`. This forces callers through constructor functions (`shapes::geometry::square`) so modules can uphold invariants without worrying about external code forging `{ ... }` literals.
+- **Acyclic module graph**: Forbidding import cycles guarantees deterministic symbol resolution and type checking order, simplifies incremental caching, and avoids the initialization-order fiascos common in C++ translation units.
+- **Reserved `std` prefix (`E0116`)**: `std::...` always resolves to the shipped standard library. Rejecting local `std/` directories and `std` dependency aliases prevents accidental or malicious shadowing of standard library modules.
+
+## Coming from C / C++ / Rust
+
+| Concept | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Compilation / namespace unit | `.c`/`.cpp` translation unit + `.h` headers (or C++20 `export module`) | Crate + `mod foo;` tree inside `lib.rs`/`main.rs` | One `.agni` file = one module (`module a::b;`) |
+| Pulling in another unit | `#include "a/b.h"` (textual) or `import a.b;` (C++20) | `mod b;` (declare) + `use crate::a::b;` (bind) | `import a::b;` (loads file & binds `b`) |
+| Default visibility | Global linkage unless `static` / anonymous `namespace` | Private to module (and child modules!) | Private to module only |
+| Package-wide visibility | Header split / `internal` conventions | `pub(crate)` | `pub(pkg)` |
+| Struct field defaults | Public in C `struct` / C++ `struct`; private in `class` | Private by default, even inside `pub struct` | Private by default, even inside `pub struct` |
+| Wildcard / glob imports | `using namespace x;` | `use a::*;` | Disallowed (`E0003`); use `import a::{X, Y};` |
+| Re-exports | `#include` forwarding / `export import` | `pub use a::X;` (and `pub use a::*;`) | `pub import a::X;` (individual items only) |
 
 ## A module and its importer
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometry;
 
 pub const unit: i32 = 1;
@@ -30,7 +61,7 @@ fn checksum(size: &Size): i32 {
 }
 ```
 
-```crux run expect-exit=14 file=main.cx
+```crux run expect-exit=14 file=main.agni
 module modules::app;
 
 import shapes::geometry;
@@ -53,14 +84,14 @@ fn main(): i32 {
 - `as` renames either form: `import shapes::geometry as geo;`, `import shapes::geometry::area as measure;`.
 - Imports are explicit. A full path that was never imported (`shapes::geometry::unit` with no `import`) is
   `E0110`, and so is an import with no file behind it.
-- Here `main.cx` sits at the module root. `cruxc run main.cx` uses the entry file's directory as the root;
+- Here `main.agni` sits at the module root. `cruxc run main.agni` uses the entry file's directory as the root;
   `--module-root DIR` names another one (chapter 2).
 
 ### Grouped imports
 
 Several imports that share a path prefix can be written once, with the names in braces (Rust's `use a::{..}`):
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometry;
 
 pub const unit: i32 = 1;
@@ -79,7 +110,7 @@ pub fn area(size: &Size): i32 {
 }
 ```
 
-```crux run expect-exit=10 file=main.cx
+```crux run expect-exit=10 file=main.agni
 module modules::grouped;
 
 import shapes::{geometry, geometry::{Size, area as measure, unit}};
@@ -117,7 +148,7 @@ only it can touch: `Size.id` above is readable inside `shapes::geometry`, never 
 
 Using a private item from another module is `E0111`:
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometry;
 
 pub struct Size {
@@ -130,7 +161,7 @@ pub fn square(side: i32): Size {
 }
 ```
 
-```crux expect-error=E0111 file=main.cx
+```crux expect-error=E0111 file=main.agni
 module modules::private_field;
 
 import shapes::geometry;
@@ -150,7 +181,7 @@ A private field also means other modules cannot build the struct with `{ ... }` 
 its own package and to no other package (like Rust's `pub(crate)` or C#'s `internal`). Helpers that several
 modules of a library share stay out of its public API without one giant module.
 
-```crux file=shapes/parts.cx
+```crux file=shapes/parts.agni
 module shapes::parts;
 
 pub(pkg) fn double(x: i32): i32 {
@@ -162,7 +193,7 @@ pub struct Box {
 }
 ```
 
-```crux run expect-exit=6 file=main.cx
+```crux run expect-exit=6 file=main.agni
 module modules::package_items;
 
 import shapes::parts::double;
@@ -184,7 +215,7 @@ fn main(): i32 {
 A plain `import` is private to the importing module: its importers never see the name. `pub import` makes a
 module a facade that re-exports another module's `pub` item:
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometry;
 
 pub struct Size {
@@ -196,14 +227,14 @@ pub fn square(side: i32): Size {
 }
 ```
 
-```crux file=shapes.cx
+```crux file=shapes.agni
 module shapes;
 
 pub import shapes::geometry::Size;
 pub import shapes::geometry::square;
 ```
 
-```crux run expect-exit=5 file=main.cx
+```crux run expect-exit=5 file=main.agni
 module modules::facade;
 
 import shapes;
@@ -221,7 +252,7 @@ fn main(): i32 {
 ```
 
 - A re-export is the original declaration, never a copy: `shapes::Size` and `geometry::Size` are one type,
-  and go-to-definition, hover and rename land on `shapes/geometry.cx`.
+  and go-to-definition, hover and rename land on `shapes/geometry.agni`.
 - Only `pub` items re-export (`E0111` otherwise). Importing through a facade a name it imported without
   `pub` is `E0110`. Re-export the individual items your callers need.
 - The build cache keys an importer on the module that defines each item it imports, not on the facade, so
@@ -233,7 +264,7 @@ fn main(): i32 {
 
 An imported file that declares a different module than its path says is `E0112`:
 
-```crux file=shapes/geometry.cx
+```crux file=shapes/geometry.agni
 module shapes::geometric;
 
 pub fn side(): i32 {
@@ -241,7 +272,7 @@ pub fn side(): i32 {
 }
 ```
 
-```crux expect-error=E0112 file=main.cx
+```crux expect-error=E0112 file=main.agni
 module modules::mismatch;
 
 import shapes::geometry;
@@ -257,7 +288,7 @@ standalone entry file. Use a project root such as `module app::tools;` and keep
 imports aligned with the file layout. A path such as `app::std` is valid.
 The `--std-root` option chooses documentation checks only. Explicit source plans
 must also avoid `std` as a package ID or dependency alias (`E0005`).
-Package manifests and `clynx add` reject the dependency alias `std` with
+Package manifests and `agni add` reject the dependency alias `std` with
 `PKG0004`. Other aliases such as `stdlib` remain valid.
 
 The compiler reports `E0113` for a dependency alias that clashes with a local
@@ -266,16 +297,16 @@ for the full list.
 
 ## Packages
 
-A `clynx` project (chapter 2) uses `clynx.toml` and `clynx.lock` (legacy `crux` / `crux.toml` / `crux.lock`
+A `agni` project (chapter 2) uses `agni.toml` and `agni.lock` (legacy `crux` / `crux.toml` / `crux.lock`
 projects remain supported). A project can depend on another package; dependencies are declared in
-`clynx.toml` and imported by alias like a module, exposing the entry file's `pub` items:
+`agni.toml` and imported by alias like a module, exposing the entry file's `pub` items:
 
 ```text
 # vortex-packer/crux.toml
 [package]
 name = "vortex-packer"
 version = "0.1.0"
-entry = "src/main.cx"
+entry = "src/main.agni"
 
 [dependencies]
 vortex_common = { path = "../vortex-common", version = "0.1.0" }
@@ -294,15 +325,15 @@ fn main(): i32 {
 ```
 
 The block above is not run here because it needs the second package: the full example is
-`examples/packages/` (`clynx run --manifest-path examples/packages/vortex-packer/crux.toml --offline`).
-`clynx fetch` writes the lockfile (`clynx.lock` or `crux.lock`) and `--locked` refuses to change it.
+`examples/packages/` (`agni run --manifest-path examples/packages/vortex-packer/crux.toml --offline`).
+`agni fetch` writes the lockfile (`agni.lock` or `crux.lock`) and `--locked` refuses to change it.
 
 A dependency can also come from git, selected by commit hash, tag, branch, or SemVer requirement:
 
 ```toml
 [dependencies]
 rhift = { git = "https://example.com/rhift.git", rev = "0123456789abcdef0123456789abcdef01234567" }
-weft = { git = "git@github.com:org/clynx-packages.git", tag = "weft-v0.1.0", package = "weft" }
+weft = { git = "git@github.com:org/agni-packages.git", tag = "weft-v0.1.0", package = "weft" }
 kit = { git = "https://example.com/kit.git", version = "^1.2" }
 bleed = { git = "ssh://git@example.com/org/bleed.git", branch = "main", subdir = "packages/bleed" }
 ```
@@ -329,8 +360,8 @@ bleed = { git = "ssh://git@example.com/org/bleed.git", branch = "main", subdir =
 
 The manifest keeps your human selector (`tag`, `branch`, `version`, or short `rev`), while the
 lockfile always pins the resolved full commit OID and the BLAKE3 checksum of its checkout tree (plus
-`subdir` when nested). `clynx fetch` (or the first plain build) checks the commit out into a shared
-cache (`CLYNX_HOME` / `CRUX_HOME`, else your user cache directory); subsequent plain builds (`build`,
+`subdir` when nested). `agni fetch` (or the first plain build) checks the commit out into a shared
+cache (`AGNI_HOME` / `CRUX_HOME`, else your user cache directory); subsequent plain builds (`build`,
 `run`, `test`, `check`) reuse the locked commit and **never** silently re-resolve `branch`, `tag`,
 `version`, or short `rev`.
 
@@ -348,19 +379,19 @@ cache (`CLYNX_HOME` / `CRUX_HOME`, else your user cache directory); subsequent p
   uses your configured SSH agent/keys).
 
 ```text
-clynx add <alias> --git <url> (--rev <hash> | --tag <tag> | --branch <branch> | --version <req>) [--subdir <dir> | --package <pkg>]
-clynx update [alias]
+agni add <alias> --git <url> (--rev <hash> | --tag <tag> | --branch <branch> | --version <req>) [--subdir <dir> | --package <pkg>]
+agni update [alias]
 ```
 
-`clynx add` updates `[dependencies]` in `clynx.toml` cleanly while preserving comments and formatting
+`agni add` updates `[dependencies]` in `agni.toml` cleanly while preserving comments and formatting
 elsewhere in the file (rejecting `[dependencies.<alias>]` subtables or dotted keys with `PKG0001`),
 then resolves and updates the lockfile (`--locked` still permits an identical no-op `add` and
-refuses changes). `clynx update [alias]` re-resolves `branch`, `tag`, `version`, and short `rev`
+refuses changes). `agni update [alias]` re-resolves `branch`, `tag`, `version`, and short `rev`
 selectors from the remote (refusing `--offline` when remote lookup is needed), emits a clear warning
 if a previously locked `tag` moved to a different commit SHA, and fails `PKG0007` if an unchanged
 commit's cached checksum drifted.
 
-Several packages in one repository share one lock through a workspace: the root `clynx.toml` lists
+Several packages in one repository share one lock through a workspace: the root `agni.toml` lists
 them (it may also hold a `[package]` of its own).
 
 ```toml
@@ -368,35 +399,35 @@ them (it may also hold a `[package]` of its own).
 members = ["engine", "tools/packer"]
 ```
 
-`clynx fetch` at the root writes one lockfile there for every member; `clynx build` inside a member
+`agni fetch` at the root writes one lockfile there for every member; `agni build` inside a member
 uses that lock and builds only that member and what it depends on.
 
 ### Package Registry (`[registries]`)
 
-Dependencies can also resolve from a sparse HTTP package registry (default `https://pkg.willram.dev`, configurable under `[registries]` in `<config_dir>/config.toml` or `.clynx/config.toml`; see `docs/architecture/package-registry.md`):
+Dependencies can also resolve from a sparse HTTP package registry (default `https://pkg.agnilang.org`, configurable under `[registries]` in `<config_dir>/config.toml` or `.agni/config.toml`; see `docs/architecture/package-registry.md`):
 
 ```toml
 [registries]
-default = "https://pkg.willram.dev"
+default = "https://pkg.agnilang.org"
 
 [dependencies]
 foo = "^1.2"
 internal_auth = { version = "~1.4.2", registry = "corp" }
 ```
 
-- **Auth & publishing**: `clynx login` stores a scoped bearer token (`clynx logout` clears it); `clynx publish` (`--dry-run` inspects the packed `.tar.gz` offline), `clynx yank` (`--undo`), `clynx owner` (`--add` / `--remove` / `--list`), and `clynx add <alias> [<version_req>]` manage published releases and manifest entries.
-- **Zero-trust lockfile (`format_version = 4`)**: `clynx.lock` pins each registry dependency's exact SemVer version alongside both `archive_sha256` (compressed `.tar.gz` SHA-256) and `checksum` (unpacked BLAKE3 `tree_checksum`). Every archive is verified against both digests before cache activation (`PKG0007` on mismatch), and `--offline` / `--locked` enforce deterministic cache-only or pinned verification.
+- **Auth & publishing**: `agni login` stores a scoped bearer token (`agni logout` clears it); `agni publish` (`--dry-run` inspects the packed `.tar.gz` offline), `agni yank` (`--undo`), `agni owner` (`--add` / `--remove` / `--list`), and `agni add <alias> [<version_req>]` manage published releases and manifest entries.
+- **Zero-trust lockfile (`format_version = 4`)**: `agni.lock` pins each registry dependency's exact SemVer version alongside both `archive_sha256` (compressed `.tar.gz` SHA-256) and `checksum` (unpacked BLAKE3 `tree_checksum`). Every archive is verified against both digests before cache activation (`PKG0007` on mismatch), and `--offline` / `--locked` enforce deterministic cache-only or pinned verification.
 
 ### Import restrictions
 
 **Not yet (E0901)** A `pub import` cannot re-export an entire module.
 
-```crux file=item.cx
+```crux file=item.agni
 module item;
 pub fn value(): i32 { return 42; }
 ```
 
-```crux file=main.cx expect-error=E0901
+```crux file=main.agni expect-error=E0901
 module app;
 pub import item;
 fn main() {}
@@ -405,12 +436,12 @@ fn main() {}
 **Not yet (E0003)** Glob imports cannot select every item in a module.
 Name the items explicitly.
 
-```crux file=item.cx
+```crux file=item.agni
 module item;
 pub fn value(): i32 { return 42; }
 ```
 
-```crux file=main.cx expect-error=E0003
+```crux file=main.agni expect-error=E0003
 module app;
 import item::*;
 fn main() {}
@@ -418,17 +449,17 @@ fn main() {}
 
 **Not yet (E0901)** Imports cannot form a cycle.
 
-```crux file=a.cx
+```crux file=a.agni
 module a;
 import b;
 ```
 
-```crux file=b.cx
+```crux file=b.agni
 module b;
 import a;
 ```
 
-```crux file=main.cx expect-error=E0901
+```crux file=main.agni expect-error=E0901
 module app;
 import a;
 fn main() {}
@@ -436,3 +467,52 @@ fn main() {}
 
 `std::...` paths always resolve to the shipped standard library.
 A local `std/` tree gives `E0116`. See the local `kit/` tree in `examples/imports/`.
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **Paths are never resolved without an `import` (`E0110`)**: Even if `shapes/geometry.agni` sits right next to `main.agni`, writing `shapes::geometry::square(3)` without `import shapes::geometry;` fails with `E0110`. In Crux, `::` paths only follow names already bound by `import` (or the current module).
+- **Private fields block `{ ... }` construction, not just field reads (`E0111`)**: Making a single field non-`pub` in a `pub struct` forbids external modules from constructing `Size { width: 3, id: 1 }`. Provide a `pub fn` constructor instead.
+- **`pub(pkg)` cannot be re-exported via `pub import` (`E0111`)**: Even inside the same package, `pub import internal::helper;` fails with `E0111` if `helper` is `pub(pkg)`, because a `pub import` would expose it outside the package. Use a plain `import` or promote `helper` to `pub`.
+- **Implementing a `pub` interface on a `pub` type requires `pub` conformance methods (`E0417`)**: Marking `pub struct S impl PubInterface` requires the required methods (`fn S.method`) to also be `pub`, or callers outside the module could not invoke the interface contract.
+- **Standalone files cannot declare `module std;` (`E0116`)**: Even in a single-file script with no imports, claiming the `std` root is rejected so user code never masquerades as the standard library (`module app::std;` is fine).
+- **Unused-import lint (`W0922`) counts comments, doc links, and inactive `@target` blocks**: Unlike strict AST-only unused-import checks, `--lint` treats an `import` as used if its local name appears in doc links (`{@link}`), comments, or disabled `@target` branches, as well as when a method call resolves through an imported `T impl I;` conformance.
+- **Root-escape and alias collisions (`E0113`, `E0114`)**: Symlinks or relative paths that escape `--module-root` fail with `E0114`, and naming a `agni.toml` dependency the same as a local module folder fails with `E0113` instead of silently shadowing one with the other.
+
+```crux expect-error=E0116
+module std::tools;
+
+fn main(): i32 {
+    return 0;
+}
+```
+
+```crux file=shapes/geometry.agni
+module shapes::geometry;
+
+pub struct Size {
+    pub width: i32;
+    id: i32;
+}
+```
+
+```crux expect-error=E0111 file=main.agni
+module modules::private_construct;
+
+import shapes::geometry::Size;
+
+fn main(): i32 {
+    let s = Size { width: 3, id: 1 };
+    return s.width;
+}
+```
+
+Using a module path without an `import` fails with `E0110`:
+
+```crux expect-error=E0110
+module modules::unimported_path;
+
+fn main(): i32 {
+    return shapes::geometry::unit;
+}
+```
+

@@ -54,7 +54,7 @@ const char* const manifest_variants[] = {
     "[package\nname = \"demo\"\n", // half-typed: resolution fails
     "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\n"
     "lib = { path = \"lib\", version = \"0.1.0\" }\n",
-    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nentry = \"src/none.cx\"\n",
+    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nentry = \"src/none.agni\"\n",
 };
 
 void put(const fs::path& file, const std::string& text) {
@@ -86,15 +86,15 @@ void reset_workspace() {
     const auto& root = workspace_root();
     std::error_code error;
     fs::remove_all(root / "lib", error);
-    fs::remove(root / "src" / "extra.cx", error);
+    fs::remove(root / "src" / "extra.agni", error);
     put(root / "crux.toml", manifest_text);
-    put(root / "src" / "util.cx", util_text);
-    put(root / "src" / "main.cx", main_text);
+    put(root / "src" / "util.agni", util_text);
+    put(root / "src" / "main.agni", main_text);
     dirty = false;
 }
 void put_lib() {
     put(workspace_root() / "lib" / "crux.toml", lib_manifest_text);
-    put(workspace_root() / "lib" / "src" / "lib.cx", lib_text);
+    put(workspace_root() / "lib" / "src" / "lib.agni", lib_text);
 }
 // A path the server may read: inside the scratch package, or under a top-level directory that
 // does not exist (`file:///nowhere/...` seeds), so nothing on the host can be reached.
@@ -249,8 +249,8 @@ class Session {
         case 1: {
             const auto which = in.small(3);
             const char* const bases[] = {util_text, extra_text, lib_text};
-            const fs::path files[] = {root / "src" / "util.cx", root / "src" / "extra.cx",
-                                      root / "lib" / "src" / "lib.cx"};
+            const fs::path files[] = {root / "src" / "util.agni", root / "src" / "extra.agni",
+                                      root / "lib" / "src" / "lib.agni"};
             if (which == 2) {
                 put_lib();
             }
@@ -260,7 +260,7 @@ class Session {
             break;
         }
         case 2: {
-            const auto file = root / "src" / (in.small(2) ? "util.cx" : "main.cx");
+            const auto file = root / "src" / (in.small(2) ? "util.agni" : "main.agni");
             std::error_code error;
             dirty = true;
             fs::remove(file, error);
@@ -299,9 +299,9 @@ class Session {
   public:
     Session() {
         const auto& root = workspace_root();
-        uris = {crux::lsp::path_uri(root / "src" / "main.cx"),
-                crux::lsp::path_uri(root / "src" / "util.cx"),
-                crux::lsp::path_uri(root / "src" / "extra.cx")}; // never on disk
+        uris = {crux::lsp::path_uri(root / "src" / "main.agni"),
+                crux::lsp::path_uri(root / "src" / "util.agni"),
+                crux::lsp::path_uri(root / "src" / "extra.agni")}; // never on disk
         const auto capabilities =
             Json::object()
                 .set("textDocument",

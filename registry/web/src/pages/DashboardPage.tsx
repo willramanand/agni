@@ -159,18 +159,18 @@ export function DashboardPage() {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
         <Card accent className="p-8 text-center space-y-5">
-          <KeyIcon className="mx-auto h-10 w-10 text-clynx-magenta" />
+          <KeyIcon className="mx-auto h-10 w-10 text-agni-crimson" />
           <div className="space-y-2">
             <h1 className="font-display text-2xl font-bold text-text-primary">
               Publisher Portal
             </h1>
             <p className="text-sm text-text-secondary">
-              Sign in with your GitHub account to manage published Clynx packages, mint scoped API
+              Sign in with your GitHub account to manage published Agni packages, mint scoped API
               tokens, and control release ownership.
             </p>
           </div>
           <div className="pt-1">
-            <a href="/auth/github/start?return_to=%2Fdashboard" className="clynx-btn-chamfer px-6 py-2.5 text-sm">
+            <a href="/auth/github/start?return_to=%2Fdashboard" className="agni-btn-chamfer px-6 py-2.5 text-sm">
               <GitHubIcon className="h-4 w-4" />
               <span>Sign in with GitHub</span>
             </a>
@@ -254,7 +254,7 @@ export function DashboardPage() {
           onClick={() => setTab("packages")}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
             tab === "packages"
-              ? "clynx-gradient-border text-text-primary"
+              ? "agni-gradient-border text-text-primary"
               : "text-text-secondary hover:text-text-primary hover:bg-surface-muted"
           }`}
         >
@@ -269,7 +269,7 @@ export function DashboardPage() {
           onClick={() => setTab("tokens")}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
             tab === "tokens"
-              ? "clynx-gradient-border text-text-primary"
+              ? "agni-gradient-border text-text-primary"
               : "text-text-secondary hover:text-text-primary hover:bg-surface-muted"
           }`}
         >
@@ -284,7 +284,7 @@ export function DashboardPage() {
           onClick={() => setTab("setup")}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
             tab === "setup"
-              ? "clynx-gradient-border text-text-primary"
+              ? "agni-gradient-border text-text-primary"
               : "text-text-secondary hover:text-text-primary hover:bg-surface-muted"
           }`}
         >
@@ -308,7 +308,7 @@ export function DashboardPage() {
                 No published packages yet
               </h2>
               <p className="text-sm text-text-secondary">
-                Run <code className="font-mono">clynx publish</code> in a package directory to ship
+                Run <code className="font-mono">agni publish</code> in a package directory to ship
                 your first release.
               </p>
               <div>
@@ -325,7 +325,7 @@ export function DashboardPage() {
                     <div className="flex items-start justify-between gap-3">
                       <Link
                         to={`/packages/${encodeURIComponent(pkg.name)}`}
-                        className="font-display text-lg font-bold text-text-primary hover:text-clynx-violet transition"
+                        className="font-display text-lg font-bold text-text-primary hover:text-agni-orange transition"
                       >
                         {pkg.name}
                       </Link>
@@ -469,10 +469,10 @@ export function DashboardPage() {
             <p className="text-sm text-text-secondary">
               Use interactive device flow or store a scoped CI token from the API Tokens tab.
             </p>
-            <CodeCopyBar label="Interactive GitHub login" command="clynx login" />
+            <CodeCopyBar label="Interactive GitHub login" command="agni login" />
             <CodeCopyBar
               label="CI token environment variable"
-              command="export CLYNX_REGISTRY_TOKEN=clx_your_token_here"
+              command="export AGNI_REGISTRY_TOKEN=agni_your_token_here"
             />
           </Card>
 
@@ -481,10 +481,10 @@ export function DashboardPage() {
               2. Publish &amp; manage releases
             </h2>
             <p className="text-sm text-text-secondary">
-              Run inside any directory containing a valid <code className="font-mono">clynx.toml</code>.
+              Run inside any directory containing a valid <code className="font-mono">agni.toml</code>.
             </p>
-            <CodeCopyBar label="Publish package" command="clynx publish" />
-            <CodeCopyBar label="Yank a broken release" command="clynx yank mypkg@1.0.0" />
+            <CodeCopyBar label="Publish package" command="agni publish" />
+            <CodeCopyBar label="Yank a broken release" command="agni yank mypkg@1.0.0" />
           </Card>
         </section>
       ) : null}
@@ -516,13 +516,13 @@ export function DashboardPage() {
                 return (
                   <label
                     key={item.id}
-                    className="flex items-start gap-2.5 rounded-lg border border-border-subtle bg-surface p-2.5 cursor-pointer hover:border-clynx-violet/50"
+                    className="flex items-start gap-2.5 rounded-lg border border-border-subtle bg-surface p-2.5 cursor-pointer hover:border-agni-orange/50"
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleScope(item.id)}
-                      className="mt-0.5 accent-clynx-violet"
+                      className="mt-0.5 accent-agni-orange"
                     />
                     <div>
                       <div className="font-mono text-xs font-semibold text-text-primary">
@@ -547,7 +547,7 @@ export function DashboardPage() {
               id="token-expiry"
               value={ttlDays}
               onChange={(event) => setTtlDays(event.target.value)}
-              className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary focus:border-clynx-violet focus:outline-none"
+              className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary focus:border-agni-orange focus:outline-none"
             >
               <option value="30">30 days</option>
               <option value="90">90 days (Recommended)</option>

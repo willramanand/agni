@@ -1,7 +1,7 @@
 """Regression tests for Fable Language Ergonomics Compiler Batch 1 (P0-4, P1-1, P1-2, P1-7, P2-10).
 
 Usage:
-  python -I tests/test_fable_lang_ergonomics_1.py [<clynxc>] [-v]
+  python -I tests/test_fable_lang_ergonomics_1.py [<agnic>] [-v]
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> Path:
+def find_agnic() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
@@ -29,13 +29,13 @@ def find_clynxc() -> Path:
     if env_val and Path(env_val).is_file():
         return Path(env_val).resolve()
     for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"clynxc{EXE}"
+        cand = REPO / d / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 
 
 def base_env() -> dict[str, str]:
@@ -52,9 +52,9 @@ def base_env() -> dict[str, str]:
     return env
 
 
-def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -73,11 +73,11 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _compile_and_run(self, name: str, src_text: str, expect_exit: int = 0) -> None:
-        src = self.tmp / f"{name}.cx"
+        src = self.tmp / f"{name}.agni"
         src.write_text(src_text, encoding="utf-8")
         for opt_flags, tag in (([], "dbg"), (["--release"], "rel")):
             out = self.tmp / f"{name}_{tag}{EXE}"
-            res = run_clynxc(["build", *opt_flags, str(src), "-o", str(out)], self.tmp)
+            res = run_agnic(["build", *opt_flags, str(src), "-o", str(out)], self.tmp)
             self.assertEqual(res.returncode, 0, f"{name} ({tag}) failed:\n{res.stdout}\n{res.stderr}")
             run_r = subprocess.run([str(out)], capture_output=True, text=True, timeout=30)
             self.assertEqual(
@@ -93,9 +93,9 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
         code: str | None = None,
         extra_args: list[str] | None = None,
     ) -> list[dict]:
-        src = self.tmp / f"{name}.cx"
+        src = self.tmp / f"{name}.agni"
         src.write_text(src_text, encoding="utf-8")
-        res = run_clynxc(["check", *(extra_args or []), "--format", "json", str(src)], self.tmp)
+        res = run_agnic(["check", *(extra_args or []), "--format", "json", str(src)], self.tmp)
         self.assertNotEqual(res.returncode, 0, f"{name} unexpectedly succeeded:\n{res.stdout}\n{res.stderr}")
         diags = json.loads(res.stdout)["diagnostics"]
         self.assertTrue(diags, f"{name} produced no diagnostics")
@@ -107,10 +107,10 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
         return diags
 
     def _expect_build_error(self, name: str, src_text: str, code: str | None = None) -> None:
-        src = self.tmp / f"{name}.cx"
+        src = self.tmp / f"{name}.agni"
         src.write_text(src_text, encoding="utf-8")
         out = self.tmp / f"{name}{EXE}"
-        res = run_clynxc(["build", "--format", "json", str(src), "-o", str(out)], self.tmp)
+        res = run_agnic(["build", "--format", "json", str(src), "-o", str(out)], self.tmp)
         self.assertNotEqual(res.returncode, 0, f"{name} build unexpectedly succeeded:\n{res.stdout}\n{res.stderr}")
         combined = res.stdout + "\n" + res.stderr
         if code is not None:
@@ -643,7 +643,7 @@ fn main(): i32 { return 0; }
         self._expect_check_error("p1_7_wild", bad_wild, code="E0003")
 
     def test_p2_10_w0928_diverging_and_err_mapping_arms(self) -> None:
-        clean_src = self.tmp / "p2_10_clean.cx"
+        clean_src = self.tmp / "p2_10_clean.agni"
         clean_src.write_text(
             r'''module main;
 
@@ -703,13 +703,13 @@ fn main(): i32 {
 ''',
             encoding="utf-8",
         )
-        res = run_clynxc(["check", "--lint", "--deny-warnings", "--format", "json", str(clean_src)], self.tmp)
+        res = run_agnic(["check", "--lint", "--deny-warnings", "--format", "json", str(clean_src)], self.tmp)
         self.assertEqual(res.returncode, 0, f"unexpected lint/warning:\n{res.stdout}\n{res.stderr}")
         diags = json.loads(res.stdout)["diagnostics"]
         w928 = [d for d in diags if d["code"] == "W0928"]
         self.assertEqual(w928, [], f"expected zero W0928 warnings, got {w928}")
 
-        swallow_src = self.tmp / "p2_10_swallow.cx"
+        swallow_src = self.tmp / "p2_10_swallow.agni"
         swallow_src.write_text(
             r'''module main;
 fn work(): i32 fails i32 { return err(1); }
@@ -722,7 +722,7 @@ fn main(): i32 {
 ''',
             encoding="utf-8",
         )
-        res_bad = run_clynxc(["check", "--lint", "--format", "json", str(swallow_src)], self.tmp)
+        res_bad = run_agnic(["check", "--lint", "--format", "json", str(swallow_src)], self.tmp)
         self.assertEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
         diags_bad = json.loads(res_bad.stdout)["diagnostics"]
         self.assertTrue(any(d["code"] == "W0928" for d in diags_bad), f"expected W0928 in {diags_bad}")

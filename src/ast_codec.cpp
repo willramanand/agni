@@ -23,7 +23,7 @@
 namespace crux {
 namespace {
 
-constexpr std::string_view kAstCodecChecksumDomain = "clynx-ast-codec-blake3-v1\n";
+constexpr std::string_view kAstCodecChecksumDomain = "agni-ast-codec-blake3-v1\n";
 
 void append_u32_le(std::string& out, uint32_t v) {
     out.push_back(static_cast<char>(v & 0xFFu));
@@ -4670,7 +4670,7 @@ test "corpus_smoke" {
 }
 )CX";
 
-    crux::Source source{"corpus.cx", src_text, {}};
+    crux::Source source{"corpus.agni", src_text, {}};
     try {
         source.validate();
         auto tokens = crux::lex(source);
@@ -4719,7 +4719,7 @@ pub async fn main(): i32 {
     return 0;
 }
 )CX";
-        crux::Source l10_source{"l10_10_codec.cx", l10_10_src, {}};
+        crux::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
         l10_source.validate();
         auto l10_tokens = crux::lex(l10_source);
         crux::SyntaxLayout l10_layout;
@@ -4773,7 +4773,7 @@ pub async fn main(): i32 {
 }
 
 bool test_reject_malformed_and_bounds() {
-    crux::Source source{"tiny.cx", "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n", {}};
+    crux::Source source{"tiny.agni", "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n", {}};
     source.validate();
     auto tokens = crux::lex(source);
     crux::Module parsed = crux::parse(source, tokens);
@@ -4943,7 +4943,7 @@ bool test_daemon_ast_cache_lifecycle() {
     namespace fs = std::filesystem;
     const fs::path work =
         fs::temp_directory_path() /
-        ("clynx_ast_cache_selftest_" +
+        ("agni_ast_cache_selftest_" +
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::error_code ec;
     fs::create_directories(work, ec);
@@ -4952,7 +4952,7 @@ bool test_daemon_ast_cache_lifecycle() {
         return false;
     }
 
-    const fs::path mod_path = fs::weakly_canonical(work / "mod.cx");
+    const fs::path mod_path = fs::weakly_canonical(work / "mod.agni");
     const std::string v1 = "module mod;\npub fn add1(x: i32): i32 { return x + 1; }\n";
     {
         std::ofstream f(mod_path, std::ios::binary);

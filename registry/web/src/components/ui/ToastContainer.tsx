@@ -19,7 +19,7 @@ export function ToastContainer() {
             ? "border-emerald-500/40"
             : toast.tone === "error"
               ? "border-red-500/40"
-              : "border-clynx-violet/40";
+              : "border-agni-orange/40";
         return (
           <div
             key={toast.id}

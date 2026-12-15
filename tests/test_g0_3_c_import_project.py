@@ -1,7 +1,7 @@
-"""Tests for G0.3 Phase 2A: [c-interop] manifest, source pre-scan, vendor-stage, .clynx/cimport cache, linking, and --locked.
+"""Tests for G0.3 Phase 2A: [c-interop] manifest, source pre-scan, vendor-stage, .agni/cimport cache, linking, and --locked.
 
 Usage:
-  python -I tests/test_g0_3_c_import_project.py [clynx.exe] [clynxc.exe] [-v]
+  python -I tests/test_g0_3_c_import_project.py [agni.exe] [agnic.exe] [-v]
 """
 from __future__ import annotations
 
@@ -24,31 +24,31 @@ INACTIVE_OS = "linux" if os.name == "nt" else "windows"
 
 
 def pop_tool_args() -> tuple[Path, Path]:
-    clynx = REPO / "build-release" / f"clynx{EXE}"
-    clynxc = REPO / "build-release" / f"clynxc{EXE}"
+    agni = REPO / "build-release" / f"agni{EXE}"
+    agnic = REPO / "build-release" / f"agnic{EXE}"
     rest: list[str] = []
     pos: list[str] = []
     for arg in sys.argv[1:]:
         if not arg.startswith("-") and (
-            arg.endswith(f"clynx{EXE}") or arg.endswith(f"clynxc{EXE}") or Path(arg).is_file()
+            arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()
         ):
             pos.append(arg)
         else:
             rest.append(arg)
     if len(pos) >= 1:
-        clynx = Path(pos[0])
+        agni = Path(pos[0])
     if len(pos) >= 2:
-        clynxc = Path(pos[1])
+        agnic = Path(pos[1])
     sys.argv = [sys.argv[0], *rest]
-    return clynx.resolve(), clynxc.resolve()
+    return agni.resolve(), agnic.resolve()
 
 
-CLYNX_BIN, CLYNXC_BIN = pop_tool_args()
+AGNI_BIN, AGNIC_BIN = pop_tool_args()
 
 
 def find_clang() -> str:
     for candidate in (
-        os.environ.get("CLYNX_CLANG", ""),
+        os.environ.get("AGNI_CLANG", ""),
         os.environ.get("CRUX_CLANG", ""),
         "C:/Program Files/LLVM/bin/clang.exe" if os.name == "nt" else "clang",
         "clang",
@@ -124,16 +124,16 @@ class G03CImportProjectTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         shutil.rmtree(cls.tmp_root, ignore_errors=True)
 
-    def run_clynx(
+    def run_agni(
         self, args: list[str], extra_env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         env = vendor_c.msvc_environment()
-        env["CLYNX_COMPILER"] = str(CLYNXC_BIN)
-        env["CLYNX_DAEMON"] = "off"
+        env["AGNI_COMPILER"] = str(AGNIC_BIN)
+        env["AGNI_DAEMON"] = "off"
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            [str(CLYNX_BIN), *args],
+            [str(AGNI_BIN), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -172,7 +172,7 @@ class G03CImportProjectTests(unittest.TestCase):
         )
         compile_static_lib(c_file, proj / "c" / "lib", "calc")
 
-        (proj / "clynx.toml").write_text(
+        (proj / "agni.toml").write_text(
             '[package]\n'
             'name = "multidemo"\n'
             'version = "0.1.0"\n\n'
@@ -187,7 +187,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'defines = ["TARGET_OK=1"]\n',
             encoding="utf-8",
         )
-        (proj / "src" / "wrap.cx").write_text(
+        (proj / "src" / "wrap.agni").write_text(
             'module wrap;\n'
             'import c::calc;\n'
             'import std::ffi::CStr;\n'
@@ -200,7 +200,7 @@ class G03CImportProjectTests(unittest.TestCase):
             '}\n',
             encoding="utf-8",
         )
-        (proj / "src" / "main.cx").write_text(
+        (proj / "src" / "main.agni").write_text(
             'module main;\n'
             'import wrap;\n'
             'import c::calc;\n'
@@ -215,7 +215,7 @@ class G03CImportProjectTests(unittest.TestCase):
             '}\n',
             encoding="utf-8",
         )
-        (proj / "tests" / "smoke_test.cx").write_text(
+        (proj / "tests" / "smoke_test.agni").write_text(
             'module smoke_test;\n'
             'import multidemo;\n'
             'import c::calc;\n'
@@ -228,41 +228,41 @@ class G03CImportProjectTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        # 1. `clynx check` populates `.clynx/cimport/<target>-<hash>.{cx,manifest.toml}` on miss.
-        chk = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        # 1. `agni check` populates `.agni/cimport/<target>-<hash>.{cx,manifest.toml}` on miss.
+        chk = self.run_agni(["check", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(chk.returncode, 0, f"{chk.stdout}\n{chk.stderr}")
-        cimport_dir = proj / ".clynx" / "cimport"
-        cx_files = sorted(cimport_dir.glob(f"{HOST_TARGET}-*.cx"))
+        cimport_dir = proj / ".agni" / "cimport"
+        cx_files = sorted(cimport_dir.glob(f"{HOST_TARGET}-*.agni"))
         man_files = sorted(cimport_dir.glob(f"{HOST_TARGET}-*.manifest.toml"))
         self.assertEqual(len(cx_files), 1, list(cimport_dir.iterdir()))
         self.assertEqual(len(man_files), 1)
         cached_cx = cx_files[0]
         mtime_before = cached_cx.stat().st_mtime_ns
 
-        # 2. `clynx build` + `clynx run` links `[c-interop]` static library & executes (10+29+1 + 3 = 43? Wait: 10+29+2? EXTRA_ADD was defined in calc.c only at ar time = 0, so c_calc_add(10,29)=39, +1 TARGET_OK=40, +3 len("g03") = 43).
-        bld = self.run_clynx(["build", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        # 2. `agni build` + `agni run` links `[c-interop]` static library & executes (10+29+1 + 3 = 43? Wait: 10+29+2? EXTRA_ADD was defined in calc.c only at ar time = 0, so c_calc_add(10,29)=39, +1 TARGET_OK=40, +3 len("g03") = 43).
+        bld = self.run_agni(["build", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(bld.returncode, 0, f"{bld.stdout}\n{bld.stderr}")
-        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        run = self.run_agni(["run", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(run.returncode, 43, f"{run.stdout}\n{run.stderr}")
 
-        # 3. Warm cache hit preserves cached .cx mtime without re-translating (even with bogus CLYNX_LIBCLANG on probe if using cached check, and normal build skips libclang load).
-        bld2 = self.run_clynx(["build", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        # 3. Warm cache hit preserves cached .agni mtime without re-translating (even with bogus AGNI_LIBCLANG on probe if using cached check, and normal build skips libclang load).
+        bld2 = self.run_agni(["build", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(bld2.returncode, 0, f"{bld2.stdout}\n{bld2.stderr}")
         self.assertEqual(cached_cx.stat().st_mtime_ns, mtime_before)
 
-        # 4. `clynx test` runs unit + integration tests cleanly.
-        tst = self.run_clynx(["test", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        # 4. `agni test` runs unit + integration tests cleanly.
+        tst = self.run_agni(["test", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(tst.returncode, 0, f"{tst.stdout}\n{tst.stderr}")
 
-        # 5. `--offline --locked` succeeds while headers match clynx.lock.
-        lock_data = tomllib.loads((proj / "clynx.lock").read_text(encoding="utf-8"))
+        # 5. `--offline --locked` succeeds while headers match agni.lock.
+        lock_data = tomllib.loads((proj / "agni.lock").read_text(encoding="utf-8"))
         self.assertGreaterEqual(len(lock_data.get("c_import", [])), 1)
-        chk_locked = self.run_clynx(
-            ["check", "--manifest-path", str(proj / "clynx.toml"), "--offline", "--locked"]
+        chk_locked = self.run_agni(
+            ["check", "--manifest-path", str(proj / "agni.toml"), "--offline", "--locked"]
         )
         self.assertEqual(chk_locked.returncode, 0, f"{chk_locked.stdout}\n{chk_locked.stderr}")
-        bld_locked = self.run_clynx(
-            ["build", "--manifest-path", str(proj / "clynx.toml"), "--offline", "--locked"]
+        bld_locked = self.run_agni(
+            ["build", "--manifest-path", str(proj / "agni.toml"), "--offline", "--locked"]
         )
         self.assertEqual(bld_locked.returncode, 0, f"{bld_locked.stdout}\n{bld_locked.stderr}")
 
@@ -280,18 +280,18 @@ class G03CImportProjectTests(unittest.TestCase):
             'const char* c_calc_tag(void);\n',
             encoding="utf-8",
         )
-        chk_drift = self.run_clynx(
-            ["check", "--manifest-path", str(proj / "clynx.toml"), "--offline", "--locked"]
+        chk_drift = self.run_agni(
+            ["check", "--manifest-path", str(proj / "agni.toml"), "--offline", "--locked"]
         )
         self.assertNotEqual(chk_drift.returncode, 0)
         self.assertIn("PKG0007", chk_drift.stdout + chk_drift.stderr)
-        bld_drift = self.run_clynx(
-            ["build", "--manifest-path", str(proj / "clynx.toml"), "--offline", "--locked"]
+        bld_drift = self.run_agni(
+            ["build", "--manifest-path", str(proj / "agni.toml"), "--offline", "--locked"]
         )
         self.assertNotEqual(bld_drift.returncode, 0)
         self.assertIn("PKG0007", bld_drift.stdout + bld_drift.stderr)
 
-        run_updated = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        run_updated = self.run_agni(["run", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         # "g03v2" has len 5 -> 39 + 1 + 5 = 45.
         self.assertEqual(run_updated.returncode, 45, f"{run_updated.stdout}\n{run_updated.stderr}")
 
@@ -300,7 +300,7 @@ class G03CImportProjectTests(unittest.TestCase):
         (proj / "src").mkdir(parents=True)
         (proj / "vendor-stage" / "vdemo" / "include").mkdir(parents=True)
 
-        # Auto-discovered header in vendor-stage/vdemo/include + relative local header next to src/main.cx.
+        # Auto-discovered header in vendor-stage/vdemo/include + relative local header next to src/main.agni.
         (proj / "vendor-stage" / "vdemo" / "include" / "vdemo.h").write_text(
             "#pragma once\n#define VDEMO_CONST 17\n", encoding="utf-8"
         )
@@ -310,7 +310,7 @@ class G03CImportProjectTests(unittest.TestCase):
         c_file.write_text("int lmath_double(int x) { return x * 2; }\n", encoding="utf-8")
         compile_static_lib(c_file, proj / "lib", "lmath")
 
-        (proj / "clynx.toml").write_text(
+        (proj / "agni.toml").write_text(
             '[package]\n'
             'name = "prescandemo"\n'
             'version = "0.1.0"\n\n'
@@ -320,7 +320,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'library_dirs = ["lib"]\n',
             encoding="utf-8",
         )
-        (proj / "src" / "sub.cx").write_text(
+        (proj / "src" / "sub.agni").write_text(
             'module sub;\n'
             'const vd = @import_c("vdemo.h");\n'
             '@import_c("vdemo.h") as vdir;\n'
@@ -330,7 +330,7 @@ class G03CImportProjectTests(unittest.TestCase):
             '}\n',
             encoding="utf-8",
         )
-        (proj / "src" / "main.cx").write_text(
+        (proj / "src" / "main.agni").write_text(
             'module main;\n'
             'import std::string::StringView;\n'
             f'@target::os("{INACTIVE_OS}")\n'
@@ -361,7 +361,7 @@ class G03CImportProjectTests(unittest.TestCase):
             encoding="utf-8",
         )
         (proj / "tests").mkdir(parents=True)
-        (proj / "tests" / "dup_prescan_test.cx").write_text(
+        (proj / "tests" / "dup_prescan_test.agni").write_text(
             'module dup_prescan_test;\n'
             'import c "lmath.h" as lmath;\n'
             '@import_c("vdemo.h");\n'
@@ -373,17 +373,17 @@ class G03CImportProjectTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        chk = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        chk = self.run_agni(["check", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(chk.returncode, 0, f"{chk.stdout}\n{chk.stderr}")
-        cimport_dir = proj / ".clynx" / "cimport"
-        self.assertEqual(len(list(cimport_dir.glob(f"{HOST_TARGET}-*.cx"))), 4)
+        cimport_dir = proj / ".agni" / "cimport"
+        self.assertEqual(len(list(cimport_dir.glob(f"{HOST_TARGET}-*.agni"))), 4)
         self.assertFalse((cimport_dir / "staged").exists())
 
-        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        run = self.run_agni(["run", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(run.returncode, 41, f"{run.stdout}\n{run.stderr}")
         self.assertFalse((cimport_dir / "staged").exists())
 
-        tst = self.run_clynx(["test", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        tst = self.run_agni(["test", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(tst.returncode, 0, f"{tst.stdout}\n{tst.stderr}")
         self.assertFalse((cimport_dir / "staged").exists())
 
@@ -396,13 +396,13 @@ class G03CImportProjectTests(unittest.TestCase):
         (app / "src").mkdir(parents=True)
 
         (dep / "cinc" / "depc.h").write_text("#define DEP_C_VAL 19\n", encoding="utf-8")
-        (dep / "src" / "lib.cx").write_text(
+        (dep / "src" / "lib.agni").write_text(
             'module lib;\n'
             'import c::depc;\n'
             'pub fn dep_val(): i32 { return depc::DEP_C_VAL as i32; }\n',
             encoding="utf-8",
         )
-        (app / "clynx.toml").write_text(
+        (app / "agni.toml").write_text(
             '[package]\n'
             'name = "app_pkg"\n'
             'version = "0.1.0"\n\n'
@@ -410,7 +410,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'dep_pkg = { path = "../dep_pkg" }\n',
             encoding="utf-8",
         )
-        (app / "src" / "main.cx").write_text(
+        (app / "src" / "main.agni").write_text(
             'module main;\n'
             'import dep_pkg;\n'
             'fn main(): i32 { return dep_pkg::dep_val(); }\n',
@@ -426,16 +426,16 @@ class G03CImportProjectTests(unittest.TestCase):
                 f'[c-interop.target.{HOST_TARGET}]\npkg_config = ["zlib"]\n',
             ),
         ):
-            (dep / "clynx.toml").write_text(
+            (dep / "agni.toml").write_text(
                 '[package]\nname = "dep_pkg"\nversion = "0.1.0"\n\n' + bad_interop,
                 encoding="utf-8",
             )
-            res = self.run_clynx(["check", "--manifest-path", str(app / "clynx.toml"), "--offline"])
+            res = self.run_agni(["check", "--manifest-path", str(app / "agni.toml"), "--offline"])
             self.assertNotEqual(res.returncode, 0, label)
             self.assertIn("PKG0001", res.stdout + res.stderr, label)
 
         # Valid package-confined dependency `[c-interop]` builds and runs cleanly!
-        (dep / "clynx.toml").write_text(
+        (dep / "agni.toml").write_text(
             '[package]\n'
             'name = "dep_pkg"\n'
             'version = "0.1.0"\n\n'
@@ -444,7 +444,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'headers = { depc = "depc.h" }\n',
             encoding="utf-8",
         )
-        run = self.run_clynx(["run", "--manifest-path", str(app / "clynx.toml"), "--offline"])
+        run = self.run_agni(["run", "--manifest-path", str(app / "agni.toml"), "--offline"])
         self.assertEqual(run.returncode, 19, f"{run.stdout}\n{run.stderr}")
 
     def test_root_env_and_pkg_config_resolution(self) -> None:
@@ -487,7 +487,7 @@ class G03CImportProjectTests(unittest.TestCase):
             env=env,
         )
 
-        (proj / "clynx.toml").write_text(
+        (proj / "agni.toml").write_text(
             '[package]\n'
             'name = "rootpkgcfg"\n'
             'version = "0.1.0"\n\n'
@@ -497,7 +497,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'headers = { mockcalc = "mockcalc.h" }\n',
             encoding="utf-8",
         )
-        (proj / "src" / "main.cx").write_text(
+        (proj / "src" / "main.agni").write_text(
             'module main;\n'
             'import c::mockcalc;\n'
             'fn main(): i32 {\n'
@@ -508,11 +508,11 @@ class G03CImportProjectTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        run = self.run_clynx(
-            ["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"],
+        run = self.run_agni(
+            ["run", "--manifest-path", str(proj / "agni.toml"), "--offline"],
             extra_env={
                 "TEST_EXT_SDK": str(ext_sdk),
-                "CLYNX_PKG_CONFIG": str(mock_pkg_exe),
+                "AGNI_PKG_CONFIG": str(mock_pkg_exe),
                 "MOCK_PKG_INC": str(mock_inc),
                 "MOCK_PKG_LIB": str(mock_lib),
             },
@@ -530,7 +530,7 @@ class G03CImportProjectTests(unittest.TestCase):
         c_src.write_text("int sub_mul(int x) { return x * 3; }\n", encoding="utf-8")
         compile_static_lib(c_src, proj / "sublib", "subh")
 
-        (proj / "clynx.toml").write_text(
+        (proj / "agni.toml").write_text(
             '[package]\n'
             'name = "subtabledemo"\n'
             'version = "0.1.0"\n\n'
@@ -545,7 +545,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'headers = { submod = "subh.h" }\n',
             encoding="utf-8",
         )
-        (proj / "src" / "main.cx").write_text(
+        (proj / "src" / "main.agni").write_text(
             'module main;\n'
             'import c::baseh;\n'
             'import c::submod;\n'
@@ -554,11 +554,11 @@ class G03CImportProjectTests(unittest.TestCase):
             '}\n',
             encoding="utf-8",
         )
-        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        run = self.run_agni(["run", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(run.returncode, 23, f"{run.stdout}\n{run.stderr}")
 
         for bad_lib in ("a,b", "x=y", "foo..bar", "-evil"):
-            (proj / "clynx.toml").write_text(
+            (proj / "agni.toml").write_text(
                 '[package]\n'
                 'name = "subtabledemo"\n'
                 'version = "0.1.0"\n\n'
@@ -566,7 +566,7 @@ class G03CImportProjectTests(unittest.TestCase):
                 f'libs = ["{bad_lib}"]\n',
                 encoding="utf-8",
             )
-            bad = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+            bad = self.run_agni(["check", "--manifest-path", str(proj / "agni.toml"), "--offline"])
             self.assertNotEqual(bad.returncode, 0, bad_lib)
             self.assertIn("PKG0001", bad.stdout + bad.stderr, bad_lib)
 
@@ -576,15 +576,15 @@ class G03CImportProjectTests(unittest.TestCase):
         (proj / "src").mkdir(parents=True)
         (proj / "inc" / "type.h").write_text("#define T_VAL 1\n", encoding="utf-8")
         (proj / "inc" / "ok.h").write_text("#define OK_VAL 7\n", encoding="utf-8")
-        (proj / "clynx.toml").write_text(
+        (proj / "agni.toml").write_text(
             '[package]\nname = "guards"\nversion = "0.1.0"\n'
-            'entry = "custom_entry.cx"\n\n'
+            'entry = "custom_entry.agni"\n\n'
             '[c-interop]\ninclude_dirs = ["inc"]\n',
             encoding="utf-8",
         )
 
         # Entry file outside `src/` is discovered and `@target` filters inactive headers cleanly.
-        (proj / "custom_entry.cx").write_text(
+        (proj / "custom_entry.agni").write_text(
             'module main;\n'
             f'@target::os("{INACTIVE_OS}")\n'
             '@import_c("missing_inactive_os.h") as inactive_c;\n'
@@ -592,7 +592,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'fn main(): i32 { return okh::OK_VAL as i32; }\n',
             encoding="utf-8",
         )
-        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        run = self.run_agni(["run", "--manifest-path", str(proj / "agni.toml"), "--offline"])
         self.assertEqual(run.returncode, 7, f"{run.stdout}\n{run.stderr}")
 
         for label, bad_decl in (
@@ -601,11 +601,11 @@ class G03CImportProjectTests(unittest.TestCase):
             ("triple_quoted_raw", 'import c """ok.h""" as bad;'),
             ("windows_drive_colon", 'import c "C:/ok.h" as bad;'),
         ):
-            (proj / "custom_entry.cx").write_text(
+            (proj / "custom_entry.agni").write_text(
                 f'module main;\n{bad_decl}\nfn main(): i32 {{ return 0; }}\n',
                 encoding="utf-8",
             )
-            bad = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+            bad = self.run_agni(["check", "--manifest-path", str(proj / "agni.toml"), "--offline"])
             self.assertNotEqual(bad.returncode, 0, label)
             self.assertIn("E0003", bad.stdout + bad.stderr, label)
 

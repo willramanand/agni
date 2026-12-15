@@ -48,7 +48,7 @@ function renderApp(initialPath: string) {
   return render(<AppRoutes />, { wrapper: Wrapper });
 }
 
-describe("Clynx Registry SPA", () => {
+describe("Agni Registry SPA", () => {
   const requests: MockRequestRecord[] = [];
   const writeTextMock = vi.fn().mockResolvedValue(undefined);
 
@@ -56,7 +56,7 @@ describe("Clynx Registry SPA", () => {
     requests.length = 0;
     writeTextMock.mockClear();
     setCsrfToken(null);
-    document.cookie = "clynx_csrf=; Max-Age=0; path=/";
+    document.cookie = "agni_csrf=; Max-Age=0; path=/";
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
 
@@ -79,12 +79,12 @@ describe("Clynx Registry SPA", () => {
     await user.click(btn);
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(window.localStorage.getItem("clynx_theme")).toBe("dark");
+    expect(window.localStorage.getItem("agni_theme")).toBe("dark");
 
     const lightBtn = screen.getByRole("button", { name: /switch to light mode/i });
     await user.click(lightBtn);
     expect(document.documentElement.classList.contains("dark")).toBe(false);
-    expect(window.localStorage.getItem("clynx_theme")).toBe("light");
+    expect(window.localStorage.getItem("agni_theme")).toBe("light");
   });
 
   it("renders HomePage with recent packages, stats, and copyable CLI bar", async () => {
@@ -107,9 +107,9 @@ describe("Clynx Registry SPA", () => {
           packages: [
             {
               name: "knot",
-              description: "Zero-copy cryptographic utilities for Clynx",
+              description: "Zero-copy cryptographic utilities for Agni",
               license: "MIT",
-              repository: "https://github.com/clynx/knot",
+              repository: "https://github.com/agni/knot",
               homepage: "",
               updated_at: "2026-12-10T10:00:00.000Z",
               latest_version: "0.2.0",
@@ -133,9 +133,9 @@ describe("Clynx Registry SPA", () => {
     expect(screen.getByText("v0.2.0")).toBeInTheDocument();
     expect(screen.getByText(/Zero-copy cryptographic utilities/i)).toBeInTheDocument();
 
-    const copyBtn = screen.getByRole("button", { name: "Copy clynx add knot" });
+    const copyBtn = screen.getByRole("button", { name: "Copy agni add knot" });
     await user.click(copyBtn);
-    expect(copySpy).toHaveBeenCalledWith("clynx add knot");
+    expect(copySpy).toHaveBeenCalledWith("agni add knot");
   });
 
   it("renders PackageDetailPage with SemVer order and owner yank + add-owner controls", async () => {
@@ -168,9 +168,9 @@ describe("Clynx Registry SPA", () => {
             name: "knot",
             canonical_name: "knot",
             description: "Deterministic crypto kit",
-            repository: "https://github.com/clynx/knot",
+            repository: "https://github.com/agni/knot",
             license: "MIT",
-            homepage: "https://clynx.dev",
+            homepage: "https://agnilang.org",
             created_at: "2026-12-01T00:00:00.000Z",
             updated_at: "2026-12-10T00:00:00.000Z",
           },
@@ -246,7 +246,7 @@ describe("Clynx Registry SPA", () => {
       {
         id: 10,
         name: "existing-ci",
-        token_prefix: "clynx_abc123",
+        token_prefix: "agni_abc123",
         scopes: "publish,yank",
         expires_at: "2027-01-01T00:00:00.000Z",
         last_used_at: null,
@@ -329,7 +329,7 @@ describe("Clynx Registry SPA", () => {
         tokenRows.unshift({
           id: 11,
           name: "release-bot",
-          token_prefix: "clynx_new999",
+          token_prefix: "agni_new999",
           scopes: "publish,yank",
           expires_at: "2027-03-01T00:00:00.000Z",
           last_used_at: null,
@@ -340,8 +340,8 @@ describe("Clynx Registry SPA", () => {
           {
             id: 11,
             name: "release-bot",
-            token: "clynx_new999_full_secret_value",
-            token_prefix: "clynx_new999",
+            token: "agni_new999_full_secret_value",
+            token_prefix: "agni_new999",
             scopes: ["publish", "yank"],
             expires_at: "2027-03-01T00:00:00.000Z",
           },
@@ -378,7 +378,7 @@ describe("Clynx Registry SPA", () => {
     await user.type(within(mintDialog).getByLabelText("Token Name"), "release-bot");
     await user.click(within(mintDialog).getByRole("button", { name: "Create Token" }));
 
-    expect(await screen.findByText("clynx_new999_full_secret_value")).toBeInTheDocument();
+    expect(await screen.findByText("agni_new999_full_secret_value")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
 
     // Revoke existing token

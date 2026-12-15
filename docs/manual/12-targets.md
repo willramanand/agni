@@ -2,8 +2,59 @@
 
 Platform-specific code in Crux is chosen by declaration, not by a preprocessor. A declaration can carry
 `@target::...` conditions; the compiler keeps the ones that match the target it is checking for and drops the
-rest before name lookup and type checking. This is Rust's `#[cfg(target_os = "...")]`, not C's `#ifdef`:
+rest before name lookup and type checking. This works like Rust's `#[cfg(target_os = "...")]`, not C's `#ifdef`:
 every alternative is still parsed, so a syntax error in Linux-only code fails a Windows build too.
+
+## Mental Model
+
+Think of target selection as a **single structural filter pass** that runs immediately after parsing and before
+any name resolution, type checking, or borrow checking:
+
+```text
+  source (.agni)
+       │
+       ▼
+  [1. Lex & Parse]          All branches (active and inactive) must be valid Crux syntax.
+       │
+       ▼
+  [2. Target & Build Pass]  Evaluates @target::... and @build::... for the chosen target/profile:
+       │                    • Whole-module @target on `module ...;`? If false, module becomes empty.
+       │                    • Inactive declarations, imports, blocks, match arms, embeds -> dropped.
+       │                    • Inactive enum variants -> payload cleared, discriminant slot kept.
+       │                    • Checks @build::feature declarations across ALL branches (even inactive).
+       ▼
+  [3. Active-Name Check]    Two active definitions of one name (at least one conditional) -> conflict.
+       │
+       ▼
+  [4. Type & Borrow Check]  Sees only the surviving AST for the selected target.
+```
+
+Because inactive declarations and block statements vanish before type checking:
+- An active function on Linux can call Linux-only imports or pass types that do not exist on Windows, and a
+  Windows build never tries to resolve those names or open those imported files.
+- Every branch must still parse cleanly as Crux syntax: you cannot put arbitrary tokens or half-closed braces
+  inside an inactive `@target::os("linux")` block.
+- When you compile or check with `--target <profile>`, you are running steps 2–4 for that target's OS,
+  architecture, ABI, pointer width, and C scalar sizes (`c_long`, `c_char`), even from another host OS.
+
+## Why This Design
+
+1. **Structural predicates instead of token-stream `#ifdef`:** C's preprocessor can splice half an `if`
+   statement or hide syntax errors in `#if 0` blocks, which makes formatting (`crux fmt`), refactoring, and
+   IDE tooling fragile. Parsing the full file first lets `crux fmt` format every platform branch uniformly and
+   guarantees every branch is syntactically sound.
+2. **No precedence or "fallback" magic:** Stacked `@target::...` conditions combine with logical AND, and
+   mutually active definitions always conflict instead of silently picking "the more specific one". Explicit
+   disjoint conditions (`@target::not(os("windows"))` or `@target::all(...)`) make it obvious on inspection
+   which target gets which definition.
+3. **Additive package features:** Cargo/Crux dependency graphs unify features across all dependents of a
+   library. If a library could remove a `pub` item when a feature is turned *on* (`not(feature("..."))`),
+   enabling a feature in one dependency would break another dependency that expects that `pub` item. Forbidding
+   `pub` removal under `not(feature)` keeps feature unification monotonic and safe.
+4. **Scoped attachment points:** Allowing `@target` on arbitrary sub-expressions or individual struct fields
+   would make record layouts and expression types shift invisibly mid-expression. Placing conditions on
+   declarations, block statements, enum variants, and match arms keeps conditional control flow and ABI
+   boundaries explicit.
 
 ## Choosing a definition
 
@@ -39,14 +90,14 @@ fn main(): i32 {
 }
 ```
 
-- The predicates are exactly `os`, `arch` and `family`, each with one string literal:
-  - `os`: `"windows"`, `"linux"`, `"macos"`.
-  - `arch`: `"x86_64"`, `"aarch64"` (`"arm64"` is `E0121`, even though profile names say `arm64`).
-  - `family`: `"windows"`, `"posix"` (Linux + macOS). `posix` is a family, not a promise of identical APIs:
+- The primary target predicates are `os`, `arch`, and `family`, each taking one string literal:
+  - `os`: `"windows"`, `"linux"`, `"macos"` (plus `"none"` and `"uefi"`, which parse cleanly and evaluate to `false` on current profiles).
+  - `arch`: `"x86_64"`, `"aarch64"` (`"arm64"` is `E0121`, even though profile names say `arm64`; `"riscv64"` also parses and evaluates to `false` on current profiles).
+  - `family`: `"windows"`, `"posix"` (Linux + macOS), `"freestanding"`. `posix` is a family, not a promise of identical APIs:
     Linux-only code should test `os("linux")`.
+- Additional target predicates: `abi` (`"msvc"`, `"sysv"`, `"aapcs64"`, `"darwin"`, `"efiapi"`), `env` (`"msvc"`, `"gnu"`, `"darwin"`, `"none"`), `endian` (`"little"`, `"big"`), `pointer_width` (`"16"`, `"32"`, `"64"`), and `feature` (static target CPU features such as `@target::feature("avx2")` or `@target::feature("neon")`, reflecting `--cpu` / `--target-feature` flags).
 - Stacked conditions are AND: `arm_posix` exists only on Linux or macOS on ARM64.
-- Conditions attach to functions, methods, structs, enums, constants, imports, block statements, enum
-  variants and match arms (next section). Struct fields and expressions cannot carry them.
+- Conditions attach to the `module` declaration itself (gating the entire file), functions, methods, structs, enums, constants, `static`s, `type` aliases, interfaces, `impl` conformances, `static_assert`s, imports, block statements, enum variants, and match arms (next section). Struct fields and expressions cannot carry them.
 - A target where no alternative is active has no definition at all: calling `platform()` there is an unknown
   name (`E0100`), so cover every target you build for.
 
@@ -105,7 +156,7 @@ fn main(): i32 {
 }
 ```
 
-There is no `platform/darwin.cx` beside this file. Checking it with `--target macos-arm64` would report the
+There is no `platform/darwin.agni` beside this file. Checking it with `--target macos-arm64` would report the
 missing module (`E0110`); every other target never looks.
 
 ## Errors
@@ -210,8 +261,8 @@ inherits = "release"
 ## `--target` and `capabilities`
 
 ```text
-cruxc check main.cx --target macos-arm64
-cruxc check main.cx --target linux-arm64 --format json
+cruxc check main.agni --target macos-arm64
+cruxc check main.agni --target linux-arm64 --format json
 crux check --target linux-x64 --offline --locked
 cruxc capabilities
 ```
@@ -219,7 +270,7 @@ cruxc capabilities
 - Profiles: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`.
 - `--target` selects declarations and checks the program as that target would see it. Only the host target
   links an executable: `cruxc build --target linux-x64` on Windows is `E0901`. Every profile emits objects:
-  `cruxc build app.cx --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
+  `cruxc build app.agni --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
   that target, runtime symbols left undefined, no link). Checking every profile in CI catches code that only
   compiles on the host.
 - `cruxc capabilities` prints JSON: the host, supported features, and one entry per profile with its OS,
@@ -234,5 +285,73 @@ cruxc capabilities
 The profile list above excludes 32-bit, musl and freestanding targets.
 The compiler tests `test_cross_object_emission` and `test_embedded_runtime`
 check object generation and the host-only link restriction in `tests/test_compiler.py`.
+
+## Coming from C, C++, and Rust
+
+| Concept | C / C++ | Rust | Crux |
+|---|---|---|---|
+| Conditional function / item | `#ifdef _WIN32 ... #endif` | `#[cfg(target_os = "windows")]` | `@target::os("windows")` |
+| Boolean combinators | `&&`, `\|\|`, `!`, `defined(...)` | `all(...)`, `any(...)`, `not(...)` | `@target::all(...)`, `@target::any(...)`, `@target::not(...)` |
+| Stacked attributes | Nested `#if` | Multiple `#[cfg]` (AND) | Multiple `@target::...` (AND) |
+| Inactive branch syntax check | **Skipped** by preprocessor | Parsed (must be valid tokens/AST) | **Parsed** (must be valid Crux AST) |
+| Conditional block / arm | `#ifdef` around statements / cases | `#[cfg]` on stmts / match arms | `@target::... { ... }`; gated arm repeats variant condition |
+| Conditional struct field | `#ifdef` inside `struct` | `#[cfg]` on struct fields | Disallowed (`E0122`); gate the whole `struct` or use a gated `enum` variant |
+| Feature flags | `-DFOO` macros | `#[cfg(feature = "foo")]` | `@build::feature("foo")` (no removing `pub` items via `not`) |
+| Test-only code | `-DTESTING` | `#[cfg(test)]` | `@build::test` |
+| Static CPU feature selection | `#ifdef __AVX2__` | `#[cfg(target_feature = "avx2")]` | `@target::feature("avx2")` (compile-time target config) |
+
+Unlike C++ `if constexpr`, which runs during template instantiation and skips semantic checks only in the untaken branch *after* parsing and name lookup of non-dependent names, Crux's `@target` pass executes **before** name lookup. Inside an inactive `@target::os("linux") { ... }` block, you can call Linux-only functions that do not exist on Windows—just make sure the block is syntactically valid Crux.
+
+Unlike Rust `#[cfg]` on struct fields, Crux rejects `@target` on struct and union fields (`E0122`). When a struct needs platform-specific fields, either gate two separate `struct` definitions or store a target-specific `enum` / wrapper type inside an unconditional field.
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+1. **Host builds can hide `E0123` overlaps on other targets.**
+   Duplicate-definition checking runs *after* inactive items are stripped. If you write an unconditional `fn api(): i32` alongside `@target::os("linux") fn api(): i32`, checking on `windows-x64` strips the Linux definition and passes cleanly—then fails with `E0123` on `linux-x64`. Always check all target profiles in CI.
+2. **Match arm conditions are compared by normalized syntax, not semantic equivalence.**
+   When an `enum` variant carries a condition such as `@target::not(os("windows"))`, the `match` arm handling that variant must repeat the exact normalized condition stack (`@target::not(os("windows"))`). Writing `@target::family("posix")` on the arm fails with `E0122`, even though both match Linux and macOS! (Order among stacked `@target::...` attributes does not matter because the compiler sorts and deduplicates them.) Conversely, an **ungated** variant allows `@target::...` on a match arm—which drops that arm on non-matching targets, so keep a fallback arm on other targets and avoid duplicating the arm on the matching target (`E0311`).
+3. **`@build::feature` rules are checked even inside inactive `@target` blocks.**
+   The compiler checks every `@build::feature("name")` across the entire file regardless of whether its enclosing `@target::os(...)` is active. An undeclared feature name or a `pub` declaration (or `pub enum` variant) gated behind `not(feature("..."))` produces `E0804` on every target, not just the target where the declaration is active.
+4. **Inactive `enum` variants keep their discriminant slot.**
+   When an enum variant is inactive for a target, the compiler clears its payload fields and refuses references to it (`E0100`), but **keeps its slot in the discriminant sequence**. This guarantees that a `c enum` or serialized `enum` never silently renumbers variants between Windows and Linux.
+5. **Gating an entire module (`@target::... module foo;`).**
+   Placing `@target::os("windows")` directly on the `module ...;` header causes non-Windows builds to load the module as completely empty—no declarations, no `import`s opened, and no `@build::embed` files read.
+6. **`@target::feature("...")` vs runtime CPU dispatch.**
+   `@target::feature("avx2")` tests the *compile-time* target CPU/feature flags (and implies dependencies such as `"avx"` and `"sse4.2"`). For runtime feature detection on a baseline binary, use `std::cpu::has_feature` with `@codegen::target_feature` instead ([chapter 24](24-simd.md#cpu-features-and-dispatch)).
+
+```crux run expect-exit=0
+module targets::watchouts;
+
+@target::feature("avx2")
+fn simd_mode(): i32 {
+    return 2;
+}
+
+@target::not(feature("avx2"))
+fn simd_mode(): i32 {
+    return 1;
+}
+
+@target::os("windows")
+enum HandleKind {
+    win32,
+    generic,
+}
+
+@target::not(os("windows"))
+enum HandleKind {
+    posix,
+    generic,
+}
+
+fn main(): i32 {
+    let mode = simd_mode();
+    let k = HandleKind.generic;
+    return match k {
+        .generic => if (mode >= 1) { 0 } else { 1 },
+        _ => 2,
+    };
+}
+```
 
 For user-defined annotations and `const for` reflection, see [chapter 27](27-annotations.md).

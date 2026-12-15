@@ -6,12 +6,12 @@ Demonstrates live dev-only code hot-reloading using `--lib reloadable` (`[lib] k
 ## Running
 
 ```powershell
-clynxc build guest.cx --lib reloadable --debug=full -o guest.dll
-clynxc build host.cx -o host.exe
+agnic build guest.agni --lib reloadable --debug=full -o guest.dll
+agnic build host.agni -o host.exe
 .\host.exe guest.dll
 ```
 
-Rebuild `guest.cx` while `host.exe` is running; `Reloadable.poll()` picks up `<output>.reload`,
+Rebuild `guest.agni` while `host.exe` is running; `Reloadable.poll()` picks up `<output>.reload`,
 copies the DLL into this host's own owner-only `.crux/hot/<pid>-<nonce>/` (so Windows never locks the
 build output and no other running host's image is overwritten), binds host allocator / stdout /
 panic tables, checks `ReloadInfo` API & state layouts, and swaps live.

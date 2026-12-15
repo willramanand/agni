@@ -262,7 +262,7 @@ Options parse_options(int argc, char** argv) {
             if (!ascii_c_identifier(name) || name.size() > dylib_table_max_name ||
                 crux_name(name) != name) {
                 throw Failure("--dylib-table takes an ASCII identifier of at most 255 bytes that "
-                              "is not a Clynx reserved word or built-in type name");
+                              "is not an Agni reserved word or built-in type name");
             }
             options.dylib_table = name;
         } else if (arg == "--out") {
@@ -314,7 +314,7 @@ Options parse_options(int argc, char** argv) {
         throw Failure("--header, --module, --target and --out (or --cache-dir) are required");
     }
     if (!module_path_ok(options.module)) {
-        throw Failure("--module must be a Clynx module path (identifiers joined by ::)");
+        throw Failure("--module must be an Agni module path (identifiers joined by ::)");
     }
     for (const std::string& define : options.defines) {
         const size_t eq = define.find('=');
@@ -518,7 +518,7 @@ class Generator {
         const int canonical = clang_.clang_getCanonicalType(type).kind;
         const char* mapped = scalar(canonical);
         if (!mapped || std::string_view(mapped) == "c_bool") {
-            skip(kind, name, "E0606 constant of a C type with no Clynx constant form");
+            skip(kind, name, "E0606 constant of a C type with no Agni constant form");
             return;
         }
         // RF1.m (Rhift F-026, D-C374): a 64-bit integer constant is fixed-width `u64` / `i64`,
@@ -821,7 +821,7 @@ class Generator {
         message += kind;
         message += ' ';
         message += c_name;
-        message += " maps to Clynx name ";
+        message += " maps to Agni name ";
         message += crux;
         message += ", already taken by C ";
         message += it->second;
@@ -3599,7 +3599,7 @@ void evaluate_macros(const LibClang& clang, CXIndex index, const fs::path& heade
 
 void usage(std::ostream& out) {
     out << "usage: " << invoked_brand_cli()
-        << " bind-c --header FILE.h --module PATH --target PROFILE --out FILE.cx\n"
+        << " bind-c --header FILE.h --module PATH --target PROFILE --out FILE.agni\n"
            "                   [--include DIR].. [--define NAME[=VALUE]].. [--sysroot DIR]\n"
            "                   [--system-include DIR].. [--clang-builtins] [--timeout SECONDS]\n"
            "                   [--confine DIR].. [--overlay FILE.toml] [--com]\n"
@@ -3619,7 +3619,7 @@ void usage(std::ostream& out) {
            "std::os::windows::com\n"
            "  interfaces (DEFINE_GUID IID, member-form record returns, wrapper methods on X).\n"
            "  --com-implement X[:Base,..] (repeatable): also `XImpl` + `X.implement(value)`, a\n"
-           "  Clynx object COM callers reach through X's vtable (opt-in: each one costs compile\n"
+           "  Agni object COM callers reach through X's vtable (opt-in: each one costs compile\n"
            "  time); QueryInterface also answers each listed base (a vtable prefix of X).\n"
            "  --strip-prefix PREFIX: strip a vendored-C symbol prefix from bound function\n"
            "  names while emitting `@link::name` to keep linking against the prefixed symbols.\n"
@@ -4418,7 +4418,7 @@ int generate(Options options, const Overlay* overlay) {
         for (const std::string& line : generator.collisions()) {
             std::cerr << line << "\n";
         }
-        throw Failure("Clynx name collisions; nothing written");
+        throw Failure("Agni name collisions; nothing written");
     }
     const std::string output = generator.render(options.module, options.header.filename().string());
     watchdog.reset();

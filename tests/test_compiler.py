@@ -60,11 +60,11 @@ SHIPPED_ENGINE = {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "0"}
 # (test_borrow_harness.py SmallBodyTests covers the default).
 os.environ.setdefault("CRUX_INTERNAL_BORROW_SMALL", "0")
 # Phase 3A: isolate compiler tests from the user's real global stdlib cache unless explicitly configured.
-if "CLYNX_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["CLYNX_STD_CACHE"] = "off"
+if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
+    os.environ["AGNI_STD_CACHE"] = "off"
 # Phase 4A: keep resident daemon off by default in tests unless explicitly enabled.
-if "CLYNX_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
-    os.environ["CLYNX_DAEMON"] = "off"
+if "AGNI_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
+    os.environ["AGNI_DAEMON"] = "off"
 
 
 def arch_rows(table):
@@ -338,14 +338,14 @@ _L57_PACKAGES = {
 
 def _find_packages_root():
     cands = []
-    for key in ("CLYNX_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
+    for key in ("AGNI_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
         raw = os.environ.get(key, "").strip()
         if raw:
             cands.append(Path(raw).expanduser().resolve())
-    cands.append(ROOT.parent / "clynx-packages" / "packages")
-    cands.append(ROOT.parents[1] / "clynx-packages" / "packages")
+    cands.append(ROOT.parent / "agni-packages" / "packages")
+    cands.append(ROOT.parents[1] / "agni-packages" / "packages")
     for cand in cands:
-        if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
+        if (cand / "sql-sqlite" / "agni.toml").is_file() and (cand / "http3" / "agni.toml").is_file():
             return cand
     return None
 
@@ -362,7 +362,7 @@ def _find_vendor_stage():
 
 
 def _adapt_l57_source(text):
-    """Rewrite pre-L5.7 stdlib module imports and driver entrypoints to extracted clynx-packages."""
+    """Rewrite pre-L5.7 stdlib module imports and driver entrypoints to extracted agni-packages."""
     needed = set()
     rules = [
         (r"\bimport\s+std::jobs\b", "import jobs", "jobs"),
@@ -464,14 +464,14 @@ class CompilerTests(unittest.TestCase):
         CompilerTests.count += 1
         folder = RUN / (name or f"case_{self.count}")
         folder.mkdir(exist_ok=True)
-        source = folder / "main.cx"
+        source = folder / "main.agni"
         source.write_bytes(text.encode() if isinstance(text, str) else text)
         return source
 
     def _write_pkg_plan(self, app_root, entry_rel, needed):
         pkgs_root = _find_packages_root()
         if pkgs_root is None:
-            self.skipTest("clynx-packages sibling not present")
+            self.skipTest("agni-packages sibling not present")
         ordered = []
         seen = set()
         def add_pkg(pid):
@@ -505,7 +505,7 @@ class CompilerTests(unittest.TestCase):
                 f'id="{pid}"',
                 f"root={json.dumps((pkgs_root / dir_name).resolve().as_posix())}",
                 'source_root="src"',
-                'entry="src/lib.cx"',
+                'entry="src/lib.agni"',
             ])
             if deps:
                 lines.append("[packages.dependencies]")
@@ -537,7 +537,7 @@ class CompilerTests(unittest.TestCase):
             if mod in seen or mod == "std":
                 continue
             seen.add(mod)
-            sib = p.parent / f"{mod}.cx"
+            sib = p.parent / f"{mod}.agni"
             if sib.is_file():
                 s_raw = sib.read_text(encoding="utf-8")
                 s_ad, s_need = _adapt_l57_source(s_raw)
@@ -564,7 +564,7 @@ class CompilerTests(unittest.TestCase):
             args = list(args)
         if "--source-plan" not in args:
             for a in args:
-                if isinstance(a, (str, Path)) and str(a).endswith(".cx"):
+                if isinstance(a, (str, Path)) and str(a).endswith(".agni"):
                     plan = CompilerTests._pkg_plans.get(Path(a).resolve())
                     if plan is not None:
                         args.extend(["--source-plan", plan])
@@ -575,7 +575,7 @@ class CompilerTests(unittest.TestCase):
                 env = dict(env or {}, CRUX_INTERNAL_VENDOR_ROOT=str(vs))
         if (os.environ.get("CRUX_TEST_EXPECT_STD_SNAPSHOT") != "1" or not args or
                 args[0] != "build" or {"--timings", "--no-incremental"} & set(map(str, args)) or
-                {"CLYNX_STD_CACHE", "CLYNX_STD_SNAPSHOT"} & set(env or ())):
+                {"AGNI_STD_CACHE", "AGNI_STD_SNAPSHOT"} & set(env or ())):
             return self.invoke_once(*args, env=env, timeout=timeout)
         CompilerTests.count += 1
         probe = RUN / f"snapshot_probe_{self.count}"
@@ -678,7 +678,7 @@ class CompilerTests(unittest.TestCase):
         if panic:
             self.assertNotEqual(run.returncode, 0)
             self.assertIn(panic, run.stderr)
-            self.assertIn("main.cx:", run.stderr)
+            self.assertIn("main.agni:", run.stderr)
         else:
             self.assertEqual(run.returncode, exit_code, run.stderr)
         return run
@@ -1155,8 +1155,8 @@ class CompilerTests(unittest.TestCase):
 
     def test_owned_modules_and_traits(self):
         source=self.module_fixture({
-            "main.cx":'module app; import data as d; fn main():i32{let item=d::make();return d::take(move item);}',
-            "data.cx":"module data; pub struct Wrap{value:Value;} struct Value{item:own Item;} struct Item{number:i32;} pub fn make():Wrap{return {value:{item:new Item{number:42}}};} pub fn take(x:Wrap):i32{return x.value.item.number;}",
+            "main.agni":'module app; import data as d; fn main():i32{let item=d::make();return d::take(move item);}',
+            "data.agni":"module data; pub struct Wrap{value:Value;} struct Value{item:own Item;} struct Item{number:i32;} pub fn make():Wrap{return {value:{item:new Item{number:42}}};} pub fn take(x:Wrap):i32{return x.value.item.number;}",
         })
         executable=source.parent/("owned.exe" if os.name=="nt" else "owned")
         for flags in ([],["--release"]):
@@ -1376,8 +1376,8 @@ class CompilerTests(unittest.TestCase):
 
     def test_destructor_modules_and_effect_metadata(self):
         source=self.module_fixture({
-            "main.cx":'module app; import data as d; fn main():i32{let v=d::make();return d::get(&v);}',
-            "data.cx":"module data; pub struct Value{number:i32;} pub fn make():Value{return {number:42};} pub fn get(v:&Value):i32{return v.number;} drop fn Value(self:&mut Value){new Marker{};} struct Marker{}",
+            "main.agni":'module app; import data as d; fn main():i32{let v=d::make();return d::get(&v);}',
+            "data.agni":"module data; pub struct Value{number:i32;} pub fn make():Value{return {number:42};} pub fn get(v:&Value):i32{return v.number;} drop fn Value(self:&mut Value){new Marker{};} struct Marker{}",
         })
         executable=source.parent/("destructor.exe" if os.name=="nt" else "destructor")
         result=self.invoke("build",source,"-o",executable,"--trace-resources","--format","json")
@@ -1389,7 +1389,7 @@ class CompilerTests(unittest.TestCase):
         result=self.invoke("check",source,"--format","json")
         self.assertEqual(self.envelope(result)["diagnostics"][0]["code"],"E0111")
         source.write_text("module app; import data as d; fn main(){}")
-        dependency=source.parent/"data.cx"
+        dependency=source.parent/"data.agni"
         dependency.write_text("module data; pub struct V{n:i32;} pub fn change(v:&mut V){v.n=1;}")
         def build_metadata():
             result=self.invoke("build",source,"-o",executable,"--format","json")
@@ -1540,8 +1540,8 @@ class CompilerTests(unittest.TestCase):
 
     def test_enum_modules_and_interface(self):
         source=self.module_fixture({
-            "main.cx":'module app; import data as d; fn main():i32{let e=d::make();return match e{.number{value}=>value,_=>0,};}',
-            "data.cx":"module data; pub enum Event{none,number{pub value:i32},} pub fn make():Event{return .number{value:42};}",
+            "main.agni":'module app; import data as d; fn main():i32{let e=d::make();return match e{.number{value}=>value,_=>0,};}',
+            "data.agni":"module data; pub enum Event{none,number{pub value:i32},} pub fn make():Event{return .number{value:42};}",
         })
         executable=source.parent/("enum.exe" if os.name=="nt" else "enum")
         def build():
@@ -1554,7 +1554,7 @@ class CompilerTests(unittest.TestCase):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"]=="data")
             self.fail("missing enum interface")
         original=build()
-        dependency=source.parent/"data.cx"
+        dependency=source.parent/"data.agni"
         dependency.write_text(dependency.read_text().replace("value:42","value:6*7"))
         self.assertEqual(build(),original)
         dependency.write_text(dependency.read_text().replace("none,number","number").replace("pub value:i32},","pub value:i32},none,"))
@@ -1674,8 +1674,8 @@ class CompilerTests(unittest.TestCase):
 
     def test_borrowed_enum_matching_modules_and_lowering(self):
         source = self.module_fixture({
-            "main.cx": "module main;import data;fn main():i32{var e=data::make();*data::selected(&mut e)+=2;return data::read(&e);}",
-            "data.cx": "module data;pub enum E{data{n:i32},}pub fn make():E{return .data{n:40};}pub fn selected(e:&mut E):&mut i32{return match e{.data{n}=>move n,};}pub fn read(e:&E):i32{return match e{.data{n}=>*n,};}",
+            "main.agni": "module main;import data;fn main():i32{var e=data::make();*data::selected(&mut e)+=2;return data::read(&e);}",
+            "data.agni": "module data;pub enum E{data{n:i32},}pub fn make():E{return .data{n:40};}pub fn selected(e:&mut E):&mut i32{return match e{.data{n}=>move n,};}pub fn read(e:&E):i32{return match e{.data{n}=>*n,};}",
         })
         # The public API borrows private payloads internally; callers use its ordinary contract.
         for mode in ("debug", "release"):
@@ -1828,8 +1828,8 @@ class CompilerTests(unittest.TestCase):
 
     def test_result_borrow_modules_and_contracts(self):
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{let a=40;var b=1;let r=api::choose(&a,&b);b=2;return match r{ok(n)=>*n+b,err(_)=>0,};}",
-            "api.cx": "module api;pub enum Error{bad,}pub fn choose(a:&i32,b:&i32):&i32 fails Error from a{return ok(a);}",
+            "main.agni": "module main;import api;fn main():i32{let a=40;var b=1;let r=api::choose(&a,&b);b=2;return match r{ok(n)=>*n+b,err(_)=>0,};}",
+            "api.agni": "module api;pub enum Error{bad,}pub fn choose(a:&i32,b:&i32):&i32 fails Error from a{return ok(a);}",
         })
         output = source.parent / ("borrowed-result.exe" if os.name == "nt" else "borrowed-result")
         def build():
@@ -1842,7 +1842,7 @@ class CompilerTests(unittest.TestCase):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
             self.fail("missing result contract interface")
         original = build()
-        dependency = source.parent / "api.cx"
+        dependency = source.parent / "api.agni"
         dependency.write_text("module api;pub enum Error{bad,}pub fn choose(renamed:&i32,b:&i32):&i32 fails Error from renamed{return ok(renamed);}")
         self.assertEqual(build(), original)
         source.write_text("module main;import api;fn main():i32{let a=1;let b=42;return match api::choose(&a,&b){ok(n)=>*n,err(_)=>0,};}")
@@ -2533,8 +2533,8 @@ fn read(): i32 fails i32 { return ok(42); }
 
     def test_result_modules_and_interface(self):
         source=self.module_fixture({
-            "main.cx":'module app; import data as d; fn forward():i32 fails d::Error{let n=try d::read();return ok(n);} fn main():i32{return match forward(){ok(n)=>n,err(e)=>0,};}',
-            "data.cx":"module data; pub enum Error{bad,} pub fn read():i32 fails Error{return ok(42);}",
+            "main.agni":'module app; import data as d; fn forward():i32 fails d::Error{let n=try d::read();return ok(n);} fn main():i32{return match forward(){ok(n)=>n,err(e)=>0,};}',
+            "data.agni":"module data; pub enum Error{bad,} pub fn read():i32 fails Error{return ok(42);}",
         })
         executable=source.parent/("result.exe" if os.name=="nt" else "result")
         def build():
@@ -2547,7 +2547,7 @@ fn read(): i32 fails i32 { return ok(42); }
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"]=="data")
             self.fail("missing result interface")
         original=build()
-        dependency=source.parent/"data.cx"
+        dependency=source.parent/"data.agni"
         dependency.write_text(dependency.read_text().replace("ok(42)","ok(6*7)"))
         self.assertEqual(build(),original)
         dependency.write_text(dependency.read_text().replace("i32 fails","u32 fails"))
@@ -3129,7 +3129,7 @@ fn main(): i32 {
                 ("let Priv { a, .. } = other::mk();", None, None)):
             with self.subTest(body=body):
                 source = self.fixture(head + "fn main() { " + body + " }\n")
-                (source.parent / "other.cx").write_text(other)
+                (source.parent / "other.agni").write_text(other)
                 result = self.invoke("check", source, "--format", "json")
                 data = self.envelope(result)
                 if code is None:
@@ -3286,8 +3286,8 @@ fn main(): i32 {
 
     def test_result_aggregate_modules(self):
         source=self.module_fixture({
-            "main.cx":'module app; import data as d; fn main():i32{let b=d::make();return match b.r{ok(n)=>n,err(_)=>0,};}',
-            "data.cx":"module data; pub enum E{bad,} pub struct Holder{pub r:Result<i32,E>;} pub fn make():Holder{return {r:ok(42)};}",
+            "main.agni":'module app; import data as d; fn main():i32{let b=d::make();return match b.r{ok(n)=>n,err(_)=>0,};}',
+            "data.agni":"module data; pub enum E{bad,} pub struct Holder{pub r:Result<i32,E>;} pub fn make():Holder{return {r:ok(42)};}",
         })
         output=source.parent/("aggregate.exe" if os.name=="nt" else "aggregate")
         def build():
@@ -3297,7 +3297,7 @@ fn main(): i32 {
             metadata=next(json.loads(p.read_text()) for p in (WORK/".crux/compiler/cache").glob("*/metadata.json") if json.loads(p.read_text())["output"]==str(output))
             return next(m["public_interface_fingerprint"] for m in metadata["modules"] if m["name"]=="data")
         original=build()
-        dependency=source.parent/"data.cx"
+        dependency=source.parent/"data.agni"
         dependency.write_text(dependency.read_text().replace("ok(42)","ok(6*7)"))
         self.assertEqual(build(),original)
         dependency.write_text(dependency.read_text().replace("pub r:Result<i32,E>;","pub r:Result<i32,E>;pub extra:i32;").replace("r:ok(6*7)","r:ok(6*7),extra:0"))
@@ -3324,7 +3324,7 @@ fn main(): i32 {
         plan=source.parent/"inputs.toml"
         original=('schema_version=2\nentry_package="p_main"\n[[packages]]\n'
                   'id="p_main"\nroot='+json.dumps(source.parent.as_posix())+
-                  '\nsource_root="."\nentry="main.cx"\n')
+                  '\nsource_root="."\nentry="main.agni"\n')
         plan.write_text(original)
         self.envelope(self.invoke("check",source,"--source-plan",plan,"--format","json"))
         before=source.read_bytes()
@@ -3356,7 +3356,7 @@ fn main(): i32 {
 
     def test_check_rejects_debug_level(self):
         # D505: check emits no code, so `cruxc check --debug=lines|full` is E0005; none is accepted.
-        source = WORK / "check_debug.cx"
+        source = WORK / "check_debug.agni"
         source.write_text("module check_debug;\nfn main(): i32 { return 0; }\n")
         self.assertEqual(self.envelope(self.invoke("check", source, "--debug=none", "--format", "json"))["diagnostics"], [])
         # H1.7: cruxc capabilities list the --debug= levels (crux side: test_project).
@@ -3370,7 +3370,7 @@ fn main(): i32 {
     def test_opt_level_refusals(self):
         # D-P2.35: cruxc takes --opt-level=0|1|2 on build only; any other level, or the flag on
         # check (no code emitted), is one E0005.
-        source = WORK / "opt_level_refusals.cx"
+        source = WORK / "opt_level_refusals.agni"
         source.write_text("module opt_level_refusals;\nfn main(): i32 { return 0; }\n")
         for command, level, message in (("build", "4", "--opt-level must be 0, 1, 2 or 3"),
                                         ("check", "1", "--opt-level is a build option")):
@@ -3384,7 +3384,7 @@ fn main(): i32 {
         # P2 a7: CRUX_INTERNAL_O1_PIPELINE reaches newline-joined fingerprints (cache slot, link
         # identity); a newline, control character, space or an over-long text is the malformed
         # recipe (E9001), never handed to LLVM or keyed into a slot.
-        source = WORK / "o1_pipeline_refusals.cx"
+        source = WORK / "o1_pipeline_refusals.agni"
         source.write_text("module o1_pipeline_refusals;\nfn main(): i32 { return 0; }\n")
         executable = WORK / ("o1_pipeline_refusals" + (".exe" if os.name == "nt" else ""))
         # The grammar itself (a6 had only a smoke test): an unknown token or no pipeline.
@@ -3407,7 +3407,7 @@ fn main(): i32 {
     def test_lto_thin_refusals_and_link_tuning(self):
         # R10.3: `--lto=off|thin` validation, `-O1` ICF tuning (`/OPT:NOICF` / `--icf=none`), and
         # ThinLTO cache/jobs flags on `lld-link` / `ld.lld`.
-        source = WORK / "lto_tuning.cx"
+        source = WORK / "lto_tuning.agni"
         source.write_text("module lto_tuning;\nfn main(): i32 { return 0; }\n")
         for command, lto_val, code, message in (
                 ("build", "fat", "E0005", "--lto must be off or full"),
@@ -3466,9 +3466,9 @@ fn main(): i32 {
         # isolated from non-LTO `--opt-level=2` caches.
         pad = "    // " + ("x" * 100) + "\n"
         source = self.module_fixture({
-            "main.cx": "module app; import helper;\n"
+            "main.agni": "module app; import helper;\n"
                        "fn main(): i32 { return helper::compute(40) - 42; }\n",
-            "helper.cx": "module helper;\n"
+            "helper.agni": "module helper;\n"
                          "pub fn compute(x: i32): i32 {\n" + pad * 12 + "    return x + 2;\n}\n",
         })
         cache_root = source.parent / "cache"
@@ -3689,7 +3689,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(self.PARAMS_PROGRAM, 42, mode=mode)
-        source = WORK / "params_ir.cx"
+        source = WORK / "params_ir.agni"
         source.write_text(self.PARAMS_PROGRAM)
         executable = WORK / ("params_ir" + (".exe" if os.name == "nt" else ""))
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
@@ -3951,9 +3951,9 @@ fn main(): i32 {
                 self.assertRegex(stderr[drawn:report], rb"^\r\[[^\r]*codegen[^\r]*\r +\r", stderr)
 
     # P1c 13 (D37): a program of several CGUs, each module calling the next.
-    PARALLEL_MODULES = {"main.cx": "module app; import m1; fn main():i32{return m1::f(0);}"}
+    PARALLEL_MODULES = {"main.agni": "module app; import m1; fn main():i32{return m1::f(0);}"}
     for index in range(1, 8):
-        PARALLEL_MODULES["m%d.cx" % index] = (
+        PARALLEL_MODULES["m%d.agni" % index] = (
             "module m%d; %s pub fn f(x:i32):i32{ let s: i32[3] = [x, 1, 2]; return %s; }"
             % (index, "import m%d;" % (index + 1) if index < 7 else "",
                "m%d::f(x + s[1] + %d)" % (index + 1, index) if index < 7 else "x + s[2] + 7"))
@@ -4004,7 +4004,7 @@ fn main(): i32 {
             self.assertEqual([d["code"] for d in json.loads(result.stdout)["diagnostics"]], ["E0005"])
 
     def test_priority_flag_and_linker_threads(self):
-        # Perf P1a: `--priority=below-normal|normal|high`, `CLYNX_PRIORITY`, invalid `--priority`
+        # Perf P1a: `--priority=below-normal|normal|high`, `AGNI_PRIORITY`, invalid `--priority`
         # E0005, and linker thread capping (`/threads:N` on Windows, `--threads=N` on Linux lld).
         source = self.fixture("module prio;\nfn main(): i32 { return 7; }\n", "prio_main")
         bad = self.envelope(self.invoke("build", source, "--priority=bogus", "--format", "json"))
@@ -4021,7 +4021,7 @@ fn main(): i32 {
                 self.assertEqual(subprocess.run([exe]).returncode, 7)
 
         env_res = self.envelope(self.invoke("check", source, "--format", "json",
-                                            env={"CLYNX_PRIORITY": "normal"}))
+                                            env={"AGNI_PRIORITY": "normal"}))
         self.assertEqual(env_res["diagnostics"], [], env_res)
 
         line_explicit = WORK / "prio_j4.link"
@@ -4242,7 +4242,7 @@ fn main(): i32 {
         # D266: diagnostics name items the way source does (`data::Value`, `app::Mine`), text + JSON;
         # field accesses (`v.secret`) and module-free dotted text keep their dots.
         dependency="module data; pub struct Value{pub n:i32; secret:i32;} pub fn make(n:i32):Value{return {n:n,secret:20};} struct Hidden{x:i32;}"
-        source=self.module_fixture({"main.cx":"module app; fn main(){}","data.cx":dependency})
+        source=self.module_fixture({"main.agni":"module app; fn main(){}","data.agni":dependency})
         for body,message in [
             ('fn main(){let v:i32=d::make(1);}',"expected i32, found data::Value"),
             ('struct Mine{m:i32;} fn main(){let q:Mine=1;}',"expected app::Mine, found i32"),
@@ -4262,7 +4262,7 @@ fn main(): i32 {
         # D277 probe pins (C batch 16): the loader's E0110 spells a missing nested import with `::`
         # (import_spelling); a local named like the import alias (`d.n` with alias `d`) is never
         # respelled to `d::n`: E0102 / E0202 messages echo no places.
-        source=self.module_fixture({"main.cx":"module app; fn main(){}","data.cx":"module data; pub fn make():i32{return 1;}"})
+        source=self.module_fixture({"main.agni":"module app; fn main(){}","data.agni":"module data; pub fn make():i32{return 1;}"})
         source.write_text("module app; import nothere::inner; fn main(){}")
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["diagnostics"][0]["code"],"E0110")
@@ -4281,7 +4281,7 @@ fn main(): i32 {
 
     def test_struct_modules_and_privacy(self):
         dependency="module data; pub struct Value{pub n:i32; secret:i32;} pub fn make(n:i32):Value{return {n:n,secret:20};} pub fn sum(v:Value):i32{return v.n+v.secret;} struct Hidden{x:i32;}"
-        source=self.module_fixture({"main.cx":'module app; import data as d; fn main():i32{var v:d::Value=d::make(20); v.n+=2; return d::sum(v);}',"data.cx":dependency})
+        source=self.module_fixture({"main.agni":'module app; import data as d; fn main():i32{var v:d::Value=d::make(20); v.n+=2; return d::sum(v);}',"data.agni":dependency})
         for mode in ([],["--release"]):
             executable=source.parent/("values.exe" if os.name=="nt" else "values")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
@@ -4300,14 +4300,14 @@ fn main(): i32 {
                 data=self.envelope(self.invoke("check",source,"--format","json"))
                 self.assertEqual(data["diagnostics"][0]["code"],code)
         source.write_text("module app; import data as d; fn main(){}")
-        (source.parent/"data.cx").write_text("module data; pub struct Value{n:Unknown;}")
+        (source.parent/"data.agni").write_text("module data; pub struct Value{n:Unknown;}")
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["diagnostics"][0]["code"],"E0100")
-        self.assertEqual(Path(data["diagnostics"][0]["primary_span"]["file"]).name,"data.cx")
+        self.assertEqual(Path(data["diagnostics"][0]["primary_span"]["file"]).name,"data.agni")
 
     def test_struct_interface_and_cache(self):
-        source=self.module_fixture({"main.cx":'module app; import data; fn main():i32{return data::make().value;}',"data.cx":"module data; pub struct Value{pub value:i32; padding:u8;} pub fn make():Value{return {value:42,padding:1};}"})
-        dependency=source.parent/"data.cx"
+        source=self.module_fixture({"main.agni":'module app; import data; fn main():i32{return data::make().value;}',"data.agni":"module data; pub struct Value{pub value:i32; padding:u8;} pub fn make():Value{return {value:42,padding:1};}"})
+        dependency=source.parent/"data.agni"
         executable=source.parent/("layout.exe" if os.name=="nt" else "layout")
         timing=source.parent/"timing.json"
         def build():
@@ -4401,7 +4401,7 @@ fn main(): i32 {
             with self.subTest(body=body): self.reject('module tests::bad_optional; '+body,code)
 
     def test_optional_modules(self):
-        source=self.module_fixture({"main.cx":'module app; import data; fn main():i32{let value:data::Value?=data::make(true);if let v=value{return v.n;}return 1;}',"data.cx":"module data;pub struct Value{pub n:i32;} pub fn make(flag:bool):Value?{if(flag){return {n:42};}return null;}"})
+        source=self.module_fixture({"main.agni":'module app; import data; fn main():i32{let value:data::Value?=data::make(true);if let v=value{return v.n;}return 1;}',"data.agni":"module data;pub struct Value{pub n:i32;} pub fn make(flag:bool):Value?{if(flag){return {n:42};}return null;}"})
         for mode in ([],["--release"]):
             executable=source.parent/("optional.exe" if os.name=="nt" else "optional")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
@@ -4498,7 +4498,7 @@ fn main(): i32 {
 
     def test_imported_methods_and_reference_privacy(self):
         dependency="module model; pub struct Counter{value:i32;}pub fn Counter.create(n:i32):Counter{return {value:n};}pub fn Counter.add(self:&mut Counter,n:i32){self.value+=n;}pub fn Counter.get(self:&Counter):i32{return self.value;}fn Counter.hidden(self:&Counter):i32{return self.value;}"
-        source=self.module_fixture({"main.cx":'module app;import model as data;fn main():i32{var c=data::Counter.create(40);c.add(2);return c.get();}',"model.cx":dependency})
+        source=self.module_fixture({"main.agni":'module app;import model as data;fn main():i32{var c=data::Counter.create(40);c.add(2);return c.get();}',"model.agni":dependency})
         for mode in ([],["--release"]):
             executable=source.parent/("methods.exe" if os.name=="nt" else "methods")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
@@ -5280,7 +5280,7 @@ fn main(): i32 {
     def test_reviewed_mismatch_variant_identity(self):
         source = self.fixture("")
         for module in ("left", "right"):
-            source.with_name(module + ".cx").write_text(
+            source.with_name(module + ".agni").write_text(
                 "module "+module+"; pub enum Issue {bad, miss {pub code:i32}}", encoding="utf-8")
         head = ("module main; import left; import right; type Failure=right::Issue; "
                 "fn f(x:left::Issue):left::Issue fails right::Issue{return ")
@@ -5683,8 +5683,8 @@ fn main(): i32 {
         self.assertEqual(d["rule"], "marker.transfer-bound")
         contract, capture, field = d["origin"]
         self.assertEqual([o["role"] for o in d["origin"]], ["contract", "capture", "field"])
-        self.assertEqual(Path(contract["span"]["file"]).name, "thread.cx")
-        self.assertEqual(Path(field["span"]["file"]).name, "cell.cx")
+        self.assertEqual(Path(contract["span"]["file"]).name, "thread.agni")
+        self.assertEqual(Path(field["span"]["file"]).name, "cell.agni")
         self.assertIn("'inner'", field["message"])
         self.assertIn("'c'", capture["message"])
         self.assertEqual(capture["span"]["start_byte"], text.index("fn [move c]"))
@@ -5889,7 +5889,7 @@ fn main(): i32 {
 
     def test_missing_import_in_dependency(self):
         source = self.fixture("module main;\nimport lib;\nfn main(){}")
-        library = source.parent / "lib.cx"
+        library = source.parent / "lib.agni"
         original = b"module lib;\nimport std::time::Duration;\npub fn f(){var xs=ArrayList<i32>.new();}\n"
         library.write_bytes(original)
         for command in ("check", "build"):
@@ -6114,7 +6114,7 @@ fn main(): i32 {
         ]:
             with self.subTest(rule=rule):
                 text = "module main; /* ☃ */ " + body + " fn main(){}"
-                source = self.module_fixture({"main.cx":text, "lib.cx":"module lib; pub fn one():i32{return 1;}"})
+                source = self.module_fixture({"main.agni":text, "lib.agni":"module lib; pub fn one():i32{return 1;}"})
                 data = source.read_bytes()
                 for cmd in ("check", "build"):
                     report = self.structured_report(cmd, source)
@@ -6143,16 +6143,16 @@ fn main(): i32 {
         self.accept("module main; import std::task; " + serial)
 
         # Removing the nested loan exposes the original program's unrelated StringView error.
-        original = (ROOT / "tests/fixtures/diagnostics_a7/p13_e0902.cx").read_text()
+        original = (ROOT / "tests/fixtures/diagnostics_a7/p13_e0902.agni").read_text()
         local = original.replace("let arr: (&View)[1] = [&v];", "let r = &v;").replace("arr[0].s", "r.s")
         self.reject(local, "E0102")
         self.accept(local.replace("r.s.len()", "r.s.byte_len()"))
 
-        files = {"main.cx":"module main; pub import lib::inner::one; fn main():i32{return inner::one();}",
-                 "lib/inner.cx":"module lib::inner; pub fn one():i32{return 42;}"}
+        files = {"main.agni":"module main; pub import lib::inner::one; fn main():i32{return inner::one();}",
+                 "lib/inner.agni":"module lib::inner; pub fn one():i32{return 42;}"}
         d, = self.structured_report("check", self.module_fixture(files))["diagnostics"]
         self.assertEqual(d["code"], "E0110")
-        files["main.cx"] = files["main.cx"].replace("return inner::one()", "return one()")
+        files["main.agni"] = files["main.agni"].replace("return inner::one()", "return one()")
         self.import_program(files)
 
     def test_structured_borrow_limits(self):
@@ -6218,9 +6218,9 @@ fn main(): i32 {
 
     def test_structured_borrow_origins(self):
         source = self.module_fixture({
-            "main.cx": "module main; import w; fn main(){var x=w::World{events:0,data:1};"
+            "main.agni": "module main; import w; fn main(){var x=w::World{events:0,data:1};"
                        "let r=&x.data; x.emit(); discard r;}",
-            "w.cx": "module w; pub struct World{pub events:i32;pub data:i32;}"
+            "w.agni": "module w; pub struct World{pub events:i32;pub data:i32;}"
                     "pub fn World.emit(self:&mut World){self.events+=1;}",
         })
         diagnostic, = self.structured_report("check", source)["diagnostics"]
@@ -6231,7 +6231,7 @@ fn main(): i32 {
         contract = diagnostic["origin"][1]
         self.assertIn("whole receiver", contract["message"])
         at = contract["span"]
-        self.assertEqual(Path(at["file"]), source.parent / "w.cx")
+        self.assertEqual(Path(at["file"]), source.parent / "w.agni")
         self.assertEqual(Path(at["file"]).read_bytes()[at["start_byte"]:at["end_byte"]], b"self")
         self.assertEqual(diagnostic["related"], [dict(message=o["message"], span=o["span"])
                                                 for o in diagnostic["origin"]])
@@ -6273,8 +6273,8 @@ fn main(): i32 {
     def test_diagnostics_version_resident_daemon(self):
         source = self.fixture("module main; fn main(){}")
         cache = source.parent / "cache"
-        env = {"CLYNX_DAEMON_ID": f"diag-{os.getpid()}-{time.monotonic_ns()}",
-               "CLYNX_DAEMON": "1", "CRUX_INTERNAL_BORROW_SMALL": ""}
+        env = {"AGNI_DAEMON_ID": f"diag-{os.getpid()}-{time.monotonic_ns()}",
+               "AGNI_DAEMON": "1", "CRUX_INTERNAL_BORROW_SMALL": ""}
         try:
             for command in ("build", "check"):
                 for version in ("1.2", "1.1", "1.2"):
@@ -6826,9 +6826,9 @@ fn main():i32{
         # Each category prints its own text; the location is relative to the module root, so a
         # binary does not embed the directory it was built in.
         source = self.module_fixture({
-            "main.cx": "module app;\nimport geometry::grid;\n"
+            "main.agni": "module app;\nimport geometry::grid;\n"
                           "fn main(): i32 {\n    return grid::cell(2);\n}\n",
-            "geometry/grid.cx": "module geometry::grid;\n"
+            "geometry/grid.agni": "module geometry::grid;\n"
                                    "pub fn cell(i: usize): i32 {\n"
                                    "    let a: u8[2] = [1, 2];\n    return a[i] as i32;\n}\n"})
         executable = source.parent / ("program.exe" if os.name == "nt" else "program")
@@ -6839,7 +6839,7 @@ fn main():i32{
                 run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10 * SCALE)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertEqual(run.stderr.splitlines()[0],
-                                 "geometry/grid.cx:4:12: P0006: index out of bounds")
+                                 "geometry/grid.agni:4:12: P0006: index out of bounds")
                 binary = executable.read_bytes()
                 for spelling in {str(source.parent), source.parent.as_posix()}:
                     self.assertNotIn(spelling.encode(), binary)
@@ -6853,14 +6853,14 @@ fn main():i32{
                              "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10 * SCALE)
-        self.assertEqual(run.stderr.splitlines()[0], "main.cx:5:13: P0006: index out of bounds")
+        self.assertEqual(run.stderr.splitlines()[0], "main.agni:5:13: P0006: index out of bounds")
         for spelling in {str(outside.parent), outside.parent.as_posix()}:
             self.assertNotIn(spelling.encode(), executable.read_bytes())
         # Dependency units print `<package name>/`; a name or version that is not plain label
         # text falls back to the package identity.
         application = self.module_fixture({
-            "main.cx": "module main;\nimport dep;\nfn main(): i32 {\n    return dep::cell(2);\n}\n"})
-        library = self.fixture("").parent / "lib.cx"
+            "main.agni": "module main;\nimport dep;\nfn main(): i32 {\n    return dep::cell(2);\n}\n"})
+        library = self.fixture("").parent / "lib.agni"
         library.write_text("module lib;\npub fn cell(i: usize): i32 {\n"
                            "    let a: u8[2] = [1, 2];\n    return a[i] as i32;\n}\n")
         plan = application.parent / "plan.toml"
@@ -6873,16 +6873,16 @@ fn main():i32{
                 plan.write_text(
                     'schema_version=2\nentry_package="p_main"\n'
                     '[[packages]]\nid="p_main"\nroot=' + json.dumps(application.parent.as_posix()) +
-                    '\nsource_root="."\nentry="main.cx"\n[packages.dependencies]\ndep="p_dep"\n'
+                    '\nsource_root="."\nentry="main.agni"\n[packages.dependencies]\ndep="p_dep"\n'
                     '[[packages]]\nid="p_dep"\n' + label_fields +
                     'root=' + json.dumps(library.parent.as_posix()) +
-                    '\nsource_root="."\nentry="lib.cx"\n')
+                    '\nsource_root="."\nentry="lib.agni"\n')
                 result = self.invoke("build", application, "--source-plan", plan, "-o", executable,
                                      "--format", "json")
                 self.assertEqual(result.returncode, 0, self.envelope(result))
                 run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10 * SCALE)
                 self.assertEqual(run.stderr.splitlines()[0],
-                                 prefix + "lib.cx:4:12: P0006: index out of bounds")
+                                 prefix + "lib.agni:4:12: P0006: index out of bounds")
                 binary = executable.read_bytes()
                 for folder in (application.parent, library.parent):
                     for spelling in {str(folder), folder.as_posix()}:
@@ -6899,12 +6899,12 @@ fn main():i32{
         ]
         for body, message in cases:
             with self.subTest(body=body):
-                self.native("module main;\n" + body, panic="main.cx:2:")
+                self.native("module main;\n" + body, panic="main.agni:2:")
                 source = self.fixture("module main;\n" + body)
                 executable = source.parent / ("program.exe" if os.name == "nt" else "program")
                 self.invoke("build", source, "-o", executable, "--format", "json")
                 run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10 * SCALE)
-                self.assertTrue(run.stderr.startswith("main.cx:2:"), run.stderr)
+                self.assertTrue(run.stderr.startswith("main.agni:2:"), run.stderr)
                 self.assertIn(": " + message + "\n", run.stderr)
         # One message global per category per module, however many checks use it.
         [ir] = self.generated_ir("module main; fn f(a: i32, b: i32): i32 { "
@@ -6987,9 +6987,9 @@ fn main():i32{
         self.assertEqual(self.invoke("build", clean, "--doc-check").returncode, 1)
         # std modules: W0700 / W0707 are errors E0700 / E0707 (D331); a non-std module keeps W.
         std = self.module_fixture({
-            "main.cx": "module app;\nimport lib::s::T;\nimport other::U;\nfn main() {}\n",
-            "lib/s.cx": "module lib::s;\npub struct T {\n/// X.\npub x: i32;\n}\n/// F.\n/// @bogus z\npub fn f() {}\n",
-            "other.cx": "module other;\npub struct U {}\n"})
+            "main.agni": "module app;\nimport lib::s::T;\nimport other::U;\nfn main() {}\n",
+            "lib/s.agni": "module lib::s;\npub struct T {\n/// X.\npub x: i32;\n}\n/// F.\n/// @bogus z\npub fn f() {}\n",
+            "other.agni": "module other;\npub struct U {}\n"})
         std_root = str(Path(std).parent / "lib")
         result = self.invoke("check", std, "--format", "json", "--doc-check", "--std-root", std_root)
         data = self.envelope(result)
@@ -7042,14 +7042,14 @@ fn main():i32{
         self.assertEqual([(d["code"], d["message"]) for d in found],
                          [("E0705", "doc link 'P.nope' names nothing in module scope")], found)
         aliased = self.module_fixture({
-            "main.cx": "module app;\nimport geo as g;\n/// See {@link g::shift} and {@link g::gone}.\nfn main() {}\n",
-            "geo.cx": "module geo;\n/// S.\npub fn shift() {}\n"})
+            "main.agni": "module app;\nimport geo as g;\n/// See {@link g::shift} and {@link g::gone}.\nfn main() {}\n",
+            "geo.agni": "module geo;\n/// S.\npub fn shift() {}\n"})
         found = self.doc_check(aliased)
         self.assertEqual([(d["code"], d["message"]) for d in found],
                          [("E0705", "doc link 'g::gone' names nothing in module scope")], found)
         two = self.module_fixture({
-            "main.cx": "module app;\nimport geo;\npub fn a() {}\nfn main() {}\n",
-            "geo.cx": "module geo;\npub fn b() {}\n/// F.\n/// @bogus x\npub fn c() {}\n"})
+            "main.agni": "module app;\nimport geo;\npub fn a() {}\nfn main() {}\n",
+            "geo.agni": "module geo;\npub fn b() {}\n/// F.\n/// @bogus x\npub fn c() {}\n"})
         found = self.doc_check(two)
         self.assertEqual(sorted(d["message"] for d in found),
                          ["missing docs on pub fn 'a'", "missing docs on pub fn 'b'",
@@ -7115,12 +7115,12 @@ fn main():i32{
         # Golden = tests/doc/links/expected.json (compared as parsed JSON).
         fixture = ROOT / "tests/doc/links"
         expected = json.loads((fixture / "expected.json").read_text())
-        result = self.invoke("doc", fixture / "app.cx", "--format", "json")
+        result = self.invoke("doc", fixture / "app.agni", "--format", "json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), expected)
         out = RUN / "doc_json" / "api.json"
         out.parent.mkdir(exist_ok=True)
-        result = self.invoke("doc", fixture / "app.cx", "--out", out)
+        result = self.invoke("doc", fixture / "app.agni", "--out", out)
         self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
         self.assertEqual(json.loads(out.read_text()), expected)
         # Doc errors: human diagnostics on stderr, nothing on stdout, exit 1.
@@ -7133,12 +7133,12 @@ fn main():i32{
         # Package mode: units are named `<package>.<module>`; links still spell plain modules.
         # Empty `{@link}` gets its own message; `{@link` inside inline code is not a link.
         main = self.module_fixture({
-            "main.cx": "module main;\nimport geo;\nimport util;\nfn main() {}\n",
-            "geo.cx": "/// Uses {@link util} and {@link util::f}, not `{@link nope}`.\nmodule geo;\n",
-            "util.cx": "module util;\n/// F.\npub fn f() {}\n"})
+            "main.agni": "module main;\nimport geo;\nimport util;\nfn main() {}\n",
+            "geo.agni": "/// Uses {@link util} and {@link util::f}, not `{@link nope}`.\nmodule geo;\n",
+            "util.agni": "module util;\n/// F.\npub fn f() {}\n"})
         plan = main.parent / "plan.toml"
         plan.write_text('schema_version=2\nentry_package="p_main"\n[[packages]]\nid="p_main"\nroot=' +
-                        json.dumps(main.parent.as_posix()) + '\nsource_root="."\nentry="main.cx"\n')
+                        json.dumps(main.parent.as_posix()) + '\nsource_root="."\nentry="main.agni"\n')
         result = self.invoke("doc", main, "--source-plan", plan, "--format", "json")
         self.assertEqual(result.returncode, 0, result.stderr)
         modules = json.loads(result.stdout)["modules"]
@@ -8085,7 +8085,7 @@ fn main():i32{
         # import a method call resolves through (a `T impl I;` statement in that module).
         other = "linux" if sys.platform == "win32" else "windows"
         files = {
-            "main.cx": "module app;\n"
+            "main.agni": "module app;\n"
                        "import std::collection::ArrayList;\n"
                        "import std::collection::hash_map::Map;\n"
                        "import std::string::{StringView, String};\n"
@@ -8100,8 +8100,8 @@ fn main():i32{
                        "    let s: StringView = \"ab\"; let p = Point { x: 2 };\n"
                        "    @target::os(\"" + other + "\") { let d = Duration.zero(); }\n"
                        "    return p.twice() + (xs.len() + s.byte_len()) as i32 - 7; // intentional: fits i32\n}\n",
-            "shapes.cx": "module shapes;\npub struct Point { pub x: i32; }\n",
-            "ext.cx": "module ext;\nimport shapes;\n"
+            "shapes.agni": "module shapes;\npub struct Point { pub x: i32; }\n",
+            "ext.agni": "module ext;\nimport shapes;\n"
                       "pub interface Twice { fn twice(self: &Self): i32; }\n"
                       "shapes::Point impl Twice;\n"
                       "pub fn shapes::Point.twice(self: &shapes::Point): i32 { return self.x * 2; }\n",
@@ -8127,26 +8127,26 @@ fn main():i32{
         # package and are E0111 from other packages; a `pub import` cannot re-export one.
         library = self.fixture("").parent / "dep"
         library.mkdir()
-        (library / "lib.cx").write_text(
+        (library / "lib.agni").write_text(
             "module lib;\nimport helper;\nimport helper::Inner;\n"
             "pub(pkg) fn secret(): i32 { return helper::twice(2); }\n"
             "pub struct Cell { pub(pkg) raw: i32; pub v: i32; }\n"
             "pub(pkg) fn Cell.peek(self: &Cell): i32 { return self.raw; }\n"
             "pub fn make(): Cell { let i = Inner { n: 5 }; return Cell { raw: i.n, v: 3 }; }\n"
             "pub fn value(): i32 { let c = make(); return secret() + c.peek(); }\n")
-        (library / "helper.cx").write_text(
+        (library / "helper.agni").write_text(
             "module helper;\npub(pkg) fn twice(x: i32): i32 { return x * 2; }\n"
             "pub struct Inner { pub(pkg) n: i32; }\n")
 
         def check(body, command="check"):
-            application = self.module_fixture({"main.cx": "module main;\nimport dep;\n" + body})
+            application = self.module_fixture({"main.agni": "module main;\nimport dep;\n" + body})
             plan = application.parent / "plan.toml"
             plan.write_text(
                 'schema_version=2\nentry_package="p_main"\n'
                 '[[packages]]\nid="p_main"\nroot=' + json.dumps(application.parent.as_posix()) +
-                '\nsource_root="."\nentry="main.cx"\n[packages.dependencies]\ndep="p_dep"\n'
+                '\nsource_root="."\nentry="main.agni"\n[packages.dependencies]\ndep="p_dep"\n'
                 '[[packages]]\nid="p_dep"\nroot=' + json.dumps(library.as_posix()) +
-                '\nsource_root="."\nentry="lib.cx"\n')
+                '\nsource_root="."\nentry="lib.agni"\n')
             return application, plan
 
         application, plan = check("fn main(): i32 { return dep::value() + dep::make().v; }\n")
@@ -8174,16 +8174,16 @@ fn main():i32{
                 text = application.read_bytes().decode()
                 self.assertIn(spelled, text[span["start_byte"]:span["end_byte"]], data)
         # One package (no plan): every module sees it; a re-export and a payload field are refused.
-        files = {"main.cx": "module main;\nimport util;\nimport util::hidden;\n"
+        files = {"main.agni": "module main;\nimport util;\nimport util::hidden;\n"
                             "fn main(): i32 { return hidden() + util::Box { n: 2 }.n; }\n",
-                 "util.cx": "module util;\npub(pkg) fn hidden(): i32 { return 1; }\n"
+                 "util.agni": "module util;\npub(pkg) fn hidden(): i32 { return 1; }\n"
                             "pub struct Box { pub(pkg) n: i32; }\n"}
         self.assertEqual(self.invoke("run", self.module_fixture(files)).returncode, 3)
         for main, code, words in (
                 ("module main;\npub import util::hidden;\nfn main() {}\n", "E0111", "re-export"),
                 ("module main;\nenum E { a { pub(pkg) x: i32 } }\nfn main() {}\n", "E0003",
                  "pub(pkg)")):
-            source = self.module_fixture(dict(files, **{"main.cx": main}))
+            source = self.module_fixture(dict(files, **{"main.agni": main}))
             data = self.envelope(self.invoke("check", source, "--format", "json"))
             self.assertEqual(data["diagnostics"][0]["code"], code, data)
             self.assertIn(words, data["diagnostics"][0]["message"], data)
@@ -8542,32 +8542,32 @@ fn main():i32{
              "scope as `fn T.m`"),
             ("postfix ?", "module m; enum E { bad } fn f(): i32 fails E { return ok(1); }"
              " fn g(): i32 fails E { let x = f()?; return ok(x); } fn main() {}", "E0003",
-             "Clynx propagates an error with a prefix `try`: `let v = try f();` (no postfix `?`)"),
+             "Agni propagates an error with a prefix `try`: `let v = try f();` (no postfix `?`)"),
             ("Vec", "module m; fn f(v: &Vec<i32>) {} fn main() {}", "E0100",
-             "Clynx's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)"),
+             "Agni's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)"),
             ("str", "module m; fn f(s: &str) {} fn main() {}", "E0100",
              "text views are `StringView`; owned text is `std::string::String` (import it)"),
             ("Box", "module m; fn f(b: Box) {} fn main() {}", "E0100",
              "an owning heap pointer is `own T`, made with `new T { .. }`"),
             ("lifetime", "module m; fn f(x: &'a i32): i32 { return *x; } fn main() {}", "E0008",
-             "Clynx has no lifetime parameters (`'a`); a returned borrow names its source with "
+             "Agni has no lifetime parameters (`'a`); a returned borrow names its source with "
              "`from param` after the result type"),
             ("tail return", "module m; fn f(x: i32): i32 { x + 1 } fn main() {}", "E0003",
              "a block never yields its last expression: end it with `;`, or write "
-             "`return value;` (Clynx has no implicit tail return)"),
+             "`return value;` (Agni has no implicit tail return)"),
             ("let mut", "module m; fn main() { let mut x = 1; }", "E0003",
              "a binding that changes is `var x = ..`; `let` never reassigns (no `let mut`)"),
             ("arrow", "module m; fn f() -> i32 { return 1; } fn main() {}", "E0003",
-             "Clynx writes the result type after `:`: `fn f(x: i32): i32 { .. }`"),
+             "Agni writes the result type after `:`: `fn f(x: i32): i32 { .. }`"),
             ("Type::new", "module m; struct S { x: i32; } fn main() { let s = S::new(); }", "E0003",
              "type members use `.`: `Type.new()`; `::` only qualifies modules"),
             ("macro", "module m; fn main() { println!(\"hi\"); }", "E0003",
-             "Clynx has no macros (`name!(..)`); call a function"),
+             "Agni has no macros (`name!(..)`); call a function"),
             ("closure bars", "module m; fn main() { let f = |x: i32| x + 1; }", "E0003",
              "a closure is `fn(x: i32): i32 => x + 1` (no `|x|` syntax)"),
             # SA.8 (D-C307): `errdefer` is cut; Zig's spelling is E0003 + one note.
             ("errdefer", "module m; fn undo() {} fn main() { errdefer undo(); }", "E0003",
-             "Clynx has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
+             "Agni has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
              "call checks a success flag, or a `linear` guard the success path consumes"),
         ]
         for name, text, code, note in cases:
@@ -8660,7 +8660,7 @@ fn main():i32{
             with self.subTest(wrong=wrong):
                 self.reject("module c; import std::ffi::WStr; " + wrong,
                             "E0213" if "id<T>" in wrong else "E0207")
-        leaf = ROOT / "stdlib" / "std" / "ffi" / "cstr.cx"
+        leaf = ROOT / "stdlib" / "std" / "ffi" / "cstr.agni"
         text = leaf.read_text(encoding="utf-8").replace("\r\n", "\n")
         for name, element in (("CStr", "u8"), ("WStr", "u16")):
             self.assertIn(f'@runtime::lang_item("{name}")\npub ref struct {name} {{\n'
@@ -8882,7 +8882,7 @@ fn main():i32{
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(self.INTERPOLATED_TEXT_PROGRAM, exit_code=42, mode=mode)
-        source = WORK / "interp_fold.cx"
+        source = WORK / "interp_fold.agni"
         source.write_text('module interp_fold;\nfn main(): i32 {\n    let s = $"he{"ll" + "o_"}fold";\n'
                           '    if (s.byte_len() == 10) { return 9; }\n    return 1;\n}\n')
         executable = WORK / ("interp_fold" + (".exe" if os.name == "nt" else ""))
@@ -9642,8 +9642,8 @@ fn main():i32{
                 self.reject('module tests::wide;\n'+body, code)
         # pub const u128 max crosses a module boundary (interface text keeps every digit).
         source = self.module_fixture({
-            "main.cx": "module main; import wide; fn main(){let x:u128=wide::top; let y:i128=wide::low;}",
-            "wide.cx": f"module wide; pub const top:u128={umax}; pub const low:i128=-{imin};"})
+            "main.agni": "module main; import wide; fn main(){let x:u128=wide::top; let y:i128=wide::low;}",
+            "wide.agni": f"module wide; pub const top:u128={umax}; pub const low:i128=-{imin};"})
         result = self.invoke("check", source, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
 
@@ -10036,18 +10036,18 @@ fn main(): i32 {
         # R4-1 slice 2: interface (geo), implementor (shapes) and generic caller (gen) in three
         # modules; `T.make(..)` / `T.Maker.make(..)` reach shapes' fns (native O0 + O2).
         files = {
-            "main.cx": "module app; import gen; import shapes;\n"
+            "main.agni": "module app; import gen; import shapes;\n"
                        "fn main(): i32 { return gen::build<shapes::S>(4) + gen::build<shapes::R>(1); }\n",
-            "geo.cx": "module geo;\n"
+            "geo.agni": "module geo;\n"
                       "pub interface Maker { fn make(v: i32): Self; fn get(self: &Self): i32; }\n",
-            "shapes.cx": "module shapes; import geo;\n"
+            "shapes.agni": "module shapes; import geo;\n"
                          "pub struct S impl geo::Maker { x: i32; }\n"
                          "pub fn S.make(v: i32): S { return S { x: v }; }\n"
                          "pub fn S.get(self: &S): i32 { return self.x; }\n"
                          "pub struct R impl geo::Maker { y: i32; }\n"
                          "pub fn R.make(v: i32): R { return R { y: v * 10 }; }\n"
                          "pub fn R.get(self: &R): i32 { return self.y; }\n",
-            "gen.cx": "module gen; import geo;\n"
+            "gen.agni": "module gen; import geo;\n"
                       "pub fn build<T: geo::Maker>(v: i32): i32 {\n"
                       "    return T.make(v).get() + T.Maker.make(1).get(); }\n",
         }
@@ -10085,11 +10085,11 @@ fn main(): i32 {
         # `&geo::Shape`; each CGU emits the linkonce_odr comdat copy at O0, the linker keeps one
         # (the program links and runs), and the slot fns (geo's) are hidden across CGUs.
         files = {
-            "main.cx": "module app; import geo; import user;\n"
+            "main.agni": "module app; import geo; import user;\n"
                        "fn main(): i32 { let s = geo::Sq { s: 4 }; let r = geo::Rect { w: 2, h: 3 };\n"
                        "    let a: &geo::Shape = &s;\n"
                        "    return a.area() + user::twice_sq(&s) + user::twice_rect(&r) + user::wide(5) - 15; }\n",
-            "geo.cx": "module geo;\n"
+            "geo.agni": "module geo;\n"
                       "pub interface Shape { fn area(self: &Self): i32; }\n"
                       "pub struct Sq impl Shape { pub s: i32; }\n"
                       "pub fn Sq.area(self: &Sq): i32 { return self.s * self.s; }\n"
@@ -10097,7 +10097,7 @@ fn main(): i32 {
                       "pub fn Rect.area(self: &Rect): i32 { return self.w * self.h; }\n"
                       "i64 impl Shape;\n"
                       "pub fn i64.Shape.area(self: &i64): i32 { let v: i64 = *self; return v as i32; }\n",
-            "user.cx": "module user; import geo;\n"
+            "user.agni": "module user; import geo;\n"
                        "fn area_of(x: &geo::Shape): i32 { return x.area(); }\n"
                        "pub fn twice_sq(s: &geo::Sq): i32 { let x: &geo::Shape = s; return area_of(x) * 2; }\n"
                        "pub fn twice_rect(r: &geo::Rect): i32 { return area_of(r) * 2; }\n"
@@ -10214,14 +10214,14 @@ fn main(): i32 {
         # R4d d1b: two modules coerce `&geo::Cell<u8>` to `&geo::Shape`: each CGU holds the
         # instance vtable's comdat copy (and the slot instance), the program links and runs.
         files = {
-            "main.cx": "module app; import geo; import user;\n"
+            "main.agni": "module app; import geo; import user;\n"
                        "fn main(): i32 { let c = geo::Cell<u8> { v: 3 }; let a: &geo::Shape = &c;\n"
                        "    return a.area() + user::twice(&c) - 3; }\n",
-            "geo.cx": "module geo;\n"
+            "geo.agni": "module geo;\n"
                       "pub interface Shape { fn area(self: &Self): i32; }\n"
                       "pub struct Cell<T> impl Shape { pub v: T; }\n"
                       "pub fn Cell.area(self: &Self): i32 { return 14; }\n",
-            "user.cx": "module user; import geo;\n"
+            "user.agni": "module user; import geo;\n"
                        "fn area_of(x: &geo::Shape): i32 { return x.area(); }\n"
                        "pub fn twice(c: &geo::Cell<u8>): i32 { return area_of(c) * 2; }\n",
         }
@@ -10529,7 +10529,7 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "main.cx"
+            path = Path(directory) / "main.agni"
             path.write_text(
                 "module main;\n"
                 "fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 { return f(x); }\n"
@@ -10913,8 +10913,8 @@ fn main(): i32 {
         # Only a build runs the concrete borrow recheck. The hydrated reduce
         # body must still know that its arguments are whole moves of one T.
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_reduce_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
+        env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
                "CRUX_INTERNAL_RECHECK_INSTANCES": "1"}
         program = ("module main; import std::iter; import std::slice; "
                    "fn main():i32{let k=4;var xs:i32[2]=[1,42];let r=iter::reduce(xs[..].iter(),"
@@ -11125,14 +11125,14 @@ fn main() {
                                  [literal, "F"] if separate else ["F"])
 
         source = self.module_fixture({
-            "main.cx": "module main; import dep; fn main() { let n = 4; "
+            "main.agni": "module main; import dep; fn main() { let n = 4; "
                        "dep::run(fn(x: i32) => x + n); }",
-            "dep.cx": "module dep; pub fn run<F: Fn(): i32>(f: F) {}",
+            "dep.agni": "module dep; pub fn run<F: Fn(): i32>(f: F) {}",
         })
         diag = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"][0]
         self.assertEqual(diag["code"], "E0414")
-        self.assertEqual(Path(diag["primary_span"]["file"]).name, "main.cx")
-        self.assertEqual(Path(diag["related"][-1]["span"]["file"]).name, "dep.cx")
+        self.assertEqual(Path(diag["primary_span"]["file"]).name, "main.agni")
+        self.assertEqual(Path(diag["related"][-1]["span"]["file"]).name, "dep.agni")
 
     def test_closure_bound_rules(self):
         # R4d d3 slice 2 (D747): a closure type argument keeps its loans for the call (E0202),
@@ -12629,7 +12629,7 @@ fn Ticket.finish(self: Ticket) {}
     def test_two_phase_reborrow_argument(self):
         # D1123: a `&mut` local / field reborrow argument is reserved while the later arguments
         # run (reads of its place pass) and activated at the call: `next(f, f.items.closing)`
-        # (fmt-cx writer.cx if_chain). Writes / `&mut` borrows of the place in a later argument
+        # (fmt-cx writer.agni if_chain). Writes / `&mut` borrows of the place in a later argument
         # and a shared loan passed on across the call stay E0202 (Rust's two-phase rule).
         # Old code: E0202 on every read of the place after the reborrow (D129).
         head = ("module main;\nstruct Item { closing: u32; }\n"
@@ -13173,10 +13173,10 @@ fn Ticket.finish(self: Ticket) {}
         # codes) proven panic-free with no allowlist, across modules and generics; one checked
         # add in a helper two modules down fails it with the whole chain.
         files = {
-            "main.cx": ("module main;\n"
+            "main.agni": ("module main;\n"
                         "import rhift::api;\n"
                         "fn main() {}\n"),
-            "rhift/api.cx": ("module rhift::api;\n"
+            "rhift/api.agni": ("module rhift::api;\n"
                              "import rhift::hash;\n"
                              "c struct Digest { lo: u64; hi: u64; }\n"
                              "export C fn rhift_version(): c_int { return 3; }\n"
@@ -13184,7 +13184,7 @@ fn Ticket.finish(self: Ticket) {}
                              "    return Digest { lo: hash::mix(seed, n), hi: hash::pick(seed, n) };\n"
                              "}\n"
                              "export C fn rhift_count(n: u64): u64 { return hash::grow(n); }\n"),
-            "rhift/hash.cx": ("module rhift::hash;\n"
+            "rhift/hash.agni": ("module rhift::hash;\n"
                               "fn same<T>(a: T): T { return move a; }\n"
                               "pub fn mix(a: u64, b: u64): u64 { return same(a *% 31 +% b ^ a); }\n"
                               "pub fn pick(a: u64, b: u64): u64 { if (a < b) { return a; } return b; }\n"
@@ -13194,7 +13194,7 @@ fn Ticket.finish(self: Ticket) {}
         for name, text in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).write_text(text)
-        source = folder / "main.cx"
+        source = folder / "main.agni"
 
         def check(entries):
             return self.envelope(self.invoke("check", source, "--module-root", folder,
@@ -13208,7 +13208,7 @@ fn Ticket.finish(self: Ticket) {}
         self.assertEqual(len(found), 1, data)
         self.assertIn("rhift_count -> rhift::hash::grow -> crux_panic (P0001)",
                       found[0]["message"])
-        self.assertTrue(found[0]["primary_span"]["file"].endswith("api.cx"), found)
+        self.assertTrue(found[0]["primary_span"]["file"].endswith("api.agni"), found)
 
     def test_native_bool_through_an_alias_at_the_c_boundary(self):
         # HX1.5 (L339): native `bool` was refused by its spelled name only, so `type B = bool;`
@@ -13216,7 +13216,7 @@ fn Ticket.finish(self: Ticket) {}
         # followed now: signatures, C fn pointer parts and C storage refuse it; `c_bool` aliases pass.
         def check(text):
             source = self.fixture(text)
-            (source.parent / "flags.cx").write_text(
+            (source.parent / "flags.agni").write_text(
                 "module flags;\npub type Flag = bool;\npub type CFlag = c_bool;\n")
             result = self.invoke("check", source, "--format", "json")
             return result, self.envelope(result)
@@ -13456,19 +13456,19 @@ fn Ticket.finish(self: Ticket) {}
                     with self.subTest(statement=stmt):
                         self.reject(head + main + stmt + " }\n", "E0902", "unsupported")
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="returned_record_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0"}
+        env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0"}
         imported = "module main;\nimport std::memory::AllocRef;\n"
         self.snapshot_cold_warm_off(root, env, good.replace("module main;", imported), 1)
         bad = head.replace("module main;", imported) + main + "forward(&n); }\n"
         for setting in ("on", "off"):
             with self.subTest(snapshot=setting):
-                self.reject(bad, "E0902", "unsupported", env={**env, "CLYNX_STD_SNAPSHOT": setting})
+                self.reject(bad, "E0902", "unsupported", env={**env, "AGNI_STD_SNAPSHOT": setting})
 
     def test_return_shared_ref_arena(self):
         # s26 without the separate &mut to & coercion proposal. Keep the original
         # scenario as an independent negative control for that conversion.
-        source = (ROOT / "tests/ergonomics/scenarios/s26_arenas/fail_return_ref_to_ref_enum.cx").read_text()
+        source = (ROOT / "tests/ergonomics/scenarios/s26_arenas/fail_return_ref_to_ref_enum.agni").read_text()
         source = source.replace("l: two, r: three", "l: &*two, r: &*three").replace(
             "return a.create(Expr.mul { l: sum, r: four });",
             "let root = a.create(Expr.mul { l: &*sum, r: &*four }); return &*root;")
@@ -14062,7 +14062,7 @@ fn Ticket.finish(self: Ticket) {}
                 "var g=Graph.begin(&arena);var a=fn(p:&mut Pass){p.log=p.log*10+s;};g.pass(1,&mut a);"
                 "var b=fn(p:&mut Pass){p.log=p.log*10+s+1;};g.pass(2,&mut b);var p=Pass{log:0};"
                 "g.execute(&mut p);return p.log+8;}\n")
-        source = self.module_fixture({"main.cx": user, "graph.cx": module})
+        source = self.module_fixture({"main.agni": user, "graph.agni": module})
         output = source.parent / ("graph.exe" if os.name == "nt" else "graph")
         self.envelope(self.invoke("build", source, "-o", output, "--format", "json"))
         self.assertEqual(subprocess.run([str(output)]).returncode, 42)
@@ -14278,7 +14278,7 @@ fn Ticket.finish(self: Ticket) {}
                  "g.pass(&*arena.create(fn(p:&mut Pass){p.log=p.log+s;}));"
                  "g.pass(&*arena.create(fn(p:&mut Pass){p.log=p.log+1;}));"
                  "var p=Pass{log:0};g.execute(&mut p);g.execute(&mut p);return p.log;}\n")
-        source = self.import_program({"main.cx": head + frame, "render/graph.cx": graph})
+        source = self.import_program({"main.agni": head + frame, "render/graph.agni": graph})
         data = self.envelope(self.invoke("check", source, "--format", "json", env=sparse))
         self.assertEqual(data["status"], "success", data)
         for name, (body, code) in {
@@ -14296,7 +14296,7 @@ fn Ticket.finish(self: Ticket) {}
         }.items():
             for env in (None, sparse):
                 with self.subTest(name, sparse=env is not None):
-                    source = self.module_fixture({"main.cx": head + body, "render/graph.cx": graph})
+                    source = self.module_fixture({"main.agni": head + body, "render/graph.agni": graph})
                     data = self.envelope(self.invoke("check", source, "--format", "json", env=env))
                     self.assertEqual(data["status"], "error", data)
                     self.assertIn(code, [d["code"] for d in data["diagnostics"]], data)
@@ -14790,7 +14790,7 @@ fn Ticket.finish(self: Ticket) {}
         # methods on the receiver type even when the caller does not import the defining module,
         # while cross-module ambiguities still reject cleanly (`E0416`).
         source = self.module_fixture({
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "pub interface Tag { fn tag(self: &Self): i32; }\n"
                 "pub interface Def { fn def_val(self: &Self): i32 { return 3; } }\n"
@@ -14802,13 +14802,13 @@ fn Ticket.finish(self: Ticket) {}
                 "    return match *self { .a => 3, .b => 5, };\n"
                 "}\n"
             ),
-            "provider.cx": (
+            "provider.agni": (
                 "module provider;\n"
                 "import defs;\n"
                 "pub fn make_widget(n: i32): defs::Widget { return defs::Widget { base: n }; }\n"
                 "pub fn make_kind(): defs::Kind { return defs::Kind.b; }\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import provider;\n"
                 "fn main(): i32 {\n"
@@ -14830,19 +14830,19 @@ fn Ticket.finish(self: Ticket) {}
             self.assertEqual(run.returncode, 0, run.stderr)
         # Ambiguity: enum defining module inherent method + conformance method with same name -> E0416.
         ambiguous_enum = self.module_fixture({
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "pub enum Choice { one, }\n"
                 "pub fn Choice.score(self: &Choice): i32 { return 1; }\n"
             ),
-            "iface.cx": (
+            "iface.agni": (
                 "module iface;\n"
                 "import defs;\n"
                 "pub interface Scorable { fn score(self: &Self): i32; }\n"
                 "defs::Choice impl Scorable;\n"
                 "pub fn defs::Choice.score(self: &defs::Choice): i32 { return 2; }\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import defs;\n"
                 "import iface;\n"
@@ -14853,25 +14853,25 @@ fn Ticket.finish(self: Ticket) {}
         self.assertTrue(any(d["code"] == "E0416" for d in enum_diag["diagnostics"]), enum_diag)
         # Ambiguity: two conformances providing same method name for a struct -> E0416.
         ambiguous_struct = self.module_fixture({
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "pub struct Item { pub v: i32; }\n"
             ),
-            "a.cx": (
+            "a.agni": (
                 "module a;\n"
                 "import defs;\n"
                 "pub interface A { fn ping(self: &Self): i32; }\n"
                 "defs::Item impl A;\n"
                 "pub fn defs::Item.ping(self: &defs::Item): i32 { return 1; }\n"
             ),
-            "b.cx": (
+            "b.agni": (
                 "module b;\n"
                 "import defs;\n"
                 "pub interface B { fn ping(self: &Self): i32; }\n"
                 "defs::Item impl B;\n"
                 "pub fn defs::Item.ping(self: &defs::Item): i32 { return 2; }\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import defs;\n"
                 "import a;\n"
@@ -14884,18 +14884,18 @@ fn Ticket.finish(self: Ticket) {}
         # Regression: generic instance receiver lookup searches both instance and template
         # `interface_methods` on misses without requiring explicit import of the defining module.
         generic_fallback = self.module_fixture({
-            "defs.cx": (
+            "defs.agni": (
                 "module defs;\n"
                 "pub interface FromTpl { fn tpl_val(self: &Self): i32 { return 11; } }\n"
                 "pub interface Extra { fn extra_val(self: &Self): i32 { return 31; } }\n"
                 "pub struct Wrap<T> impl FromTpl, Extra { pub v: T; }\n"
             ),
-            "provider.cx": (
+            "provider.agni": (
                 "module provider;\n"
                 "import defs;\n"
                 "pub fn make_wrap(n: i32): defs::Wrap<i32> { return defs::Wrap<i32> { v: n }; }\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import provider;\n"
                 "fn main(): i32 {\n"
@@ -14969,7 +14969,7 @@ fn Ticket.finish(self: Ticket) {}
                " { return self.secret; }\n")
         user = ("module main;\nimport cfg::Config;\nfn main(): i32 { let c = Config { id: 0, .. };"
                 " return (c.width + c.hidden() - 7) as i32; }\n")
-        self.import_program({"main.cx": user, "cfg.cx": lib}, exit_code=42)
+        self.import_program({"main.agni": user, "cfg.agni": lib}, exit_code=42)
 
     def test_generic_transmute_per_instance(self):
         # RF1.d (F-011, D1027): `transmute<F>(p)` in a generic body is sized per instance.
@@ -14992,13 +14992,13 @@ fn Ticket.finish(self: Ticket) {}
         # RF1.j (Rhift G1 friction). F-013: a method chain on a qualified payload-less variant
         # or `c enum` member (`vk::Bits.B.raw()`, `Color.green.code()`) and `|` on c enums.
         files = {
-            "main.cx": "module main;\nimport vk;\nfn main(): i32 {\n"
+            "main.agni": "module main;\nimport vk;\nfn main(): i32 {\n"
                        "    let f: u32 = vk::Bits.B.raw() as u32;\n"
                        "    let m = vk::Bits.A | vk::Bits.C;\n"
                        "    let w = (vk::Bits.A | vk::Bits.B).raw();\n"
                        "    return (f + m.raw() + w + vk::Bits.C.twice() + vk::Color.green.code())"
                        " as i32 + 18;\n}\n",
-            "vk.cx": "module vk;\npub c enum Bits: u32 { A = 1, B = 2, C = 4 }\n"
+            "vk.agni": "module vk;\npub c enum Bits: u32 { A = 1, B = 2, C = 4 }\n"
                      "pub fn Bits.twice(self: Bits): u32 { return self.raw() * 2; }\n"
                      "pub enum Color { red, green }\n"
                      "pub fn Color.code(self: Color): u32 { return 5; }\n",
@@ -15064,13 +15064,13 @@ fn Ticket.finish(self: Ticket) {}
         # results of a fn with no borrowed input (only static loans may leave; the call carries a
         # static loan). O0 + O2, across modules. Old code: E0204 at the const / the signature.
         files = {
-            "main.cx": "module main;\nimport assets;\nimport std::string::StringView;\n"
+            "main.agni": "module main;\nimport assets;\nimport std::string::StringView;\n"
                        "ref struct Opts { title: StringView = \"win\"; w: u32 = 4; }\n"
                        "fn main(): i32 {\n    let o = Opts { .. };\n    let a = assets::blob();\n"
                        "    let b = assets::BLOB;\n    if (a[0] != 97 || b[5] != 102) { return 1; }\n"
                        "    return (b.len() + a.len() + assets::text().len() + assets::name().bytes().len()"
                        " + assets::NAME.bytes().len() + o.title.bytes().len() + o.w as usize) as i32;\n}\n",
-            "assets.cx": "module assets;\nimport std::string::StringView;\n"
+            "assets.agni": "module assets;\nimport std::string::StringView;\n"
                          "pub const BLOB: Slice<u8> = @build::embed(\"blob.bin\");\n"
                          "pub const NAME: StringView = \"rhift\";\n"
                          "pub fn blob(): Slice<u8> { return BLOB; }\n"
@@ -15101,7 +15101,7 @@ fn Ticket.finish(self: Ticket) {}
         # field defaults, named before their declaration, nested, across modules; each use a copy.
         # Old code: E0901 "composite constants are not implemented" at each const.
         files = {
-            "main.cx": "module main;\nimport geo;\n"
+            "main.agni": "module main;\nimport geo;\n"
                        "c struct Vec3 { x: f32; y: f32; z: f32; }\n"
                        "struct Material { color: f32[4] = [0.5; 4]; weights: i32[3] = [1, 2, 3];"
                        " up: Vec3 = UP; flags: u8 = 7; }\n"
@@ -15117,7 +15117,7 @@ fn Ticket.finish(self: Ticket) {}
                        "    if (sum(z) != 2.0 || sum(ZERO4) != 0.0) { return 2; }\n"
                        "    if (AXES[1].x != 0.5 || AXES[0].y != 1.0 || TABLE[1][2] != 6) { return 3; }\n"
                        "    return o.x + geo::CORNERS[1].y + m.flags as i32;\n}\n",
-            "geo.cx": "module geo;\npub struct P { pub x: i32; pub y: i32; }\nconst ONE: i32 = 1;\n"
+            "geo.agni": "module geo;\npub struct P { pub x: i32; pub y: i32; }\nconst ONE: i32 = 1;\n"
                       "pub const ORIGIN: P = P { x: ONE, y: 2 };\n"
                       "pub const CORNERS: P[2] = [ORIGIN, P { x: 3, y: 4 }];\n",
         }
@@ -15165,10 +15165,10 @@ fn Ticket.finish(self: Ticket) {}
         # PF1.c debt (h7-rest): `m::C.field` (nested too) on another module's composite constant.
         # Old code: E0100 "unknown constant 'geo::ORIGIN.y'".
         files = {
-            "main.cx": "module main;\nimport geo;\n"
+            "main.agni": "module main;\nimport geo;\n"
                        "fn main(): i32 {\n    let y = geo::ORIGIN.y;\n"
                        "    return y + geo::BOX.lo.x + geo::BOX.hi.y;\n}\n",
-            "geo.cx": "module geo;\npub struct P { pub x: i32; pub y: i32; }\n"
+            "geo.agni": "module geo;\npub struct P { pub x: i32; pub y: i32; }\n"
                       "pub struct Box { pub lo: P; pub hi: P; }\n"
                       "pub const ORIGIN: P = P { x: 1, y: 2 };\n"
                       "pub const BOX: Box = Box { lo: ORIGIN, hi: P { x: 3, y: 4 } };\n",
@@ -15179,9 +15179,9 @@ fn Ticket.finish(self: Ticket) {}
         # PF1.c debt (h7-rest fix 1): `import m::C; C.x` and `import m::C as K; K.x.y` hit the
         # E0003 "use '::'" migration check before the qualified-constant rewrite.
         files = {
-            "main.cx": "module main;\nimport geo::ORIGIN;\nimport geo::BOX as K;\n"
+            "main.agni": "module main;\nimport geo::ORIGIN;\nimport geo::BOX as K;\n"
                        "fn main(): i32 {\n    return ORIGIN.x + ORIGIN.y + K.hi.y;\n}\n",
-            "geo.cx": "module geo;\npub struct P { pub x: i32; pub y: i32; }\n"
+            "geo.agni": "module geo;\npub struct P { pub x: i32; pub y: i32; }\n"
                       "pub struct Box { pub lo: P; pub hi: P; }\n"
                       "pub const ORIGIN: P = P { x: 1, y: 2 };\n"
                       "pub const BOX: Box = Box { lo: ORIGIN, hi: P { x: 3, y: 4 } };\n",
@@ -15191,7 +15191,7 @@ fn Ticket.finish(self: Ticket) {}
     def test_item_imported_constant_method(self):
         # A dotted call on an imported value used to try type lookup (E0100).
         files = {
-            "scale.cx": """module scale;
+            "scale.agni": """module scale;
                 pub const REACH: f32 = 8.1;
                 const HIDDEN: f32 = 0.2;
                 pub struct Point { pub x: i32; }
@@ -15201,8 +15201,8 @@ fn Ticket.finish(self: Ticket) {}
                 fn Point.secret(self: &Point): i32 { return self.x; }
                 pub fn Point.make(): i32 { return 11; }
             """,
-            "facade.cx": "module facade; pub import scale::CENTER as ROOT;",
-            "main.cx": """module main;
+            "facade.agni": "module facade; pub import scale::CENTER as ROOT;",
+            "main.agni": """module main;
                 import scale::REACH;
                 import scale::Point as P;
                 import facade::ROOT as K;
@@ -15236,7 +15236,7 @@ fn Ticket.finish(self: Ticket) {}
         # omitted `format: Format = Format.unknown` field (and an enum composite constant) stored
         # tag -1; `--release` then took the wrong match arm. Old code: exit 2 under --release.
         files = {
-            "main.cx": "module main;\nimport geo;\n"
+            "main.agni": "module main;\nimport geo;\n"
                        "fn main(): i32 {\n    let d = geo::ViewDesc { .. };\n"
                        "    let e = geo::ViewDesc { mip: 4, .. };\n"
                        "    let k = geo::KIND;\n"
@@ -15244,7 +15244,7 @@ fn Ticket.finish(self: Ticket) {}
                        "    if (geo::check(k) != 3 || geo::check(d.kinds[1]) != 3) { return 2; }\n"
                        "    if (geo::check(d.kinds[0]) != 1 || e.mip != 4) { return 3; }\n"
                        "    return 40 + d.mip as i32;\n}\n",
-            "geo.cx": "module geo;\npub enum Format { unknown, rgba8, bgra8 }\n"
+            "geo.agni": "module geo;\npub enum Format { unknown, rgba8, bgra8 }\n"
                       "pub const KIND: Format = Format.bgra8;\n"
                       "pub struct ViewDesc { pub format: Format = Format.rgba8; pub mip: u32 = 1;"
                       " pub kinds: Format[2] = [Format.unknown, .bgra8]; }\n"
@@ -15333,10 +15333,10 @@ fn Ticket.finish(self: Ticket) {}
                 "fn main(): i32 {\n    var b = FeatureSet.empty();\n    b.insert(.compute);\n"
                 "    var n = 0;\n    if (b.contains(.compute)) { n = n + 4; }\n"
                 "    if (!b.contains(.depth)) { n = n + 2; }\n    return n + Q.make(36).x;\n}\n")
-        self.import_program({"main.cx": main, "sub.cx": sub}, exit_code=42)
-        hidden = self.module_fixture({"main.cx": main.replace("return n + Q.make(36).x;",
+        self.import_program({"main.agni": main, "sub.agni": sub}, exit_code=42)
+        hidden = self.module_fixture({"main.agni": main.replace("return n + Q.make(36).x;",
                                                               "return n + P.make(36).x;"),
-                                      "sub.cx": sub})
+                                      "sub.agni": sub})
         self.assertEqual(self.envelope(self.invoke("check", hidden, "--format", "json"))["status"],
                          "error")
 
@@ -15511,12 +15511,12 @@ fn main(): i32 {
         # only the alias was E0110 "unknown module qualification 'types::Feature'" (the
         # rewritten `Flags<types.Feature>` re-resolved its canonical argument there).
         self.import_program({
-            "main.cx": "module main;\nimport hal;\nfn main(): i32 {\n"
+            "main.agni": "module main;\nimport hal;\nfn main(): i32 {\n"
                        "    return (hal::all().raw() + hal::none().raw()) as i32;\n}\n",
-            "types.cx": "module types;\nimport std::flags::Flags;\n"
+            "types.agni": "module types;\nimport std::flags::Flags;\n"
                         "pub enum Feature { depth, compute, timeline }\n"
                         "pub type FeatureSet = Flags<Feature>;\n",
-            "hal.cx": "module hal;\nimport std::flags::Flags;\nimport types::FeatureSet;\n"
+            "hal.agni": "module hal;\nimport std::flags::Flags;\nimport types::FeatureSet;\n"
                       "pub fn none(): FeatureSet { return FeatureSet.empty(); }\n"
                       "pub fn all(): FeatureSet { return .depth | .compute | .timeline; }\n"},
             exit_code=7)
@@ -15559,9 +15559,9 @@ fn main(): i32 {
                "fn main(): i32 { let d = Dev<Null>.open(); return inspect(&d.core) as i32; }\n")
         self.native("module main;\n" + use + core, exit_code=42)
         self.import_program({
-            "main.cx": "module main;\nimport core::Null; import core::Dev; import core::Core;\n" +
+            "main.agni": "module main;\nimport core::Null; import core::Dev; import core::Core;\n" +
                        use.replace("return c.raw.x + c.held.v.x - 42", "discard c; return 42"),
-            "core.cx": "module core;\n" + core})
+            "core.agni": "module core;\n" + core})
 
     def test_associated_type_forwarding_and_expression_projections(self):
         # RF2.d.6 (Rhift F-045): `type W.T = B.T;` was E0003 "module-qualified types use '::'"
@@ -16013,15 +16013,15 @@ fn main(): i32 {
         # an active import of it does not resolve. Old code: E0003 at the `@`.
         host, other = ("windows", "linux") if os.name == "nt" else ("linux", "windows")
         files = {
-            "main.cx": "module main;\nimport native;\nimport osonly;\n"
+            "main.agni": "module main;\nimport native;\nimport osonly;\n"
                        "fn main(): i32 { return native::f(); }\n",
-            "native.cx": "@target::os(\"" + host + "\")\nmodule native;\n"
+            "native.agni": "@target::os(\"" + host + "\")\nmodule native;\n"
                          "pub fn f(): i32 { return 42; }\n",
-            "osonly.cx": "@target::all(os(\"" + other + "\"), arch(\"x86_64\"))\nmodule osonly;\n"
+            "osonly.agni": "@target::all(os(\"" + other + "\"), arch(\"x86_64\"))\nmodule osonly;\n"
                          "import not_here;\npub fn g(): NoSuchType { return 1; }\n",
         }
         self.import_program(files)
-        files["main.cx"] = "module main;\nimport osonly;\nfn main(): i32 { return osonly::g(); }\n"
+        files["main.agni"] = "module main;\nimport osonly;\nfn main(): i32 { return osonly::g(); }\n"
         source = self.module_fixture(files)
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertIn("E0100", [d["code"] for d in data["diagnostics"]], data)
@@ -16534,11 +16534,11 @@ fn main(): i32 {
         # RF1.f (Rhift F-009): a `c enum` of another module as a `c struct` field (its repr is
         # still unresolved when the importer's structs resolve). Old code: E0609.
         source = self.module_fixture({
-            "main.cx": "module app;\nimport d3d as d;\n"
+            "main.agni": "module app;\nimport d3d as d;\n"
                        "pub c struct Clear { pub format: d::FMT; pub color: f32[4]; }\n"
                        "fn main(): i32 {\n    let c: Clear = { format: d::FMT.b, "
                        "color: [0.0, 0.0, 0.0, 0.0] };\n    return c.format.raw();\n}\n",
-            "d3d.cx": "module d3d;\npub c enum FMT: c_int { a = 0, b = 7 }\n",
+            "d3d.agni": "module d3d;\npub c enum FMT: c_int { a = 0, b = 7 }\n",
         })
         executable = source.parent / ("cenum.exe" if os.name == "nt" else "cenum")
         result = self.invoke("build", source, "-o", executable, "--format", "json")
@@ -16557,7 +16557,7 @@ fn main(): i32 {
         # in two modules is one import when the signatures match (pointers = one C word, so
         # `free(p: void*?)` next to std::sys::posix's `free(p: u8*)` on Linux).
         source = self.module_fixture({
-            "main.cx": "module app;\nimport std::memory;\nimport std::io;\nimport other as o;\n"
+            "main.agni": "module app;\nimport std::memory;\nimport std::io;\nimport other as o;\n"
                        "extern C fn abs(x: c_int): c_int;\nextern C fn free(p: void*?);\n"
                        "c enum Mode { a = 1 }\nc union U { i: u32; f: f64; }\n"
                        "c struct Desc { a: u32; b: u64; c: u8; p: void*?; m: Mode; u: U; }\n"
@@ -16566,7 +16566,7 @@ fn main(): i32 {
                        "        free(null);\n    }\n    discard io::println(\"ok\");\n"
                        "    if (d.a != 0 || d.b != 0 || d.c != 0 || d.p != null || d.m.raw() != 0) "
                        "{\n        return 1;\n    }\n    return n;\n}\n",
-            "other.cx": "module other;\nextern C fn abs(x: c_int): c_int;\n"
+            "other.agni": "module other;\nextern C fn abs(x: c_int): c_int;\n"
                         "pub fn twice(x: i32): i32 {\n    var r: i32 = 0;\n"
                         "    unsafe {\n        r = abs(x) * 2;\n    }\n    return r;\n}\n",
         })
@@ -16575,7 +16575,7 @@ fn main(): i32 {
             result = self.invoke("build", source, "-o", executable, "--format", "json", *flags)
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(executable)], stdout=subprocess.DEVNULL).returncode, 7)
-        source.parent.joinpath("other.cx").write_text(
+        source.parent.joinpath("other.agni").write_text(
             "module other;\nextern C fn abs(x: i64): i64;\npub fn twice(x: i32): i32 { return x; }\n",
             encoding="utf-8")
         data = self.envelope(self.invoke("check", source, "--format", "json"))
@@ -17134,9 +17134,9 @@ fn main(): i32 {
         data = self.reject("module tests::is1; interface Mul<A> {} struct Sq { a: i32; }\nSq impl Mul<f32>;\nfn main() {}\n",
                            "E0415")
         self.assertIn("`struct Sq impl Mul<f32> { .. }`", data["diagnostics"][0]["message"])
-        foreign = {"main.cx": "module app; import holders as h;\ninterface I {}\nh::Holder<u8> impl I;\n"
+        foreign = {"main.agni": "module app; import holders as h;\ninterface I {}\nh::Holder<u8> impl I;\n"
                               "fn main(): i32 { return 0; }\n",
-                   "holders.cx": "module holders; pub struct Holder<T> { pub a: T; }\n"}
+                   "holders.agni": "module holders; pub struct Holder<T> { pub a: T; }\n"}
         found = self.envelope(self.invoke("check", self.module_fixture(foreign), "--format", "json"))["diagnostics"]
         self.assertTrue(any(d["code"] == "E0102" and "write `h::Holder impl I;`" in d["message"] for d in found), found)
         # A projection on a template parameter in a definition (`type Holder.Item = T.Item`)
@@ -17148,12 +17148,12 @@ fn main(): i32 {
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
 
     IS1_STATEMENT_FILES = {
-        "main.cx": "module app; import squares as q; import shapes as s; import vec as v;\n"
+        "main.agni": "module app; import squares as q; import shapes as s; import vec as v;\n"
                    "fn big(x: f32): i32 { if (x > 5.0) { return 6; } return 0; }\n"
                    "fn main(): i32 { let sq = q::make(); let k: f32 = 2.0; let w = k.mul(v::Vec3 { x: 3.0 });\n"
                    "let n: u32 = 7; let c = q::Coin.heads;\n"
                    "return sq.area() + s::twice(&sq) + n.area() + c.area() + big(w.x) + s::total(&n); }\n",
-        "shapes.cx": "module shapes; import squares as q;\n"
+        "shapes.agni": "module shapes; import squares as q;\n"
                      "pub interface Shape { fn area(self: &Self): i32; }\n"
                      "q::Sq impl Shape;\nu32 impl Shape;\nq::Coin impl Shape;\n"
                      "pub fn q::Sq.area(self: &Self): i32 { return self.side + 10; }\n"
@@ -17161,10 +17161,10 @@ fn main(): i32 {
                      "pub fn q::Coin.area(self: &q::Coin): i32 { return 3; }\n"
                      "pub fn twice(v: &q::Sq): i32 { return v.area() * 2; }\n"
                      "pub fn total<T: Shape>(x: &T): i32 { return x.area(); }\n",
-        "squares.cx": "module squares; pub struct Sq { pub side: i32; } pub enum Coin { heads, tails }\n"
+        "squares.agni": "module squares; pub struct Sq { pub side: i32; } pub enum Coin { heads, tails }\n"
                       "pub fn make(): Sq { return Sq { side: 4 }; }\n",
-        "ops.cx": "module ops; pub interface Mul<R> { type Output; fn mul(self: Self, rhs: R): Self.Output; }\n",
-        "vec.cx": "module vec; import ops as o; pub struct Vec3 { pub x: f32; }\n"
+        "ops.agni": "module ops; pub interface Mul<R> { type Output; fn mul(self: Self, rhs: R): Self.Output; }\n",
+        "vec.agni": "module vec; import ops as o; pub struct Vec3 { pub x: f32; }\n"
                   "f32 impl o::Mul<Vec3>;\ntype f32.Output = Vec3;\n"
                   "pub fn f32.mul(self: Self, rhs: Vec3): Self.Output { return Vec3 { x: self * rhs.x }; }\n",
     }
@@ -17342,9 +17342,9 @@ fn main(): i32 {
         self.accept(source)
         self.accept(source, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="order_eq_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
+        env = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
                "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1", "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0"}
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0"}
         self.snapshot_cold_warm_off(root, env, source, warm_hit=1)
 
     def test_order_equality_bound_limits(self):
@@ -17468,8 +17468,8 @@ fn main(): i32 {
 
     def test_user_conditional_specialization_skips_std_snapshot(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="user_conditional_eq_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = ("module main; import std::ops; pub struct Local { pub n: i32; } "
                 "fn need<T: ops::Eq<Local>>() {} ")
         extension = ("ops::Reverse<T: ops::Eq> impl ops::Eq<Local>; "
@@ -17487,8 +17487,8 @@ fn main(): i32 {
 
     def test_default_equality_head_after_snapshot(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="conditional_eq_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = ("module main; import std::ops; struct P impl ops::Eq<i32> { n: i32; } "
                 "fn P.eq(self: &Self, o: &i32): bool { return true; } "
                 "fn need<T: ops::Eq>() {} fn main() { ")
@@ -17502,7 +17502,7 @@ fn main(): i32 {
         for mode in ("on", "off"):
             with self.subTest(snapshot=mode):
                 self.reject(head + "need<ops::Reverse<P>>(); }", "E0414",
-                            env={**env, "CLYNX_STD_SNAPSHOT": mode})
+                            env={**env, "AGNI_STD_SNAPSHOT": mode})
 
     def test_operator_generic_bounds_rejected(self):
         # D735: floats never Order (NaN, spec 11) and have no `%`; bool only Eq; Neg = signed.
@@ -17720,18 +17720,18 @@ fn main(): i32 {
         # D735 review: a private `fn f32.ops::Mul<V>.mul` of an imported module is E0111 for
         # `k * v`, like the impl_method path; the pub one works.
         files = {
-            "vecs.cx": "module vecs; import std::ops;\n"
+            "vecs.agni": "module vecs; import std::ops;\n"
                        "pub struct V { pub x: f32; }\n"
                        "f32 impl ops::Mul<V>;\n"
                        "type f32.ops::Mul<V>.Output = V;\n"
                        "fn f32.ops::Mul<V>.mul(self: f32, rhs: V): V { return V { x: self * rhs.x }; }\n",
-            "main.cx": "module app; import vecs; import std::ops;\n"
+            "main.agni": "module app; import vecs; import std::ops;\n"
                        "fn main(): i32 { let k: f32 = 2.0; let v = vecs::V { x: 3.0 }; let a = k * v; return 0; }\n",
         }
         data = self.envelope(self.invoke("check", self.module_fixture(files), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0111" and "is private" in d["message"]
                             for d in data["diagnostics"]), data)
-        public = dict(files, **{"vecs.cx": files["vecs.cx"].replace("fn f32.ops", "pub fn f32.ops")})
+        public = dict(files, **{"vecs.agni": files["vecs.agni"].replace("fn f32.ops", "pub fn f32.ops")})
         data = self.envelope(self.invoke("check", self.module_fixture(public), "--format", "json"))
         self.assertEqual(data["diagnostics"], [], data)
 
@@ -17746,8 +17746,8 @@ fn main(): i32 {
         twin = 'module main; import std::ops;\n' + self.LANG_ITEM_TWINS['Mul'] + '\n' + statement
         self.accept(twin.replace('k * V', 'k.mul(V').replace('21.0 };', '21.0 });'))
         self.reject(twin, 'E0102')
-        files = {'facade.cx': 'module facade; pub import std::ops::Mul as Times;\n',
-                 'main.cx': 'module main; import facade;\n' + statement.replace('Mul', 'facade::Times')}
+        files = {'facade.agni': 'module facade; pub import std::ops::Mul as Times;\n',
+                 'main.agni': 'module main; import facade;\n' + statement.replace('Mul', 'facade::Times')}
         data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
         self.assertEqual(data['diagnostics'], [], data)
         # One method can also satisfy a second statement. The first statement
@@ -17927,10 +17927,10 @@ fn main(): i32 {
         # D736 across modules: the container's module implements Index / IndexMut, the user
         # imports it (also with `as`) and the interfaces by symbol.
         self.import_program({
-            "main.cx": "module app; import store; import store::Store as S;\n"
+            "main.agni": "module app; import store; import store::Store as S;\n"
                        "fn main(): i32 { var s = store::make(); s[0] = 30; s[1] += 12;\n"
                        "let t: S = store::make(); return s[0] + s[1] + t[1] - 0; }\n",
-            "store.cx": "module store; import std::ops::Index; import std::ops::IndexMut;\n"
+            "store.agni": "module store; import std::ops::Index; import std::ops::IndexMut;\n"
                         "pub struct Store impl Index, IndexMut { items: i32[2]; }\n"
                         "type Store.Output = i32;\n"
                         "pub fn Store.index(self: &Store, i: usize): &i32 { return &self.items[i]; }\n"
@@ -17996,21 +17996,21 @@ fn main(): i32 {
         def codes(variant):
             data = self.envelope(self.invoke("check", self.module_fixture(variant), "--format", "json"))
             return [(d["code"], d["message"]) for d in data["diagnostics"]]
-        third = dict(files, **{"main.cx": "module app; import squares as q; import shapes as s;\n"
+        third = dict(files, **{"main.agni": "module app; import squares as q; import shapes as s;\n"
                                           "q::Sq impl s::Shape;\npub fn q::Sq.area(self: &q::Sq): i32 { return 1; }\n"
                                           "fn main() {}\n"})
-        own = dict(files, **{"squares.cx": files["squares.cx"] + "interface Local { fn l(self: &Self); }\n"
+        own = dict(files, **{"squares.agni": files["squares.agni"] + "interface Local { fn l(self: &Self); }\n"
                                                                  "Sq impl Local;\nfn Sq.l(self: &Sq) {}\n"})
-        twice = dict(files, **{"shapes.cx": files["shapes.cx"] + "u32 impl Shape;\n"})
+        twice = dict(files, **{"shapes.agni": files["shapes.agni"] + "u32 impl Shape;\n"})
         # SA.11: an `impl` block beside the statement is E0003.
-        with_impl = dict(files, **{"shapes.cx": files["shapes.cx"] +
+        with_impl = dict(files, **{"shapes.agni": files["shapes.agni"] +
                                    "interface Two { fn two(self: &Self): i32; }\nu32 impl Two;\npub fn u32.two(self: &u32): i32 { return 2; }\n"
                                    "impl Two for u32 { fn two(self: &u32): i32 { return 2; } }\n"})
-        missing = dict(files, **{"shapes.cx": files["shapes.cx"].replace("pub fn u32.area(self: &Self): i32 { return 1; }\n", "")})
-        private = dict(files, **{"shapes.cx": files["shapes.cx"].replace("pub fn q::Sq.area", "fn q::Sq.area")})
-        unimported = dict(files, **{"main.cx": "module app; import squares as q; import shapes as s; import other as o; fn main(): i32 { return 0; }",
-                                    "other.cx": "module other; import squares as q; pub fn f(v: &q::Sq): i32 { return v.area(); }"})
-        no_statement = dict(files, **{"shapes.cx": files["shapes.cx"] + "pub fn q::Sq.extra(self: &q::Sq) {}\n"})
+        missing = dict(files, **{"shapes.agni": files["shapes.agni"].replace("pub fn u32.area(self: &Self): i32 { return 1; }\n", "")})
+        private = dict(files, **{"shapes.agni": files["shapes.agni"].replace("pub fn q::Sq.area", "fn q::Sq.area")})
+        unimported = dict(files, **{"main.agni": "module app; import squares as q; import shapes as s; import other as o; fn main(): i32 { return 0; }",
+                                    "other.agni": "module other; import squares as q; pub fn f(v: &q::Sq): i32 { return v.area(); }"})
+        no_statement = dict(files, **{"shapes.agni": files["shapes.agni"] + "pub fn q::Sq.extra(self: &q::Sq) {}\n"})
         cases = {
             "third module": (third, "E0415", "one of its parts"),
             "own module": (own, "E0415", "list it on the declaration"),
@@ -18138,8 +18138,8 @@ fn main(): i32 {
         api = ("module api;pub interface Score{fn score(self:&Self):i32;}"
                "pub struct Sq impl Score{pub v:i32;}pub fn Sq.QUALscore(self:&Sq):i32{return self.v;}")
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{let s=api::Sq{v:7};return s.score();}",
-            "api.cx": api.replace("QUAL", ""),
+            "main.agni": "module main;import api;fn main():i32{let s=api::Sq{v:7};return s.score();}",
+            "api.agni": api.replace("QUAL", ""),
         })
         output = source.parent / ("qualified-hash.exe" if os.name == "nt" else "qualified-hash")
         def build():
@@ -18152,7 +18152,7 @@ fn main(): i32 {
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
             self.fail("missing api interface")
         plain = build()
-        (source.parent / "api.cx").write_text(api.replace("QUAL", "Score."))
+        (source.parent / "api.agni").write_text(api.replace("QUAL", "Score."))
         self.assertNotEqual(build(), plain)
 
     def test_bounded_member_interface_hash(self):
@@ -18161,9 +18161,9 @@ fn main(): i32 {
         api = ("module api;import std::ops;pub struct B<T>{pub v:T;}"
                "pub fn B<T:ops::BOUND>.same(self:&Self):bool{return true;}\n")
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{let b=api::B<u32>{v:1};"
+            "main.agni": "module main;import api;fn main():i32{let b=api::B<u32>{v:1};"
                        "if(b.same()){return 7;}return 1;}",
-            "api.cx": api.replace("BOUND", "Eq"),
+            "api.agni": api.replace("BOUND", "Eq"),
         })
         output = source.parent / ("bounded-hash.exe" if os.name == "nt" else "bounded-hash")
         def fingerprint():
@@ -18175,7 +18175,7 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         eq = fingerprint()
-        (source.parent / "api.cx").write_text(api.replace("BOUND", "Order"))
+        (source.parent / "api.agni").write_text(api.replace("BOUND", "Order"))
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertNotEqual(fingerprint(), eq)
@@ -18185,10 +18185,10 @@ fn main(): i32 {
                "Box<T: ops::Eq<OPERAND>> impl ops::Eq; "
                "pub fn Box.eq(self: &Self, other: &Self): bool { return true; }")
         source = self.module_fixture({
-            "main.cx": ("module main; import api; import std::ops; fn need<T: ops::Eq>() {} "
+            "main.agni": ("module main; import api; import std::ops; fn need<T: ops::Eq>() {} "
                         "fn main() { need<api::Box<i32>>(); }"),
-            "api.cx": api.replace("OPERAND", "i32"),
-            "probe.cx": "module probe; import api; fn main() {}",
+            "api.agni": api.replace("OPERAND", "i32"),
+            "probe.agni": "module probe; import api; fn main() {}",
         })
         suffix = ".exe" if os.name == "nt" else ""
         output = source.parent / ("caller" + suffix)
@@ -18197,7 +18197,7 @@ fn main(): i32 {
         def fingerprint():
             # The unchanged caller is deliberately invalid after the edit. Build
             # an unconstrained importer to observe that producer's new fingerprint.
-            result = self.invoke("build", source.parent / "probe.cx", "-o", probe, "--format", "json")
+            result = self.invoke("build", source.parent / "probe.agni", "-o", probe, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
                 data = json.loads(path.read_text())
@@ -18208,7 +18208,7 @@ fn main(): i32 {
 
         fingerprints = []
         for operand in ("i32", "u32", "i32"):
-            (source.parent / "api.cx").write_text(api.replace("OPERAND", operand))
+            (source.parent / "api.agni").write_text(api.replace("OPERAND", operand))
             warm = self.invoke("build", source, "-o", output, "--format", "json")
             cold = self.invoke("build", source, "-o", source.parent / ("clean" + suffix),
                                "--no-incremental", "--format", "json")
@@ -18226,7 +18226,7 @@ fn main(): i32 {
     def test_projection_inline(self):
         # D787: a call of a projection (one `return E;` reading fields / view lengths / data
         # pointers) is lowered in place: no call of the CStr / WStr / StringView accessors.
-        source = WORK / "projection_ir.cx"
+        source = WORK / "projection_ir.agni"
         source.write_text('module main;\nimport std::string::StringView;\n'
                           'fn main(): i32 {\n    let c = c"abcd";\n    let w = w"xy";\n'
                           '    let s = "hello";\n    let p = c.ptr();\n    let q = w.ptr();\n'
@@ -18248,13 +18248,13 @@ fn main(): i32 {
         # (a stale CGU would keep the old field read).
         api = "module api;pub struct P{pub a:i32;pub b:i32;}pub fn P.get(self:Self):i32{return self.FIELD;}\n"
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return p.get();}",
-            "api.cx": api.replace("FIELD", "a"),
+            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return p.get();}",
+            "api.agni": api.replace("FIELD", "a"),
         })
         output = source.parent / ("projection-hash.exe" if os.name == "nt" else "projection-hash")
         codes = []
         for field in ("a", "b"):
-            (source.parent / "api.cx").write_text(api.replace("FIELD", field))
+            (source.parent / "api.agni").write_text(api.replace("FIELD", field))
             result = self.invoke("build", source, "-o", output, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             codes.append(subprocess.run([str(output)], timeout=60 * CPU_FACTOR).returncode)
@@ -18266,13 +18266,13 @@ fn main(): i32 {
         api = ("module api;pub struct L{pub n:i32;}const fn h():i32{return VALUE;}"
                "pub const fn k():L{return L{n:h()+1};}\n")
         source = self.module_fixture({
-            "main.cx": "module main;import api;const K:api::L=api::k();fn main():i32{return K.n;}",
-            "api.cx": api.replace("VALUE", "2"),
+            "main.agni": "module main;import api;const K:api::L=api::k();fn main():i32{return K.n;}",
+            "api.agni": api.replace("VALUE", "2"),
         })
         output = source.parent / ("const-fn-hash.exe" if os.name == "nt" else "const-fn-hash")
         codes = []
         for value in ("2", "6"):
-            (source.parent / "api.cx").write_text(api.replace("VALUE", value))
+            (source.parent / "api.agni").write_text(api.replace("VALUE", value))
             result = self.invoke("build", source, "-o", output, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             codes.append(subprocess.run([str(output)], timeout=60 * CPU_FACTOR).returncode)
@@ -18282,8 +18282,8 @@ fn main(): i32 {
         # L-7 s4b review nit: a pub struct const computed by a const fn in api, read by main
         # (field + array element of the imported composite constant tree).
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{return api::K.n+api::K.xs[1];}",
-            "api.cx": ("module api;pub struct L{pub n:i32;pub xs:i32[2];}"
+            "main.agni": "module main;import api;fn main():i32{return api::K.n+api::K.xs[1];}",
+            "api.agni": ("module api;pub struct L{pub n:i32;pub xs:i32[2];}"
                        "const fn k():L{var l=L{n:3,xs:[0;2]};l.xs[1]=l.n*10;return l;}"
                        "pub const K:L=k();\n"),
         })
@@ -18298,13 +18298,13 @@ fn main(): i32 {
         api = ("module api;pub struct P{pub a:i32;pub b:i32;}fn P.g(self:Self):i32{return self.FIELD;}"
                "pub fn wrap<T>(p:P,t:T):i32{return p.g();}\n")
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return api::wrap(p,1);}",
-            "api.cx": api.replace("FIELD", "a"),
+            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return api::wrap(p,1);}",
+            "api.agni": api.replace("FIELD", "a"),
         })
         output = source.parent / ("projection-private.exe" if os.name == "nt" else "projection-private")
         codes = []
         for field in ("a", "b"):
-            (source.parent / "api.cx").write_text(api.replace("FIELD", field))
+            (source.parent / "api.agni").write_text(api.replace("FIELD", field))
             result = self.invoke("build", source, "-o", output, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             codes.append(subprocess.run([str(output)], timeout=60 * CPU_FACTOR).returncode)
@@ -18314,7 +18314,7 @@ fn main(): i32 {
         # D788: inlined calls with by-value struct arguments reuse their copy slots: a function
         # of many such calls keeps one scratch alloca per argument position, not one per call.
         calls = " + ".join(["pick(p, q)", "pick(q, p)"] * 8)
-        source = WORK / "projection_scratch.cx"
+        source = WORK / "projection_scratch.agni"
         source.write_text("module main;\nstruct P { a: i32; b: i32; }\n"
                           "fn pick(x: P, y: P): i32 { return y.b; }\n"
                           "fn main(): i32 {\n    let p = P{a: 1, b: 2};\n    let q = P{a: 3, b: 4};\n"
@@ -18340,9 +18340,9 @@ fn main(): i32 {
                "pub fn S.make():S{return S{n:FILL};}"
                "pub struct W<T>{p:T*?;}\n/// Inv: locked.\nW<T:HEAD> impl unsafe Share;\n")
         source = self.module_fixture({
-            "main.cx": "module main;import api;fn s<T:Share>(x:&T){}"
+            "main.agni": "module main;import api;fn s<T:Share>(x:&T){}"
                        "fn main():i32{let v=api::S.make();s(&v);return 7;}",
-            "api.cx": api.replace("FIELD", "i32").replace("FILL", "1").replace("HEAD", "Share"),
+            "api.agni": api.replace("FIELD", "i32").replace("FILL", "1").replace("HEAD", "Share"),
         })
         output = source.parent / ("marker-hash.exe" if os.name == "nt" else "marker-hash")
         def fingerprint():
@@ -18354,12 +18354,12 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         plain = fingerprint()
-        (source.parent / "api.cx").write_text(
+        (source.parent / "api.agni").write_text(
             api.replace("FIELD", "i32").replace("FILL", "1").replace("HEAD", "Transfer"))
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertNotEqual(fingerprint(), plain)
-        (source.parent / "api.cx").write_text(
+        (source.parent / "api.agni").write_text(
             api.replace("FIELD", "Cell<i32>").replace("FILL", "Cell.new(1)").replace("HEAD", "Share"))
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertNotEqual(result.returncode, 0)
@@ -18419,17 +18419,17 @@ fn main(): i32 {
                                                                   "pub struct Vec3 impl Mul<f32>, Mul<Vec3> { pub x: f32; }").replace(
             "fn Vec3.Mul<", "pub fn Vec3.Mul<")
         self.import_program({
-            "main.cx": "module app; import vec as m;\n"
+            "main.agni": "module app; import vec as m;\n"
                        "fn main(): i32 { let v = m::Vec3 { x: 2.0 }; let w = m::Vec3.Mul<f32>.mul(v, 3.0);\n"
                        "  let d = m::Vec3.Mul<m::Vec3>.mul(w, v); return d as i32; }\n",
-            "vec.cx": vec}, exit_code=12)
+            "vec.agni": vec}, exit_code=12)
         # Statement through an import alias, member qualifier through a type alias.
         self.import_program({
-            "main.cx": "module app; import ops as o;\npub struct Vec3 { x: i32; }\ntype W = Vec3;\n"
+            "main.agni": "module app; import ops as o;\npub struct Vec3 { x: i32; }\ntype W = Vec3;\n"
                        "u32 impl o::Mul<Vec3>;\n"
                        "pub fn u32.o::Mul<W>.mul(self: u32, r: W): i32 { return r.x + 1; }\n"
                        "fn main(): i32 { let n: u32 = 1; return n.mul(Vec3 { x: 4 }); }\n",
-            "ops.cx": "module ops;\npub interface Mul<R> { fn mul(self: Self, r: R): i32; }\n"}, exit_code=5)
+            "ops.agni": "module ops;\npub interface Mul<R> { fn mul(self: Self, r: R): i32; }\n"}, exit_code=5)
         # Other args still name no member / statement.
         self.reject(head + "type F = u8;\nfn main() { let v = Vec3 { x: 1.0 }; let w = Vec3.Mul<F>.mul(v, 2); }\n",
                     "E0100")
@@ -18445,10 +18445,10 @@ fn main(): i32 {
                "pub struct Vec3 impl Mul<f32> { pub x: f32; }\n"
                "pub fn Vec3.Mul<f32>.mul(self: Vec3, rhs: f32): i32 { return 7; }\n")
         call = "fn main(): i32 { let v = m::Vec3 { x: 2.0 }; return m::Vec3.Mul<f32>.mul(v, 3.0); }\n"
-        self.import_program({"main.cx": "module app; import vec as m;\n" + call, "vec.cx": vec}, exit_code=7)
+        self.import_program({"main.agni": "module app; import vec as m;\n" + call, "vec.agni": vec}, exit_code=7)
         source = self.module_fixture({
-            "main.cx": "module app; import vec as m;\ninterface Mul<A> { fn mul(self: Self, a: A): i32; }\n" + call,
-            "vec.cx": vec})
+            "main.agni": "module app; import vec as m;\ninterface Mul<A> { fn mul(self: Self, a: A): i32; }\n" + call,
+            "vec.agni": vec})
         result = self.invoke("check", source, "--format", "json")
         data = self.envelope(result)
         self.assertNotEqual(result.returncode, 0)
@@ -18479,9 +18479,9 @@ fn main(): i32 {
         self.assertIn("`Sq` takes no parameters here; write `fn Sq.Score.score`", data["diagnostics"][0]["message"])
         # Foreign owner: the owner's declaration read in its module.
         source = self.module_fixture({
-            "main.cx": "module app; import q;\ninterface Get<A> { type Out; fn get(self: &Self, a: A): i32; }\n"
+            "main.agni": "module app; import q;\ninterface Get<A> { type Out; fn get(self: &Self, a: A): i32; }\n"
                        "q::Holder impl Get<i32>;\ntype q::Holder<V>.Get<i32>.Out = i32;\nfn main() {}\n",
-            "q.cx": "module q;\npub struct Holder<T, U> { v: T; u: U; }\n"})
+            "q.agni": "module q;\npub struct Holder<T, U> { v: T; u: U; }\n"})
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertEqual(data["diagnostics"][0]["code"], "E0419", data)
         self.assertEqual(data["diagnostics"][0]["message"],
@@ -18541,11 +18541,11 @@ fn main(): i32 {
         self.assertIn("already met by a qualified member", data["diagnostics"][0]["message"])
         # Foreign struct / enum / primitive receivers + a generic interface across modules.
         files = dict(self.IS1_STATEMENT_FILES)
-        files["shapes.cx"] = (files["shapes.cx"].replace("pub fn q::Sq.area(", "pub fn q::Sq.Shape.area(")
+        files["shapes.agni"] = (files["shapes.agni"].replace("pub fn q::Sq.area(", "pub fn q::Sq.Shape.area(")
                               .replace("pub fn u32.area(", "pub fn u32.Shape.area(")
                               .replace("pub fn q::Coin.area(", "pub fn q::Coin.Shape.area("))
-        files["vec.cx"] = files["vec.cx"].replace("pub fn f32.mul(", "pub fn f32.o::Mul<Vec3>.mul(")
-        stray = dict(files, **{"shapes.cx": files["shapes.cx"] + "pub fn q::Sq.Other.area(self: &q::Sq): i32 { return 0; }\n"})
+        files["vec.agni"] = files["vec.agni"].replace("pub fn f32.mul(", "pub fn f32.o::Mul<Vec3>.mul(")
+        stray = dict(files, **{"shapes.agni": files["shapes.agni"] + "pub fn q::Sq.Other.area(self: &q::Sq): i32 { return 0; }\n"})
         data = self.envelope(self.invoke("check", self.module_fixture(stray), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0413" and "q::Sq.Other.area" in d["message"]
                             for d in data["diagnostics"]), data)
@@ -18559,13 +18559,13 @@ fn main(): i32 {
                 self.assertEqual(subprocess.run([str(executable)]).returncode, 53)
         # Foreign struct, two statements of one interface: both qualified members link apart.
         self.import_program({
-            "main.cx": "module app; import sq as q;\ninterface Mul<R> { fn mul(self: &Self, rhs: R): i32; }\n"
+            "main.agni": "module app; import sq as q;\ninterface Mul<R> { fn mul(self: &Self, rhs: R): i32; }\n"
                        "q::Sq impl Mul<f32>;\nq::Sq impl Mul<u8>;\n"
                        "fn q::Sq.Mul<f32>.mul(self: &q::Sq, rhs: f32): i32 { return 10; }\n"
                        "fn q::Sq.Mul<u8>.mul(self: &q::Sq, rhs: u8): i32 { return 32; }\n"
                        "fn main(): i32 { let s = q::Sq { v: 1 };\n"
                        "  return q::Sq.Mul<f32>.mul(&s, 1.0) + q::Sq.Mul<u8>.mul(&s, 2 as u8); }\n",
-            "sq.cx": "module sq; pub struct Sq { pub v: i32; }\n"}, exit_code=42)
+            "sq.agni": "module sq; pub struct Sq { pub v: i32; }\n"}, exit_code=42)
 
     def test_interface_is1_foreign_qualified_ambiguous(self):
         # is1-a7 (debt :893): a foreign struct with two statement qualified members of one name
@@ -18574,21 +18574,21 @@ fn main(): i32 {
                "q::Sq impl Mul<f32>;\nq::Sq impl Mul<u8>;\n"
                "pub fn q::Sq.Mul<f32>.mul(self: &q::Sq, r: f32): i32 { return 1; }\n"
                "pub fn q::Sq.Mul<u8>.mul(self: &q::Sq, r: u8): i32 { return 2; }\n")
-        files = {"main.cx": "module app; import sq as q; import mul;\n"
+        files = {"main.agni": "module app; import sq as q; import mul;\n"
                             "fn main(): i32 { let s = q::Sq { v: 2 }; return s.mul(3.0); }\n",
-                 "sq.cx": "module sq; pub struct Sq { pub v: i32; }\n", "mul.cx": mul}
+                 "sq.agni": "module sq; pub struct Sq { pub v: i32; }\n", "mul.agni": mul}
         data = self.envelope(self.invoke("check", self.module_fixture(files), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0416" and "q::Sq.Mul<f32>.mul(..) or q::Sq.Mul<u8>.mul(..)"
                             in d["message"] for d in data["diagnostics"]), data)
         # Same-named structs of two modules, each a statement target with a qualified member of
         # one name: no clash, each call reaches its own (O0 + O2).
         self.import_program({
-            "main.cx": "module app; import a; import b; import m;\n"
+            "main.agni": "module app; import a; import b; import m;\n"
                        "fn main(): i32 { let x = a::Sq { v: 2 }; let y = b::Sq { v: 3 };"
                        " return x.mul(1.0) + y.mul(1.0); }\n",
-            "a.cx": "module a; pub struct Sq { pub v: i32; }\n",
-            "b.cx": "module b; pub struct Sq { pub v: i32; }\n",
-            "m.cx": "module m; import a; import b;\npub interface Mul<R> { fn mul(self: &Self, r: R): i32; }\n"
+            "a.agni": "module a; pub struct Sq { pub v: i32; }\n",
+            "b.agni": "module b; pub struct Sq { pub v: i32; }\n",
+            "m.agni": "module m; import a; import b;\npub interface Mul<R> { fn mul(self: &Self, r: R): i32; }\n"
                     "a::Sq impl Mul<f32>;\nb::Sq impl Mul<f32>;\n"
                     "pub fn a::Sq.Mul<f32>.mul(self: &a::Sq, r: f32): i32 { return self.v; }\n"
                     "pub fn b::Sq.Mul<f32>.mul(self: &b::Sq, r: f32): i32 { return self.v * 10; }\n"},
@@ -18638,11 +18638,11 @@ fn main(): i32 {
         for first, second in ((qualified, plain), (plain, qualified)):
             with self.subTest(qualified_first=first is qualified):
                 self.import_program({
-                    "main.cx": "module app; import sq as q;\ninterface Mul<R> { fn mul(self: &Self, rhs: R): i32; }\n"
+                    "main.agni": "module app; import sq as q;\ninterface Mul<R> { fn mul(self: &Self, rhs: R): i32; }\n"
                                "q::Sq impl Mul<f32>;\nq::Sq impl Mul<u8>;\n" + first + second +
                                "fn main(): i32 { let s = q::Sq { v: 1 };\n"
                                "  return q::Sq.Mul<f32>.mul(&s, 1.0) + s.mul(2 as u8); }\n",
-                    "sq.cx": "module sq; pub struct Sq { pub v: i32; }\n"}, exit_code=42)
+                    "sq.agni": "module sq; pub struct Sq { pub v: i32; }\n"}, exit_code=42)
         # is1-a6c review nit: a qualified member without its own `type T.I<A>.Name` is told to
         # define that, not to become a qualified member.
         head = ("module tests::is1;\n"
@@ -18750,18 +18750,18 @@ fn main(): i32 {
     def test_interface_impl_coherence(self):
         # Spec 11 coherence (D700): a conformance lives in a module owning one of its parts (E0415, D568).
         source = self.module_fixture({
-            "main.cx": "module app; import shapes as s; import squares as q; q::Sq impl s::Shape; pub fn q::Sq.area(self: &q::Sq): i32 { return 1; } fn main() {}",
-            "shapes.cx": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
-            "squares.cx": "module squares; pub struct Sq { pub side: i32; }",
+            "main.agni": "module app; import shapes as s; import squares as q; q::Sq impl s::Shape; pub fn q::Sq.area(self: &q::Sq): i32 { return 1; } fn main() {}",
+            "shapes.agni": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
+            "squares.agni": "module squares; pub struct Sq { pub side: i32; }",
         })
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertTrue(any(d["code"] == "E0415" and "one of its parts" in d["message"]
                             for d in data["diagnostics"]), data)
         # The type's module may implement a foreign interface; callers elsewhere see the method.
         source = self.module_fixture({
-            "main.cx": "module app; import shapes as s; import squares as q; fn main(): i32 { let v = q::make(); return v.area(); }",
-            "shapes.cx": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
-            "squares.cx": "module squares; import shapes as s; pub struct Sq impl s::Shape { pub side: i32; } pub fn Sq.area(self: &Sq): i32 { return self.side + 40; } pub fn make(): Sq { return Sq { side: 2 }; }",
+            "main.agni": "module app; import shapes as s; import squares as q; fn main(): i32 { let v = q::make(); return v.area(); }",
+            "shapes.agni": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
+            "squares.agni": "module squares; import shapes as s; pub struct Sq impl s::Shape { pub side: i32; } pub fn Sq.area(self: &Sq): i32 { return self.side + 40; } pub fn make(): Sq { return Sq { side: 2 }; }",
         })
         executable = source.parent / ("iface.exe" if os.name == "nt" else "iface")
         result = self.invoke("build", source, "-o", executable, "--format", "json")
@@ -18796,19 +18796,19 @@ fn main(): i32 {
                     "fn main(): i32 { let e = E.a; return other(&e); }\n", exit_code=7)
         # Coherence (spec 11): a primitive has no module, so only the interface's module declares it.
         source = self.module_fixture({
-            "main.cx": "module app; import shapes as s; i32 impl s::Shape; pub fn i32.area(self: &i32): i32 { return 1; } fn main() {}",
-            "shapes.cx": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
+            "main.agni": "module app; import shapes as s; i32 impl s::Shape; pub fn i32.area(self: &i32): i32 { return 1; } fn main() {}",
+            "shapes.agni": "module shapes; pub interface Shape { fn area(self: &Self): i32; }",
         })
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertTrue(any(d["code"] == "E0415" and "a primitive has no module" in d["message"]
                             for d in data["diagnostics"]), data)
         # The interface's module impls for a primitive and for a foreign enum; an importer calls both.
         source = self.module_fixture({
-            "main.cx": "module app; import shapes as s; import colors as c; fn main(): i32 { let n: i32 = 30; let k = c::Color.blue; return n.area() + k.area(); }",
-            "shapes.cx": "module shapes; import colors as c; pub interface Shape { fn area(self: &Self): i32; } "
+            "main.agni": "module app; import shapes as s; import colors as c; fn main(): i32 { let n: i32 = 30; let k = c::Color.blue; return n.area() + k.area(); }",
+            "shapes.agni": "module shapes; import colors as c; pub interface Shape { fn area(self: &Self): i32; } "
                          "i32 impl Shape; pub fn i32.area(self: &i32): i32 { return *self + 2; } "
                          "c::Color impl Shape; pub fn c::Color.area(self: &c::Color): i32 { return 10; }",
-            "colors.cx": "module colors; pub enum Color { blue }",
+            "colors.agni": "module colors; pub enum Color { blue }",
         })
         executable = source.parent / ("iface.exe" if os.name == "nt" else "iface")
         result = self.invoke("build", source, "-o", executable, "--format", "json")
@@ -18845,9 +18845,9 @@ fn main(): i32 {
         self.reject(tags + "struct S impl Tag<i32?>, Tag<i32?> { v: u32; }\ntype S.Tag<i32?>.Unit = i32;\nfn main() {}\n", "E0418")
         # Spec 11 operator coherence (D700): a primitive statement may live in a type argument's module.
         source = self.module_fixture({
-            "main.cx": "module app; import ops as o; struct V { x: i32; } i32 impl o::Scale<V>; pub fn i32.scale(self: &i32, v: V): i32 { return *self * v.x; } "
+            "main.agni": "module app; import ops as o; struct V { x: i32; } i32 impl o::Scale<V>; pub fn i32.scale(self: &i32, v: V): i32 { return *self * v.x; } "
                        "fn main(): i32 { let k: i32 = 6; return k.scale(V { x: 7 }); }",
-            "ops.cx": "module ops; pub interface Scale<T> { fn scale(self: &Self, v: T): i32; }",
+            "ops.agni": "module ops; pub interface Scale<T> { fn scale(self: &Self, v: T): i32; }",
         })
         executable = source.parent / ("iface.exe" if os.name == "nt" else "iface")
         result = self.invoke("build", source, "-o", executable, "--format", "json")
@@ -18858,9 +18858,9 @@ fn main(): i32 {
         # Spec 11 coherence, c2 slice 2 (IS1 A4 form): the interface's module declares the statement
         # `q::Sq impl Shape;` for a foreign struct; a third module calls the method through the value.
         files = {
-            "main.cx": "module app; import squares as q; import shapes as s; fn main(): i32 { let v = q::make(); return v.area() + s::twice(&v); }",
-            "shapes.cx": "module shapes; import squares as q; pub interface Shape { fn area(self: &Self): i32; } q::Sq impl Shape; pub fn q::Sq.area(self: &q::Sq): i32 { return self.side + 10; } pub fn twice(v: &q::Sq): i32 { return v.area() * 2; }",
-            "squares.cx": "module squares; pub struct Sq { pub side: i32; } pub fn make(): Sq { return Sq { side: 4 }; }",
+            "main.agni": "module app; import squares as q; import shapes as s; fn main(): i32 { let v = q::make(); return v.area() + s::twice(&v); }",
+            "shapes.agni": "module shapes; import squares as q; pub interface Shape { fn area(self: &Self): i32; } q::Sq impl Shape; pub fn q::Sq.area(self: &q::Sq): i32 { return self.side + 10; } pub fn twice(v: &q::Sq): i32 { return v.area() * 2; }",
+            "squares.agni": "module squares; pub struct Sq { pub side: i32; } pub fn make(): Sq { return Sq { side: 4 }; }",
         }
         source = self.module_fixture(files)
         executable = source.parent / ("ifacef.exe" if os.name == "nt" else "ifacef")
@@ -18868,31 +18868,31 @@ fn main(): i32 {
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
         # Two `Sq.area` definitions (inherent in squares, statement method in shapes) clash (E0416).
-        clash = dict(files, **{"squares.cx": files["squares.cx"] + " pub fn Sq.area(self: &Sq): i32 { return 1; }"})
+        clash = dict(files, **{"squares.agni": files["squares.agni"] + " pub fn Sq.area(self: &Sq): i32 { return 1; }"})
         data = self.envelope(self.invoke("check", self.module_fixture(clash), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0416" and "already defined for" in d["message"]
                             for d in data["diagnostics"]), data)
         # A private impl method is not callable from a third module (E0111).
-        private = dict(files, **{"shapes.cx": files["shapes.cx"].replace("pub fn q::Sq.area", "fn q::Sq.area")})
+        private = dict(files, **{"shapes.agni": files["shapes.agni"].replace("pub fn q::Sq.area", "fn q::Sq.area")})
         data = self.envelope(self.invoke("check", self.module_fixture(private), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0111" and "is private" in d["message"]
                             for d in data["diagnostics"]), data)
         # D569: a caller must import the impl's module (its cache key then covers the impl).
-        unimported = dict(files, **{"main.cx": "module app; import squares as q; import shapes as s; import other as o; fn main(): i32 { return 0; }",
-                                    "other.cx": "module other; import squares as q; pub fn f(v: &q::Sq): i32 { return v.area(); }"})
+        unimported = dict(files, **{"main.agni": "module app; import squares as q; import shapes as s; import other as o; fn main(): i32 { return 0; }",
+                                    "other.agni": "module other; import squares as q; pub fn f(v: &q::Sq): i32 { return v.area(); }"})
         data = self.envelope(self.invoke("check", self.module_fixture(unimported), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0102" and "import shapes" in d["message"]
                             for d in data["diagnostics"]), data)
         # Spec 11: a foreign target through a local or qualified alias is unsupported (E0111).
         impl = "q::Sq impl Shape;"
         aliased = {
-            "local": dict(files, **{"shapes.cx": files["shapes.cx"].replace(impl, "type Al = q::Sq; Al impl Shape;")}),
-            "qualified": dict(files, **{"shapes.cx": files["shapes.cx"].replace(impl, "q::Al impl Shape;"),
-                                        "squares.cx": files["squares.cx"] + " pub type Al = Sq;"}),
+            "local": dict(files, **{"shapes.agni": files["shapes.agni"].replace(impl, "type Al = q::Sq; Al impl Shape;")}),
+            "qualified": dict(files, **{"shapes.agni": files["shapes.agni"].replace(impl, "q::Al impl Shape;"),
+                                        "squares.agni": files["squares.agni"] + " pub type Al = Sq;"}),
         }
         for label, variant in aliased.items():
             with self.subTest(alias=label):
-                self.assertNotEqual(variant["shapes.cx"], files["shapes.cx"])
+                self.assertNotEqual(variant["shapes.agni"], files["shapes.agni"])
                 data = self.envelope(self.invoke("check", self.module_fixture(variant), "--format", "json"))
                 self.assertTrue(any(d["code"] == "E0111" and "through an alias" in d["message"]
                                     for d in data["diagnostics"]), data)
@@ -19316,9 +19316,9 @@ fn main(): i32 {
                 data = self.reject(head + body + "\nfn main() {}\n", code)
                 self.assertTrue(any(message in d["message"] for d in data["diagnostics"]), data)
         self.import_program({
-            "main.cx": "module app; import sc; fn main(): i32 { let b = sc::Bag { n: 2 };"
+            "main.agni": "module app; import sc; fn main(): i32 { let b = sc::Bag { n: 2 };"
                        " return sc::id<i32>(3) + (b.put<i64>(4) as i32) + (sc::Bag.make<u8>(5) as i32) + b.put(b.n); }",
-            "sc.cx": "module sc; pub fn id<T>(x: T): T { return move x; } pub struct Bag { pub n: i32; }"
+            "sc.agni": "module sc; pub fn id<T>(x: T): T { return move x; } pub struct Bag { pub n: i32; }"
                      " pub fn Bag.put<T>(self: &Bag, x: T): T { return move x; }"
                      " pub fn Bag.make<T>(x: T): T { return move x; }"}, exit_code=14)
 
@@ -19334,9 +19334,9 @@ fn main(): i32 {
         # c4 slice 1 fix: a bound call on a type whose impl of the interface is written in the
         # interface's module (not the type's) links `crux_fn_<interface module>$T.m`; O0 and O2.
         self.import_program({
-            "main.cx": "module app; import geo; import shp; fn main(): i32 { let s = geo::Sq { side: 3 }; return shp::area_of(&s); }",
-            "geo.cx": "module geo; pub struct Sq { pub side: i32; }",
-            "shp.cx": "module shp; import geo; pub interface Shape { fn area(self: &Self): i32; }"
+            "main.agni": "module app; import geo; import shp; fn main(): i32 { let s = geo::Sq { side: 3 }; return shp::area_of(&s); }",
+            "geo.agni": "module geo; pub struct Sq { pub side: i32; }",
+            "shp.agni": "module shp; import geo; pub interface Shape { fn area(self: &Self): i32; }"
                       " geo::Sq impl Shape; pub fn geo::Sq.area(self: &geo::Sq): i32 { return self.side + 7; }"
                       " pub fn area_of<T: Shape>(x: &T): i32 { return x.area(); }"}, exit_code=10)
 
@@ -19354,9 +19354,9 @@ fn main(): i32 {
                 self.native(text, exit_code=15, mode=mode)
         # Enum declared in one module, its impl in the interface's module.
         self.import_program({
-            "main.cx": "module app; import col; import sc; fn main(): i32 { let c = col::Color.green; return sc::total(&c); }",
-            "col.cx": "module col; pub enum Color impl Copy { red, green, }",
-            "sc.cx": "module sc; import col; pub interface Score { fn score(self: &Self): i32; }"
+            "main.agni": "module app; import col; import sc; fn main(): i32 { let c = col::Color.green; return sc::total(&c); }",
+            "col.agni": "module col; pub enum Color impl Copy { red, green, }",
+            "sc.agni": "module sc; import col; pub interface Score { fn score(self: &Self): i32; }"
                      " col::Color impl Score; pub fn col::Color.score(self: &col::Color): i32 { return match *self { .red => 3, .green => 9, }; }"
                      " pub fn total<T: Score>(x: &T): i32 { return x.score(); }"}, exit_code=9)
 
@@ -19365,10 +19365,10 @@ fn main(): i32 {
         # provider's source: editing only the generic body (interface unchanged) rebuilds both
         # CGUs and the result changes (with the fold removed, main's stale object returned 1).
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { return dep::pick(1, 2); }",
-            "dep.cx": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { if (first()) { return a; } return b; }"
+            "main.agni": "module app; import dep; fn main(): i32 { return dep::pick(1, 2); }",
+            "dep.agni": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { if (first()) { return a; } return b; }"
                       " fn first(): bool { return true; }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gen.exe"; timing = source.parent / "t.json"
+        dep = source.parent / "dep.agni"; executable = source.parent / "gen.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -19386,10 +19386,10 @@ fn main(): i32 {
         # (`<instances>`); CRUX_INTERNAL_INSTANCES=copies puts a copy in each caller. A new
         # instance in one caller rebuilds that caller and the shard only.
         source = self.module_fixture({
-            "main.cx": "module app; import dep; import other;"
+            "main.agni": "module app; import dep; import other;"
                        " fn main(): i32 { return dep::pick(1, 2) + other::f(); }",
-            "other.cx": "module other; import dep; pub fn f(): i32 { return dep::pick(3, 4); }",
-            "dep.cx": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
+            "other.agni": "module other; import dep; pub fn f(): i32 { return dep::pick(3, 4); }",
+            "dep.agni": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
         executable = source.parent / "own.exe"; timing = source.parent / "t.json"
         def build(env=None, output=executable):
             result = self.invoke("build", source, "-o", output, "--timings", timing, "--format", "json", env=env)
@@ -19401,7 +19401,7 @@ fn main(): i32 {
         copies = {**os.environ, "CRUX_INTERNAL_INSTANCES": "copies"}
         self.assertEqual(build(copies, source.parent / "copies.exe"), (1, 2, 2, 0, 4))
         self.assertEqual(build(), (1, 1, 3, 0, 4))
-        other = source.parent / "other.cx"
+        other = source.parent / "other.agni"
         other.write_text(other.read_text().replace("return dep::pick(3, 4);",
                                                    "if (dep::pick(true, false)) { return 5; } return 0;"))
         self.assertEqual(build(), (2, 2, 2, 1, 6))
@@ -19415,10 +19415,10 @@ fn main(): i32 {
         # O2 may still copy small instances `internal` for inlining). `CRUX_INTERNAL_INSTANCES=copies`
         # and the whole-program CGU place copies without `<instances>` shards.
         source = self.module_fixture({
-            "main.cx": "module app; import dep; import other;"
+            "main.agni": "module app; import dep; import other;"
                        " fn main(): i32 { return dep::pick(1, 2) + other::f(); }",
-            "other.cx": "module other; import dep; pub fn f(): i32 { return dep::pick(3, 4); }",
-            "dep.cx": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
+            "other.agni": "module other; import dep; pub fn f(): i32 { return dep::pick(3, 4); }",
+            "dep.agni": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
         timing = source.parent / "t.json"
         for name, flags, env, placed, has_shard in (
                 ("o2-module", ("--opt-level=2",), None, 1, True),
@@ -19451,12 +19451,12 @@ fn main(): i32 {
         # and stops there (deep hash: main too). box is named by mid's interface (R's field), so
         # its layout edit still reaches main, which holds an R.
         source = self.module_fixture({
-            "main.cx": "module app; import mid; fn main(): i32 { let r = mid::make(); return r.v + mid::g(); }",
-            "mid.cx": "module mid; import leaf; import box; pub struct R { pub v: i32; pub b: box::B; }"
+            "main.agni": "module app; import mid; fn main(): i32 { let r = mid::make(); return r.v + mid::g(); }",
+            "mid.agni": "module mid; import leaf; import box; pub struct R { pub v: i32; pub b: box::B; }"
                       " pub fn make(): R { return R { v: 1, b: box::B { w: 2 } }; }"
                       " pub fn g(): i32 { return leaf::f(3); }",
-            "leaf.cx": "module leaf; pub fn f(x: i32): i32 { return x * 2; }",
-            "box.cx": "module box; pub struct B { pub w: i32; }"})
+            "leaf.agni": "module leaf; pub fn f(x: i32): i32 { return x * 2; }",
+            "box.agni": "module box; pub struct B { pub w: i32; }"})
         executable = source.parent / "cutoff.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
@@ -19465,10 +19465,10 @@ fn main(): i32 {
             counters = json.loads(timing.read_text())["counters"]
             return counters["cgus_built"], counters["cgus_reused"]
         self.assertEqual(build(), (3, 0))
-        leaf = source.parent / "leaf.cx"
+        leaf = source.parent / "leaf.agni"
         leaf.write_text(leaf.read_text() + " pub fn extra(): i32 { return 0; }")
         self.assertEqual(build(), (2, 1))
-        box = source.parent / "box.cx"
+        box = source.parent / "box.agni"
         box.write_text(box.read_text().replace("pub w: i32", "pub w: i64"))
         self.assertEqual(build(), (2, 1))
 
@@ -19481,19 +19481,19 @@ fn main(): i32 {
         mk = " pub fn mk(): Foo { return Foo { x: 10, y: 20 }; }"
         get = " pub fn get(f: Foo): i32 { return f.x; }"
         cases = {
-            "fn": ({"a.cx": "module a; " + foo + mk, "b.cx": "module b; pub import a::mk;"},
-                   "return b::mk().x;", "a.cx"),
-            "type": ({"a.cx": "module a; " + foo + get,
-                      "b.cx": "module b; pub import a::Foo; pub import a::get;"},
-                     "return b::get(b::Foo { x: 10, y: 20 });", "a.cx"),
-            "nested": ({"sub/a.cx": "module sub::a; " + foo + mk,
-                        "b.cx": "module b; pub import sub::a::mk;"},
-                       "return b::mk().x;", "sub/a.cx"),
+            "fn": ({"a.agni": "module a; " + foo + mk, "b.agni": "module b; pub import a::mk;"},
+                   "return b::mk().x;", "a.agni"),
+            "type": ({"a.agni": "module a; " + foo + get,
+                      "b.agni": "module b; pub import a::Foo; pub import a::get;"},
+                     "return b::get(b::Foo { x: 10, y: 20 });", "a.agni"),
+            "nested": ({"sub/a.agni": "module sub::a; " + foo + mk,
+                        "b.agni": "module b; pub import sub::a::mk;"},
+                       "return b::mk().x;", "sub/a.agni"),
         }
         for name, (files, body, edited) in cases.items():
             with self.subTest(name):
                 source = self.module_fixture(
-                    {"main.cx": "module app; import b; fn main(): i32 { " + body + " }", **files})
+                    {"main.agni": "module app; import b; fn main(): i32 { " + body + " }", **files})
                 executable = source.parent / "reexport.exe"
                 def build(*extra):
                     result = self.invoke("build", source, "-o", executable, *extra)
@@ -19513,103 +19513,103 @@ fn main(): i32 {
     SURFACE_SWAP = ("pub x: i32; pub y: i32;", "pub y: i32; pub x: i32;")
     SURFACE_CASES = [
         # Covered before the audit (guards): each kind's surface line.
-        ("fn signature", {"b.cx": "module b; pub fn f(x: i32): i32 { let y = x; return y; }"},
-         "fn main(): i32 { return b::f(3); }", ("b.cx", "): i32 {", "): i64 {")),
-        ("struct fields", {"b.cx": "module b; pub struct Foo { pub x: i32; pub y: i32; }"
+        ("fn signature", {"b.agni": "module b; pub fn f(x: i32): i32 { let y = x; return y; }"},
+         "fn main(): i32 { return b::f(3); }", ("b.agni", "): i32 {", "): i64 {")),
+        ("struct fields", {"b.agni": "module b; pub struct Foo { pub x: i32; pub y: i32; }"
                                    " pub fn mk(): Foo { let f = Foo { x: 10, y: 20 }; return f; }"},
-         "fn main(): i32 { return b::mk().x; }", ("b.cx", *SURFACE_SWAP)),
-        ("enum variants", {"b.cx": "module b; pub enum E { a, c } pub fn mk(): E { let e = E.c; return e; }"},
+         "fn main(): i32 { return b::mk().x; }", ("b.agni", *SURFACE_SWAP)),
+        ("enum variants", {"b.agni": "module b; pub enum E { a, c } pub fn mk(): E { let e = E.c; return e; }"},
          "fn main(): i32 { match (b::mk()) { .a => { return 1; } .c => { return 2; } } }",
-         ("b.cx", "{ a, c }", "{ c, a }")),
-        ("const", {"b.cx": "module b; pub const K: i32 = 3;"},
-         "fn main(): i32 { return b::K; }", ("b.cx", "= 3", "= 4")),
-        ("alias", {"b.cx": "module b; pub type T = i32;"},
-         "fn main(): i32 { let v: b::T = 3; return v; }", ("b.cx", "= i32", "= i64")),
-        ("conformance list", {"b.cx": "module b; pub interface Tag { } pub struct P impl Tag { pub n: i32; }"},
+         ("b.agni", "{ a, c }", "{ c, a }")),
+        ("const", {"b.agni": "module b; pub const K: i32 = 3;"},
+         "fn main(): i32 { return b::K; }", ("b.agni", "= 3", "= 4")),
+        ("alias", {"b.agni": "module b; pub type T = i32;"},
+         "fn main(): i32 { let v: b::T = 3; return v; }", ("b.agni", "= i32", "= i64")),
+        ("conformance list", {"b.agni": "module b; pub interface Tag { } pub struct P impl Tag { pub n: i32; }"},
          "fn need<T: b::Tag>(x: T): i32 { return 1; } fn main(): i32 { return need(b::P { n: 1 }); }",
-         ("b.cx", "P impl Tag {", "P {")),
-        ("field default", {"b.cx": "module b; pub struct P { pub n: i32 = 3; pub m: i32; }"},
-         "fn main(): i32 { let p = b::P { m: 1, .. }; return p.n; }", ("b.cx", "= 3", "= 4")),
-        ("inline projection", {"b.cx": "module b; pub struct P { pub n: i32; pub m: i32; }"
+         ("b.agni", "P impl Tag {", "P {")),
+        ("field default", {"b.agni": "module b; pub struct P { pub n: i32 = 3; pub m: i32; }"},
+         "fn main(): i32 { let p = b::P { m: 1, .. }; return p.n; }", ("b.agni", "= 3", "= 4")),
+        ("inline projection", {"b.agni": "module b; pub struct P { pub n: i32; pub m: i32; }"
                                        " pub fn get(p: &P): i32 { return p.n; }"},
          "fn main(): i32 { let p = b::P { n: 1, m: 2 }; return b::get(&p); }",
-         ("b.cx", "return p.n", "return p.m")),
-        ("const fn", {"b.cx": "module b; pub const fn k(): i32 { return 3; }"},
-         "const K: i32 = b::k(); fn main(): i32 { return K; }", ("b.cx", "return 3", "return 4")),
-        ("pub import", {"a.cx": SURFACE_FOO + " pub fn mk(): Foo { let f = Foo { x: 10, y: 20 }; return f; }",
-                        "b.cx": "module b; pub import a::mk;"},
-         "fn main(): i32 { return b::mk().x; }", ("a.cx", *SURFACE_SWAP)),
-        ("embed const", {"b.cx": 'module b; import std::string::StringView; pub const B: StringView = @build::embed_text("t.txt");',
+         ("b.agni", "return p.n", "return p.m")),
+        ("const fn", {"b.agni": "module b; pub const fn k(): i32 { return 3; }"},
+         "const K: i32 = b::k(); fn main(): i32 { return K; }", ("b.agni", "return 3", "return 4")),
+        ("pub import", {"a.agni": SURFACE_FOO + " pub fn mk(): Foo { let f = Foo { x: 10, y: 20 }; return f; }",
+                        "b.agni": "module b; pub import a::mk;"},
+         "fn main(): i32 { return b::mk().x; }", ("a.agni", *SURFACE_SWAP)),
+        ("embed const", {"b.agni": 'module b; import std::string::StringView; pub const B: StringView = @build::embed_text("t.txt");',
                          "t.txt": "abc"},
          "fn main(): i32 { return b::B.bytes().len() as i32; }", ("t.txt", "abc", "abcde")),
-        ("conformance const", {"b.cx": "module b; pub interface L { const N: usize; }"
+        ("conformance const", {"b.agni": "module b; pub interface L { const N: usize; }"
                                        " pub struct S impl L { pub a: u32; } pub const S.N: usize = 4;"},
-         "fn main(): i32 { return b::S.N as i32; }", ("b.cx", "= 4", "= 5")),
+         "fn main(): i32 { return b::S.N as i32; }", ("b.agni", "= 4", "= 5")),
         # Gaps the audit found (stale on 17f59778).
-        ("static type via import", {"a.cx": SURFACE_FOO,
-                                    "b.cx": "module b; import a; pub static S: a::Foo = a::Foo { x: 10, y: 20 };"},
-         "fn main(): i32 { return b::S.x; }", ("a.cx", *SURFACE_SWAP)),
-        ("static type", {"b.cx": "module b; pub struct Foo { pub x: i32; pub y: i32; }"
+        ("static type via import", {"a.agni": SURFACE_FOO,
+                                    "b.agni": "module b; import a; pub static S: a::Foo = a::Foo { x: 10, y: 20 };"},
+         "fn main(): i32 { return b::S.x; }", ("a.agni", *SURFACE_SWAP)),
+        ("static type", {"b.agni": "module b; pub struct Foo { pub x: i32; pub y: i32; }"
                                  " pub struct Bar { pub y: i32; pub x: i32; }"
                                  " pub static S: Foo = Foo { x: 10, y: 20 };"},
-         "fn main(): i32 { return b::S.x; }", ("b.cx", "S: Foo = Foo", "S: Bar = Bar")),
-        ("params parameter", {"b.cx": "module b; pub fn sum(params xs: Slice<i32>): i32 { var t: i32 = 0;"
+         "fn main(): i32 { return b::S.x; }", ("b.agni", "S: Foo = Foo", "S: Bar = Bar")),
+        ("params parameter", {"b.agni": "module b; pub fn sum(params xs: Slice<i32>): i32 { var t: i32 = 0;"
                                       " var i: usize = 0; while (i < xs.len()) { t += xs[i]; i += 1; } return t; }"},
-         "fn main(): i32 { return b::sum(1, 2, 3); }", ("b.cx", "params xs", "xs")),
-        ("from list", {"b.cx": "module b; pub fn pick(a: &i32, c: &i32): &i32 from a { let t = *c; return a; }"},
+         "fn main(): i32 { return b::sum(1, 2, 3); }", ("b.agni", "params xs", "xs")),
+        ("from list", {"b.agni": "module b; pub fn pick(a: &i32, c: &i32): &i32 from a { let t = *c; return a; }"},
          "fn main(): i32 { let x = 1; var r = &x; { let y = 2; r = b::pick(&x, &y); } return *r; }",
-         ("b.cx", "from a {", "from a, c {")),
-        ("gated variant", {"b.cx": "module b; pub enum E { a, c }"},
+         ("b.agni", "from a {", "from a, c {")),
+        ("gated variant", {"b.agni": "module b; pub enum E { a, c }"},
          "fn main(): i32 { let e = b::E.c; match (e) { .a => { return 1; } .c => { return 2; } } }",
-         ("b.cx", "a, c", 'a, @build::feature("nope") c')),
-        ("c enum value", {"b.cx": "module b; pub c enum Bits: u32 { A = 1, B = 2 }"},
-         "fn main(): i32 { return b::Bits.A.raw() as i32; }", ("b.cx", "A = 1", "A = 5")),
-        ("extern fn link name", {"b.cx": 'module b; @link::name("abs") pub extern C fn f(x: i32): i32;'},
+         ("b.agni", "a, c", 'a, @build::feature("nope") c')),
+        ("c enum value", {"b.agni": "module b; pub c enum Bits: u32 { A = 1, B = 2 }"},
+         "fn main(): i32 { return b::Bits.A.raw() as i32; }", ("b.agni", "A = 1", "A = 5")),
+        ("extern fn link name", {"b.agni": 'module b; @link::name("abs") pub extern C fn f(x: i32): i32;'},
          "fn main(): i32 { var r: i32 = 0; unsafe { r = b::f(97); } return r; }",
-         ("b.cx", '"abs"', '"toupper"')),
+         ("b.agni", '"abs"', '"toupper"')),
         # Verifier gap (stale on d34a3b01): a conformance const without `pub` is still read by
         # importers through a bound (`T.N` in an instance main builds).
-        ("private conformance const", {"b.cx": "module b; pub interface L { const N: u32; }"
+        ("private conformance const", {"b.agni": "module b; pub interface L { const N: u32; }"
                                                " pub struct S impl L { pub a: u32; } const S.N: u32 = 4;"},
          "fn get<T: b::L>(): u32 { let q = 0; return T.N; } fn main(): i32 { return get<b::S>() as i32; }",
-         ("b.cx", "= 4", "= 5")),
-        ("conformance const visibility", {"b.cx": "module b; pub interface L { const N: usize; }"
+         ("b.agni", "= 4", "= 5")),
+        ("conformance const visibility", {"b.agni": "module b; pub interface L { const N: usize; }"
                                                   " pub struct S impl L { pub a: u32; } pub const S.N: usize = 4;"},
-         "fn main(): i32 { return b::S.N as i32; }", ("b.cx", "pub const S.N", "const S.N")),
+         "fn main(): i32 { return b::S.N as i32; }", ("b.agni", "pub const S.N", "const S.N")),
         # Same pattern, other kinds an instance reaches through a bound: guards (a private assoc
         # type is on the assoc line; an impl method of a pub interface for a pub type must be
         # `pub` (E0417), and its body is not surface: a plain one lives in b's object, a generic
         # one is instantiated in main through the providers fold).
-        ("private assoc type", {"b.cx": "module b; pub interface K { type Item; }"
+        ("private assoc type", {"b.agni": "module b; pub interface K { type Item; }"
                                         " pub struct S impl K { pub a: u32; } type S.Item = u8;"},
          "fn id<T: b::K>(v: T.Item): T.Item { let q = 0; return move v; }"
-         " fn main(): i32 { let x = id<b::S>(200); return x as i32; }", ("b.cx", "= u8", "= i8")),
-        ("impl method body", {"b.cx": "module b; pub interface M { fn v(self: &Self): i32; }"
+         " fn main(): i32 { let x = id<b::S>(200); return x as i32; }", ("b.agni", "= u8", "= i8")),
+        ("impl method body", {"b.agni": "module b; pub interface M { fn v(self: &Self): i32; }"
                                          " pub struct S impl M { pub a: i32; } pub fn S.v(self: &S): i32 { return 4; }"},
          "fn get<T: b::M>(x: &T): i32 { let q = 0; return x.v(); }"
-         " fn main(): i32 { let s = b::S { a: 1 }; return get(&s); }", ("b.cx", "return 4", "return 5")),
-        ("generic impl method body", {"b.cx": "module b; pub interface M { fn v(self: &Self): i32; }"
+         " fn main(): i32 { let s = b::S { a: 1 }; return get(&s); }", ("b.agni", "return 4", "return 5")),
+        ("generic impl method body", {"b.agni": "module b; pub interface M { fn v(self: &Self): i32; }"
                                                  " pub struct G<T> impl M { pub a: T; } pub fn G.v(self: &Self): i32 { return 4; }"},
          "fn get<T: b::M>(x: &T): i32 { let q = 0; return x.v(); }"
-         " fn main(): i32 { let s = b::G<u8> { a: 1 }; return get(&s); }", ("b.cx", "return 4", "return 5")),
+         " fn main(): i32 { let s = b::G<u8> { a: 1 }; return get(&s); }", ("b.agni", "return 4", "return 5")),
         # Printed by the audit too; on 17f59778 these already ended right (main's declaration
         # check reruns, or another surface field moved), kept so a refactor cannot drop them.
-        ("struct generic bound", {"b.cx": "module b; pub interface Tag { } pub struct Box<T> { pub v: T; }"},
-         "fn main(): i32 { let x = b::Box<i32> { v: 3 }; return x.v; }", ("b.cx", "Box<T>", "Box<T: Tag>")),
-        ("ref struct", {"b.cx": "module b; pub struct H { pub v: i32; }"},
+        ("struct generic bound", {"b.agni": "module b; pub interface Tag { } pub struct Box<T> { pub v: T; }"},
+         "fn main(): i32 { let x = b::Box<i32> { v: 3 }; return x.v; }", ("b.agni", "Box<T>", "Box<T: Tag>")),
+        ("ref struct", {"b.agni": "module b; pub struct H { pub v: i32; }"},
          "struct W { h: b::H; } fn main(): i32 { let w = W { h: b::H { v: 3 } }; return w.h.v; }",
-         ("b.cx", "pub struct H", "pub ref struct H")),
-        ("linear enum", {"b.cx": "module b; pub enum E { a, c }"},
-         "fn main(): i32 { let e = b::E.a; return 3; }", ("b.cx", "pub enum", "pub linear enum")),
-        ("reflect struct", {"b.cx": "module b; pub reflect struct P { pub n: u64; }"},
+         ("b.agni", "pub struct H", "pub ref struct H")),
+        ("linear enum", {"b.agni": "module b; pub enum E { a, c }"},
+         "fn main(): i32 { let e = b::E.a; return 3; }", ("b.agni", "pub enum", "pub linear enum")),
+        ("reflect struct", {"b.agni": "module b; pub reflect struct P { pub n: u64; }"},
          "import std::reflect; fn main(): i32 { let i = reflect::info<b::P>(); return 0; }",
-         ("b.cx", "pub reflect struct", "pub struct")),
-        ("interface const", {"b.cx": "module b; pub interface L { const N: usize; }"},
+         ("b.agni", "pub reflect struct", "pub struct")),
+        ("interface const", {"b.agni": "module b; pub interface L { const N: usize; }"},
          "struct S impl b::L { a: u32; } const S.N: usize = 4; fn main(): i32 { return S.N as i32; }",
-         ("b.cx", "const N: usize", "const N: u8")),
-        ("interface type bound", {"b.cx": "module b; pub interface Tag { } pub interface K { type Item; }"},
+         ("b.agni", "const N: usize", "const N: u8")),
+        ("interface type bound", {"b.agni": "module b; pub interface Tag { } pub interface K { type Item; }"},
          "struct S impl b::K { a: u32; } type S.Item = i32; fn main(): i32 { return 1; }",
-         ("b.cx", "type Item;", "type Item: Tag;")),
+         ("b.agni", "type Item;", "type Item: Tag;")),
     ]
     SURFACE_LAYOUT = {"struct fields", "enum variants", "pub import", "static type via import", "static type"}
 
@@ -19640,27 +19640,27 @@ fn main(): i32 {
         # main's check would rerun and hide a check-only gap.
         main_text = "module app; import b; " + main.replace("fn main(): i32 { ", "fn main(): i32 { let pad = 0; ")
         if mode == "loose":
-            source = self.module_fixture({"main.cx": main_text, **files})
+            source = self.module_fixture({"main.agni": main_text, **files})
             def where(name):
                 return source.parent / name
             plan = []
         else:
             # One package per module: app -> b -> a (package ids non-empty, D-P2.20 re-export key).
             def where(name):
-                return root / ("p_" + name.split(".")[0] if name.endswith(".cx") else "p_b") / name
-            for name, text in {"app.cx": main_text, **files}.items():
+                return root / ("p_" + name.split(".")[0] if name.endswith(".agni") else "p_b") / name
+            for name, text in {"app.agni": main_text, **files}.items():
                 where(name).parent.mkdir(exist_ok=True)
                 where(name).write_text(text, encoding="utf-8")
-            source = where("app.cx")
+            source = where("app.agni")
             def package(pid, entry, deps):
                 text = (f'[[packages]]\nid="{pid}"\nroot=' + json.dumps(where(entry).parent.as_posix()) +
                         f'\nsource_root="."\nentry="{entry}"\n')
                 return text + ("[packages.dependencies]\n" + "".join(f'{d}="p_{d}"\n' for d in deps)
                                if deps else "")
-            text = 'schema_version=2\nentry_package="p_app"\n' + package("p_app", "app.cx", ["b"])
-            text += package("p_b", "b.cx", ["a"] if "a.cx" in files else [])
-            if "a.cx" in files:
-                text += package("p_a", "a.cx", [])
+            text = 'schema_version=2\nentry_package="p_app"\n' + package("p_app", "app.agni", ["b"])
+            text += package("p_b", "b.agni", ["a"] if "a.agni" in files else [])
+            if "a.agni" in files:
+                text += package("p_a", "a.agni", [])
             (root / "plan.toml").write_text(text)
             plan = ["--source-plan", root / "plan.toml"]
         executable = root / "surface.exe"
@@ -19687,10 +19687,10 @@ fn main(): i32 {
         # D-P2.20 audit, the other side: a `///` comment or a `test` block is not surface, so
         # editing one rebuilds only b, like a body edit (main's CGU is reused).
         source = self.module_fixture({
-            "main.cx": "module app; import b; fn main(): i32 { let pad = 0; return b::f(3); }",
-            "b.cx": "module b; /// one\npub fn f(x: i32): i32 { let y = x; return y; }\n"
+            "main.agni": "module app; import b; fn main(): i32 { let pad = 0; return b::f(3); }",
+            "b.agni": "module b; /// one\npub fn f(x: i32): i32 { let y = x; return y; }\n"
                     'test "t" { let z = 1; }\n'})
-        b = source.parent / "b.cx"; executable = source.parent / "docs.exe"
+        b = source.parent / "b.agni"; executable = source.parent / "docs.exe"
         timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
@@ -19727,10 +19727,10 @@ fn main(): i32 {
         for label, (declarations, body, effect, value) in cases.items():
             with self.subTest(feature=label):
                 src = self.module_fixture({
-                    "main.cx": "module main; import ctl; import cat; fn main(): i32 { "
+                    "main.agni": "module main; import ctl; import cat; fn main(): i32 { "
                                "let v: u64 = 3; let r = ctl::c(v) + cat::f(v); return r as i32; }",
-                    "ctl.cx": "module ctl; pub fn c(x: u64): u64 { let y = x + 7; return y; }",
-                    "cat.cx": f"module cat; {declarations} pub fn f(x: u64): u64 {{ {body} }}",
+                    "ctl.agni": "module ctl; pub fn c(x: u64): u64 { let y = x + 7; return y; }",
+                    "cat.agni": f"module cat; {declarations} pub fn f(x: u64): u64 {{ {body} }}",
                 })
                 original = src.read_text()
                 exe, timing = src.parent / "app.exe", src.parent / "timing.json"
@@ -19740,8 +19740,8 @@ fn main(): i32 {
                         src.write_text(original.replace("= 3;", f"= {salt};"))
                         result = self.invoke("build", src, "-o", exe, "--cache-root", src.parent / workers,
                                              "--timings", timing, "--explain-cache", "-j", workers, timeout=120,
-                                             env={"CLYNX_FRONTEND_THREADS": workers, "CLYNX_STD_CACHE": "off",
-                                                  "CLYNX_DAEMON": "off", "CRUX_INTERNAL_SUMMARIES": "on"})
+                                             env={"AGNI_FRONTEND_THREADS": workers, "AGNI_STD_CACHE": "off",
+                                                  "AGNI_DAEMON": "off", "CRUX_INTERNAL_SUMMARIES": "on"})
                         self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(subprocess.run([str(exe)]).returncode, 11 + value)
                     data = json.loads(timing.read_text())
@@ -19780,8 +19780,8 @@ fn main(): i32 {
 
     def test_summary_counts_are_per_function_and_unit(self):
         src = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { return lib::second(2); }",
-            "lib.cx": "module lib; fn id<T: Copy>(x: T): T { return x; } "
+            "main.agni": "module app; import lib; fn main(): i32 { return lib::second(2); }",
+            "lib.agni": "module lib; fn id<T: Copy>(x: T): T { return x; } "
                       "fn first(x: i32): i32 { let y = id(x); return id(y); } "
                       "pub fn second(x: i32): i32 { let y = id(x); return first(y); }",
         })
@@ -19808,7 +19808,7 @@ fn main(): i32 {
         timing, exe = src.parent / "t.json", src.parent / "work.exe"
         def measure(recheck, reach="on"):
             result = self.invoke("build", src, "-o", exe, "--timings", timing, "--no-incremental",
-                                 env={"CLYNX_DAEMON": "off", "CRUX_INTERNAL_REACHABILITY": reach,
+                                 env={"AGNI_DAEMON": "off", "CRUX_INTERNAL_REACHABILITY": reach,
                                       "CRUX_INTERNAL_RECHECK_INSTANCES": recheck})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(subprocess.run([str(exe)]).returncode, 14)
@@ -19831,10 +19831,10 @@ fn main(): i32 {
         # summary; the build matches CRUX_INTERNAL_SUMMARIES=off. A planted, forged or truncated
         # summary file is refused (counter 0, build still correct).
         source = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
-            "lib.cx": "module lib; pub fn twice(x: i32): i32 { let y = x * 2; return y; }"
+            "main.agni": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
+            "lib.agni": "module lib; pub fn twice(x: i32): i32 { let y = x * 2; return y; }"
                       " fn unused(v: i32): i32 { let w = v; return w; }"})
-        main = source.parent / "main.cx"; executable = source.parent / "sum.exe"
+        main = source.parent / "main.agni"; executable = source.parent / "sum.exe"
         timing = source.parent / "t.json"; cache = source.parent / "cache"
         def build(code, env=None):
             result = self.invoke("build", source, "-o", executable, "--cache-root", cache,
@@ -19866,10 +19866,10 @@ fn main(): i32 {
 
     def incremental_fixture(self):
         return self.module_fixture({
-            "main.cx": "module app; import lib; import dep;"
+            "main.agni": "module app; import lib; import dep;"
                        " fn main(): i32 { return lib::twice(3) + dep::pick(1, 2); }",
-            "lib.cx": "module lib; pub fn twice(x: i32): i32 { let y = x * 2; return y; }",
-            "dep.cx": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
+            "lib.agni": "module lib; pub fn twice(x: i32): i32 { let y = x * 2; return y; }",
+            "dep.agni": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
 
     def test_no_incremental_kill_switch(self):
         # P2 b8: `--no-incremental` / CRUX_NO_INCREMENTAL=1 reads no cache (no-op, summaries,
@@ -19887,7 +19887,7 @@ fn main(): i32 {
         cold = build()
         self.assertEqual(cold[0], False)
         self.assertEqual(build()[0], True) # the no-op
-        lib = source.parent / "lib.cx"
+        lib = source.parent / "lib.agni"
         lib.write_text(lib.read_text().replace("x * 2", "x * 4"))
         self.assertEqual(build()[2], cold[1] - 1) # incremental: only lib rebuilt
         lib.write_text(lib.read_text().replace("x * 4", "x * 5"))
@@ -19919,24 +19919,24 @@ fn main(): i32 {
             path.write_text(path.read_text().replace(old, new))
         self.assertIn("matches a clean build (3 CGUs", build(0)) # + the instance shard; dep has 0 non-generic fns
         self.assertIn("matches a clean build (no-op hit", build(0))
-        edit("lib.cx", "x * 2", "x * 3") # body
+        edit("lib.agni", "x * 2", "x * 3") # body
         self.assertIn("matches a clean build", build(0))
-        edit("lib.cx", "pub fn twice", "pub fn extra(): i32 { return 1; } pub fn twice") # interface
+        edit("lib.agni", "pub fn twice", "pub fn extra(): i32 { return 1; } pub fn twice") # interface
         self.assertIn("matches a clean build", build(0))
-        edit("main.cx", "fn main(): i32 {", # a new generic instance (pick<bool>)
+        edit("main.agni", "fn main(): i32 {", # a new generic instance (pick<bool>)
              "fn main(): i32 { if (!dep::pick(true, false)) { return 0; }")
         self.assertIn("matches a clean build", build(0))
-        (source.parent / "added.cx").write_text("module added; pub fn one(): i32 { return 1; }")
-        edit("main.cx", "import dep;", "import dep; import added;")
-        edit("main.cx", "return lib::twice(3)", "return added::one() + lib::twice(3)")
+        (source.parent / "added.agni").write_text("module added; pub fn one(): i32 { return 1; }")
+        edit("main.agni", "import dep;", "import dep; import added;")
+        edit("main.agni", "return lib::twice(3)", "return added::one() + lib::twice(3)")
         self.assertIn("matches a clean build (4 CGUs", build(0))
-        edit("main.cx", "import dep; import added;", "import dep;")
-        edit("main.cx", "return added::one() + lib::twice(3)", "return lib::twice(3)")
+        edit("main.agni", "import dep; import added;", "import dep;")
+        edit("main.agni", "return added::one() + lib::twice(3)", "return lib::twice(3)")
         self.assertIn("matches a clean build (3 CGUs", build(0))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 10)
         self.assertEqual(list(temp.iterdir()), []) # a match keeps nothing
         # RED proof: the stale-object mutant reuses lib's previous object after a body edit.
-        edit("lib.cx", "x * 3", "x * 7")
+        edit("lib.agni", "x * 3", "x * 7")
         err = build(1, {"CRUX_INTERNAL_CACHE_FAULT": "stale-object"})
         self.assertIn("differs from a clean build: CGU", err)
         self.assertIn("(module `lib`) object differs (the incremental build reused", err)
@@ -19961,12 +19961,12 @@ fn main(): i32 {
         # parses them before its check; a skipped unit whose CGU misses the store reruns with
         # summaries off (SummaryStale). Every build matches CRUX_INTERNAL_SUMMARIES=off.
         source = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
-            "lib.cx": "module lib; import leaf;"
+            "main.agni": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
+            "lib.agni": "module lib; import leaf;"
                       " pub fn twice(x: i32): i32 { let y = leaf::one(x) * 2; return y; }"
                       " fn unused(v: i32): i32 { let w = v; if (w > 1) { return w; } return 0; }",
-            "leaf.cx": "module leaf; pub fn one(x: i32): i32 { let z = x; return z; }"})
-        main = source.parent / "main.cx"; leaf = source.parent / "leaf.cx"
+            "leaf.agni": "module leaf; pub fn one(x: i32): i32 { let z = x; return z; }"})
+        main = source.parent / "main.agni"; leaf = source.parent / "leaf.agni"
         executable = source.parent / "lazy.exe"; timing = source.parent / "t.json"
         cache = source.parent / "cache"
         def build(code, root=cache, env=None):
@@ -20014,32 +20014,32 @@ fn main(): i32 {
         # borrow-checked on the pool) and a clean build.
         cases = {
             "parse": {
-                "main.cx": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
-                "a.cx": "module a; pub fn f(): i32 { return 1 + ; } fn h( { }",
-                "b.cx": "module b; pub fn g(): i32 { return 2 $ 3; }"},
+                "main.agni": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
+                "a.agni": "module a; pub fn f(): i32 { return 1 + ; } fn h( { }",
+                "b.agni": "module b; pub fn g(): i32 { return 2 $ 3; }"},
             "semantic": {
-                "main.cx": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
-                "a.cx": "module a; import c::k; pub fn f(): i32 { let x: bool = 1; return k(); }",
-                "b.cx": "module b; import c; pub fn g(): i32 { return c::k() + missing(); }",
-                "c.cx": "module c; pub fn k(): i32 { return 3; }"},
+                "main.agni": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
+                "a.agni": "module a; import c::k; pub fn f(): i32 { let x: bool = 1; return k(); }",
+                "b.agni": "module b; import c; pub fn g(): i32 { return c::k() + missing(); }",
+                "c.agni": "module c; pub fn k(): i32 { return 3; }"},
             "borrow": {
-                "main.cx": "module app; import a; import b; import c;"
+                "main.agni": "module app; import a; import b; import c;"
                            " fn main(): i32 { return a::f() + b::g(); }"
                            " fn m() { let p = c::pair(1, 2); c::take(move p.a); let q = move p; }",
-                "a.cx": "module a; import c; pub fn f(): i32 { return 1; }"
+                "a.agni": "module a; import c; pub fn f(): i32 { return 1; }"
                         " fn x() { let p = c::pair(1, 2); c::take(move p.a); c::take(move p.a); }"
                         " fn y() { let p = c::pair(1, 2); c::take(move p.a); let n = p.a.value; }",
-                "b.cx": "module b; import c; pub fn g(): i32 { return 2; }"
+                "b.agni": "module b; import c; pub fn g(): i32 { return 2; }"
                         " fn z() { let p = c::pair(1, 2); for (var i = 0; i < 2; i += 1) { c::take(move p.a); } }",
-                "c.cx": "module c; pub struct Item { pub value: i32; } pub struct Pair { pub a: own Item; pub b: own Item; }"
+                "c.agni": "module c; pub struct Item { pub value: i32; } pub struct Pair { pub a: own Item; pub b: own Item; }"
                         " pub fn take(x: own Item) {}"
                         " pub fn pair(a: i32, b: i32): Pair { return {a: new Item{value: a}, b: new Item{value: b}}; }"},
             "clean": {
-                "main.cx": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
-                "a.cx": "module a; import c::k; pub fn f(): i32 { return k(); }",
-                "b.cx": "module b; import c; import d; pub fn g(): i32 { return c::k() + d::m(); }",
-                "c.cx": "module c; import d; pub fn k(): i32 { return d::m() * 2; }",
-                "d.cx": "module d; pub fn m(): i32 { return 5; }"}}
+                "main.agni": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
+                "a.agni": "module a; import c::k; pub fn f(): i32 { return k(); }",
+                "b.agni": "module b; import c; import d; pub fn g(): i32 { return c::k() + d::m(); }",
+                "c.agni": "module c; import d; pub fn k(): i32 { return d::m() * 2; }",
+                "d.agni": "module d; pub fn m(): i32 { return 5; }"}}
         # An error limit stops the parallel borrow check: the serial rerun decides.
         cases["borrow-limit"] = cases["borrow"]
         for name, files in cases.items():
@@ -20070,11 +20070,11 @@ fn main(): i32 {
         # walk asks the filesystem (and parses) itself. Without the `answered` guard the
         # defaulted answers (exists = false) were kept and the import read as missing.
         source = self.module_fixture({
-            "main.cx": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
-            "a.cx": "module a; import c; pub fn f(): i32 { return c::k(); }",
-            "b.cx": "module b; import c; pub fn g(): i32 { return c::k() + 1; }",
-            "c.cx": "module c; pub fn k(): i32 { return 3; }"})
-        for fault in ("a.cx", "b.cx", "c.cx"):
+            "main.agni": "module app; import a; import b; fn main(): i32 { return a::f() + b::g(); }",
+            "a.agni": "module a; import c; pub fn f(): i32 { return c::k(); }",
+            "b.agni": "module b; import c; pub fn g(): i32 { return c::k() + 1; }",
+            "c.agni": "module c; pub fn k(): i32 { return 3; }"})
+        for fault in ("a.agni", "b.agni", "c.agni"):
             with self.subTest(fault):
                 timing = source.parent / "t.json"
                 timing.unlink(missing_ok=True)
@@ -20092,15 +20092,15 @@ fn main(): i32 {
         # same file already used still counts as portable; its later parse must not flip a flag
         # and force a SummaryStale rerun (units_summarized 0) when an import's surface changes.
         source = self.module_fixture({
-            "main.cx": "module app; import lib; import other;"
+            "main.agni": "module app; import lib; import other;"
                        " fn main(): i32 { let a = lib::twice(3); return a + 1; }",
-            "other.cx": "module other; pub fn o(x: i32): i32 { let y = x; return y; }",
-            "lib.cx": "module lib; import leaf;"
+            "other.agni": "module other; pub fn o(x: i32): i32 { let y = x; return y; }",
+            "lib.agni": "module lib; import leaf;"
                       ' pub fn twice(x: i32): i32 { let t = "ab"; let y = leaf::one(x) * 2;'
                       " return y + t.bytes().len() as i32; }"
                       ' fn unused(v: i32): i32 { let t = "cd"; let w = v; return w + t.bytes().len() as i32; }',
-            "leaf.cx": "module leaf; pub fn one(x: i32): i32 { let z = x; return z; }"})
-        main = source.parent / "main.cx"; leaf = source.parent / "leaf.cx"
+            "leaf.agni": "module leaf; pub fn one(x: i32): i32 { let z = x; return z; }"})
+        main = source.parent / "main.agni"; leaf = source.parent / "leaf.agni"
         executable = source.parent / "lit.exe"; timing = source.parent / "t.json"
         cache = source.parent / "cache"
         def build(code):
@@ -20136,9 +20136,9 @@ fn main(): i32 {
         for name, before, after, main_body, code in cases:
             with self.subTest(flag=name):
                 source = self.module_fixture({
-                    "main.cx": "module app; import lib; " + main_body,
-                    "lib.cx": "module lib; " + before})
-                lib = source.parent / "lib.cx"; executable = source.parent / "flags.exe"
+                    "main.agni": "module app; import lib; " + main_body,
+                    "lib.agni": "module lib; " + before})
+                lib = source.parent / "lib.agni"; executable = source.parent / "flags.exe"
                 cache = source.parent / "cache"
                 def build(root, env=None):
                     return self.invoke("build", source, "-o", executable, "--cache-root", root,
@@ -20156,13 +20156,13 @@ fn main(): i32 {
         # The same flag is part of the importer's CGU key (summaries off): a caller that still
         # checks after the edit must not keep its cached `unreachable` after the call.
         source = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { let a = 5; lib::f(); return a; }",
-            "lib.cx": "module lib; pub fn f(): never { while (true) {} }"})
+            "main.agni": "module app; import lib; fn main(): i32 { let a = 5; lib::f(); return a; }",
+            "lib.agni": "module lib; pub fn f(): never { while (true) {} }"})
         executable = source.parent / "never.exe"; cache = source.parent / "cache"
         off = {"CRUX_INTERNAL_SUMMARIES": "off"}
         built = self.invoke("build", source, "-o", executable, "--cache-root", cache, "--format", "json", env=off)
         self.assertEqual(built.returncode, 0, built.stderr)
-        (source.parent / "lib.cx").write_text("module lib; pub fn f() { }")
+        (source.parent / "lib.agni").write_text("module lib; pub fn f() { }")
         built = self.invoke("build", source, "-o", executable, "--cache-root", cache, "--format", "json", env=off)
         self.assertEqual(built.returncode, 0, built.stderr)
         self.assertEqual(subprocess.run([str(executable)], timeout=20).returncode, 5)
@@ -20171,9 +20171,9 @@ fn main(): i32 {
         # P2 b4: a summary recorded with the borrow budget lifted must not skip the over-budget
         # body in a later default build (the context folds every input-manifest field).
         source = self.module_fixture({
-            "main.cx": "module app; import heavy; fn main(): i32 { return 7; }",
-            "heavy.cx": "module heavy; pub " + shapes.live_borrowers(820)})
-        main = source.parent / "main.cx"; output = source.parent / "budget.exe"
+            "main.agni": "module app; import heavy; fn main(): i32 { return 7; }",
+            "heavy.agni": "module heavy; pub " + shapes.live_borrowers(820)})
+        main = source.parent / "main.agni"; output = source.parent / "budget.exe"
         def build(*extra):
             return self.invoke("build", source, "-o", output, "--format", "json", *extra)
         self.assertEqual(build("--borrow-work-scale", "0").returncode, 0)
@@ -20382,10 +20382,10 @@ fn main(): i32 {
         # template's field order in the provider rebuilds the user's CGU (interface text
         # carries the template), and the program sees the new layout.
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { let p = dep::Pair<u8, i32> { a: 1, b: 2 }; return dep::pick(&p); }",
-            "dep.cx": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
+            "main.agni": "module app; import dep; fn main(): i32 { let p = dep::Pair<u8, i32> { a: 1, b: 2 }; return dep::pick(&p); }",
+            "dep.agni": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
                       " pub fn pick(p: &Pair<u8, i32>): i32 { return p.a as i32; }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gen.exe"; timing = source.parent / "t.json"
+        dep = source.parent / "dep.agni"; executable = source.parent / "gen.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -20405,9 +20405,9 @@ fn main(): i32 {
         # `p.a * 100 - 100` is 200 with `a: i32` and overflows (panics) with `a: u8`; the exit code
         # stays <= 255 (Linux truncates exit codes to 8 bits).
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { let p: dep::Flip<u8, i32> = { a: 3, b: 2 }; return ((p.a * 100) as i32) - 100; }",
-            "dep.cx": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; } pub type Flip<A, B> = Pair<B, A>;"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gal.exe"; timing = source.parent / "t.json"
+            "main.agni": "module app; import dep; fn main(): i32 { let p: dep::Flip<u8, i32> = { a: 3, b: 2 }; return ((p.a * 100) as i32) - 100; }",
+            "dep.agni": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; } pub type Flip<A, B> = Pair<B, A>;"})
+        dep = source.parent / "dep.agni"; executable = source.parent / "gal.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -20426,12 +20426,12 @@ fn main(): i32 {
         # changing the impl's `type Item` rebuilds main's CGU and the program sees `u16`
         # (`x + 100` overflows a u8 200, fits a u16; the exit code is that sum minus 100, <= 255).
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { let b = dep::Bytes { v: 200 }; let x = dep::pull(&b); return ((x + 100) as i32) - 100; }",
-            "dep.cx": "module dep; pub interface Source { type Item; fn get(self: &Self): Self.Item; }"
+            "main.agni": "module app; import dep; fn main(): i32 { let b = dep::Bytes { v: 200 }; let x = dep::pull(&b); return ((x + 100) as i32) - 100; }",
+            "dep.agni": "module dep; pub interface Source { type Item; fn get(self: &Self): Self.Item; }"
                       " pub struct Bytes impl Source { pub v: u8; }"
                       " type Bytes.Item = u8; pub fn Bytes.get(self: &Bytes): Self.Item { return self.v; }"
                       " pub fn pull<T: Source>(s: &T): T.Item { return s.get(); }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gat.exe"; timing = source.parent / "t.json"
+        dep = source.parent / "dep.agni"; executable = source.parent / "gat.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -20496,9 +20496,9 @@ fn main(): i32 {
                 self.assertTrue(any(message in d["message"] for d in data["diagnostics"]), data)
         # Across modules: `dep::Pair<..>.make()`, receiver inference on an imported instance.
         self.import_program({
-            "main.cx": "module app; import dep; fn main(): i32 { let p = dep::Pair<i32, u8>.make(4, 5);"
+            "main.agni": "module app; import dep; fn main(): i32 { let p = dep::Pair<i32, u8>.make(4, 5);"
                        " let q = dep::Pair.make(1, 2); return p.sum() + q.sum(); }",
-            "dep.cx": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
+            "dep.agni": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
                       " pub fn Pair.make(a: A, b: B): Self { return Pair<A, B> { a: move a, b: move b }; }"
                       " pub fn Pair.sum(self: &Self): i32 { return 9; }"}, exit_code=18)
 
@@ -20522,8 +20522,8 @@ fn main(): i32 {
                            "fn Opt.z(): i32 { return 0; } fn main() { let z = Opt<u8, u8>.z(); }", "E0102")
         self.assertTrue(any("takes 1 type argument on its type" in d["message"] for d in data["diagnostics"]), data)
         self.import_program({
-            "main.cx": "module app; import dep; fn main(): i32 { let o = dep::Opt<i32>.wrap(4); return o.get(); }",
-            "dep.cx": "module dep; pub enum Opt<T> { some { v: T }, none }"
+            "main.agni": "module app; import dep; fn main(): i32 { let o = dep::Opt<i32>.wrap(4); return o.get(); }",
+            "dep.agni": "module dep; pub enum Opt<T> { some { v: T }, none }"
                       " pub fn Opt.wrap(v: T): Self { return Opt<T>.some { v: move v }; }"
                       " pub fn Opt.get(self: &Self): i32 { return 6; }"}, exit_code=6)
 
@@ -20569,11 +20569,11 @@ fn main(): i32 {
                 self.assertTrue(any(message in d["message"] for d in data["diagnostics"]), data)
         # A conformance method body edit rebuilds the dependent CGU (the method is generic, D116).
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn total<T: dep::Score>(x: &T): i32 { return x.score(); }"
+            "main.agni": "module app; import dep; fn total<T: dep::Score>(x: &T): i32 { return x.score(); }"
                        " fn main(): i32 { let b = dep::Holder<i32> { v: 1 }; return total(&b); }",
-            "dep.cx": "module dep; pub interface Score { fn score(self: &Self): i32; } pub struct Holder<T> impl Score { pub v: T; }"
+            "dep.agni": "module dep; pub interface Score { fn score(self: &Self): i32; } pub struct Holder<T> impl Score { pub v: T; }"
                       " pub fn Holder.score(self: &Self): i32 { return 1; }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gti.exe"; timing = source.parent / "t.json"
+        dep = source.parent / "dep.agni"; executable = source.parent / "gti.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -20622,9 +20622,9 @@ fn main(): i32 {
                 self.assertTrue(any("custom destructor" in d["message"] for d in data["diagnostics"]), data)
         # A destructor body edit rebuilds the CGU whose drop glue calls its instance.
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { let b = dep::Holder<i32> { v: 1 }; return b.v; }",
-            "dep.cx": "module dep; pub struct Holder<T> { pub v: T; } struct M {} drop fn Holder(self: &mut Self) { new M {}; }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gtd.exe"; timing = source.parent / "t.json"
+            "main.agni": "module app; import dep; fn main(): i32 { let b = dep::Holder<i32> { v: 1 }; return b.v; }",
+            "dep.agni": "module dep; pub struct Holder<T> { pub v: T; } struct M {} drop fn Holder(self: &mut Self) { new M {}; }"})
+        dep = source.parent / "dep.agni"; executable = source.parent / "gtd.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -20852,8 +20852,8 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 folder = RUN / f"df5a_{mode}"
                 folder.mkdir(exist_ok=True)
-                (folder / "cfg.cx").write_text(cfg, encoding="utf-8")
-                src = folder / "main.cx"
+                (folder / "cfg.agni").write_text(cfg, encoding="utf-8")
+                src = folder / "main.agni"
                 src.write_text(main_src, encoding="utf-8")
                 exe = folder / ("prog.exe" if os.name == "nt" else "prog")
                 args = ["build", src, "-o", exe, "--format", "json"]
@@ -21197,10 +21197,10 @@ fn main(): i32 {
         # c5 slice 3 (D476): main's instance of `dep::Pair.get` clones the template method's
         # body; editing only that body (interface unchanged) rebuilds main's CGU too.
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { let p = dep::Pair<i32, u8> { a: 1, b: 2 }; return p.get(); }",
-            "dep.cx": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
+            "main.agni": "module app; import dep; fn main(): i32 { let p = dep::Pair<i32, u8> { a: 1, b: 2 }; return p.get(); }",
+            "dep.agni": "module dep; pub struct Pair<A, B> { pub a: A; pub b: B; }"
                       " pub fn Pair.get(self: &Self): i32 { return 1; }"})
-        dep = source.parent / "dep.cx"; executable = source.parent / "gtm.exe"; timing = source.parent / "t.json"
+        dep = source.parent / "dep.agni"; executable = source.parent / "gtm.exe"; timing = source.parent / "t.json"
         def build():
             result = self.invoke("build", source, "-o", executable, "--timings", timing, "--format", "json")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -22155,12 +22155,12 @@ fn main(): i32 {
         # a chain there) folds after it, as a value, a static_assert and an array length,
         # O0 + O2. Old compilers: E0100 on N (checked before d::SZ resolved).
         source = self.module_fixture({
-            "main.cx": ("module app; import data as d;"
+            "main.agni": ("module app; import data as d;"
                         "const N: usize = d::TWICE + 1; const M: usize = N * 2;"
                         'static_assert(M == 66 && d::SZ == 16, "cross");'
                         "fn main():i32{var xs:u8[N / 11]=[1,2,3];"
                         "if(xs[2]!=3||M!=66){return 1;}return 42;}"),
-            "data.cx": ("module data; import std::memory; pub struct S{a:u8;b:u64;}"
+            "data.agni": ("module data; import std::memory; pub struct S{a:u8;b:u64;}"
                         "pub const SZ: usize = memory::size_of<S>();"
                         "pub const TWICE: usize = SZ * 2;"),
         })
@@ -22171,7 +22171,7 @@ fn main(): i32 {
                 self.assertEqual(result.returncode, 0, self.envelope(result))
                 self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
         # A private late const stays private (E0111), not an unknown name.
-        source.parent.joinpath("data.cx").write_text(
+        source.parent.joinpath("data.agni").write_text(
             "module data; import std::memory; pub struct S{a:u8;}"
             "const SZ: usize = memory::size_of<S>(); pub const TWICE: usize = SZ * 2;")
         source.write_text("module app; import data as d; const N: usize = d::SZ + 1; fn main(){}")
@@ -22431,11 +22431,11 @@ fn main(): i32 {
                 self.native(program, 42, mode=mode)
         # Generic body in another module than the conformance.
         source = self.module_fixture({
-            "main.cx": ("module app; import lay as l; struct G impl l::Layout { a: u32; }"
+            "main.agni": ("module app; import lay as l; struct G impl l::Layout { a: u32; }"
                         " const G.SLOTS: u32 = 40; const G.SCALE: f32 = 1.0;"
                         " fn G.id(self: &G): u32 { return self.a; }"
                         " fn main(): i32 { let g = G{a: 2}; return l::slots<G>(&g) as i32; }"),
-            "lay.cx": ("module lay; pub " + layout +
+            "lay.agni": ("module lay; pub " + layout +
                        "pub fn slots<L: Layout>(x: &L): u32 { return L.SLOTS + x.id(); }"),
         })
         executable = source.parent / ("assoc.exe" if os.name == "nt" else "assoc")
@@ -22547,7 +22547,7 @@ fn main(): i32 {
                     out = run(body, *flags)
                     self.assertNotEqual(out.returncode, 0, out.stderr)
                     self.assertIn(message, out.stderr)
-                    self.assertIn("main.cx:", out.stderr)
+                    self.assertIn("main.agni:", out.stderr)
             for flags in (("--release",), ("--unsafe-checks=off",)):
                 with self.subTest(body=body, flags=flags):
                     self.assertNotIn("P0008", run(body, *flags).stderr)
@@ -22722,7 +22722,7 @@ fn main(): i32 {
                     out = run(body, *flags)
                     self.assertNotEqual(out.returncode, 0, out.stderr)
                     self.assertIn(prefix + check, out.stderr)
-                    self.assertIn("main.cx:", out.stderr)
+                    self.assertIn("main.agni:", out.stderr)
             for flags in (("--release",), ("--unsafe-checks=off",)):
                 with self.subTest(body=body, flags=flags):
                     self.assertNotIn("P0008", run(body, *flags).stderr)
@@ -22984,7 +22984,7 @@ fn main(): i32 {
         for body in ("let xs: u32[0] = []; let s = slice::split_first<u32>(&xs); return (*s.first) as i32;",
                      "let xs: u32[2] = [1, 2]; let s = slice::split_at<u32>(&xs, 3); return s.left.len() as i32;"):
             with self.subTest(panic=body):
-                # The checked index inside std::slice panics (location slice.cx, not main.cx).
+                # The checked index inside std::slice panics (location slice.agni, not main.agni).
                 source = self.fixture(head + "fn main(): i32 {" + body + "}")
                 executable = source.parent / ("program.exe" if os.name == "nt" else "program")
                 result = self.invoke("build", source, "-o", executable, "--format", "json")
@@ -22992,7 +22992,7 @@ fn main(): i32 {
                 run = subprocess.run([str(executable)], capture_output=True, text=True,
                                      timeout=10 * SCALE)
                 self.assertNotEqual(run.returncode, 0)
-                self.assertIn("slice.cx:", run.stderr)
+                self.assertIn("slice.agni:", run.stderr)
                 self.assertIn("P0006: index out of bounds", run.stderr)
         # A part keeps the view's loan: writing the array while it lives, or returning a part of
         # a local, is rejected.
@@ -23054,7 +23054,7 @@ fn main(): i32 {
                 run = subprocess.run([str(executable)], capture_output=True, text=True,
                                      timeout=10 * SCALE)
                 self.assertNotEqual(run.returncode, 0)
-                self.assertIn("slice.cx:", run.stderr)
+                self.assertIn("slice.agni:", run.stderr)
                 self.assertIn("P0006: index out of bounds", run.stderr)
         # Soundness: the parts keep the view's exclusive loan.
         cases = {
@@ -23370,7 +23370,7 @@ fn main(): i32 {
             " if (!slice::starts_with(b\"hello\", b\"he\") || !slice::starts_with(b\"hello\", b\"\") || slice::starts_with(b\"he\", b\"hello\")) { return 3; }"
             " if (!slice::ends_with(b\"hello\", b\"llo\") || !slice::ends_with(b\"hello\", b\"\") || slice::ends_with(b\"lo\", b\"hello\") || slice::ends_with(b\"hello\", b\"he\")) { return 4; }"
             " if (at(slice::find<i32>(&xs, 2)) != 1 || at(slice::find<i32>(&xs, 9)) != -1 || at(slice::find(b\"\", b'a')) != -1) { return 5; }"
-            " if (!\"crux fmt\".starts_with(\"crux\") || \"cr\".starts_with(\"crux\") || !\"main.cx\".ends_with(\".cx\") || \"main.cx\".ends_with(\".c\")) { return 6; }"
+            " if (!\"crux fmt\".starts_with(\"crux\") || \"cr\".starts_with(\"crux\") || !\"main.agni\".ends_with(\".agni\") || \"main.agni\".ends_with(\".c\")) { return 6; }"
             " if (at(\"a::b::c\".find(\"::\")) != 1 || at(\"abc\".find(\"\")) != 0 || at(\"abc\".find(\"abcd\")) != -1 || at(\"aab\".find(\"ab\")) != 1 || at(\"h\\u{e9}llo\".find(\"llo\")) != 3) { return 7; }"
             " if (!ascii::is_alpha(b'a') || !ascii::is_alpha(b'Z') || ascii::is_alpha(b'0') || ascii::is_alpha(b'@') || ascii::is_alpha(b'[') || ascii::is_alpha(b'\\xC3')) { return 8; }"
             " if (!ascii::is_digit(b'0') || !ascii::is_digit(b'9') || ascii::is_digit(b'a') || ascii::is_digit(b'/')) { return 9; }"
@@ -23975,13 +23975,13 @@ fn main(): i32 {
         # CGU) and shared across CGUs: two modules bump one counter. O0 = a CGU per unit
         # (external hidden declaration in main's), at O2 too (D-P2.30).
         source=self.module_fixture({
-            "main.cx":'module app; import std::atomic::Atomic; import counter;'
+            "main.agni":'module app; import std::atomic::Atomic; import counter;'
                       ' static TICKS: Atomic<u64> = Atomic.new(5); static LIMIT: u32 = 40 + 2;'
                       ' @layout::align(64) static WIDE: i64 = -3;'
                       ' fn main(): i32 { TICKS.fetch_add_wrapping(1); counter::bump(); counter::bump();'
                       ' let total = TICKS.load() + counter::HITS.load() + (LIMIT as u64) + ((WIDE + 3) as u64);'
                       ' return total as i32; }',
-            "counter.cx":'module counter; import std::atomic::Atomic;'
+            "counter.agni":'module counter; import std::atomic::Atomic;'
                          ' pub static HITS: Atomic<u64> = Atomic.new(0);'
                          ' pub fn bump() { HITS.fetch_add_wrapping(1); }',
         })
@@ -24016,9 +24016,9 @@ fn main(): i32 {
         for name,body,main_body,expected in cases:
             with self.subTest(name=name):
                 source=self.module_fixture({
-                    "main.cx":"module app; import lib; "+
+                    "main.agni":"module app; import lib; "+
                              "fn main(): i32 { "+main_body+" }",
-                    "lib.cx":"module lib;\n"+padding+body,
+                    "lib.agni":"module lib;\n"+padding+body,
                 })
                 executable=source.parent/("bucketed_"+name+(".exe" if os.name=="nt" else ""))
                 for flags in ([],["--release"]):
@@ -24029,10 +24029,10 @@ fn main(): i32 {
     def test_static_symbol_import_and_moves(self):
         # HX1.4 (H4.3 L13): `import m::NAME` binds a static like `m::NAME` (pub only).
         source=self.module_fixture({
-            "main.cx":"module app; import lib::K; import lib::HITS; import lib;\n"
+            "main.agni":"module app; import lib::K; import lib::HITS; import lib;\n"
                       "fn main(): i32 { HITS.fetch_add_wrapping(2); lib::bump();\n"
                       "return K + lib::K + (HITS.load() as i32); }",
-            "lib.cx":"module lib; import std::atomic::Atomic;\npub static K: i32 = 6;\n"
+            "lib.agni":"module lib; import std::atomic::Atomic;\npub static K: i32 = 6;\n"
                      "pub static HITS: Atomic<u32> = Atomic.new(1);\n"
                      "pub fn bump() { HITS.fetch_add_wrapping(1); }\n",
         })
@@ -24041,14 +24041,14 @@ fn main(): i32 {
         self.assertEqual(result.returncode,0,self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode,6+6+4)
         source=self.module_fixture({
-            "main.cx":"module app; import lib::K;\nfn main(): i32 { return K; }",
-            "lib.cx":"module lib;\nstatic K: i32 = 6;\n",
+            "main.agni":"module app; import lib::K;\nfn main(): i32 { return K; }",
+            "lib.agni":"module lib;\nstatic K: i32 = 6;\n",
         })
         result=self.invoke("check",source,"--format","json")
         self.assertIn("E0111",[d["code"] for d in self.envelope(result)["diagnostics"]])
         source=self.module_fixture({
-            "main.cx":"module app; import lib::K;\nfn main(): i32 { K = 3; return K; }",
-            "lib.cx":"module lib;\npub static K: i32 = 6;\n",
+            "main.agni":"module app; import lib::K;\nfn main(): i32 { K = 3; return K; }",
+            "lib.agni":"module lib;\npub static K: i32 = 6;\n",
         })
         result=self.invoke("check",source,"--format","json")
         self.assertIn("E0862",[d["code"] for d in self.envelope(result)["diagnostics"]])
@@ -24099,16 +24099,16 @@ fn main(): i32 {
                 self.assertIn(message,hit[0]['message'],data)
         # A private static stays in its module (E0111).
         source=self.module_fixture({
-            "main.cx":'module app; import counter; fn main(): i32 { return counter::HIDDEN; }',
-            "counter.cx":'module counter; static HIDDEN: i32 = 1;',
+            "main.agni":'module app; import counter; fn main(): i32 { return counter::HIDDEN; }',
+            "counter.agni":'module counter; static HIDDEN: i32 = 1;',
         })
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["diagnostics"][0]["code"],"E0111",data)
         # R8.5: a struct literal of another module's private field is refused (E0111).
         source=self.module_fixture({
-            "main.cx":'module app; import counter; static B: counter::Box = counter::Box { v: 1 };'
+            "main.agni":'module app; import counter; static B: counter::Box = counter::Box { v: 1 };'
                       ' fn main(): i32 { return 0; }',
-            "counter.cx":'module counter; pub struct Box { v: i32; }',
+            "counter.agni":'module counter; pub struct Box { v: i32; }',
         })
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["diagnostics"][0]["code"],"E0111",data)
@@ -24125,7 +24125,7 @@ fn main(): i32 {
 """
         data = self.reject(source, "E0863")
         message = data["diagnostics"][0]["message"]
-        self.assertRegex(message, r"closure at [^\n]+\.cx:6:\d+")
+        self.assertRegex(message, r"closure at [^\n]+\.agni:6:\d+")
         self.assertIn("c: std::cell::Cell<i32>", message)
         self.assertNotIn("$", message)
         result = self.invoke("check", self.fixture(source))
@@ -24148,7 +24148,7 @@ fn main() {
             with self.subTest(arg=arg):
                 data = self.reject(source.replace("ARG", arg), "E0863")
                 message = data["diagnostics"][0]["message"]
-                self.assertRegex(message, re.escape(prefix) + r"closure at [^\n]+\.cx:8:\d+")
+                self.assertRegex(message, re.escape(prefix) + r"closure at [^\n]+\.agni:8:\d+")
                 self.assertIn("c: std::cell::Cell<i32>", message)
                 self.assertNotIn("$", message)
 
@@ -24182,7 +24182,7 @@ fn main() {
                     self.assertIn(part, message)
                     # Ordinary method lookup can instead report only the missing function.
                     if "unknown function" not in message:
-                        self.assertIn("closure at main.cx:7:13", message)
+                        self.assertIn("closure at main.agni:7:13", message)
                     self.assertNotIn("$closure0", message)
 
     def test_borrowed_closure_generic_arguments_hide_generated_names(self):
@@ -24208,7 +24208,7 @@ fn main() {
                 text = self.invoke("check", path).stderr
                 self.assertIn("user$closure7$env", text)
                 for message in (text, item["message"]):
-                    self.assertIn(prefix + " at main.cx:7:13", message)
+                    self.assertIn(prefix + " at main.agni:7:13", message)
                     self.assertIn(f"in '{owner}' does not admit borrowed types", message)
                     self.assertNotIn("$closure0", message)
 
@@ -24913,10 +24913,10 @@ fn main(): i32 {
         main += ['if (local_math::sin_cos(1.0).1 != 42.0) { return 3; }',
                  'if (facade::angle(0.0) != 42.0 || hw::sin(0.0) != 0.0) { return 4; }',
                  'return 42; }']
-        files = {'main.cx': '\n'.join(main), 'fast.cx': '\n'.join(twins),
-                 'facade.cx': 'module facade; pub import fast::sin as angle;'}
+        files = {'main.agni': '\n'.join(main), 'fast.agni': '\n'.join(twins),
+                 'facade.agni': 'module facade; pub import fast::sin as angle;'}
         self.import_program(files)
-        files['main.cx'] = 'module main; import fast as f; import std::math::fast as f; fn main() {}'
+        files['main.agni'] = 'module main; import fast as f; import std::math::fast as f; fn main() {}'
         data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
         self.assertIn('E0101', [d['code'] for d in data['diagnostics']], data)
         self.reject('module std::math::fast; pub fn sin(v: f32): f32 { return v; }', 'E0116')
@@ -24925,8 +24925,8 @@ fn main(): i32 {
 
     def test_fast_math_snapshot_identity(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_fast_math_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         prefix = 'module main; import std::math::fast as hw; '
         program = prefix + """
 fn sin(x: i32): i32 { return x; }
@@ -24942,10 +24942,10 @@ fn main(): i32 {
             for call, code in [('hw::atan2(1.0)', 'E0127'), ('hw::sin(1.0 as f64)', 'E0102')]:
                 with self.subTest(snapshot=mode, call=call):
                     self.reject(prefix + f'fn main() {{ discard {call}; }}', code,
-                                env={**env, 'CLYNX_STD_SNAPSHOT': mode})
+                                env={**env, 'AGNI_STD_SNAPSHOT': mode})
 
     def test_fast_math_values(self):
-        # H7.8 (D-C397): std::math::fast against Python's math within the fast.cx error table,
+        # H7.8 (D-C397): std::math::fast against Python's math within the fast.agni error table,
         # IEEE special values exact, and the same bits at O0 and O2 (inline IR, no FMA / libm).
         def f32(v):
             return struct.unpack("<f", struct.pack("<f", v))[0]
@@ -25098,9 +25098,9 @@ fn main(): i32 {
         data = self.reject("module main; import std::atomic::fence as f; fn main() { f(.relaxed); }",
                            "E0861")
         source = self.module_fixture({
-            "main.cx": "module app; import facade::fence; import facade::fence as g;"
+            "main.agni": "module app; import facade::fence; import facade::fence as g;"
                        "fn main(): i32 { fence(.release); g(.seq_cst); return 42; }",
-            "facade.cx": "module facade; pub import std::atomic::fence;"})
+            "facade.agni": "module facade; pub import std::atomic::fence;"})
         output = source.parent / ("fence-facade.exe" if os.name == "nt" else "fence-facade")
         report = self.envelope(self.invoke("build", source, "-o", output, "--format", "json"))
         self.assertEqual(report["status"], "success", report)
@@ -26282,7 +26282,7 @@ fn main(): i32 {
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
     def test_std_os_windows_service_erase_once(self):
-        """The type-erased service main (service.cx erase_borrowed_once, shared by the SCM and
+        """The type-erased service main (service.agni erase_borrowed_once, shared by the SCM and
         console hosts) runs a borrowing closure at most once and drops its captures exactly
         once: by the call when it ran, by the caller's slot when the SCM refused it."""
         if os.name != "nt":
@@ -27351,12 +27351,12 @@ fn main() { let op = next(); send(&op); share(&op); }""")
     def test_async_operation_task_annotation_names(self):
         # The two directives leave other names in a user module called task available.
         self.import_program({
-            "app/task.cx": """module app::task;
+            "app/task.agni": """module app::task;
 @meta::annotation("fn") pub struct Trace {}
 @meta::annotation("fn") pub struct local {}
 @meta::annotation("fn") pub struct no_share {}
 """,
-            "main.cx": """module main;
+            "main.agni": """module main;
 import app::task;
 import app::task as tags;
 @task::Trace
@@ -27366,8 +27366,8 @@ fn main() {}
 """,
         }, exit_code=0)
         self.import_program({
-            "task/local.cx": 'module task::local; @meta::annotation("fn") pub struct Trace {}',
-            "main.cx": 'module main; import task::local; @task::local::Trace fn main() {}',
+            "task/local.agni": 'module task::local; @meta::annotation("fn") pub struct Trace {}',
+            "main.agni": 'module main; import task::local; @task::local::Trace fn main() {}',
         }, exit_code=0)
 
     def test_async_operation_independent_markers(self):
@@ -27420,13 +27420,13 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
     def test_async_operation_imported_policy(self):
         api = "module api; import std::task; pub async fn start(): i32 { return 7; }"
         source = self.module_fixture({
-            "main.cx": ("module main; import api; fn need<T: Share>(x: &T) {} "
+            "main.agni": ("module main; import api; fn need<T: Share>(x: &T) {} "
                         "fn main() { let op = api::start(); need(&op); }"),
-            "api.cx": api,
+            "api.agni": api,
         })
         output = source.parent / "contract.exe"
         for policy in ["", "@task::no_share ", "", "@task::local "]:
-            (source.parent / "api.cx").write_text(api.replace("pub async", policy + "pub async"))
+            (source.parent / "api.agni").write_text(api.replace("pub async", policy + "pub async"))
             run = self.invoke("build", source, "-o", output, "--format", "json")
             data = self.envelope(run)
             if policy:
@@ -27434,13 +27434,13 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             else:
                 self.assertEqual(run.returncode, 0, data)
         # The failure originates in an imported body. It must reach the entry diagnostic stream.
-        (source.parent / "api.cx").write_text(
+        (source.parent / "api.agni").write_text(
             self.ASYNC_HANDOFF.replace("module main;", "module api;") +
             "pub async fn start(): i32 { let s = Shared.new(1); discard await one(); return 1; }")
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertEqual(data["status"], "error", data)
         self.assertEqual(data["diagnostics"][0]["code"], "E0865", data)
-        self.assertEqual(Path(data["diagnostics"][0]["primary_span"]["file"]).name, "api.cx")
+        self.assertEqual(Path(data["diagnostics"][0]["primary_span"]["file"]).name, "api.agni")
 
     def test_async_await_generic_operation_instance(self):
         # RF2.d.6 (Rhift F-046): `await GenOp<Tag> { .. }` in an async fn was E0901 "awaiting
@@ -28021,7 +28021,7 @@ async fn fetch(n: i32): i32 fails E {
 
     def test_fallible_local_tasks(self):
         # Check both the original pair of timer operations and the ready/error cases.
-        source = ROOT / "tests/ergonomics/scenarios/s19_async/fail_spawn_fallible.cx"
+        source = ROOT / "tests/ergonomics/scenarios/s19_async/fail_spawn_fallible.agni"
         self.native(source.read_text(), 100, build_timeout=60)
         program = self.TASK_RESULT + """
 fn main(): i32 {
@@ -28044,8 +28044,8 @@ fn main(): i32 {
 }
 """
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="task_results_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
 
     def test_fallible_task_obligations(self):
@@ -28246,7 +28246,7 @@ fn main() { var t = Task.new(); discard t.take(); }
         # under OsReactor.block_on, while a thread plays the GPU. Exit 0 = every wait finished
         # in order, no registration is left behind and at least one wait slept on a reactor
         # registration (exit 4 = only the spin path ran).
-        src = (ROOT / "examples" / "async" / "frame_loop.cx").read_text(encoding="utf-8")
+        src = (ROOT / "examples" / "async" / "frame_loop.agni").read_text(encoding="utf-8")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(src, 0, mode=mode)
@@ -28375,7 +28375,7 @@ fn main() {{
                     result = self.invoke("check", source, "--format", "json",
                                          env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
                     diagnostic, = self.envelope(result)["diagnostics"]
-                    self._assert_void_callback_site(diagnostic, source, first, lib + ".cx", "F", "R")
+                    self._assert_void_callback_site(diagnostic, source, first, lib + ".agni", "F", "R")
             # Only the task needs a value. The enclosing scope may still return void.
             valid = program.replace(first, "fn [move left](): i32 { shade(move left); return 0; }")
             valid = valid.replace(second, "fn [move right](): i32 { shade(move right); return 0; }")
@@ -28385,7 +28385,7 @@ fn main() {{
         # The caller, callable bound and nested use own distinct spans. A second,
         # explicitly written void argument must not inherit the failed call's context.
         source = self.module_fixture({
-            "main.cx": """module main;
+            "main.agni": """module main;
 import store;
 fn work() {
     let worker = fn() {};
@@ -28393,7 +28393,7 @@ fn work() {
 }
 fn main() { let bad: store::Saved<void> = 0; }
 """,
-            "store.cx": """module store;
+            "store.agni": """module store;
 struct Cell<T> { data: T; }
 pub struct Saved<T> { cell: Cell<T>; }
 pub fn save<V, Job: FnOnce(): V>(job: Job): Saved<V> {
@@ -28403,7 +28403,7 @@ pub fn save<V, Job: FnOnce(): V>(job: Job): Saved<V> {
         })
         result = self.invoke("check", source, "--format", "json")
         callback, written = self.envelope(result)["diagnostics"]
-        self._assert_void_callback_site(callback, source, "worker", "store.cx", "Job", "T")
+        self._assert_void_callback_site(callback, source, "worker", "store.agni", "Job", "T")
         self.assertEqual(written["code"], "E0102")
         self.assertEqual(written["message"], "a type argument must be a value type")
         self.assertEqual(written["related"], [])
@@ -28427,7 +28427,7 @@ fn main() { let t = make(fn() {}); }
                     data = self.envelope(result)
                     self.assertEqual(data["checks"]["types"], "failed", data)
                     diagnostic, = data["diagnostics"]
-                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F", "val: T;",
+                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.agni", "F", "val: T;",
                                                     "struct fields cannot have type void")
 
         # Only the stored field type matters. A marker, a pointer to void and a
@@ -28478,7 +28478,7 @@ fn noop() {}
                             self.assertEqual(data["checks"]["types"], "failed", data)
                             diagnostic, = data["diagnostics"]
                             self._assert_void_callback_site(
-                                diagnostic, source, arg, "main.cx", "F", "val: T;",
+                                diagnostic, source, arg, "main.agni", "F", "val: T;",
                                 "struct fields cannot have type void")
 
         # Passing a void result onward is legal. A separate slot of the same
@@ -28513,7 +28513,7 @@ fn main(): i32 { wrap(fn() {}); return 42; }
                 data = self.envelope(result)
                 self.assertEqual(data["checks"]["types"], "failed", data)
                 diagnostic, = data["diagnostics"]
-                self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F",
+                self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.agni", "F",
                                                 "val: T;", "struct fields cannot have type void")
 
         # Packet<R> is a written type argument in Token's pointer field.
@@ -28526,7 +28526,7 @@ fn forward<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
 fn main() { forward(fn() {}); }
 """)
         diagnostic, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
-        self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F", "T")
+        self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.agni", "F", "T")
 
     def test_nested_void_field_shapes(self):
         # The concrete instance re-resolves the written field even if the
@@ -28541,7 +28541,7 @@ fn main() { forward(fn() {}); }
                     data = self.envelope(self.invoke(action, source, "--format", "json"))
                     self.assertEqual(data["checks"]["types"], "failed", data)
                     diagnostic, = data["diagnostics"]
-                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx",
+                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.agni",
                                                     "F", field, reason)
 
         optional = "optional payload must be a value type"
@@ -28604,7 +28604,7 @@ fn wrap<R, F: FnOnce(): R>(f: F) {
                     data = self.envelope(self.invoke(action, source, "--format", "json"))
                     self.assertEqual(data["checks"]["types"], "failed", data)
                     diag, = data["diagnostics"]
-                    self._assert_void_callback_site(diag, source, "fn() {}", "main.cx",
+                    self._assert_void_callback_site(diag, source, "fn() {}", "main.agni",
                                                     "F", site, reason)
 
         control = head + """
@@ -28632,7 +28632,7 @@ fn wrap<A, B, First: FnOnce(): A, Second: FnOnce(): B>(a: First, b: Second) {
 fn main() { wrap(fn() {}, fn() { noop(); }); }
 """)
         diag, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
-        self._assert_void_callback_site(diag, source, "fn() { noop(); }", "main.cx", "Second",
+        self._assert_void_callback_site(diag, source, "fn() { noop(); }", "main.agni", "Second",
                                         "v: X?;", reason)
 
         # No callback supplies X, or two arguments supply it through
@@ -28667,12 +28667,12 @@ pub fn run<T, F: FnOnce(): T>(f: F) { let v = Handle<T> { val: f() }; }
         plain = stored.replace("Handle<T> { val: f() }", "f()")
         main = "module main; import relay; fn main(): i32 { relay::wrap(fn() {}); return 42; }"
         source = self.module_fixture({
-            "main.cx": main,
-            "relay.cx": "module relay; import store; pub fn wrap<U, Job: FnOnce(): U>(job: Job) "
+            "main.agni": main,
+            "relay.agni": "module relay; import store; pub fn wrap<U, Job: FnOnce(): U>(job: Job) "
                         "{ store::run<U, Job>(move job); }",
-            "store.cx": plain,
+            "store.agni": plain,
         })
-        provider = source.parent / "store.cx"
+        provider = source.parent / "store.agni"
         exe = source.parent / ("run.exe" if os.name == "nt" else "run")
 
         def build():
@@ -28709,12 +28709,12 @@ pub fn run<T, F: FnOnce(): T>(f: F) { let v = Handle<T> { val: f() }; }
         # The request passes through renamed parameters and a recursive edge.
         # The caller, callable bound and field are in three different modules.
         source = self.module_fixture({
-            "main.cx": "module main; import relay; fn main() { relay::start(fn() {}); }\n",
-            "relay.cx": """module relay;
+            "main.agni": "module main; import relay; fn main() { relay::start(fn() {}); }\n",
+            "relay.agni": """module relay;
 import store;
 pub fn start<V, Job: FnOnce(): V>(job: Job) { store::run<V, Job>(false, move job); }
 """,
-            "store.cx": """module store;
+            "store.agni": """module store;
 struct Handle<T> { val: T; }
 fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
 pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
@@ -28733,7 +28733,7 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
                 spans = [diagnostic["primary_span"]] + [r["span"] for r in diagnostic["related"]]
                 self.assertEqual([(Path(s["file"]).name, Path(s["file"]).read_bytes()[
                     s["start_byte"]:s["end_byte"]]) for s in spans],
-                    [("main.cx", b"fn() {}"), ("relay.cx", b"Job"), ("store.cx", b"val: T;")])
+                    [("main.agni", b"fn() {}"), ("relay.agni", b"Job"), ("store.agni", b"val: T;")])
 
     def test_std_thread_scope(self):
         # R8.3 (history.md#concurrency section 2, D870-D873): thread::scope joins every scoped thread
@@ -29739,7 +29739,7 @@ fn main(): i32 {
         plain = run("plain", "module main;\nfn main() { assert(false, \"boom\"); }\n")
         # HX1.6: a panic exits 3 on every host (old Linux: SIGABRT, returncode -6).
         self.assertEqual(plain.returncode, 3, plain.stderr)
-        self.assertRegex(plain.stderr, r"^main\.cx:2:\d+: P0009: assertion failed: boom")
+        self.assertRegex(plain.stderr, r"^main\.agni:2:\d+: P0009: assertion failed: boom")
         self.assertNotIn("thread '", plain.stderr)
         named = run("named", "module main; import std::thread::Builder; import std::io;\n"
                     "fn main(): i32 { discard io::println(\"before\");\n"
@@ -29749,13 +29749,13 @@ fn main(): i32 {
                     "    return 7; }\n")
         self.assertEqual(named.returncode, plain.returncode, named.stderr)
         self.assertEqual(named.stdout.replace("\r\n", "\n"), "before\n")
-        self.assertRegex(named.stderr, r"^thread 'worker' panicked at main\.cx:3:\d+: P0009: "
+        self.assertRegex(named.stderr, r"^thread 'worker' panicked at main\.agni:3:\d+: P0009: "
                                        r"assertion failed: boom")
         unnamed = run("unnamed", "module main; import std::thread;\n"
                       "fn main(): i32 { let h = thread::start(fn (): i32 {"
                       " assert(false, \"lost\"); return 1; }); return (move h).join(); }\n")
         self.assertEqual(unnamed.returncode, plain.returncode, unnamed.stderr)
-        self.assertRegex(unnamed.stderr, r"^thread '<unnamed>' panicked at main\.cx:2:")
+        self.assertRegex(unnamed.stderr, r"^thread '<unnamed>' panicked at main\.agni:2:")
         # R8.1 slice 4: the label goes straight into the runtime's 64-byte buffer (no heap)
         # and never cuts a character: 63 ASCII bytes + a 2-byte char print the 63 (Linux keeps
         # 15 of them at set time). Old code: a lone 0xC3 lead byte in the line.
@@ -29767,7 +29767,7 @@ fn main(): i32 {
                   "        ok(h) => { return (move h).join(); }, err(e) => {}, }\n"
                   "    return 7; }\n")
         self.assertEqual(cut.returncode, plain.returncode, cut.stderr)
-        self.assertRegex(cut.stderr, r"^thread 'a{15,63}' panicked at main\.cx:3:")
+        self.assertRegex(cut.stderr, r"^thread 'a{15,63}' panicked at main\.agni:3:")
         late = run("late", "module main; import std::thread;\n"
                    "fn main(): i32 {\n"
                    "    let h = thread::start(fn (): bool { return thread::current_name() == null; });\n"
@@ -29776,7 +29776,7 @@ fn main(): i32 {
                    " else { return 3; }\n"
                    "    assert(false, \"late\"); return 0; }\n")
         self.assertEqual(late.returncode, plain.returncode, late.stdout + late.stderr)
-        self.assertRegex(late.stderr, r"^thread 'main' panicked at main\.cx:6:\d+: P0009: "
+        self.assertRegex(late.stderr, r"^thread 'main' panicked at main\.agni:6:\d+: P0009: "
                                       r"assertion failed: late")
         # R8.1 slice 4 (D-R8.10): the entry shim records the main thread, so it is `main`
         # before any thread starts (old: Linux = the program name, Windows = null); a panic
@@ -29787,7 +29787,7 @@ fn main(): i32 {
                     " else { return 3; }\n"
                     "    assert(false, \"early\"); return 0; }\n")
         self.assertEqual(early.returncode, plain.returncode, early.stdout + early.stderr)
-        self.assertRegex(early.stderr, r"^main\.cx:4:\d+: P0009: assertion failed: early")
+        self.assertRegex(early.stderr, r"^main\.agni:4:\d+: P0009: assertion failed: early")
         # Stress (<= 10 s, or until a `stop-panic-stress` file appears in the work dir):
         # 8 children panic at once while main waits; exactly one well-formed panic line.
         many = ("module main; import std::thread; import std::thread::JoinHandle;\n"
@@ -29817,7 +29817,7 @@ fn main(): i32 {
             self.assertEqual(race.returncode, plain.returncode, race.stderr)
             lines = race.stderr.splitlines()
             self.assertEqual(sum("panicked at" in line for line in lines), 1, race.stderr)
-            self.assertRegex(lines[0], r"^thread '<unnamed>' panicked at main\.cx:2:\d+: P0009: "
+            self.assertRegex(lines[0], r"^thread '<unnamed>' panicked at main\.agni:2:\d+: P0009: "
                                        r"assertion failed: race \(false\)$")
             for line in lines[1:]:
                 self.assertRegex(line, r"^crux-(trace|frame) ")
@@ -30363,7 +30363,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # not unsupported.
         self.reject('module tests::future;\nstruct X:Interface{}', "E0003")
         self.envelope(self.invoke("build", "--format", "json"))
-        self.envelope(self.invoke("check", WORK/"nonexistent.cx", "--format", "json"))
+        self.envelope(self.invoke("check", WORK/"nonexistent.agni", "--format", "json"))
         source = self.fixture("module x; fn main(){}")
         self.envelope(self.invoke("build", source, "--target", "macos-arm64", "--format", "json"))
         data=self.envelope(self.invoke("build", source, "-o", source, "--format", "json"))
@@ -30490,9 +30490,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_v16_module_and_method_linkage_boundaries(self):
         source=self.module_fixture({
-            "main.cx":'module app; import base as a; import base::Kind as b; fn main():i32{return a::Kind.read(20)+b::read(22);}',
-            "base.cx":"module base; pub struct Kind{} pub fn Kind.read(n:i32):i32{return n;}",
-            "base/Kind.cx":'module base::Kind; pub fn read(n:i32):i32{return n;}',
+            "main.agni":'module app; import base as a; import base::Kind as b; fn main():i32{return a::Kind.read(20)+b::read(22);}',
+            "base.agni":"module base; pub struct Kind{} pub fn Kind.read(n:i32):i32{return n;}",
+            "base/Kind.agni":'module base::Kind; pub fn read(n:i32):i32{return n;}',
         })
         for mode in ("debug","release"):
             executable=source.parent/("namespace-"+mode+(".exe" if os.name=="nt" else ""))
@@ -30506,7 +30506,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                     "pub fn make():Value{return {n:40,secret:0};} fn helper():i32{return 0;} "
                     "pub fn Value.get(self:&Value):i32{return self.n+offset;} "
                     "fn Value.hidden(self:&Value):i32{return self.secret;}")
-        source=self.module_fixture({"main.cx":'module main; import data; fn main():i32{let v=data::make();return v.get();}',"data.cx":dependency})
+        source=self.module_fixture({"main.agni":'module main; import data; fn main():i32{let v=data::make();return v.get();}',"data.agni":dependency})
         for mode in ([],["--release"]):
             output=source.parent/("visible.exe" if os.name=="nt" else "visible")
             self.envelope(self.invoke("build",source,"-o",output,"--format","json",*mode))
@@ -30533,9 +30533,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                   'fn secret():i32{return 7;} struct Hidden{pub n:i32;} '
                   'pub fn Hidden.create():Hidden{return {n:0};} pub fn hidden():Hidden{return Hidden.create();}')
         source=self.module_fixture({
-            'main.cx':'module app::tools; import graphics; import kit::numeric as n; fn main():i32{var t:graphics::Texture=graphics::Texture.create(20);t.resize(n::value()+kit::numeric::value());return t.width;}',
-            'graphics.cx':graphics,
-            'kit/numeric.cx':'module kit::numeric; fn private_value():i32{return 21;} pub fn value():i32{return kit::numeric::private_value();}'})
+            'main.agni':'module app::tools; import graphics; import kit::numeric as n; fn main():i32{var t:graphics::Texture=graphics::Texture.create(20);t.resize(n::value()+kit::numeric::value());return t.width;}',
+            'graphics.agni':graphics,
+            'kit/numeric.agni':'module kit::numeric; fn private_value():i32{return 21;} pub fn value():i32{return kit::numeric::private_value();}'})
         for mode in ([],['--release']):
             output=source.parent/('namespaces.exe' if os.name=='nt' else 'namespaces')
             self.envelope(self.invoke('build',source,'-o',output,'--format','json',*mode))
@@ -30561,8 +30561,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                      'module old; import ::graphics; fn main(){}'):
             result=self.envelope(self.invoke('check',self.fixture(text),'--format','json'))
             self.assertEqual(result['diagnostics'][0]['code'],'E0003',text)
-        source=self.module_fixture({'main.cx':'module app; import data; fn main():i32{return data.answer();}',
-                                    'data.cx':'module data; pub fn answer():i32{return 42;}'})
+        source=self.module_fixture({'main.agni':'module app; import data; fn main():i32{return data.answer();}',
+                                    'data.agni':'module data; pub fn answer():i32{return 42;}'})
         result=self.envelope(self.invoke('check',source,'--format','json'))
         self.assertEqual(result['diagnostics'][0]['code'],'E0003')
         self.assertIn("'::'",result['diagnostics'][0]['message'])
@@ -30678,8 +30678,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_returned_borrow_modules_and_interface_contracts(self):
         source = self.module_fixture({
-            "main.cx": "module app; import api; fn main():i32{let x=40;var y=1;let r=api::get(&x,&y);y=2;return *r+y;}",
-            "api.cx": "module api; pub fn get(a:&i32,b:&i32):&i32 from a{return a;}",
+            "main.agni": "module app; import api; fn main():i32{let x=40;var y=1;let r=api::get(&x,&y);y=2;return *r+y;}",
+            "api.agni": "module api; pub fn get(a:&i32,b:&i32):&i32 from a{return a;}",
         })
         executable = source.parent / ("returned.exe" if os.name == "nt" else "returned")
         def build_metadata():
@@ -30692,7 +30692,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.fail("missing return contract metadata")
         original = build_metadata()
         self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-        dependency = source.parent / "api.cx"
+        dependency = source.parent / "api.agni"
         dependency.write_text("module api; pub fn get(renamed:&i32,b:&i32):&i32 from renamed{return renamed;}")
         self.assertEqual(build_metadata(), original)
         source.write_text("module app; import api; fn main():i32{let x=1;let y=42;return *api::get(&x,&y);}")
@@ -30745,7 +30745,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertGreater(len(SYNTAX), 0)
         example = json.loads((ROOT / "docs/diagnostic_example.json").read_text(encoding="utf-8"))
         self.assertIn("diagnostics", example)
-        self.assertEqual(SCHEMA["$id"], "urn:clynx:diagnostics:1.0")
+        self.assertEqual(SCHEMA["$id"], "urn:agni:diagnostics:1.0")
 
     def test_emit_llvm_cache_slot(self):
         # D21: ir/<cgu>.ll exist only for --emit-llvm builds; those never reuse the store (P1c D59),
@@ -30777,7 +30777,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # staging, the exe record, publish and metadata; total_ms - the top-level stages =
         # untimed_ms (nested `<parent>.<part>` and per-CGU parts never count twice).
         root=self.fixture("module main; import util; fn main():i32{return util::f();}","timings split")
-        (root.parent/"util.cx").write_text("module util; pub fn f():i32{return 3;}")
+        (root.parent/"util.agni").write_text("module util; pub fn f():i32{return 3;}")
         output=root.parent/"t.exe"; timing=root.parent/"t.json"
         def build():
             self.envelope(self.invoke("build",root,"-o",output,"--timings",timing,"--format","json"))
@@ -30818,8 +30818,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         timing = root.parent / "llvm.json"
         result = self.invoke("build", root, "-o", root.parent / "llvm.exe",
                              "--backend=llvm", "--timings", timing, "--format", "json",
-                             env={"CLYNX_STD_CACHE": str(root.parent / "std-cache"),
-                                  "CLYNX_STD_SNAPSHOT": "on", "CRUX_INTERNAL_SUMMARIES": "on"})
+                             env={"AGNI_STD_CACHE": str(root.parent / "std-cache"),
+                                  "AGNI_STD_SNAPSHOT": "on", "CRUX_INTERNAL_SUMMARIES": "on"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cold = json.loads(timing.read_text())
         stages = cold["milliseconds"]
@@ -30933,8 +30933,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         a valid manifest -> relinked; interrupted write (CRUX_INTERNAL_CACHE_FAULT=before-manifest)
         -> next build correct; link inputs = cache root + hex names / staging only."""
         import re, shutil, tempfile
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main():i32{return dep::v()+1;}",
-                                    "dep.cx":"module dep; pub fn v():i32{return 10;}"})
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v()+1;}",
+                                    "dep.agni":"module dep; pub fn v():i32{return 10;}"})
         folder=source.parent
         exe=".exe" if os.name=="nt" else ""
         output=folder/("audit"+exe)
@@ -30972,7 +30972,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # old manifest stays (it vouches for v1 only); the next build is correct and hits after.
         slot=next(p.parent for p in (cache/"cache").glob("*/manifest"))
         before=(slot/"manifest").read_bytes()
-        source.parent.joinpath("dep.cx").write_text("module dep; pub fn v():i32{return 20;}",encoding="utf-8")
+        source.parent.joinpath("dep.agni").write_text("module dep; pub fn v():i32{return 20;}",encoding="utf-8")
         result=build(CRUX_INTERNAL_CACHE_FAULT="before-manifest",CRUX_INTERNAL_LINK_RSP_THRESHOLD="0")
         self.assertEqual(result.returncode,75,result.stdout+result.stderr)
         self.assertEqual((slot/"manifest").read_bytes(),before)
@@ -31005,8 +31005,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         """D61: a program of more CGUs than the manifest bound writes no manifest, removes the stale
         one and says so; every build then rebuilds. CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT (test-only,
         lowers the 2^20 bound) puts a 2-CGU program over it."""
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main():i32{return dep::v()+1;}",
-                                    "dep.cx":"module dep; pub fn v():i32{return 10;}"})
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v()+1;}",
+                                    "dep.agni":"module dep; pub fn v():i32{return 10;}"})
         folder=source.parent
         output=folder/("limit"+(".exe" if os.name=="nt" else ""))
         cache=folder/"cache"
@@ -31027,7 +31027,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(len(manifests),1)
         # Over the bound, after an edit (a relink writes the manifest): the build succeeds, the
         # stale manifest is gone, the note names the bound.
-        folder.joinpath("dep.cx").write_text("module dep; pub fn v():i32{return 10+0;}",encoding="utf-8")
+        folder.joinpath("dep.agni").write_text("module dep; pub fn v():i32{return 10+0;}",encoding="utf-8")
         stderr,counts=build("1")
         self.assertEqual(counts,(False,1,1))  # main's object still verifies against the old manifest...
         self.assertFalse(manifests[0].exists())
@@ -31047,9 +31047,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         touch does not. A new module file shadowing a symbol import changes a recorded probe,
         so it rebuilds (SA.11: no `.crn` counterpart probe)."""
         import shutil
-        source=self.module_fixture({"main.cx":"module app; import dep; import math::twice; fn main():i32{return dep::v()+twice(1);}",
-                                    "dep.cx":"module dep; pub fn v():i32{return 10;}",
-                                    "math.cx":"module math; pub fn twice(x:i32):i32{return 2*x;}"})
+        source=self.module_fixture({"main.agni":"module app; import dep; import math::twice; fn main():i32{return dep::v()+twice(1);}",
+                                    "dep.agni":"module dep; pub fn v():i32{return 10;}",
+                                    "math.agni":"module math; pub fn twice(x:i32):i32{return 2*x;}"})
         folder=source.parent
         exe=".exe" if os.name=="nt" else ""
         output=folder/("noop"+exe)
@@ -31098,7 +31098,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertFalse(fast(built()),name)
             self.assertTrue(fast(built()),name)
         # Touch only: same bytes -> still the fast path.
-        dep=folder/"dep.cx"
+        dep=folder/"dep.agni"
         os.utime(dep,None)
         self.assertEqual(set(built()["milliseconds"]),{"input_manifest"})
         # Edit, mtime restored: content decides -> rebuilt.
@@ -31115,7 +31115,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertTrue(built()["cache_hit"])
         stray.unlink()
         # A new module file that shadows the symbol import `math::twice`: not a stale hit.
-        shadow=folder/"math"/"twice.cx"
+        shadow=folder/"math"/"twice.agni"
         shadow.parent.mkdir()
         shadow.write_text("module math::twice; pub fn other():i32{return 0;}",encoding="utf-8")
         result=build()
@@ -31184,10 +31184,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(set(noop_lto["milliseconds"]),{"input_manifest"})
 
         # Vendor archives (> 2 MiB, e.g. aws-lc-5.12.0.a ~5.4 MiB) still hit check_noop even
-        # when CRUX_INTERNAL_SOURCE_LIMIT is lowered below archive size (only .cx/notices use it).
+        # when CRUX_INTERNAL_SOURCE_LIMIT is lowered below archive size (only .agni/notices use it).
         # The limit stays above every std source (std::time::zone::tzdb_data is ~1.3 MiB).
         low_limit=2*1024*1024
-        biggest=max((ROOT/"stdlib").rglob("*.cx"),key=lambda p:p.stat().st_size)
+        biggest=max((ROOT/"stdlib").rglob("*.agni"),key=lambda p:p.stat().st_size)
         self.assertLess(biggest.stat().st_size,low_limit,biggest)
         low_limit_env={**os.environ,"CRUX_INTERNAL_SOURCE_LIMIT":str(low_limit)}
         out_lim=folder/("app_lim"+exe)
@@ -31212,8 +31212,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         """--explain-cache prints [cache] reasons to stderr on cold, noop, 1-file edit, missing
         output, and --no-incremental without breaking --format json stdout."""
         source=self.module_fixture({
-            "main.cx":"module app; import dep; fn main():i32{return dep::v();}",
-            "dep.cx":"module dep; pub fn v():i32{return 1;}",
+            "main.agni":"module app; import dep; fn main():i32{return dep::v();}",
+            "dep.agni":"module dep; pub fn v():i32{return 1;}",
         })
         folder=source.parent
         exe=".exe" if os.name=="nt" else ""
@@ -31238,10 +31238,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertIn("[cache] noop manifest hit (2 inputs verified)",noop_err)
         self.assertIn("[cache] object_bytes_reused=0 object_digest_hits=0 object_bytes_streamed=0",noop_err)
 
-        (folder/"dep.cx").write_text("module dep; pub fn v():i32{return 2;}",encoding="utf-8")
+        (folder/"dep.agni").write_text("module dep; pub fn v():i32{return 2;}",encoding="utf-8")
         edit_err=run_explain()
         self.assertIn("[cache] source/vendor file changed or exceeded limit:",edit_err)
-        self.assertIn("dep.cx",edit_err)
+        self.assertIn("dep.agni",edit_err)
         self.assertIn("key miss",edit_err)
 
         output.unlink()
@@ -31397,7 +31397,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         def files(root):
             return {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob("*") if p.is_file()}
         def build(tree,*extra):
-            result=subprocess.run([str(COMPILER),"build","main.cx",*map(str,extra),"--format","json"],cwd=tree,
+            result=subprocess.run([str(COMPILER),"build","main.agni",*map(str,extra),"--format","json"],cwd=tree,
                                   capture_output=True,text=True,encoding="utf-8",timeout=120)
             data=json.loads(result.stdout);validate(data,SCHEMA)
             return result.returncode,data
@@ -31486,7 +31486,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         with self.subTest(link="staged record and lock names"):
             tree,fp,victim=setup("staged_names")
             slot=tree/".crux/compiler/cache"/fp
-            source=tree/"main.cx";source.write_text(text.replace("return 0","return 3"))  # force a rebuild
+            source=tree/"main.agni";source.write_text(text.replace("return 0","return 3"))  # force a rebuild
             lock=tree/(".out"+exe+".crux-lock");lock.unlink()
             try:
                 for record in ("manifest","metadata.json"):
@@ -31643,7 +31643,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         folder=self.fixture("module unused; fn main(){}","cross root").parent
         suffix=".exe" if os.name=="nt" else ""
         shared=folder/("shared"+suffix)
-        a_source,b_source=folder/"a.cx",folder/"b.cx"
+        a_source,b_source=folder/"a.agni",folder/"b.agni"
         b_source.write_text("module b; fn main():i32{return 2;}",encoding="utf-8")
         def build(source,root):
             return subprocess.Popen([str(COMPILER),"build",str(source),"-o",str(shared),"--cache-root",str(folder/root),"--format","json"],
@@ -31881,7 +31881,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertNotEqual(private["public_interface_fingerprint"],public["public_interface_fingerprint"])
 
     def module_fixture(self, files):
-        source=self.fixture(files["main.cx"])
+        source=self.fixture(files["main.agni"])
         for name,text in files.items():
             path=source.parent/name
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -31899,7 +31899,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_explicit_symbol_imports_and_aliases(self):
         self.import_program({
-            'main.cx':'''module app;
+            'main.agni':'''module app;
                 import kit::collection::Array;
                 import kit::string::String;
                 import graphics::Array as GraphicsArray;
@@ -31914,13 +31914,13 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                     let gpu=GraphicsArray{count:10}; let label=String{length:10};
                     return inspect(&cpu,&gpu,&label);
                 }''',
-            'kit/collection.cx':'module kit::collection; pub struct Array{pub count:i32;}',
-            'kit/string.cx':'module kit::string; pub struct String{pub length:i32;}',
-            'graphics.cx':'module graphics; pub struct Array{pub count:i32;}',
-            'math.cx':'module math; pub const bias:i32=2; pub fn twice(x:i32):i32{return x*2;}'})
+            'kit/collection.agni':'module kit::collection; pub struct Array{pub count:i32;}',
+            'kit/string.agni':'module kit::string; pub struct String{pub length:i32;}',
+            'graphics.agni':'module graphics; pub struct Array{pub count:i32;}',
+            'math.agni':'module math; pub const bias:i32=2; pub fn twice(x:i32):i32{return x*2;}'})
 
     def test_symbol_import_full_paths_without_module_import(self):
-        self.import_program({'main.cx':'''module app;
+        self.import_program({'main.agni':'''module app;
             import domain::model::Value as LocalValue;
             import domain::model::make as make_value;
             import domain::model::count as amount;
@@ -31928,32 +31928,32 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 let first=domain::model::Value.create(20);
                 let second:domain::model::Value=domain::model::Value{n:20};
                 return domain::model::make(first.n+second.n)+domain::model::count;
-            }''', 'domain/model.cx':'''module domain::model;
+            }''', 'domain/model.agni':'''module domain::model;
                 pub struct Value{pub n:i32;}
                 pub fn Value.create(n:i32):Value{return {n:n};}
                 pub fn make(n:i32):i32{return n;}
                 pub const count:i32=2;'''})
 
     def test_std_public_root_fixture_layers(self):
-        self.import_program({'main.cx':'''module app;
+        self.import_program({'main.agni':'''module app;
             import kit::collection::Map; import kit::collection::Set;
             import kit::string::StringView; import kit::memory::Allocator;
             import kit::option; import kit::result;
             fn main():i32{let map=Map{n:10};let set=Set{n:10};
                 let view=StringView{n:10};let allocator=Allocator{n:10};
                 return map.n+set.n+view.n+allocator.n+option::one()+result::one();}''',
-            'kit/collection.cx':'module kit::collection; pub struct Map{pub n:i32;} pub struct Set{pub n:i32;}',
-            'kit/string.cx':'module kit::string; pub struct StringView{pub n:i32;}',
-            'kit/memory.cx':'module kit::memory; pub struct Allocator{pub n:i32;}',
-            'kit/option.cx':'module kit::option; pub fn one():i32{return 1;}',
-            'kit/result.cx':'module kit::result; pub fn one():i32{return 1;}'})
+            'kit/collection.agni':'module kit::collection; pub struct Map{pub n:i32;} pub struct Set{pub n:i32;}',
+            'kit/string.agni':'module kit::string; pub struct StringView{pub n:i32;}',
+            'kit/memory.agni':'module kit::memory; pub struct Allocator{pub n:i32;}',
+            'kit/option.agni':'module kit::option; pub fn one():i32{return 1;}',
+            'kit/result.agni':'module kit::result; pub fn one():i32{return 1;}'})
 
     def test_std_sources_check_as_root(self):
         # A shipped std file checked as the root unit keeps its std privileges (D556 retype):
-        # `cruxc check stdlib/std/string/utf8.cx` once failed E0110 on StringView.from_utf8_unchecked.
+        # `cruxc check stdlib/std/string/utf8.agni` once failed E0110 on StringView.from_utf8_unchecked.
         import concurrent.futures
-        sources = sorted((ROOT / 'stdlib').rglob('*.cx'))
-        self.assertTrue(any(p.name == 'utf8.cx' for p in sources), sources)
+        sources = sorted((ROOT / 'stdlib').rglob('*.agni'))
+        self.assertTrue(any(p.name == 'utf8.agni' for p in sources), sources)
         workers = min(8, os.cpu_count() or 4, len(sources) or 1)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(lambda p: self.invoke('check', p, '--format', 'json'), sources))
@@ -31965,11 +31965,11 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # With an ordinary name it reaches type checking without std privileges.
         body = ('pub fn f(): i32 { var b: u8[1] = [65];'
                 ' unsafe { let v = StringView.from_utf8_unchecked(b[0..1]); } return 0; }')
-        for module in ('std/string/utf8.cx', 'std.cx'):
+        for module in ('std/string/utf8.agni', 'std.agni'):
             logical = module[:-3].replace('/', '::')
             for name, code in ((logical, 'E0116'), ('consumer', 'E0110')):
                 with self.subTest(module=module, name=name):
-                    source = self.module_fixture({'main.cx': 'module app; fn main() {}',
+                    source = self.module_fixture({'main.agni': 'module app; fn main() {}',
                                                   module: 'module ' + name + '; ' + body})
                     data = self.envelope(self.invoke('check', source.parent / module, '--format', 'json'))
                     self.assertEqual([d['code'] for d in data['diagnostics']], [code], data)
@@ -31994,8 +31994,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 self.assertEqual(text[loc['start_byte']:loc['end_byte']], 'std')
         self.accept('module stdlib::tools; fn main() {}')
         self.accept('module app::std; fn main() {}')
-        source = self.module_fixture({'main.cx': 'module app; import lib; fn main() {}',
-                                      'lib.cx': 'module std::atomic;'})
+        source = self.module_fixture({'main.agni': 'module app; import lib; fn main() {}',
+                                      'lib.agni': 'module std::atomic;'})
         data = self.envelope(self.invoke('check', source, '--format', 'json'))
         self.assertEqual([d['code'] for d in data['diagnostics']], ['E0116'], data)
         # Documentation lint policy cannot supply compiler provenance. A package
@@ -32004,14 +32004,14 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         plan = source.parent / 'inputs.toml'
         plan.write_text('schema_version=2\nentry_package="p_main"\n[[packages]]\n'
                         'id="p_main"\nroot=' + json.dumps(source.parent.as_posix()) +
-                        '\nsource_root="."\nentry="main.cx"\n')
+                        '\nsource_root="."\nentry="main.agni"\n')
         for options in (('--doc-check', '--std-root', source.parent), ('--source-plan', plan)):
             with self.subTest(options=options):
                 data = self.envelope(self.invoke('check', source, '--format', 'json', *options))
                 self.assertEqual([d['code'] for d in data['diagnostics']], ['E0116'], data)
 
     def test_std_entry_provenance(self):
-        shipped = ROOT / 'stdlib/std/atomic.cx'
+        shipped = ROOT / 'stdlib/std/atomic.agni'
         trusted = self.envelope(self.invoke('check', shipped, '--format', 'json'))
         self.assertEqual(trusted['status'], 'success', trusted)
         # The same bytes outside the configured library have no provenance.
@@ -32020,7 +32020,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             data = self.envelope(self.invoke('check', path, '--format', 'json'))
             self.assertEqual([d['code'] for d in data['diagnostics']], expected, data)
         check_entry(copied, ['E0116'])
-        link = copied.with_name('link.cx')
+        link = copied.with_name('link.agni')
         try:
             link.symlink_to(shipped)
         except OSError:
@@ -32032,22 +32032,22 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_std_root_reserved(self):
         # D554 (D549 lead override): a local module under `std` never shadows the shipped std.
-        for module in ('std/option.cx', 'std/string/utf8.cx'):
+        for module in ('std/option.agni', 'std/string/utf8.agni'):
             logical = module[:-3].replace('/', '::')
-            source=self.module_fixture({'main.cx':'module app; import '+logical+'; fn main(){}',
+            source=self.module_fixture({'main.agni':'module app; import '+logical+'; fn main(){}',
                 module:'module '+logical+'; pub fn one():i32{return 1;}'})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual([d['code'] for d in data['diagnostics']],['E0116'],data)
             self.assertIn("reserved root 'std'",data['diagnostics'][0]['message'])
         # The shipped std still resolves when no local `std/` file exists.
-        source=self.module_fixture({'main.cx':'module app; import std::string::utf8; '
+        source=self.module_fixture({'main.agni':'module app; import std::string::utf8; '
             'fn main():i32{let b:u8[2]=[104,105]; if (utf8::validate(b[0..2])) {return 0;} return 1;}'})
         data=self.envelope(self.invoke('check',source,'--format','json'))
         self.assertEqual(data['status'],'success',data)
 
     def test_imported_enum_and_type_member_identity(self):
         self.import_program({
-            'main.cx':'''module app; import model::Counter as Number;
+            'main.agni':'''module app; import model::Counter as Number;
                 import model::Event as Message; import model::take; import model::make;
                 fn main():i32{
                     var value=Number.create(40); value.increment();
@@ -32055,7 +32055,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                     let read=match event{.Value{n}=>n,.Empty=>0,};
                     return take(make(read+1));
                 }''',
-            'model.cx':'''module model; pub struct Counter{pub value:i32;}
+            'model.agni':'''module model; pub struct Counter{pub value:i32;}
                 pub fn Counter.create(n:i32):Counter{return {value:n};}
                 pub fn Counter.increment(self:&mut Counter){self.value+=1;}
                 pub enum Event{Value{pub n:i32},Empty}
@@ -32069,8 +32069,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                              ('first as Value','second::Value'),('first::Value','second as Value'),
                              ('first::Value as Same','second::read as Same'),('first::Value','first::Value')]:
             with self.subTest(first=first,second=second):
-                source=self.module_fixture({'main.cx':f'module app; // Unicode: café 🪨\nimport {first};\nimport {second}; fn main(){{}}',
-                    'first.cx':library,'second.cx':library.replace('module first;','module second;')})
+                source=self.module_fixture({'main.agni':f'module app; // Unicode: café 🪨\nimport {first};\nimport {second}; fn main(){{}}',
+                    'first.agni':library,'second.agni':library.replace('module first;','module second;')})
                 data=self.envelope(self.invoke('check',source,'--format','json'))
                 diagnostic=data['diagnostics'][0]
                 self.assertEqual(diagnostic['code'],'E0101',data)
@@ -32083,7 +32083,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 human=self.invoke('check',source)
                 self.assertIn('note: conflicts with import',human.stderr)
         for declaration in ('struct Value{}','enum Value{None}','const Value:i32=1;','fn Value(){}'):
-            source=self.module_fixture({'main.cx':f'module app; import first::Value; {declaration} fn main(){{}}','first.cx':library})
+            source=self.module_fixture({'main.agni':f'module app; import first::Value; {declaration} fn main(){{}}','first.agni':library})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],'E0101',data)
             self.assertIn('declaration',data['diagnostics'][0]['related'][0]['message'])
@@ -32091,8 +32091,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
     def test_symbol_import_visibility_and_no_reexport(self):
         for declaration,name in [('struct Hidden{}','Hidden'),('enum Hidden{None}','Hidden'),
                                  ('fn hidden(){}','hidden'),('const hidden:i32=1;','hidden')]:
-            source=self.module_fixture({'main.cx':f'module app; import dep::{name}; fn main(){{}}',
-                'dep.cx':f'module dep; {declaration}'})
+            source=self.module_fixture({'main.agni':f'module app; import dep::{name}; fn main(){{}}',
+                'dep.agni':f'module dep; {declaration}'})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],'E0111',data)
             self.assertIn('pub',data['diagnostics'][0]['message'])
@@ -32101,9 +32101,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                ('import dep::Value;', 'fn main(){let x=Value{n:1};}', 'E0111'),
                ('import dep::Value;', 'fn main(){let x=Value.hidden();}', 'E0111')]
         for imports,body,code in cases:
-            source=self.module_fixture({'main.cx':f'module app; {imports} {body}',
-                'relay.cx':'module relay; import dep::Value;',
-                'dep.cx':'module dep; pub struct Value{n:i32;} fn Value.hidden():Value{return {n:1};}'})
+            source=self.module_fixture({'main.agni':f'module app; {imports} {body}',
+                'relay.agni':'module relay; import dep::Value;',
+                'dep.agni':'module dep; pub struct Value{n:i32;} fn Value.hidden():Value{return {n:1};}'})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],code,data)
 
@@ -32119,8 +32119,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                ('import dep::Value;', 'fn main(){let x=Value::create();}', 'E0003'),
                ('import dep::Value;', 'fn main(){let x=dep::Value::create();}', 'E0003')]
         for imports,body,code in cases:
-            source=self.module_fixture({'main.cx':f'module app; {imports} {body}',
-                'dep.cx':'module dep; pub struct Value{pub n:i32;} pub struct Other{pub n:i32;} pub const count:i32=1; pub fn read():i32{return 1;} pub fn Value.create():Value{return {n:1};}'})
+            source=self.module_fixture({'main.agni':f'module app; {imports} {body}',
+                'dep.agni':'module dep; pub struct Value{pub n:i32;} pub struct Other{pub n:i32;} pub const count:i32=1; pub fn read():i32{return 1;} pub fn Value.create():Value{return {n:1};}'})
             before={str(p.relative_to(source.parent)):p.read_bytes() for p in source.parent.rglob('*') if p.is_file()}
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],code,data)
@@ -32128,24 +32128,24 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(before,after)
 
     def test_symbol_import_lexical_shadowing(self):
-        self.import_program({'main.cx':'''module app; import dep::count;
+        self.import_program({'main.agni':'''module app; import dep::count;
             import dep::read; import dep::Value; import dep as values;
             fn main():i32{
                 let first=count; {let count=5; let read=Value{n:count}; let values=Value{n:read.n};
                     if(values.n!=5){return 1;}}
                 return first+read()+values::count;
-            }''', 'dep.cx':'module dep; pub const count:i32=10; pub fn read():i32{return 22;} pub struct Value{pub n:i32;}'})
-        source=self.module_fixture({'main.cx':'module app; import dep::read; fn main(){let read=1;read();}',
-            'dep.cx':'module dep; pub fn read(){}'})
+            }''', 'dep.agni':'module dep; pub const count:i32=10; pub fn read():i32{return 22;} pub struct Value{pub n:i32;}'})
+        source=self.module_fixture({'main.agni':'module app; import dep::read; fn main(){let read=1;read();}',
+            'dep.agni':'module dep; pub fn read(){}'})
         data=self.envelope(self.invoke('check',source,'--format','json'))
         self.assertEqual(data['diagnostics'][0]['code'],'E0102',data)
 
     def test_symbol_import_borrow_contract_and_identity(self):
-        source=self.import_program({'main.cx':'''module app; import dep::Value;
+        source=self.import_program({'main.agni':'''module app; import dep::Value;
             import dep::select as selected; import dep::select as again;
             fn main():i32{var value=Value{n:40};let a=selected(&value);let n=a.n;
                 value.n+=2;let b=again(&value);return n+b.n-40;}''',
-            'dep.cx':'module dep; pub struct Value{pub n:i32;} pub fn select(value:&Value):&Value{return value;}'})
+            'dep.agni':'module dep; pub struct Value{pub n:i32;} pub fn select(value:&Value):&Value{return value;}'})
         source.write_text(source.read_text().replace('let n=a.n;\n                value.n+=2;', 'value.n+=2;let n=a.n;'))
         data=self.envelope(self.invoke('check',source,'--format','json'))
         self.assertEqual(data['diagnostics'][0]['code'],'E0202',data)
@@ -32153,16 +32153,16 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
     def test_pub_import_reexports(self):
         # R5.3d: `pub import` re-exports the defining declaration (same identity), by symbol
         # import, qualified through a module import, and chained through a second facade.
-        files={'main.cx':'''module app;
+        files={'main.agni':'''module app;
             import facade::Value; import facade::read as first; import outer::read as again;
             import facade; import left;
             fn take(v:left::Value):i32{return v.n;}
             fn main():i32{let v:Value={n:first()}; let w:facade::Value={n:facade::other()};
                 return take(v)+w.n+again()-24;}''',
-            'facade.cx':'module facade; pub import left::Value; pub import left::read; pub import right::other;',
-            'outer.cx':'module outer; pub import facade::read;',
-            'left.cx':'module left; pub struct Value{pub n:i32;} pub fn read():i32{return 24;}',
-            'right.cx':'module right; pub fn other():i32{return 18;}'}
+            'facade.agni':'module facade; pub import left::Value; pub import left::read; pub import right::other;',
+            'outer.agni':'module outer; pub import facade::read;',
+            'left.agni':'module left; pub struct Value{pub n:i32;} pub fn read():i32{return 24;}',
+            'right.agni':'module right; pub fn other():i32{return 18;}'}
         source=self.module_fixture(files)
         output=source.parent/('reexport.exe' if os.name=='nt' else 'reexport')
         report=self.envelope(self.invoke('build',source,'-o',output,'--format','json'))
@@ -32173,9 +32173,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                ('module facade; pub import left;','import facade;','E0901'),
                ('module facade; pub import app::value;','import facade::value as v;','E0901')]
         for facade,imports,code in cases:
-            source=self.module_fixture({'main.cx':f'module app; {imports} pub const value:i32=1; fn main(){{}}',
-                'facade.cx':facade,
-                'left.cx':'module left; pub struct Value{} fn hidden(){}'})
+            source=self.module_fixture({'main.agni':f'module app; {imports} pub const value:i32=1; fn main(){{}}',
+                'facade.agni':facade,
+                'left.agni':'module left; pub struct Value{} fn hidden(){}'})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],code,data)
 
@@ -32183,10 +32183,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # R5.3d: an importer of a facade keys on the module defining each item it imports, so a
         # body edit behind the facade rebuilds only that module, and a signature edit of a
         # re-exported item the importer never names leaves the importer's CGU reused.
-        source=self.module_fixture({'main.cx':'module app; import facade::read; fn main():i32{return read();}',
-            'facade.cx':'module facade; pub import left::read; pub import right::other;',
-            'left.cx':'module left; pub fn read():i32{return 24;}',
-            'right.cx':'module right; pub fn other():i32{return 18;}'})
+        source=self.module_fixture({'main.agni':'module app; import facade::read; fn main():i32{return read();}',
+            'facade.agni':'module facade; pub import left::read; pub import right::other;',
+            'left.agni':'module left; pub fn read():i32{return 24;}',
+            'right.agni':'module right; pub fn other():i32{return 18;}'})
         output=source.parent/('keys.exe' if os.name=='nt' else 'keys')
         timings=source.parent/'timings.json'
         def build(expected):
@@ -32196,27 +32196,27 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             counters=json.loads(timings.read_text())['counters']
             return counters['cgus_built'],counters['cgus_reused']
         self.assertEqual(build(24),(2,0))
-        (source.parent/'left.cx').write_text('module left; pub fn read():i32{return 25;}')
+        (source.parent/'left.agni').write_text('module left; pub fn read():i32{return 25;}')
         self.assertEqual(build(25),(1,1))  # left only
-        (source.parent/'right.cx').write_text('module right; pub fn other(x:i32):i32{return x;}')
+        (source.parent/'right.agni').write_text('module right; pub fn other(x:i32):i32{return x;}')
         self.assertEqual(build(25),(0,2))  # uncalled right pruned; app and left reused
-        (source.parent/'left.cx').write_text('module left; pub fn read():i32{return 26;} pub fn more(){}')
+        (source.parent/'left.agni').write_text('module left; pub fn read():i32{return 26;} pub fn more(){}')
         self.assertEqual(build(26),(2,0))  # the defining module's interface: app rebuilds too
 
     def test_pub_import_layout_change_rebuilds_importer(self):
         # HX1.7 (D833 RED): the importer reads a field of a struct it names only through a
         # facade's `pub import`; a layout change in the defining module must rekey the importer's
         # CGU, or its stale field offset reads the wrong field (exit 1 instead of 2).
-        source=self.module_fixture({'main.cx':'module app; import facade::Pair; import facade::make; fn main():i32{let p:Pair=make(); return p.b;}',
-            'facade.cx':'module facade; pub import left::Pair; pub import left::make;',
-            'left.cx':'module left; pub struct Pair{pub a:i32; pub b:i32;} pub fn make():Pair{return Pair{a:1,b:2};}'})
+        source=self.module_fixture({'main.agni':'module app; import facade::Pair; import facade::make; fn main():i32{let p:Pair=make(); return p.b;}',
+            'facade.agni':'module facade; pub import left::Pair; pub import left::make;',
+            'left.agni':'module left; pub struct Pair{pub a:i32; pub b:i32;} pub fn make():Pair{return Pair{a:1,b:2};}'})
         output=source.parent/('layout.exe' if os.name=='nt' else 'layout')
         def run():
             report=self.envelope(self.invoke('build',source,'-o',output,'--format','json'))
             self.assertEqual(report['status'],'success',report)
             return subprocess.run([str(output)],timeout=10 * SCALE).returncode
         self.assertEqual(run(),2)
-        (source.parent/'left.cx').write_text('module left; pub struct Pair{pub b:i32; pub a:i32;} pub fn make():Pair{return Pair{a:1,b:2};}')
+        (source.parent/'left.agni').write_text('module left; pub struct Pair{pub b:i32; pub a:i32;} pub fn make():Pair{return Pair{a:1,b:2};}')
         self.assertEqual(run(),2)
 
     def test_pub_import_rebinding_rekeys_importers(self):
@@ -32224,9 +32224,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # they name it by symbol import (`import facade::pick;`) or by qualification.
         for main in ('module app; import facade::pick; fn main():i32{return pick();}',
                      'module app; import facade; fn main():i32{return facade::pick();}'):
-            source=self.module_fixture({'main.cx':main,
-                'facade.cx':'module facade; pub import left::one as pick;',
-                'left.cx':'module left; pub fn one():i32{return 1;} pub fn two():i32{return 2;}'})
+            source=self.module_fixture({'main.agni':main,
+                'facade.agni':'module facade; pub import left::one as pick;',
+                'left.agni':'module left; pub fn one():i32{return 1;} pub fn two():i32{return 2;}'})
             output=source.parent/('rebind.exe' if os.name=='nt' else 'rebind')
             timings=source.parent/'timings.json'
             def build(expected):
@@ -32234,30 +32234,30 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 self.assertEqual(report['status'],'success',report)
                 self.assertEqual(subprocess.run([str(output)],timeout=10 * SCALE).returncode,expected)
             build(1)
-            (source.parent/'facade.cx').write_text('module facade; pub import left::two as pick;')
+            (source.parent/'facade.agni').write_text('module facade; pub import left::two as pick;')
             build(2)
 
     def test_pub_import_interface_by_qualification(self):
         # R5.3d fix: a re-exported interface named `facade::Score` in a bound and in an impl.
-        source=self.module_fixture({'main.cx':'''module app; import facade;
+        source=self.module_fixture({'main.agni':'''module app; import facade;
             struct Points impl facade::Score { n: i32; }
             fn Points.score(self: &Points): i32 { return self.n; }
             fn best<T: facade::Score>(v: &T): i32 { return v.score(); }
             fn main(): i32 { let p = Points { n: 7 }; return best(&p) - 7; }''',
-            'facade.cx':'module facade; pub import left::Score;',
-            'left.cx':'module left; pub interface Score { fn score(self: &Self): i32; }'})
+            'facade.agni':'module facade; pub import left::Score;',
+            'left.agni':'module left; pub interface Score { fn score(self: &Self): i32; }'})
         output=source.parent/('qual.exe' if os.name=='nt' else 'qual')
         report=self.envelope(self.invoke('build',source,'-o',output,'--format','json'))
         self.assertEqual(report['status'],'success',report)
         self.assertEqual(subprocess.run([str(output)],timeout=10 * SCALE).returncode,0)
 
     def test_v23_symbol_import_identity_and_cache(self):
-        source=self.module_fixture({'main.cx':'''module app;
+        source=self.module_fixture({'main.agni':'''module app;
             import left::Value; import left::read as first; import right::read as second;
             pub fn make():Value{return {n:first()+second()};}
             fn main():i32{return make().n;}''',
-            'left.cx':'module left; pub struct Value{pub n:i32;} pub fn read():i32{return 24;}',
-            'right.cx':'module right; pub fn read():i32{return 18;}'})
+            'left.agni':'module left; pub struct Value{pub n:i32;} pub fn read():i32{return 24;}',
+            'right.agni':'module right; pub fn read():i32{return 18;}'})
         output=source.parent/('identity.exe' if os.name=='nt' else 'identity')
         timings=source.parent/'timings.json'
         cache_root=source.parent/'compiler-cache'
@@ -32274,7 +32274,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertTrue(build(42)['cache_hit'])
         source.write_text(source.read_text().replace('as first','as renamed').replace('first()','renamed()'))
         self.assertFalse(build(42)['cache_hit'])
-        (source.parent/'right.cx').write_text('module right; pub fn read():i32{return 19;}')
+        (source.parent/'right.agni').write_text('module right; pub fn read():i32{return 19;}')
         self.assertFalse(build(43)['cache_hit'])
         self.assertEqual(len({item['public_interface_fingerprint'] for item in snapshots}),1)
         self.assertNotEqual(snapshots[0]['source_fingerprint'],snapshots[2]['source_fingerprint'])
@@ -32308,12 +32308,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         for ignored in ("99999999999999999999","4096x"):
             self.assertEqual(self.envelope(self.invoke_limited(ignored,"check",over,"--format","json"))["status"],"success")
         # A directory named like a source is refused with a usage diagnostic, not an I/O error.
-        folder=self.fixture("module unused; fn main(){}").parent/"folder.cx"
+        folder=self.fixture("module unused; fn main(){}").parent/"folder.agni"
         folder.mkdir()
         data=self.envelope(self.invoke("check",folder,"--format","json"))
         self.assertEqual([d["code"] for d in data["diagnostics"]],["E0005"],data)
         # An oversized import is reported at the importing declaration.
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module dep;\n"+padding})
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module dep;\n"+padding})
         data=self.envelope(self.invoke_limited(limit,"check",source,"--format","json"))
         self.assertEqual(data["diagnostics"][0]["code"],"E0002",data)
         self.assertIn("per-file source limit of %d bytes"%limit,data["diagnostics"][0]["message"])
@@ -32321,37 +32321,37 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # An import resolving to a directory is not a module. Not a regression guard: the base
         # before bounded reads already reported E0110 here (is_regular_file check); kept as a
         # contract check.
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main(){}"})
-        (source.parent/"dep.cx").mkdir()
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main(){}"})
+        (source.parent/"dep.agni").mkdir()
         self.assertEqual(self.envelope(self.invoke("check",source,"--format","json"))["diagnostics"][0]["code"],"E0110")
 
     def test_program_size_is_not_capped(self):
         """No module-count, total-source or import-depth cap (the prototype refused > 128
         modules, > 16 MiB of source and import chains deeper than 64 with E0002)."""
         # 300 modules imported by the entry (old cap: 128).
-        files={"main.cx":"module app;\n"+"".join("import m%d;\n"%i for i in range(300))+
+        files={"main.agni":"module app;\n"+"".join("import m%d;\n"%i for i in range(300))+
                "fn main(){"+"".join("discard m%d::v();"%i for i in range(300))+"}"}
-        files.update({"m%d.cx"%i:"module m%d; pub fn v():i32{return 1;}"%i for i in range(300)})
+        files.update({"m%d.agni"%i:"module m%d; pub fn v():i32{return 1;}"%i for i in range(300)})
         source=self.module_fixture(files)
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["status"],"success",data)
         # A 100-module import chain (> the old depth cap of 64, < the old count cap of 128): the
         # loader walks it without native recursion.
-        files={"main.cx":"module app; import c0; fn main():i32{return c0::v();}"}
-        files.update({"c%d.cx"%i:"module c%d; import c%d; pub fn v():i32{return c%d::v()+1;}"%(i,i+1,i+1) for i in range(99)})
-        files["c99.cx"]="module c99; pub fn v():i32{return 0;}"
+        files={"main.agni":"module app; import c0; fn main():i32{return c0::v();}"}
+        files.update({"c%d.agni"%i:"module c%d; import c%d; pub fn v():i32{return c%d::v()+1;}"%(i,i+1,i+1) for i in range(99)})
+        files["c99.agni"]="module c99; pub fn v():i32{return 0;}"
         source=self.module_fixture(files)
         self.assertEqual(self.envelope(self.invoke("check",source,"--format","json"))["status"],"success")
         # 20 MiB of source over 5 files of ~4 MiB each (old total cap: 16 MiB).
         padding="//"+"x"*(4*1024*1024-64)+"\n"
-        files={"main.cx":"module app;\n"+"".join("import p%d;\n"%i for i in range(5))+"fn main(){}\n"}
-        files.update({"p%d.cx"%i:"module p%d;\n"%i+padding for i in range(5)})
+        files={"main.agni":"module app;\n"+"".join("import p%d;\n"%i for i in range(5))+"fn main(){}\n"}
+        files.update({"p%d.agni"%i:"module p%d;\n"%i+padding for i in range(5)})
         source=self.module_fixture(files)
         self.assertEqual(self.envelope(self.invoke("check",source,"--format","json"))["status"],"success")
         # One 5 MiB file, no override (old per-file cap: 4 MiB), as entry and as an import.
         big="//"+"x"*(5*1024*1024)+"\n"
-        source=self.module_fixture({"main.cx":"module app; import big; fn main(){}\n"+big,
-                                    "big.cx":"module big;\n"+big})
+        source=self.module_fixture({"main.agni":"module app; import big; fn main(){}\n"+big,
+                                    "big.agni":"module big;\n"+big})
         self.assertEqual(self.envelope(self.invoke("check",source,"--format","json"))["status"],"success")
 
     def test_link_response_file(self):
@@ -32359,9 +32359,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         build under a deep cache path pass Windows' 32767-character command-line limit (E9000
         "cannot launch"); a line over 30000 characters goes to staging/link.rsp instead."""
         # 301 modules: 302 objects under a cache root deep enough that the plain line would not fit.
-        files={"main.cx":"module app;\n"+"".join("import m%d;\n"%i for i in range(301))+
+        files={"main.agni":"module app;\n"+"".join("import m%d;\n"%i for i in range(301))+
                "fn main():i32{return "+"+".join("m%d::v()"%i for i in range(301))+";}"}
-        files.update({"m%d.cx"%i:"module m%d; pub fn v():i32{return %d;}"%(i,i%2) for i in range(301)})
+        files.update({"m%d.agni"%i:"module m%d; pub fn v():i32{return %d;}"%(i,i%2) for i in range(301)})
         source=self.module_fixture(files)
         cache=source.parent/"cache-root-deep-enough-for-a-long-link-line"/"another-level-of-depth"
         executable=source.parent/("program.exe" if os.name=="nt" else "program")
@@ -32385,8 +32385,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # Forced (threshold 0) through paths the response-file tokenizer must read back intact:
         # spaces everywhere; on POSIX also a double quote, a backslash and a single quote.
         odd="dir with spaces"+("" if os.name=="nt" else " q\"uote back\\slash it's")
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main():i32{return dep::v();}",
-                                    "dep.cx":"module dep; pub fn v():i32{return 42;}"})
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v();}",
+                                    "dep.agni":"module dep; pub fn v():i32{return 42;}"})
         folder=source.parent/odd
         folder.mkdir()
         executable=folder/("out program.exe" if os.name=="nt" else "out program")
@@ -32411,8 +32411,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             name.encode(locale.getpreferredencoding(False))
         except UnicodeError:
             return
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main():i32{return dep::v();}",
-                                    "dep.cx":"module dep; pub fn v():i32{return 42;}"})
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v();}",
+                                    "dep.agni":"module dep; pub fn v():i32{return 42;}"})
         folder=source.parent/name
         folder.mkdir()
         executable=folder/("out.exe" if os.name=="nt" else "out")
@@ -32437,8 +32437,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         body+="//"+"x"*(200000-len(body.encode())-3)+"\n"
         self.assertEqual(len(body.encode()),200000)
         expected=sum(i.bit_length() for i in (count-1,count//2,count//3,1,count//5))
-        source=self.module_fixture({"main.cx":"module app; import big; fn main():i32{return big::total();}",
-                                    "big.cx":body})
+        source=self.module_fixture({"main.agni":"module app; import big; fn main():i32{return big::total();}",
+                                    "big.agni":body})
         counts=[]
         for flags in ([],["--release"]):
             timing=source.parent/("timings%d.json"%len(flags))
@@ -32463,37 +32463,37 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # The system temp dir, not the work dir: some mounts (WSL drvfs) cannot hold FIFOs.
         with tempfile.TemporaryDirectory() as temporary:
             folder=Path(temporary)
-            fifo=folder/"pipe.cx"
+            fifo=folder/"pipe.agni"
             os.mkfifo(fifo)
             # Opening a FIFO for reading blocks until a writer appears; the compiler must refuse it.
             data=self.envelope(self.invoke("check",fifo,"--format","json"))
             self.assertEqual([d["code"] for d in data["diagnostics"]],["E0005"],data)
-            source=folder/"main.cx"
+            source=folder/"main.agni"
             source.write_text("module app; import dep; fn main(){}",encoding="utf-8")
-            os.mkfifo(folder/"dep.cx")
+            os.mkfifo(folder/"dep.agni")
             # Not a regression guard: the base already refused a FIFO import with E0110 (its
             # is_regular_file check). The entry-file FIFO above is the guard.
             self.assertEqual(self.envelope(self.invoke("check",source,"--format","json"))["diagnostics"][0]["code"],"E0110")
 
     def test_symbol_import_missing_modules_and_cycles(self):
-        cases=[({'dep.cx':'module wrong; pub struct Value{}'}, 'import dep::Value;', 'E0112'),
-               ({'dep.cx':'module dep; import app::value; pub struct Value{}'}, 'import dep::Value;', 'E0901'),
-               ({'dep.cx':'module dep; pub struct Value{}'}, 'import dep::;', 'E0003')]
+        cases=[({'dep.agni':'module wrong; pub struct Value{}'}, 'import dep::Value;', 'E0112'),
+               ({'dep.agni':'module dep; import app::value; pub struct Value{}'}, 'import dep::Value;', 'E0901'),
+               ({'dep.agni':'module dep; pub struct Value{}'}, 'import dep::;', 'E0003')]
         for extra,imports,code in cases:
-            source=self.module_fixture({'main.cx':f'module app; {imports} pub const value:i32=1; fn main(){{}}',**extra})
+            source=self.module_fixture({'main.agni':f'module app; {imports} pub const value:i32=1; fn main(){{}}',**extra})
             data=self.envelope(self.invoke('check',source,'--format','json'))
             self.assertEqual(data['diagnostics'][0]['code'],code,data)
 
     def test_symbol_import_on_case_folding_mount(self):
-        # PF1.d (P-010): `import kit::Span` probes `kit/Span.cx`; a case-folding filesystem
-        # finds `kit/span.cx` there, which must not count (the facade `kit.cx` re-exports Span).
+        # PF1.d (P-010): `import kit::Span` probes `kit/Span.agni`; a case-folding filesystem
+        # finds `kit/span.agni` there, which must not count (the facade `kit.agni` re-exports Span).
         # Linux used to skip the exact-case check: WSL DrvFs `/mnt/c` hit E0112.
         roots=[Path(tempfile.gettempdir())]
         if sys.platform.startswith('linux'):
             roots+=[Path(p) for p in (os.environ.get('CRUX_CASEFOLD_DIR',''),'/mnt/c/Windows/Temp') if p]
-        files={'main.cx':'module app; import kit::Span; fn main():i32{let s=Span{width:5}; return s.width-5;}',
-               'kit.cx':'module kit; pub import kit::span::Span;',
-               'kit/span.cx':'module kit::span; pub struct Span{pub width:i32;}'}
+        files={'main.agni':'module app; import kit::Span; fn main():i32{let s=Span{width:5}; return s.width-5;}',
+               'kit.agni':'module kit; pub import kit::span::Span;',
+               'kit/span.agni':'module kit::span; pub struct Span{pub width:i32;}'}
         ran=0
         for root in roots:
             try:
@@ -32501,13 +32501,13 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             except OSError:
                 continue
             try:
-                (folder/'probe.cx').write_text('',encoding='utf-8')
-                if not (folder/'PROBE.cx').exists():
+                (folder/'probe.agni').write_text('',encoding='utf-8')
+                if not (folder/'PROBE.agni').exists():
                     continue  # case-sensitive here: nothing to prove
                 for name,text in files.items():
                     (folder/name).parent.mkdir(parents=True,exist_ok=True)
                     (folder/name).write_text(text,encoding='utf-8')
-                data=self.envelope(self.invoke('check',folder/'main.cx','--format','json'))
+                data=self.envelope(self.invoke('check',folder/'main.agni','--format','json'))
                 self.assertEqual(data['diagnostics'],[],data)
                 ran+=1
             finally:
@@ -32523,10 +32523,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         folder=Path(tempfile.mkdtemp(prefix='crux-x-dir-'))
         try:
             (folder/'kit').mkdir()
-            (folder/'kit/span.cx').write_text('module kit::span; pub fn width():i32{return 5;}',encoding='utf-8')
-            (folder/'main.cx').write_text('module app; import kit::span; fn main():i32{return span::width()-5;}',encoding='utf-8')
+            (folder/'kit/span.agni').write_text('module kit::span; pub fn width():i32{return 5;}',encoding='utf-8')
+            (folder/'main.agni').write_text('module app; import kit::span; fn main():i32{return span::width()-5;}',encoding='utf-8')
             os.chmod(folder/'kit',0o111)
-            data=self.envelope(self.invoke('check',folder/'main.cx','--format','json'))
+            data=self.envelope(self.invoke('check',folder/'main.agni','--format','json'))
             self.assertEqual(data['diagnostics'],[],data)
         finally:
             os.chmod(folder/'kit',0o755)
@@ -32802,14 +32802,14 @@ fn main(): i32 {
         self.reject('module app;\nconst fn w<T>(): u32 { return 1; }\nfn main() { let a: u8[w()] = [0; 1]; }',
                     'E0102')
         # Rhift shape: the layout type + generic const fn live in another module.
-        self.import_program({'main.cx':'''module app;
+        self.import_program({'main.agni':'''module app;
 import api;
 struct Vertex { pub pos: f32[3]; pub color: u32; }
 const LAYOUT: api::VertexLayout = api::VertexLayout.of<Vertex>();
 fn main(): i32 {
     if (LAYOUT.stride != 16) { return 1; }
     return LAYOUT.align as i32 + 38;
-}''','api.cx':'''module api;
+}''','api.agni':'''module api;
 import std::memory;
 pub struct VertexLayout { pub stride: u32; pub align: u32; }
 pub const fn VertexLayout.of<T>(): VertexLayout {
@@ -32895,28 +32895,28 @@ pub const fn VertexLayout.of<T>(): VertexLayout {
         self.assertEqual(data['diagnostics'][0]['code'],'E0102',data)
 
     def test_target_conditional_import_aliases(self):
-        self.import_program({'main.cx':'''module app;
+        self.import_program({'main.agni':'''module app;
             @target::os("windows") import platform::windows as backend;
             @target::os("linux") import platform::posix as backend;
             @target::os("macos") import platform::posix as backend;
             fn main():i32{return backend::value();}''',
-            'platform/windows.cx':'module platform::windows; pub fn value():i32{return 42;}',
-            'platform/posix.cx':'module platform::posix; pub fn value():i32{return 42;}'})
+            'platform/windows.agni':'module platform::windows; pub fn value():i32{return 42;}',
+            'platform/posix.agni':'module platform::posix; pub fn value():i32{return 42;}'})
         for target in ('windows-x64','linux-x64','macos-arm64'):
             chosen='win' if target.startswith('windows') else 'posix'
             inactive='posix' if chosen=='win' else 'win'
-            source=self.module_fixture({'main.cx':f'''module app;
+            source=self.module_fixture({'main.agni':f'''module app;
                 @target::os("windows") import win::value as selected;
                 @target::family("posix") import posix::value as selected;
-                fn check(){{let n:i32=selected();}}''',f'{chosen}.cx':f'module {chosen}; pub fn value():i32{{return 42;}}',
-                f'{inactive}.cx':'deliberately invalid SDK source'})
+                fn check(){{let n:i32=selected();}}''',f'{chosen}.agni':f'module {chosen}; pub fn value():i32{{return 42;}}',
+                f'{inactive}.agni':'deliberately invalid SDK source'})
             data=self.envelope(self.invoke('check',source,'--target',target,'--format','json'))
             self.assertEqual(data['status'],'success',data)
 
     def test_target_inactive_declarations_and_globals(self):
         native='windows' if os.name=='nt' else 'linux'
         other='linux' if native=='windows' else 'windows'
-        self.import_program({'main.cx':f'''module app;
+        self.import_program({'main.agni':f'''module app;
             @target::os("{other}") import missing::sdk;
             @target::os("{other}") fn broken(x:Missing):Unknown{{return unavailable;}}
             @target::os("{other}") struct Hidden{{field:Missing;}}
@@ -33201,7 +33201,7 @@ test "unannotated_always_checked" {{
         self.assertEqual(data['diagnostics'][0]['code'],'E0121',data)
 
     def test_r10_opt_level_3_cpu_native_and_pass_timings(self):
-        source = WORK / "r10_o3_native.cx"
+        source = WORK / "r10_o3_native.agni"
         source.write_text(
             "module r10_o3_native;\n"
             "@target::feature(\"sse2\") fn base(): i32 { return 10; }\n"
@@ -33397,7 +33397,7 @@ test "unannotated_always_checked" {{
         # Repeat each shipped signature in an ordinary module. Provenance is
         # checked before any types from its original module need to resolve.
         tested = 0
-        for path in sorted((ROOT / 'stdlib' / 'std').rglob('*.cx')):
+        for path in sorted((ROOT / 'stdlib' / 'std').rglob('*.agni')):
             text = path.read_text(encoding='utf-8')
             for marker in re.finditer(r'^\s*@runtime::builtin\b', text, re.M):
                 declaration = re.match(r'\s*(?:pub(?:\(std\))?\s+)?((?:unsafe\s+)?fn\s+[^;]+;)',
@@ -33417,9 +33417,9 @@ test "unannotated_always_checked" {{
                     'fn main(): i32 { fence(.relaxed); compiler_fence(.relaxed); '
                     'return size_of<u8>() as i32; }', 42)
         self.import_program({
-            'main.cx': 'module app; import local as atomic; fn main(): i32 { '
+            'main.agni': 'module app; import local as atomic; fn main(): i32 { '
                        'atomic::fence(.relaxed); return atomic::size_of<u8>() as i32; }',
-            'local.cx': 'module local; import std::atomic::MemoryOrder; '
+            'local.agni': 'module local; import std::atomic::MemoryOrder; '
                         'pub fn fence(order: MemoryOrder) {} pub fn size_of<T>(): usize { return 42; }',
         })
 
@@ -34625,7 +34625,7 @@ fn main(): i32 {
 }
 """
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.fixture(program, name="cleansing_test.cx")
+        source = self.fixture(program, name="cleansing_test.agni")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 exe = source.parent / f"cleansing_{mode}{EXE}"
@@ -34655,7 +34655,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    return match run() { ok(v) => v, err(_) => 1, };\n"
             "}\n",
-            name="cleansing_minimal.cx",
+            name="cleansing_minimal.agni",
         )
         min_cache = minimal.with_name("min_cache")
         min_exe = minimal.with_name(f"cleansing_minimal{EXE}")
@@ -36833,9 +36833,9 @@ fn main(): i32 {
         self.assertIn("are sealed (only std defines them)", data["diagnostics"][0]["message"])
         # ... while std's own `fn StringView.m` (owner spelled through the same built-in import)
         # maps to the internal owner and is accepted: std::string::view and std::string checked clean.
-        std_string_view = ROOT / "stdlib" / "std" / "string" / "view.cx"
+        std_string_view = ROOT / "stdlib" / "std" / "string" / "view.agni"
         self.assertIn("pub fn StringView.starts_with(", std_string_view.read_text(encoding="utf-8"))
-        std_string = ROOT / "stdlib" / "std" / "string.cx"
+        std_string = ROOT / "stdlib" / "std" / "string.agni"
         self.assertIn("pub fn StringView.to_ascii_lowercase(", std_string.read_text(encoding="utf-8"))
         for root_unit in (std_string_view, std_string):
             data = self.envelope(self.invoke("check", root_unit, "--format", "json"))
@@ -36921,8 +36921,8 @@ fn main(): i32 {
         # InteriorMut stays Share and Atomic.load must run the user's method.
         # The real declarations must keep their roles across snapshot hydration.
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_lang_items_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::memory;
@@ -36968,9 +36968,9 @@ fn main(): i32 {
 
     def test_meta_lang_item_reexports(self):
         files = {
-            'facade.cx': ('module facade; pub import std::meta::Record as Shape; '
+            'facade.agni': ('module facade; pub import std::meta::Record as Shape; '
                           'pub import std::meta::Enum as Cases;'),
-            'main.cx': ('module main; import facade; struct Row { hidden: u8; } enum Kind { a } '
+            'main.agni': ('module main; import facade; struct Row { hidden: u8; } enum Kind { a } '
                         'fn check<R: facade::Shape, E: facade::Cases>() {} '
                         'fn main() { check<Row, Kind>(); }'),
         }
@@ -36978,7 +36978,7 @@ fn main(): i32 {
         self.assertEqual(data['diagnostics'], [], data)
         for name in ('Shape', 'Cases'):
             with self.subTest(alias=name):
-                files['main.cx'] = (f'module main; import facade; struct Fake impl facade::{name} {{}} '
+                files['main.agni'] = (f'module main; import facade; struct Fake impl facade::{name} {{}} '
                                     'fn main() {}')
                 data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
                 self.assertTrue(any(d['code'] == 'E0102' and 'cannot be implemented' in d['message']
@@ -36990,8 +36990,8 @@ fn main(): i32 {
 
     def test_meta_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_meta_roles_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::meta as m;
@@ -37074,7 +37074,7 @@ fn main() {
 
     def test_reflect_lang_item_reexports(self):
         files = {
-            'facade.cx': """
+            'facade.agni': """
 module facade;
 pub import std::reflect::info as describe;
 pub import std::reflect::fields as members;
@@ -37082,7 +37082,7 @@ pub import std::reflect::type_annotation as on_type;
 pub import std::reflect::variant_annotation as on_case;
 @meta::annotation("struct", "field", "variant") pub struct Tag { pub points: i32; }
 """,
-            'main.cx': """
+            'main.agni': """
 module main;
 import facade as r;
 @r::Tag { points: 10 }
@@ -37110,8 +37110,8 @@ fn main(): i32 {
 
     def test_reflect_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_reflect_roles_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         prefix = """
 module main;
 import std::reflect::info as describe;
@@ -37147,7 +37147,7 @@ fn main(): i32 {
                 with self.subTest(snapshot=mode, call=call):
                     source = (prefix + 'fn main() { let s = describe<Row>(); var fields = members<Row>(); '
                               'if let f = fields.next() { discard ' + call + '; } }')
-                    self.reject(source, code, env={**env, 'CLYNX_STD_SNAPSHOT': mode})
+                    self.reject(source, code, env={**env, 'AGNI_STD_SNAPSHOT': mode})
 
     def test_range_and_flag_lang_item_twins(self):
         for name in ('Range', 'RangeInclusive'):
@@ -37160,8 +37160,8 @@ fn main(): i32 {
 
     def test_range_and_flag_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_ranges_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::ops::Range as Span;
@@ -37200,20 +37200,20 @@ fn main(): i32 {
         facade = ('module facade; pub import std::math::linalg::Vec3A as V; '
                   'pub import std::math::linalg::Mat3 as M; pub import std::test::Bencher as Batch;')
         head = 'module main; import facade; bench "count" (b: &mut facade::Batch) {} fn main() {}'
-        files = {'facade.cx': facade, 'main.cx': head}
+        files = {'facade.agni': facade, 'main.agni': head}
         data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
         self.assertEqual(data['diagnostics'], [], data)
         for name, advice in [('V', 'Vec3A.to_vec3()'), ('M', 'use Mat4')]:
             with self.subTest(alias=name):
-                files['main.cx'] = head + f' @layout::gpu("std430") c struct U {{ m: facade::{name}; }}'
+                files['main.agni'] = head + f' @layout::gpu("std430") c struct U {{ m: facade::{name}; }}'
                 data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
                 self.assertTrue(any(d['code'] == 'E0841' and advice in d['message']
                                     for d in data['diagnostics']), data)
 
     def test_c_struct_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_c_structs_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::memory;
@@ -37232,12 +37232,12 @@ fn main(): i32 {
             for name, advice in [('V', 'Vec3A.to_vec3()'), ('M', 'use Mat4')]:
                 with self.subTest(snapshot=mode, alias=name):
                     source = program + f'@layout::gpu("std430") c struct U {{ m: {name}; }}'
-                    data = self.reject(source, 'E0841', env={**env, 'CLYNX_STD_SNAPSHOT': mode})
+                    data = self.reject(source, 'E0841', env={**env, 'AGNI_STD_SNAPSHOT': mode})
                     self.assertIn(advice, data['diagnostics'][0]['message'])
 
     def test_string_view_lang_item(self):
         # D780 / sv-std2d: StringView is the leaf's `ref struct`, marked `@runtime::lang_item`.
-        leaf = ROOT / "stdlib" / "std" / "string" / "view.cx"
+        leaf = ROOT / "stdlib" / "std" / "string" / "view.agni"
         self.assertIn('@runtime::lang_item("StringView")\npub ref struct StringView impl Text {',
                       leaf.read_text(encoding="utf-8").replace("\r\n", "\n"))
         data = self.envelope(self.invoke("check", leaf, "--format", "json"))
@@ -38619,17 +38619,17 @@ fn main(): i32 {
             }
 
             fn main(): i32 {
-                let p = PathView.posix("src/fmt/main.cx");
+                let p = PathView.posix("src/fmt/main.agni");
                 if let parent = p.parent() {
-                    let lib = parent.join("lib.cx");
-                    if (!same(lib.as_bytes(), "src/fmt/lib.cx")) {
+                    let lib = parent.join("lib.agni");
+                    if (!same(lib.as_bytes(), "src/fmt/lib.agni")) {
                         return 1;
                     }
                     var q = parent.to_path();
                     q.push("x");
                     q.push(lib.view().file_name() ?? PathView.posix(""));
                     let r = PathView.posix("y").join(move q);
-                    if (!same(r.as_bytes(), "y/src/fmt/x/lib.cx")) {
+                    if (!same(r.as_bytes(), "y/src/fmt/x/lib.agni")) {
                         return 2;
                     }
                 } else {
@@ -41562,7 +41562,7 @@ fn main(): i32 {
         }
         for name, (text, hooks) in programs.items():
             with self.subTest(program=name):
-                source = WORK / f"{name}.cx"
+                source = WORK / f"{name}.agni"
                 source.write_text(text)
                 executable = WORK / (name + (".exe" if os.name == "nt" else ""))
                 result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
@@ -42337,7 +42337,7 @@ fn main(): i32 {
                 self.native(program, 42, mode=mode)
 
     def test_std_string_ergonomics(self):
-        # StringView leaf `is_empty` works with ZERO imports (view.cx stays a leaf).
+        # StringView leaf `is_empty` works with ZERO imports (view.agni stays a leaf).
         self.native(
             'module main; fn main(): i32 { if (!"".is_empty() || "x".is_empty()) { return 1; } return 42; }',
             42,
@@ -42437,10 +42437,10 @@ fn main(): i32 {
             if let p = "abc".strip_prefix("") {
                 if (p != "abc") { return 23; }
             } else { return 24; }
-            if let sfx = "file\\u{E9}.cx".strip_suffix(".cx") {
+            if let sfx = "file\\u{E9}.agni".strip_suffix(".agni") {
                 if (sfx != "file\\u{E9}") { return 25; }
             } else { return 26; }
-            if ("file.cx".strip_suffix(".rs") != null) { return 27; }
+            if ("file.agni".strip_suffix(".rs") != null) { return 27; }
 
             // 4. contains / rfind / split_once / rsplit_once
             if (!"hello world".contains("wor") || "hello".contains("xyz") || !"".contains("")) { return 30; }
@@ -43426,8 +43426,8 @@ fn main(): i32 {
 }
 """
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_simd_'))
-        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
-               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
+               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
         self.reject('module main; struct Simd {} fn f(x: Simd<f32, 4>) {} fn main() {}', 'E0102')
         self.reject('module main; struct f32x4 { x: f32; } '
@@ -43440,7 +43440,7 @@ fn main(): i32 {
         rows = [('f32x4', 'splat'), ('u32', 'from_be'), ('char', 'from_u32'),
                 ('Slice', 'from_raw_parts'), ('SliceMut', 'from_raw_parts_split'),
                 ('SV', 'from_utf8_unchecked')]
-        files = {f'{name}.cx': f'module {name}; pub fn {member}(n: i32): i32 {{ return n; }}'
+        files = {f'{name}.agni': f'module {name}; pub fn {member}(n: i32): i32 {{ return n; }}'
                  for name, member in rows}
         for symbol in (False, True):
             with self.subTest(symbol=symbol):
@@ -43450,7 +43450,7 @@ fn main(): i32 {
                     imports.append(f'import {path if symbol else name} as hw{i};')
                     alias = f'hw{i}' if symbol else f'hw{i}::{member}'
                     calls.append(f'if ({path}(42) != 42 || {alias}(7) != 7) {{ return 1; }}')
-                files['main.cx'] = ('module main; import std::string::StringView as SV; ' +
+                files['main.agni'] = ('module main; import std::string::StringView as SV; ' +
                                     ' '.join(imports) + ' fn main(): i32 { ' + ' '.join(calls) +
                                     ' let v: f32x4 = f32x4.splat(42.0); return v[0] as i32; }')
                 self.import_program(files)
@@ -43475,12 +43475,12 @@ fn main(): i32 {
 
     def test_simd_import_shadowing(self):
         files = {
-            'types.cx': ('module types; pub struct Box<T, const N: usize> { pub lane: T; } '
+            'types.agni': ('module types; pub struct Box<T, const N: usize> { pub lane: T; } '
                          'pub struct Scalar { pub x: i32; } '
                          'pub fn Scalar.splat(x: i32): Self { return { x: x }; }'),
-            'facade.cx': ('module facade; pub import types::Box as Simd; '
+            'facade.agni': ('module facade; pub import types::Box as Simd; '
                           'pub import types::Scalar as f32x4;'),
-            'main.cx': ('module main; import facade as simd; import facade::Simd; '
+            'main.agni': ('module main; import facade as simd; import facade::Simd; '
                         'import facade::f32x4; fn main(): i32 { let a: Simd<bool, 4> = { lane: true }; '
                         'let b: simd::Simd<bool, 4> = a; let c: f32x4 = f32x4.splat(42); '
                         'if (b.lane) { return c.x; } return 0; }'),
@@ -43489,10 +43489,10 @@ fn main(): i32 {
             return self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
         self.assertEqual(check()['diagnostics'], [])
         for declaration, code in [('', 'E0100'), ('struct Simd<T, const N: usize> { lane: T; }', 'E0111')]:
-            files['facade.cx'] = 'module facade; ' + declaration
-            files['main.cx'] = 'module main; import facade as simd; fn f(x: simd::Simd<i32, 4>) {} fn main() {}'
+            files['facade.agni'] = 'module facade; ' + declaration
+            files['main.agni'] = 'module main; import facade as simd; fn f(x: simd::Simd<i32, 4>) {} fn main() {}'
             self.assertIn(code, [d['code'] for d in check()['diagnostics']])
-        files['main.cx'] = ('module main; import types::Box as Simd; import types::Scalar as Simd; '
+        files['main.agni'] = ('module main; import types::Box as Simd; import types::Scalar as Simd; '
                             'fn main() {}')
         self.assertIn('E0101', [d['code'] for d in check()['diagnostics']])
 
@@ -43505,9 +43505,9 @@ fn main(): i32 {
                                      ('import simd::{Simd as Custom};', 'Custom')]:
                 with self.subTest(home=home, statement=statement):
                     files = {
-                        'storage.cx': 'module storage; ' + declaration,
-                        'simd.cx': home,
-                        'main.cx': (f'module main; {statement} '
+                        'storage.agni': 'module storage; ' + declaration,
+                        'simd.agni': home,
+                        'main.agni': (f'module main; {statement} '
                                     f'fn f(v: simd::Simd<bool, 4>): {alias}<bool, 4> {{ return v; }} '
                                     f'fn g<T: Copy>(v: {alias}<T, 4>): simd::Simd<T, 4> {{ return v; }} '
                                     'fn main() { let v: simd::Simd<bool, 4> = { lane: true }; '
@@ -43516,8 +43516,8 @@ fn main(): i32 {
                     data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
                     self.assertEqual(data['diagnostics'], [], data)
         # Explicit imports do not make unrelated names available.
-        files = {'simd.cx': 'module simd; pub struct Other {}',
-                 'main.cx': 'module main; import simd::Simd as Custom; fn main() {}'}
+        files = {'simd.agni': 'module simd; pub struct Other {}',
+                 'main.agni': 'module main; import simd::Simd as Custom; fn main() {}'}
         data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
         self.assertIn('E0110', [d['code'] for d in data['diagnostics']], data)
 
@@ -43970,8 +43970,8 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # A module alias selects the generated table. Its nominal operands
         # still follow the declaration through a public symbol re-export.
         files = {
-            'facade.cx': 'module facade; pub import std::arch::x86_64::M128 as Register;',
-            'main.cx': ('module main; import std::arch::x86_64 as hw; import facade; '
+            'facade.agni': 'module facade; pub import std::arch::x86_64::M128 as Register;',
+            'main.agni': ('module main; import std::arch::x86_64 as hw; import facade; '
                         'fn add(a: facade::Register): facade::Register { return hw::_mm_add_ps(a, a); } '
                         'fn main() {}'),
         }
@@ -43980,19 +43980,19 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             return self.envelope(result)['diagnostics']
         self.assertEqual(check('linux-x64'), [])
         self.assertIn('E0802', [d['code'] for d in check('linux-arm64')])
-        files['main.cx'] = ('module main; import std::arch::x86_64 as hw; '
+        files['main.agni'] = ('module main; import std::arch::x86_64 as hw; '
                             'fn read(p: f32*) { discard hw::_mm_loadu_ps(p); } fn main() {}')
         self.assertIn('E0830', [d['code'] for d in check('linux-x64')])
 
         # Both spellings are ordinary user functions even when the real
         # modules are loaded, including a re-export of a local function.
         files = {
-            'x86_64.cx': ('module x86_64; pub distinct M128: f32x4; '
+            'x86_64.agni': ('module x86_64; pub distinct M128: f32x4; '
                           'pub fn _mm_add_ps(a: M128, b: M128): M128 { return a; }'),
-            'aarch64.cx': ('module aarch64; '
+            'aarch64.agni': ('module aarch64; '
                            'pub fn vaddq_f32(a: f32x4, b: f32x4): f32x4 { return a; }'),
-            'facade.cx': 'module facade; pub import x86_64::_mm_add_ps as add;',
-            'main.cx': ('module main; import x86_64; import aarch64; import facade; '
+            'facade.agni': 'module facade; pub import x86_64::_mm_add_ps as add;',
+            'main.agni': ('module main; import x86_64; import aarch64; import facade; '
                         'import std::arch::x86_64 as hw; import std::arch::aarch64 as neon; '
                         'fn f(a: x86_64::M128, v: f32x4) { discard facade::add(a, a); '
                         'discard x86_64::_mm_add_ps(a, a); discard aarch64::vaddq_f32(v, v); } '
@@ -44000,9 +44000,9 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         }
         self.assertEqual(check('linux-x64'), [])
         self.assertEqual(check('linux-arm64'), [])
-        files['main.cx'] = files['main.cx'].replace('discard facade::add', 'discard hw::_mm_add_ps')
+        files['main.agni'] = files['main.agni'].replace('discard facade::add', 'discard hw::_mm_add_ps')
         self.assertIn('E0102', [d['code'] for d in check('linux-x64')])
-        files['main.cx'] = ('module main; import x86_64 as hw; import std::arch::x86_64 as hw; '
+        files['main.agni'] = ('module main; import x86_64 as hw; import std::arch::x86_64 as hw; '
                             'fn main() {}')
         self.assertIn('E0101', [d['code'] for d in check('linux-x64')])
         for arch in ('x86_64', 'aarch64'):
@@ -44013,7 +44013,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 ('linux-x64', 'x86_64', 'hw::M128', '_mm_add_ps', '_mm_sqrt_ps'),
                 ('linux-arm64', 'aarch64', 'f32x4', 'vaddq_f32', 'vabsq_f32')]:
             root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_arch_'))
-            env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0',
+            env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0',
                    'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
             program = (f'module main; import std::arch::{arch} as hw; '
                        f'fn add(v: {vector}): {vector} {{ return hw::{op}(v, v); }} fn main() {{}}')
@@ -44021,7 +44021,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 with self.subTest(target=target, snapshot=mode, hit=hit):
                     source = self.fixture(program)
                     timings = source.parent / 'timings.json'
-                    env['CLYNX_STD_SNAPSHOT'] = mode
+                    env['AGNI_STD_SNAPSHOT'] = mode
                     result = self.invoke('check', source, '--target', target, '--timings', timings, env=env)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads(timings.read_text())['counters']['std_snapshot_hit'], hit)
@@ -44649,7 +44649,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # module or `m::NAME`), folded before layouts with the literal's range rules, O0 + O2.
         # Old compilers: E0802 "named constants are not supported yet".
         source=self.module_fixture({
-            'main.cx':('module main; import std::memory; import data as d;'
+            'main.agni':('module main; import std::memory; import data as d;'
                        'const PAGE: usize = 64;'
                        '@layout::align(PAGE) struct A{x:u8;}'
                        'c union U{a:u8; @layout::align(d::LINE) b:u16;}'
@@ -44658,7 +44658,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                        'static_assert(memory::offset_of<G<u8>>(.v)==0 && memory::align_of<G<u8>>()==64,"g");'
                        'fn main():i32{ var xs:A[2]=[A{x:1},A{x:2}];'
                        ' if(xs[1].x!=2||memory::size_of<A[2]>()!=128){return 1;} return 42; }'),
-            'data.cx':'module data; pub const LINE: u32 = 32; const HIDDEN: u32 = 8;'})
+            'data.agni':'module data; pub const LINE: u32 = 32; const HIDDEN: u32 = 8;'})
         executable=source.parent/('dc.exe' if os.name=='nt' else 'dc')
         for flags in ([],['--release']):
             with self.subTest(flags=flags):
@@ -44843,7 +44843,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                               text=True,timeout=10*SCALE)
         self.assertNotEqual(failed.returncode,0)
         self.assertNotIn('crux-test-begin 0',failed.stdout)  # the abort ends the run
-        self.assertIn('main.cx:1:',failed.stderr)
+        self.assertIn('main.agni:1:',failed.stderr)
         self.assertIn('P0009: assertion failed: math is broken (add(1,2)==4)',failed.stderr)
         overflow=subprocess.run([str(runner),'--crux-test-run','2'],capture_output=True,
                                 text=True,timeout=10*SCALE)
@@ -44881,10 +44881,10 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # H3.1c: a pub distinct's representation is in the module interface: changing it
         # rebuilds the dependent module and its layout follows.
         source=self.module_fixture({
-            'main.cx':'module app; import std::memory; import data;'
+            'main.agni':'module app; import std::memory; import data;'
                       ' fn main():i32{ return memory::size_of<data::Id>() as i32 + data::make().repr() as i32; }',
-            'data.cx':'module data; pub distinct Id: u32; pub fn make():Id{ return Id.from_repr(30); }'})
-        dependency=source.parent/'data.cx'
+            'data.agni':'module data; pub distinct Id: u32; pub fn make():Id{ return Id.from_repr(30); }'})
+        dependency=source.parent/'data.agni'
         executable=source.parent/('dic.exe' if os.name=='nt' else 'dic')
         def build(expected):
             result=self.invoke('build',source,'-o',executable,'--format','json')
@@ -44902,11 +44902,11 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # changes the fingerprint, rebuilds the dependent module and the offsets follow. Old
         # compilers: E0901 (align had no effect) / an unchanged fingerprint.
         source=self.module_fixture({
-            'main.cx':'module app; import std::memory; import data;'
+            'main.agni':'module app; import std::memory; import data;'
                       ' struct Holder{c:u8;v:data::Value;}'
                       ' fn main():i32{ return memory::offset_of<Holder>(.v) as i32 + memory::size_of<data::Value>() as i32; }',
-            'data.cx':'module data; @layout::align(16) pub struct Value{pub v:u8;}'})
-        dependency=source.parent/'data.cx'
+            'data.agni':'module data; @layout::align(16) pub struct Value{pub v:u8;}'})
+        dependency=source.parent/'data.agni'
         executable=source.parent/('align.exe' if os.name=='nt' else 'align')
         timing=source.parent/'timing.json'
         def build(expected):
@@ -44939,8 +44939,8 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 self.assertEqual(diagnostic['code'],'E0123',data)
                 self.assertEqual(len(diagnostic['related']),1)
                 self.assertIn('no precedence',diagnostic['message'])
-        source=self.module_fixture({'main.cx':'module overlap;@target::family("posix") import a as backend;@target::os("linux") import b as backend;',
-            'a.cx':'module a;','b.cx':'module b;'})
+        source=self.module_fixture({'main.agni':'module overlap;@target::family("posix") import a as backend;@target::os("linux") import b as backend;',
+            'a.agni':'module a;','b.agni':'module b;'})
         data=self.envelope(self.invoke('check',source,'--target','linux-x64','--format','json'))
         self.assertEqual(data['diagnostics'][0]['code'],'E0123',data)
 
@@ -44961,10 +44961,10 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_local_module_execution(self):
         source=self.module_fixture({
-            "main.cx":'module app; import game::math; import game::other as more; fn main():i32{return math::twice(more::value)+math::bias;}',
-            "game/math.cx":'module game::math; import game::shared as common; pub const bias:i32=common::bias; fn helper(x:i32):i32{return x*2;} pub fn twice(x:i32):i32{return helper(x);}',
-            "game/other.cx":'module game::other; import game::shared; pub const value:i32=shared::bias+17; fn helper():i32{return 99;}',
-            "game/shared.cx":'module game::shared; pub const bias:i32=2;',
+            "main.agni":'module app; import game::math; import game::other as more; fn main():i32{return math::twice(more::value)+math::bias;}',
+            "game/math.agni":'module game::math; import game::shared as common; pub const bias:i32=common::bias; fn helper(x:i32):i32{return x*2;} pub fn twice(x:i32):i32{return helper(x);}',
+            "game/other.agni":'module game::other; import game::shared; pub const value:i32=shared::bias+17; fn helper():i32{return 99;}',
+            "game/shared.agni":'module game::shared; pub const bias:i32=2;',
         })
         for release in (False,True):
             executable=source.parent/("module.exe" if os.name=="nt" else "module")
@@ -44972,23 +44972,23 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             result=self.invoke(*args); self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(subprocess.run([str(executable)]).returncode,40)
         # An explicit module root can differ from the entry source directory.
-        nested=source.parent/"entry/main.cx"; nested.parent.mkdir(); nested.write_text(source.read_text())
+        nested=source.parent/"entry/main.agni"; nested.parent.mkdir(); nested.write_text(source.read_text())
         result=self.invoke("check",nested,"--module-root",source.parent,"--format","json")
         self.envelope(result); self.assertEqual(result.returncode,0)
 
     def test_module_diagnostics(self):
         cases=[
-            ({"main.cx":"module app; import dep as main; fn main(){}","dep.cx":"module dep;"},"E0101","main.cx"),
-            ({"main.cx":'module app; import dep; fn main(){let x=dep::hidden;}',"dep.cx":"module dep; const hidden:i32=1;"},"E0111","main.cx"),
-            ({"main.cx":"module app; import missing; fn main(){}"},"E0110","main.cx"),
-            ({"main.cx":'module app; import dep; fn main(){dep::hidden();}',"dep.cx":"module dep; fn hidden(){}"},"E0111","main.cx"),
-            ({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module wrong;"},"E0112","main.cx"),
-            ({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module dep; fn broken(){let x:bool=3;}"},"E0102","dep.cx"),
-            ({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module dep; fn broken(}"},"E0003","dep.cx"),
-            ({"main.cx":"module app; import dep; import dep; fn main(){}","dep.cx":"module dep;"},"E0101","main.cx"),
-            ({"main.cx":"module app; import dep; fn dep(){}","dep.cx":"module dep;"},"E0101","main.cx"),
-            ({"main.cx":"module app; import dep; fn main(){let dep=1; dep.f();}","dep.cx":"module dep; pub fn f(){}"},"E0102","main.cx"),
-            ({"main.cx":"module app; import dep; fn main(){let x=unknown.f();}","dep.cx":"module dep;"},"E0110","main.cx"),
+            ({"main.agni":"module app; import dep as main; fn main(){}","dep.agni":"module dep;"},"E0101","main.agni"),
+            ({"main.agni":'module app; import dep; fn main(){let x=dep::hidden;}',"dep.agni":"module dep; const hidden:i32=1;"},"E0111","main.agni"),
+            ({"main.agni":"module app; import missing; fn main(){}"},"E0110","main.agni"),
+            ({"main.agni":'module app; import dep; fn main(){dep::hidden();}',"dep.agni":"module dep; fn hidden(){}"},"E0111","main.agni"),
+            ({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module wrong;"},"E0112","main.agni"),
+            ({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module dep; fn broken(){let x:bool=3;}"},"E0102","dep.agni"),
+            ({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module dep; fn broken(}"},"E0003","dep.agni"),
+            ({"main.agni":"module app; import dep; import dep; fn main(){}","dep.agni":"module dep;"},"E0101","main.agni"),
+            ({"main.agni":"module app; import dep; fn dep(){}","dep.agni":"module dep;"},"E0101","main.agni"),
+            ({"main.agni":"module app; import dep; fn main(){let dep=1; dep.f();}","dep.agni":"module dep; pub fn f(){}"},"E0102","main.agni"),
+            ({"main.agni":"module app; import dep; fn main(){let x=unknown.f();}","dep.agni":"module dep;"},"E0110","main.agni"),
         ]
         for files,code,file in cases:
             with self.subTest(code=code,files=files):
@@ -44997,28 +44997,28 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 self.assertNotEqual(result.returncode,0)
                 d=data["diagnostics"][0]; self.assertEqual(d["code"],code,data)
                 self.assertEqual(Path(d["primary_span"]["file"]).name,file)
-                if code=="E0102" and file=="dep.cx":
+                if code=="E0102" and file=="dep.agni":
                     text=files[file]; span=d["primary_span"]
                     self.assertEqual(text.encode()[span["start_byte"]:span["end_byte"]],b"3")
                     human=self.invoke("check",source)
-                    self.assertIn(str(source.parent/"dep.cx"),human.stderr)
-        source=self.module_fixture({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module dep; import app;"})
+                    self.assertIn(str(source.parent/"dep.agni"),human.stderr)
+        source=self.module_fixture({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module dep; import app;"})
         data=self.envelope(self.invoke("check",source,"--format","json"))
         self.assertEqual(data["status"],"unsupported")
         self.assertEqual(data["diagnostics"][0]["code"],"E0901")
 
     def test_imported_panic_location(self):
-        source=self.module_fixture({"main.cx":'module app; import dep; fn main(){let x=dep::inc(255);}',"dep.cx":"module dep;\npub fn inc(x:u8):u8 {return x+1;}"})
+        source=self.module_fixture({"main.agni":'module app; import dep; fn main(){let x=dep::inc(255);}',"dep.agni":"module dep;\npub fn inc(x:u8):u8 {return x+1;}"})
         for mode in ([],["--release"]):
             executable=source.parent/("panic.exe" if os.name=="nt" else "panic")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
             self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
             run=subprocess.run([str(executable)],capture_output=True,text=True)
-            self.assertNotEqual(run.returncode,0); self.assertIn("dep.cx:2:",run.stderr); self.assertIn("P0001",run.stderr)
+            self.assertNotEqual(run.returncode,0); self.assertIn("dep.agni:2:",run.stderr); self.assertIn("P0001",run.stderr)
 
     def test_module_cache_and_output_protection(self):
-        source=self.module_fixture({"main.cx":'module app; import dep; fn main():i32{return dep::value();}',"dep.cx":"module dep; pub fn value():i32{return hidden();} fn hidden():i32{return 1;}"})
-        dep=source.parent/"dep.cx"; executable=source.parent/"cache.exe"; timing=source.parent/"timing.json"
+        source=self.module_fixture({"main.agni":'module app; import dep; fn main():i32{return dep::value();}',"dep.agni":"module dep; pub fn value():i32{return hidden();} fn hidden():i32{return 1;}"})
+        dep=source.parent/"dep.agni"; executable=source.parent/"cache.exe"; timing=source.parent/"timing.json"
         def build():
             result=self.invoke("build",source,"-o",executable,"--timings",timing,"--format","json")
             self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
@@ -45169,7 +45169,7 @@ fn main(): i32 {
                 folder=self.fixture("module probe; fn main(){}").parent
                 for name,content in case["files"].items():
                     path=folder/name; path.parent.mkdir(parents=True,exist_ok=True)
-                    path.write_text(adapt_legacy_source(content) if name.endswith((".crn",".cx")) else content,encoding="utf-8")
+                    path.write_text(adapt_legacy_source(content) if name.endswith((".crn",".cx",".agni")) else content,encoding="utf-8")
                 if case["id"] in self.C_INTEROP_IN_LANGUAGE:
                     # H3.1b3 (D704): pure-Crux C-union cases (no C file, no extern C) run against
                     # their expected outcome now; mixed-language support stays unadvertised.
@@ -45190,7 +45190,7 @@ fn main(): i32 {
                     checked=0
                     reached=[]
                     for name in case["files"]:
-                        if name.endswith((".crn",".cx")):
+                        if name.endswith((".crn",".cx",".agni")):
                             checked+=1
                             data=self.envelope(self.invoke("check",folder/name,"--format","json"))
                             codes=[d["code"] for d in data["diagnostics"]]
@@ -45202,7 +45202,7 @@ fn main(): i32 {
                             # every other reached case stays unadvertised (R6a.11 runs them).
                             reached.append(codes[:1])
                             expected=case["expected"]
-                            if expected["status"]=="compile_error" and expected["diagnostic_code"] in self.C_INTEROP_R6A1_CODES and sum(n.endswith((".crn",".cx")) for n in case["files"])==1:
+                            if expected["status"]=="compile_error" and expected["diagnostic_code"] in self.C_INTEROP_R6A1_CODES and sum(n.endswith((".crn",".agni")) for n in case["files"])==1:
                                 self.assertIn(expected["diagnostic_code"],codes,data)
                     self.assertGreater(checked,0,"every C source case must actually be checked")
                     if reached:
@@ -45210,7 +45210,7 @@ fn main(): i32 {
                         continue
                 results.append({"id":case["id"],"minimum_checkpoint":case["minimum_checkpoint"],"status":"unsupported","reason":"entire C extension absent; intended ABI/importer assertions not executed"})
         (REPORT_WORK/"c-interop-seed-results.json").write_text(json.dumps({"schema_version":"0.1","cases":results},indent=2))
-        missing=self.envelope(self.invoke("check",WORK/"missing-again.cx","--format","json"))
+        missing=self.envelope(self.invoke("check",WORK/"missing-again.agni","--format","json"))
         self.assertEqual(missing["diagnostics"][0]["code"],"E9000")
 
     def test_semantic_recovery_per_declaration(self):
@@ -45252,23 +45252,23 @@ fn main(): i32 {
             with self.subTest(phase=phase):
                 self.assertEqual(codes(self.fixture(text)), expected)
         # Loader: each failed import reports; later imports still load.
-        source = self.module_fixture({"main.cx": "module app; import missing_one; import data; "
+        source = self.module_fixture({"main.agni": "module app; import missing_one; import data; "
                                                  "import missing_two; fn main(){}",
-                                      "data.cx": "module data; pub fn answer():i32{return 1;}"})
+                                      "data.agni": "module data; pub fn answer():i32{return 1;}"})
         self.assertEqual(codes(source), ["E0110", "E0110"])
         # An import error recovered from earlier stays ahead of a later unit's E0123 (D202).
-        source = self.module_fixture({"main.cx": "module app; import missing_one; import dep; fn main(){}",
-                                      "dep.cx": 'module dep; @target::family("posix") fn s(){} '
+        source = self.module_fixture({"main.agni": "module app; import missing_one; import dep; fn main(){}",
+                                      "dep.agni": 'module dep; @target::family("posix") fn s(){} '
                                                 '@target::os("linux") fn s(){}'})
         self.assertEqual(codes(source, "--target", "linux-x64"), ["E0110", "E0123"])
         # An imported unit's errors come first (dependency order); the importer's uses of its
         # failed declarations stay silent, its own errors still report.
-        source = self.module_fixture({"main.cx": "module app; import dep; "
+        source = self.module_fixture({"main.agni": "module app; import dep; "
                                                  "fn main(){dep::f(1);} fn g(){let x:bool=1;}",
-                                      "dep.cx": "module dep; pub fn f(x: Missing){}"})
+                                      "dep.agni": "module dep; pub fn f(x: Missing){}"})
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertEqual([d["code"] for d in data["diagnostics"]], ["E0100", "E0102"], data)
-        self.assertTrue(data["diagnostics"][0]["primary_span"]["file"].endswith("dep.cx"), data)
+        self.assertTrue(data["diagnostics"][0]["primary_span"]["file"].endswith("dep.agni"), data)
         # The per-file cutoff (D204) applies to semantic errors too.
         many = self.fixture("module p; " + "".join(f"fn case{i}(){{let x:bool={i};}} " for i in range(40)))
         default = codes(many)
@@ -45300,10 +45300,10 @@ fn main(): i32 {
         data=self.envelope(self.invoke("check",limited,"--format","json"))
         self.assertEqual(data["diagnostics"][-1]["code"],"E0002")
         self.assertLessEqual(len(data["diagnostics"]),33)
-        imported=self.module_fixture({"main.cx":"module app; import dep; fn main(){}","dep.cx":"module dep; fn f(){let x=; let y=;}"})
+        imported=self.module_fixture({"main.agni":"module app; import dep; fn main(){}","dep.agni":"module dep; fn f(){let x=; let y=;}"})
         data=self.envelope(self.invoke("check",imported,"--format","json"))
         self.assertEqual(len(data["diagnostics"]),2)
-        self.assertTrue(all(Path(d["primary_span"]["file"]).name=="dep.cx" for d in data["diagnostics"]))
+        self.assertTrue(all(Path(d["primary_span"]["file"]).name=="dep.agni" for d in data["diagnostics"]))
 
     def test_syntax_recovery_checks_what_parsed(self):
         # R3b.2 (D203, D227): past recovered syntax errors the file still
@@ -46154,7 +46154,7 @@ fn main(): i32 {
         # One final symbol across modules (module qualification never prefixes a C name).
         source = self.fixture("module main;\nimport other;\nextern C fn c_abs(x: c_int): c_int;\n"
                               "fn main() {}\n")
-        (source.parent / "other.cx").write_text(
+        (source.parent / "other.agni").write_text(
             "module other;\nexport C fn c_abs(x: c_int): c_int { return x; }\n")
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertIn("E0611", [d["code"] for d in data["diagnostics"]], data)
@@ -46618,7 +46618,7 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
         self.import_program({
-            'main.cx': '''module app;
+            'main.agni': '''module app;
                 import sizes;
                 import sizes::Count;
                 struct Pair { a: u8[Count]; b: u8[sizes::Count + 1]; }
@@ -46627,7 +46627,7 @@ fn main(): i32 {
                     let q: u16[sizes::Count * Count] = [1, 2, 3, 4];
                     return ((p.a.len() + p.b.len() + q.len()) as i32) * 4 + 6;
                 }''',
-            'sizes.cx': 'module sizes; pub const Count: u64 = 2;'})
+            'sizes.agni': 'module sizes; pub const Count: u64 = 2;'})
         cases = [
             ("const N: usize = 4; fn f(a: u8[N - 5]) {}", "E0501"),
             ("const N: usize = 4; fn f(a: u8[N / 0]) {}", "E0501"),
@@ -46674,9 +46674,9 @@ fn main(): i32 {
                 else:
                     self.reject("module main; " + declarations + " fn main() {}", code,
                                 "unsupported" if code == "E0901" else "error")
-        self.module_fixture({'main.cx': 'module app; import hidden; fn f(a: u8[hidden::H]) {} fn main() {}',
-                             'hidden.cx': 'module hidden; const H: usize = 2;'})
-        data = self.envelope(self.invoke("check", RUN / f"case_{self.count}" / "main.cx",
+        self.module_fixture({'main.agni': 'module app; import hidden; fn f(a: u8[hidden::H]) {} fn main() {}',
+                             'hidden.agni': 'module hidden; const H: usize = 2;'})
+        data = self.envelope(self.invoke("check", RUN / f"case_{self.count}" / "main.agni",
                                          "--format", "json"))
         self.assertIn("E0111", [d["code"] for d in data["diagnostics"]], data)
 
@@ -47202,10 +47202,10 @@ fn main(): i32 {
         self.assertIn("found B (= u8[2])", data["diagnostics"][0]["message"])
         # Modules: pub aliases import like other items; private ones do not.
         files = {
-            "main.cx": "module app; import data; import data::Word; "
+            "main.agni": "module app; import data; import data::Word; "
                           "fn main(): i32 { let w: Word = 40; let v: data::Pair = data::Pair { a: 2 }; "
                           "return (w as i32) + v.a; }",
-            "data.cx": "module data; pub type Word = u16; struct Hidden { a: i32; } "
+            "data.agni": "module data; pub type Word = u16; struct Hidden { a: i32; } "
                           "pub struct Inner { pub a: i32; } pub type Pair = Inner; type Secret = i32;",
         }
         self.import_program(files, 42)
@@ -47215,15 +47215,15 @@ fn main(): i32 {
         ]
         for text in private:
             with self.subTest(text=text):
-                files["main.cx"] = text
+                files["main.agni"] = text
                 source = self.module_fixture(files)
                 data = self.envelope(self.invoke("check", source, "--format", "json"))
                 self.assertIn("E0111", [d["code"] for d in data["diagnostics"]], data)
         # Public interface: a pub alias records its canonical target.
         source = self.module_fixture({
-            "main.cx": "module app; import data; fn main(): i32 { let w: data::Word = 42; "
+            "main.agni": "module app; import data; fn main(): i32 { let w: data::Word = 42; "
                           "return w as i32; }",
-            "data.cx": "module data; pub type Word = u16;",
+            "data.agni": "module data; pub type Word = u16;",
         })
         executable = source.parent / ("alias.exe" if os.name == "nt" else "alias")
 
@@ -47238,7 +47238,7 @@ fn main(): i32 {
                                 if m["name"] == "data")
             self.fail("missing alias interface")
         original = build()
-        dependency = source.parent / "data.cx"
+        dependency = source.parent / "data.agni"
         dependency.write_text("module data; pub type Word = u32;")
         self.assertNotEqual(build(), original)
         # Bounds: untrusted source cannot expand aliases without limit. Alias uses are interned
@@ -47653,20 +47653,20 @@ fn main(): i32 {
     def test_l2_1_tuples_incremental(self):
         # L2.1 incremental build verification across tuple return signatures, bodies, and nested layouts.
         source = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app; import lib; import types;\n"
                 "fn main(): i32 {\n"
                 "    let (n, item) = lib::make(5);\n"
                 "    return n + (item.a as i32) + (item.b as i32);\n"
                 "}\n"
             ),
-            "lib.cx": (
+            "lib.agni": (
                 "module lib; import types;\n"
                 "pub fn make(x: i32): (i32, types::Item) {\n"
                 "    return (x + 1, types::Item { a: 2, b: 3 });\n"
                 "}\n"
             ),
-            "types.cx": (
+            "types.agni": (
                 "module types;\n"
                 "pub struct Item { pub a: u8; pub b: u32; }\n"
             ),
@@ -47691,15 +47691,15 @@ fn main(): i32 {
         build()
         self.assertEqual(subprocess.run([str(executable)]).returncode, 11)
         build()  # no-op
-        edit("lib.cx", "x + 1", "x + 4")  # body edit
+        edit("lib.agni", "x + 1", "x + 4")  # body edit
         build()
         self.assertEqual(subprocess.run([str(executable)]).returncode, 14)
-        edit("lib.cx", "pub fn make(x: i32): (i32, types::Item) {\n    return (x + 4",
+        edit("lib.agni", "pub fn make(x: i32): (i32, types::Item) {\n    return (x + 4",
              "pub fn make(x: i32): (i64, types::Item) {\n    return ((x as i64) + 10")
-        edit("main.cx", "return n +", "return (n as i32) +")  # tuple element type change
+        edit("main.agni", "return n +", "return (n as i32) +")  # tuple element type change
         build()
         self.assertEqual(subprocess.run([str(executable)]).returncode, 20)
-        edit("types.cx", "pub a: u8;", "pub a: u32;")  # nested struct layout change inside tuple
+        edit("types.agni", "pub a: u8;", "pub a: u32;")  # nested struct layout change inside tuple
         build()
         self.assertEqual(subprocess.run([str(executable)]).returncode, 20)
 
@@ -49693,7 +49693,7 @@ fn main(): i32 {
                 return (d.day() as i32) + ((o.whole_hours() as i32) * 0) + (c.now_system().unix_secs() as i32);
             }
             """)
-        src_civil = self.fixture(civil_prog, name="pwyu_civil.cx")
+        src_civil = self.fixture(civil_prog, name="pwyu_civil.agni")
         exe_civil = WORK / ("pwyu_civil" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src_civil, "-o", exe_civil, "--release", "--format", "json", "--emit-llvm")
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -49722,7 +49722,7 @@ fn main(): i32 {
                 return 0;
             }
             """)
-        src_doc = self.fixture(doc_prog, name="doc_time_core.cx")
+        src_doc = self.fixture(doc_prog, name="doc_time_core.agni")
         doc_chk = self.invoke("check", src_doc, "--format", "json", "--doc-check")
         self.assertEqual(doc_chk.returncode, 0, self.envelope(doc_chk))
         doc_json = WORK / "time_zone_doc.json"
@@ -49741,7 +49741,7 @@ fn main(): i32 {
                 return 0;
             }
             """)
-        src_zone = self.fixture(zone_prog, name="doc_zone.cx")
+        src_zone = self.fixture(zone_prog, name="doc_zone.agni")
         full_chk = self.invoke("check", src_zone, "--format", "json", "--doc-check")
         full_data = json.loads(full_chk.stdout)
         time_errors = [
@@ -51495,17 +51495,17 @@ fn main(): i32 {
         # 1. reflect::layout_id<T>() invariance and sensitivity rows.
         lid_dir = Path(tempfile.mkdtemp(dir=str(Path(self.fixture("module dummy;\nfn main(): i32 { return 0; }\n")).parent)))
         try:
-            (lid_dir / "mod_a.cx").write_text(
+            (lid_dir / "mod_a.agni").write_text(
                 "module mod_a;\n"
                 "pub struct State { pub a: i32; pub b: u64; }\n",
                 encoding="utf-8",
             )
-            (lid_dir / "mod_b.cx").write_text(
+            (lid_dir / "mod_b.agni").write_text(
                 "module mod_b;\n"
                 "pub struct State { pub a: i32; pub b: u64; }\n",
                 encoding="utf-8",
             )
-            (lid_dir / "main.cx").write_text(
+            (lid_dir / "main.agni").write_text(
                 "module main;\n"
                 "import std::reflect;\n"
                 "import mod_a;\n"
@@ -51526,7 +51526,7 @@ fn main(): i32 {
                 encoding="utf-8",
             )
             lid_exe = lid_dir / ("lid.exe" if os.name == "nt" else "lid")
-            res = self.invoke("build", lid_dir / "main.cx", "-o", lid_exe, "--format", "json")
+            res = self.invoke("build", lid_dir / "main.agni", "-o", lid_exe, "--format", "json")
             self.assertEqual(res.returncode, 0, self.envelope(res))
             self.assertEqual(subprocess.run([str(lid_exe)], capture_output=True, timeout=10 * SCALE).returncode, 0)
         finally:
@@ -51663,7 +51663,7 @@ fn main(): i32 {
 
         work_dir = Path(tempfile.mkdtemp(dir=str(Path(self.fixture("module dummy;\nfn main(): i32 { return 0; }\n")).parent)))
         try:
-            guest_src = work_dir / "guest.cx"
+            guest_src = work_dir / "guest.agni"
             dll_out = work_dir / ("guest.dll" if os.name == "nt" else "libguest.so")
             v1_code = (
                 "module guest;\n"
@@ -51701,7 +51701,7 @@ fn main(): i32 {
             r1 = self.invoke("build", guest_src, "--lib", "reloadable", "--debug=full", "--trace-resources", "-o", dll_out, "--format", "json")
             self.assertEqual(r1.returncode, 0, self.envelope(r1))
 
-            host_src = work_dir / "host.cx"
+            host_src = work_dir / "host.agni"
             host_exe = work_dir / ("host.exe" if os.name == "nt" else "host")
             a1 = work_dir / "at_1"
             a2 = work_dir / "at_2"
@@ -51860,7 +51860,7 @@ fn main(): i32 {
         # pruned; a live or foreign entry is kept.
         work_dir = Path(tempfile.mkdtemp(dir=str(Path(self.fixture("module dummy;\nfn main(): i32 { return 0; }\n")).parent)))
         try:
-            guest_src = work_dir / "guest.cx"
+            guest_src = work_dir / "guest.agni"
             dll_out = work_dir / ("guest.dll" if os.name == "nt" else "libguest.so")
             guest_src.write_text(
                 "module guest;\n"
@@ -51880,7 +51880,7 @@ fn main(): i32 {
             foreign = hot_root / "not-a-session"
             foreign.mkdir()
             esc = str(dll_out).replace("\\", "\\\\")
-            host_src = work_dir / "host.cx"
+            host_src = work_dir / "host.agni"
             host_src.write_text(
                 "module main;\n"
                 "import std::dylib::reload::Reloadable;\n"
@@ -51982,7 +51982,7 @@ fn main(): i32 {
         # ahead of the host's flush (the flush used to forward to the host and skip its own).
         work_dir = Path(tempfile.mkdtemp(dir=str(Path(self.fixture("module dummy;\nfn main(): i32 { return 0; }\n")).parent)))
         try:
-            guest_src = work_dir / "guest.cx"
+            guest_src = work_dir / "guest.agni"
             dll_out = work_dir / ("guest.dll" if os.name == "nt" else "libguest.so")
             guest_src.write_text(
                 "module guest;\n"
@@ -51999,7 +51999,7 @@ fn main(): i32 {
             r = self.invoke("build", guest_src, "--lib", "reloadable", "-o", dll_out, "--format", "json")
             self.assertEqual(r.returncode, 0, self.envelope(r))
             esc = str(dll_out).replace("\\", "\\\\")
-            host_src = work_dir / "host.cx"
+            host_src = work_dir / "host.agni"
             host_src.write_text(
                 "module main;\n"
                 "import std::dylib::Library;\n"
@@ -52320,7 +52320,7 @@ fn main(): i32 {
                 encoding="utf-8",
             )
             (pkg_dir / "src").mkdir()
-            (pkg_dir / "src" / "main.cx").write_text(
+            (pkg_dir / "src" / "main.agni").write_text(
                 "module main;\n"
                 "import std::collection::ArrayList;\n"
                 "import std::compress::lz4;\n"
@@ -52967,7 +52967,7 @@ fn main(): i32 {
             ("blake3", "import std::crypto::blake3;\nfn f(): bool { let a = blake3::Blake3.new(); let b = blake3::Blake3.new(); return a == b; }"),
         ]
         for label, body in no_eq_cases:
-            neg = self.fixture(f"module neg_{label};\n{body}\nfn main(): i32 {{ return 0; }}\n", name=f"neg_{label}.cx")
+            neg = self.fixture(f"module neg_{label};\n{body}\nfn main(): i32 {{ return 0; }}\n", name=f"neg_{label}.agni")
             nr = self.invoke("check", neg, "--format", "json")
             self.assertNotEqual(nr.returncode, 0, f"{label} should refuse ==")
             env_json = self.envelope(nr)
@@ -52991,7 +52991,7 @@ fn main(): i32 {
             "    if (sig.as_bytes()[0] == xp.as_bytes()[0] && hm.description().bytes().len() == b3.description().bytes().len()) { return 0; }\n"
             "    return 0;\n"
             "}\n",
-            name="ir_cleanse.cx",
+            name="ir_cleanse.agni",
         )
         ir_cache = ir_src.with_name("ir_cache")
         ir_exe = ir_src.with_name(f"ir_cleanse{exe}")
@@ -53010,7 +53010,7 @@ fn main(): i32 {
             "    if (d[0] == 0xba) { return 0; }\n"
             "    return 1;\n"
             "}\n",
-            name="sha2_only_hygiene.cx",
+            name="sha2_only_hygiene.agni",
         )
         sha2_exe = sha2_only.with_name(f"sha2_only_hygiene{exe}")
         sr = self.invoke("build", sha2_only, "--opt-level=2", "--debug=full", "-o", sha2_exe, "--format", "json")
@@ -53340,7 +53340,7 @@ fn main(): i32 {
             "}\n"
         )
         exe = ".exe" if os.name == "nt" else ""
-        src = self.fixture(code, name="nc4_vectors.cx")
+        src = self.fixture(code, name="nc4_vectors.agni")
         for dbg_flag in ("--debug=full", "--release"):
             out_exe = src.with_name(f"nc4_{'rel' if dbg_flag == '--release' else 'dbg'}{exe}")
             r = self.invoke("build", src, dbg_flag, "-o", out_exe, "--format", "json")
@@ -53393,7 +53393,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fuzz_src = self.fixture(fuzz_code, name="nc4_phc_fuzz.cx")
+        fuzz_src = self.fixture(fuzz_code, name="nc4_phc_fuzz.agni")
         fuzz_exe = fuzz_src.with_name(f"nc4_phc_fuzz{exe}")
         fr = self.invoke("build", fuzz_src, "--release", "-o", fuzz_exe, "--format", "json")
         self.assertEqual(fr.returncode, 0, self.envelope(fr))
@@ -53406,7 +53406,7 @@ fn main(): i32 {
             ("aead_sealer", "import std::crypto::aead;\nfn f(): bool { let b: u8[16] = [1; 16]; if let ok(ka) = aead::Key.new(.aes_128_gcm, &b[..]) { if let ok(kb) = aead::Key.new(.aes_128_gcm, &b[..]) { let a = aead::Sealer.new(move ka, 1); let c = aead::Sealer.new(move kb, 1); return a == c; } } return false; }"),
         ]
         for label, body in no_eq_nc4:
-            neg = self.fixture(f"module neg_{label};\n{body}\nfn main(): i32 {{ return 0; }}\n", name=f"neg_{label}.cx")
+            neg = self.fixture(f"module neg_{label};\n{body}\nfn main(): i32 {{ return 0; }}\n", name=f"neg_{label}.agni")
             nr = self.invoke("check", neg, "--format", "json")
             self.assertNotEqual(nr.returncode, 0, f"{label} should refuse ==")
             env_json = self.envelope(nr)
@@ -53424,7 +53424,7 @@ fn main(): i32 {
             "    discard k.seal(&n[..], &b[0..0], &b[0..0], &mut out[..]);\n"
             "    return 0;\n"
             "}\n",
-            name="aead_hygiene.cx",
+            name="aead_hygiene.agni",
         )
         aead_cache = aead_only.with_name("aead_cache")
         aead_exe = aead_only.with_name(f"aead_hygiene{exe}")
@@ -54698,7 +54698,7 @@ fn main(): i32 {
 """
         )
 
-        src = self.fixture(nc5_src, name="nc5_net_udp.cx")
+        src = self.fixture(nc5_src, name="nc5_net_udp.agni")
         exe = ".exe" if os.name == "nt" else ""
         dbg_exe = src.with_name(f"nc5_dbg{exe}")
         rel_exe = src.with_name(f"nc5_rel{exe}")
@@ -54760,7 +54760,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fuzz_src = self.fixture(fuzz_code, name="nc5_addr_fuzz.cx")
+        fuzz_src = self.fixture(fuzz_code, name="nc5_addr_fuzz.agni")
         fuzz_exe = fuzz_src.with_name(f"nc5_addr_fuzz{exe}")
         bf = self.invoke("build", fuzz_src, "--release", "-o", fuzz_exe, "--format", "json")
         self.assertEqual(bf.returncode, 0, self.envelope(bf))
@@ -54775,7 +54775,7 @@ fn main(): i32 {
                 else None
             )
             if llvm_readobj:
-                hello_src = self.fixture("module nc5_hello;\nfn main(): i32 { return 0; }\n", name="nc5_hello.cx")
+                hello_src = self.fixture("module nc5_hello;\nfn main(): i32 { return 0; }\n", name="nc5_hello.agni")
                 hello_exe = hello_src.with_name(f"nc5_hello{exe}")
                 bh = self.invoke("build", hello_src, "--release", "-o", hello_exe, "--format", "json")
                 self.assertEqual(bh.returncode, 0, self.envelope(bh))
@@ -54880,7 +54880,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="nc_streams_freed.cx")
+        src = self.pkg_fixture(src_text, name="nc_streams_freed.agni")
         exe = src.with_name("nc_streams_freed" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -54981,7 +54981,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="quic_stream_pack.cx")
+        src = self.pkg_fixture(src_text, name="quic_stream_pack.agni")
         exe = src.with_name("quic_stream_pack" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55121,7 +55121,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="quic_tx_segments.cx")
+        src = self.pkg_fixture(src_text, name="quic_tx_segments.agni")
         exe = src.with_name("quic_tx_segments" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55287,7 +55287,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="quic_split.cx")
+        src = self.pkg_fixture(src_text, name="quic_split.agni")
         exe = src.with_name("quic_split" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55486,7 +55486,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="quic_split_demux.cx")
+        src = self.pkg_fixture(src_text, name="quic_split_demux.agni")
         exe = src.with_name("quic_split_demux" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56005,7 +56005,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="quic_timer_heap.cx")
+        src = self.pkg_fixture(src_text, name="quic_timer_heap.agni")
         exe = src.with_name("quic_timer_heap" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56106,7 +56106,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="nc_stop_sending_credit.cx")
+        src = self.pkg_fixture(src_text, name="nc_stop_sending_credit.agni")
         exe = src.with_name("nc_stop_sending_credit" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56325,7 +56325,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.pkg_fixture(src_text, name="nc_identity_load_export.cx")
+        src = self.pkg_fixture(src_text, name="nc_identity_load_export.agni")
         exe = src.with_name("nc_identity_load_export" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56349,7 +56349,7 @@ fn main(): i32 {
             "    return ok(0);\n"
             "}\n"
         )
-        neg_chk = self.invoke("check", self.pkg_fixture(neg_src, name="nc6_neg_eq.cx"), "--format", "json")
+        neg_chk = self.invoke("check", self.pkg_fixture(neg_src, name="nc6_neg_eq.agni"), "--format", "json")
         self.assertNotEqual(neg_chk.returncode, 0, "Identity must not implement Eq")
         self.assertIn("E0102", neg_chk.stdout + neg_chk.stderr)
 
@@ -57035,7 +57035,7 @@ fn main(): i32 {
     return run_all();
 }
 """
-        src = self.pkg_fixture(nc6_src, name="nc6_quic_core.cx")
+        src = self.pkg_fixture(nc6_src, name="nc6_quic_core.agni")
         exe = ".exe" if os.name == "nt" else ""
         dbg_exe = src.with_name(f"nc6_dbg{exe}")
         rel_exe = src.with_name(f"nc6_rel{exe}")
@@ -57063,7 +57063,7 @@ fn main(): i32 {
             "    let d = sha2::sha256(\"abc\".bytes());\n"
             "    return d[0] as i32;\n"
             "}\n",
-            name="nc6_sha2_only.cx",
+            name="nc6_sha2_only.agni",
         )
         sha2_exe = sha2_src.with_name(f"nc6_sha2_only{exe}")
         sb = self.invoke("build", sha2_src, "--opt-level=2", "--debug=full", "-o", sha2_exe, "--format", "json")
@@ -57937,7 +57937,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        src = self.pkg_fixture(nc7_src, name="nc7_quic_hardening.cx")
+        src = self.pkg_fixture(nc7_src, name="nc7_quic_hardening.agni")
         exe = ".exe" if os.name == "nt" else ""
         dbg_exe = src.with_name(f"nc7_dbg{exe}")
         rel_exe = src.with_name(f"nc7_rel{exe}")
@@ -57951,7 +57951,7 @@ fn main(): i32 {
         r_rel = subprocess.run([str(rel_exe)], capture_output=True, text=True, timeout=60)
         self.assertEqual(r_rel.returncode, 0, f"rel rc={r_rel.returncode} stdout={r_rel.stdout} stderr={r_rel.stderr}")
 
-        fz_src = self.pkg_fixture(nc7_fuzz_src, name="nc7_quic_fuzz.cx")
+        fz_src = self.pkg_fixture(nc7_fuzz_src, name="nc7_quic_fuzz.agni")
         fz_exe = fz_src.with_name(f"nc7_fuzz{exe}")
         b_fz = self.invoke("build", fz_src, "--release", "-o", fz_exe, "--format", "json")
         self.assertEqual(b_fz.returncode, 0, self.envelope(b_fz))
@@ -58032,15 +58032,15 @@ fn main(): i32 {
             '    return 1;\n'
             '}\n'
         )
-        self.import_program({"sub/net.cx": ann_mod, "main.cx": main_ok}, exit_code=0)
+        self.import_program({"sub/net.agni": ann_mod, "main.agni": main_ok}, exit_code=0)
         exe_rel = WORK / ("ua1_ok_rel" + (".exe" if os.name == "nt" else ""))
-        rel_src = self.module_fixture({"sub/net.cx": ann_mod, "main.cx": main_ok})
+        rel_src = self.module_fixture({"sub/net.agni": ann_mod, "main.agni": main_ok})
         res = self.invoke("build", rel_src, "--opt-level=2", "-o", exe_rel, "--format", "json")
         self.assertEqual(res.returncode, 0, self.envelope(res))
         self.assertEqual(subprocess.run([str(exe_rel)]).returncode, 0)
 
         def reject_pair(main_src, code, note_sub=None):
-            src = self.module_fixture({"sub/net.cx": ann_mod, "main.cx": main_src})
+            src = self.module_fixture({"sub/net.agni": ann_mod, "main.agni": main_src})
             data = self.envelope(self.invoke("check", src, "--format", "json"))
             self.assertTrue(data["diagnostics"], data)
             self.assertEqual(data["diagnostics"][0]["code"], code, data)
@@ -58050,16 +58050,16 @@ fn main(): i32 {
 
         # Reserved namespace alias collision: `import a::meta;` then `@meta::Tag` -> E0801 + note.
         meta_src = self.module_fixture({
-            "a/meta.cx": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
-            "main.cx": 'module main;\nimport a::meta;\n@meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
+            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
+            "main.agni": 'module main;\nimport a::meta;\n@meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
         })
         meta_diag = self.envelope(self.invoke("check", meta_src, "--format", "json"))
         self.assertEqual(meta_diag["diagnostics"][0]["code"], "E0801", meta_diag)
         notes = [r["message"] for r in meta_diag["diagnostics"][0].get("related", [])]
         self.assertTrue(any("alias the import" in n for n in notes), meta_diag)
         self.import_program({
-            "a/meta.cx": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
-            "main.cx": 'module main;\nimport a::meta as my_meta;\n@my_meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
+            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
+            "main.agni": 'module main;\nimport a::meta as my_meta;\n@my_meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
         }, exit_code=0)
 
         reject_pair('module main; import sub::net; @Bits struct S { x: i32; } fn main() {}\n', 'E0801')
@@ -58138,9 +58138,9 @@ fn main(): i32 {
             'fn main(): i32 { let s = api::mk(4); return read_val(&s) + s.team as i32 - 4; }\n'
         )
         source = self.module_fixture({
-            'ann.cx': ann_tpl.replace('TARGETS', '"field"'),
-            'api.cx': api_tpl.replace('PUB_BITS', '5').replace('PRIV_BITS', '3'),
-            'main.cx': main_src,
+            'ann.agni': ann_tpl.replace('TARGETS', '"field"'),
+            'api.agni': api_tpl.replace('PUB_BITS', '5').replace('PRIV_BITS', '3'),
+            'main.agni': main_src,
         })
         output = source.parent / ('ua1-rekey.exe' if os.name == 'nt' else 'ua1-rekey')
 
@@ -58161,17 +58161,17 @@ fn main(): i32 {
             return {c.get('unit', f'inst:{i}'): c['key'] for i, c in enumerate(meta['cgus'])}
 
         m0 = build_and_meta()
-        (source.parent / 'api.cx').write_text(api_tpl.replace('PUB_BITS', '6').replace('PRIV_BITS', '3'))
+        (source.parent / 'api.agni').write_text(api_tpl.replace('PUB_BITS', '6').replace('PRIV_BITS', '3'))
         m1 = build_and_meta()
         self.assertNotEqual(mod_fp(m1, 'api'), mod_fp(m0, 'api'))
         self.assertNotEqual(cgu_keys_map(m1), cgu_keys_map(m0))
 
-        (source.parent / 'api.cx').write_text(api_tpl.replace('PUB_BITS', '6').replace('PRIV_BITS', '7'))
+        (source.parent / 'api.agni').write_text(api_tpl.replace('PUB_BITS', '6').replace('PRIV_BITS', '7'))
         m2 = build_and_meta()
         self.assertNotEqual(mod_fp(m2, 'api'), mod_fp(m1, 'api'))
         self.assertNotEqual(cgu_keys_map(m2), cgu_keys_map(m1))
 
-        (source.parent / 'ann.cx').write_text(ann_tpl.replace('TARGETS', '"field", "struct"'))
+        (source.parent / 'ann.agni').write_text(ann_tpl.replace('TARGETS', '"field", "struct"'))
         m3 = build_and_meta()
         self.assertNotEqual(mod_fp(m3, 'ann'), mod_fp(m2, 'ann'))
 
@@ -58234,7 +58234,7 @@ fn main(): i32 {
             'fn main() { let b = Boxed { s: NC { x: 1 } }; inspect(&b); }\n',
             'E0806', 'error')
 
-        chain_src = self.module_fixture({'main.cx': (
+        chain_src = self.module_fixture({'main.agni': (
             'module main; import std::meta;\n' + nc_decl +
             'struct Boxed { pub s: NC; }\n'
             'fn leaf<T: meta::Record>(v: &T) {\n'
@@ -58377,7 +58377,7 @@ fn main(): i32 {
             '    return 0;\n'
             '}\n'
         )
-        src = self.module_fixture({'ann.cx': ann_cx, 'model.cx': model_cx, 'main.cx': main_cx})
+        src = self.module_fixture({'ann.agni': ann_cx, 'model.agni': model_cx, 'main.agni': main_cx})
         for tag, opt_flag in (('O0', '--opt-level=0'), ('O2', '--opt-level=2')):
             exe = WORK / f'ua2-run-{tag}.exe'
             res = self.invoke('build', src, opt_flag, '-o', exe, '--format', 'json')
@@ -58386,10 +58386,10 @@ fn main(): i32 {
 
         # 6. --emit-llvm at -O0: constant-condition `if` / `if let` folds dead branches & unrolls loop.
         ir_src = self.module_fixture({
-            'ann.cx': 'module ann;\n'
+            'ann.agni': 'module ann;\n'
                       '@meta::annotation("field") pub struct Skip {}\n'
                       '@meta::annotation("field") pub struct Bits { pub bits: u8; }\n',
-            'main.cx': (
+            'main.agni': (
                 'module main;\n'
                 'import std::meta;\n'
                 'import ann;\n'
@@ -58458,9 +58458,9 @@ fn main(): i32 {
         if net_dir.exists():
             shutil.rmtree(net_dir)
         net_dir.mkdir(parents=True, exist_ok=True)
-        for fname in ('net.cx', 'chunk.cx', 'main.cx'):
+        for fname in ('net.agni', 'chunk.agni', 'main.agni'):
             shutil.copy2(ex_dir / fname, net_dir / fname)
-        main_cx = net_dir / 'main.cx'
+        main_cx = net_dir / 'main.agni'
 
         def build_and_run(tag, opt_flag):
             exe = WORK / f'ua3-{tag}.exe'
@@ -58770,7 +58770,7 @@ fn main(): i32 {
         )
         for tag, opt_flag in (('O0', '--opt-level=0'), ('O2', '--opt-level=2')):
             l7_exe = WORK / f'ua4-l7-{tag}.exe'
-            p = self.module_fixture({'main.cx': l7_src})
+            p = self.module_fixture({'main.agni': l7_src})
             r = self.invoke('build', p, opt_flag, '-o', l7_exe, '--format', 'json')
             self.assertEqual(r.returncode, 0, self.envelope(r))
             self.assertEqual(subprocess.run([str(l7_exe)]).returncode, 0, tag)
@@ -58935,7 +58935,7 @@ fn main(): i32 {
             '    return 0;\n'
             '}\n'
         )
-        derive_src = self.module_fixture({'net.cx': net_cx, 'model.cx': model_cx, 'main.cx': main_cx})
+        derive_src = self.module_fixture({'net.agni': net_cx, 'model.agni': model_cx, 'main.agni': main_cx})
         for tag, opt_flag in (('O0', '--opt-level=0'), ('O2', '--opt-level=2')):
             d_exe = WORK / f'ua4-derive-{tag}.exe'
             r = self.invoke('build', derive_src, opt_flag, '-o', d_exe, '--format', 'json')
@@ -58952,7 +58952,7 @@ fn main(): i32 {
             '}\n'
             'fn main() {}\n'
         )
-        bf_src = self.module_fixture({'net.cx': net_cx, 'main.cx': bad_field_cx})
+        bf_src = self.module_fixture({'net.agni': net_cx, 'main.agni': bad_field_cx})
         bf_res = self.invoke('check', bf_src, '--format', 'json')
         self.assertNotEqual(bf_res.returncode, 0)
         bf_diags = json.loads(bf_res.stdout)['diagnostics']
@@ -58966,7 +58966,7 @@ fn main(): i32 {
             'enum BadKind impl net::Decode { A, B }\n'
             'fn main() {}\n'
         )
-        be_src = self.module_fixture({'net.cx': net_cx, 'main.cx': bad_enum_cx})
+        be_src = self.module_fixture({'net.agni': net_cx, 'main.agni': bad_enum_cx})
         be_res = self.invoke('check', be_src, '--format', 'json')
         self.assertNotEqual(be_res.returncode, 0)
         be_diags = json.loads(be_res.stdout)['diagnostics']
@@ -59000,8 +59000,8 @@ fn main(): i32 {
         cache_dir = WORK / 'ua4_rekey_cache'
         if cache_dir.exists():
             shutil.rmtree(cache_dir)
-        iface_p = rekey_dir / 'iface.cx'
-        rmain_p = rekey_dir / 'main.cx'
+        iface_p = rekey_dir / 'iface.agni'
+        rmain_p = rekey_dir / 'main.agni'
         iface_p.write_text(
             'module iface;\n'
             'pub interface Tag {\n'
@@ -59035,7 +59035,7 @@ fn main(): i32 {
         # 1. Tagged-packet dispatch round trip + get_mut_in + enum default-body derivation + IR gate.
         ua5_dir = WORK / 'ua5_pkg'
         ua5_dir.mkdir(parents=True, exist_ok=True)
-        net_cx = ua5_dir / 'net.cx'
+        net_cx = ua5_dir / 'net.agni'
         net_cx.write_text(
             'module net;\n'
             'import std::meta;\n'
@@ -59093,7 +59093,7 @@ fn main(): i32 {
             '}\n',
             encoding='utf-8',
         )
-        src = ua5_dir / 'main.cx'
+        src = ua5_dir / 'main.agni'
         src.write_text(
             'module main;\n'
             'import std::meta;\n'
@@ -59375,7 +59375,7 @@ fn main(): i32 {
         # 2. Negative diagnostic checks for meta::variants, Variant, and meta::Enum.
         bad_cases = [
             (
-                'ua5_bad_struct.cx',
+                'ua5_bad_struct.agni',
                 'module main; import std::meta;\n'
                 'struct S { pub a: u32; }\n'
                 'fn main(): i32 {\n'
@@ -59386,7 +59386,7 @@ fn main(): i32 {
                 'meta::Enum',
             ),
             (
-                'ua5_bad_outside_variants.cx',
+                'ua5_bad_outside_variants.agni',
                 'module main; import std::meta;\n'
                 'enum E { a, b }\n'
                 'fn main(): i32 { meta::variants<E>(); return 0; }\n',
@@ -59394,7 +59394,7 @@ fn main(): i32 {
                 'meta::variants',
             ),
             (
-                'ua5_bad_outside_vfields.cx',
+                'ua5_bad_outside_vfields.agni',
                 'module main; import std::meta;\n'
                 'enum E { a { pub x: u32 } }\n'
                 'fn main(): i32 {\n'
@@ -59405,7 +59405,7 @@ fn main(): i32 {
                 'v.fields()',
             ),
             (
-                'ua5_bad_get_on_variant.cx',
+                'ua5_bad_get_on_variant.agni',
                 'module main; import std::meta;\n'
                 'enum E { a { pub x: u32 } }\n'
                 'fn check(e: &E) {\n'
@@ -59420,7 +59420,7 @@ fn main(): i32 {
                 'get_in',
             ),
             (
-                'ua5_bad_get_in_on_struct.cx',
+                'ua5_bad_get_in_on_struct.agni',
                 'module main; import std::meta;\n'
                 'struct S { pub x: u32; }\n'
                 'fn check(s: &S) {\n'
@@ -59433,7 +59433,7 @@ fn main(): i32 {
                 'Field.get_in',
             ),
             (
-                'ua5_bad_bound.cx',
+                'ua5_bad_bound.agni',
                 'module main; import std::meta;\n'
                 'interface Need {}\n'
                 'struct Bad { pub x: u32; }\n'
@@ -59448,7 +59448,7 @@ fn main(): i32 {
                 "variant 'a' field 'b'",
             ),
             (
-                'ua5_bad_manual_enum.cx',
+                'ua5_bad_manual_enum.agni',
                 'module main; import std::meta;\n'
                 'enum E impl meta::Enum { a }\n'
                 'fn main(): i32 { return 0; }\n',
@@ -59456,7 +59456,7 @@ fn main(): i32 {
                 'meta::Enum',
             ),
             (
-                'ua5_bad_non_ann.cx',
+                'ua5_bad_non_ann.agni',
                 'module main; import std::meta;\n'
                 'struct PlainS { pub x: u8; }\n'
                 'enum E { a }\n'
@@ -59730,9 +59730,9 @@ fn main(): i32 {
             '}\n'
         )
         source = self.module_fixture({
-            'ann.cx': ann_src,
-            'vault.cx': vault_src,
-            'main.cx': main_src,
+            'ann.agni': ann_src,
+            'vault.agni': vault_src,
+            'main.agni': main_src,
         })
         cache = WORK / 'ua6_cache'
         exe = WORK / ('ua6_main.exe' if os.name == 'nt' else 'ua6_main')
@@ -59812,9 +59812,9 @@ fn main(): i32 {
             '}\n'
         )
         rk_src = self.module_fixture({
-            'ann.cx': rekey_ann,
-            'dep.cx': rekey_dep_tpl.replace('FIELDS_ATTR', '').replace('MAX_GAIN', '1.0').replace('SYS_ORDER', '2'),
-            'main.cx': rekey_main,
+            'ann.agni': rekey_ann,
+            'dep.agni': rekey_dep_tpl.replace('FIELDS_ATTR', '').replace('MAX_GAIN', '1.0').replace('SYS_ORDER', '2'),
+            'main.agni': rekey_main,
         })
         rk_cache = WORK / 'ua6_rekey_cache'
         rk_exe = WORK / ('ua6_rekey.exe' if os.name == 'nt' else 'ua6_rekey')
@@ -59825,17 +59825,17 @@ fn main(): i32 {
             return subprocess.run([str(rk_exe)]).returncode
 
         self.assertEqual(run_rekey(), 112)
-        (rk_src.parent / 'dep.cx').write_text(
+        (rk_src.parent / 'dep.agni').write_text(
             rekey_dep_tpl.replace('FIELDS_ATTR', '@meta::fields("all")').replace('MAX_GAIN', '1.0').replace('SYS_ORDER', '2'),
             encoding='utf-8',
         )
         self.assertEqual(run_rekey(), 212)
-        (rk_src.parent / 'dep.cx').write_text(
+        (rk_src.parent / 'dep.agni').write_text(
             rekey_dep_tpl.replace('FIELDS_ATTR', '@meta::fields("all")').replace('MAX_GAIN', '3.0').replace('SYS_ORDER', '2'),
             encoding='utf-8',
         )
         self.assertEqual(run_rekey(), 232)
-        (rk_src.parent / 'dep.cx').write_text(
+        (rk_src.parent / 'dep.agni').write_text(
             rekey_dep_tpl.replace('FIELDS_ATTR', '@meta::fields("all")').replace('MAX_GAIN', '3.0').replace('SYS_ORDER', '7'),
             encoding='utf-8',
         )
@@ -59844,7 +59844,7 @@ fn main(): i32 {
         # 3. Negative diagnostic checks for UA Step 6.
         bad_cases = [
             (
-                'ua6_bad_const_fn_get.cx',
+                'ua6_bad_const_fn_get.agni',
                 'module main; import std::meta;\n'
                 'struct S { pub a: u32; }\n'
                 'const fn bad(v: &S): u32 {\n'
@@ -59858,7 +59858,7 @@ fn main(): i32 {
                 'const fn',
             ),
             (
-                'ua6_bad_fn_local.cx',
+                'ua6_bad_fn_local.agni',
                 'module main; import std::meta;\n'
                 '@meta::annotation("fn") struct Tag { pub x: u8; }\n'
                 'fn target() {}\n'
@@ -59871,7 +59871,7 @@ fn main(): i32 {
                 'function path',
             ),
             (
-                'ua6_bad_type_non_ann.cx',
+                'ua6_bad_type_non_ann.agni',
                 'module main; import std::meta;\n'
                 'struct NotAnn { pub x: u8; }\n'
                 'struct S { pub a: u8; }\n'
@@ -59883,7 +59883,7 @@ fn main(): i32 {
                 '@meta::annotation',
             ),
             (
-                'ua6_bad_fields_arg.cx',
+                'ua6_bad_fields_arg.agni',
                 'module main;\n'
                 '@meta::fields("none")\n'
                 'struct S { pub a: u8; }\n'
@@ -59892,7 +59892,7 @@ fn main(): i32 {
                 'fields',
             ),
             (
-                'ua6_bad_fields_target.cx',
+                'ua6_bad_fields_target.agni',
                 'module main;\n'
                 '@meta::fields("all")\n'
                 'enum E { a, b }\n'
@@ -59901,7 +59901,7 @@ fn main(): i32 {
                 'fields',
             ),
             (
-                'ua6_bad_reflect_var_struct.cx',
+                'ua6_bad_reflect_var_struct.agni',
                 'module main; import std::reflect;\n'
                 '@meta::annotation("variant") struct Tag { pub x: u8; }\n'
                 'struct S { pub a: u8; }\n'
@@ -59959,7 +59959,7 @@ fn main(): i32 {
             '    return 0;\n'
             '}\n'
         )
-        source = self.module_fixture({'main.cx': main_src})
+        source = self.module_fixture({'main.agni': main_src})
         exe = WORK / 'ua_generic_annotations.exe'
         res = self.invoke('build', source, '-o', exe, '--format', 'json')
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -60206,7 +60206,7 @@ fn main(): i32 {
                         '    discard vault::mk();\n'
                         '    return 0;\n'
                         '}\n')
-        src = self.module_fixture({'vault.cx': vault, 'main.cx': generic_main})
+        src = self.module_fixture({'vault.agni': vault, 'main.agni': generic_main})
         data = self.envelope(self.invoke('check', src, '--format', 'json'))
         found = [(d['code'], d['message'], d['primary_span']['start_line'])
                  for d in data['diagnostics']]
@@ -60247,7 +60247,7 @@ fn main(): i32 {
                         '    discard vault::mk();\n'
                         '    return 0;\n'
                         '}\n')
-        src = self.module_fixture({'vault.cx': vault, 'main.cx': forward_main})
+        src = self.module_fixture({'vault.agni': vault, 'main.agni': forward_main})
         data = self.envelope(self.invoke('check', src, '--format', 'json'))
         found = [(d['code'], d['message'], d['primary_span']['start_line'])
                  for d in data['diagnostics']]
@@ -60279,7 +60279,7 @@ fn main(): i32 {
                          '    go(&h);\n'
                          '    return 0;\n'
                          '}\n')
-        src = self.module_fixture({'vault.cx': vault, 'main.cx': dispatch_main})
+        src = self.module_fixture({'vault.agni': vault, 'main.agni': dispatch_main})
         exe = src.parent / ('program.exe' if os.name == 'nt' else 'program')
         result = self.invoke('build', src, '-o', exe, '--format', 'json')
         self.assertNotEqual(result.returncode, 0)
@@ -60492,7 +60492,7 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        source = self.module_fixture({'vault.cx': secret_mod, 'main.cx': main_src})
+        source = self.module_fixture({'vault.agni': secret_mod, 'main.agni': main_src})
         for tag, opt_flag in (('o0', '--opt-level=0'), ('o2', '--opt-level=2')):
             exe = WORK / f'j7_{tag}.exe'
             cache = WORK / f'j7_cache_{tag}'
@@ -60526,7 +60526,7 @@ fn main(): i32 {
         # D-C294 lift + J.7 negative compile-time checks
         bad_cases = [
             (
-                'j7_bad_array_elem.cx',
+                'j7_bad_array_elem.agni',
                 'module main;\nimport std::collection::ArrayList;\nimport std::json as json;\n'
                 'struct PlainOnly { pub x: i32; }\n'
                 'struct Bad impl json::Decode { pub xs: ArrayList<PlainOnly>; }\n'
@@ -60535,7 +60535,7 @@ fn main(): i32 {
                 'xs',
             ),
             (
-                'j7_bad_opt_elem.cx',
+                'j7_bad_opt_elem.agni',
                 'module main;\nimport std::json as json;\n'
                 'struct PlainOnly { pub x: i32; }\n'
                 'struct Bad impl json::Decode { pub opt: PlainOnly?; }\n'
@@ -60544,7 +60544,7 @@ fn main(): i32 {
                 'opt',
             ),
             (
-                'j7_bad_orphan_list.cx',
+                'j7_bad_orphan_list.agni',
                 'module main;\nimport std::collection;\nimport std::ops;\n'
                 'collection::ArrayList<T: ops::Order> impl ops::Order;\n'
                 'fn main(): i32 { return 0; }\n',
@@ -60552,7 +60552,7 @@ fn main(): i32 {
                 'must be in the module',
             ),
             (
-                'j7_bad_orphan_opt.cx',
+                'j7_bad_orphan_opt.agni',
                 'module main;\nimport std::ops;\n'
                 'Option<T: ops::Order> impl ops::Order;\n'
                 'fn main(): i32 { return 0; }\n',
@@ -63035,7 +63035,7 @@ fn main(): i32 {
             "}\n"
         )
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "main.cx"
+            path = Path(directory) / "main.agni"
             path.write_text(source, encoding="utf-8")
             exe = Path(directory) / ("m.exe" if os.name == "nt" else "m")
             cache = Path(directory) / "cache"
@@ -63209,7 +63209,7 @@ fn main(): i32 {
                 "}\n"
                 "\n"
                 "fn check_interop(): i32 fails io::IoError {\n"
-                "    let cfg = Config { name: String.from(\"clynx\"), port: 8443, active: true };\n"
+                "    let cfg = Config { name: String.from(\"agni\"), port: 8443, active: true };\n"
                 "    let expected = match json::encode_with(&cfg, json::Format.compact()) { ok(s) => move s, err(_) => { return ok(1); } };\n"
                 "\n"
                 "    // 1. Same encode_to entry point -> ByteWriter, fmt::Buffer, BufWriter<File>.\n"
@@ -63361,7 +63361,7 @@ fn main(): i32 {
                 "    return match check_interop() { ok(c) => c, err(_) => 99, };\n"
                 "}\n"
             )
-            src = self.module_fixture({"main.cx": main_src})
+            src = self.module_fixture({"main.agni": main_src})
             exe = WORK / f"stdlib_interop_audit{EXE}"
             res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
             self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -63440,12 +63440,12 @@ fn main(): i32 {
                 "    if ((loaded.root().get(\"seq\").as_u64() ?? 0) != 42) { return ok(5); }\n"
                 "\n"
                 "    // 2. io::copy directly into Sha256 via io::Write impl.\n"
-                "    var sr = SliceReader.new(\"clynx-interop\".bytes());\n"
+                "    var sr = SliceReader.new(\"agni-interop\".bytes());\n"
                 "    var h = Sha256.new();\n"
                 "    let n = try io::copy(&mut sr, &mut h);\n"
-                "    if (n != 13) { return ok(6); }\n"
+                "    if (n != 12) { return ok(6); }\n"
                 "    let d1 = h.finish();\n"
-                "    let d2 = sha2::sha256(\"clynx-interop\".bytes());\n"
+                "    let d2 = sha2::sha256(\"agni-interop\".bytes());\n"
                 "    if (!slice::eq<u8>(&d1[..], &d2[..])) { return ok(7); }\n"
                 "\n"
                 "    // 3. password::verify accepting &String via <ref T: Text>.\n"
@@ -63497,7 +63497,7 @@ fn main(): i32 {
                 "    return match run_checks() { ok(c) => c, err(_) => 99, };\n"
                 "}\n"
             )
-            src = self.module_fixture({"main.cx": main_src})
+            src = self.module_fixture({"main.agni": main_src})
             exe = WORK / f"stdlib_interop_compress_crypto{EXE}"
             res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
             self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -63880,16 +63880,16 @@ fn main(): i32 {
             "    return if (w.events == 9) { 0 } else { 2 };\n"
             "}\n"
         )
-        world_path = root / "p_world" / "world.cx"
-        app_path = root / "p_app" / "app.cx"
+        world_path = root / "p_world" / "world.agni"
+        app_path = root / "p_app" / "app.agni"
         world_path.write_text(world_src, encoding="utf-8")
         app_path.write_text(app_src, encoding="utf-8")
         plan_path = root / "plan.toml"
         plan_path.write_text(
             'schema_version=2\nentry_package="p_app"\n'
-            f'[[packages]]\nid="p_app"\nroot={json.dumps((root / "p_app").as_posix())}\nsource_root="."\nentry="app.cx"\n'
+            f'[[packages]]\nid="p_app"\nroot={json.dumps((root / "p_app").as_posix())}\nsource_root="."\nentry="app.agni"\n'
             '[packages.dependencies]\nworld="p_world"\n'
-            f'[[packages]]\nid="p_world"\nroot={json.dumps((root / "p_world").as_posix())}\nsource_root="."\nentry="world.cx"\n',
+            f'[[packages]]\nid="p_world"\nroot={json.dumps((root / "p_world").as_posix())}\nsource_root="."\nentry="world.agni"\n',
             encoding="utf-8",
         )
         exe = root / "app.exe"
@@ -63935,7 +63935,7 @@ fn main(): i32 {
         self.assertIn(".{&b}", w0929[0]["message"], w0929)
 
     def test_inferred_receiver_write_set_probes(self):
-        """L0.4: the review receiver probes (the retired Clynx checker's L1.2 bug), kept as C++
+        """L0.4: the review receiver probes (the retired Agni checker's L1.2 bug), kept as C++
         regression tests. A `&mut self` method's inferred field write set decides whether a call
         may pass a borrow of another field of the receiver: disjoint = accepted, overlap = E0202,
         in one module, across modules and across packages."""
@@ -64002,21 +64002,21 @@ fn main(): i32 {
                        "    var w = world::World { chunks: 42, events: 0 };\n"
                        "    w.emit(&w.chunks);\n    return w.events;\n}\n")
             app = self.fixture(app_src, f"rx_cross_module_{label}")
-            (app.parent / "world.cx").write_text(module_src, encoding="utf-8")
+            (app.parent / "world.agni").write_text(module_src, encoding="utf-8")
             root = app.parent.parent / f"rx_cross_package_{label}"
             (root / "p_world").mkdir(parents=True, exist_ok=True)
             (root / "p_app").mkdir(exist_ok=True)
-            (root / "p_world" / "world.cx").write_text(module_src, encoding="utf-8")
-            (root / "p_app" / "app.cx").write_text(app_src, encoding="utf-8")
+            (root / "p_world" / "world.agni").write_text(module_src, encoding="utf-8")
+            (root / "p_app" / "app.agni").write_text(app_src, encoding="utf-8")
             plan = root / "plan.toml"
             plan.write_text(
                 'schema_version=2\nentry_package="p_app"\n'
                 f'[[packages]]\nid="p_app"\nroot={json.dumps((root / "p_app").as_posix())}\n'
-                'source_root="."\nentry="app.cx"\n[packages.dependencies]\nworld="p_world"\n'
+                'source_root="."\nentry="app.agni"\n[packages.dependencies]\nworld="p_world"\n'
                 f'[[packages]]\nid="p_world"\nroot={json.dumps((root / "p_world").as_posix())}\n'
-                'source_root="."\nentry="world.cx"\n', encoding="utf-8")
+                'source_root="."\nentry="world.agni"\n', encoding="utf-8")
             for case, entry, extra, want in (("module", app, (), mod_want),
-                                             ("package", root / "p_app" / "app.cx",
+                                             ("package", root / "p_app" / "app.agni",
                                               ("--source-plan", plan), pkg_want)):
                 exe = entry.parent / ("app.exe" if os.name == "nt" else "app")
                 res = self.invoke("build", entry, *extra, "-o", exe, "--format", "json")
@@ -64049,8 +64049,8 @@ fn main(): i32 {
                             lambda callee: "module app;\n" + world + callee +
                             caller.replace("{ty}", "World"),
                             narrow_inferred, wide_inferred),
-            # The callee sits in another module: only world.cx changes, main.cx stays byte-equal.
-            "cross_module": (cross, cross.parent / "world.cx",
+            # The callee sits in another module: only world.agni changes, main.agni stays byte-equal.
+            "cross_module": (cross, cross.parent / "world.agni",
                              lambda callee: ("module world;\npub struct World { pub chunks: i32;"
                                              " pub events: i32; }\n" + callee),
                              narrow_written, wide_written),
@@ -64075,8 +64075,8 @@ fn main(): i32 {
                     self.assertEqual(run.returncode, 42, run.stderr)
 
     def test_nested_enum_match_coverage_and_later_unit_poison(self):
-        """L0.4: inputs that caught bugs in the retired Clynx checker, kept for the C++ one.
-        A match nested in an arm keeps the enclosing match's variant coverage (the Clynx checker
+        """L0.4: inputs that caught bugs in the retired Agni checker, kept for the C++ one.
+        A match nested in an arm keeps the enclosing match's variant coverage (the Agni checker
         shared the rows: bogus E0311 on std ParseFloatError.eq). A later unit's poisoned struct /
         template poisons an earlier unit's signature naming it: one error per bad field, none for
         main's fns."""
@@ -64102,14 +64102,14 @@ fn main(): i32 {
             "fn g(a: &util::Bx<A>): i32 { return 0; }\n"
             "fn h(a: &util::Rx<Rf>): i32 { return 0; }\n"
             "fn main(): i32 { return 0; }\n", "later_unit_poison")
-        (entry.parent / "util.cx").write_text(
+        (entry.parent / "util.agni").write_text(
             "module util;\npub interface Show { fn show(self: &Self): i32; }\n"
             "pub struct Bad { x: Nope; }\npub struct Bx<T: Show> { x: Nope; y: T; }\n"
             "pub struct Rx<ref T: Show> { x: T[2]; }\n", encoding="utf-8")
         data = self.envelope(self.invoke("check", entry, "--format", "json"))
         self.assertEqual(data["status"], "error", data)
         files = {Path(d["primary_span"]["file"]).name for d in data["diagnostics"]}
-        self.assertEqual(files, {"util.cx"}, data)
+        self.assertEqual(files, {"util.agni"}, data)
         self.assertTrue(any("a ref struct can only be a field of another ref struct" in d["message"]
                             for d in data["diagnostics"]), data)
 
@@ -65189,7 +65189,7 @@ fn main(): i32 {
 
     def sql_conformance(self, backend):
         # ODBC proof (docs/architecture/odbc-proof.md): one program, tests/fixtures/sql_conformance/
-        # conformance.cx, run per backend (types, tx, error kinds, bad SQL, lock timeout, deadlock,
+        # conformance.agni, run per backend (types, tx, error kinds, bad SQL, lock timeout, deadlock,
         # pool soak, killed connection, cursors). Server backends need `python scripts/sql_servers.py
         # up` + the ODBC driver; absent ones skip with the reason, so Docker is never required.
         conn_str, reason = sql_backends.conn_str(backend)
@@ -65212,8 +65212,8 @@ fn main(): i32 {
             env["CRUX_SQL_BACKEND"] = backend
         env["CRUX_SQL_CONN"] = conn_str
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
-                                       name="sql_conformance.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.agni",
+                                       name="sql_conformance.agni", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         exe = CompilerTests._SQL_CONFORMANCE_EXE
         if exe is None:
             exe = RUN / f"sql_conformance{EXE}"
@@ -65237,8 +65237,8 @@ fn main(): i32 {
         for suffix in ("", "-wal", "-shm", "-journal"):
             Path(str(db) + suffix).unlink(missing_ok=True)
         exe = RUN / ("sql_conformance_release" + (".exe" if os.name == "nt" else ""))
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
-                                       name="sql_conformance_rel.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.agni",
+                                       name="sql_conformance_rel.agni", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         r = self.invoke("build", source, "--release", "-o", exe, "--format", "json", timeout=240)
         self.assertEqual(r.returncode, 0, self.envelope(r))
         env = dict(os.environ, CRUX_SQL_BACKEND="sqlite", CRUX_SQL_CONN=str(db), CRUX_SQL_CASE="timeout_cancel")
@@ -65282,8 +65282,8 @@ fn main(): i32 {
         if native_backend == "tds_native" and os.path.isfile(sql_backends.CA_CERT) and "?" not in nat_url:
             nat_url += f"?ssl-ca={sql_backends.CA_CERT}"
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "diff.cx",
-                                       name="sql_diff.cx", deps=("sql_odbc", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "diff.agni",
+                                       name="sql_diff.agni", deps=("sql_odbc", "sql_wire"))
         with self.subTest(dialect=dialect):
             exe = CompilerTests._SQL_DIFF_EXE
             if exe is None:
@@ -65311,8 +65311,8 @@ fn main(): i32 {
         # native drivers instead of driver_unavailable. Verify unreachable closed port fails connect
         # without reporting driver_unavailable.
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
-                                       name="sql_conformance.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.agni",
+                                       name="sql_conformance.agni", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         exe = CompilerTests._SQL_CONFORMANCE_EXE
         if exe is None:
             exe = RUN / f"sql_conformance{EXE}"
@@ -65331,9 +65331,9 @@ fn main(): i32 {
 
     def test_std_sql_types_parse(self):
         # Date / Time / Timestamp / DateTime offsets / Decimal / Uuid text parsing, canonical text
-        # and SqlDecode cell edges (tests/fixtures/sql_conformance/types_unit.cx); exit = failed check.
+        # and SqlDecode cell edges (tests/fixtures/sql_conformance/types_unit.agni); exit = failed check.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "types_unit.cx"
+        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "types_unit.agni"
         exe = RUN / f"sql_types_unit{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65342,10 +65342,10 @@ fn main(): i32 {
 
     def sql_wire_fixture(self, name):
         # N0.7 wire utilities (std::sql::wire::*): a pure fixture whose exit code is the index of
-        # the first failed check (tests/fixtures/sql_wire/<name>.cx).
+        # the first failed check (tests/fixtures/sql_wire/<name>.agni).
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / f"{name}.cx",
-                                       name=f"sql_wire_{name}.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / f"{name}.agni",
+                                       name=f"sql_wire_{name}.agni", deps=("sql_wire",))
         exe = RUN / f"sql_wire_{name}{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65385,8 +65385,8 @@ fn main(): i32 {
     def test_std_sql_wire_pg_fuzz_seeds(self):
         # PostgreSQL wire fuzz harness runs all committed seed packets cleanly without crashing.
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fuzz" / "sql_pg" / "main.cx",
-                                       name="sql_wire_pg_fuzz.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fuzz" / "sql_pg" / "main.agni",
+                                       name="sql_wire_pg_fuzz.agni", deps=("sql_wire",))
         seeds = sorted((ROOT / "tests" / "fuzz" / "sql_pg" / "seeds").glob("*.pg"))
         self.assertGreaterEqual(len(seeds), 8)
         exe = RUN / f"sql_wire_pg_fuzz{EXE}"
@@ -65405,7 +65405,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_auth_tls_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_auth_tls_live.agni", deps=("sql_wire",))
         env = dict(os.environ, CRUX_PG_CA_CERT=str(ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"))
         exe = RUN / f"sql_pg_auth_tls_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65424,7 +65424,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_driver_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_driver_live.agni", deps=("sql_wire",))
         env = dict(os.environ, CRUX_SQL_CONN=conn_str)
         exe = RUN / f"sql_pg_driver_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65437,7 +65437,7 @@ fn main(): i32 {
     def test_std_sql_batch_unit(self):
         # Scripted PG pipelined batch tests: single-write guarantee, mid-batch error recovery, timeout & SqlCancel.
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_unit.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_unit.agni", deps=("sql_wire",))
         exe = RUN / f"sql_batch_unit{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65451,7 +65451,7 @@ fn main(): i32 {
         pg_conn, _ = sql_backends.conn_str("pg_native")
         my_conn, _ = sql_backends.conn_str("mysql_native")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_live.cx", deps=("sql_sqlite", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_live.agni", deps=("sql_sqlite", "sql_wire"))
         env = dict(os.environ)
         if pg_conn is not None:
             env["CRUX_PG_CONN"] = pg_conn
@@ -65468,7 +65468,7 @@ fn main(): i32 {
     def test_std_sql_pg_copy_notify_unit(self):
         # Scripted PG COPY IN/OUT abort/drop/broken + LISTEN/NOTIFY 1024 / 1 MiB overflow cap tests.
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_copy_notify_unit.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_copy_notify_unit.agni", deps=("sql_wire",))
         exe = RUN / f"sql_pg_copy_notify_unit{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65483,7 +65483,7 @@ fn main(): i32 {
         pg_conn, _ = sql_backends.conn_str("pg_native")
         my_conn, _ = sql_backends.conn_str("mysql_native")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "bulk_notify_live.cx", deps=("sql_sqlite", "sql_wire"))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "bulk_notify_live.agni", deps=("sql_sqlite", "sql_wire"))
         env = dict(os.environ)
         if pg_conn is not None:
             env["CRUX_PG_CONN"] = pg_conn
@@ -65570,7 +65570,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"MySQL server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_live_auth.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_live_auth.agni", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         env = dict(os.environ, CRUX_MYSQL_PORT=str(port), CRUX_MYSQL_CA=str(ca_path))
         exe = RUN / f"sql_mysql_live_auth{EXE}"
@@ -65581,10 +65581,10 @@ fn main(): i32 {
         self.assertIn("mysql_live_auth PASS", run.stdout)
 
     def test_std_sql_mysql_fuzz_seeds(self):
-        # M1.1: Build tests/fuzz/sql_mysql/main.cx and replay committed fuzz seeds without crash/panic.
+        # M1.1: Build tests/fuzz/sql_mysql/main.agni and replay committed fuzz seeds without crash/panic.
         EXE = ".exe" if os.name == "nt" else ""
         fuzz_dir = ROOT / "tests" / "fuzz" / "sql_mysql"
-        source = self.pkg_file_fixture(fuzz_dir / "main.cx", name="sql_mysql_fuzz.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(fuzz_dir / "main.agni", name="sql_mysql_fuzz.agni", deps=("sql_wire",))
         seeds = sorted((fuzz_dir / "seeds").iterdir())
         self.assertGreater(len(seeds), 0)
         exe = RUN / f"sql_mysql_fuzz{EXE}"
@@ -65622,7 +65622,7 @@ fn main(): i32 {
         forbidden = ("SSL_CTX_new", "SSL_new", "MySqlConn", "std.sql.mysql", "sql_wire.mysql")
         for label, src_text in cases:
             with self.subTest(case=label):
-                src = self.pkg_fixture(src_text, name=f"sql_a6_{label}.cx")
+                src = self.pkg_fixture(src_text, name=f"sql_a6_{label}.agni")
                 exe = RUN / f"sql_a6_{label}{EXE}"
                 map_file = RUN / f"sql_a6_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65648,7 +65648,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"MySQL server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_compress_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_compress_live.agni", deps=("sql_wire",))
         env = dict(os.environ, CRUX_MYSQL_PORT=str(port))
         exe = RUN / f"sql_mysql_compress_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65717,7 +65717,7 @@ fn main(): i32 {
         )
         for label, code in neg_cases:
             with self.subTest(kind="negative", case=label):
-                src = self.pkg_fixture(code, name=f"sql_a6_cmp_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_cmp_{label}.agni")
                 exe = RUN / f"sql_a6_cmp_{label}{EXE}"
                 map_file = RUN / f"sql_a6_cmp_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65743,7 +65743,7 @@ fn main(): i32 {
             "    discard sql::Connection.connect_mysql(&cfg2);\n"
             "    return 0;\n"
             "}\n",
-            name="sql_a6_cmp_pos.cx",
+            name="sql_a6_cmp_pos.agni",
         )
         pos_exe = RUN / f"sql_a6_cmp_pos{EXE}"
         pos_map = RUN / "sql_a6_cmp_pos.map"
@@ -65778,7 +65778,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"SQL Server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "tds_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "tds_live.agni", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         env = dict(os.environ, CRUX_TDS_PORT=str(port), CRUX_TDS_CA=str(ca_path) if ca_path.is_file() else "")
         exe = RUN / f"sql_tds_live{EXE}"
@@ -65789,10 +65789,10 @@ fn main(): i32 {
         self.assertIn("tds_live PASS", run.stdout)
 
     def test_std_sql_tds_fuzz_seeds(self):
-        # T1/T2: Build tests/fuzz/sql_tds/main.cx and replay committed fuzz seeds without crash/panic.
+        # T1/T2: Build tests/fuzz/sql_tds/main.agni and replay committed fuzz seeds without crash/panic.
         EXE = ".exe" if os.name == "nt" else ""
         fuzz_dir = ROOT / "tests" / "fuzz" / "sql_tds"
-        source = self.pkg_file_fixture(fuzz_dir / "main.cx", name="sql_tds_fuzz.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(fuzz_dir / "main.agni", name="sql_tds_fuzz.agni", deps=("sql_wire",))
         seeds = sorted((fuzz_dir / "seeds").glob("*.tds"))
         self.assertGreaterEqual(len(seeds), 8)
         exe = RUN / f"sql_tds_fuzz{EXE}"
@@ -65810,7 +65810,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_pg_arrays_ranges.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_pg_arrays_ranges.agni", deps=("sql_wire",))
         env = dict(os.environ, CRUX_PG_CONN=conn_str)
         exe = RUN / f"sql_t3_pg_arrays_ranges{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65830,7 +65830,7 @@ fn main(): i32 {
         if my_conn is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_mysql_batch_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_mysql_batch_live.agni", deps=("sql_wire",))
         env = dict(os.environ, CRUX_MYSQL_CONN=my_conn)
         exe = RUN / f"sql_t3_mysql_batch_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65926,7 +65926,7 @@ fn main(): i32 {
         )
         for label, code in neg_cases:
             with self.subTest(kind="negative", backend=label):
-                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.agni")
                 exe = RUN / f"sql_a6_comb_{label}{EXE}"
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -66017,7 +66017,7 @@ fn main(): i32 {
         )
         for label, code, expected, excluded in pos_cases:
             with self.subTest(kind="positive", backend=label):
-                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.agni")
                 exe = RUN / f"sql_a6_comb_{label}{EXE}"
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -68763,7 +68763,7 @@ fn main(): i32 {
         EXE = ".exe" if os.name == "nt" else ""
         fixture_dir = ROOT / "tests/fixtures/sql_dialect"
         expected = (fixture_dir / "expected.txt").read_text(encoding="utf-8").replace("\r\n", "\n")
-        fixture = self.pkg_fixture((fixture_dir / "main.cx").read_text(encoding="utf-8"))
+        fixture = self.pkg_fixture((fixture_dir / "main.agni").read_text(encoding="utf-8"))
         exe = RUN / f"sql_dialect_golden{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -69581,7 +69581,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(code, name="net_unix.cx")
+        fixture = self.fixture(code, name="net_unix.agni")
         try:
             for flag in ("--debug=full", "--release"):
                 tag = f"{'rel' if flag == '--release' else 'dbg'}"
@@ -69600,7 +69600,7 @@ fn main(): i32 {
         # Milestone A1: 1000 concurrent single-threaded echo connections via OsReactor + Poller,
         # >63 simultaneous socket registrations, cancellation cleanup, and async TCP connect/I/O.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_async" / "tcp_1000_echo.cx"
+        source = ROOT / "tests" / "fixtures" / "sql_async" / "tcp_1000_echo.agni"
         for flag in ("--debug=full", "--release"):
             tag = f"{'rel' if flag == '--release' else 'dbg'}"
             exe = RUN / f"async_tcp_1000_{tag}{EXE}"
@@ -69628,7 +69628,7 @@ fn main(): i32 {
         # Milestone A2: AsyncTlsStream<S> over AsyncTcpStream and fragmented mock AsyncRead/AsyncWrite
         # pipes (fragmentation, WANT_READ/WANT_WRITE, >256 KiB echo, shutdown, and errors).
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_async" / "tls_async.cx"
+        source = ROOT / "tests" / "fixtures" / "sql_async" / "tls_async.agni"
         for flag in ("--debug=full", "--release"):
             tag = f"{'rel' if flag == '--release' else 'dbg'}"
             exe = RUN / f"async_tls_{tag}{EXE}"
@@ -69650,11 +69650,11 @@ fn main() {
     let cfg = TdsConfig.default();
     let op = AsyncConnection.connect_tds(&cfg);
 }
-""", pkg=True, env={"CLYNX_STD_CACHE": "off", "CLYNX_DAEMON": "0"})
+""", pkg=True, env={"AGNI_STD_CACHE": "off", "AGNI_DAEMON": "0"})
 
         # The wire box is internal to std. Exercise its actual functions
         # in the trace fixture with observable success and error payloads.
-        source = ROOT / "stdlib" / "std" / "sql" / "wire" / "boxed.cx"
+        source = ROOT / "stdlib" / "std" / "sql" / "wire" / "boxed.agni"
         boxed = source.read_text(encoding="utf-8").split("module std::sql::wire::boxed;")[1]
         body = boxed.replace("pub(pkg) ", "").replace("pub(std) ", "") + """
 struct Success {}
@@ -69697,7 +69697,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         if not sql_backends.port_open(pg_port) or not sql_backends.port_open(mysql_port):
             self.skipTest(f"PostgreSQL ({pg_port}) or MySQL ({mysql_port}) server not listening on 127.0.0.1")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_async" / "sql_async_pg_mysql.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_async" / "sql_async_pg_mysql.agni", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         if not ca_path.exists():
             # Worktrees omit gitignored certs; check main repository checkout if nested under .claude/worktrees/<name>.
@@ -69734,7 +69734,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         if not sql_backends.port_open(port):
             self.skipTest(f"SQL Server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "async_tds_live.cx", deps=("sql_wire",))
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "async_tds_live.agni", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         if not ca_path.exists():
             alt_ca = ROOT.parent.parent.parent / "tests" / "sql_servers" / "certs" / "ca.crt"
@@ -71325,7 +71325,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "fn main():i32{return 0;}\n"
         )
         crux_exe = COMPILER.parent / ("crux.exe" if os.name == "nt" else "crux")
-        fmt_file = RUN / "fmt_backed.cx"
+        fmt_file = RUN / "fmt_backed.agni"
         fmt1 = subprocess.run(
             [str(crux_exe), "fmt", "--stdin", "--stdin-filepath", str(fmt_file)],
             input=fmt_src,
@@ -71544,8 +71544,8 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         )
         pkg_dir = WORK / "meta_methods_pkg"
         pkg_dir.mkdir(parents=True, exist_ok=True)
-        (pkg_dir / "svc_helper.cx").write_text(helper_src, encoding="utf-8")
-        src = pkg_dir / "main.cx"
+        (pkg_dir / "svc_helper.agni").write_text(helper_src, encoding="utf-8")
+        src = pkg_dir / "main.agni"
         src.write_text(main_src, encoding="utf-8")
         exe_ext = ".exe" if os.name == "nt" else ""
         for flag in ("--debug=full", "--release"):
@@ -72246,7 +72246,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        src = self.fixture(src_text, name="qpack_huffman.cx")
+        src = self.fixture(src_text, name="qpack_huffman.agni")
         exe = src.with_name("qpack_huffman" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -72686,71 +72686,71 @@ fn main(): i32 {
 
     def test_http3_frame_limits(self):
         """RFC 9114 frame limits checked from frame headers before buffering (design review B1)."""
-        self.run_std_os_http_program("h3_limits.cx")
+        self.run_std_os_http_program("h3_limits.agni")
 
     def test_http_stream_pending_producer(self):
         """Pending ChunkProducer bodies on h1/h2/h3: h2 defers DATA, h3 keeps serving (design review B2)."""
-        self.run_std_os_http_program("stream_pending.cx")
+        self.run_std_os_http_program("stream_pending.agni")
 
     def test_http2_reset_and_shutdown_drain(self):
         """h2: a request reset in the same read as its HEADERS is not dispatched (M1); graceful shutdown finishes a flow-control-blocked response (M8)."""
-        self.run_std_os_http_program("h2_reset_drain.cx")
+        self.run_std_os_http_program("h2_reset_drain.agni")
 
     def test_http3_goaway_first_unprocessed_id(self):
         """h3: graceful-shutdown GOAWAY carries the first unprocessed request stream id and reaches an idle client (M7)."""
-        self.run_std_os_http_program("h3_goaway.cx")
+        self.run_std_os_http_program("h3_goaway.agni")
 
     def test_http3_trailers_not_merged(self):
         """h3: request trailer fields are validated but never merged into the request headers (M9)."""
-        self.run_std_os_http_program("h3_trailers.cx")
+        self.run_std_os_http_program("h3_trailers.agni")
 
     def test_net_wait_interrupt_deadline_and_connect_fallthrough(self):
         """std::net::wait over &Context: cross-thread cancel < 50 ms, deadline, readable / writable, cancel before the wait kept, child scope, foreign wake datagrams ignored; connect_addrs / connect_host under a ctx deadline fall through + overall timeout (sql-native-drivers N0.5, std-context 1.2 / 2.1)."""
-        self.run_std_os_program("net", "wait.cx", "net_wait")
+        self.run_std_os_program("net", "wait.agni", "net_wait")
 
     def test_net_connect_cancel(self):
         """TcpStream / UnixStream connect over &Context: a cancel from another thread ends a connect stuck on a full-backlog loopback black hole < 50 ms x 20, ctx deadline -> timed_out, a done ctx fails before any connect reaches the listener, connect_host checks ctx before DNS, connect_addrs stops on cancel (no fall-through), live connects via Context.none() and a cancellable scope (std-context 2.1)."""
-        self.run_std_os_program("net", "connect_cancel.cx", "net_connect_cancel")
+        self.run_std_os_program("net", "connect_cancel.agni", "net_connect_cancel")
 
     def test_net_async_tcp_connect_cancel(self):
         """AsyncTcpStream connect / connect_addrs / connect_host & TcpConnectOp over &Context: cross-thread cancel ends a connect stuck on a full-backlog loopback black hole < 50 ms x 20 (block_on and LocalExecutor.run_local), ctx deadline -> timed_out, done ctx fails before socket/DNS, connect_addrs stops on cancel + falls through on share timeout, pending op drop leaves reactor empty (std-context 2.3)."""
-        self.run_std_os_program("net", "async_connect_cancel.cx", "net_async_connect_cancel")
+        self.run_std_os_program("net", "async_connect_cancel.agni", "net_async_connect_cancel")
 
     def test_net_stream_abort(self):
         """TcpStream / UnixStream set_context & clear_context, TcpListener / UdpSocket wait_readable(&ctx): cross-thread cancel aborts blocked read < 50 ms x 100, dropped bound stream leaves 1000 new sockets usable on later cancel, replace/clear_context/deadline min(timeout, remaining), wait_readable ready/timed_out/cancelled (std-context 2.2)."""
-        self.run_std_os_program("net", "stream_abort.cx", "net_stream_abort")
+        self.run_std_os_program("net", "stream_abort.agni", "net_stream_abort")
 
     def test_net_wait_only_links_alone(self):
         """std::net::wait imported without tcp / udp links (its own ws2_32 row) and runs (one real poll on a live scope makes the wake object)."""
-        self.run_std_os_program("net", "wait_only.cx", "net_wait_only")
+        self.run_std_os_program("net", "wait_only.agni", "net_wait_only")
 
     def test_net_waiter_interrupt_rearm(self):
         """std-internal Waiter / Interrupter (sql drivers) via its diagnostic forwarders: pending interrupts kept + merged, consumed by the wait / take_interrupt so the next wait blocks, flood = one, re-armable across scope swaps, cross-thread wake, orphan interrupter no-op (std-context 1.2)."""
-        self.run_std_os_program("net", "waiter.cx", "net_waiter")
+        self.run_std_os_program("net", "waiter.agni", "net_waiter")
 
     def test_std_context_cancel_wait(self):
         """std::context: deadline math, 3-level child cascade, source drop cancels + unlinks (200k children, no growth), cross-thread cancel wakes wait(null) < 10 ms x 100, Done skeleton (std-context G1.1)."""
-        self.run_std_os_program("context", "cancel_wait.cx", "context_cancel_wait")
+        self.run_std_os_program("context", "cancel_wait.agni", "context_cancel_wait")
 
     def test_std_context_net_wait(self):
         """std::context wake objects + net::wait::wait(sock, interest, &ctx): cross-thread cancel wakes a socket wait < 10 ms x 100, one cancel wakes 4 waiters, deadline -> timed_out, foreign datagram does not end the wait, lazy (no OS object until a wait; closed with the scope), a SO_REUSEADDR socket on the wake port cannot take the cancel, a scope cancelled before its wake object exists gets a readable one (std-context 1.2)."""
-        self.run_std_os_program("context", "net_wait.cx", "context_net_wait")
+        self.run_std_os_program("context", "net_wait.agni", "context_net_wait")
 
     def test_std_context_hooks(self):
         """std::context DoneHook: fires once, drop deregisters (slot reuse), drop waits for a callback running on thread B (50 ms), self-dropping hook (no deadlock), detach, child hooks, drop / cancel race (std-context G1.1)."""
-        self.run_std_os_program("context", "hooks.cx", "context_hooks")
+        self.run_std_os_program("context", "hooks.agni", "context_hooks")
 
     def test_std_context_async_done(self):
         """Done under OsReactor and LocalExecutor handles cancellation, deadlines and waker changes."""
-        self.run_std_os_program("context", "async_done.cx", "context_async_done")
+        self.run_std_os_program("context", "async_done.agni", "context_async_done")
 
     def test_std_context_deadlines(self):
         """Equal deadlines wake all 1,000 local tasks, even on the Windows handle backend."""
-        self.run_std_os_program("context", "deadlines.cx", "context_deadlines")
+        self.run_std_os_program("context", "deadlines.agni", "context_deadlines")
 
     def test_std_reactor_timers(self):
         """Timer cancellation, reuse, callback re-entry, shutdown, IO fairness and 10,000 sleeps."""
-        self.run_std_os_program("context", "timers.cx", "reactor_timers")
+        self.run_std_os_program("context", "timers.agni", "reactor_timers")
 
     @unittest.skipUnless(os.name == "nt", "Windows mixed WaitHandle and IOCP backend")
     def test_std_reactor_mixed_wake(self):
@@ -72763,12 +72763,12 @@ fn main(): i32 {
         shim = RUN / "mixed_wake.obj"
         source = ROOT / "tests/std_os/context/mixed_wake.c"
         subprocess.run([clang, "-c", str(source), "-o", str(shim)], check=True)
-        self.run_std_os_program("context", "mixed_wake.cx", "mixed_wake", build_flags=(f"--link-archive={shim}",))
+        self.run_std_os_program("context", "mixed_wake.agni", "mixed_wake", build_flags=(f"--link-archive={shim}",))
 
     def test_std_context_signal_cancel(self):
         """os::signal::cancel_on: a signal from the set cancels the scope < 50 ms x 20 (POSIX SIGTERM-to-self, Windows Ctrl-C to its own console), empty set rejected, one slot shared with SignalListener, drop restores the previous disposition (ignored SIGHUP stays ignored) and the default action (process ends) (std-context 1.4)."""
         import signal as pysignal
-        fixture = self.fixture((ROOT / "tests/std_os/context/signal_cancel.cx").read_text(encoding="utf-8"))
+        fixture = self.fixture((ROOT / "tests/std_os/context/signal_cancel.agni").read_text(encoding="utf-8"))
         exe = RUN / ("context_signal_cancel" + (".exe" if os.name == "nt" else ""))
         r = self.invoke("build", fixture, "--debug=full", "-o", exe, "--format", "json", timeout=90)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -72791,51 +72791,51 @@ fn main(): i32 {
 
     def test_http_poller_readiness_and_waker(self):
         """std::task::poll: accept / read (level) / write readiness, deregister, peer close, cross-thread waker, UDP (http-perf S2)."""
-        self.run_std_os_http_program("poller.cx")
+        self.run_std_os_http_program("poller.agni")
 
     def test_http_slowloris_header_timeout(self):
         """h1: a request head trickled byte by byte gets 408 + close after header_timeout (http-perf S4)."""
-        self.run_std_os_http_program("slowloris.cx")
+        self.run_std_os_http_program("slowloris.agni")
 
     def test_http_tls_slowloris_header_timeout(self):
         """h1 over TLS (thread-pool read_head path): a trickled head gets 408 + close after header_timeout."""
-        self.run_std_os_http_program("tls_slowloris.cx")
+        self.run_std_os_http_program("tls_slowloris.agni")
 
     def test_http_tls_input_ready_probe(self):
         """TlsStream.has_buffered_input: true for the rest of a partly read record, false once drained (h2 bulk-send probe)."""
-        self.run_std_os_http_program("tls_input_ready.cx")
+        self.run_std_os_http_program("tls_input_ready.agni")
 
     def test_http_h1_shards(self):
         """h1 shards: slow handler handoff, pipelining, buffered + chunked bodies, idle timeout (http-perf S5)."""
-        self.run_std_os_http_program("h1_shards.cx")
+        self.run_std_os_http_program("h1_shards.agni")
 
     def test_http_shutdown_latency(self):
         """Idle plain, TLS & HTTP/3 Server shutdown latency (< 5 ms / < 10 ms median), zero/minimal idle wakeups, Exchange.context() cancel, and deadline drain spin checks (std-context 3.1-3.2)."""
-        self.run_std_os_http_program("shutdown_latency.cx")
+        self.run_std_os_http_program("shutdown_latency.agni")
 
     def test_http_exchange_into_parts_keeps_context(self):
         """Exchange.into_parts / from_parts carry the serving Context: a framework that splits the exchange still sees server shutdown."""
-        self.run_std_os_http_program("into_parts_ctx.cx")
+        self.run_std_os_http_program("into_parts_ctx.agni")
 
     def test_http_client_cancel(self):
         """http::Client & H3Client &Context cancellation (< 50 ms scaled), pre-cancel no-connect, min(ctx.deadline, total_timeout), and pooled connection closed on cancel/timeout (std-context 3.3)."""
-        self.run_std_os_http_program("client_cancel.cx")
+        self.run_std_os_http_program("client_cancel.agni")
 
     def test_http3_shards(self):
         """h3 shards: slow handler handoff on one connection, one max_connections budget across shards, drain (http-perf S13)."""
-        self.run_std_os_http_program("h3_shards.cx")
+        self.run_std_os_http_program("h3_shards.agni")
 
     def test_http3_truncated_frame_rejected(self):
         """h3: a request stream ending inside a frame is H3_FRAME_ERROR, never dispatched (RFC 9114 7.1)."""
-        self.run_std_os_http_program("h3_truncated.cx")
+        self.run_std_os_http_program("h3_truncated.agni")
 
     def test_std_http_cookies(self):
         """Cookie parsing, SetCookie builder, injection rejection, and multiple Set-Cookie headers over h1 & h2."""
-        self.run_std_os_http_program("cookies.cx")
+        self.run_std_os_http_program("cookies.agni")
 
     def test_std_http_server_raw_handler(self):
         """std::http::server::Server with a raw handler: h1 GET, read_body / body_stream via Exchange, lazy 100-continue (none for an unread body), events, in-memory dispatch, h3 closure + Service APIs, conditional helpers, 503 saturation, TLS h1."""
-        self.run_std_os_http_program("server_raw.cx")
+        self.run_std_os_http_program("server_raw.agni")
 
     def test_std_http_exchange_body_state_is_sealed(self):
         """Handler code cannot reach Exchange.body or keep an Exchange past the request."""
@@ -72845,33 +72845,33 @@ fn main(): i32 {
         ]
         for body, code in cases:
             with self.subTest(body=body):
-                src = self.fixture("module p; import std::http; " + body + " fn main() {}\n", name="sealed.cx")
+                src = self.fixture("module p; import std::http; " + body + " fn main() {}\n", name="sealed.agni")
                 data = self.envelope(self.invoke("check", src, "--format", "json"))
                 self.assertEqual(data["diagnostics"][0]["code"], code, data["diagnostics"][0])
 
     def test_std_http_direct_https_hardening(self):
         """Date header on h1 & h2, non-blocking h2 streams, ReloadableTls, and 503 saturation."""
-        self.run_std_os_http_program("https_hardening.cx")
+        self.run_std_os_http_program("https_hardening.agni")
 
     def test_std_http_websocket_frame(self):
         """std::http::websocket frame codec: XOR masking, lengths, protocol validation, incremental UTF-8, close codes."""
-        self.run_std_os_http_program("ws_frame.cx")
+        self.run_std_os_http_program("ws_frame.agni")
 
     def test_std_http_websocket_handshake(self):
         """std::http::websocket handshake: RFC 6455 Sec-WebSocket-Accept, URL/header checks, subprotocols, 426/403, RFC 8441."""
-        self.run_std_os_http_program("ws_handshake.cx")
+        self.run_std_os_http_program("ws_handshake.agni")
 
     def test_std_http_websocket_loopback(self):
         """std::http::websocket loopback ws://: Server upgrade, subprotocols, fragmented UTF-8 + Ping/Pong, pipelined bytes, bounded close."""
-        self.run_std_os_http_program("ws_loopback.cx")
+        self.run_std_os_http_program("ws_loopback.agni")
 
     def test_std_http_websocket_tls_h2(self):
         """std::http::websocket wss:// HTTP/1.1 TLS, HTTP/2 RFC 8441 multiplexed streams, ALPN fallback, H2 idle-timeout exemption."""
-        self.run_std_os_http_program("ws_tls_h2.cx")
+        self.run_std_os_http_program("ws_tls_h2.agni")
 
     def test_std_http_websocket_cancel(self):
         """std::http::websocket &Context cancellation < 50 ms scaled (pre-cancel, handshake, H1/H2 read, Server shutdown Drain)."""
-        self.run_std_os_http_program("ws_cancel.cx")
+        self.run_std_os_http_program("ws_cancel.agni")
 
     def test_std_http_websocket_pay_for_what_you_use(self):
         """Importing std::http without std::http::websocket must not pull websocket codec or SHA-1 symbols into emitted LLVM IR."""
@@ -72888,7 +72888,7 @@ fn main(): i32 {
             "    if (resp.status.code == 200) { return 0; }\n"
             "    return 1;\n"
             "}\n",
-            name="http_no_ws.cx",
+            name="http_no_ws.agni",
         )
         exe = RUN / ("http_no_ws" + (".exe" if os.name == "nt" else ""))
         r = self.invoke("build", src, "-o", exe, "--format", "json", "--emit-llvm", timeout=90)
@@ -72913,7 +72913,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="ws_doc_user.cx",
+            name="ws_doc_user.agni",
         )
         chk = self.invoke("check", src, "--format", "json", "--doc-check")
         data = self.envelope(chk)
@@ -73088,7 +73088,7 @@ fn main(): i32 {
 
     def test_std_http_compress(self):
         """HTTP zstd/gzip/deflate compression over h2 & h1.1, unit cases, and mime_for_path."""
-        self.run_std_os_http_program("compress.cx")
+        self.run_std_os_http_program("compress.agni")
 
     def test_embed_dir_basic(self):
         """@build::embed_dir: nested, binary NUL, sorted order,
@@ -73326,7 +73326,7 @@ fn main(): i32 {
 
     def test_std_http_streaming_multipart_and_100_continue(self):
         """Pull-based BodyStream, Expect: 100-continue / 417, 50 MiB streaming multipart/form-data, filename sanitization, HTTP/2 BodyStream, and ClientRequest.body_form."""
-        self.run_std_os_http_program("streaming_multipart.cx", timeout=120)
+        self.run_std_os_http_program("streaming_multipart.agni", timeout=120)
 
     def test_string_hash_eq_borrowed_map_and_struct_destructure(self):
         source_text = """\
@@ -73496,7 +73496,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        source = self.fixture(source_text, name="ergonomics.cx")
+        source = self.fixture(source_text, name="ergonomics.agni")
         exe = source.parent / "ergonomics.exe"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=60)
         data = self.envelope(r)
@@ -73523,7 +73523,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        bad_src = self.fixture(bad_source_text, name="bad_field_move.cx")
+        bad_src = self.fixture(bad_source_text, name="bad_field_move.agni")
         r = self.invoke("check", bad_src, "--format", "json")
         data = self.envelope(r)
         self.assertNotEqual(r.returncode, 0, data)
@@ -73966,7 +73966,7 @@ fn main(): i32 {
             "    }\n"
             "    return 0;\n"
             "}\n",
-            name="hex_url_pfwyu.cx",
+            name="hex_url_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("hex_url_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -74200,7 +74200,7 @@ fn main(): i32 {
             "    if (base32::encode(\"foobar\".bytes()) != \"MZXW6YTBOI======\") { return 1; }\n"
             "    return 0;\n"
             "}\n",
-            name="b32_pfwyu.cx",
+            name="b32_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("b32_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -74395,7 +74395,7 @@ fn main(): i32 {
             "    }\n"
             "    return 0;\n"
             "}\n",
-            name="pem_pfwyu.cx",
+            name="pem_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("pem_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -74540,7 +74540,7 @@ fn main(): i32 {
             "    if (escape::escape_text(\"a<b>\") != \"a&lt;b&gt;\") { return 1; }\n"
             "    return 0;\n"
             "}\n",
-            name="escape_pfwyu.cx",
+            name="escape_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("escape_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -74569,7 +74569,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="encoding_doc_user.cx",
+            name="encoding_doc_user.agni",
         )
         res = self.invoke("check", src, "--format", "json", "--doc-check")
         data = self.envelope(res)
@@ -74578,7 +74578,7 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         std_enc = ROOT / "stdlib" / "std" / "encoding"
-        for mod_name in ("base32.cx", "pem.cx", "escape.cx"):
+        for mod_name in ("base32.agni", "pem.agni", "escape.agni"):
             with self.subTest(module=mod_name):
                 out_json = src.with_name(f"{mod_name}.doc.json")
                 doc_res = self.invoke("doc", std_enc / mod_name, "--format", "json", "--out", out_json)
@@ -74910,7 +74910,7 @@ fn main(): i32 {
             "    if (doc.records.len() != 1) { return 2; }\n"
             "    return 0;\n"
             "}\n",
-            name="csv_pfwyu.cx",
+            name="csv_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("csv_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -75149,7 +75149,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="csv_doc_user.cx",
+            name="csv_doc_user.agni",
         )
         res = self.invoke("check", src, "--format", "json", "--doc-check")
         data = self.envelope(res)
@@ -75157,8 +75157,8 @@ fn main(): i32 {
         errors = [d for d in data.get("diagnostics", []) if d.get("severity") == "error"]
         self.assertEqual(errors, [], errors)
 
-        csv_mod = ROOT / "stdlib" / "std" / "csv.cx"
-        out_json = src.with_name("csv.cx.doc.json")
+        csv_mod = ROOT / "stdlib" / "std" / "csv.agni"
+        out_json = src.with_name("csv.agni.doc.json")
         doc_res = self.invoke("doc", csv_mod, "--format", "json", "--out", out_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(out_json.exists())
@@ -75214,7 +75214,7 @@ fn main(): i32 {
     if (!empty_doc.root().is_empty()) { return 11; }
 
     // 2. Comprehensive valid TOML v1.0.0 manifest + all value types.
-    let manifest = "# clynx.toml manifest\r\n"
+    let manifest = "# agni.toml manifest\r\n"
         + "title = \"hello \\\"world\\\" \\u00E9 \\U0001F680\"\r\n"
         + "lit = 'C:\\Users\\willr\\no\\escape'\n"
         + "ml_basic = \"\"\"\r\nline1\r\nline2 \\\r\n   \t  line3\n\"quote\" \"\"two\"\" \"\"\"\"\"\n"
@@ -75421,7 +75421,7 @@ fn main(): i32 {
             "    }\n"
             "    return 3;\n"
             "}\n",
-            name="toml_pfwyu.cx",
+            name="toml_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("toml_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -75621,7 +75621,7 @@ struct PackageInfo impl toml::Decode, toml::Encode {
     pub cached_hash: i32;
 }
 
-struct ClynxManifest impl toml::Decode, toml::Encode {
+struct AgniManifest impl toml::Decode, toml::Encode {
     pub package: PackageInfo;
     pub dependencies: OrderedMap<String, DepSpec>;
     pub bin: ArrayList<BinTarget>;
@@ -75653,18 +75653,18 @@ fn main(): i32 {
         + "crux-edition = \"2026\"\n"
         + "\n"
         + "[dependencies]\n"
-        + "syn = { git = \"https://github.com/willramanand/clynx-packages\", tag = \"syn-v0.1.0\" }\n"
+        + "syn = { git = \"https://github.com/willramanand/agni-packages\", tag = \"syn-v0.1.0\" }\n"
         + "local = { path = \"../local\" }\n"
         + "\n"
         + "[[bin]]\n"
         + "name = \"weft-cli\"\n"
-        + "path = \"src/main.cx\"\n";
+        + "path = \"src/main.agni\"\n";
 
-    var m = match toml::decode<ClynxManifest>(raw) { ok(v) => move v, err(_) => { return 10; } };
+    var m = match toml::decode<AgniManifest>(raw) { ok(v) => move v, err(_) => { return 10; } };
     if (m.package.name != "weft" || m.package.version != "0.2.0" || m.package.edition != "2026") { return 11; }
     if (m.package.description != null || m.package.publish != false || m.package.cached_hash != 0) { return 12; }
     if (m.dependencies.len() != 2 || m.bin.len() != 1) { return 13; }
-    if (m.bin[0].name != "weft-cli" || m.bin[0].path != "src/main.cx") { return 14; }
+    if (m.bin[0].name != "weft-cli" || m.bin[0].path != "src/main.agni") { return 14; }
     if let dt = m.created {
         if (dt.date.year != 2026 || dt.time.hour != 10 || (dt.offset_minutes ?? -1) != 0) { return 15; }
     } else { return 16; }
@@ -75672,7 +75672,7 @@ fn main(): i32 {
     // Mutate @Skip field and encode; verify round-trip omits @Skip & null Option<T>.
     m.package.cached_hash = 12345;
     let encoded = match toml::encode(&m) { ok(s) => move s, err(_) => { return 20; } };
-    let rt = match toml::decode<ClynxManifest>(encoded.view()) { ok(v) => move v, err(_) => { return 21; } };
+    let rt = match toml::decode<AgniManifest>(encoded.view()) { ok(v) => move v, err(_) => { return 21; } };
     if (rt.package.name != "weft" || rt.package.cached_hash != 0 || rt.package.description != null) { return 22; }
     if (rt.dependencies.len() != 2 || rt.bin.len() != 1) { return 23; }
 
@@ -75754,7 +75754,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="toml_doc_user.cx",
+            name="toml_doc_user.agni",
         )
         res = self.invoke("check", src, "--format", "json", "--doc-check")
         data = self.envelope(res)
@@ -75763,13 +75763,13 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         toml_files = [
-            ROOT / "stdlib" / "std" / "toml.cx",
-            ROOT / "stdlib" / "std" / "toml" / "error.cx",
-            ROOT / "stdlib" / "std" / "toml" / "value.cx",
-            ROOT / "stdlib" / "std" / "toml" / "document.cx",
-            ROOT / "stdlib" / "std" / "toml" / "parser.cx",
-            ROOT / "stdlib" / "std" / "toml" / "writer.cx",
-            ROOT / "stdlib" / "std" / "toml" / "typed.cx",
+            ROOT / "stdlib" / "std" / "toml.agni",
+            ROOT / "stdlib" / "std" / "toml" / "error.agni",
+            ROOT / "stdlib" / "std" / "toml" / "value.agni",
+            ROOT / "stdlib" / "std" / "toml" / "document.agni",
+            ROOT / "stdlib" / "std" / "toml" / "parser.agni",
+            ROOT / "stdlib" / "std" / "toml" / "writer.agni",
+            ROOT / "stdlib" / "std" / "toml" / "typed.agni",
         ]
         for mod_path in toml_files:
             with self.subTest(mod=mod_path.name):
@@ -76050,7 +76050,7 @@ fn main(): i32 {
             "    }\n"
             "    return 0;\n"
             "}\n",
-            name="xml_pfwyu.cx",
+            name="xml_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("xml_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -76353,7 +76353,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="xml_doc_user.cx",
+            name="xml_doc_user.agni",
         )
         res = self.invoke("check", src, "--format", "json", "--doc-check")
         data = self.envelope(res)
@@ -76362,14 +76362,14 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         xml_files = [
-            ROOT / "stdlib" / "std" / "xml.cx",
-            ROOT / "stdlib" / "std" / "xml" / "error.cx",
-            ROOT / "stdlib" / "std" / "xml" / "chars.cx",
-            ROOT / "stdlib" / "std" / "xml" / "event.cx",
-            ROOT / "stdlib" / "std" / "xml" / "reader.cx",
-            ROOT / "stdlib" / "std" / "xml" / "writer.cx",
-            ROOT / "stdlib" / "std" / "xml" / "document.cx",
-            ROOT / "stdlib" / "std" / "xml" / "typed.cx",
+            ROOT / "stdlib" / "std" / "xml.agni",
+            ROOT / "stdlib" / "std" / "xml" / "error.agni",
+            ROOT / "stdlib" / "std" / "xml" / "chars.agni",
+            ROOT / "stdlib" / "std" / "xml" / "event.agni",
+            ROOT / "stdlib" / "std" / "xml" / "reader.agni",
+            ROOT / "stdlib" / "std" / "xml" / "writer.agni",
+            ROOT / "stdlib" / "std" / "xml" / "document.agni",
+            ROOT / "stdlib" / "std" / "xml" / "typed.agni",
         ]
         for mod_path in xml_files:
             with self.subTest(mod=mod_path.name):
@@ -76582,7 +76582,7 @@ fn main(): i32 {
             "    if (s.view() != \"6f9619ff8b86d011b42d00c04fc964ff\") { return 2; }\n"
             "    return 0;\n"
             "}\n",
-            name="uuid_pfwyu.cx",
+            name="uuid_pfwyu.agni",
         )
         ir_cache = pfwyu_src.with_name("uuid_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -76829,7 +76829,7 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="decimal_doc_user.cx",
+            name="decimal_doc_user.agni",
         )
         res_dec = self.invoke("check", dec_src, "--format", "json", "--doc-check")
         data_dec = self.envelope(res_dec)
@@ -76847,7 +76847,7 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="uuid_doc_user.cx",
+            name="uuid_doc_user.agni",
         )
         res_uuid_chk = self.invoke("check", uuid_src, "--format", "json")
         self.assertEqual(res_uuid_chk.returncode, 0, self.envelope(res_uuid_chk))
@@ -76856,23 +76856,23 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
         uuid_errors = [
             d for d in data_uuid.get("diagnostics", [])
             if d.get("severity") == "error"
-            and "time\\system.cx" not in d.get("primary_span", {}).get("file", "")
-            and "time/system.cx" not in d.get("primary_span", {}).get("file", "")
+            and "time\\system.agni" not in d.get("primary_span", {}).get("file", "")
+            and "time/system.agni" not in d.get("primary_span", {}).get("file", "")
         ]
         self.assertEqual(uuid_errors, [], uuid_errors)
 
-        dec_mod = ROOT / "stdlib" / "std" / "math" / "decimal.cx"
-        dec_doc_json = dec_src.with_name("decimal.cx.doc.json")
+        dec_mod = ROOT / "stdlib" / "std" / "math" / "decimal.agni"
+        dec_doc_json = dec_src.with_name("decimal.agni.doc.json")
         doc_res = self.invoke("doc", dec_mod, "--format", "json", "--out", dec_doc_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(dec_doc_json.exists())
 
-        uuid_mod = ROOT / "stdlib" / "std" / "uuid.cx"
-        uuid_doc_json = dec_src.with_name("uuid.cx.doc.json")
+        uuid_mod = ROOT / "stdlib" / "std" / "uuid.agni"
+        uuid_doc_json = dec_src.with_name("uuid.agni.doc.json")
         uuid_doc_res = self.invoke("doc", uuid_mod, "--format", "json", "--out", uuid_doc_json)
         uuid_doc_err_lines = [
             ln for ln in uuid_doc_res.stderr.splitlines()
-            if ": error " in ln and "time\\system.cx" not in ln and "time/system.cx" not in ln
+            if ": error " in ln and "time\\system.agni" not in ln and "time/system.agni" not in ln
         ]
         self.assertEqual(uuid_doc_err_lines, [], uuid_doc_err_lines)
 
@@ -77570,7 +77570,7 @@ fn main(): i32 {{
             "    if (d[0] == 0xba) { return 0; }\n"
             "    return 1;\n"
             "}\n",
-            name="sha2_only_no_ecdsa.cx",
+            name="sha2_only_no_ecdsa.agni",
         )
         ir_cache = sha2_only.with_name("ecdsa_pfwyu_cache")
         exe = ".exe" if os.name == "nt" else ""
@@ -78461,7 +78461,7 @@ fn main(): i32 {
     def test_phase2_reachability_pruning_stats(self):
         """Phase 2: whole-program reachability prunes dead stdlib modules & unreachable user fns."""
         source = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import std::json;\n"
                 "import std::http;\n"
@@ -78470,7 +78470,7 @@ fn main(): i32 {
                 "fn dead_user_fn(x: i32): i32 { return unused_lib::dead_helper(x) + 10; }\n"
                 "fn main(): i32 { return live_add(2, 3); }\n"
             ),
-            "unused_lib.cx": (
+            "unused_lib.agni": (
                 "module unused_lib;\n"
                 "pub fn dead_helper(x: i32): i32 { return x * 3; }\n"
                 "pub fn another_dead(): i32 { return 99; }\n"
@@ -78561,13 +78561,13 @@ fn main(): i32 {
                 self.native(prog, exit_code=0, mode=mode)
 
         lib_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module mylib;\n"
                 "import helper;\n"
                 "fn dead_internal(): i32 { return 999; }\n"
                 "export C fn exported_api(x: i32): i32 { return helper::double_it(x); }\n"
             ),
-            "helper.cx": (
+            "helper.agni": (
                 "module helper;\n"
                 "pub fn double_it(x: i32): i32 { return x * 2; }\n"
                 "pub fn dead_helper(): i32 { return 555; }\n"
@@ -78590,14 +78590,14 @@ fn main(): i32 {
     def test_phase2_reachability_verify_incremental(self):
         """Phase 2 M1: live summary-eligible unit stays stable (no SummaryStale, CGU reused); dead->live matches clean."""
         source = self.module_fixture({
-            "main.cx": "module app; import lib; import dormant_mod; fn main(): i32 { return lib::used(); }\n",
-            "lib.cx": (
+            "main.agni": "module app; import lib; import dormant_mod; fn main(): i32 { return lib::used(); }\n",
+            "lib.agni": (
                 "module lib;\n"
                 "pub fn used(): i32 { return 10; }\n"
                 "pub fn dormant(x: i32): i32 { return x + 5; }\n"
                 "pub fn never_used(): i32 { return 77; }\n"
             ),
-            "dormant_mod.cx": (
+            "dormant_mod.agni": (
                 "module dormant_mod;\n"
                 "pub fn wake(): i32 { return 7; }\n"
             ),
@@ -78621,9 +78621,9 @@ fn main(): i32 {
         _, c1 = build(10)
         self.assertEqual(c1["cgus_built"], 2, c1)  # app + lib; dormant_mod pruned
 
-        # Edit ONLY main.cx to start calling lib::dormant(20) in an ALREADY-LIVE summary-eligible unit:
+        # Edit ONLY main.agni to start calling lib::dormant(20) in an ALREADY-LIVE summary-eligible unit:
         # ZERO SummaryStale reruns (units_summarized == 2) and lib's CGU is REUSED (only app rebuilds)!
-        (source.parent / "main.cx").write_text(
+        (source.parent / "main.agni").write_text(
             "module app; import lib; import dormant_mod;\n"
             "fn main(): i32 { return lib::used() + lib::dormant(20); }\n"
         )
@@ -78637,15 +78637,15 @@ fn main(): i32 {
 
         # Transition previously-dead summarized unit (dormant_mod) from dead -> live:
         # SummaryStale recovers cleanly and --verify-incremental matches a clean build.
-        (source.parent / "main.cx").write_text(
+        (source.parent / "main.agni").write_text(
             "module app; import lib; import dormant_mod;\n"
             "fn main(): i32 { return lib::used() + lib::dormant(20) + dormant_mod::wake(); }\n"
         )
         _, c4 = build(42)
         self.assertEqual(c4["cgus_built"] + c4["cgus_reused"], 3, c4)
 
-        # Subsequent edit to main.cx reuses both lib and dormant_mod with summaries active.
-        (source.parent / "main.cx").write_text(
+        # Subsequent edit to main.agni reuses both lib and dormant_mod with summaries active.
+        (source.parent / "main.agni").write_text(
             "module app; import lib; import dormant_mod;\n"
             "fn main(): i32 { return lib::used() + lib::dormant(20) + dormant_mod::wake() + 1; }\n"
         )
@@ -78712,8 +78712,8 @@ fn main(): i32 {
     def test_phase2_summaries_reach_mitigations(self):
         """Phase 2 M3: tampered, truncated, oversized, or missing summaries.reach falls back cleanly."""
         source = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { return lib::f(1); }\n",
-            "lib.cx": (
+            "main.agni": "module app; import lib; fn main(): i32 { return lib::f(1); }\n",
+            "lib.agni": (
                 "module lib;\n"
                 "pub fn f(x: i32): i32 { let y = x + 10; return y; }\n"
             ),
@@ -78723,7 +78723,7 @@ fn main(): i32 {
         cache_dir = source.parent / "mit_cache"
 
         def build_and_run(val, expected):
-            (source.parent / "main.cx").write_text(
+            (source.parent / "main.agni").write_text(
                 f"module app; import lib; fn main(): i32 {{ return lib::f({val}); }}\n"
             )
             timings = source.parent / f"timings_{val}.json"
@@ -78779,7 +78779,7 @@ fn main(): i32 {
 
         # 1. --test and --bench roots keep root tests/benches while pruning dead helper units.
         tb_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import std::test;\n"
                 "import dead_dep;\n"
@@ -78788,7 +78788,7 @@ fn main(): i32 {
                 "bench \"smoke_b\" (b: &mut test::Bencher) { while (b.next()) {} }\n"
                 "fn main(): i32 { return 0; }\n"
             ),
-            "dead_dep.cx": "module dead_dep;\npub fn unused(): i32 { return 77; }\n",
+            "dead_dep.agni": "module dead_dep;\npub fn unused(): i32 { return 77; }\n",
         })
         t_runner = tb_src.parent / f"t_run{exe_ext}"
         t_cache = tb_src.parent / "t_cache"
@@ -78814,7 +78814,7 @@ fn main(): i32 {
 
         # 2. @runtime::panic hook in an otherwise-dead unit + statics-only unit.
         ps_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import hook_unit;\n"
                 "import stat_unit;\n"
@@ -78824,7 +78824,7 @@ fn main(): i32 {
                 "    return 0;\n"
                 "}\n"
             ),
-            "hook_unit.cx": (
+            "hook_unit.agni": (
                 "module hook_unit;\n"
                 "import std::io;\n"
                 "import std::panic;\n"
@@ -78835,7 +78835,7 @@ fn main(): i32 {
                 "    panic::exit_panicked();\n"
                 "}\n"
             ),
-            "stat_unit.cx": (
+            "stat_unit.agni": (
                 "module stat_unit;\n"
                 "pub static VAL: i32 = 41;\n"
             ),
@@ -78860,7 +78860,7 @@ fn main(): i32 {
 
         # 4. O2 (--release) `const for` expansion + cross-unit inlining with dead unit pruned + --emit-obj unpruned.
         o2_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import std::meta;\n"
                 "import live_dep;\n"
@@ -78878,8 +78878,8 @@ fn main(): i32 {
                 "    return sum_fields(&p) + live_dep::tiny_add(5);\n"
                 "}\n"
             ),
-            "live_dep.cx": "module live_dep;\npub fn tiny_add(x: i32): i32 { return x + 2; }\n",
-            "dead_dep.cx": "module dead_dep;\npub fn never(): i32 { return 88; }\n",
+            "live_dep.agni": "module live_dep;\npub fn tiny_add(x: i32): i32 { return x + 2; }\n",
+            "dead_dep.agni": "module dead_dep;\npub fn never(): i32 { return 88; }\n",
         })
         o2_exe = o2_src.parent / f"o2{exe_ext}"
         o2_cache = o2_src.parent / "o2_cache"
@@ -78904,7 +78904,7 @@ fn main(): i32 {
 
         def make_app(tag, val):
             return self.module_fixture({
-                "main.cx": (
+                "main.agni": (
                     f"module app_{tag};\n"
                     "import std::json;\n"
                     "import std::json::typed;\n"
@@ -78932,7 +78932,7 @@ fn main(): i32 {
                 tim_a = src_a.parent / "tim_a.json"
                 # Snapshot off: a std.cxmod hit hydrates std without body summaries, and this
                 # test covers the summary path (the snapshot has its own tests).
-                env_on = {"CLYNX_STD_CACHE": str(std_cache_dir), "CLYNX_STD_SNAPSHOT": "off"}
+                env_on = {"AGNI_STD_CACHE": str(std_cache_dir), "AGNI_STD_SNAPSHOT": "off"}
                 res_a = self.invoke("build", src_a, "-o", exe_a, "--cache-root", cache_a,
                                     "--timings", tim_a, *mflags, env=env_on)
                 self.assertEqual(res_a.returncode, 0, res_a.stdout + res_a.stderr)
@@ -78964,10 +78964,10 @@ fn main(): i32 {
                 self.assertIn("reused from global stdlib cache", res_b.stderr)
                 self.assertIn("stdlib cache hydrated", res_b.stderr)
 
-        # 3. Disabling via CLYNX_STD_CACHE=off or --no-incremental skips global reuse.
+        # 3. Disabling via AGNI_STD_CACHE=off or --no-incremental skips global reuse.
         for label, extra_flags, env in (
-            ("env-off", (), {"CLYNX_STD_CACHE": "off"}),
-            ("no-inc", ("--no-incremental",), {"CLYNX_STD_CACHE": str(std_cache_dir)}),
+            ("env-off", (), {"AGNI_STD_CACHE": "off"}),
+            ("no-inc", ("--no-incremental",), {"AGNI_STD_CACHE": str(std_cache_dir)}),
         ):
             with self.subTest(disabled=label):
                 src_c = make_app(f"c_{label.replace('-', '_')}", 30)
@@ -78996,7 +78996,7 @@ fn main(): i32 {
         tim_e = src_e.parent / "tim_e.json"
         res_e = self.invoke("build", src_e, "-o", exe_e, "--cache-root", cache_e,
                             "--timings", tim_e,
-                            env={"CLYNX_STD_CACHE": str(std_cache_dir), "CLYNX_STD_SNAPSHOT": "off"})
+                            env={"AGNI_STD_CACHE": str(std_cache_dir), "AGNI_STD_SNAPSHOT": "off"})
         self.assertEqual(res_e.returncode, 0, res_e.stdout + res_e.stderr)
         c_e = json.loads(tim_e.read_text())["counters"]
         self.assertEqual(c_e["object_bytes_reused"], 0)
@@ -79006,8 +79006,8 @@ fn main(): i32 {
     def test_phase3a_stat_index_hit_racily_clean_and_corruption(self):
         """Phase 3A: stat-index.v1 accelerates unchanged builds, catches same-size racily-clean edits, and recovers from tampering."""
         source = self.module_fixture({
-            "main.cx": "module app; import lib; fn main(): i32 { return lib::val(); }\n",
-            "lib.cx": "module lib; pub fn val(): i32 { return 11; }\n",
+            "main.agni": "module app; import lib; fn main(): i32 { return lib::val(); }\n",
+            "lib.agni": "module lib; pub fn val(): i32 { return 11; }\n",
         })
         exe_ext = ".exe" if os.name == "nt" else ""
         exe = source.parent / f"stat_app{exe_ext}"
@@ -79071,7 +79071,7 @@ fn main(): i32 {
         build()
         self.assertEqual(subprocess.run([str(exe)], timeout=10 * SCALE).returncode, 11)
         # Ensure both timestamps pass the 2s max(mtime, ctime) guard.
-        backdate_clean([source, source.parent / "lib.cx", exe, *list((cache / "objects").glob("*.o"))])
+        backdate_clean([source, source.parent / "lib.agni", exe, *list((cache / "objects").glob("*.o"))])
         t2 = build()
         self.assertTrue(t2["cache_hit"])
         self.assertTrue(stat_file.is_file(), "stat-index.v1 should be persisted for clean files")
@@ -79102,7 +79102,7 @@ fn main(): i32 {
         self.assertEqual(mixed["object_bytes_streamed"], touched.stat().st_size)
 
         # Same-size racily-clean edit MUST invalidate (never falsely hit)!
-        lib_path = source.parent / "lib.cx"
+        lib_path = source.parent / "lib.agni"
         old_text = lib_path.read_text()
         new_text = old_text.replace("11", "22")
         self.assertEqual(len(old_text), len(new_text))
@@ -79130,14 +79130,14 @@ fn main(): i32 {
     def test_phase3a_per_function_generic_provider_early_cutoff(self):
         """Phase 3A: editing an unrelated plain fn does not rebuild <instances>, while editing the generic does (--verify-incremental)."""
         source = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import dep;\n"
                 "fn main(): i32 {\n"
                 "    return dep::pick(10, 20) + dep::unrelated(5);\n"
                 "}\n"
             ),
-            "dep.cx": (
+            "dep.agni": (
                 "module dep;\n"
                 "pub fn pick<T: Copy>(a: T, b: T): T {\n"
                 "    return a;\n"
@@ -79151,7 +79151,7 @@ fn main(): i32 {
         exe_ext = ".exe" if os.name == "nt" else ""
         exe = source.parent / f"gen_cutoff{exe_ext}"
         cache = source.parent / "gen_cache"
-        dep_path = source.parent / "dep.cx"
+        dep_path = source.parent / "dep.agni"
 
         def build_verify(expected_rc):
             res = self.invoke("build", source, "-o", exe, "--cache-root", cache,
@@ -79197,19 +79197,19 @@ fn main(): i32 {
                 self.assertTrue(96 < len(helper) - 1 <= 192, len(helper))
                 lines.append(helper)
                 calls.append(f"    acc = acc + {mod}::fn_{k}(0);")
-            files[f"{mod}.cx"] = "".join(lines)
+            files[f"{mod}.agni"] = "".join(lines)
         # Normal small explicit `@codegen::inline fn` (should still be copied into main's CGU).
-        files["tiny.cx"] = "module tiny;\npub @codegen::inline fn fast_add(x: i32): i32 { return x + 7; }\n"
+        files["tiny.agni"] = "module tiny;\npub @codegen::inline fn fast_add(x: i32): i32 { return x + 7; }\n"
         # Huge explicit `@codegen::inline fn` (> 4096 B: must NOT be copied across units).
         huge_pad = "".join(f"    acc = acc + {i % 3};\n" for i in range(260))
         self.assertGreater(len(huge_pad), 4096)
-        files["huge.cx"] = (
+        files["huge.agni"] = (
             "module huge;\n"
             "@codegen::inline pub fn giant_fn(x: i32): i32 {\n"
             "    var acc: i32 = x;\n" + huge_pad + "    return acc;\n"
             "}\n"
         )
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n"
             + "\n".join(imports) + "\n"
             "import tiny;\n"
@@ -79272,13 +79272,13 @@ fn main(): i32 {
             )
 
         source = self.module_fixture({
-            "main.cx": "module app; import dep; fn main(): i32 { return dep::run(7); }\n",
-            "dep.cx": dep_source("return r.get() + k;"),
+            "main.agni": "module app; import dep; fn main(): i32 { return dep::run(7); }\n",
+            "dep.agni": dep_source("return r.get() + k;"),
         })
         exe_ext = ".exe" if os.name == "nt" else ""
         exe = source.parent / f"closure_abi{exe_ext}"
         cache = source.parent / "closure_cache"
-        dep_path = source.parent / "dep.cx"
+        dep_path = source.parent / "dep.agni"
 
         def build_verify(expected_rc):
             res = self.invoke("build", source, "-o", exe, "--cache-root", cache,
@@ -79312,11 +79312,11 @@ fn main(): i32 {
         exe_ext = ".exe" if os.name == "nt" else ""
         std_cache_dir = Path(tempfile.mkdtemp(prefix="crux-std-mode-test-"))
         self.addCleanup(shutil.rmtree, std_cache_dir, True)
-        env_on = {"CLYNX_STD_CACHE": str(std_cache_dir), "CLYNX_STD_SNAPSHOT": "off"}
+        env_on = {"AGNI_STD_CACHE": str(std_cache_dir), "AGNI_STD_SNAPSHOT": "off"}
 
         def make_app(tag, val):
             return self.module_fixture({
-                "main.cx": (
+                "main.agni": (
                     f"module app_{tag};\n"
                     "import std::json;\n"
                     "import std::json::typed;\n"
@@ -79343,7 +79343,7 @@ fn main(): i32 {
         self.assertEqual(res_def.returncode, 0, res_def.stdout + res_def.stderr)
         self.assertEqual(subprocess.run([str(exe_def)], timeout=10 * SCALE).returncode, 0)
 
-        # 2. Switch to --debug=full against the SAME CLYNX_STD_CACHE: must NOT hydrate default
+        # 2. Switch to --debug=full against the SAME AGNI_STD_CACHE: must NOT hydrate default
         #    summaries (no SummaryStale retry), and a second --debug=full project must hit cleanly.
         for label, extra in (("dbg", ("--debug=full",)), ("trace", ("--trace-resources",))):
             with self.subTest(mode=label):
@@ -79400,11 +79400,11 @@ fn main(): i32 {
         exe_ext = ".exe" if os.name == "nt" else ""
         std_cache_dir = Path(tempfile.mkdtemp(prefix="crux-std-fe-test-"))
         self.addCleanup(shutil.rmtree, std_cache_dir, True)
-        env_on = {"CLYNX_STD_CACHE": str(std_cache_dir)}
+        env_on = {"AGNI_STD_CACHE": str(std_cache_dir)}
 
         def make_app(tag, val):
             return self.module_fixture({
-                "main.cx": (
+                "main.agni": (
                     f"module app_{tag};\n"
                     "import std::json;\n"
                     "import std::json::typed;\n"
@@ -79522,7 +79522,7 @@ fn main(): i32 {
                 running = status()
                 self.assertEqual(running["status"], "running", running)
                 self.assertEqual(running["requests_served"], count)
-            shared = {**env, "CLYNX_DAEMON_SOCKET": running["endpoint"]}
+            shared = {**env, "AGNI_DAEMON_SOCKET": running["endpoint"]}
             result = subprocess.run([str(other), "build", str(source), "--daemon", "-o", str(output)],
                                     capture_output=True, env=shared, timeout=60 * SCALE)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -79535,23 +79535,23 @@ fn main(): i32 {
 
     @normal_backend_and_daemon
     def test_resident_daemon_lifecycle_and_bypass(self):
-        # Phase 4A: verify daemon auto-spawn, status/stop CLI, CLYNX_DAEMON_ID isolation,
-        # CLYNX_DAEMON=off & --no-daemon bypass, and clean idle-timeout exit.
+        # Phase 4A: verify daemon auto-spawn, status/stop CLI, AGNI_DAEMON_ID isolation,
+        # AGNI_DAEMON=off & --no-daemon bypass, and clean idle-timeout exit.
         exe_ext = ".exe" if os.name == "nt" else ""
         work = Path(tempfile.mkdtemp(prefix="daemon-life-", dir=WORK))
         daemon_id = f"test-life-{os.getpid()}-{time.monotonic_ns()}"
         env_on = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_on.pop("CRUX_DAEMON", None)
-        env_off = {**env_on, "CLYNX_DAEMON": "off"}
-        env_other = {**env_on, "CLYNX_DAEMON_ID": daemon_id + "-other"}
+        env_off = {**env_on, "AGNI_DAEMON": "off"}
+        env_other = {**env_on, "AGNI_DAEMON_ID": daemon_id + "-other"}
 
-        src = work / "main.cx"
+        src = work / "main.agni"
         src.write_text(
             'module app;\n'
             'import std::io;\n'
@@ -79583,12 +79583,12 @@ fn main(): i32 {
             self.assertGreater(d1["rss_mib"], 0, d1)
             reqs_after_b1 = d1["requests_served"]
 
-            # 4. Different CLYNX_DAEMON_ID is completely isolated.
+            # 4. Different AGNI_DAEMON_ID is completely isolated.
             st_other = self.invoke("--daemon-status", "--format", "json", env=env_other)
             self.assertEqual(st_other.returncode, 1, st_other.stdout + st_other.stderr)
             self.assertEqual(json.loads(st_other.stdout)["status"], "stopped")
 
-            # 5. CLYNX_DAEMON=off and --no-daemon bypass the running daemon.
+            # 5. AGNI_DAEMON=off and --no-daemon bypass the running daemon.
             exe_bypass = work / f"bypass{exe_ext}"
             b_off = self.invoke("build", src, "-o", exe_bypass, "--cache-root", work / "c_off", env=env_off)
             self.assertEqual(b_off.returncode, 0, b_off.stdout + b_off.stderr)
@@ -79611,7 +79611,7 @@ fn main(): i32 {
 
         # 7. Idle-timeout self-exit check (--idle-timeout=1).
         idle_id = f"test-idle-{os.getpid()}-{time.monotonic_ns()}"
-        env_idle = {**os.environ, "CLYNX_DAEMON_ID": idle_id, "CLYNX_DAEMON": "off"}
+        env_idle = {**os.environ, "AGNI_DAEMON_ID": idle_id, "AGNI_DAEMON": "off"}
         proc = subprocess.Popen(
             [str(COMPILER), "--daemon-serve", "--idle-timeout=1"],
             env=env_idle, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -79654,13 +79654,13 @@ fn main(): i32 {
         daemon_id = f"test-edits-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel_path, content):
             (proj_d / rel_path).write_text(content, encoding="utf-8")
@@ -79670,9 +79670,9 @@ fn main(): i32 {
             exe_d = proj_d / f"app{exe_ext}"
             exe_c = proj_c / f"app{exe_ext}"
             tim_d = proj_d / f"tim_{label}.json"
-            rd = self.invoke("build", proj_d / "main.cx", "-o", exe_d,
+            rd = self.invoke("build", proj_d / "main.agni", "-o", exe_d,
                              "--cache-root", proj_d / "cache", "--timings", tim_d, "--daemon", env=env_d)
-            rc = self.invoke("build", proj_c / "main.cx", "-o", exe_c,
+            rc = self.invoke("build", proj_c / "main.agni", "-o", exe_c,
                              "--cache-root", proj_c / "cache", "--no-daemon", env=env_c)
             self.assertEqual(rd.returncode, rc.returncode, f"{label}: exit code mismatch\nD:{rd.stderr}\nC:{rc.stderr}")
             if expect_ok:
@@ -79699,12 +79699,12 @@ fn main(): i32 {
         try:
             # Step 1: Cold build with stdlib + local helper module.
             write_pair(
-                "helper.cx",
+                "helper.agni",
                 "module helper;\n"
                 "pub fn compute(a: i64): i64 { return a * 2 + 10; }\n",
             )
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -79726,7 +79726,7 @@ fn main(): i32 {
 
             # Step 2: Plain body edit in root (hits WarmProgramCache).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -79744,7 +79744,7 @@ fn main(): i32 {
 
             # Step 3: Generic struct + generic function edit in root (still hits WarmProgramCache).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -79765,12 +79765,12 @@ fn main(): i32 {
 
             # Step 4: Signature edit in imported helper module + caller update (invalidates warm program).
             write_pair(
-                "helper.cx",
+                "helper.agni",
                 "module helper;\n"
                 "pub fn compute(a: i64, scale: i64): i64 { return a * scale + 10; }\n",
             )
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -79787,7 +79787,7 @@ fn main(): i32 {
 
             # Step 5: Introduce a compile error (wrong argument type).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "fn main(): i32 {\n"
@@ -79799,7 +79799,7 @@ fn main(): i32 {
 
             # Step 6: Fix compile error and verify clean recovery.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -79839,19 +79839,19 @@ fn main(): i32 {
         daemon_id = f"test-part-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
             (proj_d / rel).write_text(text, encoding="utf-8")
             (proj_c / rel).write_text(text, encoding="utf-8")
 
-        def build_and_run_pair(label, main_rel="main.cx", expect_warm=None):
+        def build_and_run_pair(label, main_rel="main.agni", expect_warm=None):
             exe_d = proj_d / f"app_{label}{exe_ext}"
             exe_c = proj_c / f"app_{label}{exe_ext}"
             tim_d = proj_d / f"tim_{label}.json"
@@ -79877,13 +79877,13 @@ fn main(): i32 {
         try:
             # Part A: h2b::outer<T> -> h2b::inner<T>: T fails u8
             write_pair(
-                "h2b.cx",
+                "h2b.agni",
                 "module h2b;\n"
                 "pub fn inner<T>(v: T): T fails u8 { return ok(move v); }\n"
                 "pub fn outer<T>(v: T): T fails u8 { return inner<T>(move v); }\n",
             )
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h2b;\n"
                 "struct S { pub v: i32; }\n"
@@ -79896,7 +79896,7 @@ fn main(): i32 {
 
             # Request 2: body edit while S is still a struct (warm hit + post-partition result_shape).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h2b;\n"
                 "struct S { pub v: i32; }\n"
@@ -79909,7 +79909,7 @@ fn main(): i32 {
 
             # Request 3: change `struct S` to `enum S { A, B }` and match Result<S, u8>.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h2b;\n"
                 "enum S { A, B }\n"
@@ -79925,12 +79925,12 @@ fn main(): i32 {
 
             # Part B: non-root generic `async fn` across 2 consecutive daemon builds.
             write_pair(
-                "ah.cx",
+                "ah.agni",
                 "module ah;\n"
                 "pub async fn work<T>(v: T, out: i32): i32 { return out + 1; }\n",
             )
             write_pair(
-                "main_async.cx",
+                "main_async.agni",
                 "module app_async;\n"
                 "import ah;\n"
                 "import std::task;\n"
@@ -79938,9 +79938,9 @@ fn main(): i32 {
                 "    return task::block_on(ah::work<i32>(1, 41));\n"
                 "}\n",
             )
-            self.assertEqual(build_and_run_pair("partB_async1", "main_async.cx"), 42)
+            self.assertEqual(build_and_run_pair("partB_async1", "main_async.agni"), 42)
             write_pair(
-                "main_async.cx",
+                "main_async.agni",
                 "module app_async;\n"
                 "import ah;\n"
                 "import std::task;\n"
@@ -79948,7 +79948,7 @@ fn main(): i32 {
                 "    return task::block_on(ah::work<i32>(2, 54));\n"
                 "}\n",
             )
-            self.assertEqual(build_and_run_pair("partB_async2", "main_async.cx"), 55)
+            self.assertEqual(build_and_run_pair("partB_async2", "main_async.agni"), 55)
         finally:
             subprocess.run([str(COMPILER), "--daemon-stop"], env=env_d,
                            capture_output=True, text=True, timeout=15)
@@ -79962,16 +79962,16 @@ fn main(): i32 {
         daemon_id = f"test-feat-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
-        (work / "dep.cx").write_text("module dep;\npub fn base(): i32 { return 10; }\n", encoding="utf-8")
-        src = work / "main.cx"
+        (work / "dep.agni").write_text("module dep;\npub fn base(): i32 { return 10; }\n", encoding="utf-8")
+        src = work / "main.agni"
         exe_d = work / f"app_d{exe_ext}"
         exe_c = work / f"app_c{exe_ext}"
 
@@ -80068,14 +80068,14 @@ fn main(): i32 {
         daemon_id = f"test-envcase-{os.getpid()}-{time.monotonic_ns()}"
         base_env = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         base_env.pop("CRUX_DAEMON", None)
 
-        src = work / "main.cx"
+        src = work / "main.agni"
         exe = work / f"app{exe_ext}"
         try:
             # Start daemon with standard environment (typically `Path` or `PATH` on Windows).
@@ -80134,13 +80134,13 @@ fn main(): i32 {
         daemon_id = f"test-kinds-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
             (proj_d / rel).write_text(text, encoding="utf-8")
@@ -80150,9 +80150,9 @@ fn main(): i32 {
             exe_d = proj_d / f"app_{label}{exe_ext}"
             exe_c = proj_c / f"app_{label}{exe_ext}"
             tim_d = proj_d / f"tim_{label}.json"
-            rd = self.invoke("build", proj_d / "main.cx", "-o", exe_d,
+            rd = self.invoke("build", proj_d / "main.agni", "-o", exe_d,
                              "--cache-root", proj_d / "cache", "--timings", tim_d, "--daemon", env=env_d)
-            rc = self.invoke("build", proj_c / "main.cx", "-o", exe_c,
+            rc = self.invoke("build", proj_c / "main.agni", "-o", exe_c,
                              "--cache-root", proj_c / "cache", "--no-daemon", env=env_c)
             self.assertEqual(rd.returncode, rc.returncode, f"{label}:\nD:{rd.stderr}\nC:{rc.stderr}")
             if expect_ok:
@@ -80177,14 +80177,14 @@ fn main(): i32 {
             # 1. Cold base with two helper modules (backdated >10s so non-root files are outside racy window).
             h1_v1 = "module h1;\npub fn base(): i32 { let unused_h1 = 1; return 10; }\n"
             h2_v1 = "module h2;\npub fn bump(x: i32): i32 { let unused_h2 = 2; return x + 3; }\n"
-            write_pair("h1.cx", h1_v1)
-            write_pair("h2.cx", h2_v1)
+            write_pair("h1.agni", h1_v1)
+            write_pair("h2.agni", h2_v1)
             old_ts = time.time() - 15.0
             for root_dir in (proj_d, proj_c):
-                os.utime(root_dir / "h1.cx", (old_ts, old_ts))
-                os.utime(root_dir / "h2.cx", (old_ts, old_ts))
+                os.utime(root_dir / "h1.agni", (old_ts, old_ts))
+                os.utime(root_dir / "h2.agni", (old_ts, old_ts))
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80196,7 +80196,7 @@ fn main(): i32 {
 
             # 2. Root impl + interface conformances (methods + associated types) — warm edit #1.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80216,7 +80216,7 @@ fn main(): i32 {
 
             # 2b. Edit associated type Boxed.Out from i32 -> i64 + method body — verifies side-table cleanup.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80236,7 +80236,7 @@ fn main(): i32 {
 
             # 3. Closures (Fn, FnMut, FnOnce) on warm root edit.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80264,7 +80264,7 @@ fn main(): i32 {
 
             # 4a. const fn + static_assert + Result<T, E> on warm root edit.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80286,7 +80286,7 @@ fn main(): i32 {
 
             # 4b. const for over meta::fields<T>() on warm root edit.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80307,7 +80307,7 @@ fn main(): i32 {
 
             # 5. Compile error (failed static_assert) + clean recovery.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80319,7 +80319,7 @@ fn main(): i32 {
             build_run("static_assert_err", expect_ok=False)
 
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import h1;\n"
                 "import h2;\n"
@@ -80330,8 +80330,8 @@ fn main(): i32 {
             self.assertEqual(build_run("recovered", expect_warm=True), 14)
 
             # 6. Non-root warning ordering parity (--lint through daemon vs --no-daemon).
-            ld = self.invoke("check", proj_d / "main.cx", "--lint", "--format", "json", "--daemon", env=env_d)
-            lc = self.invoke("check", proj_c / "main.cx", "--lint", "--format", "json", "--no-daemon", env=env_c)
+            ld = self.invoke("check", proj_d / "main.agni", "--lint", "--format", "json", "--daemon", env=env_d)
+            lc = self.invoke("check", proj_c / "main.agni", "--lint", "--format", "json", "--no-daemon", env=env_c)
             self.assertEqual(ld.returncode, 0, ld.stderr)
             self.assertEqual(lc.returncode, 0, lc.stderr)
             wd = [(w["code"], w["message"])
@@ -80344,14 +80344,14 @@ fn main(): i32 {
             self.assertTrue(any("unused_h1" in msg for _, msg in wd), wd)
             self.assertTrue(any("unused_h2" in msg for _, msg in wd), wd)
 
-            # 7. Backdated same-size non-root edit (B1 + Phase 7A): overwrite h1.cx with same-length
+            # 7. Backdated same-size non-root edit (B1 + Phase 7A): overwrite h1.agni with same-length
             #    bytes changing 10 -> 40 and immediately backdate mtime to old_ts (>10s ago).
-            #    Must detect the edit (returning 44, not stale 14) and recheck ONLY h1.cx warm!
+            #    Must detect the edit (returning 44, not stale 14) and recheck ONLY h1.agni warm!
             h1_v2 = "module h1;\npub fn base(): i32 { let unused_h1 = 1; return 40; }\n"
             self.assertEqual(len(h1_v1), len(h1_v2))
-            write_pair("h1.cx", h1_v2)
+            write_pair("h1.agni", h1_v2)
             for root_dir in (proj_d, proj_c):
-                os.utime(root_dir / "h1.cx", (old_ts, old_ts))
+                os.utime(root_dir / "h1.agni", (old_ts, old_ts))
             self.assertEqual(build_run("backdated_nonroot_edit", expect_warm=True), 44)
         finally:
             subprocess.run([str(COMPILER), "--daemon-stop"], env=env_d,
@@ -80372,13 +80372,13 @@ fn main(): i32 {
         daemon_id = f"test-err-warm-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
             (proj_d / rel).write_text(text, encoding="utf-8")
@@ -80389,15 +80389,15 @@ fn main(): i32 {
             if cmd == "build":
                 exe_d = proj_d / f"app_{label}{exe_ext}"
                 exe_c = proj_c / f"app_{label}{exe_ext}"
-                rd = self.invoke("build", proj_d / "main.cx", "-o", exe_d,
+                rd = self.invoke("build", proj_d / "main.agni", "-o", exe_d,
                                  "--cache-root", proj_d / "cache", "--timings", tim_d,
                                  "--daemon", env=env_d)
-                rc = self.invoke("build", proj_c / "main.cx", "-o", exe_c,
+                rc = self.invoke("build", proj_c / "main.agni", "-o", exe_c,
                                  "--cache-root", proj_c / "cache", "--no-daemon", env=env_c)
             else:
-                rd = self.invoke("check", proj_d / "main.cx", "--cache-root", proj_d / "cache",
+                rd = self.invoke("check", proj_d / "main.agni", "--cache-root", proj_d / "cache",
                                  "--timings", tim_d, "--daemon", env=env_d)
-                rc = self.invoke("check", proj_c / "main.cx", "--cache-root", proj_c / "cache",
+                rc = self.invoke("check", proj_c / "main.agni", "--cache-root", proj_c / "cache",
                                  "--no-daemon", env=env_c)
             self.assertEqual(rd.returncode, rc.returncode, f"{label}:\nD:{rd.stderr}\nC:{rc.stderr}")
             if expect_ok:
@@ -80421,14 +80421,14 @@ fn main(): i32 {
             return rd.returncode
 
         try:
-            write_pair("helper.cx", "module helper;\npub fn base(): i32 { return 10; }\n")
+            write_pair("helper.agni", "module helper;\npub fn base(): i32 { return 10; }\n")
             old_ts = time.time() - 15.0
             for d in (proj_d, proj_c):
-                os.utime(d / "helper.cx", (old_ts, old_ts))
+                os.utime(d / "helper.agni", (old_ts, old_ts))
 
             # Cold baseline with stdlib + helper module.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80439,7 +80439,7 @@ fn main(): i32 {
 
             # (a) Parse error in root -> fix -> warm hit (modules_checked == 1).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80448,7 +80448,7 @@ fn main(): i32 {
             )
             run_step("parse_err", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80459,7 +80459,7 @@ fn main(): i32 {
 
             # (b) Type error in root -> fix -> warm hit (modules_checked == 1).
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80468,7 +80468,7 @@ fn main(): i32 {
             )
             run_step("type_err", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80479,7 +80479,7 @@ fn main(): i32 {
 
             # (c) Borrow/ownership error in root (use-after-move on non-Copy String) -> fix -> warm hit.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80494,7 +80494,7 @@ fn main(): i32 {
             )
             run_step("borrow_err", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80510,7 +80510,7 @@ fn main(): i32 {
 
             # (d) Error in a root impl/conformance -> fix -> warm hit.
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80523,7 +80523,7 @@ fn main(): i32 {
             )
             run_step("impl_err", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import helper;\n"
                 "import std::io;\n"
@@ -80542,25 +80542,25 @@ fn main(): i32 {
 
             # (e) Consecutive errors (type -> borrow -> parse -> fix) stay warm!
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 "fn main(): i32 { return unknown_ident(); }\n",
             )
             run_step("seq_err_1", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 "fn main(): i32 { var x: i32 = 1; let r1 = &mut x; let r2 = &mut x; *r1 = 2; *r2 = 3; return x; }\n",
             )
             run_step("seq_err_2", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 "fn main(): i32 { return (1 + ; }\n",
             )
             run_step("seq_err_3", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 'fn main(): i32 { discard io::println("e"); return helper::base() + 5; }\n',
             )
@@ -80569,13 +80569,13 @@ fn main(): i32 {
             # (f) `cruxc check` also preserves warm cache across root errors.
             run_step("check_cold", cmd="check", expect_warm=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 "fn main(): i32 { let bad: bool = 123; return helper::base(); }\n",
             )
             run_step("check_err", cmd="check", expect_ok=False)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\nimport helper;\nimport std::io;\nimport std::string::String;\n"
                 'fn main(): i32 { discard io::println("f"); return helper::base() + 6; }\n',
             )
@@ -80587,7 +80587,7 @@ fn main(): i32 {
     @normal_backend_and_daemon
     def test_phase7a_daemon_non_root_body_and_error_recovery(self):
         # Phase 7A: Any-module warm incremental recheck in the resident daemon.
-        # Verifies `modules_checked == 1` on non-root body edits (mod_49.cx & transitive leaf),
+        # Verifies `modules_checked == 1` on non-root body edits (mod_49.agni & transitive leaf),
         # error->fix recovery staying warm (type, borrow, syntax), and 100% `--no-daemon` parity
         # across closures, generics, result_shapes, inline_projection edits, replaces_parameters
         # destructor flips (E0210), interface/signature edits, and `cruxc check`.
@@ -80601,13 +80601,13 @@ fn main(): i32 {
         daemon_id = f"test-p7a-{os.getpid()}-{time.monotonic_ns()}"
         env_d = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "60",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "60",
             "CRUX_INTERNAL_BORROW_SMALL": "",
         }
         env_d.pop("CRUX_DAEMON", None)
-        env_c = {**env_d, "CLYNX_DAEMON": "off"}
+        env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text, backdate=False):
             for root in (proj_d, proj_c):
@@ -80622,15 +80622,15 @@ fn main(): i32 {
             if cmd == "build":
                 exe_d = proj_d / f"app_{label}{exe_ext}"
                 exe_c = proj_c / f"app_{label}{exe_ext}"
-                rd = self.invoke("build", proj_d / "main.cx", "-o", exe_d,
+                rd = self.invoke("build", proj_d / "main.agni", "-o", exe_d,
                                  "--cache-root", proj_d / "cache", "--timings", tim_d,
                                  "--daemon", env=env_d)
-                rc = self.invoke("build", proj_c / "main.cx", "-o", exe_c,
+                rc = self.invoke("build", proj_c / "main.agni", "-o", exe_c,
                                  "--cache-root", proj_c / "cache", "--no-daemon", env=env_c)
             else:
-                rd = self.invoke("check", proj_d / "main.cx", "--cache-root", proj_d / "cache",
+                rd = self.invoke("check", proj_d / "main.agni", "--cache-root", proj_d / "cache",
                                  "--timings", tim_d, "--daemon", env=env_d)
-                rc = self.invoke("check", proj_c / "main.cx", "--cache-root", proj_c / "cache",
+                rc = self.invoke("check", proj_c / "main.agni", "--cache-root", proj_c / "cache",
                                  "--no-daemon", env=env_c)
             self.assertEqual(rd.returncode, rc.returncode, f"{label}:\nD:{rd.stderr}\nC:{rc.stderr}")
             if expect_ok:
@@ -80656,7 +80656,7 @@ fn main(): i32 {
         try:
             # Multi-module DAG: leaf -> mid_0..mid_4 -> mod_49 -> main, plus genmod.
             write_pair(
-                "leaf.cx",
+                "leaf.agni",
                 "module leaf;\n"
                 "pub fn seed(x: i32): i32 {\n"
                 "    var v: i32 = x + 3;\n"
@@ -80665,7 +80665,7 @@ fn main(): i32 {
                 backdate=True,
             )
             write_pair(
-                "genmod.cx",
+                "genmod.agni",
                 "module genmod;\n"
                 "pub struct Wrap<T> { pub v: T; }\n"
                 "pub fn pick<T: Copy>(a: T, b: T, flag: bool): T {\n"
@@ -80678,7 +80678,7 @@ fn main(): i32 {
                 prev = "leaf" if i == 0 else f"mid_{i - 1}"
                 call = "leaf::seed(x)" if i == 0 else f"mid_{i - 1}::step(x)"
                 write_pair(
-                    f"mid_{i}.cx",
+                    f"mid_{i}.agni",
                     f"module mid_{i};\nimport {prev};\n"
                     f"pub fn step(x: i32): i32 {{\n"
                     f"    let t = {call};\n"
@@ -80726,20 +80726,20 @@ fn main(): i32 {
                     "}\n"
                 )
 
-            write_pair("mod_49.cx", make_mod49("let base = mid_4::step(x);\n    return base + 2;"), backdate=True)
-            write_pair("main.cx", make_main())
+            write_pair("mod_49.agni", make_mod49("let base = mid_4::step(x);\n    return base + 2;"), backdate=True)
+            write_pair("main.agni", make_main())
 
             # 1. Cold build: checks all modules.
             # leaf::seed(2)=5 -> mid_0..4 (+5)=10 -> compute=+2=12; proj(p)=4 -> 16
             self.assertEqual(run_step("cold", expect_mods="full"), 16)
 
-            # 2. Plain body edit in mod_49.cx -> warm hit with modules_checked == 1!
-            write_pair("mod_49.cx", make_mod49("let base = mid_4::step(x);\n    var acc: i32 = base + 5;\n    return acc;"))
+            # 2. Plain body edit in mod_49.agni -> warm hit with modules_checked == 1!
+            write_pair("mod_49.agni", make_mod49("let base = mid_4::step(x);\n    var acc: i32 = base + 5;\n    return acc;"))
             self.assertEqual(run_step("mod49_body1", expect_mods=1), 19)
 
-            # 3. Plain body edit in transitive leaf.cx -> warm hit with modules_checked == 1!
+            # 3. Plain body edit in transitive leaf.agni -> warm hit with modules_checked == 1!
             write_pair(
-                "leaf.cx",
+                "leaf.agni",
                 "module leaf;\n"
                 "pub fn seed(x: i32): i32 {\n"
                 "    var v: i32 = x + 6;\n"
@@ -80748,44 +80748,44 @@ fn main(): i32 {
             )
             self.assertEqual(run_step("leaf_body1", expect_mods=1), 22)
 
-            # 4. Type error in mod_49.cx body -> exact parity -> fix -> stays warm (modules_checked == 1)!
-            write_pair("mod_49.cx", make_mod49('let bad: i32 = "oops";\n    return bad + mid_4::step(x);'))
+            # 4. Type error in mod_49.agni body -> exact parity -> fix -> stays warm (modules_checked == 1)!
+            write_pair("mod_49.agni", make_mod49('let bad: i32 = "oops";\n    return bad + mid_4::step(x);'))
             run_step("mod49_type_err", expect_ok=False)
-            write_pair("mod_49.cx", make_mod49("let base = mid_4::step(x);\n    return base + 7;"))
+            write_pair("mod_49.agni", make_mod49("let base = mid_4::step(x);\n    return base + 7;"))
             self.assertEqual(run_step("mod49_after_type_err", expect_mods=1), 24)
 
-            # 5. Borrow error in mod_49.cx body -> exact parity -> fix -> stays warm (modules_checked == 1)!
+            # 5. Borrow error in mod_49.agni body -> exact parity -> fix -> stays warm (modules_checked == 1)!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("var z: i32 = mid_4::step(x);\n    let r1 = &mut z;\n    let r2 = &mut z;\n    *r1 = 1;\n    *r2 = 2;\n    return z;"),
             )
             run_step("mod49_borrow_err", expect_ok=False)
-            write_pair("mod_49.cx", make_mod49("let base = mid_4::step(x);\n    return base + 8;"))
+            write_pair("mod_49.agni", make_mod49("let base = mid_4::step(x);\n    return base + 8;"))
             self.assertEqual(run_step("mod49_after_borrow_err", expect_mods=1), 25)
 
-            # 6. Syntax error in mod_49.cx -> exact parity -> fix -> stays warm (modules_checked == 1)!
-            write_pair("mod_49.cx", make_mod49("let broken = ;\n    return mid_4::step(x);"))
+            # 6. Syntax error in mod_49.agni -> exact parity -> fix -> stays warm (modules_checked == 1)!
+            write_pair("mod_49.agni", make_mod49("let broken = ;\n    return mid_4::step(x);"))
             run_step("mod49_syntax_err", expect_ok=False)
-            write_pair("mod_49.cx", make_mod49("let base = mid_4::step(x);\n    return base + 9;"))
+            write_pair("mod_49.agni", make_mod49("let base = mid_4::step(x);\n    return base + 9;"))
             self.assertEqual(run_step("mod49_after_syntax_err", expect_mods=1), 26)
 
-            # 7. Calling generic fn from edited mod_49.cx body -> exact parity (and warm!).
+            # 7. Calling generic fn from edited mod_49.agni body -> exact parity (and warm!).
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    let g = genmod::pick(base + 10, base, true);\n    return g;"),
             )
             self.assertEqual(run_step("mod49_generic_call", expect_mods=1), 27)
 
-            # 8. Adding a closure in mod_49.cx plain body -> clean fallback & exact parity!
+            # 8. Adding a closure in mod_49.agni plain body -> clean fallback & exact parity!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    let f = fn(n: i32): i32 => n + 11;\n    return f(base);"),
             )
             self.assertEqual(run_step("mod49_closure"), 28)
 
-            # 9. Adding a new generic struct instance & result_shape in mod_49.cx -> exact parity!
+            # 9. Adding a new generic struct instance & result_shape in mod_49.agni -> exact parity!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49(
                     "let w = genmod::Wrap<i32> { v: mid_4::step(x) + 12 };\n"
                     "    let r: Result<i32, MyErr> = ok(w.v);\n"
@@ -80794,9 +80794,9 @@ fn main(): i32 {
             )
             self.assertEqual(run_step("mod49_inst_and_result"), 29)
 
-            # 10. inline_projection body edit (`p.a` -> `p.b`): must rekey main.cx and return 9 not 4!
+            # 10. inline_projection body edit (`p.a` -> `p.b`): must rekey main.agni and return 9 not 4!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + 12;", proj_expr="p.b"),
             )
             # base=13 -> compute=25; proj=9 -> 34
@@ -80805,15 +80805,15 @@ fn main(): i32 {
             # 11. replaces_parameters flip on pub helper (`*r = Owned { v: 99 };`) changes
             #     interface_text (`replace=0` -> `replace=1`): must fall back cleanly & match clean!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + 12;", proj_expr="p.b",
                            helper_body="*r = Owned { v: 99 };"),
             )
             self.assertEqual(run_step("mod49_replaces_flip"), 34)
 
-            # And E0210 destructor replacement error inside mod_49.cx stays warm across error -> fix!
+            # And E0210 destructor replacement error inside mod_49.agni stays warm across error -> fix!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49(
                     "let base = mid_4::step(x);\n    return base + 12;",
                     proj_expr="p.b",
@@ -80825,17 +80825,17 @@ fn main(): i32 {
 
             # Restore non-replacing helper and verify interface/signature change + subsequent warm hit.
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + y;", proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
-            write_pair("main.cx", make_main(compute_call="mod_49::compute(2, 14)"))
+            write_pair("main.agni", make_main(compute_call="mod_49::compute(2, 14)"))
             # base=13 -> compute=27; proj=9 -> 36
             self.assertEqual(run_step("mod49_sig_change"), 36)
 
-            # Subsequent plain body edit on mod_49.cx after signature change hits warm cache (mods=1)!
+            # Subsequent plain body edit on mod_49.agni after signature change hits warm cache (mods=1)!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + y + 1;", proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
@@ -80845,19 +80845,19 @@ fn main(): i32 {
             run_step("check_cold", cmd="check", expect_mods="full")
             run_step("check_noop", cmd="check", expect_mods=0)
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + y + 2;", proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
             run_step("check_nr_body", cmd="check", expect_mods=1)
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49('let bad: bool = 123;\n    return mid_4::step(x) + y;', proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
             run_step("check_nr_err", cmd="check", expect_ok=False)
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + y + 3;", proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
@@ -80868,36 +80868,36 @@ fn main(): i32 {
             #     warm cache cleanly with exact `--no-daemon` parity (never returning half-forgotten
             #     Program state!).
             good_main = make_main(compute_call="mod_49::compute(2, 14)")
-            write_pair("main.cx", good_main)
+            write_pair("main.agni", good_main)
             run_step("check_before_bad_target", cmd="check", expect_mods=0)
             bad_target_main = good_main.replace(
                 "fn main(): i32 {",
                 '@target::os("not_a_real_os_xyz")\nfn gated_only() {}\nfn main(): i32 {',
             )
-            write_pair("main.cx", bad_target_main)
+            write_pair("main.agni", bad_target_main)
             run_step("check_bad_target_root", cmd="check", expect_ok=False)
-            write_pair("main.cx", good_main)
+            write_pair("main.agni", good_main)
             run_step("check_after_bad_target_revert", cmd="check", expect_mods=0)
             self.assertEqual(run_step("build_after_bad_target_revert"), 39)
 
             # 14. RV-7A MAJOR #4 regression: combined non-root + root edit where non-root has a
             #     type error and root ALSO has a type error -> must match `--no-daemon` diagnostics!
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49('let bad_nr: i32 = "err";\n    return bad_nr + y;', proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
             write_pair(
-                "main.cx",
+                "main.agni",
                 good_main.replace("let c = ", 'let bad_root: bool = 42;\n    let c = '),
             )
             run_step("combined_nr_and_root_err", cmd="check", expect_ok=False)
             write_pair(
-                "mod_49.cx",
+                "mod_49.agni",
                 make_mod49("let base = mid_4::step(x);\n    return base + y + 3;", proj_expr="p.b",
                            compute_sig="pub fn compute(x: i32, y: i32): i32"),
             )
-            write_pair("main.cx", good_main)
+            write_pair("main.agni", good_main)
             run_step("check_after_combined_err", cmd="check", expect_mods=0)
 
             # 15. RV-7A BLOCKING #2 regression: summarized non-root module with a void expression-
@@ -80905,7 +80905,7 @@ fn main(): i32 {
             #     plain function body must fall back cleanly instead of clearing
             #     `unit_had_skipped_bodies` while `ping` is still `summary_skipped`.
             write_pair(
-                "expr_mod.cx",
+                "expr_mod.agni",
                 "module expr_mod;\n"
                 "fn pong() {}\n"
                 "pub fn ping() => pong();\n"
@@ -80923,23 +80923,23 @@ fn main(): i32 {
                 "    return expr_mod::val(10);\n"
                 "}\n"
             )
-            write_pair("main.cx", expr_main_1)
-            # First build writes on-disk summaries for expr_mod.cx using a shared output path.
+            write_pair("main.agni", expr_main_1)
+            # First build writes on-disk summaries for expr_mod.agni using a shared output path.
             exe_d_expr = proj_d / f"app_expr{exe_ext}"
             exe_c_expr = proj_c / f"app_expr{exe_ext}"
             for (proj, exe, flag, env) in (
                 (proj_d, exe_d_expr, "--daemon", env_d),
                 (proj_c, exe_c_expr, "--no-daemon", env_c),
             ):
-                r = self.invoke("build", proj / "main.cx", "-o", exe,
+                r = self.invoke("build", proj / "main.agni", "-o", exe,
                                 "--cache-root", proj / "cache_expr", flag, env=env)
                 self.assertEqual(r.returncode, 0, r.stderr)
-            # Stop & restart daemon so the next build loads expr_mod.cx from on-disk summaries
+            # Stop & restart daemon so the next build loads expr_mod.agni from on-disk summaries
             # (leaving `expr_mod::ping` with `summary_skipped = true` inside WarmProgramCache).
             subprocess.run([str(COMPILER), "--daemon-stop"], env=env_d,
                            capture_output=True, text=True, timeout=15)
             write_pair(
-                "main.cx",
+                "main.agni",
                 "module app;\n"
                 "import expr_mod;\n"
                 "fn main(): i32 {\n"
@@ -80951,12 +80951,12 @@ fn main(): i32 {
                 (proj_d, exe_d_expr, "--daemon", env_d),
                 (proj_c, exe_c_expr, "--no-daemon", env_c),
             ):
-                r = self.invoke("build", proj / "main.cx", "-o", exe,
+                r = self.invoke("build", proj / "main.agni", "-o", exe,
                                 "--cache-root", proj / "cache_expr", flag, env=env)
                 self.assertEqual(r.returncode, 0, r.stderr)
-            # Now edit ONLY the plain function body `val` in summarized `expr_mod.cx`!
+            # Now edit ONLY the plain function body `val` in summarized `expr_mod.agni`!
             write_pair(
-                "expr_mod.cx",
+                "expr_mod.agni",
                 "module expr_mod;\n"
                 "fn pong() {}\n"
                 "pub fn ping() => pong();\n"
@@ -80965,9 +80965,9 @@ fn main(): i32 {
                 "    return t;\n"
                 "}\n",
             )
-            rd = self.invoke("build", proj_d / "main.cx", "-o", exe_d_expr,
+            rd = self.invoke("build", proj_d / "main.agni", "-o", exe_d_expr,
                              "--cache-root", proj_d / "cache_expr", "--daemon", env=env_d)
-            rc = self.invoke("build", proj_c / "main.cx", "-o", exe_c_expr,
+            rc = self.invoke("build", proj_c / "main.agni", "-o", exe_c_expr,
                              "--cache-root", proj_c / "cache_expr", "--no-daemon", env=env_c)
             self.assertEqual(rd.returncode, 0, rd.stderr)
             self.assertEqual(rc.returncode, 0, rc.stderr)
@@ -81007,7 +81007,7 @@ fn main(): i32 {
                 "}\n"
             )
 
-        src = self.module_fixture({"main.cx": make_src(7)})
+        src = self.module_fixture({"main.agni": make_src(7)})
         cache_root = src.parent / "cache"
         exe = src.parent / f"app{exe_ext}"
         line1 = src.parent / "link1.txt"
@@ -81102,7 +81102,7 @@ fn main(): i32 {
 
         # @runtime::panic hook with >= 4 stdlib CGUs bundled still fires cleanly.
         hook_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module p4b_hook;\n"
                 "import std::io;\n"
                 "import std::json;\n"
@@ -81138,7 +81138,7 @@ fn main(): i32 {
 
         def make_app(tag):
             return self.module_fixture({
-                "main.cx": (
+                "main.agni": (
                     f"module app_{tag};\n"
                     "import std::json;\n"
                     "import std::json::typed;\n"
@@ -81155,7 +81155,7 @@ fn main(): i32 {
                 ),
             })
 
-        base_env = {"CLYNX_STD_CACHE": str(std_cache_dir), "CLYNX_STD_SNAPSHOT": "off"}
+        base_env = {"AGNI_STD_CACHE": str(std_cache_dir), "AGNI_STD_SNAPSHOT": "off"}
         src_warm = make_app("warm")
         exe_warm = src_warm.parent / f"warm{exe_ext}"
         r_warm = self.invoke("build", src_warm, "-o", exe_warm, "--cache-root", src_warm.parent / "c",
@@ -81193,7 +81193,7 @@ fn main(): i32 {
         exe_ext = ".exe" if os.name == "nt" else ""
         cases = [
             ("scalar_arith", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "fn main(): i32 {\n"
                     "    let a: i8 = -12; let b: i8 = 5; let c = a * b + 100;\n"
@@ -81205,7 +81205,7 @@ fn main(): i32 {
                 ),
             }),
             ("bitwise_shifts_intrinsics", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "fn main(): i32 {\n"
                     "    let x: u32 = 0x12345678;\n"
@@ -81218,42 +81218,42 @@ fn main(): i32 {
                 ),
             }),
             ("panic_overflow_p0001", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn boom(x: i32, y: i32): i32 { return x + y; }\n"
                     "fn main(): i32 { return boom(2147483647, 1); }\n"
                 ),
             }),
             ("panic_div_zero_p0002", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn div0(a: i64, b: i64): i64 { return a / b; }\n"
                     "fn main(): i32 { return div0(42, 0) as i32; }\n"
                 ),
             }),
             ("panic_shift_range_p0003", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn sh(a: u32, n: u32): u32 { return a << n; }\n"
                     "fn main(): i32 { return sh(1, 32) as i32; }\n"
                 ),
             }),
             ("panic_cast_range_p0004", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn narrow(x: i64): u8 { return x as u8; }\n"
                     "fn main(): i32 { return narrow(300) as i32; }\n"
                 ),
             }),
             ("panic_bounds_p0006", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn pick(a: &i32[4], i: usize): i32 { return a[i]; }\n"
                     "fn main(): i32 { let arr: i32[4] = [1, 2, 3, 4]; return pick(&arr, 4); }\n"
                 ),
             }),
             ("floats_and_casts", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn calc(a: f64, b: f32): i32 {\n"
                     "    let d = a * 2.5 - (b as f64) / 2.0;\n"
@@ -81273,7 +81273,7 @@ fn main(): i32 {
                 ),
             }),
             ("loops_and_short_circuit", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "fn side(p: &mut i32): bool { *p += 1; return *p > 2; }\n"
                     "fn main(): i32 {\n"
@@ -81294,7 +81294,7 @@ fn main(): i32 {
                 ),
             }),
             ("defer_lifo", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "fn push_digit(acc: i32*, d: i32) { unsafe { *acc = *acc * 10 + d; } }\n"
                     "fn run_defer(acc: i32*) {\n"
@@ -81311,7 +81311,7 @@ fn main(): i32 {
                 ),
             }),
             ("structs_direct_and_sret", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "struct Small { a: i64; b: i32; c: bool; }\n"
                     "struct Big { x: i64[8]; }\n"
@@ -81333,7 +81333,7 @@ fn main(): i32 {
                 ),
             }),
             ("pointers_and_mut_refs", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn swap(a: &mut i64, b: &mut i64) { let t = *a; *a = *b; *b = t; }\n"
                     "fn main(): i32 {\n"
@@ -81344,7 +81344,7 @@ fn main(): i32 {
                 ),
             }),
             ("arrays_slices_and_strings", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "import std::string::StringView;\n"
                     "@codegen::noinline fn sum_slice(s: Slice<i32>): i32 {\n"
@@ -81363,7 +81363,7 @@ fn main(): i32 {
                 ),
             }),
             ("optionals_and_results", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "enum E { low, high }\n"
                     "@codegen::noinline fn maybe(x: i32): i32? { if (x > 0) { return x * 2; } return null; }\n"
@@ -81388,7 +81388,7 @@ fn main(): i32 {
                 ),
             }),
             ("tagged_enums_and_match", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "enum Shape { empty, circle { r: i32 }, rect { w: i32, h: i32 } }\n"
                     "@codegen::noinline fn area(s: Shape): i32 {\n"
@@ -81404,7 +81404,7 @@ fn main(): i32 {
                 ),
             }),
             ("fn_ptrs_closures_and_vtables", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "interface Eval { fn eval(self: &Self, x: i32): i32; }\n"
                     "struct Mul impl Eval { k: i32; }\n"
@@ -81421,7 +81421,7 @@ fn main(): i32 {
                 ),
             }),
             ("owned_heap_and_drop_glue", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "struct Counter { ptr: i32*; add: i32; }\n"
                     "drop fn Counter(self: &mut Counter) { unsafe { *self.ptr += self.add; } }\n"
@@ -81438,7 +81438,7 @@ fn main(): i32 {
                 ),
             }),
             ("statics_and_constants", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "const K: i64 = 17;\n"
                     "static INIT_VAL: i64 = 23;\n"
@@ -81449,7 +81449,7 @@ fn main(): i32 {
                 ),
             }),
             ("many_mixed_args_stack_passing", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn mix(a: i64, f1: f64, b: i64, f2: f32, c: i64, f3: f64, d: i64, e: i64, f4: f64, g: i64): i64 {\n"
                     "    return a + b + c + d + e + g + ((f1 + (f2 as f64) + f3 + f4) as i64);\n"
@@ -81460,7 +81460,7 @@ fn main(): i32 {
                 ),
             }),
             ("large_stack_frame_chkstk", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "@codegen::noinline fn big_frame(seed: u8): i32 {\n"
                     "    var buf: u8[10000] = [0; 10000];\n"
@@ -81473,12 +81473,12 @@ fn main(): i32 {
                 ),
             }),
             ("multi_module_pure_fast", True, {
-                "math_a.cx": (
+                "math_a.agni": (
                     "module math_a;\n"
                     "pub struct Vec2 { pub x: i64; pub y: i64; }\n"
                     "pub fn add2(a: Vec2, b: Vec2): Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y }; }\n"
                 ),
-                "math_b.cx": (
+                "math_b.agni": (
                     "module math_b;\n"
                     "import math_a;\n"
                     "pub fn scale_sum(a: math_a::Vec2, k: i64): i64 {\n"
@@ -81486,7 +81486,7 @@ fn main(): i32 {
                     "    return s.x + s.y;\n"
                     "}\n"
                 ),
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "import math_a;\n"
                     "import math_b;\n"
@@ -81496,7 +81496,7 @@ fn main(): i32 {
                 ),
             }),
             ("swapped_loop_vars_and_bool_edges", True, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "fn swap_loop(n: i32): i32 {\n"
                     "    var x: i64 = 10;\n"
@@ -81530,7 +81530,7 @@ fn main(): i32 {
                 ),
             }),
             ("cross_cgu_stdlib_io_and_string", False, {
-                "main.cx": (
+                "main.agni": (
                     "module main;\n"
                     "import std::io;\n"
                     "import std::string::String;\n"
@@ -81587,8 +81587,8 @@ fn main(): i32 {
         """Phase 5A: --verify-incremental passes under --backend=fast, and switching --backend=fast <-> --backend=llvm against one --cache-root never collides."""
         exe_ext = ".exe" if os.name == "nt" else ""
         entry = self.module_fixture({
-            "helper.cx": "module helper;\npub fn compute(x: i32): i32 { return x * 3 + 1; }\n",
-            "main.cx": "module main;\nimport helper;\nfn main(): i32 { return helper::compute(10); }\n",
+            "helper.agni": "module helper;\npub fn compute(x: i32): i32 { return x * 3 + 1; }\n",
+            "main.agni": "module main;\nimport helper;\nfn main(): i32 { return helper::compute(10); }\n",
         })
         shared_cache = entry.parent / "shared-cache"
         exe = entry.parent / f"app{exe_ext}"
@@ -81604,7 +81604,7 @@ fn main(): i32 {
         self.assertEqual(subprocess.run([str(exe)], timeout=30 * SCALE).returncode, 31)
 
         # 2. Body edit + --verify-incremental --backend=fast
-        helper = entry.parent / "helper.cx"
+        helper = entry.parent / "helper.agni"
         helper.write_text("module helper;\npub fn compute(x: i32): i32 { return x * 4 + 2; }\n", encoding="utf-8")
         r2 = self.invoke("build", entry, "-o", exe, "--cache-root", shared_cache,
                          "--backend=fast", "--verify-incremental", "--timings", t2)
@@ -81636,15 +81636,15 @@ fn main(): i32 {
         """Phase 5A: unsupported constructs (f16, SIMD) fall back per-CGU to LLVM seamlessly; CLI & env validation work."""
         exe_ext = ".exe" if os.name == "nt" else ""
         entry = self.module_fixture({
-            "fast_mod.cx": "module fast_mod;\npub fn plain(x: i64): i64 { return x + 7; }\n",
-            "half_mod.cx": (
+            "fast_mod.agni": "module fast_mod;\npub fn plain(x: i64): i64 { return x + 7; }\n",
+            "half_mod.agni": (
                 "module half_mod;\n"
                 "pub fn half_calc(a: i64, b: i64): i64 {\n"
                 "    let h: f16 = (a as f32) as f16;\n"
                 "    return ((h as f32) as i64) + b;\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import fast_mod;\n"
                 "import half_mod;\n"
@@ -81672,7 +81672,7 @@ fn main(): i32 {
         self.assertEqual(subprocess.run([str(exe_fast)], timeout=30 * SCALE).returncode,
                          subprocess.run([str(exe_llvm)], timeout=30 * SCALE).returncode)
 
-        # CLI validation: check refuses --backend=, bad spelling refused, CLYNX_BACKEND=llvm works.
+        # CLI validation: check refuses --backend=, bad spelling refused, AGNI_BACKEND=llvm works.
         bad_check = self.invoke("check", entry, "--backend=fast", "--format", "json")
         self.assertNotEqual(bad_check.returncode, 0)
         bad_val = self.invoke("build", entry, "--backend=bogus", "--format", "json")
@@ -81680,7 +81680,7 @@ fn main(): i32 {
         tim_env = entry.parent / "env_llvm.json"
         r_env = self.invoke("build", entry, "-o", entry.parent / f"env_llvm{exe_ext}",
                             "--cache-root", entry.parent / "cenv", "--timings", tim_env,
-                            env={"CLYNX_BACKEND": "llvm"})
+                            env={"AGNI_BACKEND": "llvm"})
         self.assertEqual(r_env.returncode, 0, r_env.stdout + r_env.stderr)
         self.assertEqual(json.loads(tim_env.read_text(encoding="utf-8"))["counters"]["fast_cgus"], 0)
 
@@ -81802,13 +81802,13 @@ fn main(): i32 {
 
         # 2. Cross-CGU fast_x64 <-> LLVM i128 ABI test (register, split-boundary, stack args & return).
         cross_entry = self.module_fixture({
-            "fast_abi.cx": (
+            "fast_abi.agni": (
                 "module fast_abi;\n"
                 "@codegen::noinline pub fn fast_take(a: i64, b: i64, c: i64, d: i128, e: i128, f: i64): i128 {\n"
                 "    return d + (e * 3) + (a as i128) + (b as i128) + (c as i128) + (f as i128);\n"
                 "}\n"
             ),
-            "llvm_abi.cx": (
+            "llvm_abi.agni": (
                 "module llvm_abi;\n"
                 "import fast_abi;\n"
                 "@codegen::noinline pub fn llvm_take(a: i64, b: i128, c: i64, d: i128, e: i128): i128 {\n"
@@ -81817,7 +81817,7 @@ fn main(): i32 {
                 "    return back + e;\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module main;\n"
                 "import llvm_abi;\n"
                 "fn main(): i32 {\n"
@@ -81878,11 +81878,11 @@ fn main(): i32 {
                                  input=raw_panic.stderr, capture_output=True, text=True,
                                  timeout=30 * SCALE)
             self.assertEqual(sym.returncode, 0, sym.stderr)
-            self.assertRegex(sym.stdout, r"  #0 (main::)?leaf at .*main\.cx:4:")
-            self.assertRegex(sym.stdout, r"  #1 (main::)?mid at .*main\.cx:7:")
-            self.assertRegex(sym.stdout, r"  #2 (main::)?main at .*main\.cx:10:")
+            self.assertRegex(sym.stdout, r"  #0 (main::)?leaf at .*main\.agni:4:")
+            self.assertRegex(sym.stdout, r"  #1 (main::)?mid at .*main\.agni:7:")
+            self.assertRegex(sym.stdout, r"  #2 (main::)?main at .*main\.agni:10:")
 
-        # 4. Zero-LLVM cold empty-std-cache stdlib build (`CLYNX_STD_CACHE=off`, `llvm_cgus == 0`,
+        # 4. Zero-LLVM cold empty-std-cache stdlib build (`AGNI_STD_CACHE=off`, `llvm_cgus == 0`,
         #    `llvm_loaded == False`).
         std_cx = self.fixture(
             "module main;\n"
@@ -81915,7 +81915,7 @@ fn main(): i32 {
         exe_std = std_cx.with_name(f"p6a_stdlib_cold{exe_ext}")
         tim_std = std_cx.with_name("p6a_stdlib_cold.json")
         r_std = self.invoke("build", std_cx, "-o", exe_std, "--cache-root", std_cx.parent / "cstd",
-                            "--debug=none", "--timings", tim_std, env={"CLYNX_STD_CACHE": "off"})
+                            "--debug=none", "--timings", tim_std, env={"AGNI_STD_CACHE": "off"})
         self.assertEqual(r_std.returncode, 0, r_std.stdout + r_std.stderr)
         t_std = json.loads(tim_std.read_text(encoding="utf-8"))
         self.assertGreaterEqual(t_std["counters"]["fast_cgus"], 25, t_std["counters"])
@@ -81974,9 +81974,9 @@ fn main(): i32 {
         reexp_dir = WORK / "p5b_reexp_alias"
         shutil.rmtree(reexp_dir, ignore_errors=True)
         reexp_dir.mkdir(parents=True)
-        (reexp_dir / "a.cx").write_text("module a;\npub type UserId = i64;\n", encoding="utf-8")
-        (reexp_dir / "b.cx").write_text("module b;\npub import a::UserId;\n", encoding="utf-8")
-        reexp_main = reexp_dir / "main.cx"
+        (reexp_dir / "a.agni").write_text("module a;\npub type UserId = i64;\n", encoding="utf-8")
+        (reexp_dir / "b.agni").write_text("module b;\npub import a::UserId;\n", encoding="utf-8")
+        reexp_main = reexp_dir / "main.agni"
         reexp_main.write_text(
             "module main;\n"
             "import b;\n"
@@ -82035,7 +82035,7 @@ fn main(): i32 {
         self.assertIn("E0110", codes, res["diagnostics"])
 
     def test_phase7b_std_generic_cache_and_o2_sharding(self):
-        """Phase 7B: pure-shipped_std generic instances populate and hit CLYNX_STD_CACHE across
+        """Phase 7B: pure-shipped_std generic instances populate and hit AGNI_STD_CACHE across
         unrelated projects at -O2 while user-type generic instances stay strictly local, user body
         edits never invalidate <std-instances>, and --verify-incremental passes at O0 and O2."""
         exe_ext = ".exe" if os.name == "nt" else ""
@@ -82043,7 +82043,7 @@ fn main(): i32 {
         shutil.rmtree(root, ignore_errors=True)
         root.mkdir(parents=True)
         std_cache = root / "std-cache"
-        env_std = {"CLYNX_STD_CACHE": str(std_cache)}
+        env_std = {"AGNI_STD_CACHE": str(std_cache)}
 
         def read_cgu_map(cache_dir):
             metas = list(cache_dir.rglob("metadata.json"))
@@ -82054,7 +82054,7 @@ fn main(): i32 {
         # Project A: uses pure-std ArrayList<String> + Map<String, i64> plus user-type ArrayList<UserA>.
         proj_a = root / "proj_a"
         proj_a.mkdir()
-        src_a = proj_a / "main.cx"
+        src_a = proj_a / "main.agni"
         src_a.write_text(
             "module proj_a;\n"
             "import std::string::String;\n"
@@ -82092,7 +82092,7 @@ fn main(): i32 {
         self.assertEqual(counts["user_partition_keys_recomputed"], 1 + len(user_inst_a))
         self.assertGreaterEqual(counts["std_partition_keys_recomputed"], len(std_inst_a))
 
-        # Verify user-type `<instances>` keys were NEVER published into CLYNX_STD_CACHE.
+        # Verify user-type `<instances>` keys were NEVER published into AGNI_STD_CACHE.
         obj_files_after_a = list((std_cache / "obj").rglob("*.obj"))
         self.assertGreater(len(obj_files_after_a), 0, "expected std objects published")
 
@@ -82100,7 +82100,7 @@ fn main(): i32 {
         # calling the same pure-std ArrayList<String> + Map<String, i64> operations.
         proj_b = root / "proj_b"
         proj_b.mkdir()
-        src_b = proj_b / "main.cx"
+        src_b = proj_b / "main.agni"
         def write_proj_b(delta):
             src_b.write_text(
                 "module proj_b;\n"
@@ -82133,19 +82133,19 @@ fn main(): i32 {
         user_inst_b = [n for n in cgus_b if n.startswith("<instances>")]
         self.assertGreaterEqual(len(std_inst_b), 2, cgus_b.keys())
         self.assertGreaterEqual(len(user_inst_b), 1, cgus_b.keys())
-        # All pure-std `<std-instances>` CGUs must hit CLYNX_STD_CACHE in brand-new Project B!
+        # All pure-std `<std-instances>` CGUs must hit AGNI_STD_CACHE in brand-new Project B!
         for name in std_inst_b:
-            self.assertTrue(cgus_b[name]["reused"], f"expected {name} to hit CLYNX_STD_CACHE: {rb.stderr}")
+            self.assertTrue(cgus_b[name]["reused"], f"expected {name} to hit AGNI_STD_CACHE: {rb.stderr}")
             self.assertIn(f"({name}) reused from global stdlib cache", rb.stderr)
-        # User-type `<instances>` CGU MUST stay strictly local (never reused from CLYNX_STD_CACHE)!
+        # User-type `<instances>` CGU MUST stay strictly local (never reused from AGNI_STD_CACHE)!
         for name in user_inst_b:
             self.assertFalse(cgus_b[name]["reused"], f"user shard {name} must not hit std cache")
             self.assertNotIn(f"({name}) reused from global stdlib cache", rb.stderr)
 
-        # User-type `<instances>` must not add any new object to CLYNX_STD_CACHE when Project B builds.
+        # User-type `<instances>` must not add any new object to AGNI_STD_CACHE when Project B builds.
         obj_files_after_b = list((std_cache / "obj").rglob("*.obj"))
         self.assertEqual(len(obj_files_after_b), len(obj_files_after_a),
-                         "user-type generic instance leaked into CLYNX_STD_CACHE")
+                         "user-type generic instance leaked into AGNI_STD_CACHE")
 
         # Editing user function body in Project B at -O2 must NEVER invalidate any `<std-instances>` CGU.
         write_proj_b(2)
@@ -82179,10 +82179,10 @@ fn main(): i32 {
 
         # Regression (RV-7B): user-defined `Type::Interface` (`&UserIface`) in generic arguments
         # (`ArenaList<&UserIface>`) MUST stay in local `<instances>` and NEVER be classified as
-        # `<std-instances>` or published to CLYNX_STD_CACHE!
+        # `<std-instances>` or published to AGNI_STD_CACHE!
         proj_c = root / "proj_c"
         proj_c.mkdir()
-        src_c = proj_c / "main.cx"
+        src_c = proj_c / "main.agni"
         src_c.write_text(
             "module proj_c;\n"
             "import std::collection::ArrayList;\n"
@@ -82207,7 +82207,7 @@ fn main(): i32 {
             encoding="utf-8",
         )
         std_cache_c = root / "std-cache-iface"
-        env_std_c = {"CLYNX_STD_CACHE": str(std_cache_c)}
+        env_std_c = {"AGNI_STD_CACHE": str(std_cache_c)}
         cache_c1 = proj_c / "cache1"
         cache_c2 = proj_c / "cache2"
         exe_c = proj_c / f"c{exe_ext}"
@@ -82234,7 +82234,7 @@ fn main(): i32 {
             self.assertFalse(cgus_c2[name]["reused"], f"UserIface instance shard {name} leaked to std cache: {rc2.stderr}")
         objs_after_c2 = list((std_cache_c / "obj").rglob("*.obj"))
         self.assertEqual(len(objs_after_c2), len(objs_after_c1),
-                         "UserIface generic instance leaked into CLYNX_STD_CACHE")
+                         "UserIface generic instance leaked into AGNI_STD_CACHE")
         # Also verify via --emit-llvm that no `<std-instances>` CGU contains `UserIface`.
         ir_cache_c = proj_c / "cache_ir"
         rc_ir = self.invoke("build", src_c, "-o", exe_c, "--cache-root", ir_cache_c,
@@ -82258,8 +82258,8 @@ fn main(): i32 {
 
     def test_std_snapshot_generic_result_requirements(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="result_snapshot_"))
-        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = "module main; import std::iter; fn main() { "
         # Cold and warm projects use the same generic function. A later
         # project supplies a result-bearing iterator to the hydrated body.
@@ -82273,7 +82273,7 @@ fn main(): i32 {
         item = "iter::once<Result<i32, i32>>(ok(1))"
         for mode in ("on", "off"):
             with self.subTest(mode=mode):
-                env["CLYNX_STD_SNAPSHOT"] = mode
+                env["AGNI_STD_SNAPSHOT"] = mode
                 self.accept(head + "discard " + item + "; }", env=env)
                 data = self.reject(head + "discard iter::count(" + item + "); }", "E0301", env=env)
                 self.assertIn("count", data["diagnostics"][0]["message"])
@@ -82286,12 +82286,12 @@ fn main(): i32 {
         # Non-root user modules can instantiate tuples and std templates. Their declaration
         # identities must never be exported to another project's std cache.
         cache = Path(tempfile.mkdtemp(dir=RUN, prefix="scope_cache_"))
-        env = {"CLYNX_STD_CACHE": str(cache), "CLYNX_STD_SNAPSHOT": "on",
-               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env = {"AGNI_STD_CACHE": str(cache), "AGNI_STD_SNAPSHOT": "on",
+               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         for name in ("first_private_l34_binder", "second_private_l34_binder"):
             source = self.module_fixture({
-                "main.cx": f"module main; import {name}; fn main() {{}}\n",
-                f"{name}.cx": f"module {name}; import std::collection::array_list::ArrayList;\n"
+                "main.agni": f"module main; import {name}; fn main() {{}}\n",
+                f"{name}.agni": f"module {name}; import std::collection::array_list::ArrayList;\n"
                               "fn example<T>(x: &(T, u8), y: &ArrayList<T>, z: &Result<T, i32>) {}\n"})
             result = self.invoke("check", source, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -82307,10 +82307,10 @@ fn main(): i32 {
         structure: `std.cxmod` must keep and re-link it, or a warm build (snapshot hit) leaves
         the instance unsubstituted (E0102 `a bounded &F as &Fn ... got $closure0$env<R, F>`).
         Cold build publishes; a brand-new project then hits the snapshot and must build + run
-        exactly like `CLYNX_STD_SNAPSHOT=off`."""
+        exactly like `AGNI_STD_SNAPSHOT=off`."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_closure_env_"))
-        env_on = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
-                  "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env_on = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
+                  "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
             "module main; import std::thread;\n"
             "import std::collection::ArrayList;\n"
@@ -82339,8 +82339,8 @@ fn main(): i32 {
         runs cold / warm / off, and the STRICT publish audit finds no dropped std instance or
         operation type."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_async_op_"))
-        env_on = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
-                  "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        env_on = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
+                  "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
             "module main; import std::io; import std::task; import std::net::async_tcp;\n"
             "import std::net::async_tcp::AsyncRead; import std::net::async_tcp::AsyncWrite;\n"
@@ -82385,7 +82385,7 @@ fn main(): i32 {
         a full std check). A printing user async program (async fns awaiting async fns under
         `task::block_on`) and the real `tcp_1000_echo` fixture (OsReactor + LocalExecutor +
         std async TCP) build cold (publish), warm (hit) and
-        with `CLYNX_STD_SNAPSHOT=off`, in debug and release, under the STRICT publish audit; the
+        with `AGNI_STD_SNAPSHOT=off`, in debug and release, under the STRICT publish audit; the
         warm and cold binaries behave exactly like the snapshot-off one."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_async_parity_"))
         exe_ext = ".exe" if os.name == "nt" else ""
@@ -82407,22 +82407,22 @@ fn main(): i32 {
             " else { discard io::println(\"again=bad\"); }\n"
             "    return v + w;\n"
             "}\n")
-        echo = (ROOT / "tests" / "fixtures" / "sql_async" / "tcp_1000_echo.cx").read_text(
+        echo = (ROOT / "tests" / "fixtures" / "sql_async" / "tcp_1000_echo.agni").read_text(
             encoding="utf-8")
         for flag in ("--debug=full", "--release"):
             tag = "rel" if flag == "--release" else "dbg"
             for prog_name, program, want_rc in (("print", printing, 55), ("echo", echo, 0)):
                 # A fresh std cache per program: its cold build is the one that publishes.
-                env_on = {"CLYNX_STD_CACHE": str(root / f"std_cache_{tag}_{prog_name}"),
-                          "CLYNX_STD_SNAPSHOT": "on", "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0",
+                env_on = {"AGNI_STD_CACHE": str(root / f"std_cache_{tag}_{prog_name}"),
+                          "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0", "CRUX_DAEMON": "0",
                           "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
                 runs = {}
                 for name, env, hit in (("cold", env_on, 0), ("warm", env_on, 1),
-                                       ("off", {**env_on, "CLYNX_STD_SNAPSHOT": "off"}, 0)):
+                                       ("off", {**env_on, "AGNI_STD_SNAPSHOT": "off"}, 0)):
                     with self.subTest(build=flag, program=prog_name, mode=name):
                         proj = root / f"{tag}_{prog_name}_{name}"
                         proj.mkdir()
-                        source = proj / "main.cx"
+                        source = proj / "main.agni"
                         source.write_text(program, encoding="utf-8")
                         exe = proj / f"main{exe_ext}"
                         timings = proj / "timings.json"
@@ -82444,14 +82444,14 @@ fn main(): i32 {
 
     def snapshot_cold_warm_off(self, root, env_on, program, warm_hit):
         """Builds `program` (exit 42) in brand-new projects: cold (publishes `std.cxmod`), warm
-        (`std_snapshot_hit == warm_hit`) and CLYNX_STD_SNAPSHOT=off."""
+        (`std_snapshot_hit == warm_hit`) and AGNI_STD_SNAPSHOT=off."""
         exe_ext = ".exe" if os.name == "nt" else ""
         for name, env, hit in (("cold", env_on, 0), ("warm", env_on, warm_hit),
-                               ("off", {**env_on, "CLYNX_STD_SNAPSHOT": "off"}, 0)):
+                               ("off", {**env_on, "AGNI_STD_SNAPSHOT": "off"}, 0)):
             with self.subTest(build=name):
                 proj = root / name
                 proj.mkdir()
-                source = proj / "main.cx"
+                source = proj / "main.agni"
                 source.write_text(program, encoding="utf-8")
                 exe = proj / f"main{exe_ext}"
                 timings = proj / "timings.json"
@@ -82465,13 +82465,13 @@ fn main(): i32 {
                 self.assertEqual(ran.returncode, 42, ran.stdout + ran.stderr)
 
     def test_phase8a_std_cxmod_snapshot_and_parity(self):
-        """Phase 8A: MAC-verified binary stdlib snapshot (`std.cxmod`) in CLYNX_STD_CACHE:
-        1. Brand-new project with warm CLYNX_STD_CACHE hits `std.cxmod` (`std_snapshot_hit == 1`,
+        """Phase 8A: MAC-verified binary stdlib snapshot (`std.cxmod`) in AGNI_STD_CACHE:
+        1. Brand-new project with warm AGNI_STD_CACHE hits `std.cxmod` (`std_snapshot_hit == 1`,
            `--explain-cache`, `modules_checked == 1`, dramatically lower `borrow_work`), produces
-           identical output to `CLYNX_STD_SNAPSHOT=off`, and union-merges extra std modules cleanly.
+           identical output to `AGNI_STD_SNAPSHOT=off`, and union-merges extra std modules cleanly.
         2. `--verify-incremental` with `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1` passes at both
            O0 and -O2 (user generics instantiating stdlib types, trait conformances, closures),
-           and error diagnostics (type + borrow errors) match `CLYNX_STD_SNAPSHOT=off` identically.
+           and error diagnostics (type + borrow errors) match `AGNI_STD_SNAPSHOT=off` identically.
         3. Corruption mitigations (tampered bytes, truncated file, oversized >64 MiB file) fall
            back silently (`std_snapshot_hit == 0`) and self-heal so the next build hits again.
         """
@@ -82479,18 +82479,18 @@ fn main(): i32 {
         std_cache = root / "std_cache"
         exe_ext = ".exe" if os.name == "nt" else ""
         env_on = {
-            "CLYNX_STD_CACHE": str(std_cache),
-            "CLYNX_STD_SNAPSHOT": "on",
-            "CLYNX_DAEMON": "0",
+            "AGNI_STD_CACHE": str(std_cache),
+            "AGNI_STD_SNAPSHOT": "on",
+            "AGNI_DAEMON": "0",
             "CRUX_DAEMON": "0",
             "CRUX_INTERNAL_RECHECK_INSTANCES": "0",
         }
-        env_off = {**env_on, "CLYNX_STD_SNAPSHOT": "off"}
+        env_off = {**env_on, "AGNI_STD_SNAPSHOT": "off"}
 
-        # 1. Warm CLYNX_STD_CACHE via Project A (direct non-daemon build).
+        # 1. Warm AGNI_STD_CACHE via Project A (direct non-daemon build).
         proj_a = root / "proj_a"
         proj_a.mkdir()
-        src_a = proj_a / "main.cx"
+        src_a = proj_a / "main.agni"
         src_a.write_text(
             "module proj_a;\n"
             "import std::string::String;\n"
@@ -82519,7 +82519,7 @@ fn main(): i32 {
         # Brand-new Project B with rich user generics + trait conformances + closures + stdlib types.
         proj_b = root / "proj_b"
         proj_b.mkdir()
-        src_b = proj_b / "main.cx"
+        src_b = proj_b / "main.agni"
         def write_proj_b(delta):
             src_b.write_text(
                 "module proj_b;\n"
@@ -82600,7 +82600,7 @@ fn main(): i32 {
         # `std.cxmod`; brand-new Project D importing both `std::string` and `std::math` hits fully.
         proj_c = root / "proj_c"
         proj_c.mkdir()
-        src_c = proj_c / "main.cx"
+        src_c = proj_c / "main.agni"
         src_c.write_text(
             "module proj_c;\n"
             "import std::string::String;\n"
@@ -82617,7 +82617,7 @@ fn main(): i32 {
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
         proj_d = root / "proj_d"
         proj_d.mkdir()
-        src_d = proj_d / "main.cx"
+        src_d = proj_d / "main.agni"
         src_d.write_text(
             "module proj_d;\n"
             "import std::collection::ArrayList;\n"
@@ -82682,7 +82682,7 @@ fn main(): i32 {
         for label, code in err_cases:
             ep = root / label
             ep.mkdir()
-            esrc = ep / "main.cx"
+            esrc = ep / "main.agni"
             esrc.write_text(code, encoding="utf-8")
             e_on = self.invoke("build", esrc, "-o", ep / f"on{exe_ext}",
                                "--cache-root", ep / "c_on", "--format", "json", env=env_on)
@@ -82743,10 +82743,10 @@ fn main(): i32 {
         #    `std::path`), then Proj P3 imports `std::string::view` + `std::path` and calls
         #    `PathLike.as_path_view` on `StringView` (both direct method call & generic bound).
         im_cache = root / "std_cache_iface_merge"
-        env_im = {**env_on, "CLYNX_STD_CACHE": str(im_cache)}
+        env_im = {**env_on, "AGNI_STD_CACHE": str(im_cache)}
         p1 = root / "im_p1"
         p1.mkdir()
-        (p1 / "main.cx").write_text(
+        (p1 / "main.agni").write_text(
             "module im_p1;\n"
             "import std::string::view as sv;\n"
             "import std::path;\n"
@@ -82758,12 +82758,12 @@ fn main(): i32 {
             "}\n",
             encoding="utf-8",
         )
-        rp1 = self.invoke("build", p1 / "main.cx", "-o", p1 / f"p1{exe_ext}",
+        rp1 = self.invoke("build", p1 / "main.agni", "-o", p1 / f"p1{exe_ext}",
                           "--cache-root", p1 / "cache", env=env_im)
         self.assertEqual(rp1.returncode, 0, rp1.stdout + rp1.stderr)
         p2 = root / "im_p2"
         p2.mkdir()
-        (p2 / "main.cx").write_text(
+        (p2 / "main.agni").write_text(
             "module im_p2;\n"
             "import std::string::view as sv;\n"
             "import std::math;\n"
@@ -82774,12 +82774,12 @@ fn main(): i32 {
             "}\n",
             encoding="utf-8",
         )
-        rp2 = self.invoke("build", p2 / "main.cx", "-o", p2 / f"p2{exe_ext}",
+        rp2 = self.invoke("build", p2 / "main.agni", "-o", p2 / f"p2{exe_ext}",
                           "--cache-root", p2 / "cache", env=env_im)
         self.assertEqual(rp2.returncode, 0, rp2.stdout + rp2.stderr)
         p3 = root / "im_p3"
         p3.mkdir()
-        (p3 / "main.cx").write_text(
+        (p3 / "main.agni").write_text(
             "module im_p3;\n"
             "import std::string::view as sv;\n"
             "import std::path;\n"
@@ -82796,7 +82796,7 @@ fn main(): i32 {
             encoding="utf-8",
         )
         t_p3 = p3 / "tim_p3.json"
-        rp3 = self.invoke("build", p3 / "main.cx", "-o", p3 / f"p3{exe_ext}",
+        rp3 = self.invoke("build", p3 / "main.agni", "-o", p3 / f"p3{exe_ext}",
                           "--cache-root", p3 / "cache", "--timings", t_p3, env=env_im)
         self.assertEqual(rp3.returncode, 0, rp3.stdout + rp3.stderr)
         d_p3 = json.loads(t_p3.read_text(encoding="utf-8"))
@@ -82810,10 +82810,10 @@ fn main(): i32 {
         #    and calls `sin_cos()` (which returns `(f64, f64)`), plus a second build mentioning
         #    `(u64, bool)` verifies clean hydration & execution.
         tup_cache = root / "std_cache_tuple"
-        env_tup = {**env_on, "CLYNX_STD_CACHE": str(tup_cache)}
+        env_tup = {**env_on, "AGNI_STD_CACHE": str(tup_cache)}
         t1 = root / "tup_t1"
         t1.mkdir()
-        (t1 / "main.cx").write_text(
+        (t1 / "main.agni").write_text(
             "module tup_t1;\n"
             "import std::math;\n"
             "fn mk_pair(): (u64, bool) { return (7, true); }\n"
@@ -82825,12 +82825,12 @@ fn main(): i32 {
             "}\n",
             encoding="utf-8",
         )
-        rt1 = self.invoke("build", t1 / "main.cx", "-o", t1 / f"t1{exe_ext}",
+        rt1 = self.invoke("build", t1 / "main.agni", "-o", t1 / f"t1{exe_ext}",
                           "--cache-root", t1 / "cache", env=env_tup)
         self.assertEqual(rt1.returncode, 0, rt1.stdout + rt1.stderr)
         t2 = root / "tup_t2"
         t2.mkdir()
-        (t2 / "main.cx").write_text(
+        (t2 / "main.agni").write_text(
             "module tup_t2;\n"
             "import std::math;\n"
             "fn main(): i32 {\n"
@@ -82841,7 +82841,7 @@ fn main(): i32 {
             encoding="utf-8",
         )
         t_t2 = t2 / "tim_t2.json"
-        rt2 = self.invoke("build", t2 / "main.cx", "-o", t2 / f"t2{exe_ext}",
+        rt2 = self.invoke("build", t2 / "main.agni", "-o", t2 / f"t2{exe_ext}",
                           "--cache-root", t2 / "cache", "--timings", t_t2, env=env_tup)
         self.assertEqual(rt2.returncode, 0, rt2.stdout + rt2.stderr)
         d_t2 = json.loads(t_t2.read_text(encoding="utf-8"))
@@ -82854,7 +82854,7 @@ fn main(): i32 {
         #    Omit -o to exercise the default output path on the hydrated program.
         rec_dir = root / "reclaim_no_o"
         rec_dir.mkdir()
-        rec_src = rec_dir / "main.cx"
+        rec_src = rec_dir / "main.agni"
         rec_src.write_text(
             "module p8a_reclaim;\n"
             "import std::collection::ArrayList;\n"
@@ -82889,8 +82889,8 @@ fn main(): i32 {
         #    followed by warm root edit and warm non-root edit via `WarmProgramCache`).
         d_dir = root / "daemon_snap"
         d_dir.mkdir()
-        d_main = d_dir / "main.cx"
-        d_helper = d_dir / "helper.cx"
+        d_main = d_dir / "main.agni"
+        d_helper = d_dir / "helper.agni"
         def write_daemon_proj(root_v, helper_v):
             d_helper.write_text(
                 "module helper;\n"
@@ -82914,11 +82914,11 @@ fn main(): i32 {
         daemon_id = f"p8a-snap-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_STD_CACHE": str(std_cache),
-            "CLYNX_STD_SNAPSHOT": "on",
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_STD_CACHE": str(std_cache),
+            "AGNI_STD_SNAPSHOT": "on",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
         dm_exe = d_dir / f"dm{exe_ext}"
@@ -82955,7 +82955,7 @@ fn main(): i32 {
 
             # Warm root edit adding a distinct `T: Copy` over `ArrayList<T>` to a daemon
             # program hydrated from `std.cxmod` (same imports enter `recheck_root`),
-            # followed by a non-root edit on `helper.cx` calling a `T: Copy` generic over
+            # followed by a non-root edit on `helper.agni` calling a `T: Copy` generic over
             # `ArrayList<T>` — both must match `--no-daemon` identically.
             d_main.write_text(
                 "module d_snap;\n"
@@ -82981,7 +82981,7 @@ fn main(): i32 {
             self.assertEqual(r_dm4.returncode, 0, r_dm4.stdout + r_dm4.stderr)
             self.assertEqual(subprocess.run([str(dm_exe)], timeout=30 * SCALE).returncode, 31)
 
-            # Non-root edit on `helper.cx` using `T: Copy` over `ArrayList<T>`, verified against
+            # Non-root edit on `helper.agni` using `T: Copy` over `ArrayList<T>`, verified against
             # `--no-daemon` parity.
             d_helper.write_text(
                 "module helper;\n"
@@ -83018,7 +83018,7 @@ fn main(): i32 {
             )
 
     def test_phase8b_dev_shared_deps_and_vendor_link(self):
-        """Phase 8B: --dev-shared-deps (CLYNX_DEV_SHARED_DEPS=1) caches unchanged stdlib + vendored C
+        """Phase 8B: --dev-shared-deps (AGNI_DEV_SHARED_DEPS=1) caches unchanged stdlib + vendored C
         into a MAC-verified shared library, reuses it across edits with zero re-copy, keeps
         data-exporting objects statically linked on Windows, recovers from corruption, and ignores
         the flag cleanly on --release / --verify-incremental."""
@@ -83050,7 +83050,7 @@ fn main(): i32 {
 
         # 1. Standard stdlib app: parity with static build, cached reuse, zero-copy placement,
         # no-op hit, missing-DLL recovery, and corruption mitigation.
-        src = self.module_fixture({"main.cx": make_std_src(7)})
+        src = self.module_fixture({"main.agni": make_std_src(7)})
         cache_root = src.parent / "cache"
         exe_static = src.parent / f"app_static{exe_ext}"
         exe_shared = src.parent / f"app_shared{exe_ext}"
@@ -83160,7 +83160,7 @@ fn main(): i32 {
         line_no = src.parent / "link_no.txt"
         r_no = self.invoke("build", src, "-o", exe_no, "--cache-root", cache_root,
                            "--no-dev-shared-deps",
-                           env={"CLYNX_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(line_no)})
+                           env={"AGNI_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(line_no)})
         self.assertEqual(r_no.returncode, 0, r_no.stdout + r_no.stderr)
         self.assertNotIn("dev-deps-", line_no.read_text())
 
@@ -83169,7 +83169,7 @@ fn main(): i32 {
         self.assertEqual(r_ver.returncode, 0, r_ver.stdout + r_ver.stderr)
         self.assertIn("matches a clean build", r_ver.stderr)
 
-        # 2. Vendored-C app (sqlite + blake3 + sha2/aws-lc + zstd + lz4) via CLYNX_DEV_SHARED_DEPS=1.
+        # 2. Vendored-C app (sqlite + blake3 + sha2/aws-lc + zstd + lz4) via AGNI_DEV_SHARED_DEPS=1.
         vendor_root = os.environ.get("CRUX_INTERNAL_VENDOR_ROOT")
         if vendor_root and Path(vendor_root).is_dir():
             def make_vendor_src(v):
@@ -83207,7 +83207,7 @@ fn main(): i32 {
                     "    return 1;\n"
                     "}\n"
                 )
-            vsrc = self.module_fixture({"main.cx": make_vendor_src(13)})
+            vsrc = self.module_fixture({"main.agni": make_vendor_src(13)})
             vcache = vsrc.parent / "cache"
             vexe_st = vsrc.parent / f"v_static{exe_ext}"
             vexe_sh = vsrc.parent / f"v_shared{exe_ext}"
@@ -83218,7 +83218,7 @@ fn main(): i32 {
             self.assertEqual(run_vst.returncode, 13, run_vst.stdout + run_vst.stderr)
 
             rv1 = self.invoke("build", vsrc, "-o", vexe_sh, "--cache-root", vcache,
-                              env={"CLYNX_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(vline1)})
+                              env={"AGNI_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(vline1)})
             self.assertEqual(rv1.returncode, 0, rv1.stdout + rv1.stderr)
             run_v1 = subprocess.run([str(vexe_sh)], capture_output=True, text=True, timeout=15 * SCALE)
             self.assertEqual(run_v1.returncode, run_vst.returncode)
@@ -83237,7 +83237,7 @@ fn main(): i32 {
             # Edit #2 reuses cached vendor dev-deps library untouched.
             vsrc.write_text(make_vendor_src(17), encoding="utf-8")
             rv2 = self.invoke("build", vsrc, "-o", vexe_sh, "--cache-root", vcache,
-                              env={"CLYNX_DEV_SHARED_DEPS": "1"})
+                              env={"AGNI_DEV_SHARED_DEPS": "1"})
             self.assertEqual(rv2.returncode, 0, rv2.stdout + rv2.stderr)
             self.assertEqual(v_rts[0].stat().st_mtime_ns, v_rt_mtime)
             run_v2 = subprocess.run([str(vexe_sh)], capture_output=True, text=True, timeout=15 * SCALE)
@@ -83272,7 +83272,7 @@ fn main(): i32 {
             (lib_dir / "NOTICE.txt").write_text("test notice\n", encoding="utf-8")
 
             dsrc = self.module_fixture({
-                "main.cx": (
+                "main.agni": (
                     "module p8b_data;\n"
                     "import std::io;\n"
                     "import std::json;\n"
@@ -83310,7 +83310,7 @@ fn main(): i32 {
 
         # 4. @runtime::panic hook + panic trace still fires cleanly under --dev-shared-deps.
         hook_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module p8b_hook;\n"
                 "import std::io;\n"
                 "import std::json;\n"
@@ -83339,9 +83339,9 @@ fn main(): i32 {
         self.assertIn("crux-trace build-id=", run_h.stderr)
 
         # 5. Plain executable WITHOUT std::crash/std::os::signal built with --debug=lines
-        # --dev-shared-deps emits executable `crux-frame 0` AND symbolizes `main.cx:<line>` cleanly.
+        # --dev-shared-deps emits executable `crux-frame 0` AND symbolizes `main.agni:<line>` cleanly.
         trace_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module p8b_trace;\n"
                 "import std::io;\n"
                 "import std::json;\n"
@@ -83372,11 +83372,11 @@ fn main(): i32 {
                 input=run_t.stderr, capture_output=True, text=True, timeout=15 * SCALE,
             )
             self.assertEqual(sym.returncode, 0, sym.stdout + sym.stderr)
-            self.assertIn("main.cx:5", sym.stdout, sym.stdout + sym.stderr)
+            self.assertIn("main.agni:5", sym.stdout, sym.stdout + sym.stderr)
 
         # 6 (M2). Function-pointer equality & dyn/vtable interface dispatch across EXE/DLL boundary.
         fp_src = self.module_fixture({
-            "main.cx": (
+            "main.agni": (
                 "module p8b_fp_dyn;\n"
                 "import std::io;\n"
                 "import std::json;\n"
@@ -83432,8 +83432,8 @@ fn main(): i32 {
         std_cache = root / "std_cache"
         cache_root = root / "cache"
         exe_ext = ".exe" if os.name == "nt" else ""
-        main_cx = root / "main.cx"
-        lib_cx = root / "lib.cx"
+        main_cx = root / "main.agni"
+        lib_cx = root / "lib.agni"
         exe = root / f"app{exe_ext}"
 
         def write_proj(lib_delta, root_delta, *, root_err=False, lib_err=False):
@@ -83485,11 +83485,11 @@ fn main(): i32 {
         daemon_id = f"p9-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_STD_CACHE": str(std_cache),
-            "CLYNX_STD_SNAPSHOT": "on",
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_STD_CACHE": str(std_cache),
+            "AGNI_STD_SNAPSHOT": "on",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
         try:
@@ -83554,14 +83554,14 @@ fn main(): i32 {
         exe_ext = ".exe" if os.name == "nt" else ""
         env_on = {
             **os.environ,
-            "CLYNX_STD_CACHE": str(std_cache),
-            "CLYNX_STD_SNAPSHOT": "on",
-            "CLYNX_DAEMON": "0",
+            "AGNI_STD_CACHE": str(std_cache),
+            "AGNI_STD_SNAPSHOT": "on",
+            "AGNI_DAEMON": "0",
             "CRUX_DAEMON": "0",
         }
 
         # Warm std.cxmod with a tiny project first so daemon cold build hydrates from std.cxmod.
-        warm_cx = root / "warm.cx"
+        warm_cx = root / "warm.agni"
         warm_cx.write_text(
             "module p9_warm;\n"
             "import std::collection::ArrayList;\n"
@@ -83579,9 +83579,9 @@ fn main(): i32 {
         )
         self.assertEqual(r_warm.returncode, 0, r_warm.stdout + r_warm.stderr)
 
-        defs_cx = root / "defs.cx"
-        mid_cx = root / "mid.cx"
-        main_cx = root / "main.cx"
+        defs_cx = root / "defs.agni"
+        mid_cx = root / "mid.agni"
+        main_cx = root / "main.agni"
         defs_cx.write_text(
             "module defs;\n"
             "pub const N: usize = 4;\n"
@@ -83621,11 +83621,11 @@ fn main(): i32 {
         daemon_id = f"p9-shared-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_STD_CACHE": str(std_cache),
-            "CLYNX_STD_SNAPSHOT": "on",
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_STD_CACHE": str(std_cache),
+            "AGNI_STD_SNAPSHOT": "on",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
         exe = root / f"shared{exe_ext}"
@@ -83642,7 +83642,7 @@ fn main(): i32 {
             self.assertEqual(json.loads(tim1.read_text(encoding="utf-8"))["counters"]["std_snapshot_hit"], 1)
             self.assertEqual(subprocess.run([str(exe)], timeout=30 * SCALE).returncode, 22)
 
-            # Edit mid.cx (non-root) and rebuild warmly.
+            # Edit mid.agni (non-root) and rebuild warmly.
             write_mid_and_main(15, 5)
             r2 = subprocess.run(
                 [str(COMPILER), "build", str(main_cx), "-o", str(exe), "--cache-root", str(dm_cache)],
@@ -83651,7 +83651,7 @@ fn main(): i32 {
             self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
             self.assertEqual(subprocess.run([str(exe)], timeout=30 * SCALE).returncode, 27)
 
-            # Edit main.cx (root) and defs.cx constant-preserving layout edit to trigger unit drop/rehydrate.
+            # Edit main.agni (root) and defs.agni constant-preserving layout edit to trigger unit drop/rehydrate.
             write_mid_and_main(15, 9)
             r3 = subprocess.run(
                 [str(COMPILER), "build", str(main_cx), "-o", str(exe), "--cache-root", str(dm_cache)],
@@ -83705,14 +83705,14 @@ fn main(): i32 {
         self.reject(bad_src, "E0002")
 
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="phase9_alias_dm_"))
-        bad_cx = root / "bad.cx"
+        bad_cx = root / "bad.agni"
         bad_cx.write_text(bad_src, encoding="utf-8")
         daemon_id = f"p9-alias-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
         try:
@@ -83734,8 +83734,8 @@ fn main(): i32 {
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="phase9_cap_"))
         cache_root = root / "cache"
         exe_ext = ".exe" if os.name == "nt" else ""
-        main_cx = root / "main.cx"
-        lib_cx = root / "lib.cx"
+        main_cx = root / "main.agni"
+        lib_cx = root / "lib.agni"
         exe = root / f"app{exe_ext}"
 
         main_cx.write_text(
@@ -83750,9 +83750,9 @@ fn main(): i32 {
         daemon_id = f"p9-cap-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
         try:
@@ -83782,16 +83782,16 @@ fn main(): i32 {
             )
 
     def test_daemon_parsed_ast_cache_preserves_unencoded_fields(self):
-        """V-019: CLYNX_DAEMON=1 `cruxc check` -> `cruxc build --test/--bench` must not silently
+        """V-019: AGNI_DAEMON=1 `cruxc check` -> `cruxc build --test/--bench` must not silently
         drop unencoded AST fields (`user_annotations`, `Function::has_default_body`, `Function::bench`)."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="v019_ast_cache_"))
         exe_ext = ".exe" if os.name == "nt" else ""
         daemon_id = f"v019-ast-cache-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "CLYNX_DAEMON": "1",
-            "CLYNX_DAEMON_ID": daemon_id,
-            "CLYNX_DAEMON_IDLE_SECS": "30",
+            "AGNI_DAEMON": "1",
+            "AGNI_DAEMON_ID": daemon_id,
+            "AGNI_DAEMON_IDLE_SECS": "30",
         }
         env_dm.pop("CRUX_DAEMON", None)
 
@@ -83805,7 +83805,7 @@ fn main(): i32 {
             # (a1) Single-module: @meta::annotation("field") + interface default method using const for + f.annotation<T>().
             single_dir = root / "single"
             single_dir.mkdir()
-            single_cx = single_dir / "main.cx"
+            single_cx = single_dir / "main.agni"
             single_cx.write_text(
                 "module ua_single;\n"
                 "import std::meta;\n"
@@ -83850,13 +83850,13 @@ fn main(): i32 {
             # exercising `Function::has_default_body` across ParsedModuleCache.
             split_dir = root / "split"
             split_dir.mkdir()
-            (split_dir / "ann.cx").write_text(
+            (split_dir / "ann.agni").write_text(
                 "module ann;\n"
                 "@meta::annotation(\"field\")\n"
                 "pub struct Range { pub min: i32; pub max: i32; }\n",
                 encoding="utf-8",
             )
-            (split_dir / "iface.cx").write_text(
+            (split_dir / "iface.agni").write_text(
                 "module iface;\n"
                 "import std::meta;\n"
                 "import ann;\n"
@@ -83874,7 +83874,7 @@ fn main(): i32 {
                 "}\n",
                 encoding="utf-8",
             )
-            split_main = split_dir / "main.cx"
+            split_main = split_dir / "main.agni"
             split_main.write_text(
                 "module split_main;\n"
                 "import ann;\n"
@@ -83905,7 +83905,7 @@ fn main(): i32 {
             # (b) `bench "..."` in a module without user annotations across `cruxc check` -> `cruxc build --bench`.
             bench_dir = root / "bench"
             bench_dir.mkdir()
-            bench_cx = bench_dir / "main.cx"
+            bench_cx = bench_dir / "main.agni"
             bench_cx.write_text(
                 "module bench_mod;\n"
                 "import std::test;\n"
@@ -84226,7 +84226,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        src = self.fixture(code, name="crc32_raw_deflate.cx")
+        src = self.fixture(code, name="crc32_raw_deflate.agni")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(code, exit_code=0, mode=mode)
@@ -84239,7 +84239,7 @@ fn main(): i32 {
             "    if (hash::crc32(\"123456789\".bytes()) != 0xcbf43926) { return 1; }\n"
             "    return 0;\n"
             "}\n",
-            name="hash_core_only.cx",
+            name="hash_core_only.agni",
         )
         out_exe = hash_only.with_name(f"hash_core_only{EXE}")
         res = self.invoke("build", hash_only, "-o", out_exe, "--format", "json")
@@ -84252,7 +84252,7 @@ fn main(): i32 {
         import io as pyio
         import tarfile
 
-        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="tar_dummy.cx").parent
+        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="tar_dummy.agni").parent
         extract_dir = work / "tar_extract_ok"
         evil_dir = work / "tar_extract_evil"
         escape_target = work / "tar_escaped.txt"
@@ -84496,7 +84496,7 @@ fn main(): i32 {
         import struct
         import zipfile
 
-        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="zip_dummy.cx").parent
+        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="zip_dummy.agni").parent
         extract_dir = work / "zip_extract_ok"
         evil_dir = work / "zip_extract_evil"
         escape_target = work / "zip_escaped.txt"
@@ -84699,7 +84699,7 @@ fn main(): i32 {
             "    }\n"
             "    return 4;\n"
             "}\n",
-            name="tar_no_zlib.cx",
+            name="tar_no_zlib.agni",
         )
         tar_exe = tar_only.with_name(f"tar_no_zlib{EXE}")
         res_tar = self.invoke("build", tar_only, "-o", tar_exe, "--format", "json")
@@ -84721,7 +84721,7 @@ fn main(): i32 {
             "    if (run() != 0xcbf43926) { return 1; }\n"
             "    return 0;\n"
             "}\n",
-            name="hash_doc_user.cx",
+            name="hash_doc_user.agni",
         )
         hash_doc_chk = self.invoke("check", hash_doc_user, "--format", "json", "--doc-check")
         hash_data = self.envelope(hash_doc_chk)
@@ -84740,7 +84740,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="archive_doc_user.cx",
+            name="archive_doc_user.agni",
         )
         doc_chk = self.invoke("check", doc_user, "--format", "json", "--doc-check")
         data = self.envelope(doc_chk)
@@ -84754,9 +84754,9 @@ fn main(): i32 {
         self.assertEqual(archive_errors, [], archive_errors)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "hash.cx",
-            ROOT / "stdlib" / "std" / "hash" / "crc32.cx",
-            ROOT / "stdlib" / "std" / "archive" / "error.cx",
+            ROOT / "stdlib" / "std" / "hash.agni",
+            ROOT / "stdlib" / "std" / "hash" / "crc32.agni",
+            ROOT / "stdlib" / "std" / "archive" / "error.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = doc_user.with_name(f"{mod_path.name}.doc.json")
@@ -84797,7 +84797,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    return match run() { ok(v) => v, err(_) => 1, };\n"
             "}\n",
-            name="archive_doc_example.cx",
+            name="archive_doc_example.agni",
         )
         ex_chk = self.invoke("check", doc_example, "--format", "json")
         self.assertEqual(ex_chk.returncode, 0, self.envelope(ex_chk))
@@ -84810,7 +84810,7 @@ fn main(): i32 {
         import zipfile
         import zlib
 
-        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="arch_reg_dummy.cx").parent
+        work = self.fixture("module dummy;\nfn main(): i32 { return 0; }\n", name="arch_reg_dummy.agni").parent
         evil_dir = work / "reg_evil"
         sym_dir = work / "reg_sym"
 
@@ -85319,14 +85319,14 @@ fn main(): i32 {
             "    return if (term::should_color(.stdout)) { 10 } else { 20 };\n"
             "}\n"
         )
-        probe_src = self.fixture(probe_code, name="probe_color.cx")
+        probe_src = self.fixture(probe_code, name="probe_color.agni")
         probe_exe = probe_src.with_name(f"probe_color{EXE}")
         res_p = self.invoke("build", probe_src, "-o", probe_exe, "--format", "json")
         self.assertEqual(res_p.returncode, 0, self.envelope(res_p))
 
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                main_src = self.fixture(code, name=f"term_tty_{mode}.cx")
+                main_src = self.fixture(code, name=f"term_tty_{mode}.agni")
                 main_exe = main_src.with_name(f"term_tty_{mode}{EXE}")
                 args = ["build", main_src, "-o", main_exe, "--format", "json"]
                 if mode == "release":
@@ -85557,7 +85557,7 @@ fn main(): i32 {
             "    if (bw.len() == 0) { return 3; }\n"
             "    return 0;\n"
             "}\n",
-            name="pure_term_style.cx",
+            name="pure_term_style.agni",
         )
         pure_exe = pure_style.with_name(f"pure_term_style{EXE}")
         res_ir = self.invoke("build", pure_style, "-o", pure_exe, "--emit-llvm", "--format", "json")
@@ -85599,7 +85599,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    return match run() { ok() => 0, err(_) => 1, };\n"
             "}\n",
-            name="term_cross_target.cx",
+            name="term_cross_target.agni",
         )
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
@@ -85625,10 +85625,10 @@ fn main(): i32 {
                 self.assertEqual(term_diags, [], term_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "term.cx",
-            ROOT / "stdlib" / "std" / "term" / "ansi.cx",
-            ROOT / "stdlib" / "std" / "term" / "style.cx",
-            ROOT / "stdlib" / "std" / "term" / "tty.cx",
+            ROOT / "stdlib" / "std" / "term.agni",
+            ROOT / "stdlib" / "std" / "term" / "ansi.agni",
+            ROOT / "stdlib" / "std" / "term" / "style.agni",
+            ROOT / "stdlib" / "std" / "term" / "tty.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = full_prog.with_name(f"{mod_path.name}.doc.json")
@@ -85665,7 +85665,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    return match run() { ok() => 0, err(_) => 1, };\n"
             "}\n",
-            name="term_doc_example.cx",
+            name="term_doc_example.agni",
         )
         ex_chk = self.invoke("check", doc_ex, "--format", "json")
         self.assertEqual(ex_chk.returncode, 0, self.envelope(ex_chk))
@@ -86413,7 +86413,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         # Pay-for-what-you-use LLVM IR & zero vendor/OS/crypto linkage check.
-        src = self.fixture(code, name="big_linkage.cx")
+        src = self.fixture(code, name="big_linkage.agni")
         exe = src.with_name(f"big_linkage{EXE}")
         res = self.invoke("build", src, "-o", exe, "--release", "--format", "json", "--emit-llvm")
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -86440,7 +86440,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="big_doc_user.cx",
+            name="big_doc_user.agni",
         )
         doc_chk = self.invoke("check", doc_user, "--format", "json", "--doc-check")
         doc_data = self.envelope(doc_chk)
@@ -86451,10 +86451,10 @@ fn main(): i32 {
         ]
         self.assertEqual(big_doc_errors, [], big_doc_errors)
         for mod_path in (
-            ROOT / "stdlib" / "std" / "math" / "big.cx",
-            ROOT / "stdlib" / "std" / "math" / "big" / "error.cx",
-            ROOT / "stdlib" / "std" / "math" / "big" / "uint.cx",
-            ROOT / "stdlib" / "std" / "math" / "big" / "int.cx",
+            ROOT / "stdlib" / "std" / "math" / "big.agni",
+            ROOT / "stdlib" / "std" / "math" / "big" / "error.agni",
+            ROOT / "stdlib" / "std" / "math" / "big" / "uint.agni",
+            ROOT / "stdlib" / "std" / "math" / "big" / "int.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = doc_user.with_name(f"{mod_path.name}.doc.json")
@@ -86690,7 +86690,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        src = self.fixture(detach_code, name="diag_detach.cx")
+        src = self.fixture(detach_code, name="diag_detach.agni")
         exe = src.with_name(f"diag_detach{EXE}")
         res = self.invoke("build", src, "-o", exe, "--format", "json")
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -87276,7 +87276,7 @@ fn main(): i32 {
             "    c.add(1, tags[..]);\n"
             "    return 0;\n"
             "}\n",
-            name="pure_diag_metric.cx",
+            name="pure_diag_metric.agni",
         )
         pure_exe = pure_metric.with_name(f"pure_diag_metric{EXE}")
         res_ir = self.invoke("build", pure_metric, "-o", pure_exe, "--emit-llvm", "--format", "json")
@@ -87322,7 +87322,7 @@ fn main(): i32 {
             "    let _tp = sp.context().format_traceparent();\n"
             "    return 0;\n"
             "}\n",
-            name="diag_cross_target.cx",
+            name="diag_cross_target.agni",
         )
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
@@ -87347,9 +87347,9 @@ fn main(): i32 {
                 self.assertEqual(diag_diags, [], diag_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "diag" / "value.cx",
-            ROOT / "stdlib" / "std" / "diag" / "metric.cx",
-            ROOT / "stdlib" / "std" / "diag" / "trace.cx",
+            ROOT / "stdlib" / "std" / "diag" / "value.agni",
+            ROOT / "stdlib" / "std" / "diag" / "metric.agni",
+            ROOT / "stdlib" / "std" / "diag" / "trace.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = full_prog.with_name(f"{mod_path.name}.doc.json")
@@ -87602,7 +87602,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        fixture = self.fixture(code, name="x509_certs_csr.cx")
+        fixture = self.fixture(code, name="x509_certs_csr.agni")
         for mode_flag in ("--debug=full", "--release"):
             tag = "rel" if mode_flag == "--release" else "dbg"
             exe = RUN / f"x509_certs_{tag}{EXE}"
@@ -87931,7 +87931,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        fixture = self.fixture(code, name="x509_verify_security.cx")
+        fixture = self.fixture(code, name="x509_verify_security.agni")
         for mode_flag in ("--debug=full", "--release"):
             tag = f"{'rel' if mode_flag == '--release' else 'dbg'}"
             exe = RUN / f"x509_verify_{tag}{EXE}"
@@ -87954,7 +87954,7 @@ fn main(): i32 {
             "        err(_) => { return 0; },\n"
             "    }\n"
             "}\n",
-            name="plain_no_x509.cx",
+            name="plain_no_x509.agni",
         )
         plain_exe = plain_prog.with_name(f"plain_no_x509{EXE}")
         res_plain = self.invoke("build", plain_prog, "-o", plain_exe, "--emit-llvm", "--format", "json")
@@ -87980,7 +87980,7 @@ fn main(): i32 {
             "    if (crypto::constant_time_eq(\"hello\".bytes(), \"world\".bytes())) { return 1; }\n"
             "    return 0;\n"
             "}\n",
-            name="crypto_no_x509.cx",
+            name="crypto_no_x509.agni",
         )
         crypto_exe = crypto_prog.with_name(f"crypto_no_x509{EXE}")
         res_crypto = self.invoke("build", crypto_prog, "-o", crypto_exe, "--emit-llvm", "--format", "json")
@@ -88018,7 +88018,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="x509_cross_target.cx",
+            name="x509_cross_target.agni",
         )
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
@@ -88051,7 +88051,7 @@ fn main(): i32 {
                 self.assertEqual(w0700_diags, [], w0700_diags)
 
         err_doc_json = x509_prog.with_name("x509_error.doc.json")
-        doc_res = self.invoke("doc", ROOT / "stdlib" / "std" / "crypto" / "x509" / "error.cx", "--format", "json", "--out", err_doc_json)
+        doc_res = self.invoke("doc", ROOT / "stdlib" / "std" / "crypto" / "x509" / "error.agni", "--format", "json", "--out", err_doc_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(err_doc_json.exists())
 
@@ -88308,7 +88308,7 @@ fn main(): i32 {
     return check_config_and_hosts();
 }
 """,
-            name="dns_wire_test.cx",
+            name="dns_wire_test.agni",
         )
         exe = prog.with_name(f"dns_wire_test{EXE}")
         res = self.invoke("build", prog, "-o", exe, "--format", "json", timeout=60)
@@ -88849,7 +88849,7 @@ fn main(): i32 {
     return 0;
 }
 """,
-                name="dns_resolver_test.cx",
+                name="dns_resolver_test.agni",
             )
             exe = prog.with_name(f"dns_resolver_test{EXE}")
             res = self.invoke("build", prog, "-o", exe, "--format", "json", timeout=60)
@@ -88919,13 +88919,13 @@ fn main(): i32 {
             "        err(_) => { return 1; },\n"
             "    }\n"
             "}\n",
-            name="net_no_dns.cx",
+            name="net_no_dns.agni",
         )
         net_exe = net_prog.with_name(f"net_no_dns{EXE}")
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".clynx/compiler/cache").glob("*/metadata.json")
+            path for path in (WORK / ".agni/compiler/cache").glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_dns")
@@ -88946,7 +88946,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="dns_cross_target.cx",
+            name="dns_cross_target.agni",
         )
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
@@ -88973,8 +88973,8 @@ fn main(): i32 {
                 self.assertEqual(dns_diags, [], dns_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "net" / "dns" / "error.cx",
-            ROOT / "stdlib" / "std" / "net" / "dns" / "wire.cx",
+            ROOT / "stdlib" / "std" / "net" / "dns" / "error.agni",
+            ROOT / "stdlib" / "std" / "net" / "dns" / "wire.agni",
         ):
             with self.subTest(doc_mod=mod_path.name):
                 out_json = dns_prog.with_name(f"{mod_path.name}.doc.json")
@@ -88982,7 +88982,7 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-        dns_chk = self.invoke("check", ROOT / "stdlib" / "std" / "net" / "dns.cx", "--format", "json", "--doc-check")
+        dns_chk = self.invoke("check", ROOT / "stdlib" / "std" / "net" / "dns.agni", "--format", "json", "--doc-check")
         dns_chk_data = self.envelope(dns_chk)
         std_dns_diags = [
             d for d in dns_chk_data.get("diagnostics", [])
@@ -89362,7 +89362,7 @@ fn main(): i32 {
     return 0;
 }
 """,
-            name="smtp_unit_test.cx",
+            name="smtp_unit_test.agni",
         )
         exe = prog.with_name(f"smtp_unit_test{EXE}")
         res = self.invoke("build", prog, "-o", exe, "--format", "json", timeout=60)
@@ -90024,7 +90024,7 @@ fn main(): i32 {
     return 0;
 }
 """,
-            name="smtp_client_test.cx",
+            name="smtp_client_test.agni",
         )
         exe = prog.with_name(f"smtp_client_test{EXE}")
         res = self.invoke("build", prog, "-o", exe, "--format", "json", timeout=60)
@@ -90047,13 +90047,13 @@ fn main(): i32 {
             "        err(_) => { return 1; },\n"
             "    }\n"
             "}\n",
-            name="net_no_smtp.cx",
+            name="net_no_smtp.agni",
         )
         net_exe = net_prog.with_name(f"net_no_smtp{EXE}")
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json", timeout=60)
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".clynx/compiler/cache").glob("*/metadata.json")
+            path for path in (WORK / ".agni/compiler/cache").glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_smtp")
@@ -90081,7 +90081,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
-            name="smtp_cross_target.cx",
+            name="smtp_cross_target.agni",
         )
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
@@ -90109,7 +90109,7 @@ fn main(): i32 {
 
         pkgs_root = _find_packages_root()
         if pkgs_root is None:
-            self.skipTest("clynx-packages sibling not present")
+            self.skipTest("agni-packages sibling not present")
         smtp_pkg = pkgs_root / "smtp"
         smtp_plan = smtp_prog.with_name("smtp_plan.toml")
         smtp_plan.write_text(
@@ -90119,13 +90119,13 @@ fn main(): i32 {
             'id="smtp"\n'
             f"root={json.dumps(smtp_pkg.resolve().as_posix())}\n"
             'source_root="src"\n'
-            'entry="src/lib.cx"\n',
+            'entry="src/lib.agni"\n',
             encoding="utf-8",
         )
         for mod_path in (
-            smtp_pkg / "src" / "error.cx",
-            smtp_pkg / "src" / "protocol.cx",
-            smtp_pkg / "src" / "auth.cx",
+            smtp_pkg / "src" / "error.agni",
+            smtp_pkg / "src" / "protocol.agni",
+            smtp_pkg / "src" / "auth.agni",
         ):
             with self.subTest(doc_mod=mod_path.name):
                 out_json = smtp_prog.with_name(f"{mod_path.name}.doc.json")
@@ -90133,7 +90133,7 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-        smtp_chk = self.invoke("check", smtp_pkg / "src" / "lib.cx", "--source-plan", smtp_plan, "--format", "json", "--doc-check")
+        smtp_chk = self.invoke("check", smtp_pkg / "src" / "lib.agni", "--source-plan", smtp_plan, "--format", "json", "--doc-check")
         smtp_chk_data = self.envelope(smtp_chk)
         std_smtp_diags = [
             d for d in smtp_chk_data.get("diagnostics", [])

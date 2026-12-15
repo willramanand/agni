@@ -114,37 +114,37 @@ Json Server::initialize(const Json& params) {
         if (const auto* selected = name->empty() ? &host_target() : find_target(*name)) {
             target = selected;
         } else {
-            show_message(1, "unknown Clynx target profile '" + *name + "'; using '" + target->name +
+            show_message(1, "unknown Agni target profile '" + *name + "'; using '" + target->name +
                                 "'");
         }
     }
     testing = testing_setting(params.get("initializationOptions"));
-    // D341: initializationOptions `clynx.prewarm` (legacy `crux.prewarm`) overrides the default
+    // D341: initializationOptions `agni.prewarm` (legacy `crux.prewarm`) overrides the default
     // (off when testing).
     {
         const auto* options = params.get("initializationOptions");
-        const auto* clynx = options && options->is_object() ? options->get("clynx") : nullptr;
+        const auto* agni = options && options->is_object() ? options->get("agni") : nullptr;
         const auto* crux = options && options->is_object() ? options->get("crux") : nullptr;
         const Json* value = nullptr;
         if (options && options->is_object()) {
-            value = options->get("clynx.prewarm");
+            value = options->get("agni.prewarm");
         }
-        if (!value && clynx && clynx->is_object()) {
-            value = clynx->get("prewarm");
+        if (!value && agni && agni->is_object()) {
+            value = agni->get("prewarm");
         }
         if (!value && crux && crux->is_object()) {
             value = crux->get("prewarm");
         }
         prewarm = value && value->is_boolean() ? value->as_boolean() : !testing;
-        // D343: test-only lower semantic token cap, clynx.semanticTokenCap / crux.semanticTokenCap
+        // D343: test-only lower semantic token cap, agni.semanticTokenCap / crux.semanticTokenCap
         // in [1, max_semantic_tokens], read only with testing enabled.
         std::optional<int64_t> cap;
         if (testing) {
             if (options && options->is_object()) {
-                cap = options->integer_at("clynx.semanticTokenCap");
+                cap = options->integer_at("agni.semanticTokenCap");
             }
-            if (!cap && clynx && clynx->is_object()) {
-                cap = clynx->integer_at("semanticTokenCap");
+            if (!cap && agni && agni->is_object()) {
+                cap = agni->integer_at("semanticTokenCap");
             }
             if (!cap && crux && crux->is_object()) {
                 cap = crux->integer_at("semanticTokenCap");
@@ -205,7 +205,7 @@ Json Server::initialize(const Json& params) {
         .set("capabilities", std::move(capabilities))
         .set("serverInfo",
              Json::object()
-                 .set("name", Json::string(invoked_as_legacy_crux() ? "crux-lsp" : "clynx-lsp"))
+                 .set("name", Json::string(invoked_as_legacy_crux() ? "crux-lsp" : "agni-lsp"))
                  .set("version", Json::string(CRUX_COMPILER_VERSION)));
 }
 namespace {
@@ -470,10 +470,10 @@ const std::vector<Server::RequestSpec>& Server::request_table() {
          .params = ParamShape::Query,
          .handler = [](Server& server,
                        const Json& params) { return server.workspace_symbols(params); }},
-        {.method = "clynx/stats",
+        {.method = "agni/stats",
          .testing_only = true,
          .handler = [](Server& server, const Json& params) { return server.stats_result(params); }},
-        {.method = "clynx/dumpAnalysis",
+        {.method = "agni/dumpAnalysis",
          .params = ParamShape::Document,
          .testing_only = true,
          .document_handler =

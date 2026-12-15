@@ -1,7 +1,7 @@
 """L4.7: Cross-package inlining A4 (loop-hot copies, depth 1, fair pool) & A5 (per-fn copy keys).
 
 Usage:
-  python -I tests/test_l4_7_xpkg_inline.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l4_7_xpkg_inline.py [<agnic>] [<work_dir>]
 """
 import json
 import os
@@ -15,27 +15,27 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc(explicit=None):
+def find_agnic(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"clynxc{EXE}",
-        REPO / "build" / f"clynxc{EXE}",
-        REPO / "build" / "Release" / f"clynxc{EXE}",
+        REPO / "build-release" / f"agnic{EXE}",
+        REPO / "build" / f"agnic{EXE}",
+        REPO / "build" / "Release" / f"agnic{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-def find_clynx(clynxc):
-    cand = clynxc.parent / f"clynx{EXE}"
+def find_agni(agnic):
+    cand = agnic.parent / f"agni{EXE}"
     if cand.is_file():
         return cand
-    raise RuntimeError(f"clynx binary not found beside {clynxc}")
+    raise RuntimeError(f"agni binary not found beside {agnic}")
 
 
-def find_llvm_nm(clynxc):
+def find_llvm_nm(agnic):
     for name in ("llvm-nm.exe", "llvm-nm"):
         hit = shutil.which(name)
         if hit:
@@ -59,8 +59,8 @@ def find_llvm_nm(clynxc):
 
 def run_cmd(cmd, cwd, check=True):
     env = os.environ.copy()
-    env["CLYNX_STD_CACHE"] = "off"
-    env["CLYNX_DAEMON"] = "0"
+    env["AGNI_STD_CACHE"] = "off"
+    env["AGNI_DAEMON"] = "0"
     env["CRUX_DAEMON"] = "0"
     proc = subprocess.run(
         [str(x) for x in cmd],
@@ -103,17 +103,17 @@ def make_pkg_project(root, name, dep_code, main_code):
     proj = root / name
     pa = root / f"{name}_pa"
     (pa / "src").mkdir(parents=True, exist_ok=True)
-    (pa / "clynx.toml").write_text(
+    (pa / "agni.toml").write_text(
         f'[package]\nname = "pa"\nversion = "0.1.0"\n', encoding="utf-8"
     )
-    (pa / "src" / "lib.cx").write_text("module lib;\n" + dep_code, encoding="utf-8")
+    (pa / "src" / "lib.agni").write_text("module lib;\n" + dep_code, encoding="utf-8")
 
     (proj / "src").mkdir(parents=True, exist_ok=True)
-    (proj / "clynx.toml").write_text(
+    (proj / "agni.toml").write_text(
         f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\npa = {{ path = "../{pa.name}" }}\n',
         encoding="utf-8",
     )
-    (proj / "src" / "main.cx").write_text("module main;\n" + main_code, encoding="utf-8")
+    (proj / "src" / "main.agni").write_text("module main;\n" + main_code, encoding="utf-8")
     return proj, pa
 
 
@@ -149,7 +149,7 @@ def scan_mix_source(fn_name="scan_mix"):
     )
 
 
-def test_a4_loop_hot_depth1_and_fair_pool(clynx, nm, work):
+def test_a4_loop_hot_depth1_and_fair_pool(agni, nm, work):
     # 1. Dep loop helper (~800 B) is copied when called in loop, external when called outside loop.
     # 2. Depth-1 limit: outer_hot (loop-called, ~320 B) copies into main, while its >192 B dep callee inner_warm stays external.
     # 3. Fair hot_pool + tiny exemption: several ~1.7 KB loop-hot dep helpers do NOT starve std::hash::SipHash13.
@@ -199,8 +199,8 @@ def test_a4_loop_hot_depth1_and_fair_pool(clynx, nm, work):
         "}\n"
     )
     proj, _ = make_pkg_project(work, "loop_hot", dep_code, main_code)
-    run_cmd([clynx, "build", "--manifest-path", proj / "clynx.toml", "--offline", "--release"], cwd=proj)
-    objs = proj / ".clynx" / "compiler" / "objects"
+    run_cmd([agni, "build", "--manifest-path", proj / "agni.toml", "--offline", "--release"], cwd=proj)
+    objs = proj / ".agni" / "compiler" / "objects"
 
     undef_loop = undefined_in_defining_obj(nm, objs, "main$probe_loop")
     assert not [s for s in undef_loop if s.endswith("$scan_mix")], f"loop helper stayed external: {undef_loop}"
@@ -229,12 +229,12 @@ def test_a4_loop_hot_depth1_and_fair_pool(clynx, nm, work):
         "}\n"
     )
     proj_cold, _ = make_pkg_project(work, "cold_only", scan_mix_source("scan_mix"), cold_main)
-    run_cmd([clynx, "build", "--manifest-path", proj_cold / "clynx.toml", "--offline", "--release"], cwd=proj_cold)
-    undef_cold = undefined_in_defining_obj(nm, proj_cold / ".clynx" / "compiler" / "objects", "main$probe_cold")
+    run_cmd([agni, "build", "--manifest-path", proj_cold / "agni.toml", "--offline", "--release"], cwd=proj_cold)
+    undef_cold = undefined_in_defining_obj(nm, proj_cold / ".agni" / "compiler" / "objects", "main$probe_cold")
     assert [s for s in undef_cold if s.endswith("$scan_mix")], f"non-loop >192B dep fn unexpectedly copied: {undef_cold}"
 
 
-def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
+def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work):
     def pa_source(copied_val, uncopied_val, shrinkable_extra_lines=0):
         extra = "".join(f"    x = x ^ {k};\n" for k in range(shrinkable_extra_lines))
         return (
@@ -263,16 +263,16 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
     )
     proj, pa = make_pkg_project(work, "per_fn_keys", pa_source(5, 100, 120), main_code)
     timings = work / "per_fn_timings.json"
-    lib_cx = pa / "src" / "lib.cx"
+    lib_cx = pa / "src" / "lib.agni"
 
     def build(copied_val, uncopied_val, shrink_lines):
         lib_cx.write_text("module lib;\n" + pa_source(copied_val, uncopied_val, shrink_lines), encoding="utf-8")
         run_cmd(
             [
-                clynx,
+                agni,
                 "build",
                 "--manifest-path",
-                proj / "clynx.toml",
+                proj / "agni.toml",
                 "--offline",
                 "--release",
                 "--timings",
@@ -281,14 +281,14 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
             cwd=proj,
         )
         counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
-        exe = next((proj / ".clynx" / "build" / "release").glob(f"*{EXE}"))
+        exe = next((proj / ".agni" / "build" / "release").glob(f"*{EXE}"))
         rc = subprocess.run([str(exe)], cwd=proj, check=False, timeout=30).returncode
         return rc, counters["cgus_built"], counters["cgus_reused"]
 
     # 1. Cold build (shrinkable > 2048 B -> external call in main)
     rc1, built1, _ = build(5, 100, 120)
     assert built1 >= 2
-    undef1 = undefined_in_defining_obj(nm, proj / ".clynx" / "compiler" / "objects", "main$use_copied")
+    undef1 = undefined_in_defining_obj(nm, proj / ".agni" / "compiler" / "objects", "main$use_copied")
     assert [s for s in undef1 if s.endswith("$shrinkable")], f"huge shrinkable unexpectedly copied: {undef1}"
 
     # 2. Edit uncopied unrelated_big (same line count): ONLY pa CGU rebuilds; main CGU MUST be reused!
@@ -302,7 +302,7 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
     assert rc3 == rc2 + 3
 
     # 4. Shrink shrinkable from >2048 B down to <=2048 B: loop-hot copy_key transitions call -> copy!
-    objs_dir = proj / ".clynx" / "compiler" / "objects"
+    objs_dir = proj / ".agni" / "compiler" / "objects"
     before_step4 = set(objs_dir.glob("*.o"))
     rc4, built4, _ = build(8, 107, 15)
     assert built4 >= 2
@@ -322,8 +322,8 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
 
     # Parity check vs clean build
     clean_proj, _ = make_pkg_project(work, "per_fn_clean", pa_source(8, 107, 15), main_code)
-    run_cmd([clynx, "build", "--manifest-path", clean_proj / "clynx.toml", "--offline", "--release"], cwd=clean_proj)
-    clean_exe = next((clean_proj / ".clynx" / "build" / "release").glob(f"*{EXE}"))
+    run_cmd([agni, "build", "--manifest-path", clean_proj / "agni.toml", "--offline", "--release"], cwd=clean_proj)
+    clean_exe = next((clean_proj / ".agni" / "build" / "release").glob(f"*{EXE}"))
     clean_rc = subprocess.run([str(clean_exe)], cwd=clean_proj, check=False, timeout=30).returncode
     assert rc4 == clean_rc, f"incremental ({rc4}) != clean ({clean_rc})"
 
@@ -331,16 +331,16 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work):
 def main():
     explicit = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
     work_arg = sys.argv[2] if len(sys.argv) > 2 else None
-    clynxc = find_clynxc(explicit)
-    clynx = find_clynx(clynxc)
-    nm = find_llvm_nm(clynxc)
+    agnic = find_agnic(explicit)
+    agni = find_agni(agnic)
+    nm = find_llvm_nm(agnic)
     work = Path(work_arg).resolve() if work_arg else (REPO / "build-release" / "test-l4-7-work")
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
 
-    test_a4_loop_hot_depth1_and_fair_pool(clynx, nm, work)
-    test_a5_per_fn_copy_keys_and_loop_shrink(clynx, nm, work)
+    test_a4_loop_hot_depth1_and_fair_pool(agni, nm, work)
+    test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work)
     print("TESTS: OK (L4.7 xpkg inline A4/A5)")
 
 

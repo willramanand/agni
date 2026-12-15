@@ -56,16 +56,16 @@ export async function handlePublish(
 
   const tarBytes = await gunzipBounded(compressed);
   const files = parseAndValidateTar(tarBytes);
-  const manifestEntry = files.find((f) => f.path === "clynx.toml");
+  const manifestEntry = files.find((f) => f.path === "agni.toml");
   if (!manifestEntry) {
-    throw new HttpError(400, "invalid_manifest", "Published tarball must contain root clynx.toml");
+    throw new HttpError(400, "invalid_manifest", "Published tarball must contain root agni.toml");
   }
 
   let manifestText: string;
   try {
     manifestText = new TextDecoder("utf-8", { fatal: true }).decode(manifestEntry.bytes);
   } catch {
-    throw new HttpError(400, "invalid_manifest", "clynx.toml must be valid UTF-8");
+    throw new HttpError(400, "invalid_manifest", "agni.toml must be valid UTF-8");
   }
   const manifest = validateManifest(manifestText, name, version);
   const treeBlake3 = treeChecksumHex(files);

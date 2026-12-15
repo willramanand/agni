@@ -3,9 +3,9 @@
 //   * a string not closed on its own line (Crux strings are single-line),
 //   * a block comment still open at the end of a file,
 //   * a non-blank code character no rule scoped (only `source.crux`).
-// Corpus: examples/**/*.cx, tests/formatter/*.cx and test/scopes/*.cx.
-// Scope assertions live in test/scopes/*.cx (run by vscode-tmgrammar-test, see npm test).
-// Usage: node test/check-grammar.mjs [--paths LIST] [extra.cx ...]
+// Corpus: examples/**/*.agni, tests/formatter/*.agni and test/scopes/*.agni.
+// Scope assertions live in test/scopes/*.agni (run by vscode-tmgrammar-test, see npm test).
+// Usage: node test/check-grammar.mjs [--paths LIST] [extra.agni ...]
 //   extras and every file named in LIST (one per line) are gated too;
 //   scripts/check-editor-grammars.py --vscode passes the extracted compiler-test fixtures.
 
@@ -42,7 +42,7 @@ function walk(dir, out = []) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full, out);
-        else if (entry.name.endsWith(".cx")) out.push(full);
+        else if (entry.name.endsWith(".agni")) out.push(full);
     }
     return out;
 }
@@ -50,7 +50,7 @@ function walk(dir, out = []) {
 const files = [
     ...walk(path.join(repoRoot, "examples")).sort(),
     ...walk(path.join(repoRoot, "tests", "formatter")).sort(),
-    // invalid*.cx are deliberate negative cases for the scope assertions.
+    // invalid*.agni are deliberate negative cases for the scope assertions.
     ...walk(path.join(extensionRoot, "test", "scopes"))
         .filter((f) => !path.basename(f).startsWith("invalid"))
         .sort(),

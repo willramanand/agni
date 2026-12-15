@@ -617,10 +617,10 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     cache = cache_values(compiler.parent)
     env = dict(os.environ)
-    if "CLYNX_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["CLYNX_STD_CACHE"] = "off"
-    if "CLYNX_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["CLYNX_DAEMON"] = "off"
+    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
+        env["AGNI_STD_CACHE"] = "off"
+    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
+        env["AGNI_DAEMON"] = "off"
     for variable in ("INCLUDE", "LIB"):
         if cache.get("CRUX_HOST_" + variable):
             env[variable] = cache["CRUX_HOST_" + variable]

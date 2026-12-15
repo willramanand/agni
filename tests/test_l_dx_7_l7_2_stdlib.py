@@ -20,11 +20,11 @@ def _resolve_compiler():
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
-    for rel in ("build-release/clynxc.exe", "build/clynxc.exe", "build-release/clynxc", "build/clynxc"):
+    for rel in ("build-release/agnic.exe", "build/agnic.exe", "build-release/agnic", "build/agnic"):
         p = ROOT / rel
         if p.exists():
             return p
-    raise RuntimeError("clynxc executable not found; pass path as argv[1]")
+    raise RuntimeError("agnic executable not found; pass path as argv[1]")
 
 
 class Ldx7L72StdlibTests(unittest.TestCase):
@@ -34,8 +34,8 @@ class Ldx7L72StdlibTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -52,7 +52,7 @@ class Ldx7L72StdlibTests(unittest.TestCase):
         )
 
     def run_ok(self, source, expected_exit=0):
-        path = self.root / "main.cx"
+        path = self.root / "main.agni"
         path.write_text(source, encoding="utf-8")
         res = self.invoke("run", str(path), "--std-root", str(STD_ROOT))
         self.assertEqual(
@@ -62,7 +62,7 @@ class Ldx7L72StdlibTests(unittest.TestCase):
         )
 
     def check_reject(self, source, code):
-        path = self.root / "main.cx"
+        path = self.root / "main.agni"
         path.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",

@@ -655,7 +655,7 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
         add_flag("Debug Info Version", api.LLVMDebugMetadataVersion());
 
         const Owned di(api.LLVMCreateDIBuilder(module.handle), api.LLVMDisposeDIBuilder);
-        static constexpr std::string_view file_name = "warm.cx";
+        static constexpr std::string_view file_name = "warm.agni";
         static constexpr std::string_view dir_name = ".";
         static constexpr std::string_view producer = "cruxc";
         auto* di_file = api.LLVMDIBuilderCreateFile(di.handle, file_name.data(), file_name.size(),

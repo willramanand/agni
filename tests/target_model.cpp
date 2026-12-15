@@ -54,7 +54,7 @@ void run() {
                 !target_predicate_value("feature", "AVX2") &&
                 !target_predicate_value("feature", ""),
             "feature names are checked by spelling only");
-    Source source{"target-layout.cx",
+    Source source{"target-layout.agni",
                   R"(module targets;
         @target::os("\u{77}indows") fn selected(){}
         @target::os("linux") fn selected(x:Missing){unknown(x);}

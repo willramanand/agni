@@ -1,7 +1,7 @@
 """L4.2b tests: bounded partition/placement memo, key invalidation, tamper fallback, and timing.
 
 Usage:
-  python -I tests/test_l4_2b_partition_memo.py [<clynx>] [<clynxc>] [<work_dir>]
+  python -I tests/test_l4_2b_partition_memo.py [<agni>] [<agnic>] [<work_dir>]
 """
 
 import json
@@ -31,12 +31,12 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNX_EXE = find_bin(
-    "clynx",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -48,9 +48,9 @@ WORK_ROOT = (
 
 def run_cmd(exe: Path, *args, cwd=None, env=None, expected=0, timeout=240):
     merged = dict(os.environ)
-    merged["CLYNX_DAEMON"] = "off"
-    merged["CLYNX_STD_CACHE"] = "off"
-    merged["CLYNX_COLOR"] = "never"
+    merged["AGNI_DAEMON"] = "off"
+    merged["AGNI_STD_CACHE"] = "off"
+    merged["AGNI_COLOR"] = "never"
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -77,7 +77,7 @@ def write_tree(root: Path, files: dict[str, str]) -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    return root / "main.cx"
+    return root / "main.agni"
 
 
 def find_pmem_files(root: Path) -> list[Path]:
@@ -98,7 +98,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
     def _base_files(self, main_bias: int = 1, shared_bias: int = 0) -> dict[str, str]:
         return {
-            "shared.cx": (
+            "shared.agni": (
                 "module shared;\n"
                 "import std::collection::ArrayList;\n"
                 "import std::task;\n"
@@ -128,7 +128,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
                 "    return ok(x + 2);\n"
                 "}\n"
             ),
-            "helper.cx": (
+            "helper.agni": (
                 "module helper;\n"
                 "import shared;\n"
                 "import std::task;\n"
@@ -143,7 +143,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
                 "    return helper_priv(c + sv);\n"
                 "}\n"
             ),
-            "main.cx": (
+            "main.agni": (
                 "module app;\n"
                 "import helper;\n"
                 "import shared;\n"
@@ -158,7 +158,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
     def test_private_edit_hits_memo_and_matches_off_and_clean(self) -> None:
         proj = self.root / "proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "pmem"
         exe_memo = self.root / f"memo{EXE}"
         exe_off = self.root / f"off{EXE}"
@@ -169,11 +169,11 @@ class L42bPartitionMemoTests(unittest.TestCase):
         files = self._base_files(main_bias=1)
         main_src = write_tree(proj, files)
         env_trace = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
         r_cold = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -190,11 +190,11 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertEqual(len(pmems), 1, pmems)
         self.assertEqual(run_cmd(exe_memo, expected=None).returncode, 14)
 
-        # Warm private edit in main.cx hits .pmem cleanly and matches CRUX_INTERNAL_PARTITION_MEMO=off.
-        files["main.cx"] = self._base_files(main_bias=4)["main.cx"]
+        # Warm private edit in main.agni hits .pmem cleanly and matches CRUX_INTERNAL_PARTITION_MEMO=off.
+        files["main.agni"] = self._base_files(main_bias=4)["main.agni"]
         write_tree(proj, files)
         r_memo = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -214,17 +214,17 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
         # Compare placement counters on the same edit with memo disabled on a twin cache.
         off_proj = self.root / "proj_off"
-        off_cache = off_proj / ".clynx"
+        off_cache = off_proj / ".agni"
         off_src = write_tree(off_proj, self._base_files(main_bias=1))
         env_off = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_PARTITION_MEMO": "off",
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
-        run_cmd(CLYNXC_EXE, "build", off_src, "--cache-root", off_cache, "-o", exe_off, env=env_off)
+        run_cmd(AGNIC_EXE, "build", off_src, "--cache-root", off_cache, "-o", exe_off, env=env_off)
         write_tree(off_proj, files)
         r_off = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             off_src,
             "--cache-root",
@@ -255,11 +255,11 @@ class L42bPartitionMemoTests(unittest.TestCase):
         clean_dir = self.root / "proj_clean"
         clean_src = write_tree(clean_dir, files)
         r_clean = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             clean_src,
             "--cache-root",
-            clean_dir / ".clynx",
+            clean_dir / ".agni",
             "--no-incremental",
             "-o",
             exe_clean,
@@ -272,7 +272,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
     def test_default_partition_cache_dir_and_o2_inline_parity(self) -> None:
         proj = self.root / "proj_o2"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         local_cache = self.root / "localapp"
         exe = self.root / f"o2{EXE}"
         files = self._base_files(main_bias=2)
@@ -284,10 +284,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
         }
 
         clean_env = dict(os.environ)
-        clean_env.pop("CLYNX_PARTITION_CACHE", None)
-        merged_env = {**clean_env, **env, "CLYNX_DAEMON": "off", "CLYNX_STD_CACHE": "off", "CLYNX_COLOR": "never"}
+        clean_env.pop("AGNI_PARTITION_CACHE", None)
+        merged_env = {**clean_env, **env, "AGNI_DAEMON": "off", "AGNI_STD_CACHE": "off", "AGNI_COLOR": "never"}
         r0 = subprocess.run(
-            [str(CLYNXC_EXE), "build", str(main_src), "--opt-level=2", "--cache-root", str(cache_dir), "-o", str(exe)],
+            [str(AGNIC_EXE), "build", str(main_src), "--opt-level=2", "--cache-root", str(cache_dir), "-o", str(exe)],
             env=merged_env,
             capture_output=True,
             text=True,
@@ -300,11 +300,11 @@ class L42bPartitionMemoTests(unittest.TestCase):
         default_pmems = find_pmem_files(local_cache)
         self.assertEqual(len(default_pmems), 1, default_pmems)
 
-        files["main.cx"] = self._base_files(main_bias=6)["main.cx"]
+        files["main.agni"] = self._base_files(main_bias=6)["main.agni"]
         write_tree(proj, files)
         r1 = subprocess.run(
             [
-                str(CLYNXC_EXE),
+                str(AGNIC_EXE),
                 "build",
                 str(main_src),
                 "--opt-level=2",
@@ -328,24 +328,24 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
     def test_invalidation_on_public_generic_and_effect_edits(self) -> None:
         proj = self.root / "inv_proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "inv_pmem"
         exe = self.root / f"inv{EXE}"
         files = self._base_files(main_bias=1, shared_bias=0)
         main_src = write_tree(proj, files)
         env = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
 
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 14)
 
         # 1. Generic template body edit in shared::async_add invalidates .pmem cleanly.
-        files["shared.cx"] = self._base_files(main_bias=1, shared_bias=5)["shared.cx"]
+        files["shared.agni"] = self._base_files(main_bias=1, shared_bias=5)["shared.agni"]
         write_tree(proj, files)
         r1 = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -361,10 +361,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertEqual(run_cmd(exe, expected=None).returncode, 19)
 
         # 2. Subsequent private edit hits the freshly rewritten .pmem.
-        files["main.cx"] = self._base_files(main_bias=2, shared_bias=5)["main.cx"]
+        files["main.agni"] = self._base_files(main_bias=2, shared_bias=5)["main.agni"]
         write_tree(proj, files)
         r2 = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -378,7 +378,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertEqual(run_cmd(exe, expected=None).returncode, 20)
 
         # 3. Effect-changing private body edit (new generic call shared::wrap<u32>) invalidates unit app.
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n"
             "import helper;\n"
             "import shared;\n"
@@ -392,7 +392,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         write_tree(proj, files)
         r3 = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -407,14 +407,14 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertIn("matches a clean build", r3.stderr)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 20)
 
-        # 4. Public signature edit in helper.cx invalidates helper and rebuilds parity cleanly.
-        files["helper.cx"] = files["helper.cx"].replace(
+        # 4. Public signature edit in helper.agni invalidates helper and rebuilds parity cleanly.
+        files["helper.agni"] = files["helper.agni"].replace(
             "pub fn compute(x: i32): i32 {", "pub fn compute(x: i32, delta: i32): i32 {"
         ).replace("return helper_priv(c + sv);", "return helper_priv(c + sv) + delta;")
-        files["main.cx"] = files["main.cx"].replace("helper::compute(5)", "helper::compute(5, 4)")
+        files["main.agni"] = files["main.agni"].replace("helper::compute(5)", "helper::compute(5, 4)")
         write_tree(proj, files)
         r4 = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -429,14 +429,14 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertIn("matches a clean build", r4.stderr)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 24)
 
-        # 5. Adding a new private function call in helper.cx invalidates helper cleanly.
-        files["helper.cx"] = files["helper.cx"].replace(
+        # 5. Adding a new private function call in helper.agni invalidates helper cleanly.
+        files["helper.agni"] = files["helper.agni"].replace(
             "fn helper_priv(v: i32): i32 { return v + 1; }",
             "fn helper_extra(v: i32): i32 { return v + 2; }\nfn helper_priv(v: i32): i32 { return helper_extra(v); }",
         )
         write_tree(proj, files)
         r5 = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -453,17 +453,17 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
     def test_tamper_truncation_trailing_and_oversize_fallback_heals(self) -> None:
         proj = self.root / "tamper_proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "tamper_pmem"
         exe = self.root / f"tamper{EXE}"
         files = self._base_files(main_bias=1)
         main_src = write_tree(proj, files)
         env = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
 
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         pmems = find_pmem_files(pmem_dir)
         self.assertEqual(len(pmems), 1, pmems)
         pmem = pmems[0]
@@ -491,10 +491,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
         for step, (label, corrupted) in enumerate(cases, start=2):
             pmem.write_bytes(corrupted)
-            files["main.cx"] = self._base_files(main_bias=step)["main.cx"]
+            files["main.agni"] = self._base_files(main_bias=step)["main.agni"]
             write_tree(proj, files)
             res = run_cmd(
-                CLYNXC_EXE,
+                AGNIC_EXE,
                 "build",
                 main_src,
                 "--verify-incremental",
@@ -510,10 +510,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
             self.assertEqual(run_cmd(exe, expected=None).returncode, 13 + step, label)
 
             # Healed .pmem hits immediately on the following private edit.
-            files["main.cx"] = self._base_files(main_bias=step + 20)["main.cx"]
+            files["main.agni"] = self._base_files(main_bias=step + 20)["main.agni"]
             write_tree(proj, files)
             healed = run_cmd(
-                CLYNXC_EXE,
+                AGNIC_EXE,
                 "build",
                 main_src,
                 "--cache-root",
@@ -528,7 +528,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
     def test_multi_hundred_module_timing_and_placement_speedup(self) -> None:
         leaf_count = 300
         proj = self.root / "scale_proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "scale_pmem"
         exe = self.root / f"scale{EXE}"
         t_off = self.root / "scale_off.json"
@@ -536,7 +536,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
         files: dict[str, str] = {}
         tags = "".join(f"pub struct Tag{i:03d} impl Copy {{ pub x: i32; }}\n" for i in range(leaf_count))
-        files["shared.cx"] = (
+        files["shared.agni"] = (
             "module shared;\n"
             "pub struct Err { pub code: i32; }\n"
             + tags
@@ -553,7 +553,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         group_count = (leaf_count + group_size - 1) // group_size
         for i in range(leaf_count):
             tag = f"shared::Tag{i:03d}"
-            files[f"m{i:03d}.cx"] = (
+            files[f"m{i:03d}.agni"] = (
                 f"module m{i:03d};\n"
                 "import shared;\n"
                 f"pub fn step_{i:03d}(x: i32): i32 {{\n"
@@ -568,35 +568,35 @@ class L42bPartitionMemoTests(unittest.TestCase):
             e = min(leaf_count, s + group_size)
             imps = "".join(f"import m{i:03d};\n" for i in range(s, e))
             calls = " + ".join(f"m{i:03d}::step_{i:03d}(x)" for i in range(s, e))
-            files[f"g{g:02d}.cx"] = (
+            files[f"g{g:02d}.agni"] = (
                 f"module g{g:02d};\n"
                 + imps
                 + f"pub fn sum_{g:02d}(x: i32): i32 {{ return {calls}; }}\n"
             )
         rimps = "".join(f"import g{g:02d};\n" for g in range(group_count))
         rcalls = " + ".join(f"g{g:02d}::sum_{g:02d}(1)" for g in range(group_count))
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + 1; }}\n"
         )
         main_src = write_tree(proj, files)
 
         env_on = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
         env_off = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_PARTITION_MEMO": "off",
         }
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env_on)
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env_on)
         cold_exit = run_cmd(exe, expected=None).returncode
 
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + 2; }}\n"
         )
         write_tree(proj, files)
         r_memo = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -613,12 +613,12 @@ class L42bPartitionMemoTests(unittest.TestCase):
         memo_exit = run_cmd(exe, expected=None).returncode
         self.assertEqual(memo_exit, (cold_exit + 1))
 
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + 3; }}\n"
         )
         write_tree(proj, files)
         run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -649,14 +649,14 @@ class L42bPartitionMemoTests(unittest.TestCase):
     def test_async_generic_frame_parallel_workers_storage_parity(self) -> None:
         leaf_count = 180
         proj = self.root / "async_frame_proj"
-        cache_dir = proj / ".clynx"
+        cache_dir = proj / ".agni"
         pmem_dir = self.root / "async_frame_pmem"
         exe = self.root / f"async_frame{EXE}"
         t_path = self.root / "async_frame_timings.json"
 
         tags = "".join(f"pub struct ATag{i:03d} impl Copy {{ pub v: i32; }}\n" for i in range(leaf_count))
         files: dict[str, str] = {
-            "shared.cx": (
+            "shared.agni": (
                 "module shared;\n"
                 "import std::task;\n"
                 + tags
@@ -682,7 +682,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         group_count = (leaf_count + group_size - 1) // group_size
         for i in range(leaf_count):
             tag = f"shared::ATag{i:03d}"
-            files[f"au{i:03d}.cx"] = (
+            files[f"au{i:03d}.agni"] = (
                 f"module au{i:03d};\n"
                 "import shared;\n"
                 f"pub fn run_{i:03d}(x: i32): i32 {{\n"
@@ -695,14 +695,14 @@ class L42bPartitionMemoTests(unittest.TestCase):
             e = min(leaf_count, s + group_size)
             imps = "".join(f"import au{i:03d};\n" for i in range(s, e))
             calls = " + ".join(f"au{i:03d}::run_{i:03d}(1)" for i in range(s, e))
-            files[f"ag{g}.cx"] = (
+            files[f"ag{g}.agni"] = (
                 f"module ag{g};\n"
                 + imps
                 + f"pub fn sum_{g}(): i32 {{ return {calls}; }}\n"
             )
         rimps = "".join(f"import ag{g};\n" for g in range(group_count))
         rcalls = " + ".join(f"ag{g}::sum_{g}()" for g in range(group_count))
-        files["main.cx"] = (
+        files["main.agni"] = (
             "module app;\n"
             "import std::task;\n"
             "import shared;\n"
@@ -714,17 +714,17 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         main_src = write_tree(proj, files)
         env = {
-            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "AGNI_PARTITION_CACHE": str(pmem_dir),
             "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
-        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         base_exit = run_cmd(exe, expected=None).returncode
 
         # >= 540 parallel jobs + async generic frame forces multi-worker run_pool + has_generic_frames.
-        files["main.cx"] = files["main.cx"].replace("+ 1;\n", "+ 5;\n")
+        files["main.agni"] = files["main.agni"].replace("+ 1;\n", "+ 5;\n")
         write_tree(proj, files)
         r_hit = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "build",
             main_src,
             "--verify-incremental",

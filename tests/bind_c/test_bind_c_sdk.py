@@ -81,7 +81,7 @@ def windows_roots():
 
 
 def bind(crux, work, name, header, module, target, args):
-    out = work / f"{name}.cx"
+    out = work / f"{name}.agni"
     start = time.perf_counter()
     result = subprocess.run([str(crux), "bind-c", "--header", str(header), "--module", module,
                              "--target", target, "--out", str(out), *args],
@@ -108,12 +108,12 @@ def check_and_parity(cruxc, work, name, out, module, target):
     """`cruxc check` of an importer + every record's Crux layout == the manifest's clang layout."""
     app = work / f"check-{name}"
     app.mkdir()
-    shutil.copy(out, app / f"{module}.cx")
-    (app / "main.cx").write_text(f"module app;\nimport {module};\nfn main(): i32 {{\n"
+    shutil.copy(out, app / f"{module}.agni")
+    (app / "main.agni").write_text(f"module app;\nimport {module};\nfn main(): i32 {{\n"
                                  "    return 0;\n}\n", encoding="utf-8")
     layout = work / f"{name}.layout.json"
     start = time.perf_counter()
-    checked = subprocess.run([str(cruxc), "check", str(app / "main.cx"), "--target", target,
+    checked = subprocess.run([str(cruxc), "check", str(app / "main.agni"), "--target", target,
                               "--emit-layout", str(layout), "--error-limit", "0"],
                              capture_output=True, text=True, timeout=600)
     ms = int((time.perf_counter() - start) * 1000)
@@ -178,10 +178,10 @@ def run_case(cruxc, work, vk_out, win_out, manifests):
     """Windows: hidden window + VkInstance through the bindings (exit 90 = no driver)."""
     app = work / "run"
     app.mkdir()
-    shutil.copy(vk_out, app / "vk.cx")
-    shutil.copy(win_out, app / "win.cx")
-    source = (HERE / "sdk_main.cx").read_text(encoding="utf-8")
-    (app / "main.cx").write_text(source.replace("LAYOUT_CHECKS", layout_checks(manifests)),
+    shutil.copy(vk_out, app / "vk.agni")
+    shutil.copy(win_out, app / "win.agni")
+    source = (HERE / "sdk_main.agni").read_text(encoding="utf-8")
+    (app / "main.agni").write_text(source.replace("LAYOUT_CHECKS", layout_checks(manifests)),
                                  encoding="utf-8")
     env = vendor_c.msvc_environment()
     libs = work / "vendor" / "sdk"
@@ -202,7 +202,7 @@ def run_case(cruxc, work, vk_out, win_out, manifests):
     run_env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=sdk"
     exe = work / f"sdkapp{EXE}"
     # Unsafe checks off: null HICON / lpszMenuName in non-null `T*` c struct fields (D-C255).
-    built = subprocess.run([str(cruxc), "build", str(app / "main.cx"), "-o", str(exe),
+    built = subprocess.run([str(cruxc), "build", str(app / "main.agni"), "-o", str(exe),
                             "--cache-root", str(work / "cache"), "--unsafe-checks=off"],
                            capture_output=True, text=True, timeout=600, cwd=app, env=run_env)
     if not expect("run: Vulkan + Win32 bindings build + link", built.returncode == 0,
@@ -231,7 +231,7 @@ def sdk_project_case(crux, work, bound_roots, system_roots):
     shutil.copytree(HERE / "sdk", root)
     env = dict(os.environ, CRUX_WINSDK_UM=str(roots["um"]), CRUX_WINSDK_SHARED=str(roots["shared"]),
                CRUX_WINSDK_UCRT=str(roots["ucrt"]), CRUX_MSVC_INCLUDE=str(msvc))
-    uri = (root / "src" / "main.cx").resolve().as_uri()
+    uri = (root / "src" / "main.agni").resolve().as_uri()
     # Line 8 (0-based) `    let extent: vk::VkExtent2D`: `vk::` ends at 20, the name spans 20-29.
     hover = {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
              "params": {"textDocument": {"uri": uri}, "position": {"line": 8, "character": 22}}}
@@ -270,8 +270,8 @@ def sdk_project_case(crux, work, bound_roots, system_roots):
     expect("sdk project LSP: completion after vk:: lists bound items (capped page)",
            len(items) >= 50 and {"VkBuffer", "VkInstance_T"} <= labels, str(items[:20]))
     text = json.dumps(replies.get(4, {}).get("result")).lower()
-    generated = (root / ".crux" / "c-import" / "c" / "vk.cx").resolve().as_uri().lower()
-    expect("sdk project LSP: go-to-definition opens the generated vk.cx", generated in text,
+    generated = (root / ".crux" / "c-import" / "c" / "vk.agni").resolve().as_uri().lower()
+    expect("sdk project LSP: go-to-definition opens the generated vk.agni", generated in text,
            text[:2000])
 
 

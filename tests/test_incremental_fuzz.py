@@ -13,8 +13,8 @@ import sys
 import tempfile
 import unittest
 
-if "CLYNX_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["CLYNX_STD_CACHE"] = "off"
+if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
+    os.environ["AGNI_STD_CACHE"] = "off"
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -87,7 +87,7 @@ class Replay(unittest.TestCase):
                    for entry in entries]
         self.assertTrue(any(count != len(entry["ops"]) or count < 4 for count, entry in zip(redrawn, entries)))
 
-        entries[0]["ops"] = entries[0]["ops"][:-1] + ["touch nothing.cx"]
+        entries[0]["ops"] = entries[0]["ops"][:-1] + ["touch nothing.agni"]
         saved.write_text(json.dumps(entries))
         rc, err = fuzz(work, "--sequences", "0", "--max-ops", "4", "--replay", str(saved))
         self.assertEqual(rc, 1)

@@ -16,7 +16,7 @@ export function PackageCard({ pkg }: PackageCardProps) {
         <div>
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <PackageIcon className="h-5 w-5 shrink-0 text-clynx-violet" />
+              <PackageIcon className="h-5 w-5 shrink-0 text-agni-orange" />
               <h3 className="truncate font-display text-base font-bold text-text-primary">
                 {pkg.name}
               </h3>

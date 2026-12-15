@@ -6,11 +6,11 @@
 // `<instances>` shards or whole-program CGUs).
 //
 // Location:
-//   - Controlled by `CLYNX_STD_CACHE` (fallback `CRUX_STD_CACHE`):
+//   - Controlled by `AGNI_STD_CACHE` (fallback `CRUX_STD_CACHE`):
 //     - `"off"` / `"0"` / `"false"` -> disabled.
 //     - Non-empty path -> use that directory.
-//     - Unset/empty -> `%LOCALAPPDATA%/clynx/std-cache` on Windows,
-//       `$XDG_CACHE_HOME/clynx/std-cache` (if absolute) or `$HOME/.cache/clynx/std-cache` on POSIX.
+//     - Unset/empty -> `%LOCALAPPDATA%/agni/std-cache` on Windows,
+//       `$XDG_CACHE_HOME/agni/std-cache` (if absolute) or `$HOME/.cache/agni/std-cache` on POSIX.
 //       Never `%TEMP%` / `$TMPDIR`.
 //   - Automatically disabled under `--no-incremental` or `--verify-incremental`.
 //
@@ -52,7 +52,7 @@ constexpr uint64_t std_cache_default_max_bytes = uint64_t{512} << 20; // 512 MiB
 std::optional<std::filesystem::path> resolve_stdlib_cache_dir(bool no_incremental,
                                                               bool verify_incremental);
 
-// Resolves the total global stdlib cache size budget in bytes (`CLYNX_STD_CACHE_MAX_MIB`,
+// Resolves the total global stdlib cache size budget in bytes (`AGNI_STD_CACHE_MAX_MIB`,
 // fallback `CRUX_STD_CACHE_MAX_MIB`; `0` = unlimited, default 512 MiB).
 uint64_t resolve_stdlib_cache_max_bytes();
 

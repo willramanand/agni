@@ -1,7 +1,7 @@
 """Generate the f64 / i32 / u32 twins of std::math::linalg (H7.9 slice 2, D-H7.12, D-C396).
 
 The hand-written f32 types (Vec2, Vec3, Vec4, Quat, Mat4) above the marker line of
-stdlib/std/math/linalg.cx are the source; this script rewrites everything below the marker:
+stdlib/std/math/linalg.agni are the source; this script rewrites everything below the marker:
   DVec2 DVec3 DVec4 DQuat DMat4  every item, f32 -> f64 (f32xN -> f64xN)
   IVec2 IVec3 IVec4              integer subset (INT_METHODS), f32 -> i32
   UVec2 UVec3 UVec4              the same without negation, f32 -> u32
@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 
-PATH = os.path.join(os.path.dirname(__file__), "..", "stdlib", "std", "math", "linalg.cx")
+PATH = os.path.join(os.path.dirname(__file__), "..", "stdlib", "std", "math", "linalg.agni")
 MARKER = "// ---- Generated below by scripts/gen_linalg.py from the f32 types above: do not edit. ----"
 FLOAT_TYPES = ["Vec2", "Vec3", "Vec4", "Quat", "Mat4"]
 INT_TYPES = ["Vec2", "Vec3", "Vec4"]

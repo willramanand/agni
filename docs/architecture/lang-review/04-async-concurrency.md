@@ -4,9 +4,9 @@
 
 Scope: async fn / await / `task::Operation` model, executors, reactors, cancellation, `std::context`, cleanup,
 frame stability (E0209, D1058/D1088, draft D1127 pinning), structured concurrency, threads, Transfer/Share of
-operations. Base: cairn main `16a3fbaf5`; prebuilt `build-release/clynxc.exe` (Dec 10, close to main). Async v2
+operations. Base: cairn main `16a3fbaf5`; prebuilt `build-release/agnic.exe` (Dec 10, close to main). Async v2
 draft: branch `refs/heads/docs/async-v2`, `C:/repos/cairn/.claude/worktrees/async-v2/docs/architecture/async.md` (cited
-"draft §x"). Probes: `C:/repos/tmp/lang-review/async/pNN_*/main.cx`, run via `sh run.sh <dir> run|check|build`
+"draft §x"). Probes: `C:/repos/tmp/lang-review/async/pNN_*/main.agni`, run via `sh run.sh <dir> run|check|build`
 (same dir; output in `<dir>/out.txt`). User directive 2026-12-11: breaking changes allowed → migration is a work
 item, never a reason to keep a worse design.
 
@@ -28,7 +28,7 @@ item, never a reason to keep a worse design.
 | p08 | `async gen fn` | **E0003** parse error |
 | p12 | `defer` in an `async fn` that awaits | **E0901** (`async_transform.cpp:803-805`) |
 | p15 | user-written generic `join(a, b)` op over two borrowed-param ops | runs (44) — join/select are library-expressible today (when children borrow params, not locals) |
-| p16 | `ex.spawn_in(&mut slot)` without `unsafe` | **E0830** (spawn_in is `unsafe`, `local.cx:130`) |
+| p16 | `ex.spawn_in(&mut slot)` without `unsafe` | **E0830** (spawn_in is `unsafe`, `local.agni:130`) |
 | p11 | `task::block_on` on a leaf completed by another thread after 500 ms | **>1,000,000 polls in 500 ms** (exit bucket 3): busy spin, 1 core at 100 % |
 | p13 | `let g = m.lock(); await ...; use g` (std Mutex guard across await) | **accepted** (spec §12 says guards cannot cross await) |
 | p13b | poll once on main holding guard, finish on scoped thread | runs (42): unlock on another thread; memory-safe (futex mutex, no owner) but spec rule unenforced |
@@ -38,9 +38,9 @@ item, never a reason to keep a worse design.
 
 ## C1. Core model: `Operation` / `poll` / `Context` / `Waker`
 
-**Current.** `task.cx:206-212` `interface Operation { type Output; fn poll(self: &mut Self, cx: &mut Context):
-Poll<Output>; }`. `Waker` = data word + 3-fn vtable by value (`task.cx:51-54`, D1080), `Share + Transfer`
-(D1062). `Context` = ref struct {waker, optional `&mut Reactor`} (`task.cx:114-117`). `async fn` call → noncopyable
+**Current.** `task.agni:206-212` `interface Operation { type Output; fn poll(self: &mut Self, cx: &mut Context):
+Poll<Output>; }`. `Waker` = data word + 3-fn vtable by value (`task.agni:51-54`, D1080), `Share + Transfer`
+(D1062). `Context` = ref struct {waker, optional `&mut Reactor`} (`task.agni:114-117`). `async fn` call → noncopyable
 `<f>$op` struct (`checker.cpp:17549-17604`), ref struct iff a param borrows; body → state machine
 (`async_transform.cpp`, lowering `lowering/async.cpp`). No runtime, no alloc, nothing linked without `import
 std::task` (rule 11b) — matches the non-negotiables.
@@ -58,16 +58,16 @@ poll entirely behind a trait users never implement (impossible: custom leaves/ex
 
 ## C2. `task::block_on` busy-poll
 
-**Current.** `task.cx:216-227`: `Waker.noop()`, `while(true) poll`. `OsReactor.block_on` (`reactor.cx:460-472`)
-waits in the poller. Leaves without a reactor *block inside poll* (`timer.cx:57-66` Sleep; rhift
-`async_wait.cx:198` FenceWait); `context.cx:720-737` Done deadline progresses "only under a busy-polling executor".
+**Current.** `task.agni:216-227`: `Waker.noop()`, `while(true) poll`. `OsReactor.block_on` (`reactor.agni:460-472`)
+waits in the poller. Leaves without a reactor *block inside poll* (`timer.agni:57-66` Sleep; rhift
+`async_wait.agni:198` FenceWait); `context.agni:720-737` Done deadline progresses "only under a busy-polling executor".
 
 **Evidence.** p11: >1 M polls / 500 ms on a cross-thread-completed leaf = full core burn. Two "block_on"s with
 opposite idle behavior (review md:261 confirms). 25 `block_on` sites in rhift (9 `task::`, 16 reactor).
 
 **Options.**
 1. Keep, document. Cheapest; still a CPU trap for the most-reached-for API.
-2. **Parking `block_on`**: waker = per-thread parker (`sys::futex_wait/_wake` already exist, `thread.cx:490-500`;
+2. **Parking `block_on`**: waker = per-thread parker (`sys::futex_wait/_wake` already exist, `thread.agni:490-500`;
    Windows `WaitOnAddress`). Parker lives in a per-thread record with stable address for program life (slot table
    + generation; wake on stale = no-op, as D1062 requires; never a stack address — a stack parker would be woken
    after `block_on` returned = UAF). Cx gets a minimal timer capability (inline min-heap in `block_on`'s own
@@ -87,16 +87,16 @@ after return (ASan); Sleep under block_on parks (CPU time ≈ 0); freestanding t
 `held_by_await` + `last_use` across `suspensions`), not in the borrow checker, so both frontends get it. Ops may
 move between polls (D1088; p10 proves `move` + `memory::swap` of a suspended op is accepted and runs). Sound today
 because no frame value may hold a loan on the frame across an await (p17a-d: closure, `if let`, ref-struct
-return, `match &mut` all caught). Executors already poll in place (`task.cx:216`, `reactor.cx:460`,
-`local.cx:130-150` unsafe raw address). OS-facing state (AFD `IoStatusBlock`) lives in the poller
-(`poll.cx:165,442`), not in ops → leaves are address-independent today.
+return, `match &mut` all caught). Executors already poll in place (`task.agni:216`, `reactor.agni:460`,
+`local.agni:130-150` unsafe raw address). OS-facing state (AFD `IoStatusBlock`) lives in the poller
+(`poll.agni:165,442`), not in ops → leaves are address-independent today.
 
 **Why it exists.** No moved-after-poll checker yet (spec:794). E0209 is the conservative safe subset.
 
 **Friction (decisive).** The *ordinary* async shapes fail: lend a local buffer to a child (p02, p09), call an async
 method on a local you just awaited (p18 = the review's own target example), `join` children borrowing locals.
-Std workaround in `std/sql/async_sql.cx`: every primitive takes `AtomicShared<AsyncConnBox>` "-> zero E0209"
-(`async_sql.cx:509`), 92 `AtomicShared<AsyncConnBox>` + 90 `.lock()` on single-thread code: atomic refcount + mutex
+Std workaround in `std/sql/async_sql.agni`: every primitive takes `AtomicShared<AsyncConnBox>` "-> zero E0209"
+(`async_sql.agni:509`), 92 `AtomicShared<AsyncConnBox>` + 90 `.lock()` on single-thread code: atomic refcount + mutex
 + busy flag purely to dodge E0209 — the opposite of "no hidden cost". 159 `async fn` in std (8 files).
 
 **Draft D1127 in one line.** `fixed` trait on every async op (structural); first pinning use (`await p`,
@@ -141,7 +141,7 @@ pinned places and handing them to non-`pin` `&mut` rejected (draft E0210); `Oper
 | G. Self-relative offsets | unsound: refs escape into sync callees / C (draft §2.1) | — | — | — | reject |
 
 **Where to implement.** Pinning uses occur in *sync* code too (executors, combinators), so it cannot live only in
-`async_transform`. Today two borrow checkers exist (`src/borrowing.cpp`, `compiler/src/borrow/flow.cx`; L2 parity
+`async_transform`. Today two borrow checkers exist (`src/borrowing.cpp`, `compiler/src/borrow/flow.agni`; L2 parity
 debt: 12 borrow diffs). Recommend a **single shared post-check pass** (like `async_transform`, after the bridge) that
 walks every function for pin facts: one implementation, no parity drift. If that pass cannot see moves precisely,
 implement in both and add to L2 parity corpus.
@@ -196,7 +196,7 @@ generic instance with non-Transfer T → per-instance check.
 ## C5. Structured concurrency, spawn
 
 **Current.** No `spawn` / `spawn_local` / `spawn_blocking` / `join` / `select` in std (grep). Only `unsafe
-LocalExecutor.spawn_in(&mut Task)` (`local.cx:130`), caller storage, O(capacity) scan per tick (`local.cx:167`).
+LocalExecutor.spawn_in(&mut Task)` (`local.agni:130`), caller storage, O(capacity) scan per tick (`local.agni:167`).
 Spec §12 promises `tasks { spawn }` + 7 scope rules (spec:773-805). p15: a library `join` works today over
 param-borrowing children.
 
@@ -239,9 +239,9 @@ param-borrow `join/select` can go first.
 ## C6. Cancellation, `std::context`, deadlines
 
 **Current.** Drop = cancel (abort): `lowering/async.cpp:282-292` drops live slots via flags. Graceful cancel only by
-explicit `&context::Context` threading; `Done` op (`context.cx:747`); each deadline = one OS timer; Windows
-`OsReactor` caps at 63 handles → 64th deadline silently gets no wake (`context.cx:728-733`, `reactor.cx:511-516`);
-drop-thread rule on `Done` (`context.cx:734-737`).
+explicit `&context::Context` threading; `Done` op (`context.agni:747`); each deadline = one OS timer; Windows
+`OsReactor` caps at 63 handles → 64th deadline silently gets no wake (`context.agni:728-733`, `reactor.agni:511-516`);
+drop-thread rule on `Done` (`context.agni:734-737`).
 
 **Draft.** Ambient ctx in `Cx.scope` (D1129), std leaves check `cx.reason()` per pending poll, `timeout / shield /
 cancel_scope` wrappers, `checkpoint` for CPU loops; `block_on(&ctx, op)` (D1130); timer heap (D1143).
@@ -305,17 +305,17 @@ Apply to `MutexGuard`, `RwLock` guards, cell borrow guards, `MainThread` access 
   `yield_now()` (cooperative, spec rule 4).
 - **Asset streaming.** Blocking file IO → explicit `blocking::Pool` (D1145). Missing bridge: `jobs::Handle` /
   `blocking` result as an `Operation` (wake on completion) so CPU jobs and IO compose; async channel / `Notify`
-  for UI-thread posting (desktop) — none exist today (`sync/mpsc.cx` is blocking only).
+  for UI-thread posting (desktop) — none exist today (`sync/mpsc.agni` is blocking only).
 - **HTTP / DB.** Per-core `OsReactor + LocalExecutor` shards (draft §3) fit "no hidden threads". DNS blocks inside
-  poll (`async_tcp.cx:795`) → pool.
+  poll (`async_tcp.agni:795`) → pool.
 - **Embedded / freestanding.** `Operation` + `block_on_with(park)` + `LocalExecutor.using(cap, alloc)` need no OS;
   must stay linkable without `std::task::reactor` (size gate, draft bench 7).
 
-## C11. Threads (`std/thread.cx`, `std/jobs.cx`)
+## C11. Threads (`std/thread.agni`, `std/jobs.agni`)
 
-`thread::scope` (`thread.cx:483`) + `jobs::Pool.scope` give scoped borrowing threads with compiler rules S1-S4
+`thread::scope` (`thread.agni:483`) + `jobs::Pool.scope` give scoped borrowing threads with compiler rules S1-S4
 (manual 23:279-293), Transfer/Share via E0863 (p14c works). Keep. Note the only unsafe step is the type erasure in
-`Scope.start` (`thread.cx:512-530`), already reviewed (R8.8). The async Transfer hole (C4) is the gap, not threads.
+`Scope.start` (`thread.agni:512-530`), already reviewed (R8.8). The async Transfer hole (C4) is the gap, not threads.
 
 ## Ranked top findings
 
@@ -352,9 +352,9 @@ draft async.md calls D1127 (amend P1-P5, E0211), D1130 (amend), D1132/D1133 (inv
   awaits need `@task::local` (migration rows). Security review: yes (safety).
 - **L10.1 Diag registry + quality** — reserve E0211, E0865, E0922, E0923; parse `async` in interface / closure /
   `async gen` and emit E0901 "not yet"; recursion hint text. Tests: p03/p05/p08 → E0901; registry test (L1.3).
-- **L10.2 Parking `block_on`** — `task.cx` + per-thread parker (`thread.cx` / `sys` futex), Cx timer capability,
-  `block_on_spin`, `block_on_with(park)`; leaves return `unsupported` instead of blocking in poll (`timer.cx`,
-  `context.cx` Done, rhift `async_wait.cx` migration). Tests: p11 ≤ 3 polls + CPU time ~0; stale wake ASan; Sleep
+- **L10.2 Parking `block_on`** — `task.agni` + per-thread parker (`thread.agni` / `sys` futex), Cx timer capability,
+  `block_on_spin`, `block_on_with(park)`; leaves return `unsupported` instead of blocking in poll (`timer.agni`,
+  `context.agni` Done, rhift `async_wait.agni` migration). Tests: p11 ≤ 3 polls + CPU time ~0; stale wake ASan; Sleep
   under block_on; freestanding link. Deps: none.
 - **L10.3 `Cx` rename + `task::waker` split** (draft A1.1-A1.2), one sweep (breaking OK). Mechanical.
 - **L10.4 Pinning** — `pin` param modifier (parser ×2, AST, CxfAbi bump), `fixed` trait, pin facts with P1-P5,

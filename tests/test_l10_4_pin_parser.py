@@ -20,8 +20,8 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("clynxc")
-CLI = _default_bin("clynx")
+COMPILER = _default_bin("agnic")
+CLI = _default_bin("agni")
 
 
 class L104PinParserTests(unittest.TestCase):
@@ -31,14 +31,14 @@ class L104PinParserTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_FMT_ENGINE="cxx",
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def check_ok(self, name: str, source: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
@@ -62,7 +62,7 @@ class L104PinParserTests(unittest.TestCase):
         return json.loads(res.stdout)
 
     def check_reject(self, name: str, source: str, expected_code: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
@@ -224,7 +224,7 @@ return cb(slot)+a.v+b.v+pin;
 pub fn drive_var(var pin:i32):i32{pin+=1;return pin;}
 pub fn same_name(pin pin:&mut Op):i32{return pin.v;}
 """
-        filepath = self.root / "pin_fmt.cx"
+        filepath = self.root / "pin_fmt.agni"
         fmt1 = subprocess.run(
             [str(CLI), "fmt", "--stdin", "--stdin-filepath", str(filepath)],
             input=unformatted,
@@ -294,7 +294,7 @@ pub fn pin(pin: i32): i32 {
     return pin;
 }
 """
-        src_path = self.root / "pin_doc.cx"
+        src_path = self.root / "pin_doc.agni"
         doc_json = self.root / "pin_doc.json"
         src_path.write_text(src, encoding="utf-8")
         res = subprocess.run(

@@ -3,9 +3,9 @@
 > Status — implemented. Reviewed at `89336185a`.
 > The initial design dates from 2026-12-10.
 
-Scope: `stdlib/std/time/clock.cx`, `stdlib/std/time/civil.cx`,
-`stdlib/std/time/zone.cx`, `stdlib/std/time/zone/{tzif,tzdb,tzdb_data,zoned}.cx`,
-`stdlib/std/time/instant.cx`, `stdlib/std/time/system.cx`, `stdlib/std/time.cx`, and
+Scope: `stdlib/std/time/clock.agni`, `stdlib/std/time/civil.agni`,
+`stdlib/std/time/zone.agni`, `stdlib/std/time/zone/{tzif,tzdb,tzdb_data,zoned}.agni`,
+`stdlib/std/time/instant.agni`, `stdlib/std/time/system.agni`, `stdlib/std/time.agni`, and
 `scripts/gen_tzdata.py`.
 
 Vocabulary targets: V8, V23, V28, V30, G1.2.
@@ -37,7 +37,7 @@ Previously `std::time` provided `Duration`, `Instant`, `SystemTime`, and `DateTi
   `ManualClock`).
 - `std::time::zone::tzdb` & `std::time::zone::zoned`: `Layer: os` (queries `TZDIR` /
   `/usr/share/zoneinfo` / `/etc/localtime` on POSIX, `GetDynamicTimeZoneInformation` on Windows,
-  and embeds a compact IANA tzdb snapshot in `tzdb_data.cx`). Dead-code elimination ensures
+  and embeds a compact IANA tzdb snapshot in `tzdb_data.agni`). Dead-code elimination ensures
   binaries that only use `Duration`, `Instant`, `Date`, `TimeOfDay`, `UtcOffset`, or
   `TimeZone.utc()` / `TimeZone.fixed()` / `TimeZone.from_tzif()` do not link the embedded tzdb
   tables or OS timezone queries.
@@ -193,7 +193,7 @@ pub enum Disambiguation impl ops::Eq, fmt::Describe {
 }
 ```
 
-### 4.2 Bounded TZif v1 / v2 / v3 + POSIX TZ Parser (`tzif.cx`)
+### 4.2 Bounded TZif v1 / v2 / v3 + POSIX TZ Parser (`tzif.agni`)
 
 Parses RFC 8536 / RFC 9636 binary TZif streams:
 1. **Header validation**: verifies 4-byte magic `"TZif"`, version (`\0`, `'2'`, `'3'`), and six
@@ -228,11 +228,11 @@ Parses RFC 8536 / RFC 9636 binary TZif streams:
    - Evaluates the active rule for `[year - 1, year, year + 1]` and selects the last transition
      `<= instant`, uniformly supporting northern, southern, and year-boundary transitions.
 
-### 4.3 Embedded tzdb Snapshot + System Loader + `TimeZone.local()` (`tzdb.cx`)
+### 4.3 Embedded tzdb Snapshot + System Loader + `TimeZone.local()` (`tzdb.agni`)
 
 - **Reproducible snapshot**: `scripts/gen_tzdata.py` compiles/packs slimmed RFC 8536/9636 TZif
   v2/v3 payloads for all IANA zones (canonical + link aliases deduplicated by payload hash) and the
-  Windows `TimeZoneKeyName` -> IANA ID table into `stdlib/std/time/zone/tzdb_data.cx`.
+  Windows `TimeZoneKeyName` -> IANA ID table into `stdlib/std/time/zone/tzdb_data.agni`.
 - **Zone ID validation (`validate_zone_id`)**:
   - Length `1..=255`, ASCII `[A-Za-z0-9_+\-/]` only.
   - Rejects leading/trailing `/`, empty segments (`//`), `.` or `..` segments, `\`, `:`, and NUL.
@@ -258,7 +258,7 @@ Parses RFC 8536 / RFC 9636 binary TZif streams:
     `/etc/localtime` (extracting the zone ID if it is a symlink into `zoneinfo/`), falling back to
     UTC if unavailable.
 
-### 4.4 `ZonedDateTime`, DST-Correct Arithmetic, RFC 3339 / RFC 9557 (`zoned.cx`)
+### 4.4 `ZonedDateTime`, DST-Correct Arithmetic, RFC 3339 / RFC 9557 (`zoned.agni`)
 
 - **Local -> Instant resolution**:
   Inspects all constant-offset intervals `(prev_utc, next_utc, offset)` overlapping

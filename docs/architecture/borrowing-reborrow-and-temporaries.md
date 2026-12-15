@@ -40,10 +40,10 @@
   receivers (`argument_index == 0`) through two-phase reservation and
   `arg0_view` when applicable.
 - Remove redundant `&mut *self.<field>` call-argument workarounds in `stdlib/std/`
-  (`array_list.cx`, `deque.cx`, `hash_map.cx`, `ordered_map.cx`, `async_tcp.cx`,
-  `sql/conn.cx`). Package workarounds (such as `weft`) remain queued for the
+  (`array_list.agni`, `deque.agni`, `hash_map.agni`, `ordered_map.agni`, `async_tcp.agni`,
+  `sql/conn.agni`). Package workarounds (such as `weft`) remain queued for the
   package migration phase, and the four files owned concurrently by LC4a
-  (`mysql/conn.cx`, `http/message.cx`, `http/h2.cx`, `websocket/transport.cx`)
+  (`mysql/conn.agni`, `http/message.agni`, `http/h2.agni`, `websocket/transport.agni`)
   are untouched.
 
 ### L-OWN.4a: Same-full-expression temporaries in `store_scan`
@@ -72,12 +72,12 @@
 - [src/borrowing.cpp](../../src/borrowing.cpp) — `deref_places`, `borrow_places`,
   `through_deref` canonicalization, `FullExprScope`, `active_temporary_root`,
   `store` / `store_scan`
-- [stdlib/std/collection/array_list.cx](../../stdlib/std/collection/array_list.cx)
-- [stdlib/std/collection/deque.cx](../../stdlib/std/collection/deque.cx)
-- [stdlib/std/collection/hash_map.cx](../../stdlib/std/collection/hash_map.cx)
-- [stdlib/std/collection/ordered_map.cx](../../stdlib/std/collection/ordered_map.cx)
-- [stdlib/std/net/async_tcp.cx](../../stdlib/std/net/async_tcp.cx)
-- [stdlib/std/sql/conn.cx](../../stdlib/std/sql/conn.cx)
+- [stdlib/std/collection/array_list.agni](../../stdlib/std/collection/array_list.agni)
+- [stdlib/std/collection/deque.agni](../../stdlib/std/collection/deque.agni)
+- [stdlib/std/collection/hash_map.agni](../../stdlib/std/collection/hash_map.agni)
+- [stdlib/std/collection/ordered_map.agni](../../stdlib/std/collection/ordered_map.agni)
+- [stdlib/std/net/async_tcp.agni](../../stdlib/std/net/async_tcp.agni)
+- [stdlib/std/sql/conn.agni](../../stdlib/std/sql/conn.agni)
 - [tests/test_compiler.py](../../tests/test_compiler.py) — L-OWN.3 `p05`,
   L-OWN.4a `p06` (`t1`, `t12`, named-local `E0902`), temporary `dropck` tests,
   and skipped pending test for L-OWN.4b (`t14`)

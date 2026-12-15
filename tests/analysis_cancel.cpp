@@ -37,7 +37,7 @@ template <typename Body> bool cancels(Body&& body) {
 }
 void recover_polls() {
     std::atomic<bool> set{true};
-    Source source{"cancel.cx", entry_text, {}};
+    Source source{"cancel.agni", entry_text, {}};
     bool ran = false;
     {
         const CancellationScope scope(&set);
@@ -54,7 +54,7 @@ void recover_polls() {
 }
 void loader_polls() {
     std::atomic<bool> set{true};
-    Source source{"cancel.cx", entry_text, {}};
+    Source source{"cancel.agni", entry_text, {}};
     auto module = parsed(source);
     const CancellationScope scope(&set);
     require(cancels([&] { (void)load_program(source, std::move(module), "."); }),
@@ -62,7 +62,7 @@ void loader_polls() {
 }
 void checker_polls() {
     std::atomic<bool> flag{false};
-    Source source{"cancel.cx", entry_text, {}};
+    Source source{"cancel.agni", entry_text, {}};
     auto module = parsed(source);
     const CancellationScope scope(&flag);
     auto program = load_program(source, std::move(module), ".");

@@ -16,10 +16,10 @@ def _default_compiler() -> Path:
     if len(sys.argv) > 1 and sys.argv[1] and not sys.argv[1].startswith("-"):
         return Path(sys.argv.pop(1)).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
-        cand = ROOT / build_dir / f"clynxc{EXE}"
+        cand = ROOT / build_dir / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    return (ROOT / "build-release" / f"clynxc{EXE}").resolve()
+    return (ROOT / "build-release" / f"agnic{EXE}").resolve()
 
 
 COMPILER = _default_compiler()
@@ -33,14 +33,14 @@ class LDx3DerivedOpsTests(unittest.TestCase):
         self.std_cache = self.root / "std-cache"
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.std_cache),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.std_cache),
         )
 
     def invoke(self, *args, std_cache: Path | None = None) -> subprocess.CompletedProcess[str]:
         env = dict(self.env)
         if std_cache is not None:
-            env["CLYNX_STD_CACHE"] = str(std_cache)
+            env["AGNI_STD_CACHE"] = str(std_cache)
         return subprocess.run(
             [str(COMPILER), *args],
             cwd=self.root,
@@ -60,7 +60,7 @@ class LDx3DerivedOpsTests(unittest.TestCase):
         cache_dir: Path | None = None,
         std_cache: Path | None = None,
     ) -> dict:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / f"{name}_{opt.replace('=', '').replace('-', '')}{EXE}"
         src.write_text(source, encoding="utf-8")
         cmd = ["build", str(src), opt, "-o", str(exe), "--format", "json"]
@@ -73,7 +73,7 @@ class LDx3DerivedOpsTests(unittest.TestCase):
         return json.loads(res.stdout)
 
     def reject(self, name: str, source: str, code: str, expected_substr: str = "") -> dict:
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",
@@ -98,7 +98,7 @@ class LDx3DerivedOpsTests(unittest.TestCase):
         return report
 
     def test_probe_enum_eq_passes_and_runs(self) -> None:
-        probe = ROOT / "tests" / "ergonomics" / "scenarios" / "s20_cancellation" / "probe_enum_eq.cx"
+        probe = ROOT / "tests" / "ergonomics" / "scenarios" / "s20_cancellation" / "probe_enum_eq.agni"
         res = self.invoke("check", str(probe), "--format", "json")
         self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
 
@@ -573,7 +573,7 @@ fn main() {}
         )
 
     def test_generic_wrap_and_same_named_interface_specs(self) -> None:
-        (self.root / "mod_a.cx").write_text(
+        (self.root / "mod_a.agni").write_text(
             """
 module mod_a;
 import std::meta;
@@ -597,7 +597,7 @@ pub interface Codec {
 """,
             encoding="utf-8",
         )
-        (self.root / "mod_b.cx").write_text(
+        (self.root / "mod_b.agni").write_text(
             """
 module mod_b;
 import std::meta;

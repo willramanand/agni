@@ -4,7 +4,7 @@
                                           [--mix 100000,1000000] [--no-refusals] [--repeat R]
                                           [--floor F --per-byte K] [--json out.json]
 
-Legit corpus (budget lifted, `--borrow-work-scale 0`): examples/*.cx, `lowering_mix` (scripts/benchmark_compile.py)
+Legit corpus (budget lifted, `--borrow-work-scale 0`): examples/*.agni, `lowering_mix` (scripts/benchmark_compile.py)
 at the --mix sizes, `gen_project.py` projects at the --gen sizes (`crux check` with crux beside cruxc). Each row:
 source bytes, total units, u/B, the largest body's units (CRUX_INTERNAL_BORROW_LOG lines) and its headroom
 F / max body units (a lower bound: a body's budget is max(F, k x its bytes) >= F). D52: k = 16 x max u/B over
@@ -57,10 +57,10 @@ def compiler_constant(name):
 
 def clean_env(log=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
-    if "CLYNX_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["CLYNX_STD_CACHE"] = "off"
-    if "CLYNX_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["CLYNX_DAEMON"] = "off"
+    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
+        env["AGNI_STD_CACHE"] = "off"
+    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
+        env["AGNI_DAEMON"] = "off"
     if log is not None:
         env["CRUX_INTERNAL_BORROW_LOG"] = str(log)
     return env
@@ -107,7 +107,7 @@ def legit_row(name, command, cwd, folder, nbytes):
 def legit_corpus(cruxc, work, gens, mixes):
     import benchmark_compile
     rows = []
-    for source in sorted((ROOT / "examples").glob("*.cx")):
+    for source in sorted((ROOT / "examples").glob("*.agni")):
         folder = work / "examples" / source.stem
         folder.mkdir(parents=True, exist_ok=True)
         copy = folder / source.name
@@ -120,7 +120,7 @@ def legit_corpus(cruxc, work, gens, mixes):
         folder = work / f"mix-{size}"
         folder.mkdir(parents=True, exist_ok=True)
         text, _, _ = benchmark_compile.mix_program(size)
-        source = folder / "main.cx"
+        source = folder / "main.agni"
         source.write_bytes(text.encode())
         rows.append(legit_row(f"lowering_mix {size}", [cruxc, "check", source, "--borrow-work-scale", "0"], folder,
                               folder, source.stat().st_size))
@@ -156,7 +156,7 @@ def refusals(cruxc, work, repeat, cases=None):
     for name, (function, text) in cases.items():
         folder = work / "refuse" / name.replace(" ", "_")
         folder.mkdir(parents=True, exist_ok=True)
-        source = folder / "main.cx"
+        source = folder / "main.agni"
         source.write_bytes(("module budget; " + text + " fn main() {}").encode())
         best, verdict, units = None, None, None
         for _ in range(max(1, repeat)):

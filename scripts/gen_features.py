@@ -88,7 +88,7 @@ def validate(data):
         require(row["diagnostics"], f"{key}: missing diagnostic map")
         mapped.update(c for c in row["diagnostics"] if c.startswith("E"))
         for test in [*row["evidence"], *(n["test"] for n in row["negative"])]:
-            if test.endswith(".cx"):
+            if test.endswith((".agni", ".cx")):
                 repo_file(test)
         for case in row["negative"]:
             code = case["code"]

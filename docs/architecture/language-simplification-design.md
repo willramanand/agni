@@ -1,4 +1,4 @@
-# Clynx language simplification: target design
+# Agni language simplification: target design
 
 > Status — proposed. Reviewed at `89336185a`.
 > The [decision ledger](language-decision-ledger.md) identifies the accepted parts.
@@ -29,7 +29,7 @@ Every change below is checked against these. Short codes are used in the per-cha
 
 ### 0.2 Complexity and Inference Principle (proposed normative text)
 
-> A Clynx program states ownership, external contracts and actions with observable costs, including allocation,
+> A Agni program states ownership, external contracts and actions with observable costs, including allocation,
 > synchronization, suspension and failure. The compiler may infer facts that follow predictably and safely from
 > local code or declared contracts, without adding hidden runtime work or weakening diagnostics. An inferred fact that a consumer
 > outside its body reads is published in the defining item's interface fingerprint; inference never reads another
@@ -165,7 +165,7 @@ bans module-name compares outside the lang-item table builder. Closes probes `ca
 | `own Fn` as `&Fn` ICE | A8 B1, lowering/types.cpp:261 | lower via borrowed vtable view | L3.7 (L-DX.5) |
 | False E0301 through `&mut FnMut(..): Result` / `&mut Task<fallible>` | A2 B1 (probe p26f), A8 B2 (borrowing.cpp:6594) — likely one family | narrow obligation evaluation to the called value | L3.7 bug sweep |
 | Guard across await accepted | probe `async/p13` | `@task::not_across_await` (D6.6) | L10.9 |
-| Windows reactor 63-handle cap: 64th deadline never wakes | context.cx:728–733, reactor.cx:511–516 | timer heap | L10.11a |
+| Windows reactor 63-handle cap: 64th deadline never wakes | context.agni:728–733, reactor.agni:511–516 | timer heap | L10.11a |
 | "parsed but not checked yet" on missing imports | checker.cpp:3924, 10107, 25258 | E0100 + import hint | L3.7 |
 | Std doc gate red | Windows E0611; Linux 943 E0700 + 37 E0704 (11 = src/doc/check.cpp:86–101 bug) | fix visibility + checker | L6.3 |
 
@@ -196,7 +196,7 @@ and per-generic formula (LC1); `impl not X` (LC3); sealed provenance (LC2); `Own
 
 | Existing | Root cause | Rule | NN | Compiler / Std | Build | Migration | Acceptance |
 |---|---|---|---|---|---|---|---|
-| 52 hand impls (A8 C3); std enums lack Eq; std.hash backed-enum Hash is a module-name privilege (checker 30083) | no general derive | opt-in: `E impl Eq;` uses a `const for` default body over `meta::fields` (structs) or tag + payload (enums); field not Eq → error at the statement | N8: no implicit Eq for all enums (rejected, A8 §6) | std/ops.cx default bodies; delete std.hash/Flags privilege (LC7) | generic default bodies instantiate per type: measure on L4.1 | hand impls may be deleted; no forced change | `probe_enum_eq.cx` passes; std `ErrorKind`/`Reason` simplified |
+| 52 hand impls (A8 C3); std enums lack Eq; std.hash backed-enum Hash is a module-name privilege (checker 30083) | no general derive | opt-in: `E impl Eq;` uses a `const for` default body over `meta::fields` (structs) or tag + payload (enums); field not Eq → error at the statement | N8: no implicit Eq for all enums (rejected, A8 §6) | std/ops.agni default bodies; delete std.hash/Flags privilege (LC7) | generic default bodies instantiate per type: measure on L4.1 | hand impls may be deleted; no forced change | `probe_enum_eq.agni` passes; std `ErrorKind`/`Reason` simplified |
 
 ### D1.4 InteriorMut and Transfer
 
@@ -269,7 +269,7 @@ for a decision on adoption.
 | Field | Content |
 |---|---|
 | Existing | method default `from self`; free fn with one borrowed input defaults to it; ≥2 → E0204 "ambiguous". 527 bare `from self` restate the default; 528 elidable overall (A8) |
-| Rule | step 1: lint "redundant `from`" + `clynx fix` sweep. Step 2: free fns with ≥2 borrowed inputs default to the **union** of all borrowed inputs; `from` only narrows. Teach: "a returned borrow comes from the receiver; without one, from every borrowed input; `from` narrows". |
+| Rule | step 1: lint "redundant `from`" + `agni fix` sweep. Step 2: free fns with ≥2 borrowed inputs default to the **union** of all borrowed inputs; `from` only narrows. Teach: "a returned borrow comes from the receiver; without one, from every borrowed input; `from` narrows". |
 | Alternatives | type-directed `from` (rejected: changes with unrelated signature edits, A1 §3) |
 | Safety | union is the strongest dependency; never weaker than an explicit choice |
 | NN | N13: signature-only |
@@ -290,7 +290,7 @@ for a decision on adoption.
 | Compiler | generalise the SliceMut branch of `coerce` (checker.cpp ~13930) |
 | Build | none |
 | Migration | optional sweep of `&*` |
-| Acceptance | `fail_no_mut_to_shared_coercion.cx` compiles; write-while-shared → E0202; vortex suite green |
+| Acceptance | `fail_no_mut_to_shared_coercion.agni` compiles; write-while-shared → E0202; vortex suite green |
 
 ### D2.5 Implicit moves at return (L-DX.2)
 
@@ -324,13 +324,13 @@ on default bodies (exist) and D2.2. Acceptance: s08/s18/s22 fail_* pass.
 | Field | Content |
 |---|---|
 | Existing | views inferred per module; across modules whole `self` unless `.{…}` is written; published `.{` uses: 0. Moving a helper to a sibling module silently widens borrows. |
-| Rule | inferred within a **package**; at the package boundary the view is the written one (default whole `self`). `clynx fix` writes the inferred `.{…}` on a pub method when an external caller is rejected. `.{}` becomes an advanced, tool-written form. |
+| Rule | inferred within a **package**; at the package boundary the view is the written one (default whole `self`). `agni fix` writes the inferred `.{…}` on a pub method when an external caller is rejected. `.{}` becomes an advanced, tool-written form. |
 | Alternatives | A explicit-only (status quo), B publish inferred views (leaks body into API), C freezing knob, deprecate `.{}` (loses cross-package precision) — matrix M-06 |
 | Safety | unchanged |
 | NN | N13: inference bounded to a package; inferred views live in a package-internal summary section excluded from the external fingerprint |
 | Compiler | `resolve_call_receiver_view` helper (borrowing.cpp 6279–6310 + 3358); explicit `autoref` flag replacing span equality |
 | Build | intra-package callee body edit → summary edge; needs early cutoff (L4.4) and an L4.1 counter |
-| Diagnostics | intra-package: "conflict because `World.emit` (world.cx:12) now writes `chunks`"; cross-package: fix-it with the narrower signature |
+| Diagnostics | intra-package: "conflict because `World.emit` (world.agni:12) now writes `chunks`"; cross-package: fix-it with the narrower signature |
 | Tooling | hover shows effective view; api-diff lists view changes |
 | Migration | none forced |
 | Acceptance | two modules in one package accept without written view; two packages reject + fix-it text; C++ regression tests p01–p04 |
@@ -339,7 +339,7 @@ on default bodies (exist) and D2.2. Acceptance: s08/s18/s22 fail_* pass.
 
 | Item | Rule | Row | Class |
 |---|---|---|---|
-| `own I` + `std::any` | owned interface object (fat ptr, drop slot); `new T as own I`; then `Any` downcast. Removes weft di.cx unsafe. | L-DX.6 | after prereqs (LC4a audit, layout and Transfer risk high) |
+| `own I` + `std::any` | owned interface object (fat ptr, drop slot); `new T as own I`; then `Any` downcast. Removes weft di.agni unsafe. | L-DX.6 | after prereqs (LC4a audit, layout and Transfer risk high) |
 | Deref | `.get()` hop via a Deref interface; never auto-`.lock()` (N5) | L7.2 | implement |
 | Receiver-driven method lookup | search the defining module of the receiver type without an import | L-DX.8 | after D1.5 |
 | Needless `discard` | measure share of vortex's ~9.3k `discard` that are needless before any syntax change | L8.2 | investigate |
@@ -423,7 +423,7 @@ The Inference-Publication Rule (A6 §3) is the gate for every inference feature 
 
 | Change | Existing | Rule | NN / safety | Row |
 |---|---|---|---|---|
-| `&mut FnOnce(A): R [+ Transfer]` | std erases borrowed once-closures with unsafe `erase_borrowed_once` (service.cx:576) | callable once via drop flag in the vtable; never called → caller drops | removes an unsafe site | L7.4 |
+| `&mut FnOnce(A): R [+ Transfer]` | std erases borrowed once-closures with unsafe `erase_borrowed_once` (service.agni:576) | callable once via drop flag in the vtable; never called → caller drops | removes an unsafe site | L7.4 |
 | capture-free `own Fn` | dummy captures to get an owned callable | fn item / capture-free `fn` literal → `own Fn` with null env, no alloc | N3 kept (no alloc) | L-DX.4 |
 | move-capture inference | capture lists 100% `move` | M1: a capture moved in the body is moved; M2: copyable capture in an owning context is copied | N4: the move is written in the body | L7.8 |
 | generic fn values + `ffi::callback` | per-type hand trampolines for C callbacks | pointer to a generic instance; generic non-header `export C fn`; trampoline per closure type | N14 kept; ABI unchanged | L7.9 |
@@ -455,7 +455,7 @@ error before consumption, a borrowed receiver and a later use of the consumed re
 ### D4.6 BufWriter
 
 Today `BufWriter` attempts a flush on drop and ignores the error. Its existing `flush()` and `into_inner()`
-methods report errors (`stdlib/std/io/buffered.cx:373,407,511`). LD-035 selects linear completion.
+methods report errors (`stdlib/std/io/buffered.agni:373,407,511`). LD-035 selects linear completion.
 Require a successful, fallible `finish` or explicit `abort` on ordinary exits. On failure return control of
 the writer and its unwritten tail to the caller. Retrying must never duplicate an accepted prefix. Error
 cleanup, cancellation and drop release resources without another write. Test short writes followed by failure,
@@ -505,12 +505,12 @@ AsyncFn kinds only if existing bounds cannot express a concrete use.
 | # | Change | Evidence | Rule | Row |
 |---|---|---|---|---|
 | D7.1 | registry + message lint | ≥50 messages cite deleted D-ids; E0102 overloaded (679 quoted occurrences including compiler/src at the audit revision) | registry incl. E0001–4; reserve E0211/E0865/E0922/E0923; lint bans `(D…)`, milestone ids, mangled names; split E0102/E0204/E0902 families | L1.3 (+8.2) |
-| D7.2 | structured diagnostics | 0 notes / 0 fixes on all probes; LSP parses text at 43 sites | `kind`, `rule`, `origin[]`, `fixes[]`; first for E0202/3/4/7/8/9, E0302, E0863, E0902; LSP consumes `fixes[]`; footer `clynx explain` | L3.3 (+8.3), after L0.4 |
+| D7.2 | structured diagnostics | 0 notes / 0 fixes on all probes; LSP parses text at 43 sites | `kind`, `rule`, `origin[]`, `fixes[]`; first for E0202/3/4/7/8/9, E0302, E0863, E0902; LSP consumes `fixes[]`; footer `agni explain` | L3.3 (+8.3), after L0.4 |
 | D7.3 | feature inventory | hand-written capabilities string main.cpp:242–333 (≥11 false) | `features.toml` → capabilities JSON, README table, spec status appendix | L2.3 = L6.1 (8.4) |
 | D7.4 | LSP ownership hovers | — | effective view, result origin, Caps + failing path, captures, live-across-await set, allocation marker | L7.6 (+8.5) |
 | D7.5 | std doc gate green | §D0.5 | fix visibility + checker bug; gate pre-merge | L6.3 (8.6) |
 | D7.6 | docs layering + rationale | ledger deleted 76cfb9886 | restore cited ids or strip; spec stage table generated; this review's ledger continues as LD-ids | L6.5 (8.7) |
-| D7.7 | naming | `crux` in user-visible output | Crux → Clynx sweep | L6.6 (8.8) |
+| D7.7 | naming | `crux` in user-visible output | Crux → Agni sweep | L6.6 (8.8) |
 | D7.8 | migration + agent pack | user decision | For each breaking change, add an entry to the planned docs/migration/language.md and a fix-it for mechanical edits. Assemble the agent pack in docs/migration/AGENT-BRIEF.md | L11 |
 
 ## 8. Unified cleanup behavior matrix

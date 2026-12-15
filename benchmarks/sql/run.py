@@ -121,7 +121,7 @@ def build_crux(cruxc: Path | None, out_dir: Path, timeout: int, name: str = "cru
         return {"skip": f"cruxc not found for {name} (pass --cruxc / --crux-variant or set CRUXC)"}
     exe = out_dir / f"{name}_sql{EXE}"
     cache = out_dir / f"{name}-cache"
-    src = BENCH_DIR / "crux" / "main.cx"
+    src = BENCH_DIR / "crux" / "main.agni"
     base = [str(cruxc), "build", str(src), "--release", "-o", str(exe), "--cache-root", str(cache)]
     t0 = time.perf_counter()
     b = run_cmd(base + ["--no-incremental"], timeout, cwd=ROOT)

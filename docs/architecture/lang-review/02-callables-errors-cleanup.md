@@ -6,8 +6,8 @@ Scope: user prompt §6 (callables), §8 (cleanup), §11 (errors). Breaking chang
 migration = work item, never a reason to keep a worse design.
 
 Evidence base:
-- Probes: `C:/repos/tmp/lang-review/callables/pNN_*/main.cx`, run with `bash C:/repos/tmp/lang-review/callables/run.sh <dir> [check|run]`
-  (prebuilt `C:/repos/cairn/build-release/clynxc.exe`, Dec 10 build; default frontend; `--frontend=cxx` gives the same verdicts where cross-checked).
+- Probes: `C:/repos/tmp/lang-review/callables/pNN_*/main.agni`, run with `bash C:/repos/tmp/lang-review/callables/run.sh <dir> [check|run]`
+  (prebuilt `C:/repos/cairn/build-release/agnic.exe`, Dec 10 build; default frontend; `--frontend=cxx` gives the same verdicts where cross-checked).
 - Consumer scan: `python -I C:/repos/tmp/lang-review/callables/scan/scan.py` → `scan/scan.txt`; error-arm classifier `scan/errmap.py`.
   Roots: packages (334 kLOC), vortex-crux (4.1 MLOC, generic-heavy), rhift (184 k), veyl (89 k), ProjectThoth (55 k), std (240 k).
   Dot-dirs (`.claude` worktrees), `out/` and `reference/c3` excluded (first pass without the exclusion double-counted Thoth 4x).
@@ -34,7 +34,7 @@ a reconstruction (R1–R8); lead should map them onto the user's wording.
 | erased borrow | `&Fn(A): R`, `&mut FnMut(A): R` | fat ref {env, vtable}; no alloc | manual 18:266 |
 | owned erased | `own Fn/FnMut/FnOnce(A): R` from `new fn [move ..]` | heap box via global allocator (visible `new`) | E0207 all-owned rule, `checker.cpp` |
 | thread / scoped | `F: FnOnce(): R + Transfer` (owning), `ref F: .. + Transfer` (scoped) | Transfer bound cancels the implied `ref` | spec l.981 (R8.1, R8.3) |
-| C callback + context | `export C fn cb(ud: void*, ..)` + `ffi::UserData<T: Share>` | manual; no closure→C conversion | `stdlib/std/ffi.cx:279` |
+| C callback + context | `export C fn cb(ud: void*, ..)` + `ffi::UserData<T: Share>` | manual; no closure→C conversion | `stdlib/std/ffi.agni:279` |
 
 Already inferred today (keep): shared vs exclusive capture, Fn-kind, nested-closure capture chaining, closure-in-generic
 instance generics, `R` type args of bounds from the closure's own signature (`thread::start(fn(): u64 {..})` binds R).
@@ -51,20 +51,20 @@ Must be written today: every closure parameter type, the return type (even for `
 | capture lists `fn [..]` | 348 | 238 | 42 | 100 % are `move` (only legal entry) |
 | `new fn` (heap closures) | 80 | 0 | 14 | weft DI / handlers |
 | `ref F: Fn..` without Transfer (redundant: spec l.668 "Fn bound implies ref") | 57 total (packages+vortex+std) | | | |
-| `transmute<usize>(&raw ..)` address smuggling into closures | 27 | 0 | 4 | weft `controller.cx:2766` |
-| `.create(fn ..)` arena-stored closures | ~40 | | | rhift graph, veyl `rhift_graph.cx:455` |
+| `transmute<usize>(&raw ..)` address smuggling into closures | 27 | 0 | 4 | weft `controller.agni:2766` |
+| `.create(fn ..)` arena-stored closures | ~40 | | | rhift graph, veyl `rhift_graph.agni:455` |
 
 - Position of literals: ≈742 in argument position, 136 `let` (65 with a typed `let`), 1 `return` → **>85 % have an expected
   type at the literal** (scan; regex counts in `scan/`). Contextual typing would cover almost all of them.
 - Capture-list sizes (all consumers): 1:303, 2:141, 3:84, 4:60, 5:21, 6:17, ≥7:10 (max 18).
-  Worst case `vortex-crux/kiln/src/render/session/windowed.cx:3202`: 17 names written 3× (param, `[move ..]`, body `move ..`)
+  Worst case `vortex-crux/kiln/src/render/session/windowed.agni:3202`: 17 names written 3× (param, `[move ..]`, body `move ..`)
   — every capture is moved out in the body, so the list is pure redundancy.
-  `veyl/src/render/rhift_graph.cx:463`: 10 captures, all copyable (ptrs, keys, u64) → listed only because the closure is
+  `veyl/src/render/rhift_graph.agni:463`: 10 captures, all copyable (ptrs, keys, u64) → listed only because the closure is
   stored; also raw `const DeviceCore<B>*` captures + recursion (`emit_steps_rec`) instead of a loop to dodge borrow captures.
 - Real annotation noise, `vortex` `retain`:
   `self.accepted_seq.retain(fn(c: &SectionCoord, a: &mut AcceptedMesh): bool => world.section_at(*c) != null && ..)`.
 - Inconsistent callee kinds in std: `ArrayList.retain` / `Deque.retain` / `Map.retain` take `Fn`, `OrderedMap.retain` /
-  `OrderedSet.retain` take `FnMut` (`stdlib/std/collection/*.cx`); `SliceMut.sort_by` takes `Fn` (Rust: FnMut). The callee
+  `OrderedSet.retain` take `FnMut` (`stdlib/std/collection/*.agni`); `SliceMut.sort_by` takes `Fn` (Rust: FnMut). The callee
   author picks the kind by hand; too-strict picks reject FnMut callers (E0414) for no reason.
 
 ### 1.3 Bugs / footguns found (probes)
@@ -95,8 +95,8 @@ Must be written today: every closure parameter type, the return type (even for `
     part of the enclosing body's fingerprint already).
   - Runtime: zero (same monomorph, same env). Build time: one extra pass over arg list; unmeasured, expect noise-level.
   - Implementation: parser keeps lifting but records "untyped param"; checker fills `Function.parameters[i].type` at the
-    use site before checking the body. Clynx frontend already threads `expected` into `closure_value`
-    (`compiler/src/check/body.cx:2415`). A literal used twice (bound to `let`, passed to two callees) types from the first
+    use site before checking the body. Agni frontend already threads `expected` into `closure_value`
+    (`compiler/src/check/body.agni:2415`). A literal used twice (bound to `let`, passed to two callees) types from the first
     use = Rust rule; or require annotation for untyped `let` literals (simpler; recommend).
   - Fixes B3 (return type inferred or required).
 - Rejected: `|x|` syntax (two closure spellings); inference from callee body (API instability).
@@ -110,7 +110,7 @@ Must be written today: every closure parameter type, the return type (even for `
   No hidden ownership transfer (copies of Copy types only), no alloc.
 - `[move x]` stays for: moving a noncopyable value the body only borrows (e.g. keep-alive `AtomicShared`), or mutating
   an owned copy.
-- Effect on evidence: `windowed.cx:3202` list disappears (M1); `rhift_graph.cx:463` list disappears (M2).
+- Effect on evidence: `windowed.agni:3202` list disappears (M1); `rhift_graph.agni:463` list disappears (M2).
 - Diagnostics: later use of `x` → E0201 with note "moved into the closure at L:C because its body moves it".
 - Option rejected: `[move]` = move everything (C++ `[=]`): hides which names transfer.
 
@@ -129,7 +129,7 @@ Must be written today: every closure parameter type, the return type (even for `
 
 **(d) Borrowed erased FnOnce (L7.4) — recommend: generalize to `&mut FnOnce(A): R`**
 
-- Today: `&FnOnce` = E0901; std works around with `unsafe erase_borrowed_once` (`stdlib/std/os/windows/service.cx:576`,
+- Today: `&FnOnce` = E0901; std works around with `unsafe erase_borrowed_once` (`stdlib/std/os/windows/service.agni:576`,
   transmute + copy_nonoverlapping + forget on an `F?` slot).
 - Proposed: `&mut FnOnce(A): R` = fat ref {env, vtable(call_once, drop)} to a caller-owned `F` slot with a drop flag;
   calling consumes the referent (flag cleared), a second call E0201; if never called the caller drops it at its scope end.
@@ -166,7 +166,7 @@ Must be written today: every closure parameter type, the return type (even for `
 ### 1.5 Current vs proposed code
 
 Collection iteration
-```clynx
+```agni
 // current
 self.accepted_seq.retain(fn(c: &SectionCoord, a: &mut AcceptedMesh): bool => world.section_at(*c) != null && world.section_incarnation(*c) == a.inc);
 let lens = it.map(fn(s: &String): usize => s.len());
@@ -175,14 +175,14 @@ self.accepted_seq.retain(fn(c, a) => world.section_at(*c) != null && world.secti
 let lens = it.map(fn(s) => s.len());
 ```
 Sorting
-```clynx
+```agni
 // current
 order.as_mut_slice().sort_by(fn(a: &usize, b: &usize): Ordering => keys[*a].cmp(&keys[*b]));
 // proposed (+ std sort_by takes FnMut)
 order.as_mut_slice().sort_by(fn(a, b) => keys[*a].cmp(&keys[*b]));
 ```
 Event listeners / stored callbacks
-```clynx
+```agni
 // current
 struct Button { on_click: own FnMut(&ClickEvent); }
 let id = self.id;                       // copyable
@@ -191,15 +191,15 @@ b.on_click = new fn [move id](e: &ClickEvent) { log_click(id, e); };
 b.on_click = new fn(e) { log_click(id, e); };
 ```
 UI callbacks (borrowed, not stored)
-```clynx
+```agni
 // current
 UI.with(fn(ui: &mut Ui) { ui.label("hi"); });
 // proposed
 UI.with(fn(ui) { ui.label("hi"); });
 ```
 Thread creation
-```clynx
-// current (windowed.cx:3202, 17 names × 3)
+```agni
+// current (windowed.agni:3202, 17 names × 3)
 thread::Builder.new().name("vortex-render").start(
     fn [move init, move ready_sync, /* 15 more */](): SurfaceStats? => render_worker_entry<B>(move init, move ready_sync, /* .. */));
 // proposed (M1: body moves them → captured by move; R from bound)
@@ -207,14 +207,14 @@ thread::Builder.new().name("vortex-render").start(
     fn() => render_worker_entry<B>(move init, move ready_sync, /* .. */));
 ```
 Job execution (scoped, borrowed run-once on another thread)
-```clynx
-// current: unsafe erase_borrowed_once(&raw mut held) → own FnOnce (service.cx:555-564)
+```agni
+// current: unsafe erase_borrowed_once(&raw mut held) → own FnOnce (service.agni:555-564)
 // proposed (L7.4)
 fn run_service_boxed(name: StringView, main: &mut FnOnce(&Context): i32 + Transfer): i32 fails ServiceError;
 return run_service_boxed(service_name, &mut main);   // main: F local, borrowed for the call only
 ```
 C interop
-```clynx
+```agni
 // current: one hand-written export C fn per callback + UserData
 export C fn on_item(ud: void*, x: i32) { unsafe { let s = UserData<State>.borrow_raw(ud); s.add(x); } }
 c_each(n, on_item, data.as_raw());
@@ -224,13 +224,13 @@ let (cb, ud) = ffi::callback(&mut add);
 unsafe { c_each(n, cb, ud); }
 ```
 Async callbacks (L10.7)
-```clynx
+```agni
 // current: E0901 (no async closures); workaround = named async fn + fn pointer, no captures
 // proposed (D1139 or lending Fn)
 server.route("/u", async fn(ex) { return await get_user(ex, &db); });
 ```
 Error-producing callbacks
-```clynx
+```agni
 // current: `fails` unspellable in bounds (B2) → Result<..> spelling; full annotations
 fn each<F: FnMut(i32): Result<void, LoadError>>(var f: F, n: i32): void fails LoadError;
 each(fn(x: i32): void fails LoadError { let v = try parse(x); sum += v; return ok(); }, 4);
@@ -257,12 +257,12 @@ each(fn(x) { let v = try parse(x); sum += v; return ok(); }, 4);
 | R8 | Panic aborts; no cleanup anywhere | holds | p14 (exit 3, no drop/defer); spec l.514 |
 
 Exceptions (complete list found):
-- X1 `memory::forget` skips drop (safe for non-linear; E0102 on linear) — `memory/core.cx:72`.
+- X1 `memory::forget` skips drop (safe for non-linear; E0102 on linear) — `memory/core.agni:72`.
 - X2 Destructuring `let T { .. } = move v` skips `T`'s destructor (only in T's module) — the *only* way for a linear type
   with a rollback destructor to commit without running it (p11 needed it; spec l.543, l.571 "by-value self consumer still
   runs the destructor").
 - X3 `process::exit`, panic, and detached threads at process end: owned values never dropped (p13: detached thread's
-  `Noisy 60` never dropped; `process.cx:25` documents BufWriter data loss).
+  `Noisy 60` never dropped; `process.agni:25` documents BufWriter data loss).
 - X4 `Uninit<T>` never drops; `ArrayList<linear T>.destroy_empty` **panics** if non-empty (runtime, not static).
 - X5 Linear relief on error exits applies only to a failing `try` or a *literal* `return err(..)`; `return sub();` with a
   live linear is a success exit → E0208 even when `sub` fails (D-C322; p12 A). Correct but surprising; document.
@@ -299,7 +299,7 @@ Explicit destroy = `discard move x` (drops now; p11). `discard x` without `move`
 | File | owner `drop fn` closes; fallible flush is an explicit `finish() fails` | make `BufWriter` linear (forces `finish`) or document loss; `process::exit` loses buffered bytes |
 | Socket | drop closes; async cancel = drop op | — |
 | DB transaction | `linear struct Txn` + rollback `drop fn` + commit via destructuring (X2) | fine once consumer may opt out: allow `consume self` / destructuring as the documented "commit" idiom; async commit waits L10 |
-| GPU resource | rhift: 26 `linear struct` (`packages/rhift/src/core.cx:559+`) consumed by `abandon` / device destroy | works; heavy `(move x).f()` noise (below) |
+| GPU resource | rhift: 26 `linear struct` (`packages/rhift/src/core.agni:559+`) consumed by `abandon` / device destroy | works; heavy `(move x).f()` noise (below) |
 | Lock | guard `drop` unlocks; panic aborts → no poisoning | keep |
 | Buffer / temp alloc | arena scope; `ArenaList` sealed op | — |
 | Partially constructed | fieldwise cleanup ✓ (p13) | keep |
@@ -352,7 +352,7 @@ Spec l.505 still says "explicit mapping, for example `.map_error(convert_error)`
   variant with cause + context 5 %, identity rethrow 2 % (could be `try`).
   → **49 % of mappings throw the cause away**: `wraps` allows one variant per source type (E0304), so two variants from the
   same source (e.g. `library_load_failed` / `symbol_lookup_failed` from one `DylibError`,
-  `rhift/samples/common/src/win32_window.cx:107,120`) cannot both keep it.
+  `rhift/samples/common/src/win32_window.agni:107,120`) cannot both keep it.
 - Exact `let v = match f() { ok(v) => v, err(e) => { return err(g(e)); } };` shape: vortex 114, std 196, thoth 57, packages 12.
 - Result→optional by hand (`err(_) => null`): packages 88, vortex 75, std 12; ignored err arm `err(_) => {}`: packages 676,
   vortex 282, std 115.
@@ -412,8 +412,8 @@ Spec l.505 still says "explicit mapping, for example `.map_error(convert_error)`
 ## 5. Proposed roadmap tasks (rows: change L7.3, L7.4, L7.5, L7.6; add L7.7–L7.11; add to L3 / L6 / L10)
 
 - **L7.3 (expand) Contextual closure typing + `=>` return inference.** Files: `src/parser.cpp` (closure_literal, untyped
-  params), `src/checker.cpp` (call-arg inference order, closure param fill), `compiler/src/syntax/grammar.cx`,
-  `compiler/src/check/body.cx` (closure_value expected). Steps: grammar → checker fill from bound / `&Fn` / `own Fn` / fn
+  params), `src/checker.cpp` (call-arg inference order, closure param fill), `compiler/src/syntax/grammar.agni`,
+  `compiler/src/check/body.agni` (closure_value expected). Steps: grammar → checker fill from bound / `&Fn` / `own Fn` / fn
   ptr / field / typed let → return from `=>` → error code for no-context. Tests: each context kind; generic `U` from body
   (`Iter.map`); untyped `let` rejected; `=>` without return type and no context → error (B3 regression); both frontends
   agree. Accept: std + packages sweep drops annotations at ≥80 % of literals; build-time delta on vortex edit bench ≤1 %.
@@ -421,8 +421,8 @@ Spec l.505 still says "explicit mapping, for example `.map_error(convert_error)`
 - **L7.4 (concretize) `&mut FnOnce(A): R [+ Transfer]`.** Files: checker call-interface conformance, lowering vtable
   `call_once` + drop flag. Tests: call once / twice (E0201) / never (caller drops) / cross-thread scoped / loans held.
   Accept: `erase_borrowed_once` deleted. Risk: medium (drop flag + vtable).
-- **L7.5 (expand) Result methods.** Compiler: `Result` sealed std owner (`parser.cpp:5556` list + Clynx grammar). Std:
-  `std/result.cx` `map_err, or_err, ok, err, is_ok, is_err, unwrap_or, unwrap_or_else`. Fix spec l.505 + manual 09:229.
+- **L7.5 (expand) Result methods.** Compiler: `Result` sealed std owner (`parser.cpp:5556` list + Agni grammar). Std:
+  `std/result.agni` `map_err, or_err, ok, err, is_ok, is_err, unwrap_or, unwrap_or_else`. Fix spec l.505 + manual 09:229.
   Tests: try + map_err chain, wraps unchanged, no implicit conversion. Deps: L7.3. Risk: low.
 - **L7.6 (inputs ready)** Use §2.2 matrix + §1.1 table; back every cell by a trace test (p10–p16 are ready seeds).
 - **L7.7 (new) Lazy `defer`.** Spec §9 rewrite, parser (block form), borrow check as use-at-exit, lowering emits body at

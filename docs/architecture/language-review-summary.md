@@ -1,4 +1,4 @@
-# Clynx language review: final report
+# Agni language review: final report
 
 > Status — historical. Reviewed at `89336185a`.
 
@@ -51,7 +51,7 @@ migration (LD-041). All twelve choices have a direction. Other recommendations b
 | # | Risk | Why it is large | Mitigation |
 |---|---|---|---|
 | 1 | Open correctness risks (L10.0, L3.4, module-name privilege, cancel × linear) | the safety model is the product; the first three admit invalid programs and cancellation lacks a clear obligation | phase 0, each with a regression probe shown to fail on old code |
-| 2 | L0.4 frontend retirement switches the production lexer/parser | default `--frontend=crux` runs the Clynx lexer/parser via `lex_hook`/`parse_hook` (main.cpp:612–624); retirement changes what parses every build | keep receiver probes p01–p04 as C++ tests; cover the `closure_outer` discrepancy from the 841-file comparison (audit §3) |
+| 2 | L0.4 frontend retirement switches the production lexer/parser | default `--frontend=crux` runs the Agni lexer/parser via `lex_hook`/`parse_hook` (main.cpp:612–624); retirement changes what parses every build | keep receiver probes p01–p04 as C++ tests; cover the `closure_outer` discrepancy from the 841-file comparison (audit §3) |
 | 3 | Flipping the generic default to admit borrows | every std unsafe container must be audited for borrowed `T`; inference cost could grow | prototype behind a flag; gate borrow work ≤ +5% on synthetic vortex (L4.1 harness); container audit list first |
 | 4 | Lifting E0209 via flow-based pinning | memory safety of self-referential frames; 20-row pinning audit (D1127) | pin before borrowing children (A4 order fix); E0211; drop-order guarantee; probes per audit row |
 | 5 | Per-unit taint / incremental architecture | untracked effects can block reuse or leave stale verdicts | effect log first, Inference-Publication Rule as a hard gate for every new inferred fact |
@@ -70,8 +70,8 @@ restarts it.
 | Redundant `from` | 528 elidable | union default + lint |
 | ≥8 Copy implementations | A3 §2 | one Caps derivation |
 | Published receiver views `.{}` | 0 uses | inferred in package, tool-written at boundary |
-| Redundant `impl unsafe` opt-ins | fixed_bit_set.cx, store.cx, pg/conn.cx, tds/conn.cx (A3 p04) | delete; derivation covers them |
-| `erase_borrowed_once` | service.cx:576 | `&mut FnOnce` |
+| Redundant `impl unsafe` opt-ins | fixed_bit_set.agni, store.agni, pg/conn.agni, tds/conn.agni (A3 p04) | delete; derivation covers them |
+| `erase_borrowed_once` | service.agni:576 | `&mut FnOnce` |
 | Hardcoded vendor link tables | modules.cpp:2347/2385, main.cpp:2958 | `@link::library` |
 
 ## 4. Keep unchanged
@@ -108,7 +108,7 @@ Four ownership forms, two loan rules, no lifetime parameters and explicit owners
 | Derived Eq/Hash via `const for` defaults | A8 C3 | L-DX.3 |
 | Error mapping keeps cause | 49% of arms drop it | L7.5 |
 
-## 7. Changes that most distinguish Clynx
+## 7. Changes that most distinguish Agni
 
 | Change | Distinction |
 |---|---|

@@ -110,7 +110,9 @@ std::string display_item(const std::string& item) {
         return item;
     }
     auto name = item.substr(slash + 1);
-    if (name.ends_with(".cx")) {
+    if (name.ends_with(".agni")) {
+        name.resize(name.size() - 5);
+    } else if (name.ends_with(".cx")) {
         name.resize(name.size() - 3);
     }
     return name;
@@ -302,7 +304,7 @@ bool stderr_terminal() {
 std::optional<Mode> resolve(std::string_view flag, bool json) {
     std::string value(flag);
     if (value.empty()) {
-        value = clynx_env("PROGRESS").value_or("");
+        value = agni_env("PROGRESS").value_or("");
         if (!valid_value(value)) {
             value = "auto"; // a stray environment value never fails a build
         }

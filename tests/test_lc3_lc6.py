@@ -14,8 +14,8 @@ from host_timing import SCALE
 from schema_check import validate
 
 SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
-COMPILER = Path(os.environ.get("CLYNX_COMPILER") or (ROOT / "build-release/clynxc.exe"))
-CLI = Path(os.environ.get("CLYNX_CLI") or (ROOT / "build-release/clynx.exe"))
+COMPILER = Path(os.environ.get("AGNI_COMPILER") or (ROOT / "build-release/agnic.exe"))
+CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release/agni.exe"))
 
 
 def apply_edit(text: str, fix: dict) -> str:
@@ -30,7 +30,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                   extra_files: dict[str, str] | None = None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            main_path = root / "main.cx"
+            main_path = root / "main.agni"
             main_path.write_bytes(source.encode("utf-8"))
             if extra_files:
                 for rel, body in extra_files.items():
@@ -38,7 +38,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                     p.parent.mkdir(parents=True, exist_ok=True)
                     p.write_bytes(body.encode("utf-8"))
             env = dict(os.environ)
-            env.setdefault("CLYNX_DAEMON", "off")
+            env.setdefault("AGNI_DAEMON", "off")
             if extra_env:
                 env.update(extra_env)
             args = [str(COMPILER), "check", str(main_path),
@@ -253,7 +253,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         self.expect_error(
             user_unpromised_copy, "E0102",
             needle="public type without `impl Copy`",
-            extra_files={"dep.cx": dep_src},
+            extra_files={"dep.agni": dep_src},
         )
         user_unpromised_plain = (
             "module main;\n"
@@ -265,12 +265,12 @@ class Lc3Lc6Tests(unittest.TestCase):
         self.expect_error(
             user_unpromised_plain, "E0832",
             needle="public type without `impl Plain`",
-            extra_files={"dep.cx": dep_src},
+            extra_files={"dep.agni": dep_src},
         )
         # Preview mode emits W0931 on eligible unpromised pub types.
         rc_prev, data_prev, _ = self.run_check(
             "module main;\npub struct Missed { pub x: i32; }\nfn main() {}\n",
-            extra_env={"CLYNX_PREVIEW_CAPABILITY_PROMISES": "1"},
+            extra_env={"AGNI_PREVIEW_CAPABILITY_PROMISES": "1"},
         )
         self.assertEqual(rc_prev, 0, data_prev)
         w931 = [d for d in data_prev["diagnostics"] if d["code"] == "W0931"]
@@ -303,7 +303,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cache = root / "std-cache"
-            main_cx = root / "main.cx"
+            main_cx = root / "main.agni"
             main_cx.write_bytes((
                 "module main;\n"
                 "import std::collection::fixed_bit_set::FixedBitSet;\n"
@@ -311,7 +311,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                 "fn check_all<T: Share + Transfer + ReloadSafe>() {}\n"
                 "fn main() { check_all<FixedBitSet<64>>(); check_all<Handle<i32>>(); }\n"
             ).encode("utf-8"))
-            env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE=str(cache))
+            env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE=str(cache))
             # Cold build publishes std.cxmod; warm build hits it with same capability semantics.
             for expected_hit in (0, 1):
                 timings = root / f"timings_{expected_hit}.json"
@@ -325,7 +325,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                 self.assertEqual(counters["std_snapshot_hit"], expected_hit, counters)
 
             # Check opt-out behavior under warm std.cxmod for AsyncConnection (check-only, no vendor link).
-            sql_cx = root / "sql_check.cx"
+            sql_cx = root / "sql_check.agni"
             sql_cx.write_bytes((
                 "module main;\n"
                 "import std::sql::async_sql::AsyncConnection;\n"
@@ -346,7 +346,7 @@ class Lc3Lc6Tests(unittest.TestCase):
 
     def test_lc6_review_regressions(self):
         # 1 & 2. Strict mode: anonymous tuples stay Copy/Plain & `impl Plain` implies `Copy`.
-        strict_env = {"CLYNX_STRICT_CAPABILITY_PROMISES": "1"}
+        strict_env = {"AGNI_STRICT_CAPABILITY_PROMISES": "1"}
         ok_strict = (
             "module main;\n"
             "pub struct OnlyPlain impl Plain { pub x: i32; }\n"

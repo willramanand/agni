@@ -4,7 +4,7 @@
 
 > **Shipped (G5.1 + G3.5 + G3.6):** Async-native `std::http::server` over per-core `OsReactor` + `LocalExecutor` shards (`AsyncHandler`, `AsyncWebSocket`, `std::http::client::AsyncClient`), cancel-safe async reads preserving the write half for graceful WebSocket `Close(1001)` (G3.5), and transport-derived per-request `Request.scheme` / `Request.is_secure` (G3.6) are implemented.
 
-Owner: G5.1 (`clynx-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6, G5.1). Builds directly on L10 / G5.A ([`async.md`](async.md), calls D1126-D1147) and supersedes the temporary hybrid compromises in [`http-perf.md`](http-perf.md) while keeping its zero-copy, coalesced-write, and sharded QUIC wins. Downstream consumer: `packages/weft` D14 (currently the sole framework consumer).
+Owner: G5.1 (`agni-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6, G5.1). Builds directly on L10 / G5.A ([`async.md`](async.md), calls D1126-D1147) and supersedes the temporary hybrid compromises in [`http-perf.md`](http-perf.md) while keeping its zero-copy, coalesced-write, and sharded QUIC wins. Downstream consumer: `packages/weft` D14 (currently the sole framework consumer).
 
 ## 1. Non-negotiable invariants
 
@@ -20,11 +20,11 @@ Audit of `stdlib/std/http/` and `packages/weft` at `a1039fa80` shows four struct
 
 | Area | Current debt | Evidence |
 | --- | --- | --- |
-| H1 / TLS transport | `ShardCore` handles only keep-alive plaintext H1 polling; active requests, TLS streams, and WS upgrades still hop onto OS worker threads (`ConnWorkerQueue`) or pun `&mut S` through unsafe `RawReadAdapter`/`RawWriteAdapter` vtables. | `stdlib/std/http/server.cx:101-193, 2510-2670` |
-| H2 & RFC 8441 WS | `H2DuplexChannel` bridges `nghttp2` to up to `H2_MAX_WS_WORKERS = 1024` OS threads via `Mutex<H2DuplexInner>` + `rx_cv`/`tx_cv` condvars. | `stdlib/std/http/h2.cx:104-170` |
-| H3 dispatch | `http3::serve_handler_endpoint_with_drain` invokes synchronous `Fn(Request): Response + Share + Transfer` with no per-exchange `Context`; `weft/src/h3.cx` clones the listener `ctx` for every request. | `packages/http3/src/lib.cx:2663-2672`; `packages/weft/src/h3.cx:28-32` |
-| Cancel & half-close (G3.5) | `TcpStream` cancel installs `stream_abort_hook` calling `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`, destroying the write half of H1/TLS WebSockets (`STD_H1_CANCEL_KEEPS_WRITE_HALF = false`). | `stdlib/std/net/tcp.cx:1506-1536`; `packages/weft/tests/m3_ws.cx:1045` |
-| Scheme tracking (G3.6) | `Request` drops `:scheme` and records no TLS flag; mixed `http`/`https` listeners cannot distinguish origins per request. | `stdlib/std/http/message.cx:80-135` |
+| H1 / TLS transport | `ShardCore` handles only keep-alive plaintext H1 polling; active requests, TLS streams, and WS upgrades still hop onto OS worker threads (`ConnWorkerQueue`) or pun `&mut S` through unsafe `RawReadAdapter`/`RawWriteAdapter` vtables. | `stdlib/std/http/server.agni:101-193, 2510-2670` |
+| H2 & RFC 8441 WS | `H2DuplexChannel` bridges `nghttp2` to up to `H2_MAX_WS_WORKERS = 1024` OS threads via `Mutex<H2DuplexInner>` + `rx_cv`/`tx_cv` condvars. | `stdlib/std/http/h2.agni:104-170` |
+| H3 dispatch | `http3::serve_handler_endpoint_with_drain` invokes synchronous `Fn(Request): Response + Share + Transfer` with no per-exchange `Context`; `weft/src/h3.agni` clones the listener `ctx` for every request. | `packages/http3/src/lib.agni:2663-2672`; `packages/weft/src/h3.agni:28-32` |
+| Cancel & half-close (G3.5) | `TcpStream` cancel installs `stream_abort_hook` calling `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`, destroying the write half of H1/TLS WebSockets (`STD_H1_CANCEL_KEEPS_WRITE_HALF = false`). | `stdlib/std/net/tcp.agni:1506-1536`; `packages/weft/tests/m3_ws.agni:1045` |
+| Scheme tracking (G3.6) | `Request` drops `:scheme` and records no TLS flag; mixed `http`/`https` listeners cannot distinguish origins per request. | `stdlib/std/http/message.agni:80-135` |
 
 ## 3. Architecture: per-core shards (`OsReactor` + `LocalExecutor`)
 
@@ -82,7 +82,7 @@ Handler futures are `!Transfer + !Share` so callers can keep request-local borro
 1. **Intended path — `std::task::blocking::Pool`**: CPU-heavy tasks, synchronous SQL drivers, blocking filesystem calls, and DNS resolution (`async_tcp` already migrates DNS here in G5.A A2.8) call `await pool.run(new fn [move ...]() { ... })`. The calling task suspends cleanly on the shard while worker threads execute the `Transfer` closure.
 2. **Safety net — Isolated shard spillover + detached idle migration**: Following the validated Handoff-4 pattern (`busy_seq` / `armed_seq` two-tick preemption guard in `http-perf.md`), a lightweight monitor inspects each shard's `poll_started_at` tick. Because a running `!Transfer + !Share` task frame may hold live `&` / `&mut` borrows into its `ShardCore` (`LocalExecutor`, `OsReactor`, `RequestOpSlab`), **active shard state is never moved or touched from another thread while a poll is in flight**:
    - When a shard stalls in `poll` beyond `limits.handoff_threshold` (default `2 ms`, configurable; two consecutive ticks to defeat host preemption false positives), the monitor marks that shard `draining_handoff`, removes it from accept/inbox routing, and promotes a spare healthy thread carrying its **own** fresh `OsReactor` + `LocalExecutor` + slab.
-   - What migrates across threads is **strictly detached, borrow-free `Transfer` state**: unstarted sockets in the lock-free accept inbox, plus quiescent idle keep-alive connections (`IdleConn { stream, reader, ... }` where no request frame is active and `clear_read_reg()` / `clear_write_reg()` cleared all `OsReactor` registrations; `AsyncTcpStream` and `AsyncTlsStream<AsyncTcpStream>` are already `Transfer` per `async_tls.cx:62-63`).
+   - What migrates across threads is **strictly detached, borrow-free `Transfer` state**: unstarted sockets in the lock-free accept inbox, plus quiescent idle keep-alive connections (`IdleConn { stream, reader, ... }` where no request frame is active and `clear_read_reg()` / `clear_write_reg()` cleared all `OsReactor` registrations; `AsyncTcpStream` and `AsyncTlsStream<AsyncTcpStream>` are already `Transfer` per `async_tls.agni:62-63`).
    - Meanwhile, the stalled thread stays strictly isolated until its blocking `poll` returns: it finishes its already-pinned local frames safely on the same thread (pushing any newly idle keep-alive connections out through `Transfer` migration between polls) and rejoins the spare pool once `live == 0`. Result: zero cross-thread races on `!Share` state and zero head-of-line stalling for healthy or idle connections.
 
 ## 4. Shared sans-IO protocol core
@@ -91,9 +91,9 @@ Protocol parsing, state machines, flow control, header validation, and wire fram
 
 | Module | Sans-IO Core | Drives | Consumers |
 | --- | --- | --- | --- |
-| `std::http::core::h1` | `H1ServerCore`, `H1ClientCore` | `llhttp` (`parser.cx`) zero-copy slice feed + header validation + keep-alive/chunked state + response `IoVec` gather (head + body in one write) | `Server`, `Client`, `AsyncClient` |
+| `std::http::core::h1` | `H1ServerCore`, `H1ClientCore` | `llhttp` (`parser.agni`) zero-copy slice feed + header validation + keep-alive/chunked state + response `IoVec` gather (head + body in one write) | `Server`, `Client`, `AsyncClient` |
 | `std::http::core::h2` | `H2Core` | `nghttp2` session callbacks (`mem_recv2` / `mem_send2` bounded by `H2_FLUSH_CAP = 256 KiB`), window tuning (`>= 1 MiB` stream / `4 MiB` conn), per-stream Rx/Tx byte rings | `Server`, `Client`, `AsyncClient` |
-| `std::http::core::ws` | `WsConnCore` | RFC 6455 frame codec (`websocket/frame.cx`), incremental UTF-8 (`Utf8IncrementalChecker`), handshake (`websocket/handshake.cx`), RFC 8441 Extended `CONNECT` over H2 byte streams | `AsyncWebSocket` (server + client), sync `WebSocket` (`Client`) |
+| `std::http::core::ws` | `WsConnCore` | RFC 6455 frame codec (`websocket/frame.agni`), incremental UTF-8 (`Utf8IncrementalChecker`), handshake (`websocket/handshake.agni`), RFC 8441 Extended `CONNECT` over H2 byte streams | `AsyncWebSocket` (server + client), sync `WebSocket` (`Client`) |
 | `packages/http3` | `H3Core` | `ngtcp2` / `quic::Engine`, QPACK Huffman, `FLAG_MORE` stream packing, bounded frame limits, `GOAWAY` | `Server` H3 endpoint, `H3Client` (sync + async) |
 
 ### How transport loops drive a sans-IO core
@@ -111,7 +111,7 @@ Every transport task runs a single-task cooperative I/O pump over its byte strea
 
 ### 5.1 G3.6: Per-request `scheme` and `is_secure` on `Request`
 
-Currently `std::http::message::Request` omits scheme and TLS origin, breaking RFC 6454 origin comparison in `weft/src/ws.cx` when HTTP and HTTPS listeners coexist. Add to `Request` (`stdlib/std/http/message.cx`):
+Currently `std::http::message::Request` omits scheme and TLS origin, breaking RFC 6454 origin comparison in `weft/src/ws.agni` when HTTP and HTTPS listeners coexist. Add to `Request` (`stdlib/std/http/message.agni`):
 
 ```crux
 pub enum Scheme: u8 impl Copy, Eq {
@@ -145,7 +145,7 @@ pub struct Request {
 Per G5.A D1129 (`docs/architecture/async.md`), std async leaves observe the ambient `task::Scope` carried on `Cx` (`cx.check()`, `cx.reason()`, `cx.is_cancelled()`, `cx.deadline()`) without needing explicit `&Context` parameters everywhere, **and** per G5.1, `Exchange` explicitly retains `ctx: Context` (`std::context::Context`) so:
 1. Context hierarchies form one cancellation tree:
    `server_ctx` (graceful drain) -> `conn_ctx` (socket EOF / H2 GOAWAY / peer reset) -> `req_ctx` (per-request timeout / H2 `RST_STREAM` / server drain deadline).
-2. Before polling `H.handle(&mut ex)`, the shard links `req_ctx` into the task's `task::Scope` via `std::task::scope::from_context(&ex.ctx)` (`stdlib/std/task/scope.cx:95`), so ambient `cx.check()` / `cx.reason()` and explicit `ex.context()` observe the exact same cancellation tree (replacing `weft`'s old `dispatch_with_context` workaround and superseding A0 #1).
+2. Before polling `H.handle(&mut ex)`, the shard links `req_ctx` into the task's `task::Scope` via `std::task::scope::from_context(&ex.ctx)` (`stdlib/std/task/scope.agni:95`), so ambient `cx.check()` / `cx.reason()` and explicit `ex.context()` observe the exact same cancellation tree (replacing `weft`'s old `dispatch_with_context` workaround and superseding A0 #1).
 3. `Exchange.from_parts(req, body, ctx)` / `Exchange.into_parts(self)` continue working cleanly for in-memory tests and custom dispatchers, while `Exchange` becomes an async-capable ref/owned handle tied to the shard stream slot:
 
 ```crux
@@ -169,7 +169,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
   - Applies `max_body_bytes`, `body_read_timeout`, and per-stream flow control (`H2` `WINDOW_UPDATE` consumed accounting / `H3` stream credit) automatically as bytes are read by the handler, preventing unconsumed-body memory DoS.
   - Dropping `AsyncBodyReader` unread drains up to a bounded small discard threshold (for H1 keep-alive connection reuse) or closes/resets the stream cleanly.
 - **Response body (`ResponseBody` / `AsyncBodyWriter impl AsyncWrite`)**:
-  - Replace synchronous `ChunkProducer` / `ChunkPoll` polling (`message.cx:298-311`) with async streaming over L10.10 `FnOnce` + `Operation` bounds (no `AsyncFnOnce`):
+  - Replace synchronous `ChunkProducer` / `ChunkPoll` polling (`message.agni:298-311`) with async streaming over L10.10 `FnOnce` + `Operation` bounds (no `AsyncFnOnce`):
     ```crux
     pub fn Response.stream_with<F: FnOnce(&mut AsyncBodyWriter): O + Transfer, ref O: task::Operation>(
         status: Status,
@@ -226,22 +226,22 @@ pub async fn SyncHandler.handle(self: &Self, ex: &mut Exchange): Response {
 ## 7. G3.5: Cancel-safe reads & half-close preservation
 
 ### Root cause today
-`std::net::tcp::stream_abort_hook` (`stdlib/std/net/tcp.cx:1506-1536`) binds to `TcpStream` via `ctx.hook_raw`. When `ctx` cancels (e.g., server shutdown or idle read timeout), the hook executes:
+`std::net::tcp::stream_abort_hook` (`stdlib/std/net/tcp.agni:1506-1536`) binds to `TcpStream` via `ctx.hook_raw`. When `ctx` cancels (e.g., server shutdown or idle read timeout), the hook executes:
 - Windows: `CancelIoEx(sock, null)` + `wsa_shutdown(sock, 2)` (`SD_BOTH`)
 - Linux / macOS: `sys_shutdown(fd, 2)` (`SHUT_RDWR`)
 
-Closing `SD_BOTH` / `SHUT_RDWR` tears down the TCP write half synchronously inside the cancel hook. An upgraded H1 WebSocket handler waking from `.cancelled` cannot write a `Close(1001)` frame; the peer receives `EOF` instead (`STD_H1_CANCEL_KEEPS_WRITE_HALF = false` in `packages/weft/tests/m3_ws.cx:1045`).
+Closing `SD_BOTH` / `SHUT_RDWR` tears down the TCP write half synchronously inside the cancel hook. An upgraded H1 WebSocket handler waking from `.cancelled` cannot write a `Close(1001)` frame; the peer receives `EOF` instead (`STD_H1_CANCEL_KEEPS_WRITE_HALF = false` in `packages/weft/tests/m3_ws.agni:1045`).
 
 ### G5.1 fix (transport + leaf contract)
 1. **Non-destructive readiness cancel (`AsyncTcpStream`, `AsyncTlsStream`)**:
    - Async streams never attach `stream_abort_hook` (`SD_BOTH`) to `AsyncReadOp`.
-   - `AsyncTcpStream.poll_read` checks ambient cancellation (`cx.check()`) and, on `would_block`, calls `cx.register_socket(sock, task::SOCKET_READABLE)` (`stdlib/std/net/async_tcp.cx:370`), storing the returned `Registration` in `self.read_reg`. When cancelled, `AsyncReadOp` drops (`drop fn AsyncReadOp`), invoking `stream.clear_read_watch()` (`self.read_reg = null`) and waking/returning `IoError { kind: .cancelled }` **without mutating socket shutdown flags or TLS cipher state**.
+   - `AsyncTcpStream.poll_read` checks ambient cancellation (`cx.check()`) and, on `would_block`, calls `cx.register_socket(sock, task::SOCKET_READABLE)` (`stdlib/std/net/async_tcp.agni:370`), storing the returned `Registration` in `self.read_reg`. When cancelled, `AsyncReadOp` drops (`drop fn AsyncReadOp`), invoking `stream.clear_read_watch()` (`self.read_reg = null`) and waking/returning `IoError { kind: .cancelled }` **without mutating socket shutdown flags or TLS cipher state**.
    - **Important TLS invariant**: `AsyncTlsStream.poll_read` may need temporary socket writes during TLS handshake/rekey, and `poll_write` may need temporary socket reads during TLS 1.2 renegotiation (already disabled for HTTP security; TLS 1.3 post-handshake uses unidirectional KeyUpdate/NewSessionTicket). Keeping the socket write half open when `AsyncReadOp` cancels ensures outbound TLS records (`AsyncTlsStream.poll_write` + `close_notify`) remain completely valid and ordered on the shard.
 2. **Upgraded WebSocket shutdown sequence**:
    - Server shutdown cancels `ws_read_scope` (or `conn_ctx` -> bridged `Scope`), waking `ws.recv()` immediately via `cx.check()`.
    - The write half (`AsyncWrite`) stays open. Handler code (or `defer await task::shield_for(close_grace, ...)` on task exit) writes WebSocket `Close(1001)` under a shielded `close_grace` window (e.g. `2 s`), flushes TLS/TCP, and cleanly shuts down `.write`.
    - Only after `close_grace` expires (or `Drain` hard timeout hits) does the shard close the underlying socket fd/`SOCKET`.
-3. **Verification flip**: Once landed, flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true` in `packages/weft/tests/m3_ws.cx:1045` so H1 plain, H1 TLS, H2, and H3 upgraded WebSockets all satisfy the identical `Close(1001)` + peer-close-before-deadline assertions.
+3. **Verification flip**: Once landed, flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true` in `packages/weft/tests/m3_ws.agni:1045` so H1 plain, H1 TLS, H2, and H3 upgraded WebSockets all satisfy the identical `Close(1001)` + peer-close-before-deadline assertions.
 
 ## 8. Graceful shutdown drain state machine
 
@@ -266,7 +266,7 @@ Closing `SD_BOTH` / `SHUT_RDWR` tears down the TCP write half synchronously insi
                                                        join shards & blocking Pool
 ```
 
-- All shard loops return deterministically only when `live == 0` or `drain_timeout` elapses and sockets/pools have joined. Zero orphaned worker threads (`ThreadSanitizer` + `shutdown_latency.cx` clean).
+- All shard loops return deterministically only when `live == 0` or `drain_timeout` elapses and sockets/pools have joined. Zero orphaned worker threads (`ThreadSanitizer` + `shutdown_latency.agni` clean).
 
 ## 9. `std::http::client::AsyncClient` (paired with blocking `Client`)
 
@@ -285,16 +285,16 @@ Both clients drive the exact same sans-IO `std::http::core::{h1, h2, ws}` + `htt
 
 `packages/weft` is the only consumer; breaking legacy server glue cleanly removes existing workarounds:
 
-1. **`packages/weft/src/host.cx`**: Replace synchronous multi-thread `serve_*` dispatchers across `.http`, `.https`, `.https_reloadable`, and `.h3` listeners with one async shard host (`http::serve` + `http3` endpoint sharing `LocalExecutor`/`OsReactor` shards and `ReloadableTls`).
-2. **`packages/weft/src/h3.cx`**: Delete `serve_endpoint_with_drain`'s synchronous `fn(Request): Response` + `ctx.clone()` wrapper (`// std's HTTP/3 handler has no per-exchange Context`). `packages/http3` adopts `http::AsyncHandler` directly so H3 requests receive per-stream `Exchange` with per-request cancellation `Context`.
-3. **`packages/weft/src/router.cx` & `middleware.cx` & `di.cx`**: `App.handle(&self, ex: &mut Exchange): Response` becomes `async fn` implementing `http::AsyncHandler`. Middleware chains await downstream handlers directly without boxing or thread hops; DI `ServiceScope` lives across `await` naturally inside pinned request frames.
-4. **`packages/weft/src/ws.cx`**: Rewrite `WsSession` around `AsyncWebSocket`; delete `UpgradeCallback` / `UpgradeStream` adapter glue and H1 half-close warnings.
-5. **`packages/weft/src/auth.cx` / `ws.cx` (G3.6)** & **`tests/m3_ws.cx` (G3.5)**: Switch WS same-origin tuple check from listener-global heuristic to `req.scheme` / `req.is_secure`; flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`.
+1. **`packages/weft/src/host.agni`**: Replace synchronous multi-thread `serve_*` dispatchers across `.http`, `.https`, `.https_reloadable`, and `.h3` listeners with one async shard host (`http::serve` + `http3` endpoint sharing `LocalExecutor`/`OsReactor` shards and `ReloadableTls`).
+2. **`packages/weft/src/h3.agni`**: Delete `serve_endpoint_with_drain`'s synchronous `fn(Request): Response` + `ctx.clone()` wrapper (`// std's HTTP/3 handler has no per-exchange Context`). `packages/http3` adopts `http::AsyncHandler` directly so H3 requests receive per-stream `Exchange` with per-request cancellation `Context`.
+3. **`packages/weft/src/router.agni` & `middleware.agni` & `di.agni`**: `App.handle(&self, ex: &mut Exchange): Response` becomes `async fn` implementing `http::AsyncHandler`. Middleware chains await downstream handlers directly without boxing or thread hops; DI `ServiceScope` lives across `await` naturally inside pinned request frames.
+4. **`packages/weft/src/ws.agni`**: Rewrite `WsSession` around `AsyncWebSocket`; delete `UpgradeCallback` / `UpgradeStream` adapter glue and H1 half-close warnings.
+5. **`packages/weft/src/auth.agni` / `ws.agni` (G3.6)** & **`tests/m3_ws.agni` (G3.5)**: Switch WS same-origin tuple check from listener-global heuristic to `req.scheme` / `req.is_secure`; flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`.
 
 ## 11. Implementation phases & file map
 
 ### Phase breakdown
-1. **P1 — Sans-IO cores & G3.6**: Add `Request.{scheme, is_secure}` (`stdlib/std/http/message.cx`). Extract `std::http::core::{h1, h2, ws}` out of `server.cx`, `h2.cx`, `parser.cx`, `websocket/`. Keep existing blocking `Client` wired to `core` first (regression test gate).
+1. **P1 — Sans-IO cores & G3.6**: Add `Request.{scheme, is_secure}` (`stdlib/std/http/message.agni`). Extract `std::http::core::{h1, h2, ws}` out of `server.agni`, `h2.agni`, `parser.agni`, `websocket/`. Keep existing blocking `Client` wired to `core` first (regression test gate).
 2. **P2 — Shard loop + `AsyncHandler` + H1 plain/TLS**: Build `ShardCore` (`OsReactor` + `LocalExecutor` + `RequestOpSlab` + `blocking::Pool` + handoff monitor), async `Exchange` / `AsyncBodyReader` / `AsyncBodyWriter`, `Server`, and H1/TLS connection tasks. Run G3.5 `AsyncReadOp` cancel-safety tests.
 3. **P3 — H2 + WebSocket (`RFC 6455` + `RFC 8441`)**: Wire `H2Core` onto shard-local stream slots (delete `H2DuplexChannel` + `H2_MAX_WS_WORKERS`), ship `AsyncWebSocket` + `ex.upgrade_ws`, delete sync server transport & `RawReadAdapter`/`RawWriteAdapter`.
 4. **P4 — `AsyncClient` + HTTP/3 convergence**: Add `std::http::client::AsyncClient` sharing `core::{h1, h2, ws}`. Migrate `packages/http3` `serve_*` onto `std::http::server::AsyncHandler` + shard `LocalExecutor`/`OsReactor` (retiring custom `pump_once`).
@@ -314,12 +314,12 @@ Every test in `tests/std_os/http/` must pass on **both Linux and Windows** (plus
 
 | Group | Existing files to port / verify | Key assertions |
 | --- | --- | --- |
-| H1 shards, raw & limits | `h1_shards.cx`, `server_raw.cx`, `slowloris.cx`, `tls_input_ready.cx`, `tls_slowloris.cx`, `https_hardening.cx` | Slowloris idle header/body deadlines via timer heap (no 63-handle cap); slow-runner shard handoff fires only on true poll stall; TLS SNI & reload clean |
-| Streaming & multipart | `stream_pending.cx`, `streaming_multipart.cx`, `into_parts_ctx.cx`, `compress.cx`, `cookies.cx` | Async `AsyncBodyReader` / `AsyncBodyWriter` backpressure with slow consumer; `Exchange.{context, into_parts}`; `Request.{scheme, is_secure}` (new G3.6 cases) |
-| H2 & flow control | `h2_reset_drain.cx` | Concurrent slow + fast streams without batch starvation; `RST_STREAM` mid-bulk-send cancels stream task cleanly; `GOAWAY` drain |
-| H3 / QUIC | `h3_goaway.cx`, `h3_limits.cx`, `h3_shards.cx`, `h3_trailers.cx`, `h3_truncated.cx` | Async H3 `Exchange` carries per-stream `Context`; `GOAWAY` two-phase drain; shard handoff + CID routing |
-| WebSocket & G3.5 | `ws_cancel.cx`, `ws_frame.cx`, `ws_handshake.cx`, `ws_loopback.cx`, `ws_tls_h2.cx` | Cancel-safe `ws.recv()` preserves write half on H1 plain, H1 TLS, and H2 RFC 8441; `Close(1001)` received before client deadline (`weft/tests/m3_ws.cx` `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`) |
-| Client & shutdown | `client_cancel.cx`, `shutdown_latency.cx`, `poller.cx` | Blocking `Client` + `AsyncClient` parity; cancel wakes client await in <= 1 poll; shutdown latency within grace |
+| H1 shards, raw & limits | `h1_shards.agni`, `server_raw.agni`, `slowloris.agni`, `tls_input_ready.agni`, `tls_slowloris.agni`, `https_hardening.agni` | Slowloris idle header/body deadlines via timer heap (no 63-handle cap); slow-runner shard handoff fires only on true poll stall; TLS SNI & reload clean |
+| Streaming & multipart | `stream_pending.agni`, `streaming_multipart.agni`, `into_parts_ctx.agni`, `compress.agni`, `cookies.agni` | Async `AsyncBodyReader` / `AsyncBodyWriter` backpressure with slow consumer; `Exchange.{context, into_parts}`; `Request.{scheme, is_secure}` (new G3.6 cases) |
+| H2 & flow control | `h2_reset_drain.agni` | Concurrent slow + fast streams without batch starvation; `RST_STREAM` mid-bulk-send cancels stream task cleanly; `GOAWAY` drain |
+| H3 / QUIC | `h3_goaway.agni`, `h3_limits.agni`, `h3_shards.agni`, `h3_trailers.agni`, `h3_truncated.agni` | Async H3 `Exchange` carries per-stream `Context`; `GOAWAY` two-phase drain; shard handoff + CID routing |
+| WebSocket & G3.5 | `ws_cancel.agni`, `ws_frame.agni`, `ws_handshake.agni`, `ws_loopback.agni`, `ws_tls_h2.agni` | Cancel-safe `ws.recv()` preserves write half on H1 plain, H1 TLS, and H2 RFC 8441; `Close(1001)` received before client deadline (`weft/tests/m3_ws.agni` `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`) |
+| Client & shutdown | `client_cancel.agni`, `shutdown_latency.agni`, `poller.agni` | Blocking `Client` + `AsyncClient` parity; cancel wakes client await in <= 1 poll; shutdown latency within grace |
 
 ### 12.2 Quiet-window benchmark gate (`benchmarks/http/run.py`)
 

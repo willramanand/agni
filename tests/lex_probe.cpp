@@ -178,7 +178,7 @@ int dump_roles(crux::Source& source) {
 int main(int argc, char** argv) try {
     const bool roles = argc == 3 && std::string_view(argv[1]) == "--roles";
     if (argc != 2 && !roles) {
-        std::fprintf(stderr, "usage: crux-lex-probe [--roles] <file.cx>\n");
+        std::fprintf(stderr, "usage: crux-lex-probe [--roles] <file.agni>\n");
         return 2;
     }
     const char* file = argv[argc - 1];

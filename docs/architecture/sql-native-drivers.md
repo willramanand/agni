@@ -26,7 +26,7 @@ Promise). No GPL / LGPL source read (libmysqlclient, FreeTDS).
 Open call (default own code): wrap libpq / libmariadb / FreeTDS -> rejected: blocking-only, own buffers kill
 zero-copy ColReader, GPL / LGPL, 3 more vendored C libs.
 
-**A2 Sans-IO cores.** `pg/proto.cx`, `mysql/proto.cx`, `tds/proto.cx`: pure state machines,
+**A2 Sans-IO cores.** `pg/proto.agni`, `mysql/proto.agni`, `tds/proto.agni`: pure state machines,
 `feed(bytes) -> events` (row, done, error, auth step, notify), writers append to an out buffer. No sockets
 inside -> sync shell, async shell, fuzzers, scripted-server tests drive one core.
 
@@ -35,8 +35,8 @@ deadline + cross-thread interrupt); `?` placeholder lexer; LRU statement cache; 
 (cleansed on drop); `WireRows` (ColReader over receive buffer); cancel plumbing.
 
 **A4 Zero copy.** Cells read in place from receive buffer through ColReader (like SQLite `StmtCells`);
-`next_as<T>` -> `decode_reader_row` (`value.cx:1544`). Params encoded straight into the request through
-ParamSink (`value.cx:728`), no `SqlParam` copy (ODBC copies: `args_to_params`, `conn.cx:267`).
+`next_as<T>` -> `decode_reader_row` (`value.agni:1544`). Params encoded straight into the request through
+ParamSink (`value.agni:728`), no `SqlParam` copy (ODBC copies: `args_to_params`, `conn.agni:267`).
 
 **A5 Uniform cancel / timeout.** Owner thread blocks in `Wait`; `SqlCancel` or the deadline wakes it, the
 owner runs the protocol action (PG CancelRequest on a new conn, MySQL `KILL QUERY` on a side conn, TDS
@@ -48,42 +48,42 @@ libssl. Size test per driver. (SQLite linked into every std::sql binary = R13, s
 
 ### Seams (feat/odbc-proof)
 
-- `conn.cx:41` `enum Backend {sqlite, odbc}` -> + `wire { conn: WireConn }`; `WireConn` (`wire/conn.cx`) =
-  type-erased owner (heap block + `WireDriver` vtable + release thunk, `wire/boxed.cx`), not `enum {pg, mysql,
+- `conn.agni:41` `enum Backend {sqlite, odbc}` -> + `wire { conn: WireConn }`; `WireConn` (`wire/conn.agni`) =
+  type-erased owner (heap block + `WireDriver` vtable + release thunk, `wire/boxed.agni`), not `enum {pg, mysql,
   tds}`: an enum would name every driver -> each Connection method's wire arm would link all three (A6
   breach). `WireConn.driver(): &mut WireDriver` (pub(std) interface); every Connection method dispatches
-  through it (`WireStmt` / `WireRows` / `WireRowRef` in `wire/conn.cx`).
-- `conn.cx:1068` / `:1073` / `:1093` StmtBackend / RowsBackend / RowRefBackend -> + `wire` arm each.
-- `conn.cx:105` `connect_odbc` -> + `Connection.connect(url)` (`postgres[ql]://`, `mysql://`, `sqlserver://`)
+  through it (`WireStmt` / `WireRows` / `WireRowRef` in `wire/conn.agni`).
+- `conn.agni:1068` / `:1073` / `:1093` StmtBackend / RowsBackend / RowRefBackend -> + `wire` arm each.
+- `conn.agni:105` `connect_odbc` -> + `Connection.connect(url)` (`postgres[ql]://`, `mysql://`, `sqlserver://`)
   + typed `connect_pg(&PgConfig)` / `connect_mysql` / `connect_tds`; driver extras via
   `Connection.as_pg(): &mut PgConn?` (as_mysql / as_tds).
-- `conn.cx:214` `reset_for_reuse` -> driver tx state (PG ReadyForQuery I/T/E, MySQL SERVER_STATUS_IN_TRANS,
+- `conn.agni:214` `reset_for_reuse` -> driver tx state (PG ReadyForQuery I/T/E, MySQL SERVER_STATUS_IN_TRANS,
   TDS tx descriptor); rollback if open, keep statement cache (TDS: dropped, see pool session reset note).
-- `value.cx:605` COL_* + `:615` ColReader -> + COL_BOOL / DATE / TIME / TIMESTAMP / DECIMAL / UUID + typed
+- `value.agni:605` COL_* + `:615` ColReader -> + COL_BOOL / DATE / TIME / TIMESTAMP / DECIMAL / UUID + typed
   getters (default impls; SQLite never yields them). `SqlCol.to_value` renders typed cells as canonical text =
   same `SqlValue` ODBC yields -> conformance identical; `from_col` overrides (bool, Date, Time, Timestamp,
   Decimal, Uuid) read binary directly.
-- `value.cx:728` ParamSink -> native impl; + typed methods (date / time / ts / decimal / uuid, default ->
+- `value.agni:728` ParamSink -> native impl; + typed methods (date / time / ts / decimal / uuid, default ->
   `param_copied`).
-- `pool.cx:50` PoolBackend -> `wire { connector: WireConnector }` for sync `Pool.connect(url, cfg)`,
+- `pool.agni:50` PoolBackend -> `wire { connector: WireConnector }` for sync `Pool.connect(url, cfg)`,
   plus `async_boxed { connector: OpaqueAsyncConnector, sync_connector: WireConnector? }` used by
   `Pool.connect_async(url, cfg)` and typed `Pool.connect_{pg,mysql,tds}_async` + `Pool.acquire_async()`
-  so typed async pools enforce strict A6 driver isolation; `pool.cx` reset clears controls on dirty leases.
-- `control.cx:31` ControlTarget -> + `wire_wait` (wait context address) + `wire_wake` (`WireWakeFn`);
+  so typed async pools enforce strict A6 driver isolation; `pool.agni` reset clears controls on dirty leases.
+- `control.agni:31` ControlTarget -> + `wire_wait` (wait context address) + `wire_wake` (`WireWakeFn`);
   `begin_wire_call` / `end_wire_call` bracket a blocking call; cancel = `cancel_sent` flag + wake; the owner
   runs the protocol cancel (A5). `timeout_limit_ns()` reads the limit.
-- `wire/transport.cx` `Transport { tcp { TcpStream }, stream { StreamBox } }`: stream arm = erased
+- `wire/transport.agni` `Transport { tcp { TcpStream }, stream { StreamBox } }`: stream arm = erased
   `WireStream` owner (vtable = the fn table) set by its constructor (TLS in N0.4 / P1.3) -> no TLS symbol unless built.
 - Test double: `std::sql::testing.FakeServer` (public, like `std::memory::testing`; not re-exported from
-  `sql.cx`): scripted in-memory `WireDriver` (exec / query / error / block scripts, request log) whose requests
+  `sql.agni`): scripted in-memory `WireDriver` (exec / query / error / block scripts, request log) whose requests
   cross `Transport.stream` over an in-memory pipe. Real `Connection` / `Pool` on the wire backend.
   `Connection.connect(url)` until the drivers land: known schemes -> `driver_unavailable` ("not built yet; use
   connect_odbc"), other -> `invalid_argument`.
-- `error.cx:13` SqlErrorKind + `server_error` (sqlstate / code / detail), `protocol_error` (malformed,
-  oversized, out-of-state server data; conn broken), `io_error` (socket / TLS / DNS). `error.cx:79` SqlCause +
-  `auth_failed` (PG 28P01 / 28000, MySQL 1045, TDS 18456). `error.cx:192` `odbc_cause` -> split into
+- `error.agni:13` SqlErrorKind + `server_error` (sqlstate / code / detail), `protocol_error` (malformed,
+  oversized, out-of-state server data; conn broken), `io_error` (socket / TLS / DNS). `error.agni:79` SqlCause +
+  `auth_failed` (PG 28P01 / 28000, MySQL 1045, TDS 18456). `error.agni:192` `odbc_cause` -> split into
   `sqlstate_cause` + `native_cause(dialect, code)`, shared by ODBC + native.
-- `tls.cx:1495` `ClientContext.connect<S>`, `tls.cx:2046` `peer_cert_sha256` -> prereqs N0.3 / N0.4.
+- `tls.agni:1495` `ClientContext.connect<S>`, `tls.agni:2046` `peer_cert_sha256` -> prereqs N0.3 / N0.4.
 
 ### Sync + async
 
@@ -154,7 +154,7 @@ Open call (default separate type): async methods on `Connection` -> rejected, SQ
   type_mismatch for Time), VARCHAR / TEXT / JSON (charset != 63 -> UTF-8 checked text), BLOB / BINARY (63 ->
   bytes), BIT (BIT(1) -> bool), ENUM / SET -> text. Session: collation 255 (utf8mb4_0900_ai_ci), `time_zone='+00:00'`.
 - Stmt cache LRU 64 (server-global `max_prepared_stmt_count`). `insert_returning_id` from OK packet.
-- Multi-results loop bounded by MAX_SKIPPED_RESULTS 4096 (as ODBC `odbc.cx:104`).
+- Multi-results loop bounded by MAX_SKIPPED_RESULTS 4096 (as ODBC `odbc.agni:104`).
 - LOCAL INFILE request -> empty-packet refusal + `invalid_argument` (malicious-server file read).
 - Cancel / timeout: `KILL QUERY <id>` on a side conn (config + `Secret`); 1317 -> cancelled, 3024 -> timeout.
 - Errors: ERR code + `#`sqlstate + msg -> `native_cause`; 2006 / 2013 / 4031 -> broken.
@@ -193,26 +193,26 @@ Open call (default separate type): async methods on `Connection` -> rejected, SQ
 | MD5, SHA-1 (legacy-named) | PG md5, mysql_native | `std::crypto::legacy`; AWS-LC (`EVP_sha1` bound, MD5 via `bind.toml`) |
 | RSA-OAEP public-key encrypt (PEM SPKI) | caching_sha2 / sha256 full auth without TLS | `std::crypto::rsa` (encrypt only) |
 | Unicode NFKC + SASLprep (RFC 3454 / 4013) | SCRAM password prep | `std::string::unicode` + `std::crypto::saslprep` |
-| peer cert DER + signature hash | SCRAM-PLUS tls-server-end-point | `tls.cx` |
-| sans-IO `TlsSession` (feed / take ciphertext; TlsStream rebuilt on it, memory BIOs already there) | TDS 7.x TLS, async shells | `tls.cx` |
+| peer cert DER + signature hash | SCRAM-PLUS tls-server-end-point | `tls.agni` |
+| sans-IO `TlsSession` (feed / take ciphertext; TlsStream rebuilt on it, memory BIOs already there) | TDS 7.x TLS, async shells | `tls.agni` |
 | interruptible `Wait` (ready + deadline + cross-thread wake) | timeout / cancel | `std::net::wait` (poll / WSAPoll + eventfd / socket pair) |
-| connect timeout over all resolved addrs | `connect_timeout` | `tcp.cx:863` `resolve_host` + `tcp.cx:1578` |
+| connect timeout over all resolved addrs | `connect_timeout` | `tcp.agni:863` `resolve_host` + `tcp.agni:1578` |
 | Unix domain sockets | PG / MySQL local socket | `std::net::unix` (P3) |
-| async sockets on reactor | milestone A | `reactor.cx` (63-handle cap) + `poll.cx` Poller (AFD / epoll) |
+| async sockets on reactor | milestone A | `reactor.agni` (63-handle cap) + `poll.agni` Poller (AFD / epoll) |
 
 Have: SHA-256/384/512, HMAC, PBKDF2 (= SCRAM Hi), OS random, `constant_time_eq`, `cleanse`, ALPN, pinning, PEM CA.
 
 ## Format bumps
 
 None. Std-only, no compiler change -> `crux-cache-5` stays; module interface hashes move by content;
-`capabilities` JSON / `crux.lock` untouched. AWS-LC `bind.toml` + regenerated `sys/vendor/awslc.cx` = vendored
+`capabilities` JSON / `crux.lock` untouched. AWS-LC `bind.toml` + regenerated `sys/vendor/awslc.agni` = vendored
 binding, not a stored format. Wire versions negotiated (PG 3.0 / 3.2, TDS 7.4 / 8.0). SqlErrorKind / SqlCause /
 ColReader changes land without compat shims (nothing frozen).
 
 ## Security (server bytes = untrusted)
 
 - Every length / count checked against its cap and the remaining bytes before use; reservation <= 16 MiB hint,
-  growth only by bytes received (ODBC `MAX_RESERVE_HINT` pattern, `odbc.cx:110`). Malformed / out-of-state ->
+  growth only by bytes received (ODBC `MAX_RESERVE_HINT` pattern, `odbc.agni:110`). Malformed / out-of-state ->
   `protocol_error`, conn broken, never panic.
 - Caps (config, defaults): value 1 GiB (PG field max), MySQL packet 64 MiB, columns 1664 PG / 4096 MySQL + TDS,
   ParameterStatus 256, SCRAM iterations 10M, notify 1024 / 1 MiB, auth switches 3, routing hops 1, skipped results 4096.
@@ -225,19 +225,19 @@ ColReader changes land without compat shims (nothing frozen).
 
 | path | role |
 |---|---|
-| `stdlib/std/sql/wire/{boxed,buf,transport,sqltext,cache,url,secret,driver,conn}.cx` | shared layer, `WireDriver`, `WireConn`, `WireRows`, URL registry |
-| `stdlib/std/sql/testing.cx` | `FakeServer` test double (in-memory `WireDriver`) |
-| `stdlib/std/sql/pg/{proto,auth,codec,conn}.cx` | PostgreSQL sync driver, 1D arrays & ranges, binary COPY, `LISTEN`/`NOTIFY`, pipelined `SqlBatch`, Unix sockets |
-| `stdlib/std/sql/mysql/{packet,compress,proto,auth,codec,conn}.cx` | MySQL sync driver, opt-in `zlib`/`zstd` codec box, pipelined `SqlBatch`, chunked `bulk_insert`, Unix sockets |
-| `stdlib/std/sql/tds/{packet,prelogin,login,token,codec,rpc,bulk,ntlm,browser,conn}.cx` | SQL Server TDS 7.4/8.0 sync driver, `BulkLoadBCP`, `[MS-NLMP]` NTLMv2, `FEDAUTH`, SQL Browser |
-| `stdlib/std/sql/{conn,value,types,pool,control,error}.cx`, `sql.cx` | seams above, `Cursor`/`Decimal` fast paths, `SqlBatch`, `bulk_insert<T>`, `Pool.acquire_async`, exports |
-| `stdlib/std/sql/async_sql.cx`, `async_sql/{driver,pg,mysql,tds}.cx` | `AsyncConnection` / `AsyncTx` / `AsyncRows` / `AsyncStatement` + `AsyncPgConn` / `AsyncMySqlConn` / `AsyncTdsConn` |
-| `stdlib/std/crypto/{legacy,rsa,saslprep}.cx`, `stdlib/std/string/unicode.cx` | prereq crypto / Unicode |
-| `stdlib/std/net/{tls,wait,unix,tcp,async_tcp,async_tls}.cx`, `stdlib/std/task/{poll,reactor}.cx` | TlsSession, Wait, unix, connect timeout, async TCP/TLS sockets |
+| `stdlib/std/sql/wire/{boxed,buf,transport,sqltext,cache,url,secret,driver,conn}.agni` | shared layer, `WireDriver`, `WireConn`, `WireRows`, URL registry |
+| `stdlib/std/sql/testing.agni` | `FakeServer` test double (in-memory `WireDriver`) |
+| `stdlib/std/sql/pg/{proto,auth,codec,conn}.agni` | PostgreSQL sync driver, 1D arrays & ranges, binary COPY, `LISTEN`/`NOTIFY`, pipelined `SqlBatch`, Unix sockets |
+| `stdlib/std/sql/mysql/{packet,compress,proto,auth,codec,conn}.agni` | MySQL sync driver, opt-in `zlib`/`zstd` codec box, pipelined `SqlBatch`, chunked `bulk_insert`, Unix sockets |
+| `stdlib/std/sql/tds/{packet,prelogin,login,token,codec,rpc,bulk,ntlm,browser,conn}.agni` | SQL Server TDS 7.4/8.0 sync driver, `BulkLoadBCP`, `[MS-NLMP]` NTLMv2, `FEDAUTH`, SQL Browser |
+| `stdlib/std/sql/{conn,value,types,pool,control,error}.agni`, `sql.agni` | seams above, `Cursor`/`Decimal` fast paths, `SqlBatch`, `bulk_insert<T>`, `Pool.acquire_async`, exports |
+| `stdlib/std/sql/async_sql.agni`, `async_sql/{driver,pg,mysql,tds}.agni` | `AsyncConnection` / `AsyncTx` / `AsyncRows` / `AsyncStatement` + `AsyncPgConn` / `AsyncMySqlConn` / `AsyncTdsConn` |
+| `stdlib/std/crypto/{legacy,rsa,saslprep}.agni`, `stdlib/std/string/unicode.agni` | prereq crypto / Unicode |
+| `stdlib/std/net/{tls,wait,unix,tcp,async_tcp,async_tls}.agni`, `stdlib/std/task/{poll,reactor}.agni` | TlsSession, Wait, unix, connect timeout, async TCP/TLS sockets |
 | `third_party/vendor/aws-lc/bind.toml` | MD5, RSA, X509 sig symbols |
 | `tests/fixtures/sql_wire/*` | per-driver scripted-server tests, codec vectors |
-| `tests/fixtures/sql_conformance/{conformance,diff}.cx` | shared suite (+ native backends), ODBC-vs-native diff |
-| `tests/fuzz/sql_{pg,mysql,tds,sqltext}/main.cx` | `crux fuzz main::parse` targets |
+| `tests/fixtures/sql_conformance/{conformance,diff}.agni` | shared suite (+ native backends), ODBC-vs-native diff |
+| `tests/fuzz/sql_{pg,mysql,tds,sqltext}/main.agni` | `crux fuzz main::parse` targets |
 | `tests/sql_servers/*`, `scripts/sql_servers.py`, `tests/sql_backends.py`, `scripts/sql_wire_tap.py` | TLS certs, auth users, native URLs, corpus recorder |
 | `benchmarks/sql_remote/` (git mv of `sql_odbc`) | ODBC + native + Rust + Go twins |
 
@@ -279,7 +279,7 @@ Gate shorthand: `G` = `python tests/test_compiler.py build/cruxc.exe <tmp> -k <k
 - [x] P2.2 [S] binary codecs listed above. Check: `tests/fixtures/sql_wire/pg_codec` byte vectors (numeric edge cases, +-infinity); live rich_types.
 - [x] P2.3 [S] stmt cache + invalidation retry. Check: unit + live ALTER TABLE between runs + statement-cache case.
 - [x] P2.4 [O] tx / begin_with / reset_for_reuse / timeout / SqlCancel / Pool. Check: full conformance PASS on pg_native.
-- [x] P2.5 [S] `diff.cx` ODBC-vs-native type matrix. Check: `test_std_sql_diff_postgres` / `test_std_sql_diff_mysql` zero row/error diffs live against PostgreSQL & MySQL ODBC drivers (committed fuzz seeds in `tests/fuzz/sql_{pg,mysql}/seeds/`).
+- [x] P2.5 [S] `diff.agni` ODBC-vs-native type matrix. Check: `test_std_sql_diff_postgres` / `test_std_sql_diff_mysql` zero row/error diffs live against PostgreSQL & MySQL ODBC drivers (committed fuzz seeds in `tests/fuzz/sql_{pg,mysql}/seeds/`).
 
 **P3 PG perf + extras** (review at end)
 - [x] P3.1 [O] `git mv` bench -> `sql_remote`; Crux native + tokio-postgres (+ deadpool) + pgx twins; `scan_rich` workload. Check: `run.py --smoke` all impls; baseline recorded.
@@ -302,7 +302,7 @@ Gate shorthand: `G` = `python tests/test_compiler.py build/cruxc.exe <tmp> -k <k
 
 **M2 MySQL full** (review at end)
 - [x] M2.1 [O] binary protocol + ParamSink + codecs + stmt cache. Check: live types / rich_types / large_values / cursor.
-- [x] M2.2 [O] tx / reset / KILL QUERY timeout + cancel / Pool. Check: full conformance + `diff.cx` PASS on mysql_native.
+- [x] M2.2 [O] tx / reset / KILL QUERY timeout + cancel / Pool. Check: full conformance + `diff.agni` PASS on mysql_native.
 - [x] M2.3 [S] async shell (`AsyncMySqlConn` in `std::sql::async_sql`). Check: live async suite + 1000 concurrent queries on one thread + mid-fetch timeout.
 - [x] M2.4 [O] sqlx (+ `mysql` crate) + go-sql-driver/mysql twins; perf pass. Check: `mysql-ab` `scan` `2.402x` / `scan_rich` `1.995x`; `--repeats 5` `scan` `549 ns` (`1.037x` vs `rust_mysql`, `1.118x` vs `go`, `1.539x` vs `rust_sqlx`), `scan_rich` `910 ns` (`1.007x` vs `rust_mysql`).
 - [x] M2.5 [S] compression caps (`compress::enable_zlib` / `enable_zstd(level)` via erased `CompressCodecBox`, `bulk_insert` chunked 100k rows). Check: live compression + A6 `mysql_plain` negative control + `--mysql-compress-ab` (`bulk` `0.697x` zlib / `0.814x` zstd; `scan` stays fastest uncompressed).
@@ -324,27 +324,27 @@ Gate shorthand: `G` = `python tests/test_compiler.py build/cruxc.exe <tmp> -k <k
 - [x] T2.1 [O] RPC `sp_executesql` / `sp_prepare` / `sp_prepexec` (`@Pn`, `i64 -> BIGINT`, `sp_describe_undeclared_parameters` col 3 + NULL cache, `8179`/`586` re-prepare without double-DML) + LRU 64 + ALL_HEADERS. Check: live types / cursor / statement cache.
 - [x] T2.2 [S] remaining codecs + single-byte CP tables (`CP1250`–`CP1258`/`CP874`) + DBCS `CAST` hint + O(N) incremental PLP. Check: `tds_codec_unit`; live rich_types / large_values.
 - [x] T2.3 [O] TM tx (incl. `SNAPSHOT` + deadlock auto-abort) / `ATTENTION` (preserving `cursor_cols` across mid-row drain) / Pool. Check: full conformance `tds_native` + `test_std_sql_diff_mssql` PASS.
-- [x] T2.4 [S] async shell (`AsyncTdsConn` in `std::sql::async_sql/tds.cx` + `Pool.connect_tds_async`). Check: `async_tds_unit` + `async_tds_live` (1,000 concurrent queries on 1 OS thread + mid-fetch timeout) + A6 pool isolation.
+- [x] T2.4 [S] async shell (`AsyncTdsConn` in `std::sql::async_sql/tds.agni` + `Pool.connect_tds_async`). Check: `async_tds_unit` + `async_tds_live` (1,000 concurrent queries on 1 OS thread + mid-fetch timeout) + A6 pool isolation.
 - [x] T2.5 [O] tiberius (`rust_mssql` + `bb8`) twin, `go-mssqldb` exists; perf pass. Check: `mssql-ab` `scan` `1.752x` / `scan_rich` `2.775x`; `--repeats 5` `scan` `942 ns` (`1.642x` vs `rust_mssql`), `scan_rich` `872 ns` (`1.704x` vs `rust_mssql`), `pool_read` `184.24 us` (`1.841x` vs `rust_mssql`).
 - [x] T2.6 [S] BulkLoadBCP `bulk_insert` (CP encoding, 4B `SMALLDATETIME` `:29.998` rounding, legacy LOB framing, `STATUS_IGNORE|STATUS_EOM` abort). Check: live 100k rows; bench `bulk` `2.10 us/row` (`1.023x` vs `rust_mssql`).
 
 **T3 Follow-ups (Completed)**
-- [x] T3.1 Clean-room RFC 1320 `std::crypto::legacy::Md4`, `[MS-NLMP]` NTLMv2 (`tds/ntlm.cx`, §4.2.4 vectors & downgrade rejection), `[MS-TDS]` §2.2.6.4 `FEDAUTH` (`SECURITYTOKEN` + `NONCEOPT` over TLS only), UDP 1434 SQL Browser (`tds/browser.cx`, 1.5s bounded timeout).
+- [x] T3.1 Clean-room RFC 1320 `std::crypto::legacy::Md4`, `[MS-NLMP]` NTLMv2 (`tds/ntlm.agni`, §4.2.4 vectors & downgrade rejection), `[MS-TDS]` §2.2.6.4 `FEDAUTH` (`SECURITYTOKEN` + `NONCEOPT` over TLS only), UDP 1434 SQL Browser (`tds/browser.agni`, 1.5s bounded timeout).
 - [x] T3.2 PostgreSQL 1D arrays & 6 built-in ranges (`bool[]`..`numeric[]`, `int4range`..`tstzrange`, `dims > 1` stream-safe rejection) live PG 17.
 - [x] T3.3 MySQL pipelined `SqlBatch` (`MySqlConn.execute_batch`: `has_buffered_input()`, `stmt_cache` segment pinning, solo barriers + `SERVER_STATUS_IN_TRANS` / `committed_upto_idx`, >4.6 MiB bidirectional TLS/zstd/zlib live tests).
 
 ### Wave 3–5 Security, Optimization, & Benchmark Notes (Audited & Verified)
 
 - **Wave 3 (`P3.6`, `M2.5`, `M2.6`, `T1.1`–`T1.3`, `T2.1`–`T2.3`, `T2.6`)**: Added POSIX/`Win10+` `AF_UNIX` Unix sockets (`std::net::unix` with `EAGAIN` backlog retry, `SOCK_CLOEXEC`/`WSA_FLAG_NO_HANDLE_INHERIT`, and `AuthPolicy.secure_transport`), opt-in A6-erased `CompressCodecBox` (`std::sql::mysql::compress::{enable_zlib,enable_zstd}`, keeping `mysql::conn` free of `compress` imports so debug builds exclude `zstd`/`zlib-ng` notices too; rejected by `async_sql`), MariaDB 11 conformance, and full native sync TDS 7.4/8.0 (7.x in-PRELOGIN `TlsSession`, 8.0 ALPN `tds/8.0`, `?trust-cert-sha256`, `sp_prepare`/`sp_execute` cursor safety, `8179`/`586` re-prepare, `ATTENTION` mid-row safety, O(N) incremental `RowStreamState`, `BulkLoadBCP`).
-- **Wave 4 (`T2.4`, `T3`)**: Added `AsyncTdsConn` (`std::sql::async_sql/tds.cx`) supporting non-blocking 7.x in-PRELOGIN TLS and 8.0 strict ALPN, `Pool.connect_async` & typed `Pool.connect_{pg,mysql,tds}_async` keeping typed async pools mutually A6-isolated (`test_std_sql_async_link_size`), PG 1D arrays/ranges, RFC 1320 `legacy::Md4` + `[MS-NLMP]` NTLMv2 + `FEDAUTH` `SECURITYTOKEN` (strict TLS gating & URL param cleansing) + UDP 1434 SQL Browser, and MySQL pipelined `SqlBatch` (`t3_*`).
+- **Wave 4 (`T2.4`, `T3`)**: Added `AsyncTdsConn` (`std::sql::async_sql/tds.agni`) supporting non-blocking 7.x in-PRELOGIN TLS and 8.0 strict ALPN, `Pool.connect_async` & typed `Pool.connect_{pg,mysql,tds}_async` keeping typed async pools mutually A6-isolated (`test_std_sql_async_link_size`), PG 1D arrays/ranges, RFC 1320 `legacy::Md4` + `[MS-NLMP]` NTLMv2 + `FEDAUTH` `SECURITYTOKEN` (strict TLS gating & URL param cleansing) + UDP 1434 SQL Browser, and MySQL pipelined `SqlBatch` (`t3_*`).
 - **Wave 5 (`P3.2`, `M2.4`, `T2.5`, `A4`, `sql_remote`)**: Implemented `RecvBuf.compact()` (`slice::copy_within`), 64 KiB `io_scratch` read-ahead, lazy call controls + `begin_fetch_controls(cx)` (preserving pre-cancels and arming timeout `Sleep` timers before `poll_read`), `Cursor`/`Decimal.parse` fast path, shared numeric scratch, `QueryOneOp<T>`, `AsyncPooledConn.release` fast path guarded by `busy` + `controls_dirty` reset, and TDS packet/RPC scratch reuse. Refreshed `--repeats 5` and A/B benchmarks in `benchmarks/sql_remote/results/2026-12-08-windows-*.{json,md}` (run with `--quiet-wait-min 0` on a shared busy host as flagged by `host_noisy`; zero checksum mismatches).
 - **Pool session reset (TDS, fix/tds-reset)**: pool return (`Connection.reset_for_reuse`, async release / drop / `reset_conn_box_async`, `TdsConn.reset_for_reuse`) calls `WireDriver` / `AsyncDriver.mark_session_reset` (default no-op) -> TDS sets `needs_reset`; the next `SQLBatch` / `RPC` / `TransactionManager` request sets `STATUS_RESETCONNECTION` on its first packet only (`packet::write_request_bytes`; never PRELOGIN / LOGIN7 / ATTENTION / BULK_LOAD, never inside a tx), no extra round trip (SqlClient model). Flag cleared once the first packet is written (sync) / flushed (async; restored when the request is dropped unsent, both at the pre-send cancel / timeout and whenever `queue_tds_payload` replaces an unflushed request). On send: mirrored `current_db` / `collation` return to login values, reply `ENVCHANGE` applies on top. The reset frees every prepared handle server-side (verified live: `sp_execute 1` -> 8179) -> statement cache dropped on mark, no `sp_unprepare`; the described NULL-parameter type cache drops too (types came from the old session's #temp tables / database). Cost: every borrow re-prepares its statements (`sp_prepexec` instead of `sp_execute`, plus one `sp_describe_undeclared_parameters` per NULL-typed statement) -> pooled point-lookup workloads (`sql_remote` `pool_read` / `concurrent` on MSSQL) pay the prepare on the first statement of each lease; unavoidable with RESETCONNECTION (SqlClient same), not yet measured (A/B vs the 2026-12-08 MSSQL baseline open). Isolation is not reset by the server -> `restore_isolation` path kept. Checks: `tds_conn_unit` / `async_tds_unit` per-packet status asserts, `tds_live` / `async_tds_live` borrower A/B (LOCK_TIMEOUT, #temp, CONTEXT_INFO, SESSION_CONTEXT, USE, isolation after SNAPSHOT). No opt-out knob (D-TR-1). Follow-ups: PG `DISCARD ALL` / MySQL `COM_RESET_CONNECTION` equivalents; per-pool `session_init` SQL; `TxOptions.lock_timeout`.
 
 ## Verification
 
-- Conformance: same `conformance.cx` with backends `pg_native` / `mysql_native` / `tds_native`
+- Conformance: same `conformance.agni` with backends `pg_native` / `mysql_native` / `tds_native`
   (`CRUX_SQL_CONN` = URL); every native case PASS or SKIP with reason, same as ODBC on that server.
-- Differential: `diff.cx` runs one type / edge matrix through ODBC and native on the same server -> rows must match.
+- Differential: `diff.agni` runs one type / edge matrix through ODBC and native on the same server -> rows must match.
 - Scripted-server tests: byte scripts fed into sans-IO cores (downgrade, malformed, oversized, out-of-state,
   INFILE, routing loops); one per mitigation.
 - Fuzz: `crux fuzz main::parse` per core + lexer; seeds = `sql_wire_tap.py` recordings + spec examples;

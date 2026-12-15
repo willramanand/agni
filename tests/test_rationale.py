@@ -33,7 +33,7 @@ class RationaleTest(unittest.TestCase):
             self.assertIn(message, result.stdout)
 
     def test_non_decisions(self):
-        self.write("stdlib/std/math/big/uint.cx", "// D5/D6: add back\n// D8: unnormalize\n")
+        self.write("stdlib/std/math/big/uint.agni", "// D5/D6: add back\n// D8: unnormalize\n")
         self.write("docs/design.md", "D7.6 and LD-012 and a review probe LD-D999\n")
         self.write("src/data.cpp", r'// D0 D011 U+D800 \u{D800} {n:D1000000}')
         self.write("tests/interop_twins/test_c_structs.py", '("D5", "struct", [])')
@@ -76,15 +76,15 @@ class RationaleTest(unittest.TestCase):
         self.write("src/main.cpp", "// example.md and docs/manual/example.md")
         self.write("tests/probe.py", 'fake = "# deleted.md"\n# docs/manual/example.md\n')
         self.write("tests/vectors/case.json", '{"source": "fake.md"}')
-        self.write("src/data.cx", "// https://example.invalid/other.md")
+        self.write("src/data.agni", "// https://example.invalid/other.md")
         self.check()
         self.write("src/main.cpp", "/*\nSee docs/architecture/example.md\n*/")
-        self.write("src/data.cx", "// See deleted.md")
+        self.write("src/data.agni", "// See deleted.md")
         self.write("tests/probe.py", '"""See gone.md"""\n# obsolete.md\n')
         self.write("docs/current.md", "See docs/absent.md")
         self.write("editors/syntax.json", '{"comment":"See former.md"}')
         self.check("src/main.cpp:2: unresolved document docs/architecture/example.md",
-                   "src/data.cx:1: unresolved document deleted.md",
+                   "src/data.agni:1: unresolved document deleted.md",
                    "tests/probe.py:1: unresolved document gone.md",
                    "tests/probe.py:2: unresolved document obsolete.md",
                    "docs/current.md:1: unresolved document docs/absent.md",

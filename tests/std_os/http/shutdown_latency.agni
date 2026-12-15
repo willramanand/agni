@@ -1,0 +1,1288 @@
+// Plain, TLS & HTTP/3 idle server shutdown latency (< 5 ms / < 10 ms median), zero/minimal idle
+// wakeups, Exchange.context() propagation, and deadline-drain spin checks (std-context Step 3.1-3.2).
+// Returns a bitmask of failed cases (0 = all pass).
+module http_shutdown_latency;
+
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::context::{CancelSource, Context};
+import std::env;
+import std::fs;
+import std::http;
+import std::http::h3;
+import std::io;
+import std::net::{addr, quic, tcp, tls, wait};
+import std::process;
+import std::string::{String, StringView};
+import std::sync;
+import std::thread;
+import std::time::{Duration, Instant};
+
+fn scale_pct(): u64 {
+    match env::var_str("CRUX_TEST_SCALE_PCT") {
+        ok(v) => {
+            if let s = &v {
+                match s.view().parse<u64>() {
+                    ok(n) => {
+                        if (n >= 100) {
+                            return n;
+                        }
+                    },
+                    err(_e) => {},
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    return 100;
+}
+
+fn scaled_ms(base: u64): u64 {
+    return (base * scale_pct() + 99) / 100;
+}
+
+fn sort_u64(v: &mut ArrayList<u64>) {
+    var i: usize = 1;
+    while (i < v.len()) {
+        let key = v[i];
+        var j = i;
+        while (j > 0 && v[j - 1] > key) {
+            v[j] = v[j - 1];
+            j -= 1;
+        }
+        v[j] = key;
+        i += 1;
+    }
+}
+
+fn sv_contains(hay: StringView, needle: StringView): bool {
+    let h = hay.bytes();
+    let n = needle.bytes();
+    if (n.len() == 0) {
+        return true;
+    }
+    if (h.len() < n.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i + n.len() <= h.len()) {
+        var matched = true;
+        var j: usize = 0;
+        while (j < n.len()) {
+            if (h[i + j] != n[j]) {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if (matched) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+@target::os("linux")
+fn parse_proc_status_u64(txt: StringView, key: StringView): u64? {
+    let tb = txt.bytes();
+    let kb = key.bytes();
+    var i: usize = 0;
+    while (i + kb.len() <= tb.len()) {
+        let at_line_start = i == 0 || tb[i - 1] == 10;
+        if (at_line_start) {
+            var eq = true;
+            var j: usize = 0;
+            while (j < kb.len()) {
+                if (tb[i + j] != kb[j]) {
+                    eq = false;
+                    break;
+                }
+                j += 1;
+            }
+            if (eq) {
+                var k = i + kb.len();
+                while (k < tb.len() && (tb[k] == 32 || tb[k] == 9 || tb[k] == 58)) {
+                    k += 1;
+                }
+                var val: u64 = 0;
+                var any = false;
+                while (k < tb.len() && tb[k] >= 48 && tb[k] <= 57) {
+                    val = val * 10 + ((tb[k] - 48) as u64);
+                    any = true;
+                    k += 1;
+                }
+                if (any) {
+                    return val;
+                }
+                return null;
+            }
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn new_noop_server(): sync::AtomicShared<http::Server> {
+    var limits = http::ServerLimits.default();
+    limits.read_timeout = Duration.from_secs(2);
+    limits.idle_timeout = Duration.from_secs(2);
+    let srv = http::Server.new(
+        fn(ex: &mut http::Exchange): http::Response {
+            discard move ex;
+            return http::Response.text(200, "ok");
+        }
+    ).with_limits(limits);
+    return sync::AtomicShared.new(move srv);
+}
+
+const PLAIN_DRAIN_SECS: u64 = 2;
+
+// A response confirms the accept loop has started. Read through EOF and drop the probe
+// before settling into the same idle wait on every run.
+fn probe_plain_listener(target: addr::SocketAddr): bool fails io::IoError {
+    let timeout = Duration.from_millis(scaled_ms(2000));
+    var conn = try tcp::TcpStream.connect(&Context.timeout(timeout), target);
+    try conn.set_read_timeout(timeout);
+    try conn.set_write_timeout(timeout);
+    try io::write_all(
+        &mut conn,
+        "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".bytes()
+    );
+    var status: u8[12] = [0; 12];
+    try io::read_exact(&mut conn, &mut status[..]);
+    var buf: u8[256] = [0; 256];
+    while (true) {
+        let n = try conn.read(&mut buf[..]);
+        if (n == 0) {
+            break;
+        }
+    }
+    return ok(String.from_utf8_lossy(&status[..]) == "HTTP/1.1 200");
+}
+
+fn report_plain_io_failure(run: usize, operation: StringView, e: io::IoError): i32 {
+    discard io::println(
+        $"plaintext shutdown run {run} {operation} failed with {e} (OS code {e.code})"
+    );
+    return 1;
+}
+
+// Bit 1: 20 runs of idle plaintext Server.serve_with_drain shutdown, median <= 5 ms scaled.
+fn check_plain_shutdown_latency(): i32 {
+    var samples = ArrayList<u64>.new();
+    var run: usize = 0;
+    while (run < 20) {
+        run += 1;
+        let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+            ok(l) => move l,
+            err(e) => {
+                return report_plain_io_failure(run, "bind", e);
+            },
+        };
+        let target = match listener.local_addr() {
+            ok(a) => a,
+            err(e) => {
+                return report_plain_io_failure(run, "local_addr", e);
+            },
+        };
+        let shared = new_noop_server();
+        let src = CancelSource.new();
+        let ss = shared.clone();
+        let sctx = src.context();
+        let h_srv = thread::start(
+            fn [move ss, move listener, move sctx](): bool {
+                return http::Server.serve_with_drain(
+                    &ss,
+                    &listener,
+                    &sctx,
+                    Duration.from_secs(PLAIN_DRAIN_SECS)
+                );
+            }
+        );
+        match probe_plain_listener(target) {
+            ok(ready) => {
+                if (!ready) {
+                    src.cancel();
+                    discard (move h_srv).join();
+                    discard io::println(
+                        $"plaintext shutdown run {run} readiness expected HTTP 200"
+                    );
+                    return 1;
+                }
+            },
+            err(e) => {
+                src.cancel();
+                discard (move h_srv).join();
+                return report_plain_io_failure(run, "readiness", e);
+            },
+        }
+        // Let the accept loop and all shard/monitor threads settle into idle waits.
+        thread::sleep(Duration.from_millis(20));
+        let t0 = Instant.now();
+        src.cancel();
+        let drained = (move h_srv).join();
+        let us = t0.elapsed().as_micros();
+        if (!drained) {
+            discard io::println(
+                $"plaintext run {run} drain failed ({us} us cancel to join, {PLAIN_DRAIN_SECS} s timeout)"
+            );
+            return 1;
+        }
+        samples.push(us);
+    }
+    sort_u64(&mut samples);
+    let median_us = samples[samples.len() / 2];
+    let limit_us = scaled_ms(5) * 1000;
+    if (median_us > limit_us) {
+        discard io::println(
+            $"plaintext shutdown median {median_us} us exceeds limit {limit_us} us"
+        );
+        return 1;
+    }
+    return 0;
+}
+
+// Bit 2: 10 runs of idle TLS Server.serve_tls_with_drain shutdown, median < 5 ms scaled.
+fn check_tls_shutdown_latency(): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 2;
+        },
+    };
+    let alpns: StringView[1] = ["http/1.1"];
+    let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => {
+            return 2;
+        },
+    };
+    let sctx = match tls::ServerContext.new(move scfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 2;
+        },
+    };
+    let shared_tls = sync::AtomicShared.new(move sctx);
+    var samples = ArrayList<u64>.new();
+    var run: usize = 0;
+    while (run < 10) {
+        run += 1;
+        let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+            ok(l) => move l,
+            err(_) => {
+                return 2;
+            },
+        };
+        let shared = new_noop_server();
+        let src = CancelSource.new();
+        let ss = shared.clone();
+        let stls = shared_tls.clone();
+        let cctx = src.context();
+        let h_srv = thread::start(
+            fn [move ss, move stls, move listener, move cctx](): bool {
+                return http::Server.serve_tls_with_drain(
+                    &ss,
+                    &listener,
+                    &stls,
+                    &cctx,
+                    Duration.from_secs(2)
+                );
+            }
+        );
+        thread::sleep(Duration.from_millis(20));
+        let t0 = Instant.now();
+        src.cancel();
+        let drained = (move h_srv).join();
+        let us = t0.elapsed().as_micros();
+        if (!drained) {
+            return 2;
+        }
+        samples.push(us);
+    }
+    sort_u64(&mut samples);
+    let median_us = samples[samples.len() / 2];
+    if (median_us > scaled_ms(5) * 1000) {
+        return 2;
+    }
+    return 0;
+}
+
+// Bit 4: An idle plaintext server spends minimal CPU / zero timer wakeups while parked for 1 s
+// (agni-packages/docs/architecture/std-context.md §6 3.1 cites 10 s).
+// One second keeps the test quick and still catches 25 ms or 50 ms polling.
+fn check_idle_zero_wakeups(): i32 {
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 4;
+        },
+    };
+    let shared = new_noop_server();
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let sctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move listener, move sctx](): bool {
+            return http::Server.serve_with_drain(
+                &ss,
+                &listener,
+                &sctx,
+                Duration.from_secs(2)
+            );
+        }
+    );
+    // Wait long enough for acceptor, shards, and monitor to enter their OS wait primitives.
+    thread::sleep(Duration.from_millis(50));
+    var st_before_opt: String? = null;
+    @target::os("linux") {
+        st_before_opt = match fs::read_to_string("/proc/self/status") {
+            ok(s) => move s,
+            err(_) => null,
+        };
+    }
+    let cpu_before = process::cpu_time().as_micros();
+    thread::sleep(Duration.from_millis(1000));
+    let cpu_after = process::cpu_time().as_micros();
+    var st_after_opt: String? = null;
+    @target::os("linux") {
+        st_after_opt = match fs::read_to_string("/proc/self/status") {
+            ok(s) => move s,
+            err(_) => null,
+        };
+    }
+    src.cancel();
+    if (!(move h_srv).join()) {
+        return 4;
+    }
+    if (cpu_after >= cpu_before) {
+        let delta_us = cpu_after - cpu_before;
+        if (delta_us > scaled_ms(10) * 1000) {
+            return 4;
+        }
+    }
+    @target::os("linux") {
+        if let sb = &st_before_opt {
+            if let sa = &st_after_opt {
+                if let vb = parse_proc_status_u64(sb.view(), "voluntary_ctxt_switches") {
+                    if let va = parse_proc_status_u64(sa.view(), "voluntary_ctxt_switches") {
+                        // Expect 0 shard/acceptor wakeups (only main thread sleep + rare noise <= 5).
+                        if (va > vb + 5) {
+                            return 4;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+// Bit 8: Exchange.context() is live inside the handler and reports cancellation promptly.
+fn check_exchange_context_cancel(): i32 {
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 8;
+        },
+    };
+    let port = match listener.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 8;
+        },
+    };
+    var limits = http::ServerLimits.default();
+    limits.read_timeout = Duration.from_secs(2);
+    limits.idle_timeout = Duration.from_secs(2);
+    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let ent = entered.clone();
+    let srv = http::Server.new(
+        fn [move ent](ex: &mut http::Exchange): http::Response {
+            let ctx = ex.context();
+            if (!(*ctx).is_cancellable() || (*ctx).is_done()) {
+                discard move ex;
+                return http::Response.text(500, "bad-ctx");
+            }
+            // Block on an idle socket using the handler's Exchange.context().
+            let dummy = match tcp::TcpListener.bind(
+                addr::SocketAddr.v4(127, 0, 0, 1, 0)
+            ) {
+                ok(l) => move l,
+                err(_) => {
+                    discard move ex;
+                    return http::Response.text(500, "bind-err");
+                },
+            };
+            ent.get().store(true);
+            let outcome = match dummy.wait_readable(
+                &(*ctx).with_timeout(Duration.from_secs(2))
+            ) {
+                ok(o) => o,
+                err(_) => {
+                    discard move ex;
+                    return http::Response.text(500, "wait-err");
+                },
+            };
+            discard move dummy;
+            discard move ex;
+            match outcome {
+                .cancelled => {
+                    return http::Response.text(200, "aborted");
+                },
+                _ => {
+                    return http::Response.text(500, "not-cancelled");
+                },
+            }
+        }
+    ).with_limits(limits);
+    let shared = sync::AtomicShared.new(move srv);
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let sctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move listener, move sctx](): bool {
+            return http::Server.serve_with_drain(
+                &ss,
+                &listener,
+                &sctx,
+                Duration.from_secs(2)
+            );
+        }
+    );
+    var conn = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, port)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 8;
+        },
+    };
+    discard conn.set_read_timeout(Duration.from_secs(2));
+    discard io::write_all(
+        &mut conn,
+        "GET /wait HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".bytes()
+    );
+    let wait_t0 = Instant.now();
+    while (!entered.get().load() && wait_t0.elapsed().as_millis() < 2000) {
+        thread::sleep(Duration.from_millis(1));
+    }
+    if (!entered.get().load()) {
+        src.cancel();
+        discard move conn;
+        discard (move h_srv).join();
+        return 8;
+    }
+    let t0 = Instant.now();
+    src.cancel();
+    var buf: u8[512] = [0; 512];
+    var got = String.new();
+    while (t0.elapsed().as_millis() < 2000) {
+        match conn.read(&mut buf[..]) {
+            ok(n) => {
+                if (n == 0) {
+                    break;
+                }
+                got.push_str(String.from_utf8_lossy((&buf)[0..n]).view());
+                if (sv_contains(got.view(), "aborted")) {
+                    break;
+                }
+            },
+            err(_) => {
+                break;
+            },
+        }
+    }
+    discard move conn;
+    let drained = (move h_srv).join();
+    if (!drained || !sv_contains(got.view(), "HTTP/1.1 200") || !sv_contains(
+        got.view(),
+        "aborted"
+    )) {
+        return 8;
+    }
+    return 0;
+}
+
+const DEADLINE_DRAIN_MS: u64 = 300;
+
+fn report_deadline_io_failure(operation: StringView, e: io::IoError): i32 {
+    discard io::println($"deadline drain {operation} failed with {e} (OS code {e.code})");
+    return 16;
+}
+
+// Bit 16: Graceful drain after an expired Context.timeout with an open non-idle connection must
+// not busy-spin poller.wait(..., 0) in shard_drive.
+fn check_deadline_drain_no_spin(): i32 {
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(e) => {
+            return report_deadline_io_failure("bind", e);
+        },
+    };
+    let port = match listener.local_addr() {
+        ok(a) => a.port,
+        err(e) => {
+            return report_deadline_io_failure("local_addr", e);
+        },
+    };
+    var conn = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, port)
+    ) {
+        ok(c) => move c,
+        err(e) => {
+            return report_deadline_io_failure("connect", e);
+        },
+    };
+    // Queue a complete request and the incomplete head together before the deadline starts.
+    // The first handler proves the connection was live while the server context was open.
+    match io::write_all(
+        &mut conn,
+        "GET /ready HTTP/1.1\r\nHost: x\r\n\r\nGET /slow HTTP/1.1\r\nHost: x\r\n".bytes()
+    ) {
+        ok() => {},
+        err(e) => {
+            return report_deadline_io_failure("write", e);
+        },
+    }
+    // One shard suffices for one connection. Avoid starting one per CPU inside the 40 ms budget.
+    var limits = http::ServerLimits.default();
+    limits.workers = 1;
+    limits.read_timeout = Duration.from_secs(2);
+    limits.idle_timeout = Duration.from_secs(2);
+    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let ent = entered.clone();
+    let srv = http::Server.new(
+        fn [move ent](ex: &mut http::Exchange): http::Response {
+            ent.get().store(!ex.context().is_done());
+            return http::Response.text(200, "ok");
+        }
+    ).with_limits(limits);
+    let ss = sync::AtomicShared.new(move srv);
+    let h_srv = thread::start(
+        fn [move ss, move listener](): bool {
+            let sctx = Context.timeout(Duration.from_millis(40));
+            return http::Server.serve_with_drain(
+                &ss,
+                &listener,
+                &sctx,
+                Duration.from_millis(DEADLINE_DRAIN_MS)
+            );
+        }
+    );
+    thread::sleep(Duration.from_millis(60));
+    let cpu_before = process::cpu_time().as_micros();
+    let drained = (move h_srv).join();
+    let cpu_after = process::cpu_time().as_micros();
+    discard move conn;
+    if (!entered.get().load()) {
+        discard io::println("deadline drain setup missed the 40 ms server deadline");
+        return 16;
+    }
+    if (drained) {
+        discard io::println(
+            $"deadline drain returned true with a partial request (timeout {DEADLINE_DRAIN_MS} ms)"
+        );
+        return 16;
+    }
+    if (cpu_after >= cpu_before) {
+        let delta_us = cpu_after - cpu_before;
+        let limit_us = scaled_ms(40) * 1000;
+        if (delta_us > limit_us) {
+            discard io::println(
+                $"deadline drain CPU time {delta_us} us exceeds limit {limit_us} us"
+            );
+            return 16;
+        }
+    }
+    return 0;
+}
+
+// Bit 32: An idle connected HTTP/1.1 keep-alive client is swept promptly on cancel.
+fn check_connected_h1_cancel(): i32 {
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 32;
+        },
+    };
+    let port = match listener.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 32;
+        },
+    };
+    let shared = new_noop_server();
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let sctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move listener, move sctx](): bool {
+            return http::Server.serve_with_drain(
+                &ss,
+                &listener,
+                &sctx,
+                Duration.from_secs(2)
+            );
+        }
+    );
+    var conn = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, port)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 32;
+        },
+    };
+    discard conn.set_read_timeout(Duration.from_secs(2));
+    discard io::write_all(&mut conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n".bytes());
+    var buf: u8[256] = [0; 256];
+    match conn.read(&mut buf[..]) {
+        ok(_) => {},
+        err(_) => {},
+    }
+    let t0 = Instant.now();
+    src.cancel();
+    let drained = (move h_srv).join();
+    let ms = t0.elapsed().as_millis();
+    discard move conn;
+    if (!drained || ms > scaled_ms(100)) {
+        return 32;
+    }
+    return 0;
+}
+
+// Bit 64: A stalled TLS handshake is cancelled promptly instead of waiting for handshake_timeout.
+fn check_stalled_tls_handshake_cancel(): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 64;
+        },
+    };
+    let alpns: StringView[1] = ["http/1.1"];
+    let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => {
+            return 64;
+        },
+    };
+    let sctx = match tls::ServerContext.new(move scfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 64;
+        },
+    };
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 64;
+        },
+    };
+    let port = match listener.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 64;
+        },
+    };
+    let shared = new_noop_server();
+    let shared_tls = sync::AtomicShared.new(move sctx);
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let stls = shared_tls.clone();
+    let cctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move stls, move listener, move cctx](): bool {
+            return http::Server.serve_tls_with_drain(
+                &ss,
+                &listener,
+                &stls,
+                &cctx,
+                Duration.from_secs(2)
+            );
+        }
+    );
+    var conn = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, port)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 64;
+        },
+    };
+    thread::sleep(Duration.from_millis(25));
+    let t0 = Instant.now();
+    src.cancel();
+    let drained = (move h_srv).join();
+    let ms = t0.elapsed().as_millis();
+    discard move conn;
+    if (!drained || ms > scaled_ms(100)) {
+        return 64;
+    }
+    return 0;
+}
+
+// Bit 128: An idle connected HTTP/2 client wakes immediately on cancel, sends GOAWAY, and drains.
+fn check_connected_h2_cancel(): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 128;
+        },
+    };
+    let pin = ident.cert_hash();
+    let alpns: StringView[1] = ["h2"];
+    let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => {
+            return 128;
+        },
+    };
+    let sctx = match tls::ServerContext.new(move scfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 128;
+        },
+    };
+    let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 128;
+        },
+    };
+    let port = match listener.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 128;
+        },
+    };
+    let shared = new_noop_server();
+    let shared_tls = sync::AtomicShared.new(move sctx);
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let stls = shared_tls.clone();
+    let cctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move stls, move listener, move cctx](): bool {
+            return http::Server.serve_tls_with_drain(
+                &ss,
+                &listener,
+                &stls,
+                &cctx,
+                Duration.from_secs(2)
+            );
+        }
+    );
+    let ccfg = match tls::ClientConfig.new(tls::Trust.pinned_one(pin)).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 128;
+        },
+    };
+    let cli = match tls::ClientContext.new(move ccfg) {
+        ok(c) => move c,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 128;
+        },
+    };
+    var ts = match cli.connect_tcp("localhost", port) {
+        ok(s) => move s,
+        err(_) => {
+            src.cancel();
+            discard (move h_srv).join();
+            return 128;
+        },
+    };
+    discard ts.get_mut().set_read_timeout(Duration.from_secs(2));
+    // Client connection preface + empty SETTINGS frame (9 bytes).
+    discard io::write_all(&mut ts, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".bytes());
+    let empty_settings: u8[9] = [0, 0, 0, 4, 0, 0, 0, 0, 0];
+    discard io::write_all(&mut ts, &empty_settings[..]);
+    var buf: u8[128] = [0; 128];
+    match ts.read(&mut buf[..]) {
+        ok(_) => {},
+        err(_) => {},
+    }
+    let t0 = Instant.now();
+    src.cancel();
+    let drained = (move h_srv).join();
+    let ms = t0.elapsed().as_millis();
+    discard move ts;
+    if (!drained || ms > scaled_ms(100)) {
+        return 128;
+    }
+    return 0;
+}
+
+// Bit 256: accept_tls_with_deadline distinguishes deadline_exceeded vs cancelled in TlsError.detail.
+fn check_tls_handshake_deadline_detail(): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 256;
+        },
+    };
+    let alpns: StringView[1] = ["http/1.1"];
+    let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => {
+            return 256;
+        },
+    };
+    let sctx = match tls::ServerContext.new(move scfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 256;
+        },
+    };
+    let srv = http::Server.new(
+        fn(ex: &mut http::Exchange): http::Response {
+            discard move ex;
+            return http::Response.text(200, "ok");
+        }
+    );
+    // 1) Deadline expiry -> io_kind == .timed_out and detail mentions "timed out".
+    let l1 = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 256;
+        },
+    };
+    let p1 = match l1.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 256;
+        },
+    };
+    let c1 = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, p1)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            return 256;
+        },
+    };
+    var dl_ok = false;
+    match srv.serve_one_tls(&l1, &sctx, &Context.timeout(Duration.from_millis(25))) {
+        ok() => {},
+        err(e) => {
+            var is_to = false;
+            if let k = e.io_kind {
+                is_to = match k {
+                    .timed_out => true,
+                    _ => false,
+                };
+            }
+            dl_ok = is_to && sv_contains(e.detail.view(), "timed out") && !sv_contains(
+                e.detail.view(),
+                "cancelled"
+            );
+        },
+    }
+    discard move c1;
+    if (!dl_ok) {
+        return 256;
+    }
+    // 2) Cancel -> io_kind == .cancelled and detail mentions "cancelled".
+    let l2 = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => {
+            return 256;
+        },
+    };
+    let p2 = match l2.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 256;
+        },
+    };
+    let c2 = match tcp::TcpStream.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, p2)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            return 256;
+        },
+    };
+    let src2 = CancelSource.new();
+    let canc2 = src2.canceller();
+    let h_canc = thread::start(
+        fn [move canc2](): i32 {
+            thread::sleep(Duration.from_millis(20));
+            canc2.cancel();
+            return 0;
+        }
+    );
+    var cancel_ok = false;
+    match srv.serve_one_tls(&l2, &sctx, &src2.context()) {
+        ok() => {},
+        err(e) => {
+            var is_c = false;
+            if let k = e.io_kind {
+                is_c = match k {
+                    .cancelled => true,
+                    _ => false,
+                };
+            }
+            cancel_ok = is_c && sv_contains(e.detail.view(), "cancelled");
+        },
+    }
+    discard (move h_canc).join();
+    discard move c2;
+    if (!cancel_ok) {
+        return 256;
+    }
+    return 0;
+}
+
+fn new_h3_noop_server(workers: usize): sync::AtomicShared<http::Server> {
+    var limits = http::ServerLimits.default();
+    limits.workers = workers;
+    limits.read_timeout = Duration.from_secs(2);
+    limits.idle_timeout = Duration.from_secs(2);
+    let srv = http::Server.new(
+        fn(ex: &mut http::Exchange): http::Response {
+            discard move ex;
+            return http::Response.text(200, "ok");
+        }
+    ).with_limits(limits);
+    return sync::AtomicShared.new(move srv);
+}
+
+fn check_h3_shutdown_mode(workers: usize, runs: usize, settle_ms: u64, bit: i32): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    var samples = ArrayList<u64>.new();
+    var run: usize = 0;
+    while (run < runs) {
+        run += 1;
+        let ident = match quic::Identity.self_signed(
+            &hosts[..],
+            Duration.from_secs(3600)
+        ) {
+            ok(i) => move i,
+            err(_) => {
+                return bit;
+            },
+        };
+        let scfg = match h3::server_config(move ident) {
+            ok(c) => move c,
+            err(_) => {
+                return bit;
+            },
+        };
+        var ep = match quic::Endpoint.server(
+            addr::SocketAddr.v4(127, 0, 0, 1, 0),
+            move scfg
+        ) {
+            ok(e) => move e,
+            err(_) => {
+                return bit;
+            },
+        };
+        let shared = new_h3_noop_server(workers);
+        let src = CancelSource.new();
+        let ss = shared.clone();
+        let sctx = src.context();
+        let h_srv = thread::start(
+            fn [move ss, move ep, move sctx](): bool {
+                var srv_ep = move ep;
+                return match h3::serve_endpoint_with_drain(
+                    &ss,
+                    &mut srv_ep,
+                    &sctx,
+                    Duration.from_secs(2)
+                ) {
+                    ok(d) => d,
+                    err(_) => false,
+                };
+            }
+        );
+        if (settle_ms > 0) {
+            // Let demux / shards / poller settle into idle OS waits.
+            thread::sleep(Duration.from_millis(settle_ms));
+        }
+        let t0 = Instant.now();
+        src.cancel();
+        let drained = (move h_srv).join();
+        let us = t0.elapsed().as_micros();
+        if (!drained) {
+            return bit;
+        }
+        samples.push(us);
+    }
+    if (settle_ms > 0) {
+        sort_u64(&mut samples);
+        let median_us = samples[samples.len() / 2];
+        if (median_us > scaled_ms(10) * 1000) {
+            return bit;
+        }
+    }
+    return 0;
+}
+
+// Bit 512: Idle HTTP/3 server shutdown latency (sharded + pooled, 10 runs each, median < 10 ms scaled),
+// plus immediate-cancel Dekker wakeup checks across sharded workers.
+fn check_h3_shutdown_latency(): i32 {
+    if (check_h3_shutdown_mode(4, 10, 20, 512) != 0) {
+        return 512;
+    }
+    if (check_h3_shutdown_mode(1, 10, 20, 512) != 0) {
+        return 512;
+    }
+    if (check_h3_shutdown_mode(4, 5, 0, 512) != 0) {
+        return 512;
+    }
+    return 0;
+}
+
+fn check_h3_idle_zero_mode(workers: usize): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match quic::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 1024;
+        },
+    };
+    let scfg = match h3::server_config(move ident) {
+        ok(c) => move c,
+        err(_) => {
+            return 1024;
+        },
+    };
+    var ep = match quic::Endpoint.server(
+        addr::SocketAddr.v4(127, 0, 0, 1, 0),
+        move scfg
+    ) {
+        ok(e) => move e,
+        err(_) => {
+            return 1024;
+        },
+    };
+    let shared = new_h3_noop_server(workers);
+    let src = CancelSource.new();
+    let ss = shared.clone();
+    let sctx = src.context();
+    let h_srv = thread::start(
+        fn [move ss, move ep, move sctx](): bool {
+            var srv_ep = move ep;
+            return match h3::serve_endpoint_with_drain(
+                &ss,
+                &mut srv_ep,
+                &sctx,
+                Duration.from_secs(2)
+            ) {
+                ok(d) => d,
+                err(_) => false,
+            };
+        }
+    );
+    thread::sleep(Duration.from_millis(50));
+    var st_before_opt: String? = null;
+    @target::os("linux") {
+        st_before_opt = match fs::read_to_string("/proc/self/status") {
+            ok(s) => move s,
+            err(_) => null,
+        };
+    }
+    let cpu_before = process::cpu_time().as_micros();
+    thread::sleep(Duration.from_millis(600));
+    let cpu_after = process::cpu_time().as_micros();
+    var st_after_opt: String? = null;
+    @target::os("linux") {
+        st_after_opt = match fs::read_to_string("/proc/self/status") {
+            ok(s) => move s,
+            err(_) => null,
+        };
+    }
+    src.cancel();
+    if (!(move h_srv).join()) {
+        return 1024;
+    }
+    if (cpu_after >= cpu_before) {
+        let delta_us = cpu_after - cpu_before;
+        if (delta_us > scaled_ms(10) * 1000) {
+            return 1024;
+        }
+    }
+    @target::os("linux") {
+        if let sb = &st_before_opt {
+            if let sa = &st_after_opt {
+                if let vb = parse_proc_status_u64(sb.view(), "voluntary_ctxt_switches") {
+                    if let va = parse_proc_status_u64(sa.view(), "voluntary_ctxt_switches") {
+                        if (va > vb + 5) {
+                            return 1024;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+// Bit 1024: Idle HTTP/3 servers (sharded + pooled) spend minimal CPU / zero timer wakeups.
+fn check_h3_idle_zero_wakeups(): i32 {
+    if (check_h3_idle_zero_mode(4) != 0) {
+        return 1024;
+    }
+    if (check_h3_idle_zero_mode(1) != 0) {
+        return 1024;
+    }
+    return 0;
+}
+
+// Bit 2048: Graceful h3 drain after an expired Context.timeout with an active request must not
+// busy-spin demux or pump_with_limit.
+fn check_h3_deadline_drain_no_spin(): i32 {
+    let hosts: StringView[1] = ["localhost"];
+    let ident = match quic::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => {
+            return 2048;
+        },
+    };
+    let pin = ident.cert_hash();
+    let scfg = match h3::server_config(move ident) {
+        ok(c) => move c,
+        err(_) => {
+            return 2048;
+        },
+    };
+    var ep = match quic::Endpoint.server(
+        addr::SocketAddr.v4(127, 0, 0, 1, 0),
+        move scfg
+    ) {
+        ok(e) => move e,
+        err(_) => {
+            return 2048;
+        },
+    };
+    let port = match ep.local_addr() {
+        ok(a) => a.port,
+        err(_) => {
+            return 2048;
+        },
+    };
+    var limits = http::ServerLimits.default();
+    limits.workers = 4;
+    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let ent = entered.clone();
+    let srv = http::Server.new(
+        fn [move ent](ex: &mut http::Exchange): http::Response {
+            discard move ex;
+            ent.get().store(true);
+            thread::sleep(Duration.from_millis(scaled_ms(350)));
+            return http::Response.text(200, "slow-ok");
+        }
+    ).with_limits(limits);
+    let shared = sync::AtomicShared.new(move srv);
+    let ss = shared.clone();
+    let sctx = Context.timeout(Duration.from_millis(scaled_ms(80)));
+    let h_srv = thread::start(
+        fn [move ss, move ep, move sctx](): bool {
+            var srv_ep = move ep;
+            return match h3::serve_endpoint_with_drain(
+                &ss,
+                &mut srv_ep,
+                &sctx,
+                Duration.from_millis(scaled_ms(250))
+            ) {
+                ok(d) => d,
+                err(_) => false,
+            };
+        }
+    );
+    var client = match h3::H3Client.connect(
+        &Context.none(),
+        addr::SocketAddr.v4(127, 0, 0, 1, port),
+        "localhost",
+        quic::Trust.pinned_one(pin)
+    ) {
+        ok(c) => move c,
+        err(_) => {
+            discard (move h_srv).join();
+            return 2048;
+        },
+    };
+    let req = match http::Request.new(.get, "/slow") {
+        ok(r) => move r,
+        err(_) => {
+            client.close();
+            discard (move h_srv).join();
+            return 2048;
+        },
+    };
+    let sid = match client.start_request(&req) {
+        ok(s) => s,
+        err(_) => {
+            client.close();
+            discard (move h_srv).join();
+            return 2048;
+        },
+    };
+    discard client.endpoint().pump(Duration.from_millis(20));
+    let t_wait = Instant.now();
+    while (!entered.get().load() && t_wait.elapsed().as_millis() < scaled_ms(2000)) {
+        discard client.endpoint().pump(Duration.from_millis(10));
+    }
+    if (!entered.get().load()) {
+        client.close();
+        discard (move h_srv).join();
+        return 2048;
+    }
+    // Wait until the scaled 80 ms context deadline has passed so drain is active.
+    thread::sleep(Duration.from_millis(scaled_ms(90)));
+    let cpu_before = process::cpu_time().as_micros();
+    let drained = (move h_srv).join();
+    let cpu_after = process::cpu_time().as_micros();
+    discard sid;
+    client.close();
+    if (drained) {
+        return 2048;
+    }
+    if (cpu_after >= cpu_before) {
+        let delta_us = cpu_after - cpu_before;
+        if (delta_us > scaled_ms(40) * 1000) {
+            return 2048;
+        }
+    }
+    return 0;
+}
+
+fn main(): i32 {
+    var bad: i32 = 0;
+    bad = bad | check_plain_shutdown_latency();
+    bad = bad | check_tls_shutdown_latency();
+    bad = bad | check_idle_zero_wakeups();
+    bad = bad | check_exchange_context_cancel();
+    bad = bad | check_deadline_drain_no_spin();
+    bad = bad | check_connected_h1_cancel();
+    bad = bad | check_stalled_tls_handshake_cancel();
+    bad = bad | check_connected_h2_cancel();
+    bad = bad | check_tls_handshake_deadline_detail();
+    bad = bad | check_h3_shutdown_latency();
+    bad = bad | check_h3_idle_zero_wakeups();
+    bad = bad | check_h3_deadline_drain_no_spin();
+    return bad;
+}

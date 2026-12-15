@@ -41,7 +41,7 @@ dependent DLL is reported as the library itself missing.
   numbers (`expected`, `found`, `name` = symbol); an absent symbol is `missing`. Numbers, not
   strings: comparable, no parsing of library-controlled text. Function form only (a data
   symbol version is one `symbol<u32*>` away). `u32` covers every scheme seen (single counter,
-  packed major/minor). Unsafe like `symbol`: it calls into the library. `reload.cx`'s own
+  packed major/minor). Unsafe like `symbol`: it calls into the library. `reload.agni`'s own
   version check keeps its `missing` kind (separate contract, unchanged).
 - **D-CI3-4 (missing dependency):** documentation only. Windows has no documented, cheap way
   to name the import that failed: `LoadLibraryExW` returns ERROR_MOD_NOT_FOUND for both cases;
@@ -97,5 +97,5 @@ dependent DLL is reported as the library itself missing.
   items; `cache_key` / `options_digest` add it only when set.
 - `project.cpp` / `project.hpp` / `project_main.cpp`: `CImport::dylib_table`, parsed and passed
   as `--dylib-table`.
-- `stdlib/std/dylib.cx`: `DylibErrorKind.abi_mismatch`, `DylibError.expected` / `found` (0
+- `stdlib/std/dylib.agni`: `DylibErrorKind.abi_mismatch`, `DylibError.expected` / `found` (0
   for every other kind), `Library.require_abi`.

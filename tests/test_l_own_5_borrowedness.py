@@ -20,11 +20,11 @@ def _resolve_compiler() -> Path:
             sys.argv.pop(1)
         return candidate
     for build_dir in ("build-release", "build", "build-debug"):
-        exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+        exe = "agnic.exe" if os.name == "nt" else "agnic"
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
             return candidate.resolve()
-    raise RuntimeError("clynxc executable not found")
+    raise RuntimeError("agnic executable not found")
 
 
 COMPILER = _resolve_compiler()
@@ -37,8 +37,8 @@ class Lown5BorrowednessTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -55,13 +55,13 @@ class Lown5BorrowednessTests(unittest.TestCase):
         )
 
     def run_ok(self, name: str, source: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("run", str(src), "--std-root", str(STD_ROOT))
         self.assertEqual(res.returncode, 0, (name, res.stdout, res.stderr))
 
     def check_reject(self, name: str, source: str, code: str, *substrings: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",

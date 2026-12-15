@@ -187,7 +187,7 @@ bool comment_allows(std::string_view raw_comment, std::string_view lower_code,
         lower.find(allow_rule) != std::string::npos ||
         lower.find("allow(all)") != std::string::npos || contains_word_prefix(lower, "nolint") ||
         lower.find("lint:ignore") != std::string::npos ||
-        lower.find("clynx:allow") != std::string::npos ||
+        lower.find("agni:allow") != std::string::npos ||
         lower.find("crux:allow") != std::string::npos) {
         return true;
     }
@@ -2914,10 +2914,8 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         }
     }
     const bool std_safety_lint =
-        environment_value("CLYNX_STD_SAFETY_LINT") == std::optional<std::string>("1") ||
-        environment_value("CLYNX_STD_SAFETY_LINT") == std::optional<std::string>("error") ||
-        environment_value("CRUX_STD_SAFETY_LINT") == std::optional<std::string>("1") ||
-        environment_value("CRUX_STD_SAFETY_LINT") == std::optional<std::string>("error");
+        agni_env("STD_SAFETY_LINT") == std::optional<std::string>("1") ||
+        agni_env("STD_SAFETY_LINT") == std::optional<std::string>("error");
     for (const auto& unit : program.units) {
         if (unit->package_id != package || (only && unit->source != only) ||
             (unit->shipped_std && !program.units[0]->shipped_std)) {

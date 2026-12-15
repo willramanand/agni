@@ -2,23 +2,23 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: pure-Clynx cancellable DNS wire resolver (`stdlib/std/net/dns.cx` facade + `stdlib/std/net/dns/{error,wire,hosts,config,resolver}.cx`), replacing blocking `getaddrinfo` usage for cancellable lookups with `Context`-bounded UDP/TCP resolution. Zero C++ compiler or runtime changes (`src/modules.cpp` untouched). Follows Clynx stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `<ref T: Text>`, `std::net::{udp, tcp, wait, addr}`, `std::random::os`, `fmt::Describe`, `ops::Eq`, strict pay-for-what-you-use linkage).
+Scope: pure-Agni cancellable DNS wire resolver (`stdlib/std/net/dns.agni` facade + `stdlib/std/net/dns/{error,wire,hosts,config,resolver}.agni`), replacing blocking `getaddrinfo` usage for cancellable lookups with `Context`-bounded UDP/TCP resolution. Zero C++ compiler or runtime changes (`src/modules.cpp` untouched). Follows Agni stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `<ref T: Text>`, `std::net::{udp, tcp, wait, addr}`, `std::random::os`, `fmt::Describe`, `ops::Eq`, strict pay-for-what-you-use linkage).
 
 ---
 
 ## 1. Module Structure, Re-Exports & Pay-For-What-You-Use
 
 ```
-stdlib/std/net/dns.cx            # facade: re-exports public DNS types, limits, and Resolver (Layer: os)
-stdlib/std/net/dns/error.cx      # DnsError, DnsErrorKind, RecordType, trust-boundary limits (Layer: core)
-stdlib/std/net/dns/wire.cx       # pure RFC 1035/2782/3596/6844/6891 encoder & decoder (Layer: coll)
-stdlib/std/net/dns/hosts.cx      # bounded /etc/hosts and Windows hosts parser (Layer: os)
-stdlib/std/net/dns/config.cx     # DnsConfig + OS discovery (resolv.conf / System32 dynamic load) (Layer: os)
-stdlib/std/net/dns/resolver.cx   # Resolver: UDP + Context wait, TCP TC=1 fallback, CNAME/search/hosts (Layer: os)
+stdlib/std/net/dns.agni            # facade: re-exports public DNS types, limits, and Resolver (Layer: os)
+stdlib/std/net/dns/error.agni      # DnsError, DnsErrorKind, RecordType, trust-boundary limits (Layer: core)
+stdlib/std/net/dns/wire.agni       # pure RFC 1035/2782/3596/6844/6891 encoder & decoder (Layer: coll)
+stdlib/std/net/dns/hosts.agni      # bounded /etc/hosts and Windows hosts parser (Layer: os)
+stdlib/std/net/dns/config.agni     # DnsConfig + OS discovery (resolv.conf / System32 dynamic load) (Layer: os)
+stdlib/std/net/dns/resolver.agni   # Resolver: UDP + Context wait, TCP TC=1 fallback, CNAME/search/hosts (Layer: os)
 ```
 
 ### `std::net` Re-Export Decision & Linkage Isolation
-- **`stdlib/std/net.cx` is unchanged**: callers import `std::net::dns` explicitly (matching `std::crypto::x509` isolation from `std::crypto`). Reasons:
+- **`stdlib/std/net.agni` is unchanged**: callers import `std::net::dns` explicitly (matching `std::crypto::x509` isolation from `std::crypto`). Reasons:
   1. **Zero compile/link impact on non-DNS networking**: programs using `std::net::tcp`, `std::net::udp`, `std::net::tls`, or `std::http` pay zero extra imports (`std::fs`, `std::sys::windows::dylib_open`, `std::random::os`) unless they import `std::net::dns`.
   2. **Clean symbol namespace**: avoids polluting `std::net::*` with DNS-specific types (`Record`, `RData`, `Resolver`).
   3. **Backwards compatibility**: `std::net::tcp::resolve_host` remains intact for legacy callers until HTTP/TLS integration replaces blocking `getaddrinfo` calls under `&Context`.
@@ -274,7 +274,7 @@ pub fn Resolver.query<ref T: Text>(self: &Self, ctx: &Context, name: T, rtype: R
 
 ---
 
-## 5. OS Configuration Discovery (`config.cx` & `hosts.cx`)
+## 5. OS Configuration Discovery (`config.agni` & `hosts.agni`)
 
 ### 5.1 POSIX (`@target::family("posix")`)
 - **`/etc/resolv.conf`** (read capped at `MAX_CONFIG_FILE_BYTES`):
@@ -294,12 +294,12 @@ pub fn Resolver.query<ref T: Text>(self: &Self, ctx: &Context, name: T, rtype: R
 
 ## 6. Verification & Benchmark Plan
 
-### 6.1 Test Suite (`tests/std_os/net/dns_*.cx` + `tests/test_compiler.py`)
-1. **Pure Wire Unit Tests (`dns_wire.cx`, no sockets)**:
+### 6.1 Test Suite (`tests/std_os/net/dns_*.agni` + `tests/test_compiler.py`)
+1. **Pure Wire Unit Tests (`dns_wire.agni`, no sockets)**:
    - Round-trip encode/decode for `A`, `AAAA`, `CNAME`, `PTR`, `NS`, `TXT` (multi-chunk & empty), `MX`, `SRV`, `CAA`, plus EDNS0 `OPT`.
    - Malformed/DoS vectors: compression self-loop (`0xC0 0x0C`), mutual 2-node loop, 20-hop pointer chain (`> MAX_COMPRESSION_HOPS`), pointer `< 12` or `>= len`, invalid label type (`0x40`/`0x80`), label `> 63`, name `> 255`, truncated header (`< 12B`), truncated RDATA, `ANCOUNT` exceeding `MAX_RR_COUNT`.
    - `resolv.conf` & `hosts` parser unit tests (`ndots`, `search`/`domain`, comments, invalid lines, size cap).
-2. **Local Loopback UDP+TCP Mock DNS Server Tests (`dns_resolver.cx`)**:
+2. **Local Loopback UDP+TCP Mock DNS Server Tests (`dns_resolver.agni`)**:
    - **UDP happy paths**: typed lookups (`lookup_ip`, `lookup_a`, `lookup_aaaa`, `lookup_cname`, `lookup_ns`, `lookup_txt`, `lookup_mx` sort order, `lookup_srv` priority/weight sort, `lookup_caa`, `lookup_ptr`).
    - **Security spoofing defense**: mock sends wrong-TXID packet and wrong-question packet before legitimate reply -> resolver ignores spoofed datagrams and succeeds on authentic reply; also verifies non-matching peer source is ignored.
    - **Protocol fallbacks**: `TC=1` triggers TCP 2-byte length-prefixed query and returns large RR set; EDNS0 `FORMERR` triggers plain-DNS retry; multi-hop `CNAME` chase (in-packet and multi-round) + `CNAME` loop detection (`DnsErrorKind.cname_loop`).

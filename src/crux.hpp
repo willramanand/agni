@@ -147,9 +147,9 @@ struct Source {
 };
 // Value of an environment variable, or nullopt when unset; throws if it cannot be inspected.
 std::optional<std::string> environment_value(const char* name);
-// Value of `CLYNX_<suffix>`, falling back to legacy `CRUX_<suffix>` when unset.
-std::optional<std::string> clynx_env(const char* suffix);
-// Program-invocation brand tracking (`clynx`/`clynxc` vs legacy `crux`/`cruxc`).
+// Value of `AGNI_<suffix>`, falling back to legacy `CRUX_<suffix>` when unset.
+std::optional<std::string> agni_env(const char* suffix);
+// Program-invocation brand tracking (`agni`/`agnic` vs legacy `crux`/`cruxc`).
 void set_invoked_program(const char* argv0);
 bool invoked_as_legacy_crux();
 std::string_view invoked_brand_cli();
@@ -3886,7 +3886,7 @@ Program load_program_partial(Source& entry, Module module, const std::filesystem
 Program load_program_partial(Source& entry, Module module, const std::filesystem::path& root,
                              const SourcePlan* source_plan, const BuildConfig& build,
                              const SourceProvider& sources);
-// The text of a shipped std file (`relative` under stdlib/, e.g. "std/string.cx"); empty when
+// The text of a shipped std file (`relative` under stdlib/, e.g. "std/string.agni"); empty when
 // it is missing or unreadable. Diagnostics only (D779 hint): never a program input.
 std::string shipped_std_text(std::string_view relative);
 // D779 / sv-std3: the std modules holding sealed methods of built-in owners (StringView text

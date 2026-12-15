@@ -9,7 +9,7 @@ export function NotFoundPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-14 sm:py-20 text-center sm:px-6 min-w-0">
       <Card accent className="p-5 sm:p-10 min-w-0 space-y-6 overflow-hidden">
-        <div className="font-mono text-xs uppercase tracking-widest text-clynx-magenta">
+        <div className="font-mono text-xs uppercase tracking-widest text-agni-crimson">
           error[E0404] &middot; dangling route
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-text-primary">
@@ -20,14 +20,14 @@ export function NotFoundPage() {
           after it never existed.
         </p>
 
-        <pre className="text-left rounded-xl bg-[#120E24] border border-[#282047] p-4 sm:p-5 overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-[#F4F2FA]">
+        <pre className="text-left rounded-xl bg-neutral-900 border border-neutral-700 p-4 sm:p-5 overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-neutral-100">
           <code>
             <span className="text-[#FF6B8A] font-semibold">error[E0404]</span>
             {`: cannot resolve route `}
             <span className="text-[#38E4FF]">{`"${safePath}"`}</span>
             {"\n"}
             <span className="text-[#7A7299]">{"  --> "}</span>
-            {`pkg.willram.dev:404:1\n`}
+            {`pkg.agnilang.org:404:1\n`}
             <span className="text-[#7A7299]">{"   |\n 1 | "}</span>
             <span className="text-[#E066FF]">import</span>
             {` registry::`}

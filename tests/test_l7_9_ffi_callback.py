@@ -20,11 +20,11 @@ def _resolve_compiler() -> Path:
             sys.argv.pop(1)
         return candidate
     for build_dir in ("build-release", "build", "build-debug"):
-        exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+        exe = "agnic.exe" if os.name == "nt" else "agnic"
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
             return candidate.resolve()
-    raise RuntimeError("clynxc executable not found")
+    raise RuntimeError("agnic executable not found")
 
 
 COMPILER = _resolve_compiler()
@@ -37,8 +37,8 @@ class L79FfiCallbackTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -55,7 +55,7 @@ class L79FfiCallbackTests(unittest.TestCase):
         )
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for mode in ("debug", "release"):
             exe = self.root / (f"{name}_{mode}.exe" if os.name == "nt" else f"{name}_{mode}")
@@ -77,7 +77,7 @@ class L79FfiCallbackTests(unittest.TestCase):
             self.assertEqual(run.returncode, expected_exit, (name, mode, run.stdout, run.stderr))
 
     def check_reject(self, name: str, source: str, code: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",
@@ -465,7 +465,7 @@ fn main(): i32 {
             "E0603",
         )
         # Header-exported generic export C fn (--lib shared --emit-header) -> E0614.
-        src = self.root / "lib_generic_c.cx"
+        src = self.root / "lib_generic_c.agni"
         src.write_text(
             (
                 "module lib_generic_c;\n"

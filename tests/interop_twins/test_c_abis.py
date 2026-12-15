@@ -283,7 +283,7 @@ def main():
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     c_source, crux_source = sources()
     (work / "twin.c").write_text(c_source, encoding="utf-8")
-    (work / "main.cx").write_text(crux_source, encoding="utf-8")
+    (work / "main.agni").write_text(crux_source, encoding="utf-8")
     lib = work / "vendor" / "cabi"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
@@ -300,7 +300,7 @@ def main():
         leg_env = dict(env)
         if sink_check:
             leg_env["CRUX_INTERNAL_SINK_CHECK"] = sink_check
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=leg_env)
         if not expect(f"{level} builds", built.returncode == 0, built.stdout + built.stderr):

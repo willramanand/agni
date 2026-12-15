@@ -24,8 +24,8 @@ import vendor_c  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
 FIXTURE = HERE / "fixture"
 # One golden per target: a C enum's integer type differs (Windows `int`, SysV `unsigned`).
-GOLDENS = {"windows-x64": FIXTURE / "shapes.windows-x64.cx.golden",
-           "linux-x64": FIXTURE / "shapes.linux-x64.cx.golden"}
+GOLDENS = {"windows-x64": FIXTURE / "shapes.windows-x64.agni.golden",
+           "linux-x64": FIXTURE / "shapes.linux-x64.agni.golden"}
 TARGETS = ("windows-x64", "linux-x64")
 HOST = "windows-x64" if os.name == "nt" else "linux-x64"
 
@@ -248,7 +248,7 @@ def skip_report(stderr):
 def golden_cases(crux, work):
     for target in TARGETS:
         golden = GOLDENS[target].read_text(encoding="utf-8")
-        out = work / f"shapes-{target}.cx"
+        out = work / f"shapes-{target}.agni"
         result = bind(crux, FIXTURE / "shapes.h", out, target)
         if expect(f"bind-c {target} exits 0", result.returncode == 0, result.stderr):
             expect(f"bind-c {target} output == golden",
@@ -270,7 +270,7 @@ def cache_cases(crux, work):
     # header edit / output edit / other libclang -> miss.
     cache = work / "cache"
     shutil.copytree(FIXTURE, cache / "src")
-    header, out = cache / "src" / "shapes.h", cache / "shapes.cx"
+    header, out = cache / "src" / "shapes.h", cache / "shapes.agni"
     first = bind(crux, header, out)
     expect("cache: first run generates (miss)",
            first.returncode == 0 and "up to date" not in first.stdout, first.stdout + first.stderr)
@@ -343,7 +343,7 @@ def cache_cases(crux, work):
     manifests = []
     for name in ("moved-a", "moved-b"):
         shutil.copytree(FIXTURE, cache / name / "src")
-        moved = bind(crux, cache / name / "src" / "shapes.h", cache / name / "shapes.cx")
+        moved = bind(crux, cache / name / "src" / "shapes.h", cache / name / "shapes.agni")
         manifests.append((cache / name / "shapes.bind-c.toml").read_text(encoding="utf-8")
                          if moved.returncode == 0 else moved.stderr)
     expect("cache: same headers in another directory -> same key + manifest",
@@ -355,7 +355,7 @@ def malformed_manifest_cases(crux, work):
     # reason, treated as a miss (regenerated, valid manifest written), never read past bounds.
     case = work / "malformed"
     case.mkdir()
-    out = case / "shapes.cx"
+    out = case / "shapes.agni"
     manifest = case / "shapes.bind-c.toml"
     result = bind(crux, FIXTURE / "shapes.h", out)
     good = manifest.read_text(encoding="utf-8") if result.returncode == 0 else ""
@@ -416,10 +416,10 @@ def run_case(crux, cruxc, work):
     expect("golden record set == layout table keys",
            sorted(name for name, _ in records) == sorted(C_RECORDS), str(records))
     layout_c, layout_checks = layout_sources(records)
-    shutil.copy(GOLDENS[HOST], app / "shapes.cx")
+    shutil.copy(GOLDENS[HOST], app / "shapes.agni")
     foreign_abi = "sysv64" if HOST == "windows-x64" else "win64"
     main = MAIN_SOURCE.replace("LAYOUT_CHECKS", layout_checks).replace("FOREIGN_ABI", foreign_abi)
-    (app / "main.cx").write_text(main, encoding="utf-8")
+    (app / "main.agni").write_text(main, encoding="utf-8")
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "shapes.c").write_text(C_SOURCE + layout_c, encoding="utf-8")
@@ -436,7 +436,7 @@ def run_case(crux, cruxc, work):
     env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=cshapes"
     # Not `app`: on Linux (no .exe suffix) that is the source directory above.
     exe = work / f"app-bin{EXE}"
-    built = subprocess.run([str(cruxc), "build", str(app / "main.cx"), "-o", str(exe),
+    built = subprocess.run([str(cruxc), "build", str(app / "main.agni"), "-o", str(exe),
                             "--cache-root", str(work / "cache")],
                            capture_output=True, text=True, timeout=300, cwd=app, env=env)
     if expect("golden bindings compile + link against C", built.returncode == 0,
@@ -452,7 +452,7 @@ def refusal_cases(crux, work):
     inner.mkdir(parents=True)
     (work / "trust" / "secret.h").write_text("int leaked(void);\n", encoding="utf-8")
     (inner / "escape.h").write_text('#include "../secret.h"\nint ok(void);\n', encoding="utf-8")
-    out = work / "trust" / "escape.cx"
+    out = work / "trust" / "escape.agni"
     result = bind(crux, inner / "escape.h", out)
     expect("include outside the roots -> exit 1, named error, nothing written",
            result.returncode == 1 and "outside the declared include roots" in result.stderr
@@ -467,20 +467,20 @@ def refusal_cases(crux, work):
     clash.mkdir()
     (clash / "clash.h").write_text("struct stat { int size; };\nint stat(int fd);\n",
                                    encoding="utf-8")
-    result = bind(crux, clash / "clash.h", clash / "clash.cx")
+    result = bind(crux, clash / "clash.h", clash / "clash.agni")
     expect("struct + function of one name -> E0611, nothing written",
            result.returncode == 1 and "E0611" in result.stderr
-           and not (clash / "clash.cx").exists(), result.stderr)
+           and not (clash / "clash.agni").exists(), result.stderr)
     (clash / "escape.h").write_text("int match(void);\nint match_(void);\n", encoding="utf-8")
-    result = bind(crux, clash / "escape.h", clash / "escape.cx")
+    result = bind(crux, clash / "escape.h", clash / "escape.agni")
     expect("keyword escape onto a taken name -> E0611",
            result.returncode == 1 and "E0611" in result.stderr, result.stderr)
 
     (clash / "broken.h").write_text("int broken(;\n", encoding="utf-8")
-    result = bind(crux, clash / "broken.h", clash / "broken.cx")
+    result = bind(crux, clash / "broken.h", clash / "broken.agni")
     expect("C syntax error -> exit 1, nothing written",
            result.returncode == 1 and "C errors" in result.stderr
-           and not (clash / "broken.cx").exists(), result.stderr)
+           and not (clash / "broken.agni").exists(), result.stderr)
 
     result = subprocess.run([str(crux), "bind-c", "--header", str(FIXTURE / "shapes.h")],
                             capture_output=True, text=True, timeout=60)
@@ -552,7 +552,7 @@ def dylib_table_cases(crux, cruxc, work):
     header.write_text(DT_HEADER, encoding="utf-8")
     app = root / "app"
     app.mkdir()
-    out = app / "dt.cx"
+    out = app / "dt.agni"
     result = subprocess.run([str(crux), "bind-c", "--header", str(header), "--module", "dt",
                              "--target", HOST, "--out", str(out), "--dylib-table", "DtApi"],
                             capture_output=True, text=True, timeout=120)
@@ -569,7 +569,7 @@ def dylib_table_cases(crux, cruxc, work):
            result.returncode == 0 and table.startswith(want)
            and "pub extern C fn dt_add(a: c_int, b: c_int): c_int;" in text,
            result.stderr + text)
-    plain = root / "plain.cx"
+    plain = root / "plain.agni"
     result = bind(crux, header, plain)
     expect("no --dylib-table -> no table (output as before)",
            result.returncode == 0 and "reflect" not in plain.read_text(encoding="utf-8"),
@@ -593,9 +593,9 @@ def dylib_table_cases(crux, cruxc, work):
         expect(f"dylib table: {variant} library builds", built.returncode == 0,
                built.stdout + built.stderr)
         libs[variant] = lib
-    (app / "main.cx").write_text(DT_MAIN, encoding="utf-8")
+    (app / "main.agni").write_text(DT_MAIN, encoding="utf-8")
     exe = root / f"dt-app{EXE}"
-    built = subprocess.run([str(cruxc), "build", str(app / "main.cx"), "-o", str(exe),
+    built = subprocess.run([str(cruxc), "build", str(app / "main.agni"), "-o", str(exe),
                             "--cache-root", str(root / "cache")],
                            capture_output=True, text=True, timeout=300, cwd=app)
     if expect("dylib table: app using the generated table builds", built.returncode == 0,
@@ -609,18 +609,18 @@ def dylib_table_cases(crux, cruxc, work):
 
     # Refusals: a reserved / non-identifier name, twice, a name the header also declares.
     for name in ("u8", "match", "9lives", "a-b", "x" * 256):
-        result = bind(crux, header, root / "bad.cx", extra=("--dylib-table", name))
+        result = bind(crux, header, root / "bad.agni", extra=("--dylib-table", name))
         expect(f"--dylib-table {name[:12]} refused, nothing written",
                result.returncode != 0 and "--dylib-table" in result.stderr
-               and not (root / "bad.cx").exists(), result.stderr)
-    result = bind(crux, header, root / "bad.cx",
+               and not (root / "bad.agni").exists(), result.stderr)
+    result = bind(crux, header, root / "bad.agni",
                   extra=("--dylib-table", "A", "--dylib-table", "B"))
     expect("--dylib-table twice refused", result.returncode != 0
            and "at most once" in result.stderr, result.stderr)
-    result = bind(crux, header, root / "bad.cx", extra=("--dylib-table", "dt_add"))
+    result = bind(crux, header, root / "bad.agni", extra=("--dylib-table", "dt_add"))
     expect("--dylib-table naming a bound function -> E0611, nothing written",
            result.returncode == 1 and "E0611" in result.stderr
-           and not (root / "bad.cx").exists(), result.stderr)
+           and not (root / "bad.agni").exists(), result.stderr)
 
 
 def idiom_cases(crux, work):
@@ -631,8 +631,8 @@ def idiom_cases(crux, work):
         "struct Counter { _Atomic(unsigned) value; };\n"
         "void increment(_Atomic(unsigned) *counter);\n"
         "int read_count(void);\n", encoding="utf-8")
-    result = bind(crux, idiom / "atomic.h", idiom / "atomic.cx")
-    text = (idiom / "atomic.cx").read_text(encoding="utf-8") if result.returncode == 0 else ""
+    result = bind(crux, idiom / "atomic.h", idiom / "atomic.agni")
+    text = (idiom / "atomic.agni").read_text(encoding="utf-8") if result.returncode == 0 else ""
     skipped = skip_report(result.stderr)
     expect("C atomics are skipped for fields and parameters, ordinary functions still bind",
            result.returncode == 0 and "pub extern C fn read_count(" in text
@@ -642,25 +642,25 @@ def idiom_cases(crux, work):
     # glibc idiom: an enum constant restated by an identity macro is not an E0611 collision.
     (idiom / "restate.h").write_text(
         "enum { P_ONE = 1 };\n#define P_ONE P_ONE\n#define P_TWO 2\n", encoding="utf-8")
-    result = bind(crux, idiom / "restate.h", idiom / "restate.cx")
-    text = (idiom / "restate.cx").read_text(encoding="utf-8") if result.returncode == 0 else ""
+    result = bind(crux, idiom / "restate.h", idiom / "restate.agni")
+    text = (idiom / "restate.agni").read_text(encoding="utf-8") if result.returncode == 0 else ""
     expect("enum constant restated by `#define P_ONE P_ONE` -> bound once, no E0611",
            result.returncode == 0 and text.count("P_ONE") == 1 and "pub const P_TWO" in text,
            result.stderr + text)
     # A macro reusing an enum constant's name with another value is a real collision.
     (idiom / "restate2.h").write_text(
         "enum { Q_ONE = 1 };\n#define Q_ONE 2\n", encoding="utf-8")
-    result = bind(crux, idiom / "restate2.h", idiom / "restate2.cx")
+    result = bind(crux, idiom / "restate2.h", idiom / "restate2.agni")
     expect("`enum { Q_ONE = 1 }; #define Q_ONE 2` -> E0611, nothing written",
            result.returncode == 1 and "E0611" in result.stderr
-           and not (idiom / "restate2.cx").exists(), result.stderr)
+           and not (idiom / "restate2.agni").exists(), result.stderr)
     # A bit-field of enum type binds as the enum's integer type (E0842 otherwise); in a union
     # it is refused with a reason (E0801 otherwise).
     (idiom / "bits.h").write_text(
         "enum Kind { K_A, K_B };\nstruct S { enum Kind k : 4; unsigned n : 3; };\n"
         "union U { unsigned a : 3; int b; };\n", encoding="utf-8")
-    result = bind(crux, idiom / "bits.h", idiom / "bits.cx")
-    text = (idiom / "bits.cx").read_text(encoding="utf-8") if result.returncode == 0 else ""
+    result = bind(crux, idiom / "bits.h", idiom / "bits.agni")
+    text = (idiom / "bits.agni").read_text(encoding="utf-8") if result.returncode == 0 else ""
     expect("enum bit-field -> integer type; union bit-field -> skipped with a reason",
            result.returncode == 0 and re.search(r"@layout::bits\(4\) pub k: c_u?int;", text)
            and "pub c union U" not in text and "union U: a bit-field in a union is not bound yet" in text,
@@ -669,8 +669,8 @@ def idiom_cases(crux, work):
     (idiom / "hostile.h").write_text(
         "int crux_bind_c_macro_x;\nstatic const int crux_bind_c_macro_0 = 99;\n"
         "int crux_bind_c_macro_99999999999999999999999;\n#define M 5\n", encoding="utf-8")
-    result = bind(crux, idiom / "hostile.h", idiom / "hostile.cx")
-    text = (idiom / "hostile.cx").read_text(encoding="utf-8") if result.returncode == 0 else ""
+    result = bind(crux, idiom / "hostile.h", idiom / "hostile.agni")
+    text = (idiom / "hostile.agni").read_text(encoding="utf-8") if result.returncode == 0 else ""
     expect("header declaring crux_bind_c_macro_* names -> exit 0, never supplies a macro value",
            result.returncode == 0 and "= 99" not in text and "terminate" not in result.stderr,
            result.stderr + text)
@@ -712,7 +712,7 @@ def sdk_idiom_cases(crux, cruxc, work):
         "void from_system(int);\nstruct SysUse { int q; };\nstruct SysOnly { int z; };\n",
         encoding="utf-8")
     for target in TARGETS:
-        out = case / f"{target}.cx"
+        out = case / f"{target}.agni"
         result = bind(crux, case / "src" / "sdk.h", out, target,
                       extra=("--system-include", str(case / "system")))
         if not expect(f"sdk idioms {target}: exit 0", result.returncode == 0, result.stderr):
@@ -758,11 +758,11 @@ def sdk_idiom_cases(crux, cruxc, work):
         # Layout parity: cruxc's size / align / offsets for every bound record == clang's.
         app = case / f"check-{target}"
         app.mkdir()
-        shutil.copy(out, app / "shapes.cx")  # bind() names the module `shapes`
-        (app / "main.cx").write_text("module app;\nimport shapes;\nfn main(): i32 {\n"
+        shutil.copy(out, app / "shapes.agni")  # bind() names the module `shapes`
+        (app / "main.agni").write_text("module app;\nimport shapes;\nfn main(): i32 {\n"
                                      "    return 0;\n}\n", encoding="utf-8")
         layout = case / f"{target}.layout.json"
-        checked = subprocess.run([str(cruxc), "check", str(app / "main.cx"), "--target", target,
+        checked = subprocess.run([str(cruxc), "check", str(app / "main.agni"), "--target", target,
                                   "--emit-layout", str(layout), "--error-limit", "0"],
                                  capture_output=True, text=True, timeout=300)
         if not expect(f"sdk idioms {target}: generated module passes cruxc check",
@@ -790,14 +790,14 @@ def sdk_idiom_cases(crux, cruxc, work):
         expect(f"sdk idioms {target}: layout parity with clang ({len(records)} records)",
                len(records) >= 3 and not diffs, "\n".join(diffs))
     # A manifest written by an older generator is a cache miss (the text can differ since).
-    first = bind(crux, case / "src" / "sdk.h", case / "cached.cx",
+    first = bind(crux, case / "src" / "sdk.h", case / "cached.agni",
                  extra=("--system-include", str(case / "system")))
     manifest = case / "cached.bind-c.toml"
     text = manifest.read_text(encoding="utf-8")
     current = re.search(r"^generator = (\d+)$", text, re.M)
     manifest.write_text(re.sub(r"^generator = \d+$", "generator = 9", text, flags=re.M),
                         encoding="utf-8")
-    again = bind(crux, case / "src" / "sdk.h", case / "cached.cx",
+    again = bind(crux, case / "src" / "sdk.h", case / "cached.agni",
                  extra=("--system-include", str(case / "system")))
     expect("cache: manifest with an older generator version -> miss, regenerated",
            first.returncode == 0 and again.returncode == 0 and "up to date" not in again.stdout
@@ -810,7 +810,7 @@ def libclang_absent_cases(crux, work):
     env = dict(os.environ)
     env["CRUX_LIBCLANG"] = str(work / "no-such-libclang" / ("libclang.dll" if os.name == "nt"
                                                             else "libclang.so"))
-    out = work / "absent.cx"
+    out = work / "absent.agni"
     result = bind(crux, FIXTURE / "shapes.h", out, env=env)
     expect("libclang absent -> exit 1, 'cannot load libclang', nothing written",
            result.returncode == 1 and "cannot load libclang" in result.stderr
@@ -842,10 +842,10 @@ def hostile_seed_cases(crux, work):
     its expected error on line 1 (`// expect: <text>`); bind-c must exit 1 with that text and
     write nothing anywhere (the output, its manifest, or beside the seed)."""
     seeds = sorted((REPO / "tests" / "fuzz" / "bind_c").glob("*.h"))
-    result = bind(crux, FIXTURE / "shapes.h", work / "timeout.cx", extra=("--timeout", "0"))
+    result = bind(crux, FIXTURE / "shapes.h", work / "timeout.agni", extra=("--timeout", "0"))
     expect("--timeout 0 -> named error, nothing written",
            result.returncode != 0 and "whole seconds from 1 to 86400" in result.stderr
-           and not (work / "timeout.cx").exists(), result.stderr)
+           and not (work / "timeout.agni").exists(), result.stderr)
     expect("hostile seeds: at least 6", len(seeds) >= 6, str(seeds))
     for seed in seeds:
         box = work / "seeds" / seed.stem
@@ -867,7 +867,7 @@ def hostile_seed_cases(crux, work):
             else:
                 (inner / "link").symlink_to(box, target_is_directory=True)
         before = tree_state(box)
-        out = work / "seeds" / f"{seed.stem}.cx"
+        out = work / "seeds" / f"{seed.stem}.agni"
         result = bind(crux, inner / seed.name, out, extra=("--timeout", "5"))
         # `a | b`: either refusal is acceptable (libclang builds differ: see the seed).
         named = any(choice.strip() in result.stderr for choice in wanted.split(" | "))

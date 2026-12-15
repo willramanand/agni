@@ -1008,7 +1008,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
                 // unrelated plain function bodies in those provider units.
                 // Sort provider contexts and generic templates by canonical
                 // `(module.name, package_id, source->path[, link_name])` rather than per-program
-                // unit indices so `CLYNX_STD_CACHE` keys are 100% independent of import order.
+                // unit indices so `AGNI_STD_CACHE` keys are 100% independent of import order.
                 field(hasher, cgu.std_instances ? "std_instance_shard" : "instance_shard");
                 if (cgus.cross_unit_inline && !cgu.std_instances && !program.units.empty()) {
                     // G0.3 A3: instances may call into any package; which one is the root
@@ -1146,7 +1146,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
         field(hasher, cgu.entry ? "entry=1" : "entry=0");
         if (cgu.std_instances) {
             // Canonical pure-`shipped_std` shard key is independent of project-specific shard
-            // ordinal / total shard count so unrelated projects hit `CLYNX_STD_CACHE`.
+            // ordinal / total shard count so unrelated projects hit `AGNI_STD_CACHE`.
             field(hasher, "std_bucket=canonical");
         } else {
             field(hasher, std::to_string(cgu.bucket) + '/' + std::to_string(cgu.buckets));
@@ -3391,7 +3391,7 @@ bool partition_memo_enabled() {
 }
 
 std::optional<fs::path> partition_memo_directory() {
-    if (const auto val = environment_value("CLYNX_PARTITION_CACHE"); val && !val->empty()) {
+    if (const auto val = agni_env("PARTITION_CACHE"); val && !val->empty()) {
         return fs::path(*val).lexically_normal();
     }
     const auto secret_path = cache_secret_path();
@@ -4057,8 +4057,7 @@ bool instance_verdict_cache_enabled() {
 }
 
 std::optional<fs::path> instance_verdict_cache_directory() {
-    if (const auto custom = environment_value("CLYNX_INSTANCE_VERDICT_CACHE");
-        custom && !custom->empty()) {
+    if (const auto custom = agni_env("INSTANCE_VERDICT_CACHE"); custom && !custom->empty()) {
         return fs::path(*custom);
     }
     const auto secret_path = cache_secret_path();

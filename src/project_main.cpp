@@ -367,7 +367,7 @@ void check_c_import_lock(const cp::Package& package, const crux::TargetDescripti
 
 // G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan (`import c` /
 // `@import_c`),
-// `.clynx/cimport/` caching, and linker flags.
+// `.agni/cimport/` caching, and linker flags.
 struct ScannedCImportSite {
     std::string header_spec;
     std::string alias;
@@ -411,9 +411,9 @@ bool valid_cx_ident_char(char c, bool first) {
            (!first && c >= '0' && c <= '9');
 }
 
-// G0.3 Phase 2B: scan `.cx` sources via compiler lexer + decl-only parser + `select_target`
-// so comments, escapes, multiline syntax, reserved-keyword checks, and `@target`/`@build`
-// conditions match `clynxc` identically without staging/rewriting files on disk.
+// G0.3 Phase 2B: scan `.agni` / `.cx` sources via compiler lexer + decl-only parser +
+// `select_target` so comments, escapes, multiline syntax, reserved-keyword checks, and
+// `@target`/`@build` conditions match `agnic` identically without staging/rewriting files on disk.
 void scan_cx_c_imports(const fs::path& cx_file, std::string_view text,
                        const crux::BuildConfig& build_cfg,
                        std::vector<ScannedCImportSite>& out_sites) {
@@ -445,7 +445,7 @@ struct StagedTestProgram {
 
 // Analyze a standalone `tests/*.cx` program and, if compatible with single-binary test bundling,
 // rewrite it into a self-contained module `p<bundle_slot>` exposing
-// `pub fn __clynx_prog_main_<bundle_slot>(): i32`. Returns nullopt for any file that uses
+// `pub fn __agni_prog_main_<bundle_slot>(): i32`. Returns nullopt for any file that uses
 // unmangled C exports/externs, `@link`, `import c`, `@build::embed_*`, package-local module
 // imports, or non-standard `main` signatures so the caller falls back transparently to a
 // per-program binary.
@@ -619,7 +619,7 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
     const std::string staged_mod_name = "p" + slot_str;
     std::string mod_header = "module " + staged_mod_name + ";";
     if (is_failing) {
-        mod_header += " import std::io as __clynx_bundle_io;";
+        mod_header += " import std::io as __agni_bundle_io;";
     }
 
     struct ByteEdit {
@@ -633,7 +633,7 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
     } else {
         edits.push_back({0, 0, mod_header + "\n"});
     }
-    edits.push_back({main_name_span->start, main_name_span->end, "__clynx_orig_main_" + slot_str});
+    edits.push_back({main_name_span->start, main_name_span->end, "__agni_orig_main_" + slot_str});
 
     // If the file declared `module <orig>;` (single identifier != "main") and self-qualifies
     // annotations or items as `@<orig>::...` / `<orig>::...`, rewrite `<orig>` -> `p<slot>`.
@@ -689,24 +689,24 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
     }
     out.append(text, cursor, text.size() - cursor);
 
-    out.append("\npub fn __clynx_prog_main_" + slot_str + "(): i32 {\n");
+    out.append("\npub fn __agni_prog_main_" + slot_str + "(): i32 {\n");
     if (is_failing) {
-        out.append("    match __clynx_orig_main_" + slot_str + "() {\n");
+        out.append("    match __agni_orig_main_" + slot_str + "() {\n");
         if (is_void_result) {
             out.append("        ok() => { return 0; },\n");
         } else {
             out.append("        ok(code) => { return code; },\n");
         }
         out.append("        err(e) => {\n");
-        out.append("            discard __clynx_bundle_io::eprintln($\"error: {e}\");\n");
+        out.append("            discard __agni_bundle_io::eprintln($\"error: {e}\");\n");
         out.append("            return 1;\n");
         out.append("        },\n");
         out.append("    }\n");
     } else if (is_void_result) {
-        out.append("    __clynx_orig_main_" + slot_str + "();\n");
+        out.append("    __agni_orig_main_" + slot_str + "();\n");
         out.append("    return 0;\n");
     } else {
-        out.append("    return __clynx_orig_main_" + slot_str + "();\n");
+        out.append("    return __agni_orig_main_" + slot_str + "();\n");
     }
     out.append("}\n");
 
@@ -732,7 +732,7 @@ std::vector<fs::path> discover_vendor_stage_includes(const fs::path& pkg_root,
         push_stage(exe_dir / "vendor-stage");
         push_stage(exe_dir.parent_path() / "lib" / "crux" / "vendor");
     }
-    if (const auto env_stage = crux::clynx_env("VENDOR_STAGE"); env_stage && !env_stage->empty()) {
+    if (const auto env_stage = crux::agni_env("VENDOR_STAGE"); env_stage && !env_stage->empty()) {
         push_stage(fs::path(*env_stage));
     }
     std::vector<fs::path> result;
@@ -919,7 +919,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
     const auto& entry_pkg = graph.packages.at(graph.entry);
     const std::string state_dir = cp::state_dir_name(root);
     const fs::path cache_dir = root / state_dir / "cimport";
-    // Verify state_dir & `.clynx/cimport` hold no planted links BEFORE any write.
+    // Verify state_dir & `.agni/cimport` hold no planted links BEFORE any write.
     crux::require_no_links(root, fs::path(state_dir), "state directory");
     if (fs::exists(cache_dir)) {
         crux::require_no_links(root, fs::path(state_dir) / "cimport", "cimport cache directory");
@@ -1363,7 +1363,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                                                job.header_spec + "': " + req_err);
             }
 
-            // Ensure `.clynx/cimport/` has no planted symlinks before probing/writing.
+            // Ensure `.agni/cimport/` has no planted symlinks before probing/writing.
             crux::require_no_links(root, fs::path(state_dir), "state directory");
             if (fs::exists(cache_dir)) {
                 crux::require_no_links(root, fs::path(state_dir) / "cimport",
@@ -1461,7 +1461,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                 if (segs.size() == 1) {
                     mod_cx /= "lib";
                 }
-                mod_cx += ".cx";
+                mod_cx += ".agni";
             }
             crux::require_no_links(root, mod_cx.lexically_relative(root), "c-import module file");
             write_file_if_changed(mod_cx, hit->cx_text);
@@ -2570,7 +2570,7 @@ fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_d
     if (!cli_build_dir.empty()) {
         return fs::absolute(cli_build_dir).lexically_normal();
     }
-    if (const auto env_build = crux::clynx_env("BUILD_DIR"); env_build && !env_build->empty()) {
+    if (const auto env_build = crux::agni_env("BUILD_DIR"); env_build && !env_build->empty()) {
         return fs::absolute(*env_build).lexically_normal();
     }
     if (manifest_build_dir && !manifest_build_dir->empty()) {
@@ -2579,7 +2579,7 @@ fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_d
     return root / cp::state_dir_name(root) / "build";
 }
 fs::path find_compiler_binary() {
-    if (const auto configured = crux::clynx_env("COMPILER"); configured && !configured->empty()) {
+    if (const auto configured = crux::agni_env("COMPILER"); configured && !configured->empty()) {
         // Keep the checked path when spawning. A bare executable name would
         // trigger a second search in CreateProcessW.
         const fs::path path = fs::absolute(*configured);
@@ -2587,33 +2587,33 @@ fs::path find_compiler_binary() {
             return path;
         }
         throw cp::Error("PKG0002",
-                        configured->c_str() + std::string(" is missing; check CLYNX_COMPILER"));
+                        configured->c_str() + std::string(" is missing; check AGNI_COMPILER"));
     }
     const auto dir = crux::executable_path().parent_path();
     const bool legacy = crux::invoked_as_legacy_crux();
-    fs::path primary = dir / (std::string(legacy ? "cruxc" : "clynxc") + executable_suffix);
+    fs::path primary = dir / (std::string(legacy ? "cruxc" : "agnic") + executable_suffix);
     if (fs::is_regular_file(primary)) {
         return primary;
     }
-    const fs::path secondary = dir / (std::string(legacy ? "clynxc" : "cruxc") + executable_suffix);
+    const fs::path secondary = dir / (std::string(legacy ? "agnic" : "cruxc") + executable_suffix);
     if (fs::is_regular_file(secondary)) {
         return secondary;
     }
     throw cp::Error("PKG0002", std::string(crux::invoked_brand_compiler()) +
                                    " is missing; install both executables from the same " +
-                                   (legacy ? "Crux" : "Clynx") + " toolchain");
+                                   (legacy ? "Crux" : "Agni") + " toolchain");
 }
 bool verified_sibling(const fs::path& compiler) {
     const auto dir = crux::executable_path().parent_path();
     return (crux::same_path(compiler, dir / (std::string("cruxc") + executable_suffix)) ||
-            crux::same_path(compiler, dir / (std::string("clynxc") + executable_suffix))) &&
+            crux::same_path(compiler, dir / (std::string("agnic") + executable_suffix))) &&
            crux::compiler_has_identity(compiler, CRUX_BUILD_ID);
 }
 void warn_if_legacy_cli(bool json, bool quiet) {
     static std::atomic<bool> warned{false};
     if (!json && !quiet && crux::should_warn_legacy_binary() && !warned.exchange(true)) {
-        std::cerr << "warning: 'crux' is deprecated; use 'clynx' instead (run 'clynx migrate' "
-                     "to update project files; set CLYNX_NO_DEPRECATION_WARNINGS=1 to silence)\n";
+        std::cerr << "warning: 'crux' is deprecated; use 'agni' instead (run 'agni migrate' "
+                     "to update project files; set AGNI_NO_DEPRECATION_WARNINGS=1 to silence)\n";
     }
 }
 int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir,
@@ -2660,18 +2660,18 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
         }
         remove_dir_tree(full);
     };
-    const auto env_build = crux::clynx_env("BUILD_DIR");
+    const auto env_build = crux::agni_env("BUILD_DIR");
     const bool cli_or_env_build = !cli_build_dir.empty() || (env_build && !env_build->empty());
     const auto state_dir = cp::state_dir_name(root);
     const auto effective_build_root = resolve_build_root(
         root, cli_build_dir, cli_or_env_build ? std::nullopt : cp::configured_build_dir(root));
-    clean_dir(".clynx");
+    clean_dir(".agni");
     clean_dir(".crux");
     clean_dir(fs::path("target") / "fuzz");
     clean_dir(fs::path("build") / "doc");
     if (!crux::same_path(effective_build_root, root / state_dir / "build") &&
         !crux::same_path(effective_build_root, root / state_dir) &&
-        !crux::same_path(effective_build_root, root / ".clynx/build") &&
+        !crux::same_path(effective_build_root, root / ".agni/build") &&
         !crux::same_path(effective_build_root, root / ".crux/build")) {
         std::error_code ec;
         const auto status = fs::symlink_status(effective_build_root, ec);
@@ -3481,7 +3481,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
 void help() {
     const std::string cli(crux::invoked_brand_cli());
     const std::string cc(crux::invoked_brand_compiler());
-    const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Clynx";
+    const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Agni";
     std::cout
         << title << " project tool " CRUX_COMPILER_VERSION "\n"
         << "  " << cli << " new DIRECTORY [--lib]\n"
@@ -3505,10 +3505,10 @@ void help() {
         << " build|run [--release] [-o PATH] [--timings PATH.json] [-j N]  (codegen "
            "threads)\n"
         << "  " << cli
-        << " build|run|test|bench|fuzz|clean [--build-dir PATH]  (override .clynx/build; "
+        << " build|run|test|bench|fuzz|clean [--build-dir PATH]  (override .agni/build; "
         << (crux::invoked_as_legacy_crux()
-                ? "env CLYNX_BUILD_DIR / CRUX_BUILD_DIR, or [build] dir)\n"
-                : "env CLYNX_BUILD_DIR, or [build] dir)\n")
+                ? "env AGNI_BUILD_DIR / CRUX_BUILD_DIR, or [build] dir)\n"
+                : "env AGNI_BUILD_DIR, or [build] dir)\n")
         << "  " << cli
         << " build|run [--copy-to PATH]  (copy built artifact and sidecars to DIR; or "
            "[build] copy_to)\n"
@@ -3527,12 +3527,12 @@ void help() {
            "function x N, 0 = unlimited)\n"
         << "  " << cli
         << " build|run|test [--no-incremental]  (read no build cache: a clean-equivalent "
-           "build; env CLYNX_NO_INCREMENTAL=1)\n"
+           "build; env AGNI_NO_INCREMENTAL=1)\n"
         << "  " << cli
         << " check|build|run|test|bench|fuzz|doc [--cache-dir PATH]  (override "
-           ".clynx/compiler and c-source cache root; "
-        << (crux::invoked_as_legacy_crux() ? "env CLYNX_CACHE_DIR / CRUX_CACHE_DIR)\n"
-                                           : "env CLYNX_CACHE_DIR)\n")
+           ".agni/compiler and c-source cache root; "
+        << (crux::invoked_as_legacy_crux() ? "env AGNI_CACHE_DIR / CRUX_CACHE_DIR)\n"
+                                           : "env AGNI_CACHE_DIR)\n")
         << "  " << cli
         << " build|run|test [--verify-incremental]  (then a clean shadow build in a temp "
            "dir; a differing object / executable is an error with a repro dump)\n"
@@ -3540,12 +3540,12 @@ void help() {
         << " build|run|test [--explain-cache]  (print cache hit/miss reasons to stderr)\n"
         << "  " << cli
         << " build|run|test [--dev-shared-deps|--no-dev-shared-deps]  (opt-in O0 dev builds: "
-           "cache unchanged stdlib + vendored C in a shared library; CLYNX_DEV_SHARED_DEPS=1|0)\n"
+           "cache unchanged stdlib + vendored C in a shared library; AGNI_DEV_SHARED_DEPS=1|0)\n"
         << "  " << cli
         << " test [FILTER] [--exclude FILTER]... [--tag TAG]... [--exclude-tag TAG]... "
            "[-j N] [--test-jobs N] [--fail-fast] [--separate-test-bins] [--release]  (`test` "
            "declarations run in "
-           "parallel by default, then `@test::serial` tests and standalone tests/*.cx programs; "
+           "parallel by default, then `@test::serial` tests and standalone tests/*.agni programs; "
            "zero means success; every test runs and each failure is summarized, --fail-fast "
            "stops at the first; FILTER / --exclude match a test's `module::name` or a program's "
            "file stem by substring, --tag skips the untagged programs)\n"
@@ -3568,7 +3568,7 @@ void help() {
         << " fuzz MODULE::FN [--sanitize=fuzzer|address,fuzzer] [-- LIBFUZZER-ARGS]  "
            "(default address,fuzzer; corpus target/fuzz/MODULE.FN/corpus)\n"
         << "  " << cli
-        << " bind-c --header H --module M --target T --out F  (C header -> Clynx "
+        << " bind-c --header H --module M --target T --out F  (C header -> Agni "
            "bindings; "
         << cli << " bind-c --help)\n"
         << "  " << cli
@@ -3586,19 +3586,19 @@ void help() {
         << "  " << cli << " fmt --stdin --stdin-filepath PATH\n"
         << "  " << cli << " lsp [--stdio]  (language server over stdio; analysis only)\n"
         << "  " << cli << " capabilities [--format json]\n"
-        << "  " << cc << " check|build FILE.cx  (direct standalone compiler)\n"
+        << "  " << cc << " check|build FILE.agni  (direct standalone compiler)\n"
         << "  -q, --quiet / -v, --verbose  (suppress status output / print resolved config and "
            "commands)\n"
         << "  --color=auto|always|never / --diagnostic-style=auto|short|plain|rich  (diagnostic "
            "output)\n"
         << "  --diagnostics-version 1.1|1.2  (check or build with --format json)\n"
         << "  --progress=auto|always|never  (build / run / test stage progress on stderr; default "
-           "auto = a terminal only; CLYNX_PROGRESS)\n"
+           "auto = a terminal only; AGNI_PROGRESS)\n"
         << "  --priority=below-normal|normal|high  (OS scheduling priority; default below-normal "
            "on >2 CPUs: clears EcoQoS and lowers workers/linker, never the programs run / "
            "tested / benchmarked; normal leaves OS defaults "
            "untouched; high opts out of OS EcoQoS without altering an inherited lower priority "
-           "class; CLYNX_PRIORITY)\n"
+           "class; AGNI_PRIORITY)\n"
         << "Project machine reports embed compiler JSON as compiler_report_json; no human prose is "
            "parsed.\n";
 }
@@ -3913,13 +3913,13 @@ int run_project(int argc, char** argv) {
         // `crux test --fail-fast`: stop at the first failing unit-test run or tests/*.cx program
         // (default: run them all, then summarize every failure).
         bool fail_fast = false;
-        // `clynx test --separate-test-bins` / `CLYNX_SEPARATE_TEST_BINS=1`: opt out of bundling
-        // compatible `tests/*.cx` programs into a single linked executable.
+        // `agni test --separate-test-bins` / `AGNI_SEPARATE_TEST_BINS=1`: opt out of bundling
+        // compatible `tests/*.agni` / `tests/*.cx` programs into a single linked executable.
         bool separate_test_bins_flag = false;
         std::optional<bool> daemon_flag;
         // CRUX_VERIFY_INCREMENTAL is the flag's alias: it must also skip the in-process no-op, or
         // the stale no-op hit it exists to catch is never compared.
-        const auto verify_environment = crux::clynx_env("VERIFY_INCREMENTAL").value_or("");
+        const auto verify_environment = crux::agni_env("VERIFY_INCREMENTAL").value_or("");
         bool verify_incremental = !verify_environment.empty() && verify_environment != "0";
         std::string target = host, error_limit, jobs, test_jobs_str, borrow_scale, debug, sanitize,
                     cache_dir, build_dir, copy_to;
@@ -4316,21 +4316,21 @@ int run_project(int argc, char** argv) {
         // Compiler child inherits the decision (its stderr is captured, so it cannot see the
         // terminal).
         const std::vector<std::pair<std::string, std::string>> progress_environment{
-            {"CLYNX_PROGRESS", crux::progress::enabled() ? "always" : "never"},
+            {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
             {"CRUX_PROGRESS", crux::progress::enabled() ? "always" : "never"},
             {"CRUX_INTERNAL_PROGRESS_CONSOLE",
              crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
         const std::vector<std::pair<std::string, std::string>> diag_environment{
-            {"CLYNX_COLOR", use_color ? "always" : "never"},
+            {"AGNI_COLOR", use_color ? "always" : "never"},
             {"CRUX_COLOR", use_color ? "always" : "never"},
-            {"CLYNX_DIAGNOSTIC_STYLE", style_name},
+            {"AGNI_DIAGNOSTIC_STYLE", style_name},
             {"CRUX_DIAGNOSTIC_STYLE", style_name},
-            {"CLYNX_NO_DEPRECATION_WARNINGS", "1"}};
+            {"AGNI_NO_DEPRECATION_WARNINGS", "1"}};
         if (report.command == "--version") {
             if (crux::invoked_as_legacy_crux()) {
                 std::cout << "crux " CRUX_COMPILER_VERSION "\n";
             } else {
-                std::cout << "clynx " CRUX_COMPILER_VERSION "\n";
+                std::cout << "agni " CRUX_COMPILER_VERSION "\n";
             }
             return 0;
         }
@@ -4448,7 +4448,7 @@ int run_project(int argc, char** argv) {
         }
         std::string effective_cache_dir = cache_dir;
         if (effective_cache_dir.empty()) {
-            if (const auto env_cache = crux::clynx_env("CACHE_DIR");
+            if (const auto env_cache = crux::agni_env("CACHE_DIR");
                 env_cache && !env_cache->empty()) {
                 effective_cache_dir = *env_cache;
             }
@@ -4535,7 +4535,7 @@ int run_project(int argc, char** argv) {
                 if (!report.quiet) {
                     const auto p = crux::ansi_palette(report.color);
                     if (migrated.steps.empty()) {
-                        std::cerr << "Already migrated to Clynx (" << migrated.root.string()
+                        std::cerr << "Already migrated to Agni (" << migrated.root.string()
                                   << "; .cx files unchanged)\n";
                     } else {
                         for (const auto& step : migrated.steps) {
@@ -4805,7 +4805,7 @@ int run_project(int argc, char** argv) {
                             std::string(crux::invoked_brand_cli()) + " bind-c project mode is " +
                                 std::string(crux::invoked_brand_cli()) + " bind-c --vendor");
         }
-        // L3 (D639): `clynx test [FILTER]` runs the tests whose name contains FILTER.
+        // L3 (D639): `agni test [FILTER]` runs the tests whose name contains FILTER.
         std::string test_filter;
         if ((report.command == "test" || report.command == "bench") && positional.size() == 1) {
             test_filter = positional[0];
@@ -4829,7 +4829,7 @@ int run_project(int argc, char** argv) {
                 report.command +
                     " needs a package; run it in a workspace member "
                     "(--manifest-path MEMBER/" +
-                    std::string(crux::invoked_as_legacy_crux() ? "crux.toml" : "clynx.toml") + ")");
+                    std::string(crux::invoked_as_legacy_crux() ? "crux.toml" : "agni.toml") + ")");
         }
         auto start = std::chrono::steady_clock::now();
         report.graph = cp::resolve(root, report.locked, prepare, report.offline, logical_root);
@@ -4914,7 +4914,8 @@ int run_project(int argc, char** argv) {
             const fs::path tests_dir = root / "tests";
             if (fs::is_directory(tests_dir)) {
                 for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
-                    if (entry_it.is_regular_file() && entry_it.path().extension() == ".cx") {
+                    if (entry_it.is_regular_file() && (entry_it.path().extension() == ".agni" ||
+                                                        entry_it.path().extension() == ".cx")) {
                         interop_test_files.push_back(entry_it.path());
                     }
                 }
@@ -4967,7 +4968,7 @@ int run_project(int argc, char** argv) {
         cp::attach_c_imports(*report.graph, combined_synthetic_imports,
                              interop_build.per_pkg_c_imports);
         const auto compiler = find_compiler_binary();
-        // RF1.h (F-002, D-B6): a library package (entry `lib.cx`, the `clynx new --lib` layout)
+        // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new --lib` layout)
         // has no `main`, so `build` checks it (no executable) instead of failing E0107.
         // RF2.a2 (history.md#library-output): a `[lib]` table makes `build` link that library
         // instead.
@@ -5026,7 +5027,7 @@ int run_project(int argc, char** argv) {
         };
         std::mutex verbose_mu;
         const std::vector<std::pair<std::string, std::string>> suppressed_progress_environment{
-            {"CLYNX_PROGRESS", "never"},
+            {"AGNI_PROGRESS", "never"},
             {"CRUX_PROGRESS", "never"},
             {"CRUX_INTERNAL_PROGRESS_CONSOLE", ""}};
         auto compile_into = [&](const cp::Graph& graph, fs::path destination,
@@ -5046,8 +5047,8 @@ int run_project(int argc, char** argv) {
             auto guard_metadata = [&](const fs::path& written, const char* what) {
                 for (const auto& [id, package] : graph.packages) {
                     (void)id;
-                    if (crux::same_path(written, package.root / "clynx.toml") ||
-                        crux::same_path(written, package.root / "clynx.lock") ||
+                    if (crux::same_path(written, package.root / "agni.toml") ||
+                        crux::same_path(written, package.root / "agni.lock") ||
                         crux::same_path(written, package.root / "crux.toml") ||
                         crux::same_path(written, package.root / "crux.lock")) {
                         throw cp::Error("PKG0003",
@@ -5105,7 +5106,7 @@ int run_project(int argc, char** argv) {
                 // compiler creates, locks or replaces anything through it.
                 const auto inside = destination.lexically_relative(root);
                 if (!inside.empty() &&
-                    (*inside.begin() == ".clynx" || *inside.begin() == ".crux")) {
+                    (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
                     crux::require_no_links(root, inside.parent_path(), "build output directory");
                 }
                 guard_metadata(destination, "output");
@@ -5507,7 +5508,7 @@ int run_project(int argc, char** argv) {
                         // A detached daemon has no attached console; suppress TTY progress lines
                         // rather than letting `\r` updates land in captured stderr.
                         for (auto& [k, v] : daemon_env) {
-                            if (k == "CLYNX_PROGRESS" || k == "CRUX_PROGRESS") {
+                            if (k == "AGNI_PROGRESS" || k == "CRUX_PROGRESS") {
                                 v = "never";
                             } else if (k == "CRUX_INTERNAL_PROGRESS_CONSOLE") {
                                 v.clear();
@@ -5567,7 +5568,7 @@ int run_project(int argc, char** argv) {
             if (executable_command && !checking && !fuzz && !effective_copy_to.empty()) {
                 const auto inside_copy = effective_copy_to.lexically_relative(root);
                 if (!inside_copy.empty() &&
-                    (*inside_copy.begin() == ".clynx" || *inside_copy.begin() == ".crux")) {
+                    (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
                     crux::require_no_links(root, inside_copy, "copy_to directory");
                 }
                 std::error_code dir_ec;
@@ -5590,7 +5591,7 @@ int run_project(int argc, char** argv) {
                     const fs::path staged =
                         effective_copy_to /
                         ("." + dst_file.filename().string() +
-                         (crux::invoked_as_legacy_crux() ? ".crux-copy.tmp" : ".clynx-copy.tmp"));
+                         (crux::invoked_as_legacy_crux() ? ".crux-copy.tmp" : ".agni-copy.tmp"));
                     std::error_code copy_ec;
                     fs::copy_file(src, staged, fs::copy_options::overwrite_existing, copy_ec);
                     if (copy_ec) {
@@ -5660,7 +5661,7 @@ int run_project(int argc, char** argv) {
                                 effective_copy_to /
                                 ("." + rt_dst.filename().string() +
                                  (crux::invoked_as_legacy_crux() ? ".crux-copy.tmp"
-                                                                 : ".clynx-copy.tmp"));
+                                                                 : ".agni-copy.tmp"));
                             std::error_code copy_ec;
                             fs::copy_file(rt_src, rt_staged, fs::copy_options::overwrite_existing,
                                           copy_ec);
@@ -5906,7 +5907,8 @@ int run_project(int argc, char** argv) {
             std::vector<fs::path> found;
             if (fs::is_directory(root / "tests")) {
                 for (const auto& entry_file : fs::directory_iterator(root / "tests")) {
-                    if (entry_file.is_regular_file() && entry_file.path().extension() == ".cx") {
+                    if (entry_file.is_regular_file() && (entry_file.path().extension() == ".agni" ||
+                                                          entry_file.path().extension() == ".cx")) {
                         found.push_back(entry_file.path());
                     }
                 }
@@ -6015,11 +6017,11 @@ int run_project(int argc, char** argv) {
                         .lexically_normal();
                 const auto inside_tests = tests_dir.lexically_relative(root);
                 if (!inside_tests.empty() &&
-                    (*inside_tests.begin() == ".clynx" || *inside_tests.begin() == ".crux")) {
+                    (*inside_tests.begin() == ".agni" || *inside_tests.begin() == ".crux")) {
                     crux::require_no_links(root, inside_tests, "build output directory");
                 }
                 fs::create_directories(tests_dir);
-                const auto sep_env = crux::clynx_env("SEPARATE_TEST_BINS").value_or("");
+                const auto sep_env = crux::agni_env("SEPARATE_TEST_BINS").value_or("");
                 const bool separate_test_bins =
                     separate_test_bins_flag || (!sep_env.empty() && sep_env != "0");
                 std::vector<std::optional<size_t>> bundle_slots(files.size());
@@ -6056,16 +6058,16 @@ int run_project(int argc, char** argv) {
                         }
                     }
                     if (bundle_entries.size() >= 2) {
-                        const fs::path bundle_dir = tests_dir / "_clynx_test_bundle";
+                        const fs::path bundle_dir = tests_dir / "_agni_test_bundle";
                         const auto inside_bundle = bundle_dir.lexically_relative(root);
-                        if (!inside_bundle.empty() && (*inside_bundle.begin() == ".clynx" ||
+                        if (!inside_bundle.empty() && (*inside_bundle.begin() == ".agni" ||
                                                        *inside_bundle.begin() == ".crux")) {
                             crux::require_no_links(root, inside_bundle, "test bundle directory");
                         }
                         fs::create_directories(bundle_dir);
                         for (const auto& entry : bundle_entries) {
                             write_file_if_changed(bundle_dir /
-                                                      ("p" + std::to_string(entry.slot) + ".cx"),
+                                                      ("p" + std::to_string(entry.slot) + ".agni"),
                                                   entry.staged_source);
                         }
                         // Remove stale staged modules from earlier runs with more tests.
@@ -6073,8 +6075,8 @@ int run_project(int argc, char** argv) {
                         for (fs::directory_iterator it(bundle_dir, dir_ec), end;
                              !dir_ec && it != end; it.increment(dir_ec)) {
                             const std::string fname = it->path().filename().string();
-                            if (fname.size() > 4 && fname[0] == 'p' && fname.ends_with(".cx")) {
-                                const std::string num_str = fname.substr(1, fname.size() - 4);
+                            if (fname.size() > 6 && fname[0] == 'p' && fname.ends_with(".agni")) {
+                                const std::string num_str = fname.substr(1, fname.size() - 6);
                                 if (const auto parsed = crux::parse_count(num_str);
                                     parsed && *parsed >= bundle_entries.size()) {
                                     std::error_code rm_ec;
@@ -6093,22 +6095,22 @@ int run_project(int argc, char** argv) {
                         dispatcher += "\nfn main(): i32 {\n";
                         dispatcher += "    let args = env::args();\n";
                         dispatcher += "    if (args.len() < 2) {\n";
-                        dispatcher += "        discard io::eprintln(\"clynx test bundle: missing "
-                                      "--clynx-run-prog=<idx>\");\n";
+                        dispatcher += "        discard io::eprintln(\"agni test bundle: missing "
+                                      "--agni-run-prog=<idx>\");\n";
                         dispatcher += "        return 2;\n";
                         dispatcher += "    }\n";
                         dispatcher += "    let arg = args[1].to_string_lossy();\n";
                         for (const auto& entry : bundle_entries) {
                             const std::string s = std::to_string(entry.slot);
-                            dispatcher += "    if (arg == \"--clynx-run-prog=" + s +
-                                          "\") { return p" + s + "::__clynx_prog_main_" + s +
+                            dispatcher += "    if (arg == \"--agni-run-prog=" + s +
+                                          "\") { return p" + s + "::__agni_prog_main_" + s +
                                           "(); }\n";
                         }
-                        dispatcher += "    discard io::eprintln(\"clynx test bundle: unknown test "
+                        dispatcher += "    discard io::eprintln(\"agni test bundle: unknown test "
                                       "program argument\");\n";
                         dispatcher += "    return 2;\n";
                         dispatcher += "}\n";
-                        const fs::path main_cx = bundle_dir / "main.cx";
+                        const fs::path main_cx = bundle_dir / "main.agni";
                         write_file_if_changed(main_cx, dispatcher);
 
                         bundle_exe =
@@ -6229,7 +6231,7 @@ int run_project(int argc, char** argv) {
                             const auto phase_start = std::chrono::steady_clock::now();
                             outcome.result.program = crux::capture_process(
                                 {bundle_exe.string(),
-                                 "--clynx-run-prog=" + std::to_string(*bundle_slots[idx])},
+                                 "--agni-run-prog=" + std::to_string(*bundle_slots[idx])},
                                 program_output_limit, false, 0, nullptr, nullptr, nullptr, nullptr,
                                 false, true);
                             outcome.result.phases.push_back(

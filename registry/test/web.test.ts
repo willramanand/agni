@@ -25,7 +25,7 @@ describe("registry web UI and static assets", () => {
 
   it("serves compact inline SVG fallback when R2 logo asset is absent, and R2 PNG when present", async () => {
     for (const path of ["/logo.png", "/favicon.ico"]) {
-      const fallback = await SELF.fetch(`https://pkg.willram.dev${path}`);
+      const fallback = await SELF.fetch(`https://pkg.agnilang.org${path}`);
       expect(fallback.status).toBe(200);
       expect(fallback.headers.get("content-type")).toBe("image/svg+xml; charset=utf-8");
       expect(fallback.headers.get("content-security-policy")).toBe("sandbox");
@@ -36,12 +36,12 @@ describe("registry web UI and static assets", () => {
     }
 
     const pngSample = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-    await env.STATIC_BUCKET.put("assets/clynx-logo.png", pngSample, {
+    await env.STATIC_BUCKET.put("assets/agni-logo.png", pngSample, {
       httpMetadata: { contentType: "text/html" },
     });
 
     for (const path of ["/logo.png", "/favicon.ico"]) {
-      const resp = await SELF.fetch(`https://pkg.willram.dev${path}`);
+      const resp = await SELF.fetch(`https://pkg.agnilang.org${path}`);
       expect(resp.status).toBe(200);
       expect(resp.headers.get("content-type")).toBe("image/png");
       expect(resp.headers.get("cache-control")).toBe("public, max-age=86400");
@@ -49,7 +49,7 @@ describe("registry web UI and static assets", () => {
       expect(Array.from(bytes)).toEqual(Array.from(pngSample));
     }
 
-    const appJs = await fetchSsrFallback("https://pkg.willram.dev/app.js");
+    const appJs = await fetchSsrFallback("https://pkg.agnilang.org/app.js");
     expect(appJs.status).toBe(200);
     expect(appJs.headers.get("content-type")).toContain("application/javascript");
   });
@@ -59,13 +59,13 @@ describe("registry web UI and static assets", () => {
 
     const gz1 = await buildPackageTarGz([
       {
-        name: "clynx.toml",
+        name: "agni.toml",
         content:
           '[package]\nname = "knot"\nversion = "0.1.0"\ndescription = "Fast auth crate"\nlicense = "MIT"\n',
       },
-      { name: "src/lib.cx", content: "module lib;\n" },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
-    const r1 = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+    const r1 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz1,
@@ -75,27 +75,27 @@ describe("registry web UI and static assets", () => {
 
     const gz2 = await buildPackageTarGz([
       {
-        name: "clynx.toml",
+        name: "agni.toml",
         content:
           '[package]\nname = "knot"\nversion = "0.2.0"\ndescription = "Fast auth crate"\nlicense = "MIT"\n',
       },
-      { name: "src/lib.cx", content: "module lib;\n" },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
-    const r2 = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.2.0", {
+    const r2 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.2.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz2,
     });
     expect(r2.status).toBe(201);
 
-    const yankResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0/yank", {
+    const yankResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0/yank", {
       method: "POST",
       headers: { authorization: `Bearer ${alice.token}`, "content-type": "application/json" },
       body: JSON.stringify({ reason: "superseded by 0.2.0" }),
     });
     expect(yankResp.status).toBe(200);
 
-    const home = await fetchSsrFallback("https://pkg.willram.dev/");
+    const home = await fetchSsrFallback("https://pkg.agnilang.org/");
     expect(home.status).toBe(200);
     expect(home.headers.get("content-type")).toContain("text/html");
     expect(home.headers.get("content-security-policy")).toContain(
@@ -104,21 +104,21 @@ describe("registry web UI and static assets", () => {
     const homeHtml = await home.text();
     expect(homeHtml).toContain("/logo.png");
     expect(homeHtml).toContain('id="pkg-search"');
-    expect(homeHtml).toContain("clynx add knot");
+    expect(homeHtml).toContain("agni add knot");
 
-    const detail = await fetchSsrFallback("https://pkg.willram.dev/packages/knot");
+    const detail = await fetchSsrFallback("https://pkg.agnilang.org/packages/knot");
     expect(detail.status).toBe(200);
     expect(detail.headers.get("content-security-policy")).toContain(
       "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'",
     );
     const detailHtml = await detail.text();
-    expect(detailHtml).toContain("clynx add knot");
+    expect(detailHtml).toContain("agni add knot");
     expect(detailHtml).toContain(sha1);
     expect(detailHtml).toContain("YANKED");
     expect(detailHtml).toContain("superseded by 0.2.0");
     expect(detailHtml).toContain("0.2.0");
 
-    const notFound = await fetchSsrFallback("https://pkg.willram.dev/packages/missing_pkg");
+    const notFound = await fetchSsrFallback("https://pkg.agnilang.org/packages/missing_pkg");
     expect(notFound.status).toBe(404);
     expect(await notFound.text()).toContain("Package not found");
   });
@@ -134,22 +134,22 @@ repository = "javascript:alert(1)"
 license = "MIT<script>"
 `;
     const gz = await buildPackageTarGz([
-      { name: "clynx.toml", content: toml },
-      { name: "src/lib.cx", content: "module lib;\n" },
+      { name: "agni.toml", content: toml },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
-    const pub = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/xss_test/0.1.0", {
+    const pub = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/xss_test/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz,
     });
     expect(pub.status).toBe(201);
 
-    const home = await fetchSsrFallback("https://pkg.willram.dev/?q=%3Cscript%3Ebad()%3C/script%3E");
+    const home = await fetchSsrFallback("https://pkg.agnilang.org/?q=%3Cscript%3Ebad()%3C/script%3E");
     const homeHtml = await home.text();
     expect(homeHtml).not.toContain("<script>bad()");
     expect(homeHtml).toContain("&lt;script&gt;bad()&lt;/script&gt;");
 
-    const allHome = await fetchSsrFallback("https://pkg.willram.dev/");
+    const allHome = await fetchSsrFallback("https://pkg.agnilang.org/");
     const allHomeHtml = await allHome.text();
     expect(allHomeHtml).not.toContain("<script>alert");
     expect(allHomeHtml).not.toContain("onerror=\"alert");
@@ -157,7 +157,7 @@ license = "MIT<script>"
     expect(allHomeHtml).toContain("&quot;alert(1)&quot;");
     expect(allHomeHtml).toContain("&amp; more");
 
-    const detail = await fetchSsrFallback("https://pkg.willram.dev/packages/xss_test");
+    const detail = await fetchSsrFallback("https://pkg.agnilang.org/packages/xss_test");
     const detailHtml = await detail.text();
     expect(detailHtml).not.toContain("<script>alert");
     expect(detailHtml).not.toContain("javascript:alert(1)");
@@ -165,7 +165,7 @@ license = "MIT<script>"
   });
 
   it("delegates SPA routes via ASSETS with strict CSP while keeping unknown /api routes JSON 404", async () => {
-    const homeResp = await SELF.fetch("https://pkg.willram.dev/");
+    const homeResp = await SELF.fetch("https://pkg.agnilang.org/");
     expect(homeResp.status).toBe(200);
     expect(homeResp.headers.get("content-type")).toContain("text/html");
     expect(homeResp.headers.get("x-frame-options")).toBe("DENY");
@@ -174,11 +174,11 @@ license = "MIT<script>"
     const homeHtml = await homeResp.text();
     expect(homeHtml).toContain('<div id="root">');
 
-    const dashResp = await SELF.fetch("https://pkg.willram.dev/dashboard");
+    const dashResp = await SELF.fetch("https://pkg.agnilang.org/dashboard");
     expect(dashResp.status).toBe(200);
     expect(await dashResp.text()).toContain('<div id="root">');
 
-    const apiMissing = await SELF.fetch("https://pkg.willram.dev/api/v1/does-not-exist");
+    const apiMissing = await SELF.fetch("https://pkg.agnilang.org/api/v1/does-not-exist");
     expect(apiMissing.status).toBe(404);
     expect(apiMissing.headers.get("content-type")).toContain("application/json");
     expect(await apiMissing.json()).toMatchObject({ error: "not_found" });
@@ -190,12 +190,12 @@ license = "MIT<script>"
 
     const gz = await buildPackageTarGz([
       {
-        name: "clynx.toml",
+        name: "agni.toml",
         content: '[package]\nname = "knot"\nversion = "0.1.0"\ndescription = "SPA package"\nlicense = "MIT"\n',
       },
-      { name: "src/lib.cx", content: "module lib;\n" },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
-    const pub = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0", {
+    const pub = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
       method: "PUT",
       headers: { authorization: `Bearer ${alice.token}` },
       body: gz,
@@ -203,7 +203,7 @@ license = "MIT<script>"
     expect(pub.status).toBe(201);
 
     // Search API reports total, registry stats, and latest_version.
-    const searchResp = await SELF.fetch("https://pkg.willram.dev/api/v1/packages?sort=recent");
+    const searchResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages?sort=recent");
     expect(searchResp.status).toBe(200);
     const searchJson = (await searchResp.json()) as {
       total: number;
@@ -217,47 +217,47 @@ license = "MIT<script>"
     expect(searchJson.packages[0]?.latest_version).toBe("0.1.0");
 
     // Unauthenticated /api/v1/me -> 401.
-    const unauthMe = await SELF.fetch("https://pkg.willram.dev/api/v1/me");
+    const unauthMe = await SELF.fetch("https://pkg.agnilang.org/api/v1/me");
     expect(unauthMe.status).toBe(401);
 
     // Unsafe external redirect in return_to must NOT set redirect cookie.
-    const evilStart = await SELF.fetch("https://pkg.willram.dev/auth/github/start?return_to=//evil.example", {
+    const evilStart = await SELF.fetch("https://pkg.agnilang.org/auth/github/start?return_to=//evil.example", {
       redirect: "manual",
     });
-    expect(evilStart.headers.getSetCookie().some((c) => c.startsWith("clynx_oauth_next="))).toBe(false);
+    expect(evilStart.headers.getSetCookie().some((c) => c.startsWith("agni_oauth_next="))).toBe(false);
 
     // Valid relative return_to redirects back to /dashboard after callback.
-    const startResp = await SELF.fetch("https://pkg.willram.dev/auth/github/start?return_to=%2Fdashboard", {
+    const startResp = await SELF.fetch("https://pkg.agnilang.org/auth/github/start?return_to=%2Fdashboard", {
       redirect: "manual",
     });
     const state = new URL(startResp.headers.get("location")!).searchParams.get("state")!;
     const returnCookie = startResp.headers
       .getSetCookie()
-      .find((c) => c.startsWith("clynx_oauth_next="))!
+      .find((c) => c.startsWith("agni_oauth_next="))!
       .split(";")[0]!;
 
     mockGitHubOAuth(3003, "alice");
     const cbResp = await SELF.fetch(
-      `https://pkg.willram.dev/auth/github/callback?code=gh_spa_1&state=${encodeURIComponent(state)}`,
+      `https://pkg.agnilang.org/auth/github/callback?code=gh_spa_1&state=${encodeURIComponent(state)}`,
       { redirect: "manual", headers: { cookie: returnCookie } },
     );
     expect(cbResp.status).toBe(302);
-    expect(cbResp.headers.get("location")).toBe("https://pkg.willram.dev/dashboard");
+    expect(cbResp.headers.get("location")).toBe("https://pkg.agnilang.org/dashboard");
 
     const cookies = cbResp.headers.getSetCookie();
-    const sessionPair = cookies.find((c) => c.startsWith("clynx_session="))!.split(";")[0]!;
-    const csrfPair = cookies.find((c) => c.startsWith("clynx_csrf="))!.split(";")[0]!;
-    const csrfVal = csrfPair.slice("clynx_csrf=".length);
+    const sessionPair = cookies.find((c) => c.startsWith("agni_session="))!.split(";")[0]!;
+    const csrfPair = cookies.find((c) => c.startsWith("agni_csrf="))!.split(";")[0]!;
+    const csrfVal = csrfPair.slice("agni_csrf=".length);
     const cookieHdr = `${sessionPair}; ${csrfPair}`;
 
     // /api/v1/me & /api/v1/me/packages work with session cookie.
-    const meResp = await SELF.fetch("https://pkg.willram.dev/api/v1/me", {
+    const meResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/me", {
       headers: { cookie: cookieHdr },
     });
     expect(meResp.status).toBe(200);
     expect(await meResp.json()).toMatchObject({ github_login: "alice", csrf_token: csrfVal });
 
-    const myPkgs = await SELF.fetch("https://pkg.willram.dev/api/v1/me/packages", {
+    const myPkgs = await SELF.fetch("https://pkg.agnilang.org/api/v1/me/packages", {
       headers: { cookie: cookieHdr },
     });
     expect(myPkgs.status).toBe(200);
@@ -267,14 +267,14 @@ license = "MIT<script>"
     expect(myPkgsJson.packages[0]?.latest_version).toBe("0.1.0");
 
     // Session yank requires X-CSRF-Token.
-    const yankNoCsrf = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0/yank", {
+    const yankNoCsrf = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0/yank", {
       method: "POST",
       headers: { cookie: cookieHdr, "content-type": "application/json" },
       body: JSON.stringify({ reason: "bad" }),
     });
     expect(yankNoCsrf.status).toBe(403);
 
-    const yankOk = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/0.1.0/yank", {
+    const yankOk = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0/yank", {
       method: "POST",
       headers: { cookie: cookieHdr, "x-csrf-token": csrfVal, "content-type": "application/json" },
       body: JSON.stringify({ reason: "bad" }),
@@ -282,14 +282,14 @@ license = "MIT<script>"
     expect(yankOk.status).toBe(200);
 
     // Session add/remove owner with CSRF.
-    const addOwner = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/owners", {
+    const addOwner = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/owners", {
       method: "POST",
       headers: { cookie: cookieHdr, "x-csrf-token": csrfVal, "content-type": "application/json" },
       body: JSON.stringify({ github_login: "bob" }),
     });
     expect(addOwner.status).toBe(201);
 
-    const rmOwner = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/knot/owners/bob", {
+    const rmOwner = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/owners/bob", {
       method: "DELETE",
       headers: { cookie: cookieHdr, "x-csrf-token": csrfVal },
     });
@@ -313,7 +313,7 @@ license = "MIT<script>"
       );
     }
     await env.DB.batch(batchStmts);
-    const bulkMyPkgs = await SELF.fetch("https://pkg.willram.dev/api/v1/me/packages", {
+    const bulkMyPkgs = await SELF.fetch("https://pkg.agnilang.org/api/v1/me/packages", {
       headers: { cookie: cookieHdr },
     });
     expect(bulkMyPkgs.status).toBe(200);
@@ -324,13 +324,13 @@ license = "MIT<script>"
     expect(bulkJson.packages.find((p) => p.name === "bulk_104")?.latest_version).toBe("0.1.0");
 
     // Logout clears session cookie.
-    const logoutResp = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/logout", {
+    const logoutResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/auth/logout", {
       method: "POST",
       headers: { cookie: cookieHdr, "x-csrf-token": csrfVal },
     });
     expect(logoutResp.status).toBe(200);
     expect(
-      logoutResp.headers.getSetCookie().some((c) => c.startsWith("clynx_session=;") && c.includes("Max-Age=0")),
+      logoutResp.headers.getSetCookie().some((c) => c.startsWith("agni_session=;") && c.includes("Max-Age=0")),
     ).toBe(true);
   });
 });

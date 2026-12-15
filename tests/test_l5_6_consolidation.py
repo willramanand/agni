@@ -18,7 +18,7 @@ EXE = ".exe" if os.name == "nt" else ""
 def find_bin(name: str, explicit: str | None = None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    env_key = "CRUX_BIN" if name == "clynxc" else f"CRUX_{name.upper()}_BIN"
+    env_key = "CRUX_BIN" if name == "agnic" else f"CRUX_{name.upper()}_BIN"
     if env_val := os.environ.get(env_key):
         cand = Path(env_val)
         if cand.is_file():
@@ -34,8 +34,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNXC_EXE = find_bin(
-    "clynxc",
+AGNIC_EXE = find_bin(
+    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -82,7 +82,7 @@ class SourceHygieneTests(unittest.TestCase):
         forbidden = re.compile(r"\b(SqlCancel|AsyncIoResult|AsyncTlsResult|cancel_handle)\b")
         hits = []
         for root in (STD_DIR, FIXTURES_DIR):
-            for path in sorted(root.rglob("*.cx")):
+            for path in sorted(root.rglob("*.agni")):
                 code = strip_comments_and_strings(path.read_text(encoding="utf-8"))
                 for lineno, line in enumerate(code.splitlines(), 1):
                     if m := forbidden.search(line):
@@ -97,7 +97,7 @@ class SourceHygieneTests(unittest.TestCase):
             r")\b"
         )
         hits = []
-        for path in sorted(STD_DIR.rglob("*.cx")):
+        for path in sorted(STD_DIR.rglob("*.agni")):
             rel = path.relative_to(REPO).as_posix()
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if m := banned_defs.search(line):
@@ -106,26 +106,26 @@ class SourceHygieneTests(unittest.TestCase):
 
     def test_canonical_stream_surfaces_present(self):
         bufread_files = []
-        for path in sorted(STD_DIR.rglob("*.cx")):
+        for path in sorted(STD_DIR.rglob("*.agni")):
             txt = path.read_text(encoding="utf-8")
             if re.search(r"^\s*pub\s+interface\s+BufRead\b", txt, re.M):
                 bufread_files.append(path.relative_to(REPO).as_posix())
-        self.assertEqual(bufread_files, ["stdlib/std/io/stream.cx"])
+        self.assertEqual(bufread_files, ["stdlib/std/io/stream.agni"])
 
-        fs_txt = (STD_DIR / "fs.cx").read_text(encoding="utf-8")
+        fs_txt = (STD_DIR / "fs.agni").read_text(encoding="utf-8")
         self.assertRegex(fs_txt, r"pub\s+struct\s+File\s+impl\b[^\n]*\bFlush\b")
         self.assertRegex(fs_txt, r"pub\s+fn\s+File\.flush\b")
         self.assertTrue((REPO / "docs" / "architecture" / "std-consolidation-l5-6.md").is_file())
 
     def test_sql_query_control_deadline_and_drop_cleanup(self):
-        ctl_txt = (STD_DIR / "sql" / "control.cx").read_text(encoding="utf-8")
+        ctl_txt = (STD_DIR / "sql" / "control.agni").read_text(encoding="utf-8")
         self.assertIn("ctl.downgrade()", ctl_txt)
         self.assertIn("weak.upgrade()", ctl_txt)
         self.assertRegex(ctl_txt, r"fn\s+QueryControl\.is_bound_cancelled\b[\s\S]*?c\.reason\(\)\s*!=\s*null")
         self.assertRegex(ctl_txt, r"r\s*==\s*\.deadline_exceeded[\s\S]*?self\.timed_out\.store\(1\)")
 
         conn_files = [
-            STD_DIR / "sql" / "testing.cx",
+            STD_DIR / "sql" / "testing.agni",
         ]
         for path in conn_files:
             txt = path.read_text(encoding="utf-8")
@@ -394,17 +394,17 @@ fn main(): i32 {
         with tempfile.TemporaryDirectory(prefix="l5_6_consol_") as tmp:
             tmp_path = Path(tmp)
             data_file = (tmp_path / "l56_data.txt").as_posix()
-            src_path = tmp_path / "l5_6_test.cx"
+            src_path = tmp_path / "l5_6_test.agni"
             exe_path = tmp_path / f"l5_6_test{EXE}"
             src_path.write_text(crux_src.replace("__TMP_FILE__", data_file), encoding="utf-8")
 
             env = dict(os.environ)
-            env["CLYNX_DAEMON"] = "off"
-            env["CLYNX_STD_CACHE"] = "off"
-            env["CLYNX_COLOR"] = "never"
+            env["AGNI_DAEMON"] = "off"
+            env["AGNI_STD_CACHE"] = "off"
+            env["AGNI_COLOR"] = "never"
 
             build = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(src_path), "-o", str(exe_path)],
+                [str(AGNIC_EXE), "build", str(src_path), "-o", str(exe_path)],
                 cwd=str(REPO),
                 env=env,
                 capture_output=True,
@@ -416,7 +416,7 @@ fn main(): i32 {
             self.assertEqual(
                 build.returncode,
                 0,
-                f"clynxc build failed:\nSTDOUT:\n{build.stdout}\nSTDERR:\n{build.stderr}",
+                f"agnic build failed:\nSTDOUT:\n{build.stdout}\nSTDERR:\n{build.stderr}",
             )
             run = subprocess.run(
                 [str(exe_path)],
@@ -478,16 +478,16 @@ fn main(): i32 {
             ),
         }
         env = dict(os.environ)
-        env["CLYNX_DAEMON"] = "off"
-        env["CLYNX_STD_CACHE"] = "off"
-        env["CLYNX_COLOR"] = "never"
+        env["AGNI_DAEMON"] = "off"
+        env["AGNI_STD_CACHE"] = "off"
+        env["AGNI_COLOR"] = "never"
 
         with tempfile.TemporaryDirectory(prefix="l5_6_chk_") as tmp:
             tmp_path = Path(tmp)
-            pos_path = tmp_path / "pos.cx"
+            pos_path = tmp_path / "pos.agni"
             pos_path.write_text(pos_src, encoding="utf-8")
             res = subprocess.run(
-                [str(CLYNXC_EXE), "check", str(pos_path)],
+                [str(AGNIC_EXE), "check", str(pos_path)],
                 cwd=str(REPO),
                 env=env,
                 capture_output=True,
@@ -503,10 +503,10 @@ fn main(): i32 {
             )
 
             for name, src in neg_cases.items():
-                neg_path = tmp_path / f"neg_{name}.cx"
+                neg_path = tmp_path / f"neg_{name}.agni"
                 neg_path.write_text(src, encoding="utf-8")
                 nres = subprocess.run(
-                    [str(CLYNXC_EXE), "check", str(neg_path)],
+                    [str(AGNIC_EXE), "check", str(neg_path)],
                     cwd=str(REPO),
                     env=env,
                     capture_output=True,
@@ -518,7 +518,7 @@ fn main(): i32 {
                 self.assertNotEqual(
                     nres.returncode,
                     0,
-                    f"deleted symbol {name} still accepted by clynxc check",
+                    f"deleted symbol {name} still accepted by agnic check",
                 )
 
 

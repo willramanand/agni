@@ -15,27 +15,27 @@ DOC_PATH = ROOT / "docs" / "architecture" / "decl-only-std-loading.md"
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> pathlib.Path:
+def find_agnic() -> pathlib.Path:
     candidates = []
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
             candidates.append(arg_path.resolve())
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if env := os.environ.get(key):
             candidates.append(pathlib.Path(env))
     candidates.extend(
         (
-            ROOT / "build-release" / f"clynxc{EXE}",
-            ROOT / "build-debug" / f"clynxc{EXE}",
-            ROOT / "build" / f"clynxc{EXE}",
+            ROOT / "build-release" / f"agnic{EXE}",
+            ROOT / "build-debug" / f"agnic{EXE}",
+            ROOT / "build" / f"agnic{EXE}",
         )
     )
     for cand in candidates:
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
 def resolve_build_dir(compiler: pathlib.Path) -> pathlib.Path:
@@ -47,8 +47,8 @@ def resolve_build_dir(compiler: pathlib.Path) -> pathlib.Path:
     return compiler.parent
 
 
-CLYNXC = find_clynxc()
-BUILD_DIR = resolve_build_dir(CLYNXC)
+AGNIC = find_agnic()
+BUILD_DIR = resolve_build_dir(AGNIC)
 
 
 def cmake_cxx_compiler(build_dir: pathlib.Path) -> pathlib.Path | None:
@@ -74,15 +74,15 @@ def find_vsdevcmd() -> pathlib.Path | None:
     return None
 
 
-def run_clynxc(args, cwd, env_extra=None):
+def run_agnic(args, cwd, env_extra=None):
     env = os.environ.copy()
-    env.pop("CLYNX_STD_CACHE", None)
-    env["CLYNX_DAEMON"] = "0"
+    env.pop("AGNI_STD_CACHE", None)
+    env["AGNI_DAEMON"] = "0"
     env["CRUX_DAEMON"] = "0"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(CLYNXC), *args],
+        [str(AGNIC), *args],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -109,11 +109,11 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(prefix="l5_3_uuid_") as td:
             td_path = pathlib.Path(td)
-            src = td_path / "uuid_app.cx"
+            src = td_path / "uuid_app.agni"
             src.write_text(code, encoding="utf-8")
 
             check_timings = td_path / "check_cold.json"
-            check_res = run_clynxc(
+            check_res = run_agnic(
                 [
                     "check",
                     str(src),
@@ -125,7 +125,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                     str(check_timings),
                 ],
                 cwd=td_path,
-                env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                env_extra={"AGNI_STD_SNAPSHOT": "off"},
             )
             self.assertEqual(check_res.returncode, 0, check_res.stderr or check_res.stdout)
             check_counters = json.loads(check_timings.read_text(encoding="utf-8"))["counters"]
@@ -134,7 +134,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
 
             build_timings = td_path / "build_cold.json"
             exe_path = td_path / f"uuid_app{EXE}"
-            build_res = run_clynxc(
+            build_res = run_agnic(
                 [
                     "build",
                     str(src),
@@ -148,7 +148,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                     str(build_timings),
                 ],
                 cwd=td_path,
-                env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                env_extra={"AGNI_STD_SNAPSHOT": "off"},
             )
             self.assertEqual(build_res.returncode, 0, build_res.stderr or build_res.stdout)
             build_counters = json.loads(build_timings.read_text(encoding="utf-8"))["counters"]
@@ -167,7 +167,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
 
             # Explicit --std-root, --lint, and --doc-check disable decl_only_std so full std bodies check.
             stdroot_timings = td_path / "check_stdroot.json"
-            stdroot_res = run_clynxc(
+            stdroot_res = run_agnic(
                 [
                     "check",
                     str(src),
@@ -181,7 +181,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                     str(stdroot_timings),
                 ],
                 cwd=td_path,
-                env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                env_extra={"AGNI_STD_SNAPSHOT": "off"},
             )
             self.assertEqual(stdroot_res.returncode, 0, stdroot_res.stderr or stdroot_res.stdout)
             stdroot_counters = json.loads(stdroot_timings.read_text(encoding="utf-8"))["counters"]
@@ -191,11 +191,11 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             # build hits std_snapshot cleanly.
             warm_cache = td_path / "cache_warm"
             env_warm = {
-                "CLYNX_STD_CACHE": str(warm_cache),
-                "CLYNX_STD_SNAPSHOT": "on",
+                "AGNI_STD_CACHE": str(warm_cache),
+                "AGNI_STD_SNAPSHOT": "on",
                 "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
             }
-            seed_res = run_clynxc(
+            seed_res = run_agnic(
                 [
                     "build",
                     str(src),
@@ -211,7 +211,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             self.assertEqual(seed_res.returncode, 0, seed_res.stderr or seed_res.stdout)
 
             warm_timings = td_path / "build_warm.json"
-            warm_res = run_clynxc(
+            warm_res = run_agnic(
                 [
                     "build",
                     str(src),
@@ -253,13 +253,13 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(prefix="l5_3_parity_") as td:
             td_path = pathlib.Path(td)
-            ok_src = td_path / "ok_generics.cx"
+            ok_src = td_path / "ok_generics.agni"
             ok_src.write_text(ok_code, encoding="utf-8")
             for mode, extra in (
                 ("check", []),
                 ("build", ["-o", str(td_path / f"ok_generics{EXE}")]),
             ):
-                res = run_clynxc(
+                res = run_agnic(
                     [
                         mode,
                         str(ok_src),
@@ -270,18 +270,18 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                         "--no-daemon",
                     ],
                     cwd=td_path,
-                    env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                    env_extra={"AGNI_STD_SNAPSHOT": "off"},
                 )
                 self.assertEqual(res.returncode, 0, (mode, res.stderr, res.stdout))
 
-            bad_src = td_path / "bad_call.cx"
+            bad_src = td_path / "bad_call.agni"
             bad_src.write_text(bad_code, encoding="utf-8")
             outputs = {}
             for mode, extra in (
                 ("check", []),
                 ("build", ["-o", str(td_path / f"bad_call{EXE}")]),
             ):
-                res = run_clynxc(
+                res = run_agnic(
                     [
                         mode,
                         str(bad_src),
@@ -292,7 +292,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                         "--no-daemon",
                     ],
                     cwd=td_path,
-                    env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                    env_extra={"AGNI_STD_SNAPSHOT": "off"},
                 )
                 self.assertNotEqual(res.returncode, 0, f"{mode} unexpectedly passed")
                 outputs[mode] = res.stderr + res.stdout
@@ -321,13 +321,13 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(prefix="l5_3_features_") as td:
             td_path = pathlib.Path(td)
-            src = td_path / "features.cx"
+            src = td_path / "features.agni"
             src.write_text(code, encoding="utf-8")
             for mode, extra in (
                 ("check", []),
                 ("build", ["-o", str(td_path / f"features{EXE}")]),
             ):
-                res = run_clynxc(
+                res = run_agnic(
                     [
                         mode,
                         str(src),
@@ -338,7 +338,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                         "--no-daemon",
                     ],
                     cwd=td_path,
-                    env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                    env_extra={"AGNI_STD_SNAPSHOT": "off"},
                 )
                 self.assertEqual(res.returncode, 0, (mode, res.stderr, res.stdout))
 
@@ -413,12 +413,12 @@ fn plain_skippable(x: i32): i32 {
     return x + 42;
 }
 )";
-        Source s_full{"ranges_full.cx", src, {}};
+        Source s_full{"ranges_full.agni", src, {}};
         s_full.validate();
         Module m_full = parse(s_full, lex(s_full));
         check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
 
-        Source s_decl{"ranges_decl.cx", src, {}};
+        Source s_decl{"ranges_decl.agni", src, {}};
         s_decl.validate();
         Module m_decl = parse_decl_only(s_decl, lex(s_decl));
         check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
@@ -467,7 +467,7 @@ struct Foo { x: i32; }
 fn Foo.inc(self: Foo): i32 { return self.x + 1; }
 drop fn Foo(self: &mut Foo) {}
 )";
-        Source s{"closures.cx", src, {}};
+        Source s{"closures.agni", src, {}};
         s.validate();
         Module m = parse_decl_only(s, lex(s));
         check_or_die(s.diagnostics.empty(), "closures parse clean");
@@ -508,13 +508,13 @@ drop fn Foo(self: &mut Foo) {}
         BuildConfig cfg{&target};
         const fs::path app_root = fs::temp_directory_path();
 
-        Source e_decl{"app.cx", entry_text, {}};
+        Source e_decl{"app.agni", entry_text, {}};
         e_decl.validate();
         Module m_decl_entry = parse(e_decl, lex(e_decl));
         Program p_decl =
             load_program_decl_only_std(e_decl, std::move(m_decl_entry), app_root, nullptr, cfg);
 
-        Source e_full{"app.cx", entry_text, {}};
+        Source e_full{"app.agni", entry_text, {}};
         e_full.validate();
         Module m_full_entry = parse(e_full, lex(e_full));
         Program p_full = load_program(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
@@ -559,7 +559,7 @@ drop fn Foo(self: &mut Foo) {}
                      "expected >100 skipped std bodies with 100% lazy reparse");
 
         // Reload decl-only (since we reparsed above) and verify snapshot refusal.
-        Source e_decl2{"app2.cx", entry_text, {}};
+        Source e_decl2{"app2.agni", entry_text, {}};
         e_decl2.validate();
         Module m_decl2 = parse(e_decl2, lex(e_decl2));
         Program p_decl2 =

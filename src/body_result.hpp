@@ -33,9 +33,9 @@
 
 namespace crux {
 
-// Kill switch (`CLYNX_PARALLEL_BODIES=off|0|false`, fallback `CRUX_PARALLEL_BODIES`).
+// Kill switch (`AGNI_PARALLEL_BODIES=off|0|false`, fallback `CRUX_PARALLEL_BODIES`).
 inline bool parallel_bodies_enabled() {
-    if (const auto val = clynx_env("PARALLEL_BODIES")) {
+    if (const auto val = agni_env("PARALLEL_BODIES")) {
         std::string low = *val;
         for (char& c : low) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

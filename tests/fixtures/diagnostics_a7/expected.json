@@ -14,7 +14,7 @@
       "origin": [
         [
           "loan",
-          "p01_conflict.cx",
+          "p01_conflict.agni",
           18,
           "w.chunks"
         ]
@@ -37,7 +37,7 @@
       "origin": [
         [
           "declaration",
-          "p02_use_after_move.cx",
+          "p02_use_after_move.agni",
           6,
           "s"
         ]
@@ -59,7 +59,7 @@
       "origin": [
         [
           "move",
-          "p02_use_after_move.cx",
+          "p02_use_after_move.agni",
           14,
           "move s"
         ]
@@ -82,13 +82,13 @@
       "origin": [
         [
           "loan",
-          "p03_ref_escape.cx",
+          "p03_ref_escape.agni",
           7,
           "other"
         ],
         [
           "contract",
-          "p03_ref_escape.cx",
+          "p03_ref_escape.agni",
           7,
           "self"
         ]
@@ -111,13 +111,13 @@
       "origin": [
         [
           "contract",
-          "p04_generic_cap.cx",
+          "p04_generic_cap.agni",
           6,
           "T"
         ],
         [
           "field",
-          "stdlib/std/cell.cx",
+          "stdlib/std/cell.agni",
           13,
           "inner"
         ]
@@ -141,13 +141,13 @@
       "origin": [
         [
           "contract",
-          "p05_borrowed_generic.cx",
+          "p05_borrowed_generic.agni",
           7,
           "T"
         ],
         [
           "argument",
-          "p05_borrowed_generic.cx",
+          "p05_borrowed_generic.agni",
           13,
           "&x"
         ]
@@ -169,13 +169,13 @@
       "origin": [
         [
           "loan",
-          "main.cx",
+          "main.agni",
           8,
           "xs.as_slice()"
         ],
         [
           "contract",
-          "stdlib/std/collection/array_list.cx",
+          "stdlib/std/collection/array_list.agni",
           841,
           "self"
         ]
@@ -196,7 +196,7 @@
       "origin": [
         [
           "capture",
-          "p07_closure_capture.cx",
+          "p07_closure_capture.agni",
           5,
           "x"
         ]
@@ -220,19 +220,19 @@
       "origin": [
         [
           "contract",
-          "stdlib/std/thread.cx",
+          "stdlib/std/thread.agni",
           327,
           "F"
         ],
         [
           "capture",
-          "p08_thread_transfer.cx",
+          "p08_thread_transfer.agni",
           8,
           "move c"
         ],
         [
           "field",
-          "stdlib/std/cell.cx",
+          "stdlib/std/cell.agni",
           13,
           "inner"
         ]
@@ -255,13 +255,13 @@
       "origin": [
         [
           "declaration",
-          "p09_async_frame.cx",
+          "p09_async_frame.agni",
           12,
           "let r"
         ],
         [
           "suspension",
-          "p09_async_frame.cx",
+          "p09_async_frame.agni",
           13,
           "yield step(r)"
         ]
@@ -284,7 +284,7 @@
       "origin": [
         [
           "declaration",
-          "p10_linear.cx",
+          "p10_linear.agni",
           13,
           "let t"
         ]
@@ -308,13 +308,13 @@
       "origin": [
         [
           "expression",
-          "p11_try.cx",
+          "p11_try.agni",
           19,
           "parse("
         ],
         [
           "contract",
-          "p11_try.cx",
+          "p11_try.agni",
           18,
           "fails IoError"
         ]
@@ -337,7 +337,7 @@
       "origin": [
         [
           "syntax",
-          "p12_unsupported.cx",
+          "p12_unsupported.agni",
           11,
           "async gen"
         ]
@@ -360,7 +360,7 @@
       "origin": [
         [
           "expression",
-          "p13_e0902.cx",
+          "p13_e0902.agni",
           13,
           "[&v]"
         ]
@@ -382,7 +382,7 @@
       "origin": [
         [
           "scope",
-          "p14_missing_import_generic.cx",
+          "p14_missing_import_generic.agni",
           1,
           "probe::missing_import"
         ]
@@ -408,7 +408,7 @@
       "origin": [
         [
           "declaration",
-          "main.cx",
+          "main.agni",
           3,
           "pub import lib::inner;"
         ]

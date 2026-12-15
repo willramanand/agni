@@ -1,7 +1,7 @@
-"""Tests for G0.3 Phase 3: stdlib vendor C-FFI generation via `clynx bind-c --cimport` and runtime smoke tests.
+"""Tests for G0.3 Phase 3: stdlib vendor C-FFI generation via `agni bind-c --cimport` and runtime smoke tests.
 
 Usage:
-  python -I tests/test_g0_3_vendor_bindings.py [clynx.exe] [clynxc.exe] [-v]
+  python -I tests/test_g0_3_vendor_bindings.py [agni.exe] [agnic.exe] [-v]
 """
 from __future__ import annotations
 
@@ -25,26 +25,26 @@ import vendor_c  # noqa: E402
 
 
 def pop_tool_args() -> tuple[Path, Path]:
-    clynx = REPO / "build-release" / f"clynx{EXE}"
-    clynxc = REPO / "build-release" / f"clynxc{EXE}"
+    agni = REPO / "build-release" / f"agni{EXE}"
+    agnic = REPO / "build-release" / f"agnic{EXE}"
     rest: list[str] = []
     pos: list[str] = []
     for arg in sys.argv[1:]:
         if not arg.startswith("-") and (
-            arg.endswith(f"clynx{EXE}") or arg.endswith(f"clynxc{EXE}") or Path(arg).is_file()
+            arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()
         ):
             pos.append(arg)
         else:
             rest.append(arg)
     if len(pos) >= 1:
-        clynx = Path(pos[0])
+        agni = Path(pos[0])
     if len(pos) >= 2:
-        clynxc = Path(pos[1])
+        agnic = Path(pos[1])
     sys.argv = [sys.argv[0], *rest]
-    return clynx.resolve(), clynxc.resolve()
+    return agni.resolve(), agnic.resolve()
 
 
-CLYNX_BIN, CLYNXC_BIN = pop_tool_args()
+AGNI_BIN, AGNIC_BIN = pop_tool_args()
 
 
 def find_vendor_cache() -> Path:
@@ -208,7 +208,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "--built-root",
                 str(self.built_root),
                 "--crux",
-                str(CLYNX_BIN),
+                str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
                 "--check",
@@ -222,15 +222,15 @@ class G03VendorBindingsTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"{res.stdout}\n{res.stderr}")
         for lib in STD_VENDOR_LIBS:
             lib_cache = cimport_cache / lib
-            cx_files = list(lib_cache.glob("linux-x64-*.cx"))
+            cx_files = list(lib_cache.glob("linux-x64-*.agni"))
             man_files = list(lib_cache.glob("linux-x64-*.manifest.toml"))
             self.assertEqual(len(cx_files), 1, f"{lib}: {list(lib_cache.iterdir())}")
             self.assertEqual(len(man_files), 1, f"{lib}: {list(lib_cache.iterdir())}")
             manifest = tomllib.loads(man_files[0].read_text(encoding="utf-8"))
             self.assertEqual(manifest["target"], "linux-x64")
 
-        # Warm second run preserves cached `.cx` mtime and reports cache hit cleanly.
-        b3_cx = next((cimport_cache / "blake3").glob("linux-x64-*.cx"))
+        # Warm second run preserves cached `.agni` mtime and reports cache hit cleanly.
+        b3_cx = next((cimport_cache / "blake3").glob("linux-x64-*.agni"))
         mtime_1 = b3_cx.stat().st_mtime_ns
         res2 = subprocess.run(
             [
@@ -241,7 +241,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "--built",
                 str(self.built_root / "blake3"),
                 "--crux",
-                str(CLYNX_BIN),
+                str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
                 "--check",
@@ -255,7 +255,7 @@ class G03VendorBindingsTests(unittest.TestCase):
 
         direct_hit = subprocess.run(
             [
-                str(CLYNX_BIN),
+                str(AGNI_BIN),
                 "bind-c",
                 "--cimport",
                 "--header",
@@ -283,8 +283,8 @@ class G03VendorBindingsTests(unittest.TestCase):
         self.assertIn("is up to date", direct_hit.stdout)
 
         # Drift check fails non-zero when committed file is altered.
-        tampered = self.tmp_root / "tampered_zlib.cx"
-        orig = (REPO / "stdlib" / "std" / "sys" / "vendor" / "zlib.cx").read_text(encoding="utf-8")
+        tampered = self.tmp_root / "tampered_zlib.agni"
+        orig = (REPO / "stdlib" / "std" / "sys" / "vendor" / "zlib.agni").read_text(encoding="utf-8")
         tampered.write_text("// tampered\n" + orig, encoding="utf-8", newline="\n")
         drift = subprocess.run(
             [
@@ -295,7 +295,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "--built",
                 str(self.built_root / "zlib-ng"),
                 "--crux",
-                str(CLYNX_BIN),
+                str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
                 "--out",
@@ -311,7 +311,7 @@ class G03VendorBindingsTests(unittest.TestCase):
     def test_stdlib_vendor_smoke_compile_and_run(self) -> None:
         smoke_dir = self.tmp_root / "smoke"
         smoke_dir.mkdir(parents=True, exist_ok=True)
-        src = smoke_dir / "vendor_smoke.cx"
+        src = smoke_dir / "vendor_smoke.agni"
         exe = smoke_dir / f"vendor_smoke{EXE}"
         src.write_text(
             'module main;\n'
@@ -364,9 +364,9 @@ class G03VendorBindingsTests(unittest.TestCase):
         )
         env = vendor_c.msvc_environment()
         env["CRUX_INTERNAL_VENDOR_ROOT"] = str(self.stage_root)
-        env["CLYNX_DAEMON"] = "off"
+        env["AGNI_DAEMON"] = "off"
         bld = subprocess.run(
-            [str(CLYNXC_BIN), "build", str(src), "-o", str(exe), "--no-daemon"],
+            [str(AGNIC_BIN), "build", str(src), "-o", str(exe), "--no-daemon"],
             capture_output=True,
             text=True,
             env=env,

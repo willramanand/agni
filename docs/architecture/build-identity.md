@@ -10,7 +10,7 @@ See [the L roadmap](language-simplification-roadmap.md) for dependencies.
 
 ## What must hold
 
-Build `cruxc` and `crux` with the same SHA-256 identity. The aliases `clynxc` and `clynx` copy those
+Build `cruxc` and `crux` with the same SHA-256 identity. The aliases `agnic` and `agni` copy those
 binaries. Changing any repository input compiled or embedded in either tool, or changing the effective
 build configuration, must invalidate that identity before either tool links. Repeating an unchanged
 build must leave the generated header untouched. There is no bootstrap compiler or frontend archive.
@@ -121,7 +121,7 @@ marker. Executable trust and local RPC peer checks remain separate requirements.
   Linux uses a nonblocking open, checks the opened regular file and compares its device,
   inode, size, modification time and change time with the selected path after reading.
   Verification does not lock the installation between commands.
-* The default endpoint includes the build ID. An explicit `CLYNX_DAEMON_SOCKET` can point
+* The default endpoint includes the build ID. An explicit `AGNI_DAEMON_SOCKET` can point
   clients from different builds at the same worker. Protocol v2 prefixes every compile
   payload with a fixed-width build ID. The decoder checks all 64 bytes before copying the
   field. Both listeners require equality with the local build before queueing, applying

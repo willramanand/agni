@@ -52,7 +52,7 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
             reset_type_interning();
         }
     } engine(dense);
-    Source source{"fuzz.cx", text, {}};
+    Source source{"fuzz.agni", text, {}};
     size_t first = 0;
     bool borrowing = false;
     try {
@@ -171,7 +171,7 @@ namespace {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    crux::Source source{"fuzz.cx", std::string(reinterpret_cast<const char*>(data), size), {}};
+    crux::Source source{"fuzz.agni", std::string(reinterpret_cast<const char*>(data), size), {}};
     try {
         run_stage(source);
     } catch (const crux::Stop&) {

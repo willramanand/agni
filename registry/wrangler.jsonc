@@ -1,30 +1,30 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "clynx-registry",
+  "name": "agni-registry",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-15",
   "vars": {
-    "STATIC_BASE_URL": "https://static.pkg.willram.dev",
-    "API_BASE_URL": "https://pkg.willram.dev"
+    "STATIC_BASE_URL": "https://static.pkg.agnilang.org",
+    "API_BASE_URL": "https://pkg.agnilang.org"
   },
   "routes": [
     {
-      "pattern": "pkg.willram.dev",
+      "pattern": "pkg.agnilang.org",
       "custom_domain": true
     }
   ],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "clynx-registry",
-      "database_id": "67955048-3464-418f-9993-919463dd79cc",
+      "database_name": "agni-registry",
+      "database_id": "b133f1bf-c421-401c-966e-bbd39ac702c5",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "STATIC_BUCKET",
-      "bucket_name": "clynx-pkg-static"
+      "bucket_name": "agni-pkg-static"
     }
   ],
   "assets": {

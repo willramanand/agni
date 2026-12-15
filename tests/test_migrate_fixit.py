@@ -1,4 +1,4 @@
-"""Tests for L11.2 (`clynx fix --migrate <id|all>`) fix-it migration engine."""
+"""Tests for L11.2 (`agni fix --migrate <id|all>`) fix-it migration engine."""
 
 import hashlib
 import json
@@ -17,8 +17,8 @@ from schema_check import validate
 ROOT = TESTS.parent
 SCHEMA_1_2 = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
 
-CLYNX_EXE = Path(sys.argv[1]).resolve()
-CLYNXC_EXE = Path(sys.argv[2]).resolve()
+AGNI_EXE = Path(sys.argv[1]).resolve()
+AGNIC_EXE = Path(sys.argv[2]).resolve()
 WORK_ROOT = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
 
 
@@ -28,8 +28,8 @@ def sha256_hex(data: bytes) -> str:
 
 def run_cmd(exe, *args, cwd=None, env=None, expected=0):
     merged_env = dict(os.environ)
-    merged_env.setdefault("CLYNX_DAEMON", "off")
-    merged_env.setdefault("CLYNX_COLOR", "never")
+    merged_env.setdefault("AGNI_DAEMON", "off")
+    merged_env.setdefault("AGNI_COLOR", "never")
     if env:
         merged_env.update(env)
     proc = subprocess.run(
@@ -112,45 +112,45 @@ class MigrateFixitTests(unittest.TestCase):
 
     def new_app(self, name="app"):
         app = self.tmp / name
-        run_cmd(CLYNX_EXE, "new", app, "--offline")
+        run_cmd(AGNI_EXE, "new", app, "--offline")
         return app
 
     def test_cli_validation_and_regular_fix_backward_compat(self):
         app = self.new_app("cli_val")
-        manifest = app / "clynx.toml"
+        manifest = app / "agni.toml"
 
-        bad_id = run_cmd(CLYNX_EXE, "fix", "--migrate", "L999", "--manifest-path", manifest, "--offline", expected=1)
+        bad_id = run_cmd(AGNI_EXE, "fix", "--migrate", "L999", "--manifest-path", manifest, "--offline", expected=1)
         self.assertIn("PKG0001", bad_id.stderr)
         self.assertIn("L7.12", bad_id.stderr)
         self.assertIn("all", bad_id.stderr)
 
         both_flags = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "all", "--dry-run", "--apply", "--manifest-path", manifest, "--offline", expected=1
+            AGNI_EXE, "fix", "--migrate", "all", "--dry-run", "--apply", "--manifest-path", manifest, "--offline", expected=1
         )
         self.assertIn("PKG0001", both_flags.stderr)
 
-        wrong_cmd = run_cmd(CLYNX_EXE, "check", "--migrate", "all", "--manifest-path", manifest, "--offline", expected=1)
+        wrong_cmd = run_cmd(AGNI_EXE, "check", "--migrate", "all", "--manifest-path", manifest, "--offline", expected=1)
         self.assertIn("PKG0001", wrong_cmd.stderr)
 
         orphan_diag = run_cmd(
-            CLYNX_EXE, "fix", "--diagnostics-json", self.tmp / "none.json", "--manifest-path", manifest, "--offline", expected=1
+            AGNI_EXE, "fix", "--diagnostics-json", self.tmp / "none.json", "--manifest-path", manifest, "--offline", expected=1
         )
         self.assertIn("PKG0001", orphan_diag.stderr)
 
-        # Without --migrate, regular `clynx fix` keeps PKG0010 error bailout on compile errors.
-        main_cx = app / "src" / "main.cx"
+        # Without --migrate, regular `agni fix` keeps PKG0010 error bailout on compile errors.
+        main_cx = app / "src" / "main.agni"
         original = b"module main;\nstruct Box { x: i32; }\nfn take(b: own Box) {}\nfn main() { let b = new Box { x: 1 }; take(b); }\n"
         main_cx.write_bytes(original)
-        plain_fix = run_cmd(CLYNX_EXE, "fix", "--manifest-path", manifest, "--offline", "--format", "json", expected=1)
+        plain_fix = run_cmd(AGNI_EXE, "fix", "--manifest-path", manifest, "--offline", "--format", "json", expected=1)
         self.assertIn("PKG0010", plain_fix.stdout)
         self.assertEqual(main_cx.read_bytes(), original)
 
     def test_dry_run_default_apply_parity_and_idempotence(self):
         app = self.new_app("dry_apply")
-        manifest = app / "clynx.toml"
-        helper_cx = app / "src" / "helper.cx"
-        extra_cx = app / "src" / "extra.cx"
-        main_cx = app / "src" / "main.cx"
+        manifest = app / "agni.toml"
+        helper_cx = app / "src" / "helper.agni"
+        extra_cx = app / "src" / "extra.agni"
+        main_cx = app / "src" / "main.agni"
 
         helper_cx.write_text("module helper;\npub fn id(x: i32): i32 { return x; }\n", encoding="utf-8")
         extra_text = "module extra;\nimport helper;\npub fn zero(): i32 { return 0; }\n"
@@ -163,17 +163,17 @@ class MigrateFixitTests(unittest.TestCase):
         before_helper = helper_cx.read_bytes()
 
         # Default dry-run prints unified diff and leaves all files unmodified.
-        preview = run_cmd(CLYNX_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline")
-        self.assertIn("--- a/src/main.cx", preview.stdout)
-        self.assertIn("+++ b/src/main.cx", preview.stdout)
+        preview = run_cmd(AGNI_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline")
+        self.assertIn("--- a/src/main.agni", preview.stdout)
+        self.assertIn("+++ b/src/main.agni", preview.stdout)
         self.assertIn("-import helper;", preview.stdout)
-        self.assertIn("--- a/src/extra.cx", preview.stdout)
+        self.assertIn("--- a/src/extra.agni", preview.stdout)
         self.assertEqual(main_cx.read_bytes(), before_main)
         self.assertEqual(extra_cx.read_bytes(), before_extra)
         self.assertEqual(helper_cx.read_bytes(), before_helper)
 
         preview_json = json.loads(
-            run_cmd(CLYNX_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline", "--format", "json").stdout
+            run_cmd(AGNI_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline", "--format", "json").stdout
         )
         self.assertTrue(preview_json["dry_run"])
         self.assertEqual(preview_json["migrate_id"], "all")
@@ -185,7 +185,7 @@ class MigrateFixitTests(unittest.TestCase):
 
         # Apply with --apply, verify exact expected buffers and post-apply empty second diff.
         applied = json.loads(
-            run_cmd(CLYNX_EXE, "fix", "--migrate", "all", "--apply", "--manifest-path", manifest, "--offline", "--format", "json").stdout
+            run_cmd(AGNI_EXE, "fix", "--migrate", "all", "--apply", "--manifest-path", manifest, "--offline", "--format", "json").stdout
         )
         self.assertFalse(applied["dry_run"])
         self.assertTrue(applied["verified_empty_second_diff"])
@@ -196,7 +196,7 @@ class MigrateFixitTests(unittest.TestCase):
 
         # Second dry-run must produce an empty diff and zero edits.
         second = json.loads(
-            run_cmd(CLYNX_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline", "--format", "json").stdout
+            run_cmd(AGNI_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline", "--format", "json").stdout
         )
         self.assertEqual(second["diff"], "")
         self.assertEqual(second["applied_files"], 0)
@@ -204,9 +204,9 @@ class MigrateFixitTests(unittest.TestCase):
 
     def test_stale_and_overlapping_rejection_zero_partial_writes(self):
         app = self.new_app("reject_atomic")
-        manifest = app / "clynx.toml"
-        main_cx = app / "src" / "main.cx"
-        sibling_cx = app / "src" / "sibling.cx"
+        manifest = app / "agni.toml"
+        main_cx = app / "src" / "main.agni"
+        sibling_cx = app / "src" / "sibling.agni"
 
         main_bytes = b"module main;\npub(std) fn alpha(): i32 { return 1; }\ninline fn beta(): i32 { return 2; }\nfn main() {}\n"
         sibling_bytes = b"module sibling;\npub(std) fn helper(): i32 { return 3; }\n"
@@ -273,11 +273,11 @@ class MigrateFixitTests(unittest.TestCase):
         stale_json = self.tmp / "stale.json"
         stale_json.write_text(json.dumps(stale_env), encoding="utf-8")
 
-        # Mutate sibling.cx after diagnostics capture -> stale mismatch on sibling.cx must abort ALL edits.
+        # Mutate sibling.agni after diagnostics capture -> stale mismatch on sibling.agni must abort ALL edits.
         mutated_sibling = sibling_bytes + b"// touched\n"
         sibling_cx.write_bytes(mutated_sibling)
         stale_proc = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", stale_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", stale_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0011", stale_proc.stdout)
@@ -285,7 +285,7 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertEqual(main_cx.read_bytes(), main_bytes)
         self.assertEqual(sibling_cx.read_bytes(), mutated_sibling)
 
-        # Reset sibling.cx cleanly before overlap tests.
+        # Reset sibling.agni cleanly before overlap tests.
         sibling_cx.write_bytes(sibling_bytes)
 
         # 2. Overlapping edits across two fixes AND valid edit on sibling -> conflict diagnostic + zero writes.
@@ -357,7 +357,7 @@ class MigrateFixitTests(unittest.TestCase):
         overlap_json = self.tmp / "overlap.json"
         overlap_json.write_text(json.dumps(overlap_two_fixes), encoding="utf-8")
         conflict = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", overlap_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", overlap_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0011", conflict.stdout)
@@ -414,7 +414,7 @@ class MigrateFixitTests(unittest.TestCase):
         overlap_multi_json = self.tmp / "overlap_multi.json"
         overlap_multi_json.write_text(json.dumps(overlap_multi), encoding="utf-8")
         conflict_multi = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", overlap_multi_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", overlap_multi_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0011", conflict_multi.stdout)
@@ -480,7 +480,7 @@ class MigrateFixitTests(unittest.TestCase):
         valid_json = self.tmp / "valid_l712.json"
         valid_json.write_text(json.dumps(valid_l712), encoding="utf-8")
         diff_preview = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", valid_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", valid_json,
             "--manifest-path", manifest, "--offline",
         )
         self.assertIn("-pub(std) fn alpha", diff_preview.stdout)
@@ -490,7 +490,7 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertEqual(main_cx.read_bytes(), main_bytes)
 
         run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--no-dry-run", "--diagnostics-json", valid_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--no-dry-run", "--diagnostics-json", valid_json,
             "--manifest-path", manifest, "--offline",
         )
         self.assertEqual(
@@ -502,10 +502,10 @@ class MigrateFixitTests(unittest.TestCase):
         anchors = migration_doc_anchors()
 
         # 4a. Live compiler diagnostics (requires_review E0205 -> L-DX.2, and LC2 E0116) emit migration_id
-        # in --diagnostics-version 1.2 and defer cleanly under `clynx fix --migrate`.
+        # in --diagnostics-version 1.2 and defer cleanly under `agni fix --migrate`.
         app = self.new_app("defer_live")
-        manifest = app / "clynx.toml"
-        main_cx = app / "src" / "main.cx"
+        manifest = app / "agni.toml"
+        main_cx = app / "src" / "main.agni"
         e0205_src = (
             "module main;\n"
             "struct Box { x: i32; }\n"
@@ -515,13 +515,13 @@ class MigrateFixitTests(unittest.TestCase):
         main_cx.write_text(e0205_src, encoding="utf-8")
 
         raw_12 = json.loads(
-            run_cmd(CLYNXC_EXE, "check", main_cx, "--format", "json", "--diagnostics-version", "1.2", expected=1).stdout
+            run_cmd(AGNIC_EXE, "check", main_cx, "--format", "json", "--diagnostics-version", "1.2", expected=1).stdout
         )
         validate(raw_12, SCHEMA_1_2)
         self.assertEqual(raw_12["diagnostics"][0]["code"], "E0205")
         self.assertEqual(raw_12["diagnostics"][0]["migration_id"], "L-DX.2")
 
-        live_all = run_cmd(CLYNX_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline")
+        live_all = run_cmd(AGNI_EXE, "fix", "--migrate", "all", "--manifest-path", manifest, "--offline")
         self.assertIn("E0205/move.consuming-argument", live_all.stderr)
         self.assertIn("docs/migration/language.md#l-dx2--optional-moves-at-return", live_all.stderr)
         self.assertIn("l-dx2--optional-moves-at-return", anchors)
@@ -529,18 +529,18 @@ class MigrateFixitTests(unittest.TestCase):
 
         # Filtering by non-matching migration ID produces empty deferred list; matching L-DX.2 retains it.
         only_lc2 = json.loads(
-            run_cmd(CLYNX_EXE, "fix", "--migrate", "LC2", "--manifest-path", manifest, "--offline", "--format", "json").stdout
+            run_cmd(AGNI_EXE, "fix", "--migrate", "LC2", "--manifest-path", manifest, "--offline", "--format", "json").stdout
         )
         self.assertEqual(only_lc2["deferred"], [])
         only_ldx2 = json.loads(
-            run_cmd(CLYNX_EXE, "fix", "--migrate", "L-DX.2", "--manifest-path", manifest, "--offline", "--format", "json").stdout
+            run_cmd(AGNI_EXE, "fix", "--migrate", "L-DX.2", "--manifest-path", manifest, "--offline", "--format", "json").stdout
         )
         self.assertEqual(len(only_ldx2["deferred"]), 1)
         self.assertEqual(only_ldx2["deferred"][0]["migration_id"], "L-DX.2")
 
         # 4b. Mixed mechanical fix + judgment-call diagnostic in one run:
         # mechanical fix applies cleanly while judgment item stays untouched and directs to language.md.
-        helper_cx = app / "src" / "helper.cx"
+        helper_cx = app / "src" / "helper.agni"
         helper_bytes = b"module helper;\npub(std) fn ping(): i32 { return 1; }\n"
         helper_cx.write_bytes(helper_bytes)
 
@@ -592,7 +592,7 @@ class MigrateFixitTests(unittest.TestCase):
         mixed_json.write_text(json.dumps(mixed), encoding="utf-8")
         res = json.loads(
             run_cmd(
-                CLYNX_EXE, "fix", "--migrate", "all", "--apply", "--diagnostics-json", mixed_json,
+                AGNI_EXE, "fix", "--migrate", "all", "--apply", "--diagnostics-json", mixed_json,
                 "--manifest-path", manifest, "--offline", "--format", "json",
             ).stdout
         )
@@ -609,11 +609,11 @@ class MigrateFixitTests(unittest.TestCase):
 
     def test_symlink_target_containment_rejected(self):
         app = self.new_app("symlink_reject")
-        manifest = app / "clynx.toml"
-        outside = self.tmp / "outside.cx"
+        manifest = app / "agni.toml"
+        outside = self.tmp / "outside.agni"
         outside_bytes = b"module outside;\npub(std) fn leak(): i32 { return 9; }\n"
         outside.write_bytes(outside_bytes)
-        link_cx = app / "src" / "evil.cx"
+        link_cx = app / "src" / "evil.agni"
         try:
             link_cx.symlink_to(outside)
         except OSError:
@@ -652,7 +652,7 @@ class MigrateFixitTests(unittest.TestCase):
         link_json = self.tmp / "symlink.json"
         link_json.write_text(json.dumps(env), encoding="utf-8")
         proc = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", link_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", link_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0002", proc.stdout)
@@ -661,9 +661,9 @@ class MigrateFixitTests(unittest.TestCase):
 
     def test_multi_hunk_diff_mixed_boundary_and_missing_applicability(self):
         app = self.new_app("hunks_and_guards")
-        manifest = app / "clynx.toml"
-        main_cx = app / "src" / "main.cx"
-        outside_cx = self.tmp / "outside_sibling.cx"
+        manifest = app / "agni.toml"
+        main_cx = app / "src" / "main.agni"
+        outside_cx = self.tmp / "outside_sibling.agni"
         outside_bytes = b"module out;\npub(std) fn ext(): i32 { return 7; }\n"
         outside_cx.write_bytes(outside_bytes)
 
@@ -763,7 +763,7 @@ class MigrateFixitTests(unittest.TestCase):
         hunk_json = self.tmp / "multi_hunk.json"
         hunk_json.write_text(json.dumps(multi_hunk_env), encoding="utf-8")
         diff_res = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", hunk_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", hunk_json,
             "--manifest-path", manifest, "--offline",
         )
         hunk_headers = re.findall(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@$", diff_res.stdout, re.M)
@@ -819,7 +819,7 @@ class MigrateFixitTests(unittest.TestCase):
         mixed_boundary_json = self.tmp / "mixed_boundary.json"
         mixed_boundary_json.write_text(json.dumps(mixed_boundary), encoding="utf-8")
         boundary_proc = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", mixed_boundary_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", mixed_boundary_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0011", boundary_proc.stdout)
@@ -859,7 +859,7 @@ class MigrateFixitTests(unittest.TestCase):
         missing_app_json = self.tmp / "missing_app.json"
         missing_app_json.write_text(json.dumps(missing_app), encoding="utf-8")
         app_proc = run_cmd(
-            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", missing_app_json,
+            AGNI_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", missing_app_json,
             "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
         )
         self.assertIn("PKG0011", app_proc.stdout)
@@ -887,8 +887,8 @@ class MigrateFixitTests(unittest.TestCase):
     def test_live_lint_rule_and_migration_id_mappings(self):
 
         app = self.new_app("rule_mappings")
-        manifest = app / "clynx.toml"
-        main_cx = app / "src" / "main.cx"
+        manifest = app / "agni.toml"
+        main_cx = app / "src" / "main.agni"
         main_cx.write_text(
             "module main;\n"
             "pub struct Point { pub x: i32; pub y: i32; }\n"
@@ -907,7 +907,7 @@ class MigrateFixitTests(unittest.TestCase):
             encoding="utf-8",
         )
         chk = run_cmd(
-            CLYNXC_EXE,
+            AGNIC_EXE,
             "check",
             main_cx,
             "--lint",
@@ -915,7 +915,7 @@ class MigrateFixitTests(unittest.TestCase):
             "json",
             "--diagnostics-version",
             "1.2",
-            env={"CLYNX_PREVIEW_CAPABILITY_PROMISES": "1"},
+            env={"AGNI_PREVIEW_CAPABILITY_PROMISES": "1"},
         )
         validate(json.loads(chk.stdout), SCHEMA_1_2)
         diags = json.loads(chk.stdout)["diagnostics"]
@@ -934,7 +934,7 @@ class MigrateFixitTests(unittest.TestCase):
         # Post-L-OWN.7 migration IDs are accepted without PKG0001.
         for mid in ("L7.10", "L7.2", "L10.4", "L10.9", "LC5", "L5.5"):
             ok_mig = run_cmd(
-                CLYNX_EXE, "fix", "--migrate", mid, "--manifest-path", manifest, "--offline", "--format", "json"
+                AGNI_EXE, "fix", "--migrate", mid, "--manifest-path", manifest, "--offline", "--format", "json"
             )
             self.assertIn("deferred", json.loads(ok_mig.stdout))
 

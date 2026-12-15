@@ -2,7 +2,7 @@
 
 Compiles a C++ probe binary against `crux_frontend` / `crux_codegen` / `crux_blake3` in a
 temporary directory and exercises:
-  1. Real Clynx multi-module package load -> check -> check_borrows -> async_transform ->
+  1. Real Agni multi-module package load -> check -> check_borrows -> async_transform ->
      serialize_package_snapshot -> read_package_snapshot -> hydrate_package_snapshot_units.
   2. Strict field-by-field parity between hydrated Program/Module tables and a fresh check()
      across structs, enums, nominal_layouts, nominal_depths, conformances, associated_types,
@@ -372,7 +372,7 @@ int run_suite(const fs::path& work) {
     fs::create_directories(pkg_dir);
     fs::create_directories(cache_dir);
 
-    write_text(pkg_dir / "types.cx", R"(module types;
+    write_text(pkg_dir / "types.agni", R"(module types;
 pub struct ErrTag { pub code: i32; }
 pub const fn magic_seed(): i32 { return 7; }
 pub interface Metric {
@@ -398,7 +398,7 @@ pub fn Holder.measure(self: &Self): Self.Output { return self.inner.measure(); }
 pub enum Choice<T: Copy> impl Copy { Empty, Some { pub val: T }, Pair { pub a: i32, pub b: i32 }, }
 )");
 
-    write_text(pkg_dir / "lib.cx", R"(module lib;
+    write_text(pkg_dir / "lib.agni", R"(module lib;
 import types;
 import std::task;
 
@@ -441,7 +441,7 @@ pub fn main(): i32 {
     const std::string pkg_id = "pkg_alpha";
 
     std::unique_ptr<Source> fresh_entry;
-    Program fresh = check_pkg(pkg_canon / "lib.cx", pkg_canon, pkg_id, target, fresh_entry);
+    Program fresh = check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, fresh_entry);
     const SnapSummary expected = extract_package_summary(fresh, pkg_id);
     require(expected.layouts.contains("types.Vec2") && expected.layouts.at("types.Vec2").second >= 16,
             "expected aligned layout in fresh summary");
@@ -533,8 +533,8 @@ pub fn main(): i32 {
     // Standalone hydrate with live std units cloned via empty+std load:
     {
         auto std_only_src = std::make_unique<Source>(
-            Source{(work / "stub.cx").string(), "module stub;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
-        write_text(work / "stub.cx", std_only_src->text);
+            Source{(work / "stub.agni").string(), "module stub;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
+        write_text(work / "stub.agni", std_only_src->text);
         auto toks = lex(*std_only_src);
         auto m = parse(*std_only_src, toks);
         Program base = load_program(*std_only_src, std::move(m), work, nullptr, target);
@@ -608,22 +608,22 @@ pub fn main(): i32 {
 
     // Freshness check: editing a source file on disk inside package_root must reject cleanly.
     {
-        const std::string orig_types = read_bytes(pkg_canon / "types.cx");
-        write_text(pkg_canon / "types.cx", orig_types + "\n// modified\n");
+        const std::string orig_types = read_bytes(pkg_canon / "types.agni");
+        write_text(pkg_canon / "types.agni", orig_types + "\n// modified\n");
         Program stale_p;
         require(!hydrate_package_snapshot_units(*parsed, pkg_canon, stale_p, {}, false,
                                                 std_snapshot_now_ns()),
                 "on-disk edit must reject stale package snapshot");
         require(stale_p.units.empty() && !stale_p.has_snapshot_hydrated,
                 "stale rejection must roll back cleanly");
-        write_text(pkg_canon / "types.cx", orig_types);
+        write_text(pkg_canon / "types.agni", orig_types);
     }
 
     // Strict completeness checks: corrupting/removing ANY hydrated field rejects atomically!
     auto build_hydrated_candidate = [&](Program& p, const PackageSnapshot& snap) {
         auto stub_src = std::make_unique<Source>(
-            Source{(work / "stub2.cx").string(), "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
-        write_text(work / "stub2.cx", stub_src->text);
+            Source{(work / "stub2.agni").string(), "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
+        write_text(work / "stub2.agni", stub_src->text);
         auto toks = lex(*stub_src);
         auto m = parse(*stub_src, toks);
         p = load_program(*stub_src, std::move(m), work, nullptr, target);
@@ -735,7 +735,7 @@ pub fn main(): i32 {
     // pre-forged cleanly (serialize stripped fresh program missing those Program tables):
     {
         std::unique_ptr<Source> e2;
-        Program stripped = check_pkg(pkg_canon / "lib.cx", pkg_canon, pkg_id, target, e2);
+        Program stripped = check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e2);
         // Strip Vec2 layout and re-serialize:
         stripped.nominal_layouts->erase("types.Vec2");
         const auto bytes_no_lay = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon,
@@ -749,7 +749,7 @@ pub fn main(): i32 {
                 "snapshot missing nominal_layout MUST fail completeness check");
 
         std::unique_ptr<Source> e3;
-        Program stripped_depth = check_pkg(pkg_canon / "lib.cx", pkg_canon, pkg_id, target, e3);
+        Program stripped_depth = check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e3);
         stripped_depth.nominal_depths->erase("types.Vec2");
         const auto bytes_no_dep = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon,
                                                              pkg_surface, deps, stripped_depth);
@@ -760,7 +760,7 @@ pub fn main(): i32 {
                 "snapshot missing nominal_depth MUST fail completeness check");
 
         std::unique_ptr<Source> e4;
-        Program stripped_conf = check_pkg(pkg_canon / "lib.cx", pkg_canon, pkg_id, target, e4);
+        Program stripped_conf = check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e4);
         stripped_conf.conformances.clear();
         const auto bytes_no_conf = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon,
                                                               pkg_surface, deps, stripped_conf);
@@ -771,7 +771,7 @@ pub fn main(): i32 {
                 "snapshot missing conformance backing associated_types/homes MUST fail completeness");
 
         std::unique_ptr<Source> e5;
-        Program zero_align = check_pkg(pkg_canon / "lib.cx", pkg_canon, pkg_id, target, e5);
+        Program zero_align = check_pkg(pkg_canon / "lib.agni", pkg_canon, pkg_id, target, e5);
         (*zero_align.nominal_layouts)["types.Vec2"] = StorageLayout{8, 0};
         const auto bytes_zero_align = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon,
                                                                  pkg_surface, deps, zero_align);
@@ -784,9 +784,9 @@ pub fn main(): i32 {
         // Regression #1: Multi-package hydration preserves and merges prior snapshot_hydration->export_routes.
         auto make_checked_stub = [&]() {
             auto stub_src = std::make_unique<Source>(
-                Source{(work / "stub2.cx").string(),
+                Source{(work / "stub2.agni").string(),
                        "module stub2;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
-            write_text(work / "stub2.cx", stub_src->text);
+            write_text(work / "stub2.agni", stub_src->text);
             auto toks = lex(*stub_src);
             auto m = parse(*stub_src, toks);
             Program p = load_program(*stub_src, std::move(m), work, nullptr, target);
@@ -982,9 +982,9 @@ pub fn main(): i32 {
         }
 
         // Regression #3: Reject .. / absolute / backslash / empty-segment rel_path before joining package_root.
-        write_text(work / "escape.cx", "module escape;\n");
-        for (const std::string& bad_rel : {"../escape.cx", "/abs/types.cx", "C:/abs/types.cx",
-                                           "sub\\types.cx", "a//types.cx", "./types.cx"}) {
+        write_text(work / "escape.agni", "module escape;\n");
+        for (const std::string& bad_rel : {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni",
+                                           "sub\\types.agni", "a//types.agni", "./types.agni"}) {
             PackageSnapshot bad_rel_snap = *parsed;
             require(!bad_rel_snap.bundle.units.empty(), "expected units in parsed snapshot");
             bad_rel_snap.bundle.units[0].rel_path = bad_rel;
@@ -1152,11 +1152,11 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
     def test_symlink_refusal_on_pkg_snapshot_read(self) -> None:
         # Verify CLI binary still builds & runs cleanly with L4.9 generalized std_snapshot too.
-        clynxc = BUILD_DIR / f"clynxc{EXE}"
-        self.assertTrue(clynxc.is_file(), f"missing {clynxc}")
+        agnic = BUILD_DIR / f"agnic{EXE}"
+        self.assertTrue(agnic.is_file(), f"missing {agnic}")
         with tempfile.TemporaryDirectory(prefix="l4_9_cli-") as tmp:
             root = Path(tmp)
-            src = root / "app.cx"
+            src = root / "app.agni"
             src.write_text(
                 "module app;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
@@ -1165,15 +1165,15 @@ class L49PackageSnapshotTests(unittest.TestCase):
             std_cache = root / "std_cache"
             res = subprocess.run(
                 [
-                    str(clynxc),
+                    str(agnic),
                     "build",
                     str(src),
                     "-o",
                     str(exe),
                     "--cache-root",
-                    str(root / ".clynx"),
+                    str(root / ".agni"),
                 ],
-                env={**os.environ, "CLYNX_STD_CACHE": str(std_cache), "CLYNX_STD_SNAPSHOT": "on", "CLYNX_DAEMON": "0"},
+                env={**os.environ, "AGNI_STD_CACHE": str(std_cache), "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0"},
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -1181,10 +1181,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_end_to_end_multi_package_dag_early_cutoff_and_timings(self) -> None:
-        clynx = BUILD_DIR / f"clynx{EXE}"
-        clynxc = BUILD_DIR / f"clynxc{EXE}"
-        self.assertTrue(clynx.is_file(), f"missing {clynx}")
-        self.assertTrue(clynxc.is_file(), f"missing {clynxc}")
+        agni = BUILD_DIR / f"agni{EXE}"
+        agnic = BUILD_DIR / f"agnic{EXE}"
+        self.assertTrue(agni.is_file(), f"missing {agni}")
+        self.assertTrue(agnic.is_file(), f"missing {agnic}")
 
         with tempfile.TemporaryDirectory(prefix="l4_9_e2e-") as tmp:
             ws = Path(tmp)
@@ -1196,11 +1196,11 @@ class L49PackageSnapshotTests(unittest.TestCase):
             for d in (dep_dir / "src", mid_dir / "src", app_dir / "src"):
                 d.mkdir(parents=True)
 
-            (dep_dir / "clynx.toml").write_text(
+            (dep_dir / "agni.toml").write_text(
                 '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
                 encoding="utf-8",
             )
-            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib = dep_dir / "src" / "lib.agni"
             dep_lib.write_text(
                 "module lib;\n\n"
                 "pub fn dep_calc(v: i32): i32 {\n"
@@ -1212,12 +1212,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            (mid_dir / "clynx.toml").write_text(
+            (mid_dir / "agni.toml").write_text(
                 '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\ndep = { path = "../dep" }\n',
                 encoding="utf-8",
             )
-            (mid_dir / "src" / "lib.cx").write_text(
+            (mid_dir / "src" / "lib.agni").write_text(
                 "module lib;\nimport dep::dep_calc;\n\n"
                 "pub fn mid_calc(v: i32): i32 {\n"
                 "    return dep_calc(v) + 1;\n"
@@ -1225,12 +1225,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            (app_dir / "clynx.toml").write_text(
+            (app_dir / "agni.toml").write_text(
                 '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\nmid = { path = "../mid" }\n',
                 encoding="utf-8",
             )
-            (app_dir / "src" / "main.cx").write_text(
+            (app_dir / "src" / "main.agni").write_text(
                 "module main;\nimport mid::mid_calc;\n\n"
                 "fn main(): i32 {\n"
                 "    return mid_calc(5);\n"
@@ -1240,14 +1240,14 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             env = {
                 **os.environ,
-                "CLYNX_DAEMON": "0",
-                "CLYNX_STD_CACHE": str(std_cache),
-                "CLYNX_STD_SNAPSHOT": "on",
-                "CLYNX_PKG_SNAPSHOT": "on",
+                "AGNI_DAEMON": "0",
+                "AGNI_STD_CACHE": str(std_cache),
+                "AGNI_STD_SNAPSHOT": "on",
+                "AGNI_PKG_SNAPSHOT": "on",
             }
 
             fetch_res = subprocess.run(
-                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                [str(agni), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -1263,10 +1263,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 tim_path = ws / f"timings_{step}.json"
                 res = subprocess.run(
                     [
-                        str(clynx),
+                        str(agni),
                         "check",
                         "--manifest-path",
-                        str(app_dir / "clynx.toml"),
+                        str(app_dir / "agni.toml"),
                         "--offline",
                         "--cache-dir",
                         str(cache_dir),
@@ -1284,7 +1284,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             # Backdate initial sources slightly so snapshot stat freshness doesn't race with mtime.
             old_ns = time.time_ns() - 5_000_000_000
-            for p in (dep_lib, mid_dir / "src" / "lib.cx", app_dir / "src" / "main.cx"):
+            for p in (dep_lib, mid_dir / "src" / "lib.agni", app_dir / "src" / "main.agni"):
                 os.utime(p, ns=(old_ns, old_ns))
 
             # 1. Cold check: misses both dependency packages and writes two .cxpkgmod snapshots.
@@ -1358,15 +1358,15 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(c5["pkg_snapshot_misses"], 2, c5)
             self.assertEqual(c5["pkg_snapshot_hits"], 0, c5)
 
-            # 6. Full `clynx build` reuses hydrated snapshots cleanly and produces working binary.
+            # 6. Full `agni build` reuses hydrated snapshots cleanly and produces working binary.
             exe_out = ws / f"app{EXE}"
             build_tim = ws / "timings_build.json"
             build_res = subprocess.run(
                 [
-                    str(clynx),
+                    str(agni),
                     "build",
                     "--manifest-path",
-                    str(app_dir / "clynx.toml"),
+                    str(app_dir / "agni.toml"),
                     "--offline",
                     "--cache-dir",
                     str(cache_dir),
@@ -1386,7 +1386,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             run_app = subprocess.run([str(exe_out)], capture_output=True, timeout=30)
             self.assertEqual(run_app.returncode, 26)  # mid_calc(5) = (5 + 15 + 5) + 1 = 26
 
-            # 7. Verify direct `clynxc check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
+            # 7. Verify direct `agnic check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
             # and verify consumed `@codegen::inline` edit in `dep` DOES invalidate `mid` when used.
             plan_path = ws / "direct_source_plan.toml"
             plan_text = (
@@ -1397,14 +1397,14 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 'id = "p_dep"\n'
                 f'root = {json.dumps(dep_dir.as_posix())}\n'
                 'source_root = "src"\n'
-                'entry = "src/lib.cx"\n'
+                'entry = "src/lib.agni"\n'
                 'name = "dep"\n'
                 'version = "0.1.0"\n'
                 '[[packages]]\n'
                 'id = "p_mid"\n'
                 f'root = {json.dumps(mid_dir.as_posix())}\n'
                 'source_root = "src"\n'
-                'entry = "src/lib.cx"\n'
+                'entry = "src/lib.agni"\n'
                 'name = "mid"\n'
                 'version = "0.1.0"\n'
                 '[packages.dependencies]\n'
@@ -1413,62 +1413,62 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 'id = "p_app"\n'
                 f'root = {json.dumps(app_dir.as_posix())}\n'
                 'source_root = "src"\n'
-                'entry = "src/main.cx"\n'
+                'entry = "src/main.agni"\n'
                 'name = "app"\n'
                 'version = "0.1.0"\n'
                 '[packages.dependencies]\n'
                 'mid = "p_mid"\n'
             )
             plan_path.write_text(plan_text, encoding="utf-8")
-            clynxc_tim_cold = ws / "timings_clynxc_cold.json"
-            clynxc_cold = subprocess.run(
+            agnic_tim_cold = ws / "timings_agnic_cold.json"
+            agnic_cold = subprocess.run(
                 [
-                    str(clynxc),
+                    str(agnic),
                     "check",
-                    str(app_dir / "src" / "main.cx"),
+                    str(app_dir / "src" / "main.agni"),
                     "--source-plan",
                     str(plan_path),
                     "--cache-root",
-                    str(ws / "clynxc_cache"),
+                    str(ws / "agnic_cache"),
                     "--timings",
-                    str(clynxc_tim_cold),
+                    str(agnic_tim_cold),
                 ],
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=120,
             )
-            self.assertEqual(clynxc_cold.returncode, 0, clynxc_cold.stderr)
-            cc_cold = json.loads(clynxc_tim_cold.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(agnic_cold.returncode, 0, agnic_cold.stderr)
+            cc_cold = json.loads(agnic_tim_cold.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(cc_cold["pkg_snapshot_misses"], 2, cc_cold)
             self.assertEqual(cc_cold["pkg_snapshot_hits"], 0, cc_cold)
 
-            clynxc_tim = ws / "timings_clynxc_warm.json"
-            clynxc_warm = subprocess.run(
+            agnic_tim = ws / "timings_agnic_warm.json"
+            agnic_warm = subprocess.run(
                 [
-                    str(clynxc),
+                    str(agnic),
                     "check",
-                    str(app_dir / "src" / "main.cx"),
+                    str(app_dir / "src" / "main.agni"),
                     "--source-plan",
                     str(plan_path),
                     "--cache-root",
-                    str(ws / "clynxc_cache"),
+                    str(ws / "agnic_cache"),
                     "--timings",
-                    str(clynxc_tim),
+                    str(agnic_tim),
                 ],
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=120,
             )
-            self.assertEqual(clynxc_warm.returncode, 0, clynxc_warm.stderr)
-            c6 = json.loads(clynxc_tim.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(agnic_warm.returncode, 0, agnic_warm.stderr)
+            c6 = json.loads(agnic_tim.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(c6["pkg_snapshot_hits"], 2, c6)
             self.assertEqual(c6["pkg_snapshot_misses"], 0, c6)
             self.assertGreaterEqual(c6["pkg_snapshot_hydrated_modules"], 2, c6)
 
             # Now make `mid` call `dep_fast` (`@codegen::inline`) -> consumes Inline facet.
-            (mid_dir / "src" / "lib.cx").write_text(
+            (mid_dir / "src" / "lib.agni").write_text(
                 "module lib;\nimport dep::dep_calc;\nimport dep::dep_fast;\n\n"
                 "pub fn mid_calc(v: i32): i32 {\n"
                 "    return dep_calc(v) + dep_fast(v);\n"
@@ -1495,8 +1495,8 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(c8["pkg_snapshot_hits"], 0, c8)
 
     def test_field_default_private_generic_and_non_entry_error_caching(self) -> None:
-        clynx = BUILD_DIR / f"clynx{EXE}"
-        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        agni = BUILD_DIR / f"agni{EXE}"
+        self.assertTrue(agni.is_file(), f"missing {agni}")
 
         with tempfile.TemporaryDirectory(prefix="l4_9_reg-") as tmp:
             ws = Path(tmp)
@@ -1508,11 +1508,11 @@ class L49PackageSnapshotTests(unittest.TestCase):
             for d in (dep_dir / "src", mid_dir / "src", app_dir / "src"):
                 d.mkdir(parents=True)
 
-            (dep_dir / "clynx.toml").write_text(
+            (dep_dir / "agni.toml").write_text(
                 '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
                 encoding="utf-8",
             )
-            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib = dep_dir / "src" / "lib.agni"
             dep_lib.write_text(
                 "module lib;\n\n"
                 "struct SecretBox {\n"
@@ -1530,12 +1530,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            (mid_dir / "clynx.toml").write_text(
+            (mid_dir / "agni.toml").write_text(
                 '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\ndep = { path = "../dep" }\n',
                 encoding="utf-8",
             )
-            (mid_dir / "src" / "lib.cx").write_text(
+            (mid_dir / "src" / "lib.agni").write_text(
                 "module lib;\nimport dep::Config;\nimport dep::generic_use;\n\n"
                 "pub fn run_mid(): i32 {\n"
                 "    let c = Config {};\n"
@@ -1543,12 +1543,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            (app_dir / "clynx.toml").write_text(
+            (app_dir / "agni.toml").write_text(
                 '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\nmid = { path = "../mid" }\n',
                 encoding="utf-8",
             )
-            (app_dir / "src" / "main.cx").write_text(
+            (app_dir / "src" / "main.agni").write_text(
                 "module main;\nimport mid::run_mid;\n\n"
                 "fn main(): i32 {\n"
                 "    return run_mid();\n"
@@ -1558,13 +1558,13 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             env = {
                 **os.environ,
-                "CLYNX_DAEMON": "0",
-                "CLYNX_STD_CACHE": str(std_cache),
-                "CLYNX_STD_SNAPSHOT": "on",
-                "CLYNX_PKG_SNAPSHOT": "on",
+                "AGNI_DAEMON": "0",
+                "AGNI_STD_CACHE": str(std_cache),
+                "AGNI_STD_SNAPSHOT": "on",
+                "AGNI_PKG_SNAPSHOT": "on",
             }
             subprocess.run(
-                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                [str(agni), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
                 env=env,
                 check=True,
                 capture_output=True,
@@ -1572,17 +1572,17 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 timeout=60,
             )
             old_ns = time.time_ns() - 5_000_000_000
-            for p in (dep_lib, mid_dir / "src" / "lib.cx", app_dir / "src" / "main.cx"):
+            for p in (dep_lib, mid_dir / "src" / "lib.agni", app_dir / "src" / "main.agni"):
                 os.utime(p, ns=(old_ns, old_ns))
 
             def run_check(step: str) -> dict:
                 tim_path = ws / f"reg_{step}.json"
                 res = subprocess.run(
                     [
-                        str(clynx),
+                        str(agni),
                         "check",
                         "--manifest-path",
-                        str(app_dir / "clynx.toml"),
+                        str(app_dir / "agni.toml"),
                         "--offline",
                         "--cache-dir",
                         str(cache_dir),
@@ -1650,7 +1650,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             # 3) Error inside non-entry dep module refuses caching `.cxpkgmod`.
             bad_cache = ws / "bad_cache"
-            (dep_dir / "src" / "sub.cx").write_text(
+            (dep_dir / "src" / "sub.agni").write_text(
                 "module sub;\npub fn broken(): i32 { return true; }\n",
                 encoding="utf-8",
             )
@@ -1662,10 +1662,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
             os.utime(dep_lib, ns=(old_ns + 3_000_000_000, old_ns + 3_000_000_000))
             bad_res = subprocess.run(
                 [
-                    str(clynx),
+                    str(agni),
                     "check",
                     "--manifest-path",
-                    str(app_dir / "clynx.toml"),
+                    str(app_dir / "agni.toml"),
                     "--offline",
                     "--cache-dir",
                     str(bad_cache),
@@ -1682,8 +1682,8 @@ class L49PackageSnapshotTests(unittest.TestCase):
     def test_pkg_snapshot_parametric_entry_methods_and_tuples(self) -> None:
         """Cross-package hydration must preserve entry-module parametric instances (e.g. Handle<R>)
         and primitive/stdlib tuples + std instances (e.g. (u16, u16), (ArrayList<String?>, i32))."""
-        clynx = BUILD_DIR / f"clynx{EXE}"
-        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        agni = BUILD_DIR / f"agni{EXE}"
+        self.assertTrue(agni.is_file(), f"missing {agni}")
         with tempfile.TemporaryDirectory(prefix="l4_9_entry_tup_") as tmp:
             ws = Path(tmp)
             dep_dir = ws / "dep"
@@ -1692,11 +1692,11 @@ class L49PackageSnapshotTests(unittest.TestCase):
             (dep_dir / "src").mkdir(parents=True)
             (app_dir / "src").mkdir(parents=True)
 
-            (dep_dir / "clynx.toml").write_text(
+            (dep_dir / "agni.toml").write_text(
                 '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
                 encoding="utf-8",
             )
-            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib = dep_dir / "src" / "lib.agni"
             dep_lib.write_text(
                 "module lib;\n"
                 "import std::collection::ArrayList;\n"
@@ -1720,12 +1720,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            (app_dir / "clynx.toml").write_text(
+            (app_dir / "agni.toml").write_text(
                 '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\ndep = { path = "../dep" }\n',
                 encoding="utf-8",
             )
-            app_main = app_dir / "src" / "main.cx"
+            app_main = app_dir / "src" / "main.agni"
             app_main.write_text(
                 "module main;\nimport dep;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
@@ -1733,12 +1733,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             env = {
                 **os.environ,
-                "CLYNX_DAEMON": "0",
-                "CLYNX_STD_CACHE": "off",
-                "CLYNX_PKG_SNAPSHOT": "on",
+                "AGNI_DAEMON": "0",
+                "AGNI_STD_CACHE": "off",
+                "AGNI_PKG_SNAPSHOT": "on",
             }
             fetch_res = subprocess.run(
-                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                [str(agni), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -1754,10 +1754,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 tim_path = ws / f"timings_{subcmd}_{step}.json"
                 res = subprocess.run(
                     [
-                        str(clynx),
+                        str(agni),
                         subcmd,
                         "--manifest-path",
-                        str(app_dir / "clynx.toml"),
+                        str(app_dir / "agni.toml"),
                         "--offline",
                         "--cache-dir",
                         str(cache_dir),
@@ -1803,10 +1803,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertGreaterEqual(b1["pkg_snapshot_hydrated_modules"], 1, b1)
             run_exe = subprocess.run(
                 [
-                    str(clynx),
+                    str(agni),
                     "run",
                     "--manifest-path",
-                    str(app_dir / "clynx.toml"),
+                    str(app_dir / "agni.toml"),
                     "--offline",
                     "--cache-dir",
                     str(cache_dir),
@@ -1818,8 +1818,8 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(run_exe.returncode, 42)
 
     def test_pkg_snapshot_excludes_std_ordered_map_and_preserves_pkg_conformance_homes(self) -> None:
-        clynx = BUILD_DIR / f"clynx{EXE}"
-        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        agni = BUILD_DIR / f"agni{EXE}"
+        self.assertTrue(agni.is_file(), f"missing {agni}")
         with tempfile.TemporaryDirectory(prefix="crux_l4_9_pkg_std_iso_") as tmp:
             ws = Path(tmp)
             leaf_dir = ws / "leaf"
@@ -1829,11 +1829,11 @@ class L49PackageSnapshotTests(unittest.TestCase):
             for d in (leaf_dir / "src", mid_dir / "src", app_dir / "src"):
                 d.mkdir(parents=True)
 
-            (leaf_dir / "clynx.toml").write_text(
+            (leaf_dir / "agni.toml").write_text(
                 '[package]\nname = "leaf"\nversion = "0.1.0"\nedition = "2026"\n',
                 encoding="utf-8",
             )
-            leaf_lib = leaf_dir / "src" / "lib.cx"
+            leaf_lib = leaf_dir / "src" / "lib.agni"
             leaf_lib.write_text(
                 "module lib;\n"
                 "import std::hash::Hash;\n"
@@ -1854,12 +1854,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            (mid_dir / "clynx.toml").write_text(
+            (mid_dir / "agni.toml").write_text(
                 '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\nleaf = { path = "../leaf" }\n',
                 encoding="utf-8",
             )
-            mid_lib = mid_dir / "src" / "lib.cx"
+            mid_lib = mid_dir / "src" / "lib.agni"
             mid_lib.write_text(
                 "module lib;\n"
                 "import std::collection::hash_map::Map;\n"
@@ -1888,12 +1888,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            (app_dir / "clynx.toml").write_text(
+            (app_dir / "agni.toml").write_text(
                 '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
                 '[dependencies]\nleaf = { path = "../leaf" }\nmid = { path = "../mid" }\n',
                 encoding="utf-8",
             )
-            app_main = app_dir / "src" / "main.cx"
+            app_main = app_dir / "src" / "main.agni"
             app_main.write_text(
                 "module main;\nimport leaf::lib::ConnKey;\nimport mid::lib as m;\n"
                 "fn main(): i32 {\n    return m::probe_mid(ConnKey.new(1)) - 1;\n}\n",
@@ -1902,12 +1902,12 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
             env = {
                 **os.environ,
-                "CLYNX_DAEMON": "0",
-                "CLYNX_STD_CACHE": "off",
-                "CLYNX_PKG_SNAPSHOT": "on",
+                "AGNI_DAEMON": "0",
+                "AGNI_STD_CACHE": "off",
+                "AGNI_PKG_SNAPSHOT": "on",
             }
             fetch_res = subprocess.run(
-                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                [str(agni), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -1923,10 +1923,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 tim_path = ws / f"timings_{subcmd}_{step}.json"
                 res = subprocess.run(
                     [
-                        str(clynx),
+                        str(agni),
                         subcmd,
                         "--manifest-path",
-                        str(app_dir / "clynx.toml"),
+                        str(app_dir / "agni.toml"),
                         "--offline",
                         "--cache-dir",
                         str(cache_dir),
@@ -1998,10 +1998,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertGreaterEqual(b1["pkg_snapshot_hydrated_modules"], 2, b1)
             run_exe = subprocess.run(
                 [
-                    str(clynx),
+                    str(agni),
                     "run",
                     "--manifest-path",
-                    str(app_dir / "clynx.toml"),
+                    str(app_dir / "agni.toml"),
                     "--offline",
                     "--cache-dir",
                     str(cache_dir),

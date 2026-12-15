@@ -24,7 +24,7 @@ Cairn forbids defining inherent methods outside a type's defining module (`E0100
 
 ## Measured Results
 
-Measured cold with `clynxc check --no-incremental --no-daemon --timings` and warm with `CLYNX_STD_SNAPSHOT=on`:
+Measured cold with `agnic check --no-incremental --no-daemon --timings` and warm with `AGNI_STD_SNAPSHOT=on`:
 
 - `import std::uuid::Uuid;`: **`25`** `modules_checked`
 - `import std::sql::Uuid;` (`sqluuid`): **`119` -> `25`** `modules_checked` (`<= uuid + 2` met)

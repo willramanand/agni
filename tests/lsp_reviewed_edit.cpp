@@ -9,10 +9,10 @@ int run() {
     const std::string text = "// \xf0\x9f\x98\x80\r\ntake(x)";
     const auto at = text.find('x');
     crux::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
-    crux::lsp::ReviewedEdits current("case.cx", text);
+    crux::lsp::ReviewedEdits current("case.agni", text);
     auto& facts = d.facts.emplace("proven", "move.consuming-argument", "pass-by-value");
     auto& fix =
-        facts.reviews.emplace_back("Insert explicit 'move'", "case.cx", crux::sha256_hex(text));
+        facts.reviews.emplace_back("Insert explicit 'move'", "case.agni", crux::sha256_hex(text));
     if (current.matches(fix)) {
         return 1;
     }
@@ -24,8 +24,8 @@ int run() {
     if (!current.matches(fix)) {
         return 3;
     }
-    if (crux::lsp::ReviewedEdits("other.cx", text).matches(fix) ||
-        crux::lsp::ReviewedEdits("case.cx", "// new text\r\ntake(x)").matches(fix)) {
+    if (crux::lsp::ReviewedEdits("other.agni", text).matches(fix) ||
+        crux::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").matches(fix)) {
         return 4;
     }
     for (const auto range : {crux::Span{4, 4}, crux::Span{0, 4}, crux::Span{8, 8},

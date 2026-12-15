@@ -1,7 +1,7 @@
 // Host integration test: launch a real VS Code (downloaded by @vscode/test-electron into
 // .vscode-test/) with this extension and check language registration plus the server-failure
 // paths. Run after `npm run compile`: `npm run test:host`.
-//   missing  - crux.server.path names no file: one warning, no client start.
+//   missing  - agni.server.path names no file: one warning, no client start.
 //   exits    - the server executable exits at once (no `lsp` subcommand): one warning, no restart loop.
 
 import fs from "node:fs";
@@ -19,20 +19,20 @@ const exitsAtOnce =
     process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "where.exe") : "/bin/false";
 
 const scenarios = {
-    missing: path.join(os.tmpdir(), "crux-definitely-missing", "crux"),
+    missing: path.join(os.tmpdir(), "agni-definitely-missing", "agni"),
     exits: exitsAtOnce,
 };
 
 let failed = false;
 for (const [name, serverPath] of Object.entries(scenarios)) {
-    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), `crux-host-${name}-`));
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), `agni-host-${name}-`));
     fs.mkdirSync(path.join(workspace, ".vscode"));
     fs.writeFileSync(
         path.join(workspace, ".vscode", "settings.json"),
-        JSON.stringify({ "crux.server.path": serverPath }, null, 2),
+        JSON.stringify({ "agni.server.path": serverPath }, null, 2),
     );
-    fs.writeFileSync(path.join(workspace, "main.cx"), "module main;\n\nfn main(): i32 {\n    return 0;\n}\n");
-    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "crux-host-user-"));
+    fs.writeFileSync(path.join(workspace, "main.agni"), "module main;\n\nfn main(): i32 {\n    return 0;\n}\n");
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "agni-host-user-"));
     try {
         await runTests({
             extensionDevelopmentPath,

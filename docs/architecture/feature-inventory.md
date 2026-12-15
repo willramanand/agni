@@ -8,8 +8,8 @@ defines the language. The inventory describes what the toolchain can do.
 
 ## Reading a report
 
-Run `clynxc capabilities --format json` for the compiler or
-`clynx capabilities --format json` for the project tool. Add
+Run `agnic capabilities --format json` for the compiler or
+`agni capabilities --format json` for the project tool. Add
 `--target linux-arm64` to inspect a different profile. The two tools share
 the feature inventory. Check the reporting tool's `commands` array before
 invoking a command. For example, `bind-c` and `fmt` belong to the project

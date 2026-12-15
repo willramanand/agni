@@ -3,7 +3,7 @@
 Zed compiles the grammar named by an `[grammars.<name>]` table in editors/zed/extension.toml and
 looks for the C symbol `tree_sitter_<name>`; each languages/*/config.toml picks its grammar by
 that name, and `[language_servers.<name>]` serves the language listed there. A mismatch (02ce471:
-`[grammars.cx]` vs grammar "crux") makes the dev-extension install fail at wasm link time, long
+`[grammars.agni]` vs grammar "crux") makes the dev-extension install fail at wasm link time, long
 after any repository check. The grammar `rev` must also know every node the Zed queries use
 (scripts/check_zed_grammar_pin.py). Pure stdlib + git, no npm or Zed needed.
 Usage: test_editor_manifests.py [unittest args]"""

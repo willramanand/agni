@@ -14,10 +14,10 @@ namespace crux::project {
 
 struct RegistryConfig {
     std::string name;          // alias from config ("default", "corp") or empty
-    std::string canonical_url; // e.g. "https://pkg.willram.dev" (no trailing '/')
-    std::string api_url;       // e.g. "https://pkg.willram.dev/api/v1"
-    std::string index_url;     // e.g. "https://static.pkg.willram.dev/index"
-    std::string dl_url;        // e.g. "https://static.pkg.willram.dev/archives"
+    std::string canonical_url; // e.g. "https://pkg.agnilang.org" (no trailing '/')
+    std::string api_url;       // e.g. "https://pkg.agnilang.org/api/v1"
+    std::string index_url;     // e.g. "https://static.pkg.agnilang.org/index"
+    std::string dl_url;        // e.g. "https://static.pkg.agnilang.org/archives"
 };
 
 struct RegistryIndexDep {
@@ -73,7 +73,7 @@ inline constexpr size_t max_registry_single_file_bytes = size_t{16} * 1024 * 102
 inline constexpr size_t max_registry_entries = 4096;
 inline constexpr size_t max_registry_manifest_bytes = size_t{256} * 1024;
 
-// Default public registry URL used when [registries] and CLYNX_REGISTRY_URL are unset.
+// Default public registry URL used when [registries] and AGNI_REGISTRY_URL are unset.
 std::string_view default_registry_url();
 
 // Directory holding credentials.toml and user config.toml.
@@ -83,7 +83,7 @@ fs::path registry_cache_root();
 
 // Strips trailing slashes and validates scheme/host safety.
 // Permits `https://...`, or `http://127.0.0.1:<port>`, `http://localhost:<port>`,
-// `http://[::1]:<port>` ONLY when CLYNX_ALLOW_INSECURE_REGISTRY=1.
+// `http://[::1]:<port>` ONLY when AGNI_ALLOW_INSECURE_REGISTRY=1.
 bool valid_registry_url(std::string_view url);
 std::string canonical_registry_url(std::string_view url);
 
@@ -92,14 +92,14 @@ bool valid_registry_package_name(std::string_view name);
 std::string canonical_package_name(std::string_view name);
 std::string sparse_index_relpath(std::string_view pkg_name);
 
-// Resolves registry alias or URL using CLI/dep override -> CLYNX_REGISTRY_URL ->
-// <project>/.clynx/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
+// Resolves registry alias or URL using CLI/dep override -> AGNI_REGISTRY_URL ->
+// <project>/.agni/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
 // config.json (online or from cache if offline) unless endpoints were explicitly specified.
 RegistryConfig resolve_registry_config(const fs::path& project_root,
                                        const std::string& name_or_url = {}, bool offline = false,
                                        bool allow_remote_config = true);
 
-// Credential helpers (<config_dir>/credentials.toml, overridden on read by CLYNX_REGISTRY_TOKEN).
+// Credential helpers (<config_dir>/credentials.toml, overridden on read by AGNI_REGISTRY_TOKEN).
 std::optional<std::string> load_registry_token(const RegistryConfig& cfg);
 void save_registry_token(const RegistryConfig& cfg, const std::string& token);
 bool remove_registry_token(const RegistryConfig& cfg);

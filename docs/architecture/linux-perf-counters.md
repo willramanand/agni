@@ -51,5 +51,5 @@ reused bytes, stat index hits and bytes read. The exact gate bypasses the stat
 index so that object age cannot change the expected work.
 
 Use `scripts/perf_gate.py` with separate scratch `--work` and `--expected` paths and
-`--record --reason` to repeat the comparison. Set `CLYNX_BACKEND` to `auto`, `fast` and
+`--record --reason` to repeat the comparison. Set `AGNI_BACKEND` to `auto`, `fast` and
 `llvm` in the individual invocations. Only the default run supplies the Linux baseline.

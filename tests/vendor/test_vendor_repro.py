@@ -60,7 +60,7 @@ def cruxc_build(cruxc, tree, label, flags):
     env = dict(os.environ)
     env["CRUX_INTERNAL_VENDOR_ROOT"] = str(tree / "vendor")
     env["CRUX_INTERNAL_VENDOR_LINKS"] = "probe=zlib-ng"
-    run = subprocess.run([str(cruxc), "build", str(tree / "src" / "uses.cx"), "-o", str(exe), "--cache-root",
+    run = subprocess.run([str(cruxc), "build", str(tree / "src" / "uses.agni"), "-o", str(exe), "--cache-root",
                           str(tree / f"cache-{label}"), *flags],
                          capture_output=True, text=True, timeout=600, cwd=tree, env=env)
     return run, exe
@@ -94,9 +94,9 @@ def main():
             return 1
         (tree / "src").mkdir(parents=True)
         (tree / "out").mkdir()
-        (tree / "src" / "probe.cx").write_text("module probe; pub fn answer(): i32 { return 42; }\n",
+        (tree / "src" / "probe.agni").write_text("module probe; pub fn answer(): i32 { return 42; }\n",
                                                encoding="utf-8")
-        (tree / "src" / "uses.cx").write_text(
+        (tree / "src" / "uses.agni").write_text(
             "module app; import probe; fn main(): i32 { return probe::answer(); }\n", encoding="utf-8")
     for label, flags in LEGS:
         built = []

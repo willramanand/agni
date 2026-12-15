@@ -39,15 +39,15 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   }
 
   return (
-    <div className="my-4 w-full min-w-0 overflow-hidden rounded-xl border border-[#282047] bg-[#120E24]">
-      <div className="flex items-center justify-between gap-2 border-b border-[#282047] bg-[#191430] px-3.5 py-2">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-[#A9A2C3]">
+    <div className="my-4 w-full min-w-0 overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900">
+      <div className="flex items-center justify-between gap-2 border-b border-neutral-700 bg-neutral-800 px-3.5 py-2">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
           {language || "code"}
         </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md border border-[#32295A] bg-[#211A3D] px-2 py-0.5 text-[11px] font-medium text-[#D5CFE8] hover:text-white hover:border-clynx-violet transition"
+          className="inline-flex items-center gap-1 rounded-md border border-neutral-600 bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-200 hover:text-white hover:border-agni-orange transition"
         >
           {copied ? (
             <>
@@ -62,7 +62,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           )}
         </button>
       </div>
-      <pre className="w-full overflow-x-auto p-4 font-mono text-xs sm:text-[13px] leading-relaxed text-[#F4F2FA]">
+      <pre className="w-full overflow-x-auto p-4 font-mono text-xs sm:text-[13px] leading-relaxed text-neutral-100">
         <code>{highlightCode(code, language)}</code>
       </pre>
     </div>
@@ -100,7 +100,7 @@ export function ReadmeView({ markdown }: { markdown: string }) {
           ol: ({ children }) => <ol className="my-3 list-decimal pl-5 space-y-1.5">{children}</ol>,
           li: ({ children }) => <li className="leading-relaxed">{children}</li>,
           blockquote: ({ children }) => (
-            <blockquote className="my-4 border-l-2 border-clynx-violet pl-4 italic text-text-muted">
+            <blockquote className="my-4 border-l-2 border-agni-orange pl-4 italic text-text-muted">
               {children}
             </blockquote>
           ),
@@ -116,7 +116,7 @@ export function ReadmeView({ markdown }: { markdown: string }) {
                 href={href}
                 target={external ? "_blank" : undefined}
                 rel={external ? "noreferrer noopener" : undefined}
-                className="font-medium text-clynx-violet underline decoration-clynx-violet/40 underline-offset-2 hover:text-clynx-magenta transition break-words"
+                className="font-medium text-agni-orange underline decoration-agni-orange/40 underline-offset-2 hover:text-agni-crimson transition break-words"
               >
                 {children}
               </a>

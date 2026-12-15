@@ -480,7 +480,7 @@ def main():
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(C_SOURCE, encoding="utf-8")
     source = CRUX_SOURCE + WINDOWS_CONST[os.name == "nt"]
-    (work / "main.cx").write_text(source, encoding="utf-8")
+    (work / "main.agni").write_text(source, encoding="utf-8")
     lib = work / "vendor" / "ccom"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
@@ -494,7 +494,7 @@ def main():
     env["CRUX_INTERNAL_VENDOR_LINKS"] = "main=ccom"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"com-{level}{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=env)
         if not expect(f"{level} builds (no ole32 on the link line)", built.returncode == 0,
@@ -505,21 +505,21 @@ def main():
                ran.returncode == 0, f"exit {ran.returncode}\n{ran.stdout}{ran.stderr}")
     # The other OS leg (cross-check): std::os::windows::com is platform-neutral, std::os::windows::ole type-checks.
     other = "linux-x64" if os.name == "nt" else "windows-x64"
-    crossed = subprocess.run([str(cruxc), "check", str(work / "main.cx"), "--target", other],
+    crossed = subprocess.run([str(cruxc), "check", str(work / "main.agni"), "--target", other],
                              capture_output=True, text=True, timeout=120, cwd=work)
     expect(f"{other} check of the same program", crossed.returncode == 0,
            crossed.stdout + crossed.stderr)
     if os.name == "nt":
         folder = work / "ole"
         folder.mkdir()
-        (folder / "main.cx").write_text(OLE_SOURCE, encoding="utf-8")
+        (folder / "main.agni").write_text(OLE_SOURCE, encoding="utf-8")
         exe = folder / f"ole{EXE}"
         # H9.6: importing std::os::windows::ole links ole32 by itself (no --link-lib); naming it too
         # links it once.
-        built = subprocess.run([str(cruxc), "build", str(folder / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(folder / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(folder / "cache")],
                                capture_output=True, text=True, timeout=300, cwd=folder)
-        twice = subprocess.run([str(cruxc), "build", str(folder / "main.cx"), "-o",
+        twice = subprocess.run([str(cruxc), "build", str(folder / "main.agni"), "-o",
                                 str(folder / f"ole-named{EXE}"), "--link-lib=ole32",
                                 "--cache-root", str(folder / "cache-named")],
                                capture_output=True, text=True, timeout=300, cwd=folder)
@@ -536,8 +536,8 @@ def main():
             continue
         folder = work / f"neg-{name}"
         folder.mkdir()
-        (folder / "main.cx").write_text(text, encoding="utf-8")
-        checked = subprocess.run([str(cruxc), "check", str(folder / "main.cx"), "--format", "json"],
+        (folder / "main.agni").write_text(text, encoding="utf-8")
+        checked = subprocess.run([str(cruxc), "check", str(folder / "main.agni"), "--format", "json"],
                                  capture_output=True, text=True, timeout=120, cwd=folder)
         codes = diagnostics(checked.stdout)
         expect(f"N24 {name}: E0863", checked.returncode != 0 and set(codes) == {"E0863"},

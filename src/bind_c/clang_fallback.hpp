@@ -62,7 +62,7 @@ inline std::string find_clang_executable(std::string_view explicit_bin) {
     if (!explicit_bin.empty()) {
         return std::string(explicit_bin);
     }
-    if (const auto env_clang = clynx_env("CLANG"); env_clang && !env_clang->empty()) {
+    if (const auto env_clang = agni_env("CLANG"); env_clang && !env_clang->empty()) {
         return *env_clang;
     }
 #ifdef CRUX_CLANG_PATH
@@ -859,7 +859,7 @@ class FallbackTranslator {
         }
 
         if (!collisions_.empty()) {
-            throw std::runtime_error("Clynx name collisions in clang fallback:\n" +
+            throw std::runtime_error("Agni name collisions in clang fallback:\n" +
                                      collisions_.front());
         }
 
@@ -982,7 +982,7 @@ class FallbackTranslator {
             h.update(":");
             h.update(v);
         };
-        f("clynx-clang-fb-1");
+        f("agni-clang-fb-1");
         f(std::to_string(generator_version));
         f(opts_.target_profile);
         f(opts_.module);
@@ -1152,7 +1152,7 @@ class FallbackTranslator {
             }
         }
 
-        // Fixed field array "T[M][N]" -> in Clynx `T[N][M]` (outer C dim [M] wraps inner `T[N]`).
+        // Fixed field array "T[M][N]" -> in Agni `T[N][M]` (outer C dim [M] wraps inner `T[N]`).
         if (!is_sig && qt.ends_with("]")) {
             const size_t lb = qt.find('[');
             const size_t rb = lb != std::string::npos ? qt.find(']', lb + 1) : std::string::npos;

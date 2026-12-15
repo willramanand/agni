@@ -44,10 +44,10 @@ def main():
         if line and not line.startswith(("#","//")) and ":" in line and "=" in line:
             cache_values[line.split(":",1)[0]]=line.split("=",1)[1]
     environment=dict(os.environ)
-    if "CLYNX_STD_CACHE" not in environment and "CRUX_STD_CACHE" not in environment:
-        environment["CLYNX_STD_CACHE"] = "off"
-    if "CLYNX_DAEMON" not in environment and "CRUX_DAEMON" not in environment:
-        environment["CLYNX_DAEMON"] = "off"
+    if "AGNI_STD_CACHE" not in environment and "CRUX_STD_CACHE" not in environment:
+        environment["AGNI_STD_CACHE"] = "off"
+    if "AGNI_DAEMON" not in environment and "CRUX_DAEMON" not in environment:
+        environment["AGNI_DAEMON"] = "off"
     for variable in ("INCLUDE","LIB"):
         if cache_values.get("CRUX_HOST_"+variable):environment[variable]=cache_values["CRUX_HOST_"+variable]
     capabilities=json.loads(subprocess.check_output([str(compiler),"capabilities","--format","json"],text=True))
@@ -61,10 +61,10 @@ def main():
     for sample in range(args.samples):
         folder = work / f"sample-{time.time_ns()}-{sample}"
         folder.mkdir()
-        source, output, timing = folder/"main.cx", folder/("app.exe" if os.name=="nt" else "app"), folder/"timings.json"
+        source, output, timing = folder/"main.agni", folder/("app.exe" if os.name=="nt" else "app"), folder/"timings.json"
         source.write_text(base)
         (folder/"bench").mkdir()
-        core=folder/"bench/core.cx"; api=folder/"bench/api.cx"
+        core=folder/"bench/core.agni"; api=folder/"bench/api.agni"
         core.write_text(core_text); api.write_text(api_text)
         def build(kind):
             start = time.perf_counter()

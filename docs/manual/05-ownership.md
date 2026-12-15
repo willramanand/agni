@@ -1,8 +1,32 @@
 # Ownership and moves
 
-Crux has no garbage collector and no hidden reference counting. An owner cleans up its value at scope
-exit unless it transfers ownership first. Write `move` to pass an existing owner to a function.
-When returning the owner itself, you can omit `move`.
+Agni has no garbage collector and no hidden reference counting. Every value has one owner at a time, and an owner cleans up its value at scope exit unless ownership moves somewhere else first. Write `move` to transfer an existing noncopyable owner into a binding or function call; when returning an owner directly, you can omit `move`.
+
+## Mental Model
+
+Think of **ownership** as responsibility for cleanup:
+
+- **Inline values vs. heap owners (`own T`):** Most values (`i32`, `Position`, `T[N]`) live directly inline in their owner's stack slot or enclosing struct. Writing `new T { ... }` allocates `T` on the global heap and hands back `own T`—a single-pointer handle whose sole job is to free that heap block when the handle goes away. Moving an `own T` copies only the pointer; the heap payload never moves in memory.
+- **One owner, zero double-frees:** When you `move` a value into another variable or function, the old variable becomes **uninitialized** (empty). At scope exit, Agni destroys only variables that still hold a value. Unlike C++, there is no "moved-from shell" left behind to clean up.
+- **Copy vs. move:** Small, self-contained values (numbers, `bool`, shared references `&T`, raw pointers, fixed arrays of copyable elements, and copyable structs) duplicate trivially—reading or passing them copies their bytes and leaves the original intact. Resource-owning values (`own T`, `&mut T`, structs with `drop fn` or `linear`, and aggregates containing them) cannot be duplicated silently, so transferring them invalidates the source.
+- **Compiler-tracked states:** Along every control-flow path, the compiler tracks each variable and struct field as *initialized*, *moved*, *partially moved*, or *maybe moved* (moved on only some incoming branches).
+
+## Why This Design
+
+- **Explicit `move` at calls and assignments, implicit on `return`:** In Rust, passing a non-`Copy` variable `f(buf)` silently moves `buf`, forcing readers to check `f`'s signature to know whether `buf` is still alive. In C++, `std::move(buf)` is just a cast, and forgetting it silently copies, while remembering it leaves a valid-but-unspecified object whose destructor still runs. Agni requires `move buf` at call sites and assignments so ownership transfer is obvious locally, while omitting `move` on `return` (and `=>`, `return ok(buf)`, `return err(e)`) because the current function frame is ending anyway.
+- **Separate `new` (trap) and `try new` (fallible):** Heap allocation uses `new T { ... }` when out-of-memory should trap immediately, and `try new T { ... }` inside `fails AllocError` functions when callers recover from allocation failure—avoiding hidden exceptions or nullable pointers on every allocation.
+- **No hidden reference counting:** Shared ownership (`Shared<T>` / `AtomicShared<T>`) is an explicit library choice in [chapter 14](14-unsafe-raw-memory.md#shared-ownership), so ordinary values pay zero atomic or counter overhead.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Heap owner | `malloc` / `free` (manual) | `std::unique_ptr<T>` | `Box<T>` | `own T` via `new T { ... }` |
+| Transfer ownership | Copy pointer, track owner by hand | `std::move(x)` (leaves hollow `x`, destructor still runs) | `f(x)` / `let y = x` (implicit move) | `f(move x)` / `let y = move x` (source dead; `return x` may omit `move`) |
+| Copy vs. move | `memcpy` everything | Copy constructor vs. move constructor | `Copy` trait (opt-in `#[derive(Copy)]`) | Structural `Copy` on private types; explicit `impl Copy` on `pub` types |
+| Use after move | Silent dangling pointer / double-free | Undefined/unspecified state (compiles!) | Compile error (`E0382`) | Compile error (`E0201` definite, `E0203` conditional) |
+| Partial field move | Manual | Moves field, whole struct destructor still runs | Moves field if struct has no `Drop` | `move x.f` allowed if no `drop fn` (`E0206` otherwise) |
+| OOM handling | Returns `NULL` | Throws `std::bad_alloc` | Aborts (`Box::new`) or `try_reserve` | `new` traps (`P0005`); `try new` returns `AllocError` |
 
 ## Copy types and move types
 
@@ -38,11 +62,39 @@ fn main(): i32 {
 ```
 
 - `new Counter { ... }` allocates and returns `own Counter`. Allocation failure is a runtime trap (`P0005`),
-  never a null owner.
+  never a null owner. Inside a function that fails `std::memory::AllocError` (or a type wrapping it),
+  `try new Counter { ... }` returns the allocation failure instead of trapping.
 - Fields and methods reach through the owner: `counter.add(2)` and `transferred.value` work on the `Counter`
-  inside.
+  inside. `&counter` and `&mut counter` coerce to `&Counter` / `&mut Counter` where a payload reference is
+  expected (write `&*counter` when no expected type guides it, or `&(own Counter)` to borrow the handle itself).
 - `move counter` hands ownership to `transferred`. The heap value is freed once, when `transferred` goes out of
   scope at the end of `main`.
+
+```crux run expect-exit=42
+module ownership::fallible_new;
+
+import std::memory::AllocError;
+
+struct Counter {
+    value: i32;
+}
+
+fn read_value(c: &Counter): i32 {
+    return c.value;
+}
+
+fn make_counter(v: i32): own Counter fails AllocError {
+    let c = try new Counter { value: v };
+    return ok(c);
+}
+
+fn main(): i32 {
+    return match make_counter(42) {
+        ok(c) => read_value(&c),
+        err(_) => 1,
+    };
+}
+```
 
 ## Moves at calls and returns
 
@@ -302,3 +354,39 @@ fn main() {
     let Ticket { seat, .. } = move ticket;
 }
 ```
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **Reinitializing a moved field restores the whole struct:** On a `var` struct without a destructor, moving one field (`move p.left`) leaves a hole (`E0206` if you use `p` as a whole), but assigning a fresh value back into `p.left` fills the hole so `p` is complete again:
+
+```crux run expect-exit=42
+module ownership::restore_field;
+
+struct Buffer {
+    size: i32;
+}
+
+struct Pair {
+    left: own Buffer;
+    right: own Buffer;
+}
+
+fn consume(b: own Buffer): i32 {
+    return b.size;
+}
+
+fn main(): i32 {
+    var pair = Pair { left: new Buffer { size: 2 }, right: new Buffer { size: 30 } };
+    let first = consume(move pair.left);
+    pair.left = new Buffer { size: 10 };
+    return first + pair.left.size + pair.right.size;
+}
+```
+
+- **Partial moves out of a type with `drop fn` fail (`E0206`):** Even if you only touch one field, a custom destructor expects every field to be intact when it runs. Move the whole value instead, or destructure it inside its defining module (`let T { ... } = move v;`, which skips `drop fn`). Destructuring a type with `drop fn` from another module is `E0206`.
+- **Conditional moves invalidate across the merge (`E0203`):** Even when an `if` condition is false at runtime, moving a variable inside one branch marks it *maybe moved* after the `if`. Reading it afterwards is `E0203`; at runtime the compiler tracks a drop flag so it cleans up the variable only if the branch did not run.
+- **Implicit `return` moves respect pending `defer` and receivers:** Omitting `move` on `return` is only shorthand for `return move ...`. A borrowed receiver (`self: &Pair`) cannot return `self.left` (`E0206`), and a `defer` body that reads a local at scope exit makes moving that local out on `return` an `E0201`.
+- **Dropping early uses `discard move x`, never `let _ = x`:** Writing `discard x` on a noncopyable owner without `move` is `E0205`; write `discard move x;` to run its cleanup immediately. Writing `let _ = x;` is a syntax error (`E0003`).
+- **Statics cannot be moved (`E0205`):** A `static` item lives for the entire program; borrow it with `&` instead of moving out of it.
+- **`pub struct` does not imply `Copy`:** Private structs infer `Copy` structurally from their fields, whereas a `pub struct` only exposes `Copy` to external callers when it explicitly declares `impl Copy` (such as `pub struct Point impl Copy`).
+- **Last use never auto-moves:** Even if a binding is never mentioned again after `consume(x)`, you must still write `consume(move x)` (`E0205` otherwise).

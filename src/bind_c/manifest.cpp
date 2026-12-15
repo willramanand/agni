@@ -628,7 +628,7 @@ std::optional<ResolvedPkgConfig> resolve_pkg_config(const std::vector<std::strin
     std::vector<std::string> args;
     if (!pkg_config_bin.empty()) {
         args.emplace_back(pkg_config_bin);
-    } else if (const auto env_bin = clynx_env("PKG_CONFIG"); env_bin && !env_bin->empty()) {
+    } else if (const auto env_bin = agni_env("PKG_CONFIG"); env_bin && !env_bin->empty()) {
         args.push_back(*env_bin);
     } else {
         args.emplace_back("pkg-config");
@@ -665,7 +665,7 @@ std::string compute_c_import_request_key(const CImportRequestKeyInput& input) {
         hasher.update(":");
         hasher.update(value);
     };
-    field("clynx-cimport-req-1");
+    field("agni-cimport-req-1");
     field(std::to_string(generator_version));
     field(input.target_triple);
     field(input.header_spec);
@@ -692,7 +692,7 @@ CImportCachePaths c_import_cache_paths(const fs::path& cache_dir, std::string_vi
     const std::string stem = safe_target + "-" + req_hash;
     return {
         req_hash,
-        cache_dir / (stem + ".cx"),
+        cache_dir / (stem + ".agni"),
         cache_dir / (stem + ".manifest.toml"),
     };
 }

@@ -20,7 +20,7 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_clynxc() -> Path:
+def find_agnic() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
@@ -30,18 +30,18 @@ def find_clynxc() -> Path:
     if env_val and Path(env_val).is_file():
         return Path(env_val).resolve()
     for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"clynxc{EXE}"
+        cand = REPO / d / f"agnic{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 
 
 def find_vendor_stage() -> Path | None:
     cands = [
-        CLYNXC.parent / "vendor-stage",
+        AGNIC.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
     ]
     if len(REPO.parents) > 1:
@@ -1041,14 +1041,14 @@ class G51HttpCoreTests(unittest.TestCase):
     def test_debug_and_release(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            src = root / "main.cx"
+            src = root / "main.agni"
             src.write_text(SRC, encoding="utf-8")
 
             env = os.environ.copy()
             env["CRUX_STDLIB_DIR"] = str(REPO / "stdlib")
-            env["CLYNX_STD_CACHE"] = str(root / "std-cache")
-            env["CLYNX_DAEMON"] = "off"
-            env["CLYNX_COLOR"] = "never"
+            env["AGNI_STD_CACHE"] = str(root / "std-cache")
+            env["AGNI_DAEMON"] = "off"
+            env["AGNI_COLOR"] = "never"
             if vs := find_vendor_stage():
                 env.setdefault("CRUX_INTERNAL_VENDOR_ROOT", str(vs))
 
@@ -1057,7 +1057,7 @@ class G51HttpCoreTests(unittest.TestCase):
                     exe = root / f"main_{mode_name}{EXE}"
                     cache = root / f"cache_{mode_name}"
                     cmd = [
-                        str(CLYNXC),
+                        str(AGNIC),
                         "build",
                         str(src),
                         "-o",

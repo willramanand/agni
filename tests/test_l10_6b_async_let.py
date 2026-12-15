@@ -20,8 +20,8 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("clynxc")
-CLI = _default_bin("clynx")
+COMPILER = _default_bin("agnic")
+CLI = _default_bin("agni")
 
 
 PRELUDE = """module main;
@@ -202,8 +202,8 @@ class L106bAsyncLetTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
             CRUX_FMT_ENGINE="cxx",
@@ -221,7 +221,7 @@ class L106bAsyncLetTests(unittest.TestCase):
         )
 
     def check_reject(self, name: str, source: str, expected_code: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check", "-j", "1", str(src), "--format", "json", "--cache-root", str(self.root / "cache")
@@ -233,7 +233,7 @@ class L106bAsyncLetTests(unittest.TestCase):
         return report
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for mode in ("debug", "release"):
             exe = self.root / (f"{name}_{mode}.exe" if os.name == "nt" else f"{name}_{mode}")
@@ -740,7 +740,7 @@ fn main(): i32 {
     return if (total == 42) { 0 } else { 1 };
 }
 """
-        src_path = self.root / "zero_allocs.cx"
+        src_path = self.root / "zero_allocs.agni"
         src_path.write_text(src, encoding="utf-8")
         for mode in ("debug", "release"):
             exe = self.root / (
@@ -766,7 +766,7 @@ fn main(): i32 {
             self.assertIn("crux.drop main.child_work$op", run.stderr, (mode, run.stderr))
 
     def test_formatter_preserves_async_let(self):
-        src = self.root / "fmt_sample.cx"
+        src = self.root / "fmt_sample.agni"
         text = """module main;
 import std::task;
 

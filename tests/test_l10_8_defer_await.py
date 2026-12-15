@@ -20,8 +20,8 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("clynxc")
-CLI = _default_bin("clynx")
+COMPILER = _default_bin("agnic")
+CLI = _default_bin("agni")
 
 
 PRELUDE = """module main;
@@ -174,8 +174,8 @@ class L108DeferAwaitTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
             CRUX_FMT_ENGINE="cxx",
@@ -193,7 +193,7 @@ class L108DeferAwaitTests(unittest.TestCase):
         )
 
     def check_reject(self, name: str, source: str, expected_code: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check", "-j", "1", str(src), "--format", "json", "--cache-root", str(self.root / "cache")
@@ -205,7 +205,7 @@ class L108DeferAwaitTests(unittest.TestCase):
         return report
 
     def build_and_run(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         for mode in ("debug", "release"):
             exe = self.root / (f"{name}_{mode}.exe" if os.name == "nt" else f"{name}_{mode}")
@@ -558,7 +558,7 @@ fn main(): i32 { return 0; }
     discard await yield_once();
 }
 """
-        fp = self.root / "fmt_defer_await.cx"
+        fp = self.root / "fmt_defer_await.agni"
         fmt = subprocess.run(
             [str(CLI), "fmt", "--stdin", "--stdin-filepath", str(fp)],
             input=src,

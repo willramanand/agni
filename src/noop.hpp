@@ -162,9 +162,9 @@ std::filesystem::path cache_slot(const std::string& source_path,
 void check_cache_links(const std::filesystem::path& cache_root, const std::filesystem::path& slot);
 
 // One cruxc build request, as cruxc would see it.
-// Phase 5A: codegen backend from CLYNX_BACKEND / CRUX_BACKEND, else `auto`.
+// Phase 5A: codegen backend from AGNI_BACKEND / CRUX_BACKEND, else `auto`.
 std::string backend_from_environment();
-// Phase 8B: `--dev-shared-deps` default from CLYNX_DEV_SHARED_DEPS / CRUX_DEV_SHARED_DEPS (default
+// Phase 8B: `--dev-shared-deps` default from AGNI_DEV_SHARED_DEPS / CRUX_DEV_SHARED_DEPS (default
 // false / opt-in).
 bool dev_shared_deps_from_environment();
 // Whether the toolchain captured a `-shared` link line at configure time.

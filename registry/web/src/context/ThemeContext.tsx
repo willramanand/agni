@@ -10,7 +10,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-const STORAGE_KEY = "clynx_theme";
+const STORAGE_KEY = "agni_theme";
 
 function detectInitialTheme(): ThemeMode {
   if (typeof window === "undefined") {

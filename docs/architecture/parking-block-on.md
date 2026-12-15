@@ -19,7 +19,7 @@ Design note for **L10.2** ([roadmap](language-simplification-roadmap.md#9-phase-
 
 ## Solution
 
-1. **Generation-stamped static parker table (`stdlib/std/task.cx`):**
+1. **Generation-stamped static parker table (`stdlib/std/task.agni`):**
    - `PARK_SLOTS` holds 128 static `ParkSlot` entries (`Atomic<u32>` packing
      `(generation << 2) | (active << 1) | notified` plus 16 inline lock-free
      `ParkTimerSlot` entries).
@@ -32,7 +32,7 @@ Design note for **L10.2** ([roadmap](language-simplification-roadmap.md#9-phase-
      OS futex (`sys::futex_wait` — `WaitOnAddress` on Windows, `FUTEX_WAIT_PRIVATE`
      on Linux, `__ulock_wait` on macOS) bounded by the earliest active timer
      registered on `Context.register_timer`, avoiding lost wakeups.
-2. **Explicit spin and custom park executors (`stdlib/std/task.cx`):**
+2. **Explicit spin and custom park executors (`stdlib/std/task.agni`):**
    - `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` preserves
      explicit busy-polling with `Waker.noop()` (zero futex / OS calls).
    - `pub interface Park` + `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output`
@@ -40,7 +40,7 @@ Design note for **L10.2** ([roadmap](language-simplification-roadmap.md#9-phase-
    - Freestanding targets use `@target::family("freestanding")` no-op futex stubs
      so `std::task` links cleanly when OS threads / reactor are absent.
 3. **Timer hook vs non-blocking leaf `io::ErrorKind.unsupported`:**
-   - `io::ErrorKind` (`stdlib/std/io/error.cx`) adds `unsupported`.
+   - `io::ErrorKind` (`stdlib/std/io/error.agni`) adds `unsupported`.
    - `Context.register_timer` delegates either to `Reactor.register_timer` (under
      `OsReactor`) or to `block_on`'s `BlockTimer` (leaving `Context.has_reactor()`
      `false` so I/O leaves still see no OS I/O reactor).
@@ -57,4 +57,4 @@ Design note for **L10.2** ([roadmap](language-simplification-roadmap.md#9-phase-
   4. Freestanding / minimal IR linkage (`block_on_spin` omits `OsReactor`, `std::thread`, `WaitOnAddress`, `WakeByAddressSingle`).
 - `ctest --test-dir build-release -R "doc-examples-std|std-index|capability-graph"` (3/3 passed).
 - `cruxc check -j 1` passed across all 11 touched stdlib modules on both `windows-x64` and `linux-x64`.
-- Deferred (`DEBT`): ASan/TSan multi-thread stress run and `packages/rhift/src/async_wait.cx` (`FenceWait`) migration deferred to Hardening and Package Migration phases.
+- Deferred (`DEBT`): ASan/TSan multi-thread stress run and `packages/rhift/src/async_wait.agni` (`FenceWait`) migration deferred to Hardening and Package Migration phases.

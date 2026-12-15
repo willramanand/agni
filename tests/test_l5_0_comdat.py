@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-COMPILER = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("clynxc.exe")
+COMPILER = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("agnic.exe")
 WORK_ARG = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 
@@ -37,13 +37,13 @@ class FastX64ComdatTests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
         self.env.pop("CRUX_DAEMON", None)
 
     def build_and_run(self, source_text, name, extra_args=()):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         exe = self.root / (name + (".exe" if os.name == "nt" else ""))
         src.write_text(source_text, encoding="utf-8")
         res = subprocess.run(
@@ -111,7 +111,7 @@ class FastX64ComdatTests(unittest.TestCase):
             self.assertIsNotNone(pdbutil, "llvm-pdbutil required on Windows")
             lines_out = subprocess.check_output([pdbutil, "dump", "-l", str(pdb)], text=True)
             syms_out = subprocess.check_output([pdbutil, "dump", "-symbols", str(pdb)], text=True)
-            self.assertIn("dbg_multi.cx", lines_out)
+            self.assertIn("dbg_multi.agni", lines_out)
             self.assertIn("live_leaf", syms_out)
             self.assertIn("live_mid", syms_out)
             self.assertNotIn("dead_sibling_marker", syms_out)

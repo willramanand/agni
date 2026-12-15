@@ -3,11 +3,11 @@
 > Status — historical. Reviewed at `89336185a`.
 
 Investigator area: `C:/repos/tmp/lang-review/stdlib/`. cairn main = 16a3fbaf5 (read-only). Compiler =
-`C:/repos/cairn/build-release/clynxc.exe` (0.4.1-prototype, LLVM 23.1.1). Host = Windows 11 Pro 10.0.26300.
+`C:/repos/cairn/build-release/agnic.exe` (0.4.1-prototype, LLVM 23.1.1). Host = Windows 11 Pro 10.0.26300.
 User directive: breaking changes allowed → migration = work item, never reason to keep worse design.
 
-Prior art reused, not redone: `clynx-packages/docs/architecture/std-vocabulary.md` (G1.0 audit, rows V/E/N/P),
-`clynx-packages/docs/architecture/sql-split.md`, cairn `docs/architecture/data-formats.md` (G2.7).
+Prior art reused, not redone: `agni-packages/docs/architecture/std-vocabulary.md` (G1.0 audit, rows V/E/N/P),
+`agni-packages/docs/architecture/sql-split.md`, cairn `docs/architecture/data-formats.md` (G2.7).
 
 ---
 
@@ -17,28 +17,28 @@ Probe dir `C:/repos/tmp/lang-review/stdlib/imports/`. Programs = `module demo;` 
 
 | prog | body |
 |---|---|
-| base.cx | `fn main() -> i32 { return 42; }` |
-| array.cx | `import std::collection::ArrayList;` push 3 ints, return len+39 |
-| leaf.cx | `import std::collection::array_list::ArrayList;` same body |
-| uuid.cx | `import std::uuid::Uuid;` `Uuid.nil().to_u128()` → 42 |
-| sqluuid.cx | `import std::sql::Uuid;` same body |
-| thread.cx | `import std::thread;` spawn+join closure returning 42 |
+| base.agni | `fn main() -> i32 { return 42; }` |
+| array.agni | `import std::collection::ArrayList;` push 3 ints, return len+39 |
+| leaf.agni | `import std::collection::array_list::ArrayList;` same body |
+| uuid.agni | `import std::uuid::Uuid;` `Uuid.nil().to_u128()` → 42 |
+| sqluuid.agni | `import std::sql::Uuid;` same body |
+| thread.agni | `import std::thread;` spawn+join closure returning 42 |
 
 Scripts: `run.py` (check + build), `run2.py LABEL 'ENV=..' 'args' progs...`, `summ.py` (timings JSON digest),
 `edges.py` (resolve-dump → import edges), `../sizes.py`, `../facades.py`.
 
-Every build: `CLYNX_STD_CACHE=off` (unless noted), `CLYNX_DAEMON=0`, `--no-daemon`, fresh `--cache-root <new dir>`,
+Every build: `AGNI_STD_CACHE=off` (unless noted), `AGNI_DAEMON=0`, `--no-daemon`, fresh `--cache-root <new dir>`,
 `--timings t.json`, `--debug=none`. Stats source: `--timings PATH.json` (`src/main.cpp:895`), counters
 `modules_checked`, `instances`, `functions_lowered`, `std_snapshot_hit`; `--explain-cache` prints snapshot hydration.
 Commands:
 
 ```
 python run.py                                                       # O0, std cache off
-python run2.py rel      "CLYNX_STD_CACHE=off"                    "--release --debug=none" base array uuid sqluuid thread
-python run2.py relwhole "CLYNX_STD_CACHE=off CRUX_INTERNAL_O2_CGUS=whole" "--release --debug=none" base array uuid thread
+python run2.py rel      "AGNI_STD_CACHE=off"                    "--release --debug=none" base array uuid sqluuid thread
+python run2.py relwhole "AGNI_STD_CACHE=off CRUX_INTERNAL_O2_CGUS=whole" "--release --debug=none" base array uuid thread
 python run2.py defA ""  "--debug=none" uuid sqluuid thread array    # default std cache, cold project
 python run2.py defB ""  "--debug=none" uuid sqluuid thread array    # same, warm std cache
-CRUX_INTERNAL_DUMP=resolve:dump/<n>.txt clynxc check <n>.cx ; python edges.py dump/<n>.txt
+CRUX_INTERNAL_DUMP=resolve:dump/<n>.txt agnic check <n>.agni ; python edges.py dump/<n>.txt
 llvm-size -A <exe> ; llvm-objdump -p <exe> | grep "DLL Name"
 ```
 
@@ -104,17 +104,17 @@ Four multiplying causes. Each with mechanism.
 
 - `src/modules.cpp` `Loader::visit` (~l.1668): for each loaded unit, follow **every** `import` in it, depth-first.
   Symbol import `a::b::X` → `Loader::follow` (~l.1572–1650) loads module `a::b` (or parent + member), then that whole
-  module's imports. No notion "only X + X's signature deps". Mirror in `compiler/src/names/resolve.cx`.
-- Facades = pure re-export lists (counted 2026-12-11): `sql.cx` 95 `pub import`, 0 own decls; `collection.cx` 71/0;
-  `http.cx` 61/0; `net.cx` 43/0; `memory.cx` 31/0; `io.cx` 30/0; `time.cx` 21/0. Loading facade = loading every leaf.
+  module's imports. No notion "only X + X's signature deps". Mirror in `compiler/src/names/resolve.agni`.
+- Facades = pure re-export lists (counted 2026-12-11): `sql.agni` 95 `pub import`, 0 own decls; `collection.agni` 71/0;
+  `http.agni` 61/0; `net.agni` 43/0; `memory.agni` 31/0; `io.agni` 30/0; `time.agni` 21/0. Loading facade = loading every leaf.
 - Std itself imports facades: `facades.py` → 1264 / 3389 std-internal non-pub imports (37%, 239 files) name a facade
   module (string 405, collection 183, memory 181, time 70, io 60, sync 57, context 46). Overcount caveat: `string`
   has 131 own decls; `memory`/`time`/`io`/`collection` pure. So closure explodes in std, not just in user code.
 - Concrete uuid chain (resolve dump): `std.uuid` → `std.time.system` → `std.time.civil` → **`std::io` facade** →
   `io.stdio` (+ fs, path, sys.windows, …); `std.string` → **`std::collection` facade** → 12 collection leaves.
-  `uuid.cx` imports fmt, hash, io, random::os, string, time::system → 54 modules for `Uuid.nil()`.
-- sqluuid: `std::sql::Uuid` → facade `sql.cx` (95 pub imports incl. pg, mysql, tds, sqlite, odbc) →
-  `sql/types.cx:21` `pub import std::uuid::Uuid` → but facade already pulled 153 modules.
+  `uuid.agni` imports fmt, hash, io, random::os, string, time::system → 54 modules for `Uuid.nil()`.
+- sqluuid: `std::sql::Uuid` → facade `sql.agni` (95 pub imports incl. pg, mysql, tds, sqlite, odbc) →
+  `sql/types.agni:21` `pub import std::uuid::Uuid` → but facade already pulled 153 modules.
 - Array facade vs leaf: 30 vs 18 modules, **same** fns/bytes → facade cost here = front-end only.
 
 ### 1.2 Reachability retains whole units at O0 (unit-live) + fast_x64 has no per-fn sections
@@ -122,15 +122,15 @@ Four multiplying causes. Each with mechanism.
 - `src/codegen/reachability.cpp` `mark_unit_live_if_summary_eligible` (~l.686–707, rationale comment l.605): first
   reached fn in non-root unit → mark **all** non-generic fns + statics of that unit live. Purpose = stable CGU key per
   module → cross-build object cache reuse. Off only for `whole_program` / `library` / `fuzz`.
-- `Uuid.nil().to_u128()` reaches `uuid` unit → whole `uuid.cx` live (v4/v7 gen, parse, fmt) → each of those reaches
+- `Uuid.nil().to_u128()` reaches `uuid` unit → whole `uuid.agni` live (v4/v7 gen, parse, fmt) → each of those reaches
   `random.os`, `time.system`, `string`, `fmt`, `io.stdio`… → each unit whole-live → 1072 fns. Whole-program mode on
   same code: 34. Ratio ~31×.
 - `src/codegen/fast_x64.cpp` l.3305: all fns of a CGU in one shared `.text`; only `LinkOnceOdr` get `.text$name`
   COMDAT (l.6255). → `/OPT:REF` cannot drop dead fns → every lowered fn reaches exe. LLVM path (release) per-fn COMDAT
   → linker GC hides 1.1 (release uuid `.text` = base).
-- `uuid.cx:5-6` doc claims "reachability keeps OS RNG unlinked" → **false at O0**: uuid0.exe imports bcrypt.dll.
+- `uuid.agni:5-6` doc claims "reachability keeps OS RNG unlinked" → **false at O0**: uuid0.exe imports bcrypt.dll.
 - Roots (`reachability.cpp` ~l.792–830): `main`, every `export C fn` in **any loaded unit**, `panic_hook`, tests.
-  → loading `io/stdio.cx` roots `export C fn crux_rt_io_flush_stdout` (l.610); `thread.cx` l.122–199 has 4 export C fns.
+  → loading `io/stdio.agni` roots `export C fn crux_rt_io_flush_stdout` (l.610); `thread.agni` l.122–199 has 4 export C fns.
   Loading = rooting. Load closure leak (1.1) becomes code leak even in whole-program mode where those roots exist.
 
 ### 1.3 Vendor/system link demand keyed on loaded units, from hardcoded C++ tables
@@ -141,7 +141,7 @@ Four multiplying causes. Each with mechanism.
   `module_system_links` (~l.2347, 17 rows, e.g. `std.net.tcp`→ws2_32, `std.sys.vendor.argon2`→pthread linux).
   Std metadata in compiler C++ → std file move/split needs compiler edit. Test override `CRUX_INTERNAL_VENDOR_LINKS`.
 - Missing lib → E9002 "cannot link vendored C" (`main.cpp:3865`). sqluuid chain to argon2:
-  `sql` facade → `sql/pg/auth.cx:18 import std::crypto::kdf` → `crypto/kdf.cx` (pbkdf2 + argon2 + scrypt in one module)
+  `sql` facade → `sql/pg/auth.agni:18 import std::crypto::kdf` → `crypto/kdf.agni` (pbkdf2 + argon2 + scrypt in one module)
   → `std::sys::vendor::argon2` → argon2 demand. Module granularity wrong: SCRAM needs pbkdf2 only.
 
 ### 1.4 Std snapshot refuses sql family
@@ -211,7 +211,7 @@ needs body → D loads body on first instance.
 | D B + reached-extern tracking for link libs (I3) | = | no bcrypt unless reached | = | = | E9002 only when really used | compiler + std attrs |
 
 Recommend **B then D**. Class: **improve** (backend). B keeps l.605 rationale (CGU-key stability) and fixes bytes.
-Also fix false doc `uuid.cx:5-6` (or make true via B+D). Note `--debug=none` → lld default `/OPT:REF`;
+Also fix false doc `uuid.agni:5-6` (or make true via B+D). Note `--debug=none` → lld default `/OPT:REF`;
 `main.cpp:4211` `/DEBUG:GHASH` only with debug — verify `/OPT:REF` kept with `/DEBUG` (lld turns it off by default
 under /DEBUG → must pass explicitly).
 
@@ -232,7 +232,7 @@ awslc only; (3) argon2 call w/o lib → E9002 citing chain.
 
 ```cx
 // current: src/modules.cpp module_vendor_links table row {"std.sys.vendor.argon2", "argon2"}
-// proposed: stdlib/std/sys/vendor/argon2.cx
+// proposed: stdlib/std/sys/vendor/argon2.agni
 @link::library("argon2")
 @link::library("pthread", os = "linux")
 module std::sys::vendor::argon2;
@@ -268,15 +268,15 @@ Sweep: 308 std files, 239,662 lines, 6323 `pub fn`. Conventions measured: receiv
 
 | abstraction | naming | construction | ownership/borrow | alloc | errors | cleanup | iteration | thread | async |
 |---|---|---|---|---|---|---|---|---|---|
-| Read/Write/Seek/Flush (`io/stream.cx:14-44`) | ok | n/a | `&mut self`, caller buf | none | `fails IoError` (alias in 35 files) | n/a | — | per impl | separate AsyncRead/AsyncWrite (`net/async_tcp.cx:35,44`) |
-| File (`fs.cx:76`) | ok | `open` | owns handle | none | IoError | `drop fn`, no Flush impl | — | Transfer | — |
+| Read/Write/Seek/Flush (`io/stream.agni:14-44`) | ok | n/a | `&mut self`, caller buf | none | `fails IoError` (alias in 35 files) | n/a | — | per impl | separate AsyncRead/AsyncWrite (`net/async_tcp.agni:35,44`) |
+| File (`fs.agni:76`) | ok | `open` | owns handle | none | IoError | `drop fn`, no Flush impl | — | Transfer | — |
 | BufReader/BufWriter | ok | no allocator param | owns inner | hidden global | IoError | drop | no BufRead iface | — | — |
 | Allocator | 4 spellings: `using` 14, `with_capacity_in` 9, `empty_in` 3, `new_in` 1; `sort_in(&AllocRef)` | | | | AllocError | | | | |
 | Iterator | `ArrayListIntoIter` vs `MapIter`/`Keys` vs `FrozenKeys` | | borrow-from | none | — | — | ok | — | — |
-| Error types | 56 pub; 6 bare `Error`; dup names `UrlError`×2, `PacketError`×2; 11 lack Describe | | | | | | | | bespoke `AsyncIoResult` (`async_tcp.cx:27`), `AsyncTlsResult` (`async_tls.cx:75`) |
-| Duration (`time/duration.cx:17`) | ok | `from_*` | value | — | `checked_*` → `T?` | — | — | Share | — |
-| Context | **two types** `context.cx:295` + `task.cx:114` | | | | | | | | `SqlCancel` (`sql/control.cx:256`) ∥ `CancelSource` |
-| Task | `AsyncOp` vs `AsyncResultOp` mixed (`sql/async_sql.cx:3555,4138`) | | | | | | | | |
+| Error types | 56 pub; 6 bare `Error`; dup names `UrlError`×2, `PacketError`×2; 11 lack Describe | | | | | | | | bespoke `AsyncIoResult` (`async_tcp.agni:27`), `AsyncTlsResult` (`async_tls.agni:75`) |
+| Duration (`time/duration.agni:17`) | ok | `from_*` | value | — | `checked_*` → `T?` | — | — | Share | — |
+| Context | **two types** `context.agni:295` + `task.agni:114` | | | | | | | | `SqlCancel` (`sql/control.agni:256`) ∥ `CancelSource` |
+| Task | `AsyncOp` vs `AsyncResultOp` mixed (`sql/async_sql.agni:3555,4138`) | | | | | | | | |
 | Path | ok | | | | | | | | imports collection facade |
 | String/StringView | ok | | StringView borrow | String allocs | | | | | **no `==` on StringView** (L7.1) |
 | Slice | ok | | | | | | | | |
@@ -285,30 +285,30 @@ Sweep: 308 std files, 239,662 lines, 6323 `pub fn`. Conventions measured: receiv
 
 | dup | sites | std-vocabulary row | proposal |
 |---|---|---|---|
-| byte stream ifaces | `WireStream` `sql/wire/transport.cx:22`, `UpgradeStream` `http/message.cx:337` vs Read+Write | V-rows | delete both → `Read + Write (+ Flush)` bound |
-| async stream | `AsyncRead/AsyncWrite` vs `AsyncStream` `sql/async_sql/driver.cx:37` | V | one pair in `std::io::async` |
+| byte stream ifaces | `WireStream` `sql/wire/transport.agni:22`, `UpgradeStream` `http/message.agni:337` vs Read+Write | V-rows | delete both → `Read + Write (+ Flush)` bound |
+| async stream | `AsyncRead/AsyncWrite` vs `AsyncStream` `sql/async_sql/driver.agni:37` | V | one pair in `std::io::async` |
 | async result types | `AsyncIoResult`, `AsyncTlsResult` | E | plain `Result`/`fails` |
 | Context | `context::Context` vs `task::Context` | V | rename task one `PollCx` (poll waker ctx ≠ cancellation ctx) |
 | cancellation | `SqlCancel` vs `CancelSource` | V | delete `SqlCancel` |
-| ctx attach | per-call, stored, both (`H3Client.send` ctx+timeout `h3.cx:3388`) | — | rule: ctx param last, per-call; no stored ctx; timeout = ctx deadline |
+| ctx attach | per-call, stored, both (`H3Client.send` ctx+timeout `h3.agni:3388`) | — | rule: ctx param last, per-call; no stored ctx; timeout = ctx deadline |
 | Date/Time | time, sql types, toml families | V | std::time owns; sql/toml convert |
-| ascii | `string/ascii.cx` free `is_digit`/`to_lower` vs `u8.is_ascii_*` (N9); `ascii_lower_string`×3 | N9 | methods only |
-| hex | `hex_val`×6+, `hex_nibble`×4, `push_*_hex`×5; consumer `veyl store.cx:962 hex_nibble` | — | `u8.hex_value() -> u8?`, `fmt::hex_to(&mut String, bytes)` (G0.16) |
+| ascii | `string/ascii.agni` free `is_digit`/`to_lower` vs `u8.is_ascii_*` (N9); `ascii_lower_string`×3 | N9 | methods only |
+| hex | `hex_val`×6+, `hex_nibble`×4, `push_*_hex`×5; consumer `veyl store.agni:962 hex_nibble` | — | `u8.hex_value() -> u8?`, `fmt::hex_to(&mut String, bytes)` (G0.16) |
 | base64 | ×3 private; public lacks `_to` append | — | `encode_to(&mut String)` |
-| StringView eq | `same_sv` ×5 std (`toml/typed.cx:60`, `json/typed.cx:59`, `sql/table.cx:66`, `sql/value.cx:870`, `validate.cx:81`) + consumers (veyl `uix/diag.cx:212`, `framework/store.cx:5795`, showcase `main.cx:80`) | — | L7.1 `StringView impl Eq` → delete all copies |
-| misc | OWS trim ×6, int parsers ×8, `min_timeout_us`×2 (`tcp.cx:296`, `unix.cx:76`), URL parsers ×3 | — | one each in std |
-| time units | `sqlite.cx:189 busy_timeout_ms: i32`, `pool.cx:56`, `h3.cx:110 max_age_secs`, `cookie.cx:272 max_age(i64)` | — | Duration everywhere |
+| StringView eq | `same_sv` ×5 std (`toml/typed.agni:60`, `json/typed.agni:59`, `sql/table.agni:66`, `sql/value.agni:870`, `validate.agni:81`) + consumers (veyl `uix/diag.agni:212`, `framework/store.agni:5795`, showcase `main.agni:80`) | — | L7.1 `StringView impl Eq` → delete all copies |
+| misc | OWS trim ×6, int parsers ×8, `min_timeout_us`×2 (`tcp.agni:296`, `unix.agni:76`), URL parsers ×3 | — | one each in std |
+| time units | `sqlite.agni:189 busy_timeout_ms: i32`, `pool.agni:56`, `h3.agni:110 max_age_secs`, `cookie.agni:272 max_age(i64)` | — | Duration everywhere |
 
 ### 3.3 Folded roadmap rows (verified 2026-12-11)
 
 - **G0.14 Duration**: has Eq, Order, Add, Sub, `checked_add/sub`, `saturating_sub`, `parse`, `as_*`, `from_*`. Missing
-  `saturating_add`, `min`/`max`, `mul(u64)`/`div(u64)`/`checked_mul`, `Hash`. Weft `config.cx:1073 parse_duration_str`
+  `saturating_add`, `min`/`max`, `mul(u64)`/`div(u64)`/`checked_mul`, `Hash`. Weft `config.agni:1073 parse_duration_str`
   still private copy → delete after.
-- **G0.16 ASCII/slice**: no `hex_value`, no `is_ascii_upper/lower`; consumer copies weft `config.cx:44
-  contains_ascii_icase`, veyl `enterprise.cx:319 ascii_ci_contains`. Add `StringView.contains_ignore_ascii_case`.
-- **L7.1**: probe `stdlib/sveq/eq.cx` `a == b` on StringView → `error E0102: operator requires numeric operands`.
+- **G0.16 ASCII/slice**: no `hex_value`, no `is_ascii_upper/lower`; consumer copies weft `config.agni:44
+  contains_ascii_icase`, veyl `enterprise.agni:319 ascii_ci_contains`. Add `StringView.contains_ignore_ascii_case`.
+- **L7.1**: probe `stdlib/sveq/eq.agni` `a == b` on StringView → `error E0102: operator requires numeric operands`.
   Confirmed. Acceptance add: delete 5 std `same_sv`.
-- **L7.5 error context**: no `Result.map_err`/`context` in std; `option.cx` has `unwrap_or`, `expect`, `map`,
+- **L7.5 error context**: no `Result.map_err`/`context` in std; `option.agni` has `unwrap_or`, `expect`, `map`,
   `or_else`, `ok_or`. Need `map_err`, `context(msg)` → wrapping error with source chain (`wraps`).
 
 ### 3.4 Does each API tell reader its contract?
@@ -336,14 +336,14 @@ Adherence today: 1 of 9 contract facets structured (`@fails`), and that one is r
 |---|---|---|---|---|---|---|
 | A keep prose | = | = | = | = | readers guess | 0 |
 | B doc tags `@alloc @blocks @panics @thread` hand-written | drift (prose already 139 vs 0 tags) | = | = | = | = | 6323 fns manual |
-| C **generated contract card** in `clynxc doc --format json` + HTML: derived fields `fails`, `may_panic`, `allocates`, `blocks`, `consumes`, `borrows_from`, `invalidates`, `thread`; human tags only `@on_fail unchanged\|partial` + `@complexity` | derived = cannot drift; checker-backed | = | doc pass cost (call graph exists for panic check) | doc only | LSP hover shows card | no source edits for derived; human tags incremental |
+| C **generated contract card** in `agnic doc --format json` + HTML: derived fields `fails`, `may_panic`, `allocates`, `blocks`, `consumes`, `borrows_from`, `invalidates`, `thread`; human tags only `@on_fail unchanged\|partial` + `@complexity` | derived = cannot drift; checker-backed | = | doc pass cost (call graph exists for panic check) | doc only | LSP hover shows card | no source edits for derived; human tags incremental |
 | D naming suffixes encode it (`_alloc`, `_blocking`) | partial | = | = | = | = | huge rename, noisy |
 
 Recommend **C** + small naming rules. Class: **generalize** (doc tooling). Doc JSON already has `tags`, `signature`,
 `targets` per item → add `contract` object.
 
 ```json
-// current item (clynxc doc uuid.cx --format json)
+// current item (agnic doc uuid.agni --format json)
 {"id":"std.uuid.Uuid.new_v4","kind":"fn","signature":"...","tags":[],"summary":"..."}
 // proposed
 {"id":"std.uuid.Uuid.new_v4","kind":"fn","signature":"...",
@@ -364,7 +364,7 @@ Naming rules (breaking OK):
 5. Errors: `<Domain>Error`, no bare `Error`, all impl Describe; unique names per std.
 6. Append variants `_to(&mut String|&mut Vec<u8>)` for every encoder.
 
-Enforce via `clynxc doc --check-conventions` (std package CI) → reports adherence %, fails on regression.
+Enforce via `agnic doc --check-conventions` (std package CI) → reports adherence %, fails on regression.
 
 Open: `allocates` derivation through interface calls (dyn) → "may"; `blocks` needs `@blocking` seed on ~all OS FFI.
 
@@ -387,7 +387,7 @@ tls 2,660; ws transport 1,744; dns resolver 1,318; smtp ~3.7k; x509 ~2.4k.
 | SQL seam (driver iface, Value, Row, types, pool) | std | sql-split: std keeps core+seam+sqlite+odbc (~23k) | keep seam + pool in std (Go `database/sql` model) | keep |
 | pg / mysql / mssql drivers | std | decided → packages | agree | move to first-party pkg |
 | sqlite + odbc backends | std | decided stay | **challenge**: vendored sqlite C → CVE cadence tied to compiler release; .NET (`Microsoft.Data.Sqlite` pkg) + Go (`mattn/go-sqlite3`, `modernc`) keep it out; also vendor-demand source (1.3) | move to first-party pkg (unless I3 lands — then cost neutral, release-cadence argument remains) |
-| `sql/table.cx` | std | → warp | agree | move to pkg |
+| `sql/table.agni` | std | → warp | agree | move to pkg |
 | HTTP h1/h2 server + client | std | G5.1 ONE async server stays | agree; requires I1/I3 so non-users pay 0 | keep |
 | QUIC + h3 | std (ngtcp2 vendor) | Go keeps quic in `x/net`/quic-go; 6.6k lines + vendored C | move to first-party pkg; h3 server plugs into G5.1 via iface | move to first-party pkg |
 | TLS | std, awslc (23 importing files) | needed by HTTP client in std | platform std, behind `TlsProvider` iface | keep |
@@ -407,7 +407,7 @@ release-cadence + API-stability question. Boundary decisions above use that crit
 
 1. **O0 import cost = unit-live retention × fast_x64 single `.text`** (`reachability.cpp:605,686`;
    `fast_x64.cpp:3305` vs 6255). `Uuid.nil()` O0: 1072 fns, 1,231,360 B, bcrypt linked. Whole-program: 34 fns,
-   114,688 B (= empty). Release: 182,272 B. `uuid.cx:5-6` doc false at O0.
+   114,688 B (= empty). Release: 182,272 B. `uuid.agni:5-6` doc false at O0.
 2. **Loader = full transitive closure** (`modules.cpp` `visit` ~1668); facades pure re-export (sql 95/0); 37% of std
    internal imports via facades; `time.civil` → `std::io` facade → stdio export-C root. sql facade 153 vs 54 modules.
 3. **Std snapshot skips sql family** → ~99 units re-checked every warm build (`std_snapshot_hit=0`).
@@ -431,22 +431,22 @@ lld args `src/main.cpp` (~4211, ensure `/OPT:REF` with `/DEBUG`). steps: emit `.
 size ≤ 1.2× base-ish; pinned bytes fixture; debug-info still valid (pdb line tables). acceptance: uuid O0 exe
 < 250 KB, no bcrypt import. deps: none. risk: COFF section count limits (use `/bigobj` style ext headers), PDB size.
 
-**L5.1a std import hygiene** — obj: std internal imports name leaves. files: 239 std files; `time/civil.cx`;
-`crypto/kdf.cx` → `kdf/pbkdf2.cx`, `kdf/argon2.cx`, `kdf/scrypt.cx`; `sql/pg/auth.cx:18`. steps: mechanical rewrite
+**L5.1a std import hygiene** — obj: std internal imports name leaves. files: 239 std files; `time/civil.agni`;
+`crypto/kdf.agni` → `kdf/pbkdf2.agni`, `kdf/argon2.agni`, `kdf/scrypt.agni`; `sql/pg/auth.agni:18`. steps: mechanical rewrite
 script; std lint "no facade import inside std" + Layer check (C2). tests: lint test; uuid modules_checked pinned.
 acceptance: uuid closure ≤ 25 modules; 0 facade imports in std. deps: none. risk: low.
 
 **L5.1b link demand from reached externs + `@link::library` attr** — files: `reachability.cpp` (`mark_fn` extern
-tracking), `main.cpp:2958`, `modules.cpp:2347,2385` (delete tables), `std/sys/vendor/*.cx`, sys modules.
+tracking), `main.cpp:2958`, `modules.cpp:2347,2385` (delete tables), `std/sys/vendor/*.agni`, sys modules.
 tests: 3 fixtures (I3). acceptance: sqluuid builds on Linux without vendor libs; tables gone. deps: none
 (benefits from L5.0). risk: `@runtime::` hooks needing libs → explicit `@link::used`. security: attr parse bounded
 (lib name charset, count).
 
-**L5.2 export index** — files: summaries, `std_snapshot.cpp`, `modules.cpp` `follow`/`visit`, `names/resolve.cx`.
+**L5.2 export index** — files: summaries, `std_snapshot.cpp`, `modules.cpp` `follow`/`visit`, `names/resolve.agni`.
 steps: build index at summary; facade pub import → index rows; symbol import loads defining module + signature deps;
 explicit root markers for export-C/panic_hook/runtime modules. tests: sqluuid modules_checked == uuid; impl-lookup
 fixtures across modules (coherence); export-C from non-imported module not rooted. acceptance: sqluuid ≤ uuid+2
-modules; no test regressions. deps: L5.1a (smaller win w/o), L4.6. risk: med — resolve.cx self-host mirror must match.
+modules; no test regressions. deps: L5.1a (smaller win w/o), L4.6. risk: med — resolve.agni self-host mirror must match.
 
 **L5.3 declaration-only std loading** — bodies from snapshot on reach. deps L5.2. acceptance: uuid cold check loads
 bodies of ≤ reached-fn modules. risk: generic instantiation path.
@@ -490,7 +490,7 @@ L5.1b. risk: package release coupling.
 - **L7.1**: acceptance += delete 5 std `same_sv` + consumer copies.
 - **L7.5**: add `map_err` + `context` with `wraps` chain.
 - **G0.14 / G0.16**: confirmed open; lists in §3.3.
-- **New doc fix**: `uuid.cx:5-6` claim false at O0 until L5.0+L5.1b.
+- **New doc fix**: `uuid.agni:5-6` claim false at O0 until L5.0+L5.1b.
 
 ## 9. Open questions
 

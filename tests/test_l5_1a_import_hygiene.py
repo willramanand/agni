@@ -14,15 +14,15 @@ STDLIB_ROOT = ROOT / "stdlib"
 STD_DIR = STDLIB_ROOT / "std"
 
 
-def find_clynxc() -> pathlib.Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+def find_agnic() -> pathlib.Path:
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     candidates = []
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
             candidates.append(arg_path.resolve())
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if env := os.environ.get(key):
             candidates.append(pathlib.Path(env))
     candidates.extend([
@@ -36,7 +36,7 @@ def find_clynxc() -> pathlib.Path:
     raise RuntimeError(f"cannot locate {exe} under {candidates}")
 
 
-CLYNXC = find_clynxc()
+AGNIC = find_agnic()
 MOD_RE = re.compile(r"^module\s+([a-zA-Z0-9_:]+)\s*;", re.M)
 IMP_RE = re.compile(r"^(pub\s+)?import\s+([a-zA-Z0-9_:]+)(?:\s+as\s+[a-zA-Z0-9_]+)?\s*;")
 
@@ -46,7 +46,7 @@ def scan_stdlib_facades() -> tuple[dict[str, pathlib.Path], set[str], list[tuple
     file_imps: dict[str, tuple[pathlib.Path, list[tuple[bool, str]]]] = {}
     facades: set[str] = set()
 
-    for path in sorted(STD_DIR.rglob("*.cx")):
+    for path in sorted(STD_DIR.rglob("*.agni")):
         txt = path.read_text(encoding="utf-8")
         m = MOD_RE.search(txt)
         if not m:
@@ -99,7 +99,7 @@ class StdImportHygieneTests(unittest.TestCase):
     def test_uuid_transitive_closure_under_25(self) -> None:
         with tempfile.TemporaryDirectory(prefix="l5_1a_uuid_") as td:
             td_path = pathlib.Path(td)
-            src = td_path / "uuid_probe.cx"
+            src = td_path / "uuid_probe.agni"
             src.write_text(
                 "module test_uuid;\n"
                 "import std::uuid::Uuid;\n"
@@ -111,7 +111,7 @@ class StdImportHygieneTests(unittest.TestCase):
                     timings = td_path / f"timings_{target}.json"
                     res = subprocess.run(
                         [
-                            str(CLYNXC),
+                            str(AGNIC),
                             "check",
                             str(src),
                             "--std-root",
@@ -143,7 +143,7 @@ class StdImportHygieneTests(unittest.TestCase):
     def test_kdf_split_leaf_isolation_and_facade_compat(self) -> None:
         with tempfile.TemporaryDirectory(prefix="l5_1a_kdf_") as td:
             td_path = pathlib.Path(td)
-            leaf_src = td_path / "pbkdf2_leaf.cx"
+            leaf_src = td_path / "pbkdf2_leaf.agni"
             leaf_src.write_text(
                 "module test_pbkdf2_leaf;\n"
                 "import std::crypto::kdf::pbkdf2;\n"
@@ -162,7 +162,7 @@ class StdImportHygieneTests(unittest.TestCase):
             leaf_timings = td_path / "leaf_timings.json"
             res_leaf = subprocess.run(
                 [
-                    str(CLYNXC),
+                    str(AGNIC),
                     "check",
                     str(leaf_src),
                     "--std-root",
@@ -200,7 +200,7 @@ class StdImportHygieneTests(unittest.TestCase):
             self.assertNotIn("std::crypto::kdf::scrypt", seen)
             self.assertNotIn("std::sys::vendor::argon2", seen)
 
-            facade_src = td_path / "kdf_facade.cx"
+            facade_src = td_path / "kdf_facade.agni"
             facade_src.write_text(
                 "module test_kdf_facade;\n"
                 "import std::crypto::kdf;\n"
@@ -221,7 +221,7 @@ class StdImportHygieneTests(unittest.TestCase):
             facade_timings = td_path / "facade_timings.json"
             res_facade = subprocess.run(
                 [
-                    str(CLYNXC),
+                    str(AGNIC),
                     "check",
                     str(facade_src),
                     "--std-root",
@@ -245,15 +245,15 @@ class StdImportHygieneTests(unittest.TestCase):
 
     def test_lint_rejects_synthetic_std_facade_import_and_passes_leaves(self) -> None:
         for rel in (
-            "stdlib/std/crypto/password.cx",
-            "stdlib/std/crypto/kdf/pbkdf2.cx",
-            "stdlib/std/sql/conn.cx",
-            "stdlib/std/uuid.cx",
-            "stdlib/std/time/system.cx",
+            "stdlib/std/crypto/password.agni",
+            "stdlib/std/crypto/kdf/pbkdf2.agni",
+            "stdlib/std/sql/conn.agni",
+            "stdlib/std/uuid.agni",
+            "stdlib/std/time/system.agni",
         ):
             res = subprocess.run(
                 [
-                    str(CLYNXC),
+                    str(AGNIC),
                     "check",
                     str(ROOT / rel),
                     "--no-daemon",
@@ -274,7 +274,7 @@ class StdImportHygieneTests(unittest.TestCase):
 
         # Synthetic std probe inside STD_DIR (unavoidable: E0116 & lint.cpp:1739 check CRUX_STDLIB_DIR).
         probe_name = f"__l5_1a_lint_probe_{os.getpid()}__"
-        probe_path = STD_DIR / f"{probe_name}.cx"
+        probe_path = STD_DIR / f"{probe_name}.agni"
         try:
             for tag, imp_line, expect_hit in (
                 ("whole_memory", "import std::memory;", True),
@@ -291,7 +291,7 @@ class StdImportHygieneTests(unittest.TestCase):
                     )
                     res = subprocess.run(
                         [
-                            str(CLYNXC),
+                            str(AGNIC),
                             "check",
                             str(probe_path),
                             "--no-daemon",
@@ -315,7 +315,7 @@ class StdImportHygieneTests(unittest.TestCase):
                         self.assertEqual(hits[0]["code"], "W0922", hits)
                         deny = subprocess.run(
                             [
-                                str(CLYNXC),
+                                str(AGNIC),
                                 "check",
                                 str(probe_path),
                                 "--no-daemon",

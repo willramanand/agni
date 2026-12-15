@@ -142,13 +142,13 @@ def fixture(folder, name):
         case, = a7.CASES.glob(name + "_*")
         if case.is_dir():
             shutil.copytree(case, src)
-            return src / "main.cx"
+            return src / "main.agni"
         src.mkdir(parents=True)
         return Path(shutil.copyfile(case, src / case.name))
     src.mkdir(parents=True)
     if name in CASES and CASES[name].library:
-        (src / "lib.cx").write_bytes(("module lib; " + CASES[name].library).encode())
-    source = src / "main.cx"
+        (src / "lib.agni").write_bytes(("module lib; " + CASES[name].library).encode())
+    source = src / "main.agni"
     source.write_bytes(("module main; " + EXTRA[name][0]).encode())
     return source
 
@@ -190,8 +190,8 @@ class Runner:
     def __init__(self, root, compiler, tool):
         self.root, self.compiler, self.tool = root, compiler, tool
         self.env = daemon_environment("parity-" + uuid.uuid4().hex)
-        self.env.update(CLYNX_DAEMON="off", CLYNX_DAEMON_IDLE_SECS="300",
-                        CLYNX_STD_CACHE=str(root / "std"))
+        self.env.update(AGNI_DAEMON="off", AGNI_DAEMON_IDLE_SECS="300",
+                        AGNI_STD_CACHE=str(root / "std"))
         self.requests = 0
 
     def invoke(self, *args, success=True):
@@ -210,7 +210,7 @@ class Runner:
     def manifest(self, source):
         self.source = source
         self.folder = source.parent.parent
-        manifest = self.folder / "clynx.toml"
+        manifest = self.folder / "agni.toml"
         manifest.write_text('[package]\nname = "parity"\nversion = "0.1.0"\n'
                             f'entry = "src/{source.name}"\n', encoding="utf-8")
         self.offline = ["--manifest-path", manifest, "--offline"]
@@ -345,7 +345,7 @@ class Runner:
             assert d["attempted"] == {"operation": "pass-by-value", "place": expected}, d
             assert a7.location(d["primary_span"], source.parent)[2] == expected, d
             origin, = d["origin"]
-            contract = "lib.cx" if name == "move-import" else "main.cx"
+            contract = "lib.agni" if name == "move-import" else "main.agni"
             assert origin["role"] == "contract", d
             assert a7.location(origin["span"], source.parent) == (contract, 1, "v"), d
         if withheld or name in REVIEWED or name in ("p14", "lint"):
@@ -373,10 +373,10 @@ class Runner:
     def edit_dependency(self):
         src = self.root / "edited" / "src"
         src.mkdir(parents=True)
-        main = src / "main.cx"
+        main = src / "main.agni"
         main.write_bytes(b"module main; import lib; fn main():i32{return lib::value();}")
         self.manifest(main)
-        lib = src / "lib.cx"
+        lib = src / "lib.agni"
         good = b"module lib; pub fn value():i32{var x=1;let r=&x;discard r;x=2;return x;}"
         bad = good.replace(b"discard r;x=2;", b"x=2;discard r;")
         lib.write_bytes(good)
@@ -412,7 +412,7 @@ class Runner:
                 continue
             src = self.root / ("guard-" + target + "-" + code) / "src"
             src.mkdir(parents=True)
-            self.manifest(src / "main.cx")
+            self.manifest(src / "main.agni")
             self.source.write_bytes(("module main; " + body).encode())
             report = self.report("direct", "check", "1.2", status)
             diagnostic, = report["diagnostics"]

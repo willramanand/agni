@@ -1,7 +1,7 @@
 """L5.1b: Reachability-driven vendor/system link demand and @link::library security gates.
 
 Usage:
-  python -I tests/test_l5_1b_link_demand.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l5_1b_link_demand.py [<agnic>] [<work_dir>]
 """
 import json
 import os
@@ -17,22 +17,22 @@ sys.path.insert(0, str(REPO / "scripts"))
 import vendor_c  # noqa: E402
 
 
-def find_clynxc(explicit=None):
+def find_agnic(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"clynxc{EXE}",
-        REPO / "build" / f"clynxc{EXE}",
-        REPO / "build" / "Release" / f"clynxc{EXE}",
+        REPO / "build-release" / f"agnic{EXE}",
+        REPO / "build" / f"agnic{EXE}",
+        REPO / "build" / "Release" / f"agnic{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-def find_vendor_stage(clynxc):
+def find_vendor_stage(agnic):
     for cand in (
-        clynxc.parent / "vendor-stage",
+        agnic.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
         Path("C:/repos/cairn/build-release/vendor-stage"),
     ):
@@ -57,14 +57,14 @@ def make_fake_vendor(root, work, name, c_body):
     (folder / "NOTICE.txt").write_text(f"{name} fake notice\n", encoding="utf-8")
 
 
-def run_cruxc(clynxc, args, env_extra=None, cwd=None):
+def run_cruxc(agnic, args, env_extra=None, cwd=None):
     env = dict(os.environ)
     for key in ("CRUX_INTERNAL_VENDOR_LINKS", "CRUX_INTERNAL_VENDOR_ROOT", "CRUX_INTERNAL_LINK_LINE"):
         env.pop(key, None)
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(clynxc), *args],
+        [str(agnic), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -74,7 +74,7 @@ def run_cruxc(clynxc, args, env_extra=None, cwd=None):
 
 
 def main():
-    clynxc = find_clynxc(sys.argv[1] if len(sys.argv) > 1 else None)
+    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
     work = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else (REPO / "build-release" / "test-l5-1b")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -86,7 +86,7 @@ def main():
     # produces zero vendor archives and zero THIRD_PARTY_NOTICES.txt, both cold and warm-cached.
     sqluuid_dir = work / "sqluuid"
     sqluuid_dir.mkdir()
-    sqluuid_src = sqluuid_dir / "main.cx"
+    sqluuid_src = sqluuid_dir / "main.agni"
     sqluuid_src.write_text(
         "module app;\n"
         "import std::sql;\n"
@@ -102,7 +102,7 @@ def main():
         exe = sqluuid_dir / f"sqluuid-{pass_name}{EXE}"
         link_file = sqluuid_dir / f"sqluuid-{pass_name}.link"
         res = run_cruxc(
-            clynxc,
+            agnic,
             ["build", str(sqluuid_src), "-o", str(exe), "--cache-root", str(sqluuid_cache)],
             env_extra={
                 "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
@@ -123,7 +123,7 @@ def main():
 
     # 2. Unreached std::sys::vendor::blake3 function in dead helper triggers NO vendor demand;
     # reached blake3 extern fails cleanly with E9002 when vendor root is missing.
-    dead_sql = work / "dead_b3.cx"
+    dead_sql = work / "dead_b3.agni"
     dead_sql.write_text(
         "module dead_b3;\n"
         "import std::sys::vendor::blake3;\n"
@@ -136,7 +136,7 @@ def main():
     dead_exe = work / f"dead_b3{EXE}"
     dead_line = work / "dead_b3.link"
     res = run_cruxc(
-        clynxc,
+        agnic,
         ["build", str(dead_sql), "-o", str(dead_exe), "--cache-root", str(work / "cache-dead-b3")],
         env_extra={
             "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
@@ -148,7 +148,7 @@ def main():
     assert "blake3" not in dead_line.read_text(encoding="utf-8")
     assert not (work / f"{dead_exe.name}.THIRD_PARTY_NOTICES.txt").exists()
 
-    live_sql = work / "live_b3.cx"
+    live_sql = work / "live_b3.agni"
     live_sql.write_text(
         "module live_b3;\n"
         "import std::sys::vendor::blake3;\n"
@@ -161,7 +161,7 @@ def main():
         encoding="utf-8",
     )
     res_missing = run_cruxc(
-        clynxc,
+        agnic,
         ["build", str(live_sql), "-o", str(work / f"live_b3_missing{EXE}"),
          "--cache-root", str(work / "cache-live-b3-missing")],
         env_extra={"CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor)},
@@ -173,14 +173,14 @@ def main():
     print("ok   2. dead vendor extern skipped; live missing vendor extern fails E9002")
 
     # 3. Real vendor archive demand: reached blake3 + reached zstd pull exact archives + notices.
-    vendor_stage = find_vendor_stage(clynxc)
+    vendor_stage = find_vendor_stage(agnic)
     if vendor_stage is not None:
         live_exe = work / f"live_b3{EXE}"
         live_line = work / "live_b3.link"
         live_cache = work / "cache-live-b3"
         for pass_name in ("cold", "warm"):
             res_ok = run_cruxc(
-                clynxc,
+                agnic,
                 ["build", str(live_sql), "-o", str(live_exe), "--cache-root", str(live_cache)],
                 env_extra={
                     "CRUX_INTERNAL_VENDOR_ROOT": str(vendor_stage),
@@ -197,7 +197,7 @@ def main():
             ran = subprocess.run([str(live_exe)], capture_output=True, text=True, timeout=60)
             assert ran.returncode == 0, f"live blake3 run {pass_name} exit={ran.returncode}"
 
-        live_zstd = work / "live_zstd.cx"
+        live_zstd = work / "live_zstd.agni"
         live_zstd.write_text(
             "module live_zstd;\n"
             "import std::sys::vendor::zstd;\n"
@@ -212,7 +212,7 @@ def main():
         zstd_exe = work / f"live_zstd{EXE}"
         zstd_line = work / "live_zstd.link"
         res_z = run_cruxc(
-            clynxc,
+            agnic,
             ["build", str(live_zstd), "-o", str(zstd_exe), "--cache-root", str(work / "cache-live-zstd")],
             env_extra={
                 "CRUX_INTERNAL_VENDOR_ROOT": str(vendor_stage),
@@ -228,7 +228,7 @@ def main():
         print("skip 3. vendor-stage not found locally; skipping real-archive check")
 
     # 4. System library demand from reached extern C fn & extern C let (and pruning of dead externs).
-    dead_and_live_sys = work / "sys_demand.cx"
+    dead_and_live_sys = work / "sys_demand.agni"
     dead_and_live_sys.write_text(
         "module sys_demand;\n"
         '@link::library("nonexistent_dead_sys_lib")\n'
@@ -251,7 +251,7 @@ def main():
     sys_exe = work / f"sys_demand{EXE}"
     sys_line = work / "sys_demand.link"
     res_sys = run_cruxc(
-        clynxc,
+        agnic,
         ["build", str(dead_and_live_sys), "-o", str(sys_exe), "--cache-root", str(work / "cache-sys")],
         env_extra={"CRUX_INTERNAL_LINK_LINE": str(sys_line)},
         cwd=work,
@@ -271,7 +271,7 @@ def main():
         "customglob",
         "int l51b_global_val = 42;\nint l51b_get_val(void) { return l51b_global_val; }\n",
     )
-    glob_cx = work / "glob_demand.cx"
+    glob_cx = work / "glob_demand.agni"
     glob_cx.write_text(
         "module glob_demand;\n"
         '@link::library("customglob")\n'
@@ -282,7 +282,7 @@ def main():
     glob_exe = work / f"glob_demand{EXE}"
     glob_line = work / "glob_demand.link"
     res_glob = run_cruxc(
-        clynxc,
+        agnic,
         ["build", str(glob_cx), "-o", str(glob_exe), "--cache-root", str(work / "cache-glob")],
         env_extra={
             "CRUX_INTERNAL_VENDOR_ROOT": str(fake_vroot),
@@ -316,54 +316,54 @@ def main():
         ("non_extern_let", '@link::library("m")\nlet G: i32 = 1;'),
     ]
     for idx, (label, decl) in enumerate(bad_cases):
-        bad_file = work / f"sec_{label}.cx"
+        bad_file = work / f"sec_{label}.agni"
         bad_file.write_text(f"module sec_{idx};\n{decl}\nfn main() {{}}\n", encoding="utf-8")
         for cmd in ("check", "build"):
             args = [cmd, str(bad_file), "--format", "json"]
             if cmd == "build":
                 args.extend(["-o", str(work / f"sec_{label}{EXE}"), "--cache-root", str(work / f"cache-sec-{label}")])
-            r = run_cruxc(clynxc, args, cwd=work)
+            r = run_cruxc(agnic, args, cwd=work)
             assert r.returncode != 0, f"{label} ({cmd}) unexpectedly succeeded"
             data = json.loads(r.stdout)
             codes = {d["code"] for d in data.get("diagnostics", [])}
             assert "E0801" in codes or "E0901" in codes, f"{label} ({cmd}) diagnostics={data}"
 
     # Boundary pass: length 128 valid name + 260 externs sharing 1 name pass `check`.
-    ok_boundary = work / "sec_ok_128_and_shared.cx"
+    ok_boundary = work / "sec_ok_128_and_shared.agni"
     shared_decls = "\n".join(
         f'@link::library("{"a" * 128}")\nextern C fn s_{i}(): c_int;' for i in range(260)
     )
     ok_boundary.write_text(f"module sec_ok;\n{shared_decls}\nfn main() {{}}\n", encoding="utf-8")
-    r_ok = run_cruxc(clynxc, ["check", str(ok_boundary)], cwd=work)
+    r_ok = run_cruxc(agnic, ["check", str(ok_boundary)], cwd=work)
     assert r_ok.returncode == 0, f"valid 128-char / 260 shared externs failed check:\n{r_ok.stdout}\n{r_ok.stderr}"
 
     # Reject >256 distinct libraries in one attribute, across one module, and across 2 modules.
     attr_257 = ", ".join(f'"lib_{i}"' for i in range(257))
-    f_attr_257 = work / "sec_attr_257.cx"
+    f_attr_257 = work / "sec_attr_257.agni"
     f_attr_257.write_text(
         f"module sec_attr_257;\n@link::library({attr_257})\nextern C fn f(): c_int;\nfn main() {{}}\n",
         encoding="utf-8",
     )
-    r_attr_257 = run_cruxc(clynxc, ["check", str(f_attr_257), "--format", "json"], cwd=work)
+    r_attr_257 = run_cruxc(agnic, ["check", str(f_attr_257), "--format", "json"], cwd=work)
     assert r_attr_257.returncode != 0
     assert "E0802" in {d["code"] for d in json.loads(r_attr_257.stdout)["diagnostics"]}
 
     mod_257 = "\n".join(f'@link::library("lib_{i}")\nextern C fn f_{i}(): c_int;' for i in range(257))
-    f_mod_257 = work / "sec_mod_257.cx"
+    f_mod_257 = work / "sec_mod_257.agni"
     f_mod_257.write_text(f"module sec_mod_257;\n{mod_257}\nfn main() {{}}\n", encoding="utf-8")
-    r_mod_257 = run_cruxc(clynxc, ["check", str(f_mod_257), "--format", "json"], cwd=work)
+    r_mod_257 = run_cruxc(agnic, ["check", str(f_mod_257), "--format", "json"], cwd=work)
     assert r_mod_257.returncode != 0
     assert "E0801" in {d["code"] for d in json.loads(r_mod_257.stdout)["diagnostics"]}
 
     prog_dir = work / "sec_prog_257"
     prog_dir.mkdir()
     dep_decls = "\n".join(f'@link::library("dep_{i}")\npub extern C fn d_{i}(): c_int;' for i in range(200))
-    (prog_dir / "dep.cx").write_text(f"module dep;\n{dep_decls}\n", encoding="utf-8")
+    (prog_dir / "dep.agni").write_text(f"module dep;\n{dep_decls}\n", encoding="utf-8")
     main_decls = "\n".join(f'@link::library("app_{i}")\nextern C fn a_{i}(): c_int;' for i in range(57))
-    (prog_dir / "main.cx").write_text(
+    (prog_dir / "main.agni").write_text(
         f"module app;\nimport dep;\n{main_decls}\nfn main() {{}}\n", encoding="utf-8"
     )
-    r_prog_257 = run_cruxc(clynxc, ["check", str(prog_dir / "main.cx"), "--format", "json"], cwd=prog_dir)
+    r_prog_257 = run_cruxc(agnic, ["check", str(prog_dir / "main.agni"), "--format", "json"], cwd=prog_dir)
     assert r_prog_257.returncode != 0
     assert "E0801" in {d["code"] for d in json.loads(r_prog_257.stdout)["diagnostics"]}
     print("ok   5. security gates reject invalid charsets/flags/traversal/targets/>256 libs")

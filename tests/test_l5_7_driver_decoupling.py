@@ -8,11 +8,11 @@ Verifies:
    `import std::sql::conn`, `import std::http`, and `import std::http::message` check and build
    with ZERO driver or `sqlite`/`ngtcp2` dependencies under an empty vendor root.
 3. Extracted packages (`sql-sqlite`, `sql-odbc`, `sql-wire`, `sql-table`, `quic`, `http3`, `smtp`,
-   `validate`, `jobs`, `http-conditional`) in `clynx-packages` check cleanly and run end-to-end
+   `validate`, `jobs`, `http-conditional`) in `agni-packages` check cleanly and run end-to-end
    (`sql_sqlite::open_memory_pool` + `jobs::scope` S1-S2 borrow + `http_conditional` + `validate`).
 
 Usage:
-  python -I tests/test_l5_7_driver_decoupling.py [<clynxc>] [<work_dir>]
+  python -I tests/test_l5_7_driver_decoupling.py [<agnic>] [<work_dir>]
 """
 import json
 import os
@@ -29,41 +29,41 @@ FORBIDDEN_SQL_DRIVER_FRAGMENTS = (
     "/sql/pg/",
     "/sql/mysql/",
     "/sql/tds/",
-    "/sql/sqlite.cx",
-    "/sql/odbc.cx",
-    "/sql/wire/conn.cx",
-    "/sql/async_sql/pg.cx",
-    "/sql/async_sql/mysql.cx",
-    "/sql/async_sql/tds.cx",
-    "/sys/vendor/sqlite.cx",
+    "/sql/sqlite.agni",
+    "/sql/odbc.agni",
+    "/sql/wire/conn.agni",
+    "/sql/async_sql/pg.agni",
+    "/sql/async_sql/mysql.agni",
+    "/sql/async_sql/tds.agni",
+    "/sys/vendor/sqlite.agni",
 )
 
 
-def find_clynxc(explicit=None):
+def find_agnic(explicit=None):
     cands: list[Path] = []
     if explicit:
         cands.append(Path(explicit).resolve())
-    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+    for key in ("AGNI_COMPILER", "CRUX_BIN"):
         if raw := os.environ.get(key, "").strip():
             cands.append(Path(raw).expanduser().resolve())
     cands.extend((
-        REPO / "build-release" / f"clynxc{EXE}",
-        REPO / "build" / f"clynxc{EXE}",
-        REPO / "build" / "Release" / f"clynxc{EXE}",
+        REPO / "build-release" / f"agnic{EXE}",
+        REPO / "build" / f"agnic{EXE}",
+        REPO / "build" / "Release" / f"agnic{EXE}",
     ))
     for cand in cands:
         if cand.is_file():
             return cand
-    raise RuntimeError("clynxc binary not found")
+    raise RuntimeError("agnic binary not found")
 
 
-def find_vendor_stage(clynxc):
+def find_vendor_stage(agnic):
     cands: list[Path] = []
     if raw := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT", "").strip():
         cands.append(Path(raw).expanduser().resolve())
     cands.extend((
-        clynxc.parent / "vendor-stage",
-        clynxc.parent.parent / "vendor-stage",
+        agnic.parent / "vendor-stage",
+        agnic.parent.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
     ))
     if len(REPO.parents) > 1:
@@ -74,7 +74,7 @@ def find_vendor_stage(clynxc):
     return None
 
 
-def run_clynxc(clynxc, args, env_extra=None, cwd=None):
+def run_agnic(agnic, args, env_extra=None, cwd=None):
     env = dict(os.environ)
     for key in (
         "CRUX_INTERNAL_VENDOR_LINKS",
@@ -82,11 +82,11 @@ def run_clynxc(clynxc, args, env_extra=None, cwd=None):
         "CRUX_INTERNAL_LINK_LINE",
     ):
         env.pop(key, None)
-    env["CLYNX_STD_CACHE"] = "off"
+    env["AGNI_STD_CACHE"] = "off"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(clynxc), *args],
+        [str(agnic), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -109,14 +109,14 @@ def parse_depfile(dep_path: Path) -> list[str]:
     return paths
 
 
-def check_sql_deps(clynxc: Path, work: Path, label: str, code: str) -> int:
+def check_sql_deps(agnic: Path, work: Path, label: str, code: str) -> int:
     case_dir = work / label
     case_dir.mkdir(parents=True, exist_ok=True)
-    src = case_dir / "main.cx"
+    src = case_dir / "main.agni"
     dep = case_dir / f"{label}.d"
     src.write_text(code, encoding="utf-8")
-    res = run_clynxc(
-        clynxc,
+    res = run_agnic(
+        agnic,
         [
             "check",
             str(src),
@@ -140,21 +140,21 @@ def check_sql_deps(clynxc: Path, work: Path, label: str, code: str) -> int:
 
 def find_packages_root() -> Path | None:
     cands: list[Path] = []
-    for key in ("CLYNX_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
+    for key in ("AGNI_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
         raw = os.environ.get(key, "").strip()
         if raw:
             cands.append(Path(raw).expanduser().resolve())
-    cands.append(REPO.parent / "clynx-packages" / "packages")
+    cands.append(REPO.parent / "agni-packages" / "packages")
     if len(REPO.parents) > 1:
-        cands.append(REPO.parents[1] / "clynx-packages" / "packages")
+        cands.append(REPO.parents[1] / "agni-packages" / "packages")
     for cand in cands:
-        if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
+        if (cand / "sql-sqlite" / "agni.toml").is_file() and (cand / "http3" / "agni.toml").is_file():
             return cand
     return None
 
 
 def main():
-    clynxc = find_clynxc(sys.argv[1] if len(sys.argv) > 1 else None)
+    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
     work = (
         Path(sys.argv[2]).resolve()
         if len(sys.argv) > 2
@@ -165,31 +165,31 @@ def main():
 
     # 1b. Extracted modules must be absent from stdlib/std.
     removed_paths = (
-        "sql/sqlite.cx",
-        "sql/odbc.cx",
-        "sql/table.cx",
-        "sql/pg/conn.cx",
-        "sql/mysql/conn.cx",
-        "sql/tds/conn.cx",
-        "sql/wire/conn.cx",
-        "sql/async_sql/pg.cx",
-        "sql/async_sql/mysql.cx",
-        "sql/async_sql/tds.cx",
-        "net/quic.cx",
-        "net/smtp.cx",
-        "http/h3.cx",
-        "http/conditional.cx",
-        "sys/vendor/sqlite.cx",
-        "sys/vendor/ngtcp2.cx",
-        "validate.cx",
-        "jobs.cx",
+        "sql/sqlite.agni",
+        "sql/odbc.agni",
+        "sql/table.agni",
+        "sql/pg/conn.agni",
+        "sql/mysql/conn.agni",
+        "sql/tds/conn.agni",
+        "sql/wire/conn.agni",
+        "sql/async_sql/pg.agni",
+        "sql/async_sql/mysql.agni",
+        "sql/async_sql/tds.agni",
+        "net/quic.agni",
+        "net/smtp.agni",
+        "http/h3.agni",
+        "http/conditional.agni",
+        "sys/vendor/sqlite.agni",
+        "sys/vendor/ngtcp2.agni",
+        "validate.agni",
+        "jobs.agni",
     )
     for rel in removed_paths:
         assert not (REPO / "stdlib" / "std" / rel).exists(), f"extracted file still in std: {rel}"
 
     # 1. std::sql::{..., pool, async_sql, conn} check with ZERO concrete driver deps.
     sql_n = check_sql_deps(
-        clynxc,
+        agnic,
         work,
         "sql_root",
         "module app;\n"
@@ -198,7 +198,7 @@ def main():
         "fn main(): i32 { return 0; }\n",
     )
     pool_n = check_sql_deps(
-        clynxc,
+        agnic,
         work,
         "sql_pool",
         "module app;\n"
@@ -210,7 +210,7 @@ def main():
         "}\n",
     )
     async_n = check_sql_deps(
-        clynxc,
+        agnic,
         work,
         "sql_async",
         "module app;\n"
@@ -220,7 +220,7 @@ def main():
         "fn main(): i32 { return 0; }\n",
     )
     conn_n = check_sql_deps(
-        clynxc,
+        agnic,
         work,
         "sql_conn",
         "module app;\n"
@@ -235,7 +235,7 @@ def main():
     empty_vendor.mkdir()
     http_dir = work / "http_altsvc"
     http_dir.mkdir()
-    http_src = http_dir / "main.cx"
+    http_src = http_dir / "main.agni"
     http_dep = http_dir / "http_altsvc.d"
     http_exe = http_dir / f"http_altsvc{EXE}"
     http_link = http_dir / "http_altsvc.link"
@@ -251,8 +251,8 @@ def main():
         "}\n",
         encoding="utf-8",
     )
-    chk_http = run_clynxc(
-        clynxc,
+    chk_http = run_agnic(
+        agnic,
         [
             "check",
             str(http_src),
@@ -268,12 +268,12 @@ def main():
     bad_http = [
         p
         for p in http_deps
-        if any(frag in p for frag in ("/http/h3.cx", "/net/quic", "/sys/vendor/ngtcp2.cx"))
+        if any(frag in p for frag in ("/http/h3.agni", "/net/quic", "/sys/vendor/ngtcp2.agni"))
     ]
     assert not bad_http, f"http::message unexpectedly pulled QUIC/H3 deps:\n{bad_http}"
 
-    bld_http = run_clynxc(
-        clynxc,
+    bld_http = run_agnic(
+        agnic,
         [
             "build",
             str(http_src),
@@ -298,7 +298,7 @@ def main():
     assert ran_http.returncode == 0, f"http_altsvc runtime failed: exit={ran_http.returncode}"
 
     # 3. Retained std::http builds cleanly without ngtcp2/h3/quic/conditional.
-    http_root_src = work / "http_root_check.cx"
+    http_root_src = work / "http_root_check.agni"
     http_root_src.write_text(
         "module app;\n"
         "import std::http;\n"
@@ -313,17 +313,17 @@ def main():
         encoding="utf-8",
     )
     http_root_dep = work / "http_root.d"
-    chk_h = run_clynxc(
-        clynxc,
+    chk_h = run_agnic(
+        agnic,
         ["check", str(http_root_src), "--std-root", str(REPO / "stdlib"), "--emit-deps", str(http_root_dep), "--no-daemon"],
     )
     assert chk_h.returncode == 0, f"std::http check failed:\n{chk_h.stdout}\n{chk_h.stderr}"
     http_root_deps = parse_depfile(http_root_dep)
     assert not any(
-        frag in p for p in http_root_deps for frag in ("/http/h3.cx", "/net/quic", "/sys/vendor/ngtcp2.cx", "/http/conditional.cx")
+        frag in p for p in http_root_deps for frag in ("/http/h3.agni", "/net/quic", "/sys/vendor/ngtcp2.agni", "/http/conditional.agni")
     ), f"std::http unexpectedly pulled extracted deps:\n{http_root_deps}"
 
-    # 4. Extracted packages in clynx-packages: ALL 10 check on windows-x64 + linux-x64, plus SQLite/jobs/http_conditional/validate runtime.
+    # 4. Extracted packages in agni-packages: ALL 10 check on windows-x64 + linux-x64, plus SQLite/jobs/http_conditional/validate runtime.
     EXTRACTED_PACKAGES = (
         "sql-sqlite",
         "sql-odbc",
@@ -337,31 +337,31 @@ def main():
         "http-conditional",
     )
     pkgs_root = find_packages_root()
-    vendor_stage = find_vendor_stage(clynxc)
+    vendor_stage = find_vendor_stage(agnic)
     if pkgs_root is None or vendor_stage is None:
-        if os.environ.get("CLYNX_ALLOW_MISSING_PACKAGES") != "1":
+        if os.environ.get("AGNI_ALLOW_MISSING_PACKAGES") != "1":
             raise AssertionError(
-                f"L5.7 requires sibling clynx-packages ({pkgs_root}) and vendor-stage ({vendor_stage}); "
-                "set CLYNX_ALLOW_MISSING_PACKAGES=1 only outside gate runs"
+                f"L5.7 requires sibling agni-packages ({pkgs_root}) and vendor-stage ({vendor_stage}); "
+                "set AGNI_ALLOW_MISSING_PACKAGES=1 only outside gate runs"
             )
     if pkgs_root is not None and vendor_stage is not None:
-        clynx_bin = clynxc.parent / f"clynx{EXE}"
-        assert clynx_bin.is_file(), f"expected clynx alongside {clynxc}"
+        agni_bin = agnic.parent / f"agni{EXE}"
+        assert agni_bin.is_file(), f"expected agni alongside {agnic}"
         pkg_cache_dir = work / "pkg_check_cache"
         pkg_env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE="off",
-            CLYNX_STDLIB_DIR=str(REPO / "stdlib"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE="off",
+            AGNI_STDLIB_DIR=str(REPO / "stdlib"),
             CRUX_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
         for pkg_name in EXTRACTED_PACKAGES:
-            pkg_toml = pkgs_root / pkg_name / "clynx.toml"
+            pkg_toml = pkgs_root / pkg_name / "agni.toml"
             assert pkg_toml.is_file(), f"missing extracted package manifest: {pkg_toml}"
             for target in ("windows-x64", "linux-x64"):
                 chk = subprocess.run(
                     [
-                        str(clynx_bin),
+                        str(agni_bin),
                         "check",
                         "--manifest-path",
                         str(pkg_toml),
@@ -380,11 +380,11 @@ def main():
                 )
         app_dir = work / "pkg_consumer"
         (app_dir / "src").mkdir(parents=True)
-        (app_dir / "clynx.toml").write_text(
+        (app_dir / "agni.toml").write_text(
             "[package]\n"
             "name = 'l57_consumer'\n"
             "version = '0.1.0'\n"
-            "entry = 'src/main.cx'\n\n"
+            "entry = 'src/main.agni'\n\n"
             "[dependencies]\n"
             f"sql_sqlite = {{ path = '{(pkgs_root / 'sql-sqlite').as_posix()}' }}\n"
             f"jobs = {{ path = '{(pkgs_root / 'jobs').as_posix()}' }}\n"
@@ -393,7 +393,7 @@ def main():
             encoding="utf-8",
             newline="\n",
         )
-        (app_dir / "src" / "main.cx").write_text(
+        (app_dir / "src" / "main.agni").write_text(
             "module main;\n"
             "import http_conditional;\n"
             "import jobs;\n"
@@ -447,7 +447,7 @@ def main():
             newline="\n",
         )
         f_res = subprocess.run(
-            [str(clynx_bin), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+            [str(agni_bin), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
             capture_output=True,
             text=True,
             env=pkg_env,
@@ -455,7 +455,7 @@ def main():
         )
         assert f_res.returncode == 0, f"pkg consumer fetch failed:\n{f_res.stdout}\n{f_res.stderr}"
         b_res = subprocess.run(
-            [str(clynx_bin), "build", "--manifest-path", str(app_dir / "clynx.toml")],
+            [str(agni_bin), "build", "--manifest-path", str(app_dir / "agni.toml")],
             capture_output=True,
             text=True,
             env=pkg_env,
@@ -469,14 +469,14 @@ def main():
         assert ran_pkg.returncode == 0, f"pkg consumer run failed: exit={ran_pkg.returncode}\n{ran_pkg.stdout}\n{ran_pkg.stderr}"
 
     # 5. Security regression checks: vendor crux_* reserve, @runtime::scope UAF/receiver gates, unsafe SPIs.
-    sec_env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+    sec_env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
     def expect_fail(name: str, code: str, expected_code: str) -> None:
         case_dir = work / f"sec_{name}"
         case_dir.mkdir(parents=True, exist_ok=True)
-        src = case_dir / "main.cx"
+        src = case_dir / "main.agni"
         src.write_text(code, encoding="utf-8", newline="\n")
-        res = run_clynxc(
-            clynxc,
+        res = run_agnic(
+            agnic,
             [
                 "check",
                 str(src),

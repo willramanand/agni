@@ -32,15 +32,15 @@ export function HomePage() {
           <div className="grid gap-10 lg:grid-cols-12 lg:items-center min-w-0">
             <div className="lg:col-span-7 min-w-0 space-y-6">
               <div className="flex flex-wrap items-center gap-2.5">
-                <Badge tone="brand">CLYNX REGISTRY</Badge>
+                <Badge tone="brand">AGNI REGISTRY</Badge>
               </div>
 
               <h1 className="font-display text-4xl font-bold tracking-tight text-text-primary sm:text-5xl">
-                <span className="clynx-gradient-text">Clynx</span> Package Registry
+                <span className="agni-gradient-text">Agni</span> Package Registry
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-text-secondary sm:text-lg">
-                Find, install, and publish packages for the Clynx programming language.
+                Find, install, and publish packages for the Agni programming language.
               </p>
 
               <form onSubmit={handleSearchSubmit} className="flex flex-col gap-3 sm:flex-row">
@@ -52,7 +52,7 @@ export function HomePage() {
                     onChange={(event) => setLiveQuery(event.target.value)}
                     placeholder="Filter or search packages (e.g. knot, http, json)..."
                     aria-label="Search registry packages"
-                    className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-3 pl-10 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-clynx-violet focus:outline-none focus:ring-2 focus:ring-clynx-magenta/40"
+                    className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-3 pl-10 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none focus:ring-2 focus:ring-agni-crimson/40"
                   />
                 </div>
                 <Button type="submit" size="lg">
@@ -84,7 +84,7 @@ export function HomePage() {
             </div>
 
             <div className="lg:col-span-5 min-w-0">
-              <Card accent className="p-5 sm:p-6 min-w-0 shadow-xl shadow-clynx-violet/10 space-y-4">
+              <Card accent className="p-5 sm:p-6 min-w-0 shadow-xl shadow-agni-orange/10 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs uppercase tracking-wider text-text-muted">
                     CLI Quickstart
@@ -101,9 +101,9 @@ export function HomePage() {
                   </div>
                 </div>
 
-                <CodeCopyBar label="Add a dependency" command="clynx add knot" />
-                <CodeCopyBar label="Sign in with CLI" command="clynx login" />
-                <CodeCopyBar label="Publish a package" command="clynx publish" />
+                <CodeCopyBar label="Add a dependency" command="agni add knot" />
+                <CodeCopyBar label="Sign in with CLI" command="agni login" />
+                <CodeCopyBar label="Publish a package" command="agni publish" />
               </Card>
             </div>
           </div>
@@ -120,12 +120,12 @@ export function HomePage() {
             <p className="mt-1 text-sm text-text-secondary">
               {trimmed
                 ? "Live results from the registry index."
-                : "Latest published libraries ready for `clynx add`."}
+                : "Latest published libraries ready for `agni add`."}
             </p>
           </div>
           <Link
             to={trimmed ? `/packages?q=${encodeURIComponent(trimmed)}` : "/packages"}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-clynx-violet hover:text-clynx-magenta transition"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-agni-orange hover:text-agni-crimson transition"
           >
             <span>View all packages</span>
             <ArrowRightIcon className="h-4 w-4" />
@@ -153,7 +153,7 @@ export function HomePage() {
             <p className="mt-1 text-sm text-text-secondary">
               {trimmed
                 ? "Try a broader keyword or browse the full directory."
-                : "Publish the first package using `clynx publish`."}
+                : "Publish the first package using `agni publish`."}
             </p>
           </Card>
         ) : (

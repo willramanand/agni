@@ -1,0 +1,383 @@
+/// Lazy per-scope wake object of `std::context` (agni-packages/docs/architecture/std-context.md
+/// section 4.5, step 1.2): one pollable OS object a cancel makes readable for good, so any number
+/// of threads blocked in a socket poll on one context wake on one cancel syscall.
+///
+/// Windows: a loopback UDP socket pair, each end connected to the other (the OS drops datagrams
+/// from any other sender); the cancel sends one datagram that is never read. Linux: an eventfd.
+/// macOS (designed, compile-only until a Mac runs it): a pipe, the cancel writes into it.
+///
+/// Std-internal: `std::context` owns one per cancel state (created on first use, under the
+/// state's lock), signals it once on cancel and closes it when the state is freed.
+module std::context::wake;
+
+@target::family("posix")
+import std::sys::posix as sys;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+@target::os("windows")
+import std::sync::once::Once;
+
+/// The OS wake object. `reader` = the descriptor / socket a waiter polls for readable; `writer` =
+/// the end the cancel writes (Linux: the same eventfd).
+pub(pkg) struct Wake {
+    reader: usize;
+    writer: usize;
+}
+
+/// Invariant: both handles are set once by `Wake.new` and only read until drop; the OS calls on
+/// them (send / write / recv / close) are thread-safe.
+
+
+/// A new, unsignalled wake object.
+///
+/// @fails Returns `io::IoError` if the OS object cannot be created (socket / eventfd / pipe
+/// limits); nothing is left open then.
+pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
+    @target::os("windows") {
+        let pair = try wake_pair();
+        return ok(Wake { reader: pair.0, writer: pair.1 });
+    }
+    @target::os("linux") {
+        let efd = match sys::eventfd_new() {
+            ok(fd) => fd,
+            err(code) => {
+                return err(io_error::IoError.from_os(code));
+            },
+        };
+        return ok(Wake { reader: efd, writer: efd });
+    }
+    @target::os("macos") {
+        // `child` is the write end when the child writes: here the cancel writes, waiters poll
+        // the read end. Both ends are close-on-exec.
+        let p = match sys::create_pipe_pair(true, 0, 0) {
+            ok(p) => p,
+            err(code) => {
+                return err(io_error::IoError.from_os(code));
+            },
+        };
+        return ok(Wake { reader: p.parent, writer: p.child });
+    }
+}
+
+/// The descriptor / socket to poll for readable (owned by this `Wake`; do not close it).
+pub(pkg) fn Wake.poll_handle(self: &Self): usize {
+    return self.reader;
+}
+
+/// Makes the object readable (one-shot: the cancel calls it once per object). Never read back,
+/// so every current and later poll on it reports readable.
+pub(pkg) fn Wake.signal(self: &Self) {
+    @target::os("windows") {
+        var one: u8 = 1;
+        // SAFETY: `one` is one live byte; `self.writer` stays open while `self` lives.
+        // A one-byte datagram on a fresh socket with an empty send buffer does not fail short
+        // of the OS being out of buffers (WSAENOBUFS). There the signal is lost (one-shot, no
+        // retry): waiters with a deadline still end at it, but a wait on a ctx with no deadline
+        // blocks until its socket is ready. Known gap, accepted: bounding it would need timed
+        // poll slices on every no-deadline wait.
+        /// SAFETY(ffi): Sends 1 wake byte to loopback UDP `self.writer` socket kept open by `self`.
+        unsafe {
+            discard wsa_send(self.writer, &raw one, 1, 0);
+        }
+    }
+    @target::family("posix") {
+        // eventfd: +1 (a full counter still reads as signalled). Pipe: 8 bytes into an empty
+        // pipe never block, and the read end lives as long as this write end.
+        sys::eventfd_signal(self.writer);
+    }
+}
+
+/// Reads and drops datagrams queued on the poll socket that are not the cancel's (Windows; a
+/// no-op elsewhere, where only the cancel can signal). The caller holds the state's lock and
+/// has seen the state not cancelled, so the cancel's own datagram cannot be among them.
+pub(pkg) fn Wake.drain_foreign(self: &Self) {
+    @target::os("windows") {
+        drain_socket(self.reader);
+    }
+}
+
+/// Diagnostics: the loopback UDP port of the poll socket (Windows), 0 elsewhere or on error.
+pub(pkg) fn Wake.port(self: &Self): u16 {
+    @target::os("windows") {
+        var sa = memory_core::c_zeroed<SockAddrIn>();
+        var len: c_int = 16;
+        /// SAFETY(ffi): `sa` and `len` are stack-live output storage for `wsa_getsockname` on open `self.reader`.
+        unsafe {
+            if (wsa_getsockname(self.reader, (&raw mut sa).cast<u8>(), &raw mut len) != 0) {
+                return 0;
+            }
+        }
+        return (sa.port >> 8) | (sa.port << 8);
+    }
+    @target::family("posix") {
+        return 0;
+    }
+}
+
+drop fn Wake(self: &mut Wake) {
+    @target::os("windows") {
+        close_socket(self.writer);
+        close_socket(self.reader);
+    }
+    @target::os("linux") {
+        sys::close_handle(self.reader);
+    }
+    @target::os("macos") {
+        sys::close_handle(self.writer);
+        sys::close_handle(self.reader);
+    }
+}
+
+// ---------------------------------------------------------------- Windows: loopback UDP pair
+
+@target::os("windows")
+const AF_INET: c_int = 2;
+@target::os("windows")
+const SOCK_DGRAM: c_int = 2;
+@target::os("windows")
+const IPPROTO_UDP: c_int = 17;
+// WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT.
+@target::os("windows")
+const WSA_FLAGS: u32 = 0x81;
+@target::os("windows")
+const FIONBIO: u32 = 0x8004667E;
+@target::os("windows")
+const INVALID_SOCKET: usize = 0xFFFFFFFFFFFFFFFF;
+@target::os("windows")
+const SOL_SOCKET: c_int = 0xFFFF;
+// SO_EXCLUSIVEADDRUSE = ~SO_REUSEADDR (~4).
+@target::os("windows")
+const SO_EXCLUSIVEADDRUSE: c_int = -5;
+
+@target::os("windows")
+c struct WsaData {
+    pub raw: u8[408];
+}
+
+@target::os("windows")
+c struct SockAddrIn {
+    pub family: u16;
+    pub port: u16;
+    pub addr: u32;
+    pub zero: u8[8];
+}
+
+@target::os("windows")
+@link::name("WSAStartup")
+@link::library("ws2_32")
+extern C fn wsa_startup(version: u16, data: WsaData*?): c_int;
+@target::os("windows")
+@link::name("WSAGetLastError")
+@link::library("ws2_32")
+extern C fn wsa_get_last_error(): c_int;
+@target::os("windows")
+@link::name("WSASocketW")
+@link::library("ws2_32")
+extern C fn wsa_socket_w(
+    af: c_int,
+    sock_type: c_int,
+    proto: c_int,
+    info: void*?,
+    group: u32,
+    flags: u32
+): usize;
+@target::os("windows")
+@link::name("bind")
+@link::library("ws2_32")
+extern C fn wsa_bind(sock: usize, name: (const u8*)?, namelen: c_int): c_int;
+@target::os("windows")
+@link::name("setsockopt")
+@link::library("ws2_32")
+extern C fn wsa_setsockopt(
+    sock: usize,
+    level: c_int,
+    optname: c_int,
+    optval: (const u8*)?,
+    optlen: c_int
+): c_int;
+@target::os("windows")
+@link::name("connect")
+@link::library("ws2_32")
+extern C fn wsa_connect(sock: usize, name: (const u8*)?, namelen: c_int): c_int;
+@target::os("windows")
+@link::name("getsockname")
+@link::library("ws2_32")
+extern C fn wsa_getsockname(sock: usize, name: u8*?, namelen: c_int*?): c_int;
+@target::os("windows")
+@link::name("ioctlsocket")
+@link::library("ws2_32")
+extern C fn wsa_ioctlsocket(sock: usize, cmd: u32, argp: u32*?): c_int;
+@target::os("windows")
+@link::name("recv")
+@link::library("ws2_32")
+extern C fn wsa_recv(sock: usize, buf: u8*?, len: c_int, flags: c_int): c_int;
+@target::os("windows")
+@link::name("send")
+@link::library("ws2_32")
+extern C fn wsa_send(sock: usize, buf: (const u8*)?, len: c_int, flags: c_int): c_int;
+@target::os("windows")
+@link::name("closesocket")
+@link::library("ws2_32")
+extern C fn wsa_closesocket(sock: usize): c_int;
+
+@target::os("windows")
+static WSA_ONCE: Once<i32> = Once.new();
+
+@target::os("windows")
+fn wsa_startup_once(): i32 {
+    var data = memory_core::c_zeroed<WsaData>();
+    /// SAFETY(ffi): `data` is stack-live writable `WSADATA` passed to `wsa_startup`.
+    unsafe {
+        return wsa_startup(0x0202, &raw mut data);
+    }
+}
+
+@target::os("windows")
+fn last_error(): io_error::IoError {
+    /// SAFETY(ffi): Calls parameterless `wsa_get_last_error()` returning WinSock thread-local code.
+    unsafe {
+        return io_error::IoError.from_os(wsa_get_last_error());
+    }
+}
+
+@target::os("windows")
+fn close_socket(sock: usize) {
+    if (sock != INVALID_SOCKET) {
+        /// SAFETY(ffi): Caller transfers sole ownership of valid socket handle `sock` for final `wsa_closesocket`.
+        unsafe {
+            discard wsa_closesocket(sock);
+        }
+    }
+}
+
+// A non-blocking UDP socket; INVALID_SOCKET on failure (WSAGetLastError holds why).
+@target::os("windows")
+fn udp_socket(): usize {
+    var nb: u32 = 1;
+    /// SAFETY(ffi): Creates non-blocking UDP socket via `wsa_socket_w` and passes stack-live `nb` to `wsa_ioctlsocket`.
+    unsafe {
+        let s = wsa_socket_w(AF_INET, SOCK_DGRAM, IPPROTO_UDP, null, 0, WSA_FLAGS);
+        if (s == INVALID_SOCKET) {
+            return INVALID_SOCKET;
+        }
+        if (wsa_ioctlsocket(s, FIONBIO, &raw mut nb) != 0) {
+            discard wsa_closesocket(s);
+            return INVALID_SOCKET;
+        }
+        return s;
+    }
+}
+
+// The poll socket bound to 127.0.0.1:<ephemeral> and the signal socket, each connected to the
+// other. Every error path closes what it opened.
+@target::os("windows")
+fn wake_pair(): (usize, usize) fails io_error::IoError {
+    let code = *WSA_ONCE.get_or_init(wsa_startup_once);
+    if (code != 0) {
+        return err(io_error::IoError.from_os(code));
+    }
+    let recv = udp_socket();
+    if (recv == INVALID_SOCKET) {
+        return err(last_error());
+    }
+    var sa = memory_core::c_zeroed<SockAddrIn>();
+    sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
+    sa.addr = 0x0100007F; // 127.0.0.1 in network order: never reachable from another host
+    var len: c_int = 16;
+    var failed: io_error::IoError? = null;
+    // Exclusive bind: no other socket (even one with SO_REUSEADDR, same user) can bind this
+    // port too and take the cancel datagram.
+    var excl: c_int = 1;
+    /// SAFETY(ffi): `excl`, `sa`, and `len` are stack-live for `SO_EXCLUSIVEADDRUSE`, loopback bind, and `getsockname`.
+    unsafe {
+        if (wsa_setsockopt(
+            recv,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            (&raw excl).cast<u8>(),
+            4
+        ) != 0 || wsa_bind(recv, (&raw sa).cast<u8>(), 16) != 0 || wsa_getsockname(
+            recv,
+            (&raw mut sa).cast<u8>(),
+            &raw mut len
+        ) != 0) {
+            failed = last_error();
+        }
+    }
+    if let e = failed {
+        close_socket(recv);
+        return err(e);
+    }
+    let send = udp_socket();
+    if (send == INVALID_SOCKET) {
+        let e = last_error();
+        close_socket(recv);
+        return err(e);
+    }
+    // Connect both ends to each other: the OS then drops datagrams to `recv` from any other
+    // sender, so no other local process can fake a cancel. `send` gets the same exclusive
+    // explicit bind to 127.0.0.1:<ephemeral> as `recv`, so no other socket can share its
+    // address and pass `recv`'s connected-peer filter.
+    var send_sa = memory_core::c_zeroed<SockAddrIn>();
+    send_sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
+    send_sa.addr = 0x0100007F;
+    var send_len: c_int = 16;
+    /// SAFETY(ffi): `excl`, `send_sa`, and `send_len` are stack-live to exclusively bind/connect paired UDP sender.
+    unsafe {
+        if (wsa_setsockopt(
+            send,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            (&raw excl).cast<u8>(),
+            4
+        ) != 0 || wsa_bind(send, (&raw send_sa).cast<u8>(), 16) != 0 || wsa_connect(
+            send,
+            (&raw sa).cast<u8>(),
+            16
+        ) != 0 || wsa_getsockname(
+            send,
+            (&raw mut send_sa).cast<u8>(),
+            &raw mut send_len
+        ) != 0 || wsa_connect(recv, (&raw send_sa).cast<u8>(), 16) != 0) {
+            failed = last_error();
+        }
+    }
+    if let e = failed {
+        close_socket(send);
+        close_socket(recv);
+        return err(e);
+    }
+    // Anything that reached `recv` before it was connected is not ours.
+    drain_socket(recv);
+    return ok((recv, send));
+}
+
+// Most datagrams one drain reads (bounds the loop and the time the caller holds its lock).
+@target::os("windows")
+const DRAIN_CAP: usize = 4096;
+@target::os("windows")
+const WSAEMSGSIZE: c_int = 10040;
+@target::os("windows")
+const WSAECONNRESET: c_int = 10054;
+
+// Reads and drops queued datagrams on non-blocking `sock`, at most DRAIN_CAP. Zero-length and
+// oversized (WSAEMSGSIZE: truncated, still consumed) datagrams count too.
+@target::os("windows")
+fn drain_socket(sock: usize) {
+    var buf: u8[64] = [0; 64];
+    var n: usize = 0;
+    while (n < DRAIN_CAP) {
+        /// SAFETY(ffi): `buf` is 64 stack-live bytes draining open non-blocking UDP `sock`.
+        unsafe {
+            if (wsa_recv(sock, &raw mut buf[0], 64, 0) < 0) {
+                let code = wsa_get_last_error();
+                // Only a truncated datagram (consumed) or a stale ICMP reset lets the loop go on;
+                // an empty queue or a real socket error ends it.
+                if (code != WSAEMSGSIZE && code != WSAECONNRESET) {
+                    return;
+                }
+            }
+        }
+        n += 1;
+    }
+}

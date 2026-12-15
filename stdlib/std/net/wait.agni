@@ -1,0 +1,422 @@
+/// Blocking wait on one socket bounded by a `context::Context`
+/// (agni-packages/docs/architecture/std-context.md section 4.5, step 1.2):
+/// `wait(sock, interest, &ctx)` blocks
+/// until the socket is ready, the context's deadline passes, or the context is cancelled from
+/// any thread. Blocking-shell simple: no reactor, one socket per call.
+///
+/// The cancel wakes the poll through the context's lazy wake object (Windows: a connected
+/// loopback UDP socket; Linux: an eventfd; macOS: a pipe, compile-only so far), polled beside
+/// the socket. A context that can never be cancelled polls the socket alone.
+///
+/// `Waiter` / `Interrupter` (sql-native-drivers A5: a re-armable interrupt) are std-internal
+/// wrappers over it, kept until the sql split (std-context C11).
+///
+/// Windows note: before Windows 10 2004, `WSAPoll` does not report a failed non-blocking
+/// `connect`; there the wait ends by deadline / cancel instead of `ready`.
+module std::net::wait;
+
+import std::context::CancelSource;
+import std::context::Context;
+import std::context::Reason;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+pub import std::os::wait::WaitOutcome;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
+import std::time::instant::Instant;
+
+/// What `wait` waits for on the socket.
+pub enum Interest impl Copy {
+    /// Readable: data, an incoming connection, end of stream or an error.
+    readable,
+    /// Writable: send space, a finished (or failed) non-blocking connect, or an error.
+    writable,
+    /// Either of the two.
+    read_write,
+}
+
+// Past every OS cap: poll with no limit.
+const MAX_POLL_MS: u64 = 2147483647;
+
+// ---------------------------------------------------------------- Windows: WSAPoll
+
+@target::os("windows")
+const POLLRDNORM: i16 = 256;
+@target::os("windows")
+const POLLWRNORM: i16 = 16;
+
+@target::os("windows")
+c struct PollFd {
+    pub fd: usize;
+    pub events: i16;
+    pub revents: i16;
+}
+
+@target::os("windows")
+@link::name("WSAGetLastError")
+@link::library("ws2_32")
+extern C fn wsa_get_last_error(): c_int;
+@target::os("windows")
+@link::name("WSAPoll")
+@link::library("ws2_32")
+extern C fn wsa_poll(fds: PollFd*?, nfds: u32, timeout: c_int): c_int;
+
+// ---------------------------------------------------------------- POSIX: poll
+
+@target::family("posix")
+const POLLIN: i16 = 1;
+@target::family("posix")
+const POLLOUT: i16 = 4;
+@target::family("posix")
+const EINTR: i32 = 4;
+
+@target::family("posix")
+c struct PollFd {
+    pub fd: c_int;
+    pub events: i16;
+    pub revents: i16;
+}
+
+@target::family("posix")
+@link::name("poll")
+extern C fn sys_poll(fds: PollFd*?, nfds: c_ulong, timeout: c_int): c_int;
+
+@target::os("linux")
+extern C fn __errno_location(): i32*?;
+@target::os("macos")
+extern C fn __error(): i32*?;
+
+@target::family("posix")
+fn posix_errno(): i32 {
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
+        unsafe {
+            if let p = __errno_location() {
+                return *p;
+            }
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns libSystem's valid thread-local `errno` pointer on macOS.
+        unsafe {
+            if let p = __error() {
+                return *p;
+            }
+        }
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------- shared
+
+c struct PollPair {
+    pub sock: PollFd;
+    pub wake: PollFd;
+}
+
+// Milliseconds until `deadline`, rounded up so a timed-out poll never ends early; -1 = none.
+fn remaining_ms(deadline: Instant?): c_int {
+    if let d = deadline {
+        let left = d.duration_since(Instant.now());
+        var ms = left.as_millis();
+        if (left.subsec_nanos() % 1000000 != 0 && ms < MAX_POLL_MS) {
+            ms += 1;
+        }
+        if (ms > MAX_POLL_MS) {
+            ms = MAX_POLL_MS;
+        }
+        return ms as c_int; // ffi: range checked for C ABI / wire boundary
+    }
+    return -1;
+}
+
+fn interest_events(interest: Interest): i16 {
+    @target::os("windows") {
+        match interest {
+            .readable => {
+                return POLLRDNORM;
+            },
+            .writable => {
+                return POLLWRNORM;
+            },
+            .read_write => {
+                return POLLRDNORM | POLLWRNORM;
+            },
+        }
+    }
+    @target::family("posix") {
+        match interest {
+            .readable => {
+                return POLLIN;
+            },
+            .writable => {
+                return POLLOUT;
+            },
+            .read_write => {
+                return POLLIN | POLLOUT;
+            },
+        }
+    }
+}
+
+// One poll over the socket and, when present, the wake object: (socket ready, wake ready). An
+// interrupted (EINTR) poll reports neither.
+fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, bool) fails io_error::IoError {
+    var pair = memory_core::c_zeroed<PollPair>();
+    var count: u32 = 1;
+    @target::os("windows") {
+        pair.sock.fd = sock;
+        pair.sock.events = events;
+        if let w = wake {
+            pair.wake.fd = w;
+            pair.wake.events = POLLRDNORM;
+            count = 2;
+        }
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `wsa_poll`.
+        unsafe {
+            rc = wsa_poll((&raw mut pair).cast<PollFd>(), count, timeout_ms);
+        }
+        if (rc < 0) {
+            /// SAFETY(ffi): `wsa_get_last_error()` takes no pointers and reads Winsock thread-local error state.
+            unsafe {
+                return err(io_error::IoError.from_os(wsa_get_last_error()));
+            }
+        }
+    }
+    @target::family("posix") {
+        pair.sock.fd = sock as c_int; // ffi: range checked for C ABI / wire boundary
+        pair.sock.events = events;
+        if let w = wake {
+            pair.wake.fd = w as c_int; // ffi: range checked for C ABI / wire boundary
+            pair.wake.events = POLLIN;
+            count = 2;
+        }
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `sys_poll`.
+        unsafe {
+            rc = sys_poll((&raw mut pair).cast<PollFd>(), count as c_ulong, timeout_ms);
+        }
+        if (rc < 0) {
+            let code = posix_errno();
+            if (code == EINTR) {
+                return ok((false, false));
+            }
+            return err(io_error::IoError.from_os(code));
+        }
+    }
+    return ok((pair.sock.revents != 0, count == 2 && pair.wake.revents != 0));
+}
+
+fn outcome_of(r: Reason): WaitOutcome {
+    return match r {
+        .cancelled => WaitOutcome.cancelled,
+        .deadline_exceeded => WaitOutcome.timed_out,
+    };
+}
+
+/// Blocks until `sock` (a raw socket, e.g. `TcpStream.raw_socket()`) is ready for `interest`,
+/// `ctx`'s deadline passes (`timed_out`) or `ctx` is cancelled from any thread (`cancelled`). A
+/// context already done returns at once; a cancel wins over readiness. An error / hang-up on the
+/// socket counts as ready. The first wait on a cancellable scope creates its wake object (one
+/// per scope, reused by every later wait).
+///
+/// ```crux
+/// let src = CancelSource.new();
+/// let ctx = src.context().with_timeout(Duration.from_secs(5));
+/// match try wait::wait(stream.raw_socket(), .readable, &ctx) { .ready => {}, _ => { return; } }
+/// ```
+///
+/// @fails Returns `io::IoError` if the OS poll fails or the wake object cannot be created.
+pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io_error::IoError {
+    if let r = ctx.reason() {
+        return ok(outcome_of(r));
+    }
+    let wake = try ctx.wake_socket();
+    let events = interest_events(interest);
+    let deadline = ctx.deadline();
+    while (true) {
+        let r = try poll_once(sock, events, wake, remaining_ms(deadline));
+        if (r.1) {
+            if let why = ctx.reason() {
+                return ok(outcome_of(why));
+            }
+            // Readable but not cancelled: not the cancel's datagram (Windows). Drop it; the
+            // check above runs again before the next poll.
+            ctx.drain_foreign_wake();
+        }
+        if (r.0) {
+            return ok(WaitOutcome.ready);
+        }
+        // Timed out, EINTR, an early timer or a dropped foreign datagram: done only once the
+        // context really is.
+        if let why = ctx.reason() {
+            return ok(outcome_of(why));
+        }
+    }
+    return ok(WaitOutcome.timed_out);
+}
+
+/// Diagnostics only, not a stable API (the wake mechanism may change): the loopback UDP port of
+/// `ctx`'s Windows wake socket, 0 when it was not created yet (no wait on that scope so far),
+/// `ctx` cannot be cancelled, or elsewhere. Never creates it. Lets tests prove other senders
+/// are ignored and that a scope never waited on holds no OS object.
+pub fn diagnostic_wake_port(ctx: &Context): u16 {
+    return ctx.wake_port();
+}
+
+/// Diagnostics only, not a stable API: whether `ctx`'s scope holds its wake object yet (every
+/// OS; never creates it).
+pub fn diagnostic_has_wake(ctx: &Context): bool {
+    return ctx.has_wake();
+}
+
+/// Diagnostics only, not a stable API: makes `ctx`'s wake object when missing (as a wait does)
+/// and reports whether it polls readable right now (timeout 0); false when `ctx` cannot be
+/// cancelled. Lets tests prove a scope cancelled before its wake object existed still wakes the
+/// first wait that makes it (no lost wakeup).
+///
+/// @fails Returns `io::IoError` if the wake object cannot be created or the poll fails.
+pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io_error::IoError {
+    if let h = try ctx.wake_socket() {
+        let r = try poll_once(h, interest_events(.readable), null, 0);
+        return ok(r.0);
+    }
+    return ok(false);
+}
+
+// ---------------------------------------------------------------- Waiter / Interrupter
+
+/// Std-internal (sql drivers, until the sql split): one socket waiter with a re-armable
+/// interrupt. Each interrupt cancels the current scope; the wait that sees it (or
+/// `take_interrupt`) swaps in a fresh scope, so the next wait blocks again. Interrupts fired
+/// before a wait are not lost and merge into one.
+///
+/// Cost: each consumed interrupt drops the old scope's wake object, and the next wait makes a
+/// new one (Windows: 2 sockets + bind / connect / getsockname, about 8 syscalls; can fail with
+/// `io::IoError` under handle exhaustion). The old Waiter reused one pair. Accepted: interrupts
+/// are rare, and this wrapper goes away with the sql split (phase 4).
+pub struct Waiter {
+    cur: AtomicShared<Mutex<CancelSource>>;
+}
+
+/// Std-internal: wakes a `Waiter`'s current or next wait from any thread.
+pub struct Interrupter {
+    cur: AtomicShared<Mutex<CancelSource>>;
+}
+
+/// A waiter with its own wake object (created here, so a failure shows at once).
+///
+/// @fails Returns `io::IoError` if the wake object cannot be created.
+pub fn Waiter.new(): Waiter fails io_error::IoError {
+    let src = CancelSource.new();
+    discard try src.context().wake_socket();
+    return ok(Waiter { cur: AtomicShared.new(Mutex<CancelSource>.new(move src)) });
+}
+
+/// An interrupter for this waiter (any thread).
+pub fn Waiter.interrupter(self: &Self): Interrupter {
+    return Interrupter { cur: self.cur.clone() };
+}
+
+// A pending interrupt, consumed: true when the current scope was cancelled (a fresh one
+// replaces it; the old one is freed outside the lock).
+fn Waiter.consume(self: &Self): bool {
+    var old: CancelSource? = null;
+    {
+        var guard = self.cur.get().lock();
+        if (guard.get().context().reason() == null) {
+            return false;
+        }
+        old = memory_core::replace(guard.get_mut(), CancelSource.new());
+    }
+    old = null;
+    return true;
+}
+
+/// Whether an interrupt is pending; consumes it. Never blocks.
+pub fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
+    return ok(self.consume());
+}
+
+/// Blocks until `sock` is ready for `interest`, `deadline` passes (null: none) or an
+/// `Interrupter` fires (`cancelled`, consumed). A pending interrupt wins over readiness.
+///
+/// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
+pub fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
+    var ctx = Context.none();
+    {
+        var guard = self.cur.get().lock();
+        ctx = guard.get().context();
+    }
+    if let d = deadline {
+        ctx = ctx.with_deadline(d);
+    }
+    let out = try wait(sock, interest, &ctx);
+    if (out == WaitOutcome.cancelled) {
+        discard self.consume();
+    }
+    return ok(out);
+}
+
+/// Cancels the waiter's current scope: ends its running wait, or the next one (any thread).
+pub fn Interrupter.interrupt(self: &Self) {
+    var guard = self.cur.get().lock();
+    guard.get().cancel();
+}
+
+/// Another interrupter for the same waiter.
+pub fn Interrupter.clone(self: &Self): Interrupter {
+    return Interrupter { cur: self.cur.clone() };
+}
+
+// ---------------------------------------------------------------- Waiter diagnostics
+
+/// Diagnostics only, not a stable API (goes away with `Waiter`, std-context C11): forwards to
+/// the std-internal `Waiter` the sql drivers use, so tests outside std can prove its re-armable
+/// interrupt (pending interrupts kept and merged, consumed by a wait or `take_interrupt`, the
+/// next wait blocks again).
+pub struct DiagnosticWaiter {
+    w: Waiter;
+}
+
+/// Diagnostics only, not a stable API: forwards to the std-internal `Interrupter`.
+pub struct DiagnosticInterrupter {
+    i: Interrupter;
+}
+
+/// Diagnostics only: `Waiter.new`.
+///
+/// @fails Returns `io::IoError` if the wake object cannot be created.
+pub fn DiagnosticWaiter.new(): DiagnosticWaiter fails io_error::IoError {
+    return ok(DiagnosticWaiter { w: try Waiter.new() });
+}
+
+/// Diagnostics only: `Waiter.interrupter`.
+pub fn DiagnosticWaiter.interrupter(self: &Self): DiagnosticInterrupter {
+    return DiagnosticInterrupter { i: self.w.interrupter() };
+}
+
+/// Diagnostics only: `Waiter.take_interrupt`.
+///
+/// @fails Never in practice (kept for the `Waiter` signature).
+pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io_error::IoError {
+    return self.w.take_interrupt();
+}
+
+/// Diagnostics only: `Waiter.wait`.
+///
+/// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
+pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
+    return self.w.wait(sock, interest, deadline);
+}
+
+/// Diagnostics only: `Interrupter.interrupt`.
+pub fn DiagnosticInterrupter.interrupt(self: &Self) {
+    self.i.interrupt();
+}
+
+/// Diagnostics only: `Interrupter.clone`.
+pub fn DiagnosticInterrupter.clone(self: &Self): DiagnosticInterrupter {
+    return DiagnosticInterrupter { i: self.i.clone() };
+}

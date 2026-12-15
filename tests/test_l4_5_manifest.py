@@ -10,8 +10,8 @@ import tempfile
 import time
 import unittest
 
-CLYNX_EXE = Path(sys.argv[1]).resolve()
-CLYNXC_EXE = Path(sys.argv[2]).resolve()
+AGNI_EXE = Path(sys.argv[1]).resolve()
+AGNIC_EXE = Path(sys.argv[2]).resolve()
 WORK_ROOT = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
 
 
@@ -21,9 +21,9 @@ def sha256_bytes(path: Path) -> str:
 
 def run_cmd(exe, *args, cwd=None, env=None, expected=0):
     merged = dict(os.environ)
-    merged.setdefault("CLYNX_DAEMON", "off")
-    merged.setdefault("CLYNX_STD_CACHE", "off")
-    merged.setdefault("CLYNX_COLOR", "never")
+    merged.setdefault("AGNI_DAEMON", "off")
+    merged.setdefault("AGNI_STD_CACHE", "off")
+    merged.setdefault("AGNI_COLOR", "never")
     if env:
         merged.update(env)
     proc = subprocess.run(
@@ -113,7 +113,7 @@ class L45ManifestTests(unittest.TestCase):
         calls = []
         for idx in range(modules):
             mod = f"m{idx}"
-            mod_file = src_dir / f"{mod}.cx"
+            mod_file = src_dir / f"{mod}.agni"
             padding = "\n".join(f"// padding line {idx}:{k} for realistic source size" for k in range(30))
             mod_file.write_text(
                 f"module {mod};\n{padding}\npub fn val_{idx}(): i32 {{ return {idx + 1}; }}\n",
@@ -122,7 +122,7 @@ class L45ManifestTests(unittest.TestCase):
             files.append(mod_file)
             imports.append(f"import {mod};")
             calls.append(f"{mod}::val_{idx}()")
-        main_cx = src_dir / "main.cx"
+        main_cx = src_dir / "main.agni"
         main_cx.write_text(
             "module main;\n" + "\n".join(imports) + "\nfn main(): i32 { return " + " + ".join(calls) + "; }\n",
             encoding="utf-8",
@@ -144,7 +144,7 @@ class L45ManifestTests(unittest.TestCase):
             if timings_path.exists():
                 timings_path.unlink()
             run_cmd(
-                CLYNXC_EXE, "build", main_cx, "--module-root", src_dir,
+                AGNIC_EXE, "build", main_cx, "--module-root", src_dir,
                 "--cache-root", cache_root, "--debug=none",
                 "-o", out_exe, "--timings", timings_path, "--format", "json",
                 env=extra_env,
@@ -224,7 +224,7 @@ class L45ManifestTests(unittest.TestCase):
 
     def test_unchanged_artifacts_and_worker_memory_sampling(self):
         src_dir, main_cx, files = self.create_multi_module_project("artifacts_mem", modules=10)
-        edited_mod = src_dir / "m0.cx"
+        edited_mod = src_dir / "m0.agni"
         orig_mod_text = edited_mod.read_text(encoding="utf-8")
 
         def run_sequence(jobs_flag, tag):
@@ -238,7 +238,7 @@ class L45ManifestTests(unittest.TestCase):
                 if timings_path.exists():
                     timings_path.unlink()
                 run_cmd(
-                    CLYNXC_EXE, "build", main_cx, "--module-root", src_dir,
+                    AGNIC_EXE, "build", main_cx, "--module-root", src_dir,
                     "--cache-root", cache_root, "--debug=none",
                     "-o", out_exe, "--timings", timings_path, "--format", "json", *extra,
                 )

@@ -64,7 +64,7 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
         }
     }
     crux::Source source;
-    source.path = "fuzz.cx";
+    source.path = "fuzz.agni";
     source.text = std::string(text);
     std::optional<std::vector<crux::Token>> tokens;
     try {

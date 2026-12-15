@@ -55,7 +55,7 @@ def main(ninja, build, legacy):
         return subprocess.check_output([ninja, "-C", build, "-t", *args], encoding="utf-8")
 
     # Limit the audit to the installed pair. Other Ninja targets include test fixtures.
-    graph = {path(build, name) for name in query("inputs", "clynxc", "clynx").splitlines()}
+    graph = {path(build, name) for name in query("inputs", "agnic", "agni").splitlines()}
     objects = {f for f in graph if f.suffix in (".obj", ".o")}
     if not objects:
         raise SystemExit("Ninja reported no reachable objects")
@@ -90,7 +90,7 @@ def main(ninja, build, legacy):
     for f in sorted(inputs):
         if (not f.is_file() or f.is_relative_to(build) or not f.is_relative_to(source)
                 or f.relative_to(source).parts[0] in ("tests", "stdlib", "examples", "tools")
-                or f.suffix in (".o", ".obj", ".lib", ".a", ".exe", ".cx")):
+                or f.suffix in (".o", ".obj", ".lib", ".a", ".exe", ".agni")):
             errors.append(f"Forbidden identity input: {f}")
 
     def missing(paths):

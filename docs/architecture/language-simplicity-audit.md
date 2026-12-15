@@ -1,4 +1,4 @@
-# Clynx language simplicity audit (current state)
+# Agni language simplicity audit (current state)
 
 > Status — historical. Reviewed at `89336185a`.
 
@@ -29,7 +29,7 @@ inventory, consumers). Paths below are relative to the cairn root unless they st
 
 ## 1. Executive summary
 
-Clynx has a small ownership model with four ownership forms (`T`, `own T`, `&T`, `&mut T`) and two loan
+Agni has a small ownership model with four ownership forms (`T`, `own T`, `&T`, `&mut T`) and two loan
 rules (a loan lives until its last transitive use; a value holding a borrow is a borrowed value) (A1 §0). The
 complexity users pay comes from the layers around that core, not from the core:
 
@@ -68,7 +68,7 @@ Counts are from A7 §1 unless marked. "Spellings" = distinct surface forms that 
 | Copy | inferred from structure, queried via the bound `T: Copy` (spec §5). No conformance can grant Copy | ≥8 implementations (A3 §2) | — | drift risk |
 | Transfer/Share/ReloadSafe | `impl unsafe Transfer` etc., auto-derivation, module privilege | `is_memory_module` 13, `is_atomic_module` 9 sites | code `impl unsafe` 173 (Transfer 100, Share 58, ReloadSafe 15) | trust spread thin |
 | Linear | `linear struct`, `linear enum`, `<linear T>` | none | — | keep |
-| Callables | `Fn/FnMut/FnOnce`, `own Fn`, `&mut FnMut`, `fn [move x]` | `erase_borrowed_once` (service.cx:576) | 681 package closure literals, 504 with written return type, captures 100% `move` (A2 §1) | inference gap |
+| Callables | `Fn/FnMut/FnOnce`, `own Fn`, `&mut FnMut`, `fn [move x]` | `erase_borrowed_once` (service.agni:576) | 681 package closure literals, 504 with written return type, captures 100% `move` (A2 §1) | inference gap |
 | Cleanup | drop, `defer`, linear consume, partial move | `defer` banned in async (E0901) | `defer` statements: 0 in std/packages/vortex, 23 in thoth | eager `defer` unusable (X6) |
 | Errors | `Result`, `try`, `fails`, `ok/err`, `wraps` | Only `Slice`, `SliceMut` and `Option` have sealed method owners (parser.cpp:5558). D4.4 proposes adding `Result` | 49% of mapping arms drop the cause (A2 §3) | lossy by default |
 | Async | `async fn`, `await`, `block_on`. `tasks` and `spawn` are reserved (E0901, A7 §1.9) | hand-written reactor rules | async_sql: 92 `AtomicShared` + 90 `.lock()` to dodge E0209 (A4) | blocked ordinary code |
@@ -88,7 +88,7 @@ counts exclude `out/` (2,391 generated files), `reference/`, `.claude/`, `.crux/
 | Figure | Notes said | Verified | Use |
 |---|---|---|---|
 | std `<ref T>` | 592 (A1), 588 (A7), 499 (A8) | 587–604 depending on regex | ~590 |
-| std code `impl unsafe` | 175 (A3), 161 (roadmap L9.2) | 173 code lines (Transfer 100, Share 58, ReloadSafe 15); 176 raw incl. 3 doc lines (h2.cx:1440, sqlite.cx:153/155) | 173 |
+| std code `impl unsafe` | 175 (A3), 161 (roadmap L9.2) | 173 code lines (Transfer 100, Share 58, ReloadSafe 15); 176 raw incl. 3 doc lines (h2.agni:1440, sqlite.agni:153/155) | 173 |
 | `defer` statements | 3/1/6 std/packages/vortex (A7) | 0 / 0 / 0; thoth 23 | A2 was right |
 | bare `from self` | 505 methods (A1) | 527 clauses | 527 |
 | `from` clauses | 797 (A8), 764 fns (A1) | ~803 | ~800 |
@@ -114,7 +114,7 @@ The second pattern includes non-return calls. Restricting both to an explicit re
 | `rg -o '"E0102"'` in each source tree | 390 in `src`, 289 in `compiler/src` | Quoted occurrences include registrations. The 679 total predates L0.4 |
 | A3 p03 `python -I scan_unsafe.py stdlib/std` | 356 of 1,798 (19.8%) | Looks for SAFETY nearby or within the first 200 characters of the block. No judgment of the comment's correctness |
 | A3 p05 `python -I classify.py sites.tsv` | 268 / 352 / 44 / 61 | Heuristic A–D token sites across both implementations |
-| A3 p06 `Measure-Command` over `clynxc.exe check g_Share_<n>.cx --no-daemon` | Rerun n=16/20/22/24 took 0.077/0.540/2.063/8.053 s. Control `g_none_24.cx` took 0.096 s. A3 originally saw 12.83 s at n=24 | Single samples. Growth and the control motivate memoization. Host load changes absolute times |
+| A3 p06 `Measure-Command` over `agnic.exe check g_Share_<n>.agni --no-daemon` | Rerun n=16/20/22/24 took 0.077/0.540/2.063/8.053 s. Control `g_none_24.agni` took 0.096 s. A3 originally saw 12.83 s at n=24 | Single samples. Growth and the control motivate memoization. Host load changes absolute times |
 | A6 `buildperf/v1/nodaemon-body{2,3,4}.json` | 0, 1, 1 units reused. The last two edits repeated 20,520,836 of 20,921,897 cold borrow units | Windows wall times ranged from 86 to 155 s on a busy host. Use work counters for comparisons |
 | External Linux `rss/vortexdev/sample1.json` | Total 4,941 ms, partition 835 ms, artifact validation 218 ms and summary verification 21 ms | The roughly 1.1 s figure combines three stages. Partition memoization alone cannot recover all of it |
 
@@ -151,7 +151,7 @@ This comparison does not establish identical ASTs for all programs.
 | S5 | Marker rule derivation has no memo (marker_rule 1552–1748); check time doubles per nesting level. | probe `capabilities/p06`: n=24 → 12.8 s | compile-time DoS on generic-heavy code |
 | S6 | `own Fn` passed as `&Fn` ICEs in lowering (lowering/types.cpp:261). | A8 C4 B1 | crash |
 | S7 | A guard held across await is accepted. | probe `async/p13` | deadlock risk; no diagnostic |
-| S8 | MySql `SAFETY` comment at mysql/conn.cx:660 is false; MainThread is non-Transfer only by accident of InteriorMut. | A3 p04, p07 | trust rests on wrong reasoning |
+| S8 | MySql `SAFETY` comment at mysql/conn.agni:660 is false; MainThread is non-Transfer only by accident of InteriorMut. | A3 p04, p07 | trust rests on wrong reasoning |
 
 ### 5.2 Contradictions (spec vs manual vs compiler)
 
@@ -160,9 +160,9 @@ This comparison does not establish identical ASTs for all programs.
 | Result mapping | spec l.505 `.map_error` vs manual 09:229 `map_err` | A2 §3 |
 | `i128`, `distinct`, ArrayList Transfer, UTF-8, `@codegen::naked`, stage table, ch6, README claims | doc says one thing, compiler does another | A7 §5.1 |
 | `crux --capabilities` string | hand-written at main.cpp:242–333, not derived | A7 §5.2 |
-| Diagnostic footer | says `crux explain`; product is Clynx | A7 §3 |
+| Diagnostic footer | says `crux explain`; product is Agni | A7 §3 |
 | Error-return traces | specified, not implemented | A2 §3 |
-| `uuid.cx:5-6` doc | claims small import; at O0 `Uuid.nil()` pulls 54 modules / 1072 fns / 1.23 MB, links bcrypt | A5 §1 |
+| `uuid.agni:5-6` doc | claims small import; at O0 `Uuid.nil()` pulls 54 modules / 1072 fns / 1.23 MB, links bcrypt | A5 §1 |
 | p14 diagnostic | "parsed but not checked yet" at checker.cpp:3924, 10107, 25258 | A7 §3.1 scorecard |
 
 ### 5.3 Unnecessary special cases
@@ -172,9 +172,9 @@ This comparison does not establish identical ASTs for all programs.
 | Module-name privilege (`is_memory_module`, `is_atomic_module`) | a sealed lang-item marker expresses it without a name check | 13 + 9 sites; S3 |
 | std.hash / Flags derive privilege | a `const for` default body gives users the same thing | A8 C3 |
 | `pub(std)` | visibility tier only std uses; package-level visibility covers it | 816 sites (A7 §1.6) |
-| Redundant std opt-ins | `impl unsafe` on types that already derive the capability | fixed_bit_set.cx:15/18/21, store.cx:116/119/122, pg/conn.cx:6533/6535, tds/conn.cx:155/157 (A3 p04) |
+| Redundant std opt-ins | `impl unsafe` on types that already derive the capability | fixed_bit_set.agni:15/18/21, store.agni:116/119/122, pg/conn.agni:6533/6535, tds/conn.agni:155/157 (A3 p04) |
 | Twin borrowed types | `BufReader` and `Reader<ref R>` exist because the generic default excludes borrows | A1 §2 |
-| `erase_borrowed_once` | exists because `&mut FnOnce` is not a callable form | service.cx:576 (A2) |
+| `erase_borrowed_once` | exists because `&mut FnOnce` is not a callable form | service.agni:576 (A2) |
 | Hardcoded vendor link tables | a `@link::library` annotation would carry the fact | modules.cpp:2347/2385, main.cpp:2958 (A5) |
 | `inline` keyword | a codegen hint, belongs with the `@codegen` annotations | A7 §2.2 |
 | `same_sv` ×5 | private copies of a std string compare | A5 duplicates table |
@@ -227,7 +227,7 @@ Scenario corpus: only 5 of 27 scenarios compiled first-try (A8 §1).
 |---|---|---|
 | Per-unit taint | every `make_instance` bumps `body_effects` (checker.cpp:4532, 11816, …) → 1,500/1,512 synthetic units likely tainted | A6 §1 taint probe table (7 cases) |
 | Surface hash | one hash for the whole interface → no early cutoff on body-only edits that leak inferred facts | A6 §2 |
-| Two frontends | `--frontend=crux` (default when linked) runs the Clynx lexer/parser via `lex_hook`/`parse_hook`; `frontend_cx/program_import.cpp` rehydrates tables for standalone builds (main.cpp:2306) | A6 §4.2, verified |
+| Two frontends | `--frontend=crux` (default when linked) runs the Agni lexer/parser via `lex_hook`/`parse_hook`; `frontend_cx/program_import.cpp` rehydrates tables for standalone builds (main.cpp:2306) | A6 §4.2, verified |
 | Loader | takes the full import closure (modules.cpp ~1668); facades are pure re-exports; 37% of std internal imports go through facades | A5 §1 |
 | Dead-code retention | unit-live keeps whole units (reachability.cpp:605/686); fast_x64 emits one `.text` (fast_x64.cpp:3305 vs 6255) | A5 §1 |
 | Std snapshot | misses on every sqluuid build (153 modules) | A5 §1 |

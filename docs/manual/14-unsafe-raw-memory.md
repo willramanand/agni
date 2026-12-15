@@ -1,14 +1,35 @@
 # Unsafe and raw memory
 
-Safe Crux never reads freed memory, misaligned addresses or bytes that are not a valid value. Code
-that talks to C, hardware or an allocator needs to, so Crux has a small `unsafe` surface: raw
-pointers, unchecked reads and writes, byte-level reinterpretation and uninitialized storage. Each
-unsafe operation states a contract the compiler cannot check; it is allowed only inside an
-`unsafe { }` block, where the programmer vouches for that contract. Everything else on this page
-(making pointers, layout queries, `Plain` byte operations) is safe.
+Safe Agni never reads freed memory, misaligned addresses, or invalid bit patterns. Code that talks to C, hardware, or an allocator needs to, so Agni has a small `unsafe` surface: raw pointers, unchecked reads and writes, byte-level reinterpretation, and uninitialized storage. Each unsafe operation states a contract the compiler cannot check; it is allowed only inside an `unsafe { }` block, where the programmer vouches for that contract. Everything else on this page (forming raw addresses, layout queries, `Plain` byte operations) is safe.
 
-Convention: put a `// SAFETY:` comment above each `unsafe { }` block that says why its contract
-holds (std does, see `std::string::utf8::view`).
+Convention: document every `unsafe { }` block and `impl unsafe` declaration with a `/// SAFETY(<class>): <justification>` doc comment (`agnic check --lint` warns `W0932` otherwise; valid classes are `owner`, `immutable`, `sync`, `handle`, `confined`, `carried`, `ffi`, `init`, `pun`, `raw-rw`, `parts`, and `alloc`).
+
+## Mental Model
+
+Think of `unsafe { }` as a **focused contract boundary**, not a mode that turns the compiler off:
+
+- **What `unsafe { }` unlocks:** Only five operations require `unsafe { }`: calling an `unsafe fn`, dereferencing/reading/writing raw pointers (`*p`, `p.read()`, `p.write()`), calling pointer-provenance/bulk-memory operations (`p.add()`, `memory::copy*`, `memory::with_exposed_provenance`), calling `memory::transmute` or `Uninit.assume_init()`, and constructing raw views (`Slice.from_raw_parts`, `StringView.from_utf8_unchecked`).
+- **What `unsafe { }` keeps enforcing:** Borrow checking (`&` / `&mut`), `move` / `Copy` tracking, `linear` obligations, integer overflow checks, and slice bounds checks stay **completely active** inside `unsafe { }`.
+- **Addresses vs. provenance:** A pointer (`T*`, `const T*`, `T*?`) carries both a numeric address and *provenance* tying it to one allocation. `p.add(n)` and `p.with_addr(a)` preserve `p`'s provenance; `p.addr()` extracts the integer without exposing provenance; `p.expose_provenance()` + `memory::with_exposed_provenance()` handles pointer-integer round-trips and MMIO registers.
+- **Data validity (`Plain` vs. `Uninit<T>`):** `Plain` types accept any bit pattern without padding, making `bitcast` and `bytes_of` completely safe. `Uninit<T>` reserves stack/struct storage without requiring valid bits or running a destructor.
+
+## Why This Design
+
+- **Why `unsafe fn` bodies are NOT implicit `unsafe { }` blocks:** Making an entire `unsafe fn` body implicitly unsafe makes it impossible to see which individual lines inside a 50-line function depend on unchecked invariants. Requiring explicit `unsafe { }` blocks inside `unsafe fn` keeps the trusted surface small and auditable.
+- **Why `&raw place` is safe while `*p` is unsafe:** Taking an address never dereferences memory, never requires alignment (so it works on `@layout::packed` fields), and creates no borrow-checker loan. Only accessing the pointee can violate memory safety.
+- **Why `pub struct` requires `impl Plain` explicitly:** A `pub struct` might happen to have zero padding bytes today, then gain a private field or padding gap tomorrow. Requiring `pub struct Header impl Plain` makes byte-reinterpretable layout an explicit API promise rather than an accidental detail.
+- **Why `--unsafe-checks` exists:** In dev builds (`--unsafe-checks=on`), misaligned `*p`, zero-address `T*`, `copy_nonoverlapping` overlaps, and oversized raw slices trap immediately at runtime, turning subtle UB into clear failures during testing.
+
+## Coming from C, C++, and Rust
+
+| Concept | C | C++ | Rust | Agni |
+|---|---|---|---|---|
+| Raw pointers | `T*` / `const T*` (nullable, arithmetic operators) | `T*` / `const T*` | `*mut T` / `*const T` (no arithmetic operators) | `T*` / `const T*` (non-null), `T*?` (nullable); `.add()` / `.offset()` methods |
+| Unsafe boundary | Implicit everywhere | Implicit everywhere | `unsafe fn` (body requires `unsafe {}` in 2024) | `unsafe fn` body always requires explicit `unsafe { }`; `W0932` `/// SAFETY(...)` lint |
+| Safe type-punning | UB (strict aliasing) except `memcpy` | `std::bit_cast<U>(v)` | `bytemuck` / `zerocopy` crates | Built-in `Plain` + safe `memory::bitcast`, `bytes_of`, `zeroed`, `read_from` |
+| Uninitialized memory | Uninitialized locals (UB if read) | Placement `new` / `std::aligned_storage` | `MaybeUninit<T>` | `memory::Uninit<T>` |
+| Packed field access | UB via unaligned pointer | UB via unaligned ref | `addr_of!` + `read_unaligned` | Safe field value read/write; `&s.f` is `E0833`, use `&raw s.f` or copy out |
+| Runtime UB checks | UBSan / ASan | UBSan / ASan | `debug_assertions` pointer checks | Built-in `--unsafe-checks=on` (`P0008` alignment, null, overlap, overflow) |
 
 ## `unsafe` blocks and functions
 
@@ -506,7 +527,7 @@ fn main(): i32 {
 Under the hood an `&I` is two words, data then vtable, and the vtable ends with the type's drop
 glue, size and align after the requirement slots. `AllocRef` keeps the `Shared` block pointer
 plus that vtable and rebuilds the `&Allocator` per request; its one unsafe invariant is written
-on the type in `stdlib/std/memory/alloc_ref.cx`.
+on the type in `stdlib/std/memory/alloc_ref.agni`.
 
 ## Views from raw parts
 
@@ -936,10 +957,13 @@ fn main(): i32 {
 ## `Plain` types and byte operations
 
 A type is `Plain` when every bit pattern is a valid value: integers, floats, sized arrays of
-Plain, and structs whose fields are all Plain with no padding bytes and no destructor. The
-compiler infers it; declaring `impl Plain` is E0832. `bool`, `char`, enums, pointers, references, owners,
-optionals and views are not Plain. Plain types get safe byte-level operations from
-`std::memory`:
+Plain, and structs whose fields are all Plain with no padding bytes and no destructor. For private
+structs, the compiler infers `Plain` automatically; a `pub struct` must declare `impl Plain`
+explicitly (for example, `pub struct Pixel impl Plain`)—omitting it on a `pub struct` fails
+`E0832` even inside the same module, and declaring `impl Plain` on a type with padding, enums,
+pointers, or a destructor fails `E0832` at the declaration (`impl unsafe Plain` is never allowed).
+`bool`, `char`, enums, pointers, references, owners, optionals and views are not Plain. Plain types
+get safe byte-level operations from `std::memory`:
 
 - `bitcast<U>(v)` rereads `v`'s bytes as `U` (both Plain, same size);
 - `bytes_of(&v)` / `bytes_of_mut(&mut v)` view `v` as `Slice<u8>` / `SliceMut<u8>` (the view
@@ -984,6 +1008,22 @@ fn main(): i32 {
         return 1;
     }
     return 42;
+}
+```
+
+```crux expect-error=E0832
+module raw::plain_public_unpromised;
+
+import std::memory;
+
+pub struct PublicHeader {
+    pub tag: u32;
+    pub flags: u32;
+}
+
+fn main() {
+    let h = PublicHeader { tag: 1, flags: 2 };
+    let word = memory::bitcast<u64>(h);
 }
 ```
 
@@ -1120,9 +1160,20 @@ fn main(): u32 {
 | `E0835` | `static_assert` failed or its condition is not a constant |
 | `E0836` | `&raw` operand is not a place |
 | `E0842` | `@layout::bits(W)` on a non-integer field, or W is 0 or wider than the type |
+| `W0932` | `unsafe { ... }` block or `impl unsafe` opt-in missing a valid `/// SAFETY(<class>): ...` comment |
 | `P0008` | run-time unsafe precondition check failed (table above) |
 
 The full code list is the [code index](13-diagnostics.md#code-index).
+
+## Counter-Intuitive Behavior & Watch-Outs
+
+- **`pub struct` without `impl Plain` fails `E0832` even inside its own module:** Private structs infer `Plain` automatically, whereas `pub struct` types require an explicit `impl Plain` promise even when every field is `pub` and zero-padded.
+- **`unsafe { }` never suppresses borrow checking or `linear` tracking:** You still cannot mutate a borrowed variable (`E0202`) or drop a `linear` value (`E0208`) inside an `unsafe { }` block.
+- **`p.read()` duplicates bitwise and `p.write(v)` skips destructors:** Reading an `own T` or struct with `drop fn` via `p.read()` leaves two copies pointing to the same resource—use `memory::forget` on one or `p.drop_in_place()` before overwriting, because `p.write(v)` never destroys the old value.
+- **`Uninit<linear T>.write(v)` requires `unsafe { }` (`E0830`):** Writing a non-linear type into `Uninit<T>` is safe, whereas writing a `linear` type requires `unsafe { }` because `Uninit` never runs destructors on exit.
+- **Leading `_` unsigned fields in `@layout::gpu` suppress shader layout checks:** Fields like `_pad: u32[3]` are treated as CPU-only padding, so accidentally naming a real shader `u32` field `_count` disables `E0841` validation on that field.
+- **`--unsafe-checks=off` in `--release` removes `P0008` safety nets:** Development builds trap immediately on misaligned reads, null `T*`, `copy_nonoverlapping` overlaps, and address overflow; `--release` assumes your safety proofs hold.
+- **`transmute<U>(v)` checks size equality (`E0831`), not `Plain`:** In generic functions, `transmute` verifies equal byte sizes per concrete instantiation at build time.
 
 ## Layout and code generation
 

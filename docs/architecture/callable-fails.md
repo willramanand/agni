@@ -25,7 +25,7 @@ same rule handles a callable type whose own result is another callable.
 ## Implementation and verification
 
 Use the type parser in `src/parser.cpp` and mirror the binding rule in
-`tools/fmt-cx/layout.cx`. Keep the existing depth guard and single-pass
+`tools/fmt-cx/layout.agni`. Keep the existing depth guard and single-pass
 type-argument scan. Give the scanner enough information to recognize explicit
 arguments such as `own FnMut(i32): void fails E`. Keep ordinary calls in
 comparisons out of the type grammar.

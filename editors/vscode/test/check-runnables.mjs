@@ -5,8 +5,8 @@ import { findMain, maxLensDocument, projectRoot, runTarget } from "../src/runnab
 
 const root = path.resolve("/work/app");
 const exists = (p) => p === path.join(root, "crux.toml");
-const clynxRoot = path.resolve("/work/clynx-app");
-const clynxExists = (p) => p === path.join(clynxRoot, "clynx.toml");
+const agniRoot = path.resolve("/work/agni-app");
+const agniExists = (p) => p === path.join(agniRoot, "agni.toml");
 
 const main = "module app;\n\nfn main(): i32 {\n    return 0;\n}\n";
 assert.equal(findMain(main), main.indexOf("fn main"));
@@ -33,15 +33,15 @@ assert.equal(findMain(closedInText), closedInText.indexOf("fn main")); // commen
 assert.equal(findMain("/* open\nfn main(): i32 {}\n"), -1);
 assert.equal(findMain("fn other() {}\n/* a */ /*\nfn main(): i32 {}\n*/\n"), -1);
 
-assert.deepEqual(runTarget(path.join(root, "src", "main.cx"), main, exists),
+assert.deepEqual(runTarget(path.join(root, "src", "main.agni"), main, exists),
                  { offset: main.indexOf("fn main"), kind: "run", root });
-assert.deepEqual(runTarget(path.join(root, "tests", "adds.cx"), main, exists),
+assert.deepEqual(runTarget(path.join(root, "tests", "adds.agni"), main, exists),
                  { offset: main.indexOf("fn main"), kind: "test", root });
 // tests/ below the root only; a nested tests/ dir is an ordinary program.
-assert.equal(runTarget(path.join(root, "src", "tests", "x.cx"), main, exists).kind, "run");
-assert.equal(runTarget(path.join(root, "src", "lib.cx"), "fn helper(): i32 { return 1; }\n", exists), undefined);
-assert.equal(runTarget(path.resolve("/elsewhere/main.cx"), main, exists), undefined);
-assert.equal(projectRoot(path.join(root, "a", "b", "c.cx"), exists), root);
-assert.equal(projectRoot(path.join(clynxRoot, "a", "b", "c.cx"), clynxExists), clynxRoot);
+assert.equal(runTarget(path.join(root, "src", "tests", "x.agni"), main, exists).kind, "run");
+assert.equal(runTarget(path.join(root, "src", "lib.agni"), "fn helper(): i32 { return 1; }\n", exists), undefined);
+assert.equal(runTarget(path.resolve("/elsewhere/main.agni"), main, exists), undefined);
+assert.equal(projectRoot(path.join(root, "a", "b", "c.agni"), exists), root);
+assert.equal(projectRoot(path.join(agniRoot, "a", "b", "c.agni"), agniExists), agniRoot);
 
 console.log("check-runnables: ok");

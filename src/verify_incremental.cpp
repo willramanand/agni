@@ -34,7 +34,7 @@ void set_variable(const char* name, const std::string& value) {
 }
 
 bool switched_on(const char* suffix) {
-    const auto value = clynx_env(suffix).value_or("");
+    const auto value = agni_env(suffix).value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -166,7 +166,7 @@ void write_dump(const fs::path& dir, const std::vector<std::string>& incremental
 #endif
     for (char** variable = variables; variable && *variable; ++variable) {
         const std::string_view entry(*variable);
-        if (entry.starts_with("CLYNX_") || entry.starts_with("CRUX_")) {
+        if (entry.starts_with("AGNI_") || entry.starts_with("CRUX_")) {
             inputs += *variable;
             inputs += '\n';
         }
@@ -211,7 +211,7 @@ std::optional<std::vector<std::string>> verify_incremental_arguments(int argc, c
 int verify_incremental(const std::vector<std::string>& arguments) {
     // The children must not verify again (nor take this process's kill switch: the first one
     // is the incremental build under test).
-    set_variable("CLYNX_VERIFY_INCREMENTAL", "");
+    set_variable("AGNI_VERIFY_INCREMENTAL", "");
     set_variable("CRUX_VERIFY_INCREMENTAL", "");
     const std::string brand(invoked_brand_compiler());
     for (const char* refused : {"--emit-obj", "--emit-llvm", "--no-incremental"}) {
@@ -223,7 +223,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     }
     if (switched_on("NO_INCREMENTAL")) {
         std::fprintf(stderr,
-                     "%s: error: --verify-incremental with CLYNX_NO_INCREMENTAL / "
+                     "%s: error: --verify-incremental with AGNI_NO_INCREMENTAL / "
                      "CRUX_NO_INCREMENTAL set compares two clean builds; unset it\n",
                      brand.c_str());
         return 1;

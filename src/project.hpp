@@ -226,16 +226,16 @@ struct Graph {
 };
 bool valid_alias(const std::string& text);
 std::optional<fs::path> find_manifest_file(const fs::path& directory);
-bool is_clynx_project(const fs::path& directory);
+bool is_agni_project(const fs::path& directory);
 std::string state_dir_name(const fs::path& root);
 fs::path lock_path(const fs::path& scope_root);
 fs::path discover(const fs::path& start, fs::path* logical_out = nullptr);
-// crux fmt inputs: the package's .cx sources (source root, tests/, examples/, the entry; not
-// nested packages), and every .cx file under a directory. Sorted, without links, hidden
+// agni fmt inputs: the package's .agni/.cx sources (source root, tests/, examples/, the entry; not
+// nested packages), and every .agni/.cx file under a directory. Sorted, without links, hidden
 // directories or vendor/third_party/build trees.
 std::vector<fs::path> package_sources(const fs::path& root);
-// The package's modules: `.cx` files under its source root, not those of nested packages, and
-// not tests/ or examples/ when the source root is the package root.
+// The package's modules: `.agni` / legacy `.cx` files under its source root, not those of nested
+// packages, and not tests/ or examples/ when the source root is the package root.
 std::vector<fs::path> module_sources(const Package& package);
 std::vector<fs::path> directory_sources(const fs::path& directory);
 // `offline` (RF2.c PK.1): a git dependency missing from the cache is an error, never fetched.
@@ -243,15 +243,16 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline = fa
               const fs::path& logical_root = {});
 // D-B20: `root` (canonical, from discover) is a workspace root without its own [package].
 bool virtual_workspace_root(const fs::path& root);
-// Reads and validates `[build] dir` from `root / "crux.toml"` (if present) for `crux clean`.
+// Reads and validates `[build] dir` from `root / "agni.toml"` or `"crux.toml"` (if present) for
+// `agni clean`.
 std::optional<fs::path> configured_build_dir(const fs::path& root);
 // R6a.9e: where the build cache keeps the generated module of `import` of the package at `root`
-// (`<root>/.crux/c-import/<first segment>/<rest>.cx`), and its bind-c `--module` text.
+// (`<root>/.agni/c-import/<first segment>/<rest>.agni`), and its bind-c `--module` text.
 fs::path c_import_output(const fs::path& root, const CImport& import);
 std::string c_import_module_declaration(const CImport& import);
-// `<root>/vendor/c-import/<segments>.cx`: where `crux bind-c --vendor` commits a table's output
-// (D792). A module root whose `vendor/c-import/<root>` directory exists is read from there (no
-// libclang, no generation), never from the cache.
+// `<root>/vendor/c-import/<segments>.agni` (or legacy `.cx`): where `agni bind-c --vendor` commits
+// a table's output (D792). A module root whose `vendor/c-import/<root>` directory exists is read
+// from there (no libclang, no generation), never from the cache.
 fs::path c_import_vendored(const fs::path& root, const CImport& import);
 bool c_import_is_vendored(const fs::path& root, const CImport& import);
 // Reads crux.lock's `[[c_import]]` rows (untrusted: count, keys, spellings bounded; PKG0007
@@ -341,7 +342,7 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
                         const std::vector<std::string>& profiles);
 std::string source_plan(const Graph& graph);
 std::string graph_json(const Graph& graph);
-void create(const fs::path& destination, bool library, bool clynx_mode = true);
+void create(const fs::path& destination, bool library, bool agni_mode = true);
 struct MigrationStep {
     std::string kind, from, to, note;
 };

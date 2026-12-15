@@ -3309,7 +3309,7 @@ constexpr size_t o2_user_instances_per_bucket = 32;
 // Phase 7B: identifies generic instances that depend 100% strictly on `shipped_std` units and
 // built-in primitives (zero user types, functions, constants, statics, closures, or interfaces).
 // Pure-std instances are partitioned into canonical `<std-instances>` CGUs eligible for
-// cross-project `CLYNX_STD_CACHE` sharing and immune to user-code edits.
+// cross-project `AGNI_STD_CACHE` sharing and immune to user-code edits.
 std::vector<bool> classify_pure_std_instances(const Program& program,
                                               const Instantiator& instantiator,
                                               const Partition& result) {
@@ -3779,7 +3779,7 @@ void emit_instance_shard(const Instantiator& instantiator, Partition& result,
 
 // P2 b7 (D-P2.49) + Phase 7B: the instance CGUs, appended after the unit CGUs.
 // 1. Pure `shipped_std` instances are grouped canonically by `(declaring_module, type_args)` into
-//    dedicated `<std-instances>` CGUs eligible for global `CLYNX_STD_CACHE` sharing across
+//    dedicated `<std-instances>` CGUs eligible for global `AGNI_STD_CACHE` sharing across
 //    unrelated projects and completely isolated from user-code edits.
 // 2. Remaining (user-dependent) instances are placed in shard `fnv(link_name) % B` of the
 //    user instances (`B * per_bucket >= count`, with finer `-O2` sharding of 32/bucket vs 128 at

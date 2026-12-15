@@ -19,11 +19,11 @@ def _resolve_compiler() -> Path:
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
-    for rel in ("build-release/clynxc.exe", "build/clynxc.exe", "build-release/clynxc", "build/clynxc"):
+    for rel in ("build-release/agnic.exe", "build/agnic.exe", "build-release/agnic", "build/agnic"):
         candidate = ROOT / rel
         if candidate.is_file():
             return candidate
-    raise RuntimeError("clynxc executable not found; pass path as argv[1]")
+    raise RuntimeError("agnic executable not found; pass path as argv[1]")
 
 
 COMPILER = _resolve_compiler()
@@ -36,8 +36,8 @@ class Ldx7ExclusiveForTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -54,13 +54,13 @@ class Ldx7ExclusiveForTests(unittest.TestCase):
         )
 
     def run_ok(self, name: str, source: str, expected_exit: int = 0):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("run", str(src), "--std-root", str(STD_ROOT))
         self.assertEqual(res.returncode, expected_exit, (name, res.returncode, res.stdout, res.stderr))
 
     def check_reject(self, name: str, source: str, code: str):
-        src = self.root / f"{name}.cx"
+        src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
             "check",

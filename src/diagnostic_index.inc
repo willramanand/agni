@@ -48,7 +48,7 @@ DIAGNOSTIC(E0212, "ambiguous returned borrow (name the source with `from a` or l
 DIAGNOSTIC(E0213, "generic parameter does not admit borrowed arguments (declare `<ref T>`)", "6,14")
 DIAGNOSTIC(E0301, "unhandled result", "9")
 DIAGNOSTIC(E0302, "`try` outside a matching fallible function", "9")
-DIAGNOSTIC(E0303, "fallible deferred call", "7")
+DIAGNOSTIC(E0303, "`try` inside a `defer` (bare fallible calls in `defer` require handling or `discard` via `E0301`)", "7")
 DIAGNOSTIC(E0304, "two `wraps` variants for one type, or a type-parameter wrap that is not the sole one", "9")
 DIAGNOSTIC(E0305, "wrap of an optional / reference / result, or a wrap chain (one step only)", "9")
 DIAGNOSTIC(E0310, "non-exhaustive `match` (enum variants, integer / char values)", "8")

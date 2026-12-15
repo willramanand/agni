@@ -290,7 +290,7 @@ std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_
 
 namespace {
 bool link_incremental_disabled_by_env() {
-    const auto value = clynx_env("NO_INCREMENTAL").value_or("");
+    const auto value = agni_env("NO_INCREMENTAL").value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -706,7 +706,7 @@ bool write_third_party_notices(const fs::path& output, const std::vector<std::st
         return true;
     }
     std::string text =
-        std::string(marker) + output.filename().string() + " (vendored by the Clynx toolchain).\n";
+        std::string(marker) + output.filename().string() + " (vendored by the Agni toolchain).\n";
     for (const auto& lib : libs) {
         std::ifstream in(vendor_root / lib / "NOTICE.txt", std::ios::binary);
         if (!in) {

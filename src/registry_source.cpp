@@ -46,7 +46,7 @@
 namespace crux::project {
 namespace {
 
-constexpr std::string_view default_reg_url = "https://pkg.willram.dev";
+constexpr std::string_view default_reg_url = "https://pkg.agnilang.org";
 constexpr size_t max_registry_url_bytes = 2048;
 constexpr size_t max_pax_bytes = 8192;
 constexpr unsigned http_timeout_ms = 120 * 1000;
@@ -90,8 +90,8 @@ std::optional<fs::path> abs_env_path(const char* name) {
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
 
-std::optional<fs::path> abs_clynx_env_path(const char* suffix) {
-    const auto v = clynx_env(suffix);
+std::optional<fs::path> abs_agni_env_path(const char* suffix) {
+    const auto v = agni_env(suffix);
     if (!v || v->empty()) {
         return std::nullopt;
     }
@@ -100,7 +100,7 @@ std::optional<fs::path> abs_clynx_env_path(const char* suffix) {
 }
 
 bool allow_insecure_registry() {
-    if (const auto v = clynx_env("ALLOW_INSECURE_REGISTRY")) {
+    if (const auto v = agni_env("ALLOW_INSECURE_REGISTRY")) {
         return *v == "1" || ascii_lower(*v) == "true";
     }
     return false;
@@ -332,7 +332,7 @@ void check_credentials_permissions(const fs::path& cred_path) {
 }
 
 std::string find_curl_program() {
-    if (const auto chosen = abs_clynx_env_path("CURL")) {
+    if (const auto chosen = abs_agni_env_path("CURL")) {
         return chosen->string();
     }
 #ifdef _WIN32
@@ -368,7 +368,7 @@ std::string find_curl_program() {
         }
     }
 #endif
-    fail("PKG0002", "registry operations require `curl` on PATH (or an absolute CLYNX_CURL)");
+    fail("PKG0002", "registry operations require `curl` on PATH (or an absolute AGNI_CURL)");
 }
 
 std::string escape_curl_cfg(std::string_view value) {
@@ -442,7 +442,7 @@ HttpResponse http_request(const std::string& method, const std::string& url,
         cfg += "data-binary = " + escape_curl_cfg("@" + req_path.string()) + "\n";
     }
 
-    static const std::vector<std::string> strip_env = {"CLYNX_REGISTRY_TOKEN",
+    static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
     const auto res = capture_process({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
                                      http_timeout_ms, &cfg, &strip_env);
@@ -1045,7 +1045,7 @@ std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
             fail("PKG0007", "archive entry uses Windows reserved name: " + shown(raw));
         }
         const std::string low = ascii_lower(seg);
-        if (low == ".git" || low == ".clynx" || low == ".crux" || low.starts_with(".env")) {
+        if (low == ".git" || low == ".agni" || low == ".crux" || low.starts_with(".env")) {
             fail("PKG0007", "archive contains forbidden metadata path: " + shown(raw));
         }
         if (seg_idx++ > 0) {
@@ -1274,7 +1274,7 @@ bool gitignored_by(const std::vector<GitignoreRule>& rules, std::string_view rel
 
 bool builtin_excluded_entry(std::string_view rel_path, std::string_view base_name, bool is_dir) {
     const std::string low = ascii_lower(base_name);
-    if (low == ".git" || low == ".clynx" || low == ".crux" || low == ".ds_store" ||
+    if (low == ".git" || low == ".agni" || low == ".crux" || low == ".ds_store" ||
         low.starts_with(".env") || low.ends_with(".staged") ||
         (is_dir && (low == "target" || low == "build" || low.starts_with("build-")))) {
         return true;
@@ -1559,9 +1559,9 @@ void open_browser_url(const std::string& url) {
         buf.resize(got);
         return buf;
     };
-    const auto saved_clynx = read_wenv(L"CLYNX_REGISTRY_TOKEN");
+    const auto saved_agni = read_wenv(L"AGNI_REGISTRY_TOKEN");
     const auto saved_crux = read_wenv(L"CRUX_REGISTRY_TOKEN");
-    SetEnvironmentVariableW(L"CLYNX_REGISTRY_TOKEN", nullptr);
+    SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", nullptr);
     SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", nullptr);
     const int wlen =
         MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()), nullptr, 0);
@@ -1571,8 +1571,8 @@ void open_browser_url(const std::string& url) {
                             wlen);
         ShellExecuteW(nullptr, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
-    if (saved_clynx) {
-        SetEnvironmentVariableW(L"CLYNX_REGISTRY_TOKEN", saved_clynx->c_str());
+    if (saved_agni) {
+        SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", saved_agni->c_str());
     }
     if (saved_crux) {
         SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", saved_crux->c_str());
@@ -1587,7 +1587,7 @@ void open_browser_url(const std::string& url) {
     if (pid == 0) {
         const pid_t grand = fork();
         if (grand == 0) {
-            ::unsetenv("CLYNX_REGISTRY_TOKEN");
+            ::unsetenv("AGNI_REGISTRY_TOKEN");
             ::unsetenv("CRUX_REGISTRY_TOKEN");
             execlp(opener, opener, url.c_str(), nullptr);
             _exit(127);
@@ -1659,28 +1659,28 @@ std::string_view default_registry_url() {
 }
 
 fs::path registry_config_dir() {
-    if (const auto cfg = abs_clynx_env_path("CONFIG_DIR")) {
+    if (const auto cfg = abs_agni_env_path("CONFIG_DIR")) {
         return *cfg;
     }
-    if (const auto home = abs_clynx_env_path("HOME")) {
+    if (const auto home = abs_agni_env_path("HOME")) {
         return *home;
     }
 #ifdef _WIN32
     if (const auto appdata = abs_env_path("APPDATA")) {
-        return *appdata / "clynx";
+        return *appdata / "agni";
     }
     if (const auto local = abs_env_path("LOCALAPPDATA")) {
-        return *local / "clynx";
+        return *local / "agni";
     }
 #else
     if (const auto xdg = abs_env_path("XDG_CONFIG_HOME")) {
-        return *xdg / "clynx";
+        return *xdg / "agni";
     }
     if (const auto home = abs_env_path("HOME")) {
-        return *home / ".config" / "clynx";
+        return *home / ".config" / "agni";
     }
 #endif
-    fail("PKG0002", "cannot locate registry config directory; set CLYNX_CONFIG_DIR or CLYNX_HOME");
+    fail("PKG0002", "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");
 }
 
 fs::path registry_cache_root() {
@@ -1737,7 +1737,7 @@ bool valid_registry_package_name(std::string_view name) {
         }
     }
     static const std::set<std::string_view> reserved = {"std",  "core",  "c",   "main",
-                                                        "test", "clynx", "crux"};
+                                                        "test", "agni", "crux"};
     return !reserved.contains(name);
 }
 
@@ -1776,10 +1776,10 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
     read_config_table(registry_config_dir() / "config.toml", chosen_default, named);
     if (!project_root.empty()) {
         std::error_code ec;
-        const fs::path clynx_cfg = project_root / ".clynx" / "config.toml";
+        const fs::path agni_cfg = project_root / ".agni" / "config.toml";
         const fs::path crux_cfg = project_root / ".crux" / "config.toml";
-        if (fs::is_regular_file(clynx_cfg, ec)) {
-            read_config_table(clynx_cfg, chosen_default, named);
+        if (fs::is_regular_file(agni_cfg, ec)) {
+            read_config_table(agni_cfg, chosen_default, named);
         } else if (fs::is_regular_file(crux_cfg, ec)) {
             read_config_table(crux_cfg, chosen_default, named);
         }
@@ -1787,7 +1787,7 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 
     std::string key = name_or_url;
     if (key.empty()) {
-        if (const auto env_url = clynx_env("REGISTRY_URL"); env_url && !env_url->empty()) {
+        if (const auto env_url = agni_env("REGISTRY_URL"); env_url && !env_url->empty()) {
             key = *env_url;
         } else {
             key = chosen_default;
@@ -1825,9 +1825,9 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 }
 
 std::optional<std::string> load_registry_token(const RegistryConfig& cfg) {
-    if (const auto env_tok = clynx_env("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
+    if (const auto env_tok = agni_env("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
         if (!valid_bearer_token_syntax(*env_tok)) {
-            fail("PKG0003", "CLYNX_REGISTRY_TOKEN contains invalid token characters");
+            fail("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
         return *env_tok;
     }
@@ -2220,7 +2220,7 @@ fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_nam
     }
     if (fetch == GitFetch::unprepared) {
         fail("PKG0002", "registry package '" + pkg_name + "' " + version +
-                            " is not fetched yet; run `clynx fetch`");
+                            " is not fetched yet; run `agni fetch`");
     }
 
     const std::string url =
@@ -2578,7 +2578,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     if (!valid_cb) {
         const std::string bad_html = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; "
                                      "charset=utf-8\r\nConnection: close\r\n\r\n"
-                                     "<html><body><h1>Clynx login failed</h1><p>Invalid or "
+                                     "<html><body><h1>Agni login failed</h1><p>Invalid or "
                                      "mismatched OAuth callback.</p></body></html>";
 #ifdef _WIN32
         ::send(cli, bad_html.data(), static_cast<int>(bad_html.size()), 0);
@@ -2590,7 +2590,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
 
     const std::string ok_html =
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
-        "<html><body><h1>Clynx login complete</h1><p>You can close this tab.</p></body></html>";
+        "<html><body><h1>Agni login complete</h1><p>You can close this tab.</p></body></html>";
 #ifdef _WIN32
     ::send(cli, ok_html.data(), static_cast<int>(ok_html.size()), 0);
 #else
@@ -2601,7 +2601,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     body.set("code", crux::lsp::Json::string(code));
     body.set("code_verifier", crux::lsp::Json::string(verifier));
     body.set("loopback_port", crux::lsp::Json::number(port));
-    body.set("token_name", crux::lsp::Json::string("clynx-cli"));
+    body.set("token_name", crux::lsp::Json::string("agni-cli"));
     auto scopes = crux::lsp::Json::array();
     scopes.push(crux::lsp::Json::string("publish"));
     scopes.push(crux::lsp::Json::string("yank"));
@@ -2662,7 +2662,7 @@ std::string registry_login_device(const RegistryConfig& cfg) {
     for (int attempt = 0; attempt < 60; ++attempt) {
         auto pj = crux::lsp::Json::object();
         pj.set("device_code", crux::lsp::Json::string(*dev_code));
-        pj.set("token_name", crux::lsp::Json::string("clynx-cli"));
+        pj.set("token_name", crux::lsp::Json::string("agni-cli"));
         const std::string p_str = pj.dump();
         const std::vector<uint8_t> p_bytes(p_str.begin(), p_str.end());
 
@@ -2706,7 +2706,7 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
     const fs::path root = fs::canonical(project_root);
     const auto manifest_opt = find_manifest_file(root);
     if (!manifest_opt) {
-        fail("PKG0002", "no clynx.toml or crux.toml found in " + root.string());
+        fail("PKG0002", "no agni.toml or crux.toml found in " + root.string());
     }
     std::ifstream mf(*manifest_opt, std::ios::binary);
     if (!mf) {
@@ -2802,7 +2802,7 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
 
     const auto tok = load_registry_token(cfg);
     if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `clynx login`");
+        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
     }
 
     const std::string put_url =
@@ -2835,7 +2835,7 @@ void registry_yank(const RegistryConfig& cfg, const std::string& pkg_name,
     }
     const auto tok = load_registry_token(cfg);
     if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `clynx login`");
+        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
     }
     const std::string url = cfg.api_url + "/packages/" + url_encode(pkg_name) + "/" +
                             url_encode(version) + (undo ? "/unyank" : "/yank");
@@ -2899,7 +2899,7 @@ void registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg_nam
     }
     const auto tok = load_registry_token(cfg);
     if (!tok) {
-        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `clynx login`");
+        fail("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
     }
     if (add) {
         auto body = crux::lsp::Json::object();

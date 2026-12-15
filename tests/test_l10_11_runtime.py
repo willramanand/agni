@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    exe = "agnic.exe" if os.name == "nt" else "agnic"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -30,8 +30,8 @@ class L1011RuntimeTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -48,7 +48,7 @@ class L1011RuntimeTests(unittest.TestCase):
         )
 
     def build_and_run(self, source: str, expected_exit: int = 0, release: bool = False):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         args = ["build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache")]
@@ -149,7 +149,7 @@ fn main(): i32 {
         )
 
         # Repolling completed BlockingOp must assert (P0009), never hang pending (Round 1).
-        repoll_src = self.root / "repoll.cx"
+        repoll_src = self.root / "repoll.agni"
         repoll_exe = self.root / ("repoll.exe" if os.name == "nt" else "repoll")
         repoll_src.write_text(
             """module main;
@@ -792,7 +792,7 @@ fn main(): i32 {
         )
 
     def test_freestanding_task_and_local_executor_link_without_reactor_or_threads(self):
-        src = self.root / "freestanding.cx"
+        src = self.root / "freestanding.agni"
         exe = self.root / ("freestanding.exe" if os.name == "nt" else "freestanding")
         src.write_text(
             """module main;

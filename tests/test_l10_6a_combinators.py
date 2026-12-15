@@ -15,8 +15,8 @@ class L106aCombinatorTests(unittest.TestCase):
         self.root = Path(work.name)
         self.env = dict(
             os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            AGNI_DAEMON="off",
+            AGNI_STD_CACHE=str(self.root / "std-cache"),
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
@@ -33,7 +33,7 @@ class L106aCombinatorTests(unittest.TestCase):
         )
 
     def build_and_run(self, source, expected_exit=0):
-        src = self.root / "main.cx"
+        src = self.root / "main.agni"
         exe = self.root / ("main.exe" if os.name == "nt" else "main")
         src.write_text(source, encoding="utf-8")
         res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache"))
@@ -43,7 +43,7 @@ class L106aCombinatorTests(unittest.TestCase):
         return run
 
     def check_fail(self, source, expected_code):
-        src = self.root / "fail.cx"
+        src = self.root / "fail.agni"
         src.write_text(source, encoding="utf-8")
         res = self.invoke("check", "-j", "1", str(src), "--cache-root", str(self.root / "cache"))
         self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
@@ -468,7 +468,7 @@ fn main(): void {
             ("Select", "task::select(Ready { v: 1 }, Ready { v: 2 })"),
         ]:
             with self.subTest(combinator=kind):
-                src = self.root / f"repoll_{kind}.cx"
+                src = self.root / f"repoll_{kind}.agni"
                 exe = self.root / (f"repoll_{kind}.exe" if os.name == "nt" else f"repoll_{kind}")
                 src.write_text(
                     f"""module main;

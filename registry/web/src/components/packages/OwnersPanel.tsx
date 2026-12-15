@@ -85,7 +85,7 @@ export function OwnersPanel({ packageName, owners, canManage }: OwnersPanelProps
             onChange={(event) => setLoginInput(event.target.value)}
             placeholder="github-handle"
             aria-label="GitHub handle to add as owner"
-            className="min-w-0 flex-1 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-mono text-text-primary placeholder:text-text-muted focus:border-clynx-violet focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-mono text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none"
           />
           <Button
             type="submit"

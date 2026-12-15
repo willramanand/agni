@@ -87,7 +87,7 @@ prepare_std_bundle(const Digest& secret, std::string_view triple, std::string_vi
                    const std::filesystem::path& staging_output, StatIndex* stat_index,
                    bool coff_indexed, bool* cache_hit = nullptr);
 
-// Phase 8B: `--dev-shared-deps` (`CLYNX_DEV_SHARED_DEPS=1`) pre-linked dynamic dev dependencies.
+// Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic dev dependencies.
 constexpr std::uint64_t dev_deps_max_bytes = std::uint64_t{256} << 20; // 256 MiB
 
 struct CoffSymbolSummary {
@@ -197,7 +197,7 @@ void write_dev_deps_fast_index_windows(const Digest& secret,
 std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_t threads);
 // Perf Track 4: persistent ThinLTO cache arguments (`/lldltocache:<dir>` on Windows `lld-link`,
 // `--thinlto-cache-dir=<dir>` on ELF `ld.lld`, `-cache_path_lto <dir>` on macOS `ld64.lld`).
-// Returns empty when `!incremental`, `cache_dir` is empty, `CLYNX_NO_INCREMENTAL` /
+// Returns empty when `!incremental`, `cache_dir` is empty, `AGNI_NO_INCREMENTAL` /
 // `CRUX_NO_INCREMENTAL` is set, or the configured linker is not lld.
 std::vector<std::string> thinlto_cache_arguments(std::string_view os,
                                                  const std::filesystem::path& cache_dir,

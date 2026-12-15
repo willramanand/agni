@@ -1,4 +1,4 @@
-"""End-to-end client tests for G0.2 clynx registry CLI, resolver, lockfile v4, and cache."""
+"""End-to-end client tests for G0.2 agni registry CLI, resolver, lockfile v4, and cache."""
 
 from __future__ import annotations
 
@@ -32,12 +32,12 @@ def find_bin(name: str) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-CLYNX = find_bin("clynx")
-CLYNXC = find_bin("clynxc")
+AGNI = find_bin("agni")
+AGNIC = find_bin("agnic")
 
 
 def tree_blake3_py(files: dict[str, bytes]) -> str:
-    # Computes the exact tar archive + relies on published X-Tree-Blake3 or verifies via clynx dry-run;
+    # Computes the exact tar archive + relies on published X-Tree-Blake3 or verifies via agni dry-run;
     # for server-side mock storage we also verify archive_sha256 and store tree_blake3 uploaded/computed.
     return ""
 
@@ -46,7 +46,7 @@ class MockRegistryState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.base_url = ""
-        self.tokens: dict[str, str] = {"clynx_test_token_123456": "willram"}
+        self.tokens: dict[str, str] = {"agni_test_token_123456": "willram"}
         self.packages: dict[str, dict[str, dict]] = {}  # pkg -> ver -> meta
         self.archives: dict[tuple[str, str, str], bytes] = {}
         self.owners: dict[str, list[dict[str, str]]] = {}
@@ -74,7 +74,7 @@ class MockRegistryState:
 
 
 class MockRegistryHandler(http.server.BaseHTTPRequestHandler):
-    server_version = "ClynxMockRegistry/0.1"
+    server_version = "AgniMockRegistry/0.1"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         return
@@ -239,20 +239,20 @@ class MockRegistryHandler(http.server.BaseHTTPRequestHandler):
             tf = tarfile.open(fileobj=io.BytesIO(body), mode="r:gz")
             members = tf.getmembers()
             names = [m.name for m in members]
-            if "clynx.toml" not in names:
-                self._send_json(400, {"error": "missing clynx.toml"})
+            if "agni.toml" not in names:
+                self._send_json(400, {"error": "missing agni.toml"})
                 return
-            manifest_raw = tf.extractfile("clynx.toml").read().decode("utf-8")
+            manifest_raw = tf.extractfile("agni.toml").read().decode("utf-8")
             manifest = tomllib.loads(manifest_raw)
         except Exception as exc:
             self._send_json(400, {"error": f"invalid tarball: {exc}"})
             return
 
         # Compute tree_blake3 matching cairn's tree_checksum() using a tiny subprocess or Python hashlib
-        # Wait: Python 3.11+ doesn't include blake3 in stdlib; query clynx dry-run helper OR extract & check!
+        # Wait: Python 3.11+ doesn't include blake3 in stdlib; query agni dry-run helper OR extract & check!
         # Even better: extract into temp dir or read known tree_blake3 from publish! Wait: test_registry_cli
         # verifies real tree_checksum on unpacked dir by comparing against X-Tree or calling precomputed helper!
-        # Let's compute exact blake3 via clynx publish --dry-run? Wait: mock server can invoke a tiny pure-Python
+        # Let's compute exact blake3 via agni publish --dry-run? Wait: mock server can invoke a tiny pure-Python
         # blake3 OR compute tree_blake3 on extracted dir during test setup! Actually let's check if Python blake3
         # is unnecessary because pure-Python BLAKE3 is ~80 lines OR extract in mock server! Wait: let's include a
         # tiny verified pure-Python BLAKE3 function right here so mock server computes genuine tree_blake3 over tar entries!
@@ -487,22 +487,22 @@ class RegistryCliTests(unittest.TestCase):
         cls.server.server_close()
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="clynx_reg_cli_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="agni_reg_cli_"))
         self.config_dir = self.tmp / "config"
         self.home_dir = self.tmp / "home"
         self.config_dir.mkdir(parents=True)
         self.home_dir.mkdir(parents=True)
         self.env = os.environ.copy()
-        self.env["CLYNX_HOME"] = str(self.home_dir)
-        self.env["CLYNX_CONFIG_DIR"] = str(self.config_dir)
-        self.env["CLYNX_COMPILER"] = str(CLYNXC)
+        self.env["AGNI_HOME"] = str(self.home_dir)
+        self.env["AGNI_CONFIG_DIR"] = str(self.config_dir)
+        self.env["AGNI_COMPILER"] = str(AGNIC)
         self.env["CRUX_STDLIB_DIR"] = str(REPO / "stdlib")
-        self.env["CLYNX_STD_CACHE"] = "off"
-        self.env["CLYNX_DAEMON"] = "off"
-        self.env["CLYNX_COLOR"] = "never"
-        self.env["CLYNX_ALLOW_INSECURE_REGISTRY"] = "1"
-        self.env.pop("CLYNX_REGISTRY_TOKEN", None)
-        self.env.pop("CLYNX_REGISTRY_URL", None)
+        self.env["AGNI_STD_CACHE"] = "off"
+        self.env["AGNI_DAEMON"] = "off"
+        self.env["AGNI_COLOR"] = "never"
+        self.env["AGNI_ALLOW_INSECURE_REGISTRY"] = "1"
+        self.env.pop("AGNI_REGISTRY_TOKEN", None)
+        self.env.pop("AGNI_REGISTRY_URL", None)
         if "CRUX_INTERNAL_VENDOR_ROOT" not in self.env:
             for cand in (
                 REPO / "build-release" / "vendor-stage",
@@ -517,7 +517,7 @@ class RegistryCliTests(unittest.TestCase):
 
     def _run(self, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [str(CLYNX), *args],
+            [str(AGNI), *args],
             cwd=cwd or self.tmp,
             env=self.env,
             capture_output=True,
@@ -536,23 +536,23 @@ class RegistryCliTests(unittest.TestCase):
         root = self.tmp / folder
         (root / "src").mkdir(parents=True, exist_ok=True)
         dep_lines = "".join(f'{k} = "{v}"\n' for k, v in (deps or {}).items())
-        (root / "clynx.toml").write_text(
+        (root / "agni.toml").write_text(
             f'[package]\nname = "{name}"\nversion = "{version}"\n'
             f'description = "test package"\nlicense = "MIT"\n'
             + (f"\n[dependencies]\n{dep_lines}" if dep_lines else ""),
             encoding="utf-8",
         )
-        (root / "src" / "lib.cx").write_text(code, encoding="utf-8")
+        (root / "src" / "lib.agni").write_text(code, encoding="utf-8")
         return root
 
     def test_01_login_logout_and_dry_run_publish(self) -> None:
         url = self.state.base_url
-        r = self._run(["login", "--token", "clynx_test_token_123456", "--registry", url, "--format", "json"])
+        r = self._run(["login", "--token", "agni_test_token_123456", "--registry", url, "--format", "json"])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         cred_file = self.config_dir / "credentials.toml"
         self.assertTrue(cred_file.is_file())
         creds = tomllib.loads(cred_file.read_text(encoding="utf-8"))
-        self.assertEqual(creds["registries"][url]["token"], "clynx_test_token_123456")
+        self.assertEqual(creds["registries"][url]["token"], "agni_test_token_123456")
 
         pkg = self._make_pkg(
             "dry_pkg",
@@ -561,17 +561,17 @@ class RegistryCliTests(unittest.TestCase):
             "module dry_pkg;\npub fn v(): i32 { return 7; }\n",
         )
         (pkg / ".env").write_text("SECRET=1\n", encoding="utf-8")
-        (pkg / ".clynx").mkdir()
-        (pkg / ".clynx" / "ignored.txt").write_text("x", encoding="utf-8")
-        dr = self._run(["publish", "--dry-run", "--manifest-path", str(pkg / "clynx.toml"), "--format", "json"])
+        (pkg / ".agni").mkdir()
+        (pkg / ".agni" / "ignored.txt").write_text("x", encoding="utf-8")
+        dr = self._run(["publish", "--dry-run", "--manifest-path", str(pkg / "agni.toml"), "--format", "json"])
         self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
         data = json.loads(dr.stdout)
         pub = data["publish"]
         self.assertTrue(pub["dry_run"])
-        self.assertIn("clynx.toml", pub["files"])
-        self.assertIn("src/lib.cx", pub["files"])
+        self.assertIn("agni.toml", pub["files"])
+        self.assertIn("src/lib.agni", pub["files"])
         self.assertNotIn(".env", pub["files"])
-        self.assertNotIn(".clynx/ignored.txt", pub["files"])
+        self.assertNotIn(".agni/ignored.txt", pub["files"])
         self.assertEqual(len(pub["archive_sha256"]), 64)
         self.assertEqual(len(pub["tree_blake3"]), 64)
 
@@ -582,13 +582,13 @@ class RegistryCliTests(unittest.TestCase):
 
     def test_02_publish_add_build_cache_offline_locked_and_tamper(self) -> None:
         url = self.state.base_url
-        # Configure default registry in user config.toml to test shorthand `foo = "^0.1"` + bare `clynx add`
+        # Configure default registry in user config.toml to test shorthand `foo = "^0.1"` + bare `agni add`
         (self.config_dir / "config.toml").write_text(
             f'[registries]\ndefault = "{url}"\n',
             encoding="utf-8",
         )
         self.assertEqual(
-            self._run(["login", "--token", "clynx_test_token_123456"]).returncode,
+            self._run(["login", "--token", "agni_test_token_123456"]).returncode,
             0,
         )
 
@@ -599,9 +599,9 @@ class RegistryCliTests(unittest.TestCase):
             "0.1.0",
             "module bad_pub;\npub fn k(): i32 { return 1; }\n",
         )
-        with (bad_pub / "clynx.toml").open("a", encoding="utf-8") as f:
+        with (bad_pub / "agni.toml").open("a", encoding="utf-8") as f:
             f.write('\n[dependencies]\nloc = { path = "../dry_pkg" }\n')
-        bad_res = self._run(["publish", "--manifest-path", str(bad_pub / "clynx.toml"), "--format", "json"])
+        bad_res = self._run(["publish", "--manifest-path", str(bad_pub / "agni.toml"), "--format", "json"])
         self.assertNotEqual(bad_res.returncode, 0, bad_res.stdout + bad_res.stderr)
         self.assertEqual(json.loads(bad_res.stdout)["diagnostics"][0]["code"], "PKG0001")
 
@@ -613,33 +613,33 @@ class RegistryCliTests(unittest.TestCase):
                 ver,
                 f"module math_lib;\npub fn add(a: i32, b: i32): i32 {{ return a + b + {bias}; }}\n",
             )
-            pub_r = self._run(["publish", "--manifest-path", str(lib / "clynx.toml"), "--format", "json"])
+            pub_r = self._run(["publish", "--manifest-path", str(lib / "agni.toml"), "--format", "json"])
             self.assertEqual(pub_r.returncode, 0, pub_r.stdout + pub_r.stderr)
 
         # Duplicate publish fails 409 -> PKG0001
         dup_r = self._run(
-            ["publish", "--manifest-path", str(self.tmp / "math_0.1.0" / "clynx.toml"), "--format", "json"]
+            ["publish", "--manifest-path", str(self.tmp / "math_0.1.0" / "agni.toml"), "--format", "json"]
         )
         self.assertNotEqual(dup_r.returncode, 0)
         self.assertEqual(json.loads(dup_r.stdout)["diagnostics"][0]["code"], "PKG0001")
 
-        # Consumer app uses `clynx add math_lib` (resolves latest non-yanked ^0.2.0)
+        # Consumer app uses `agni add math_lib` (resolves latest non-yanked ^0.2.0)
         app = self.tmp / "app"
         (app / "src").mkdir(parents=True)
-        (app / "clynx.toml").write_text(
+        (app / "agni.toml").write_text(
             '[package]\nname = "app"\nversion = "0.1.0"\n',
             encoding="utf-8",
         )
-        (app / "src" / "main.cx").write_text(
+        (app / "src" / "main.agni").write_text(
             "module main;\nimport math_lib;\nfn main(): i32 { return math_lib::add(19, 22); }\n",
             encoding="utf-8",
         )
-        add_r = self._run(["add", "math_lib", "--manifest-path", str(app / "clynx.toml"), "--format", "json"])
+        add_r = self._run(["add", "math_lib", "--manifest-path", str(app / "agni.toml"), "--format", "json"])
         self.assertEqual(add_r.returncode, 0, add_r.stdout + add_r.stderr)
-        app_toml = tomllib.loads((app / "clynx.toml").read_text(encoding="utf-8"))
+        app_toml = tomllib.loads((app / "agni.toml").read_text(encoding="utf-8"))
         self.assertEqual(app_toml["dependencies"]["math_lib"], "^0.2.0")
 
-        lock_data = tomllib.loads((app / "clynx.lock").read_text(encoding="utf-8"))
+        lock_data = tomllib.loads((app / "agni.lock").read_text(encoding="utf-8"))
         self.assertEqual(lock_data["format_version"], 4)
         reg_rows = [r for r in lock_data["packages"] if r["source"] == "registry"]
         self.assertEqual(len(reg_rows), 1)
@@ -649,14 +649,14 @@ class RegistryCliTests(unittest.TestCase):
 
         # Build & execute app (19 + 22 + 1 = 42)
         exe = self.tmp / f"app{EXE}"
-        bld = self._run(["build", "--manifest-path", str(app / "clynx.toml"), "-o", str(exe)])
+        bld = self._run(["build", "--manifest-path", str(app / "agni.toml"), "-o", str(exe)])
         self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
         run_r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
         self.assertEqual(run_r.returncode, 42)
 
-        # `clynx update` hits If-None-Match -> 304 Not Modified on unchanged index
+        # `agni update` hits If-None-Match -> 304 Not Modified on unchanged index
         hits_before = self.state.not_modified_hits
-        upd = self._run(["update", "--manifest-path", str(app / "clynx.toml")])
+        upd = self._run(["update", "--manifest-path", str(app / "agni.toml")])
         self.assertEqual(upd.returncode, 0, upd.stdout + upd.stderr)
         self.assertGreater(self.state.not_modified_hits, hits_before)
 
@@ -665,7 +665,7 @@ class RegistryCliTests(unittest.TestCase):
         try:
             exe_off = self.tmp / f"app_off{EXE}"
             off_r = self._run(
-                ["build", "--manifest-path", str(app / "clynx.toml"), "--offline", "--locked", "-o", str(exe_off)]
+                ["build", "--manifest-path", str(app / "agni.toml"), "--offline", "--locked", "-o", str(exe_off)]
             )
             self.assertEqual(off_r.returncode, 0, off_r.stdout + off_r.stderr)
             self.assertEqual(subprocess.run([str(exe_off)], timeout=30).returncode, 42)
@@ -673,39 +673,39 @@ class RegistryCliTests(unittest.TestCase):
             self.state.allow_network = True
 
         # Tampering HTTP archive download causes PKG0007 (fresh cache miss)
-        orig_lock = (app / "clynx.lock").read_text(encoding="utf-8")
+        orig_lock = (app / "agni.lock").read_text(encoding="utf-8")
         shutil.rmtree(self.home_dir / "registry", ignore_errors=True)
         self.state.tamper_next_archive = True
         http_tamper = self._run(
-            ["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked", "--format", "json"]
+            ["fetch", "--manifest-path", str(app / "agni.toml"), "--locked", "--format", "json"]
         )
         self.assertNotEqual(http_tamper.returncode, 0)
         self.assertEqual(json.loads(http_tamper.stdout)["diagnostics"][0]["code"], "PKG0007")
 
         # Clean fetch repopulates cache, then tampering lockfile archive_sha256 fails
         self.assertEqual(
-            self._run(["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked"]).returncode,
+            self._run(["fetch", "--manifest-path", str(app / "agni.toml"), "--locked"]).returncode,
             0,
         )
         bad_sha = "0" * 64
         tampered_lock = orig_lock.replace(reg_rows[0]["archive_sha256"], bad_sha)
-        (app / "clynx.lock").write_text(tampered_lock, encoding="utf-8")
+        (app / "agni.lock").write_text(tampered_lock, encoding="utf-8")
         shutil.rmtree(self.home_dir / "registry", ignore_errors=True)
         tamper_res = self._run(
-            ["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked", "--format", "json"]
+            ["fetch", "--manifest-path", str(app / "agni.toml"), "--locked", "--format", "json"]
         )
         self.assertNotEqual(tamper_res.returncode, 0)
 
         # Restore lock, repopulate cache, then tamper cached tree -> PKG0007
-        (app / "clynx.lock").write_text(orig_lock, encoding="utf-8")
+        (app / "agni.lock").write_text(orig_lock, encoding="utf-8")
         self.assertEqual(
-            self._run(["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked"]).returncode,
+            self._run(["fetch", "--manifest-path", str(app / "agni.toml"), "--locked"]).returncode,
             0,
         )
-        for p in (self.home_dir / "registry").rglob("lib.cx"):
+        for p in (self.home_dir / "registry").rglob("lib.agni"):
             p.write_text("module math_lib;\npub fn add(a: i32, b: i32): i32 { return 99; }\n", encoding="utf-8")
         tree_tamper = self._run(
-            ["check", "--manifest-path", str(app / "clynx.toml"), "--offline", "--locked", "--format", "json"]
+            ["check", "--manifest-path", str(app / "agni.toml"), "--offline", "--locked", "--format", "json"]
         )
         self.assertNotEqual(tree_tamper.returncode, 0)
         self.assertEqual(json.loads(tree_tamper.stdout)["diagnostics"][0]["code"], "PKG0007")
@@ -713,12 +713,12 @@ class RegistryCliTests(unittest.TestCase):
     def test_03_yank_owner_and_semver_conflict(self) -> None:
         url = self.state.base_url
         (self.config_dir / "config.toml").write_text(f'[registries]\ndefault = "{url}"\n', encoding="utf-8")
-        self.assertEqual(self._run(["login", "--token", "clynx_test_token_123456"]).returncode, 0)
+        self.assertEqual(self._run(["login", "--token", "agni_test_token_123456"]).returncode, 0)
 
         # Publish core_a 1.0.0 and 2.0.0
         for ver in ("1.0.0", "2.0.0"):
             c = self._make_pkg(f"core_a_{ver}", "core_a", ver, f"module core_a;\npub fn v(): i32 {{ return {ver[0]}; }}\n")
-            self.assertEqual(self._run(["publish", "--manifest-path", str(c / "clynx.toml")]).returncode, 0)
+            self.assertEqual(self._run(["publish", "--manifest-path", str(c / "agni.toml")]).returncode, 0)
 
         # Owner add / list / remove
         self.assertEqual(self._run(["owner", "add", "core_a", "octocat"]).returncode, 0)
@@ -728,14 +728,14 @@ class RegistryCliTests(unittest.TestCase):
         self.assertEqual(logins, ["willram", "octocat"])
         self.assertEqual(self._run(["owner", "remove", "core_a", "octocat"]).returncode, 0)
 
-        # Yank 2.0.0 -> `clynx add core_a` skips yanked 2.0.0 and selects 1.0.0
+        # Yank 2.0.0 -> `agni add core_a` skips yanked 2.0.0 and selects 1.0.0
         self.assertEqual(self._run(["yank", "core_a@2.0.0"]).returncode, 0)
         app2 = self.tmp / "app2"
         (app2 / "src").mkdir(parents=True)
-        (app2 / "clynx.toml").write_text('[package]\nname = "app2"\nversion = "0.1.0"\n', encoding="utf-8")
-        (app2 / "src" / "main.cx").write_text("module main;\nimport core_a;\nfn main(): i32 { return core_a::v(); }\n", encoding="utf-8")
-        self.assertEqual(self._run(["add", "core_a", "--manifest-path", str(app2 / "clynx.toml")]).returncode, 0)
-        app2_toml = tomllib.loads((app2 / "clynx.toml").read_text(encoding="utf-8"))
+        (app2 / "agni.toml").write_text('[package]\nname = "app2"\nversion = "0.1.0"\n', encoding="utf-8")
+        (app2 / "src" / "main.agni").write_text("module main;\nimport core_a;\nfn main(): i32 { return core_a::v(); }\n", encoding="utf-8")
+        self.assertEqual(self._run(["add", "core_a", "--manifest-path", str(app2 / "agni.toml")]).returncode, 0)
+        app2_toml = tomllib.loads((app2 / "agni.toml").read_text(encoding="utf-8"))
         self.assertEqual(app2_toml["dependencies"]["core_a"], "^1.0.0")
 
         # Unyank 2.0.0 restores it
@@ -743,16 +743,16 @@ class RegistryCliTests(unittest.TestCase):
 
         # Conflicting constraints across transitive deps fail PKG0001
         mid = self._make_pkg("mid_pkg", "mid_pkg", "0.1.0", "module mid_pkg;\nimport core_a;\npub fn m(): i32 { return core_a::v(); }\n", deps={"core_a": "^1.0"})
-        self.assertEqual(self._run(["publish", "--manifest-path", str(mid / "clynx.toml")]).returncode, 0)
+        self.assertEqual(self._run(["publish", "--manifest-path", str(mid / "agni.toml")]).returncode, 0)
 
         bad_app = self.tmp / "conflict_app"
         (bad_app / "src").mkdir(parents=True)
-        (bad_app / "clynx.toml").write_text(
+        (bad_app / "agni.toml").write_text(
             '[package]\nname = "conflict_app"\nversion = "0.1.0"\n[dependencies]\ncore_a = "^2.0"\nmid_pkg = "^0.1"\n',
             encoding="utf-8",
         )
-        (bad_app / "src" / "main.cx").write_text("module main;\nfn main() {}\n", encoding="utf-8")
-        conf = self._run(["fetch", "--manifest-path", str(bad_app / "clynx.toml"), "--format", "json"])
+        (bad_app / "src" / "main.agni").write_text("module main;\nfn main() {}\n", encoding="utf-8")
+        conf = self._run(["fetch", "--manifest-path", str(bad_app / "agni.toml"), "--format", "json"])
         self.assertNotEqual(conf.returncode, 0)
         self.assertEqual(json.loads(conf.stdout)["diagnostics"][0]["code"], "PKG0001")
 
@@ -811,13 +811,13 @@ class RegistryCliTests(unittest.TestCase):
     def test_04_security_and_resolver_regressions(self) -> None:
         url = self.state.base_url
         (self.config_dir / "config.toml").write_text(f'[registries]\ndefault = "{url}"\n', encoding="utf-8")
-        self.assertEqual(self._run(["login", "--token", "clynx_test_token_123456"]).returncode, 0)
+        self.assertEqual(self._run(["login", "--token", "agni_test_token_123456"]).returncode, 0)
 
         # 1. --offline rejected cleanly on online-only commands, allowed on publish --dry-run
         dry_pkg = self._make_pkg("offline_dry", "offline_dry", "0.1.0", "module offline_dry;\npub fn x(): i32 { return 1; }\n")
         for args in (
-            ["login", "--offline", "--token", "clynx_test_token_123456", "--format", "json"],
-            ["publish", "--offline", "--manifest-path", str(dry_pkg / "clynx.toml"), "--format", "json"],
+            ["login", "--offline", "--token", "agni_test_token_123456", "--format", "json"],
+            ["publish", "--offline", "--manifest-path", str(dry_pkg / "agni.toml"), "--format", "json"],
             ["yank", "--offline", "offline_dry@0.1.0", "--format", "json"],
             ["owner", "--offline", "--list", "offline_dry", "--format", "json"],
         ):
@@ -828,7 +828,7 @@ class RegistryCliTests(unittest.TestCase):
         self.state.allow_network = False
         try:
             dr_off = self._run(
-                ["publish", "--dry-run", "--offline", "--manifest-path", str(dry_pkg / "clynx.toml"), "--format", "json"]
+                ["publish", "--dry-run", "--offline", "--manifest-path", str(dry_pkg / "agni.toml"), "--format", "json"]
             )
             self.assertEqual(dr_off.returncode, 0, dr_off.stdout + dr_off.stderr)
         finally:
@@ -836,22 +836,22 @@ class RegistryCliTests(unittest.TestCase):
 
         # 2. Named partial [registries.corp] table hydrates omitted endpoints from /config.json
         corppkg = self._make_pkg("corppkg", "corppkg", "0.1.0", "module corppkg;\npub fn c(): i32 { return 3; }\n")
-        self.assertEqual(self._run(["publish", "--manifest-path", str(corppkg / "clynx.toml")]).returncode, 0)
+        self.assertEqual(self._run(["publish", "--manifest-path", str(corppkg / "agni.toml")]).returncode, 0)
         corp_app = self.tmp / "corp_app"
         (corp_app / "src").mkdir(parents=True)
-        (corp_app / ".clynx").mkdir()
-        (corp_app / ".clynx" / "config.toml").write_text(
+        (corp_app / ".agni").mkdir()
+        (corp_app / ".agni" / "config.toml").write_text(
             f'[registries.corp]\nurl = "{url}"\n', encoding="utf-8"
         )
-        (corp_app / "clynx.toml").write_text(
+        (corp_app / "agni.toml").write_text(
             '[package]\nname = "corp_app"\nversion = "0.1.0"\n[dependencies]\ncorppkg = { version = "^0.1", registry = "corp" }\n',
             encoding="utf-8",
         )
-        (corp_app / "src" / "main.cx").write_text("module main;\nimport corppkg;\nfn main(): i32 { return corppkg::c(); }\n", encoding="utf-8")
+        (corp_app / "src" / "main.agni").write_text("module main;\nimport corppkg;\nfn main(): i32 { return corppkg::c(); }\n", encoding="utf-8")
 
         # Unprepared check must NOT hit /config.json (Finding #10)
         cfg_before = self.state.config_hits
-        unprep = self._run(["check", "--manifest-path", str(corp_app / "clynx.toml"), "--format", "json"])
+        unprep = self._run(["check", "--manifest-path", str(corp_app / "agni.toml"), "--format", "json"])
         self.assertNotEqual(unprep.returncode, 0)
         self.assertEqual(self.state.config_hits, cfg_before)
 
@@ -859,7 +859,7 @@ class RegistryCliTests(unittest.TestCase):
             self.state.custom_index_path = "/cdn-index"
         cdn_before = self.state.cdn_index_hits
         try:
-            fetch_corp = self._run(["fetch", "--manifest-path", str(corp_app / "clynx.toml")])
+            fetch_corp = self._run(["fetch", "--manifest-path", str(corp_app / "agni.toml")])
             self.assertEqual(fetch_corp.returncode, 0, fetch_corp.stdout + fetch_corp.stderr)
             self.assertGreater(self.state.cdn_index_hits, cdn_before)
         finally:
@@ -868,27 +868,27 @@ class RegistryCliTests(unittest.TestCase):
 
         # 3. Stale-lock resolution keeps pinned registry versions when an unrelated dep is added
         pin1 = self._make_pkg("pinpkg_01", "pinpkg", "0.1.0", "module pinpkg;\npub fn v(): i32 { return 1; }\n")
-        self.assertEqual(self._run(["publish", "--manifest-path", str(pin1 / "clynx.toml")]).returncode, 0)
+        self.assertEqual(self._run(["publish", "--manifest-path", str(pin1 / "agni.toml")]).returncode, 0)
         pin_app = self.tmp / "pin_app"
         (pin_app / "src").mkdir(parents=True)
-        (pin_app / "clynx.toml").write_text(
+        (pin_app / "agni.toml").write_text(
             '[package]\nname = "pin_app"\nversion = "0.1.0"\n[dependencies]\npinpkg = ">=0.1.0, <1.0.0"\n',
             encoding="utf-8",
         )
-        (pin_app / "src" / "main.cx").write_text("module main;\nimport pinpkg;\nfn main(): i32 { return pinpkg::v(); }\n", encoding="utf-8")
-        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "clynx.toml")]).returncode, 0)
+        (pin_app / "src" / "main.agni").write_text("module main;\nimport pinpkg;\nfn main(): i32 { return pinpkg::v(); }\n", encoding="utf-8")
+        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "agni.toml")]).returncode, 0)
 
         pin2 = self._make_pkg("pinpkg_02", "pinpkg", "0.2.0", "module pinpkg;\npub fn v(): i32 { return 2; }\n")
-        self.assertEqual(self._run(["publish", "--manifest-path", str(pin2 / "clynx.toml")]).returncode, 0)
+        self.assertEqual(self._run(["publish", "--manifest-path", str(pin2 / "agni.toml")]).returncode, 0)
         sib = self._make_pkg("sib_local", "sib_local", "0.1.0", "module sib_local;\npub fn s(): i32 { return 0; }\n")
-        (pin_app / "clynx.toml").write_text(
+        (pin_app / "agni.toml").write_text(
             '[package]\nname = "pin_app"\nversion = "0.1.0"\n[dependencies]\n'
             'pinpkg = ">=0.1.0, <1.0.0"\n'
             'sib_local = { path = "../sib_local" }\n',
             encoding="utf-8",
         )
-        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "clynx.toml")]).returncode, 0)
-        pin_lock = tomllib.loads((pin_app / "clynx.lock").read_text(encoding="utf-8"))
+        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "agni.toml")]).returncode, 0)
+        pin_lock = tomllib.loads((pin_app / "agni.lock").read_text(encoding="utf-8"))
         pin_rows = [r for r in pin_lock["packages"] if r["name"] == "pinpkg"]
         self.assertEqual(len(pin_rows), 1)
         self.assertEqual(pin_rows[0]["version"], "0.1.0")
@@ -896,31 +896,31 @@ class RegistryCliTests(unittest.TestCase):
         # 4. Spoofed manifest identity + trailing gzip bytes + truncated tar + forbidden char all fail PKG0007
         spoof_src = self._make_pkg("spoofed_src", "spoofed_other", "0.1.0", "module spoofed_other;\n")
         spoof_dry = self._run(
-            ["publish", "--dry-run", "--offline", "--manifest-path", str(spoof_src / "clynx.toml"), "--format", "json"]
+            ["publish", "--dry-run", "--offline", "--manifest-path", str(spoof_src / "agni.toml"), "--format", "json"]
         )
         self.assertEqual(spoof_dry.returncode, 0, spoof_dry.stdout + spoof_dry.stderr)
         spoof_tree = json.loads(spoof_dry.stdout)["publish"]["tree_blake3"]
         evil_gz = self._build_tar_gz({
-            "clynx.toml": (spoof_src / "clynx.toml").read_bytes(),
-            "src/lib.cx": (spoof_src / "src" / "lib.cx").read_bytes(),
+            "agni.toml": (spoof_src / "agni.toml").read_bytes(),
+            "src/lib.agni": (spoof_src / "src" / "lib.agni").read_bytes(),
         })
         self._publish_raw_mock_pkg("evilpkg", "0.1.0", evil_gz, tree_blake3=spoof_tree)
 
         trail_gz = self._build_tar_gz({
-            "clynx.toml": b'[package]\nname = "trailpkg"\nversion = "0.1.0"\n',
-            "src/lib.cx": b"module trailpkg;\n",
+            "agni.toml": b'[package]\nname = "trailpkg"\nversion = "0.1.0"\n',
+            "src/lib.agni": b"module trailpkg;\n",
         }, trailer_extra=b"JUNK")
         self._publish_raw_mock_pkg("trailpkg", "0.1.0", trail_gz)
 
         noeof_gz = self._build_tar_gz({
-            "clynx.toml": b'[package]\nname = "noeofpkg"\nversion = "0.1.0"\n',
-            "src/lib.cx": b"module noeofpkg;\n",
+            "agni.toml": b'[package]\nname = "noeofpkg"\nversion = "0.1.0"\n',
+            "src/lib.agni": b"module noeofpkg;\n",
         }, omit_eof=True)
         self._publish_raw_mock_pkg("noeofpkg", "0.1.0", noeof_gz)
 
         badchar_gz = self._build_tar_gz({
-            "clynx.toml": b'[package]\nname = "badcharpkg"\nversion = "0.1.0"\n',
-            "src/bad<file.cx": b"module badcharpkg;\n",
+            "agni.toml": b'[package]\nname = "badcharpkg"\nversion = "0.1.0"\n',
+            "src/bad<file.agni": b"module badcharpkg;\n",
         })
         self._publish_raw_mock_pkg("badcharpkg", "0.1.0", badchar_gz)
 
@@ -933,12 +933,12 @@ class RegistryCliTests(unittest.TestCase):
         for idx_pkg, needle in expected_errors:
             bad_consumer = self.tmp / f"bad_{idx_pkg}"
             (bad_consumer / "src").mkdir(parents=True)
-            (bad_consumer / "clynx.toml").write_text(
+            (bad_consumer / "agni.toml").write_text(
                 f'[package]\nname = "bad_{idx_pkg}"\nversion = "0.1.0"\n[dependencies]\n{idx_pkg} = "^0.1"\n',
                 encoding="utf-8",
             )
-            (bad_consumer / "src" / "main.cx").write_text("module main;\nfn main() {}\n", encoding="utf-8")
-            r = self._run(["fetch", "--manifest-path", str(bad_consumer / "clynx.toml"), "--format", "json"])
+            (bad_consumer / "src" / "main.agni").write_text("module main;\nfn main() {}\n", encoding="utf-8")
+            r = self._run(["fetch", "--manifest-path", str(bad_consumer / "agni.toml"), "--format", "json"])
             self.assertNotEqual(r.returncode, 0, idx_pkg)
             diag = json.loads(r.stdout)["diagnostics"][0]
             self.assertEqual(diag["code"], "PKG0007", idx_pkg + ": " + r.stdout + r.stderr)

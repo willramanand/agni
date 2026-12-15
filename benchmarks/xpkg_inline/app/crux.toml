@@ -1,5 +1,5 @@
 [package]
-entry = "src/main.cx"
+entry = "src/main.agni"
 name = "app"
 version = "0.1.0"
 

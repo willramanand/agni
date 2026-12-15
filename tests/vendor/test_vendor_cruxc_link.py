@@ -98,15 +98,15 @@ def main():
     fake_lib(root, work, "fix-top", ["fix-dep"], clang, ar)
     fake_lib(root, work, "fix-unused", [], clang, ar)
     src = work / "src"
-    (src / "probe.cx").write_text("module probe; pub fn answer(): i32 { return 42; }\n", encoding="utf-8")
-    (src / "uses.cx").write_text("module app; import probe; fn main(): i32 { return probe::answer(); }\n",
+    (src / "probe.agni").write_text("module probe; pub fn answer(): i32 { return 42; }\n", encoding="utf-8")
+    (src / "uses.agni").write_text("module app; import probe; fn main(): i32 { return probe::answer(); }\n",
                                  encoding="utf-8")
-    (src / "plain.cx").write_text("module app; fn main(): i32 { return 42; }\n", encoding="utf-8")
+    (src / "plain.agni").write_text("module app; fn main(): i32 { return 42; }\n", encoding="utf-8")
     env = {"CRUX_INTERNAL_VENDOR_ROOT": str(root),
            "CRUX_INTERNAL_VENDOR_LINKS": "probe=fix-top,fix-dep;absent=fix-unused"}
 
     # Used: closure once, user before dep; the unused module's lib absent; notices beside output.
-    run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+    run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
     if expect("vendored program builds", run.returncode == 0, run.stdout + run.stderr):
         archives = [arg for arg in line if arg.endswith("-1.0.a")]
         expect("archives once, user before dep",
@@ -118,7 +118,7 @@ def main():
         expect("notices beside output", "==== fix-top ====" in text and "==== fix-dep ====" in text
                and text.index("fix-top") < text.index("==== fix-dep") and "fix-unused" not in text, text)
         # Unchanged rebuild is a hit (no link); a deleted notices file is not (D-C36).
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
         expect("unchanged rebuild hits", run.returncode == 0 and line == [], run.stdout + run.stderr)
         # D-C38: the input manifest vouches for the vendored files, so unchanged = no-op.
         expect("unchanged vendored rebuild takes the no-op", took_noop(work, "uses"),
@@ -126,7 +126,7 @@ def main():
         # A changed vendored install file is not a no-op (the slow path decides).
         notice = root / "fix-dep" / "NOTICE.txt"
         notice.write_text("fix-dep license text v2\n", encoding="utf-8")
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
         expect("changed vendored file misses the no-op", run.returncode == 0
                and not took_noop(work, "uses"), run.stdout + run.stderr)
         # 6c review: the vendored install files join the link identity, so a changed NOTICE.txt
@@ -134,41 +134,41 @@ def main():
         text = notices.read_text(encoding="utf-8") if notices.is_file() else ""
         expect("changed vendored file relinks + rewrites notices",
                line != [] and "fix-dep license text v2" in text, f"{line}\n{text}")
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
         expect("rebuilt vendored program takes the no-op", run.returncode == 0 and took_noop(work, "uses"),
                run.stdout + run.stderr)
         notices.unlink()
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
         expect("deleted notices relinks and rewrites them",
                run.returncode == 0 and line != [] and notices.is_file(), run.stdout + run.stderr)
         # Changed vendored metadata relinks (D-C37: overrides in the link identity).
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx",
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni",
                                {**env, "CRUX_INTERNAL_VENDOR_LINKS": "probe=fix-dep"})
         expect("changed vendored metadata relinks",
                run.returncode == 0 and [Path(a).name for a in line if a.endswith("-1.0.a")]
                == ["fix-dep-1.0.a"], f"{line}\n{run.stdout}{run.stderr}")
-        run, exe, line = build(cruxc, work, "uses", src / "uses.cx", env)
+        run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
         expect("restored metadata relinks", run.returncode == 0 and line != [], f"{line}")
 
     # Not vendored: no archive, no notices, and the same line as with no vendored metadata at all.
-    run, exe, line = build(cruxc, work, "plain", src / "plain.cx", env)
+    run, exe, line = build(cruxc, work, "plain", src / "plain.agni", env)
     expect("plain program builds", run.returncode == 0, run.stdout + run.stderr)
     expect("plain: no vendored archive", line and not any(arg.endswith("-1.0.a") for arg in line), f"{line}")
     expect("plain: no notices", not (work / "out" / ("plain" + EXE + ".THIRD_PARTY_NOTICES.txt")).exists())
-    run, exe, bare = build(cruxc, work, "bare", src / "plain.cx", {})
+    run, exe, bare = build(cruxc, work, "bare", src / "plain.agni", {})
     expect("bare program builds", run.returncode == 0, run.stdout + run.stderr)
     expect("plain line byte-identical to a build without vendored metadata",
            normalized(line, "plain") == normalized(bare, "bare"),
            normalized(line, "plain") + "\n---\n" + normalized(bare, "bare"))
 
     # Rebuilding the vendored output without vendored code retires its notices.
-    run, exe, line = build(cruxc, work, "uses", src / "plain.cx", env)
+    run, exe, line = build(cruxc, work, "uses", src / "plain.agni", env)
     expect("rebuild without vendored code retires notices",
            run.returncode == 0 and not (work / "out" / ("uses" + EXE + ".THIRD_PARTY_NOTICES.txt")).exists(),
            run.stdout + run.stderr)
 
     # Metadata naming a library that is not installed is a link error, not a silent drop.
-    run, exe, line = build(cruxc, work, "missing", src / "uses.cx",
+    run, exe, line = build(cruxc, work, "missing", src / "uses.agni",
                            {**env, "CRUX_INTERNAL_VENDOR_LINKS": "probe=not-installed"})
     expect("missing vendored lib refused", run.returncode != 0 and "E9002" in run.stdout + run.stderr
            and "not-installed" in run.stdout + run.stderr, run.stdout + run.stderr)

@@ -559,23 +559,23 @@ def main():
     crux, cruxc, work = (Path(a).resolve() for a in sys.argv[1:4])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    linux = bind(crux, work / "linux.cx", "linux-x64", ["--com"])
+    linux = bind(crux, work / "linux.agni", "linux-x64", ["--com"])
     expect("--com with a linux target refused, nothing written",
            linux.returncode == 1 and "--com binds Windows COM interfaces" in linux.stderr and
-           not (work / "linux.cx").exists(), linux.stdout + linux.stderr)
-    plain = bind(crux, work / "plain.cx", "linux-x64")
+           not (work / "linux.agni").exists(), linux.stdout + linux.stderr)
+    plain = bind(crux, work / "plain.agni", "linux-x64")
     expect("same header binds without --com on linux", plain.returncode == 0, plain.stderr)
-    alone = bind(crux, work / "alone.cx", "windows-x64", ["--com-implement", "ICounter"])
+    alone = bind(crux, work / "alone.agni", "windows-x64", ["--com-implement", "ICounter"])
     expect("H9.3d: --com-implement without --com refused",
            alone.returncode == 1 and "--com-implement needs --com" in alone.stderr,
            alone.stdout + alone.stderr)
     # H9.3d (D-C398): opt-in servers; an IID-less or unknown name is a reported skip.
-    served = bind(crux, work / "served.cx", "windows-x64",
+    served = bind(crux, work / "served.agni", "windows-x64",
                   ["--com", "--com-implement", "ICounter", "--com-implement", "IOrphan",
                    "--com-implement", "INope"])
     if expect("bind-c --com-implement ICounter IOrphan INope", served.returncode == 0,
               served.stdout + served.stderr):
-        text = (work / "served.cx").read_text(encoding="utf-8")
+        text = (work / "served.agni").read_text(encoding="utf-8")
         expect("ICounterImpl + ICounter.implement emitted",
                "\npub interface ICounterImpl {\n" in text and
                "\npub fn ICounter.implement<T: ICounterImpl + Share + Transfer>(value: T): "
@@ -587,12 +587,12 @@ def main():
                served.stderr, served.stderr)
     # D-C399: QueryInterface answers only listed bases (ITwin has IBase's shape, unrelated);
     # an unnamed C parameter's argN fallback never reuses a C name (`arg2`).
-    based = bind(crux, work / "based.cx", "windows-x64",
+    based = bind(crux, work / "based.agni", "windows-x64",
                  ["--com", "--com-implement", "IDerived:IBase", "--com-implement", "IBase:IDerived"],
                  header="com-bases.h")
     if expect("bind-c --com-implement IDerived:IBase", based.returncode == 0,
               based.stdout + based.stderr):
-        text = (work / "based.cx").read_text(encoding="utf-8")
+        text = (work / "based.agni").read_text(encoding="utf-8")
         expect("IDerived QI answers IBase, never same-shape ITwin",
                "let iids: com::Guid[2] = [IDerived.iid(), IBase.iid()];" in text and
                "ITwin.iid()" not in text.split("IDerivedImpl", 1)[-1], text)
@@ -601,7 +601,7 @@ def main():
         expect("a base that is not a vtable prefix is a reported skip",
                "IBaseImpl" not in text and "base IDerived is no bound COM interface" in
                based.stderr, based.stderr)
-    twice = bind(crux, work / "twice.cx", "windows-x64",
+    twice = bind(crux, work / "twice.agni", "windows-x64",
                  ["--com", "--com-implement", "IDerived", "--com-implement", "IDerived:IBase"],
                  header="com-bases.h")
     expect("one interface named twice refused",
@@ -629,7 +629,7 @@ def wrapper_line(text, method):
 
 def status_legs(crux, work):
     """RF2.d.4 (F-032, D-C386): `[[status]]` on a base interface covers derived interfaces."""
-    out = work / "status" / "bound.cx"
+    out = work / "status" / "bound.agni"
     out.parent.mkdir()
     ran = bind(crux, out, "windows-x64", ["--com"], header="com-status.h",
                overlay="com-status-overlay.toml")
@@ -655,7 +655,7 @@ def status_legs(crux, work):
 
 def unsound_legs(crux, work):
     """H9.3e verifier round (D-C358..D-C361): annotations that understate the callee's reach."""
-    out = work / "unsound" / "bound.cx"
+    out = work / "unsound" / "bound.agni"
     out.parent.mkdir()
     ran = bind(crux, out, "windows-x64", ["--com"], header="com-unsound.h",
                overlay="com-unsound-overlay.toml")
@@ -742,9 +742,9 @@ def unsound_legs(crux, work):
                     '[[addref]]\ninterface = "IHole"\nmethod = "SetAt"\nreason = "no interface"\n'
                     '[[addref]]\ninterface = "IVouhc"\nmethod = "*"\nreason = "typo"\n',
                     encoding="utf-8")
-    ran = bind(crux, work / "unsound" / "typo.cx", "windows-x64", ["--com"],
+    ran = bind(crux, work / "unsound" / "typo.agni", "windows-x64", ["--com"],
                header="com-unsound.h", overlay=typo)
-    typo_text = ((work / "unsound" / "typo.cx").read_text(encoding="utf-8")
+    typo_text = ((work / "unsound" / "typo.agni").read_text(encoding="utf-8")
                  if ran.returncode == 0 else "")
     expect("overlay [[single]] / [[address]] typos are reported, the wrapper stays unsafe",
            "no such COM parameter IHole.SetOne.pTargte" in typo_text and
@@ -765,19 +765,19 @@ def unsound_legs(crux, work):
         bad_toml = work / "unsound" / "bad.toml"
         bad_toml.write_text('schema = 1\n[[addref]]\ninterface = "IHole"\n' + bad,
                             encoding="utf-8")
-        ran = bind(crux, work / "unsound" / "bad.cx", "windows-x64", ["--com"],
+        ran = bind(crux, work / "unsound" / "bad.agni", "windows-x64", ["--com"],
                    header="com-unsound.h", overlay=bad_toml)
         expect(f"[[addref]] refused: {why}", ran.returncode != 0 and "[[addref]]" in ran.stderr,
                ran.stdout + ran.stderr)
 
 
 def windows_legs(crux, cruxc, work):
-    bound = work / "bound.cx"
+    bound = work / "bound.agni"
     # H9.3d: the golden includes the ICounter server (ICounterImpl, thunks, implement).
     ran = bind(crux, bound, "windows-x64", ["--com", "--com-implement", "ICounter"])
     if not expect("bind-c --com windows-x64", ran.returncode == 0, ran.stdout + ran.stderr):
         return
-    golden = FIXTURE / "com.windows-x64.cx.golden"
+    golden = FIXTURE / "com.windows-x64.agni.golden"
     text = bound.read_text(encoding="utf-8")
     expect("output == golden", text == golden.read_text(encoding="utf-8"),
            f"re-record: copy {bound} to {golden}")
@@ -821,7 +821,7 @@ def windows_legs(crux, cruxc, work):
            "pub fn IText.Length(self: &IText, value: &bstr::Bstr): UINT" in text and
            "pub fn IText.Name(self: &IText): bstr::Bstr fails com::HResult" in text and
            "import std::os::windows::bstr;" in text, text)
-    sized = work / "sized" / "bound.cx"
+    sized = work / "sized" / "bound.agni"
     sized.parent.mkdir()
     ran = bind(crux, sized, "windows-x64", ["--com"], header="com-sized.h")
     sized_text = sized.read_text(encoding="utf-8") if ran.returncode == 0 else ""
@@ -853,14 +853,14 @@ def windows_legs(crux, cruxc, work):
            in sized_text, sized_text)
     unsound_legs(crux, work)
     status_legs(crux, work)
-    drop = work / "drop" / "bound.cx"
+    drop = work / "drop" / "bound.agni"
     drop.parent.mkdir()
     ran = bind(crux, drop, "windows-x64", ["--com"], header="com-drop.h")
     drop_text = drop.read_text(encoding="utf-8") if ran.returncode == 0 else ""
     expect("a dropped wrapper with a BSTR parameter leaves no bstr import",
            "method Mixed: of IDrop: parameter names collide" in drop_text and
            "import std::os::windows::bstr;" not in drop_text, ran.stdout + ran.stderr + drop_text)
-    typo = work / "typo.cx"
+    typo = work / "typo.agni"
     ran = bind(crux, typo, "windows-x64", ["--com"], overlay="com-typo-overlay.toml")
     typo_text = typo.read_text(encoding="utf-8") if ran.returncode == 0 else ""
     expect("overlay entries naming nothing bound are reported, not dropped",
@@ -876,15 +876,15 @@ def windows_legs(crux, cruxc, work):
     expect("overlay [[unsafe]] keeps a provable wrapper `unsafe fn`",
            "pub unsafe fn ICounter.Count(self: &ICounter): UINT" in typo_text and
            "pub fn ICounter.Reset(self: &ICounter)" in typo_text, typo_text)
-    guid = work / "guid" / "bound.cx"
+    guid = work / "guid" / "bound.agni"
     guid.parent.mkdir()
     ran = bind(crux, guid, "windows-x64", ["--com"], header="com-guid-only.h")
     expect("--com over a header with GUID but no interface imports std::os::windows::com",
            ran.returncode == 0 and "com::Guid" in guid.read_text(encoding="utf-8") and
            "import std::os::windows::com;" in guid.read_text(encoding="utf-8"),
            ran.stdout + ran.stderr)
-    (guid.parent / "main.cx").write_text(GUID_ONLY_MAIN, encoding="utf-8")
-    built = subprocess.run([str(cruxc), "build", str(guid.parent / "main.cx"), "-o",
+    (guid.parent / "main.agni").write_text(GUID_ONLY_MAIN, encoding="utf-8")
+    built = subprocess.run([str(cruxc), "build", str(guid.parent / "main.agni"), "-o",
                             str(guid.parent / f"guid{EXE}"), "--cache-root",
                             str(work / "cache-guid")],
                            capture_output=True, text=True, timeout=300, cwd=guid.parent)
@@ -899,7 +899,7 @@ def windows_legs(crux, cruxc, work):
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.cpp").write_text(TWIN, encoding="utf-8")
-    (work / "main.cx").write_text(MAIN, encoding="utf-8")
+    (work / "main.agni").write_text(MAIN, encoding="utf-8")
     lib = work / "vendor" / "ccom"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-x", "c++", "-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti", "-c",
@@ -912,14 +912,14 @@ def windows_legs(crux, cruxc, work):
     env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
     env["CRUX_INTERNAL_VENDOR_LINKS"] = "main=ccom"
     for name, (code, body) in UNSAFE_CASES.items():
-        (work / f"{name}.cx").write_text(UNSAFE_HEAD + body + UNSAFE_TAIL, encoding="utf-8")
-        refused = subprocess.run([str(cruxc), "check", str(work / f"{name}.cx")],
+        (work / f"{name}.agni").write_text(UNSAFE_HEAD + body + UNSAFE_TAIL, encoding="utf-8")
+        refused = subprocess.run([str(cruxc), "check", str(work / f"{name}.agni")],
                                  capture_output=True, text=True, timeout=300, cwd=work, env=env)
         out = refused.stdout + refused.stderr
         expect(f"safe code: {name} is {code}", refused.returncode != 0 and code in out, out)
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"com-{level}{EXE}"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.cx"), "-o", str(exe),
+        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=env)
         if not expect(f"{level} builds against the generated binding", built.returncode == 0,

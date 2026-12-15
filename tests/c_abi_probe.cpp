@@ -93,7 +93,7 @@ static int probe(int argc, char** argv) {
 int main(int argc, char** argv) {
     if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 ||
                                   std::strcmp(argv[1], "--full") == 0))) {
-        std::fputs("usage: crux-c-abi-probe [--calls | --full] <source.cx> [target..]\n", stderr);
+        std::fputs("usage: crux-c-abi-probe [--calls | --full] <source.agni> [target..]\n", stderr);
         return 2;
     }
     // The frontend's depth guards derive from this thread's stack (src/stack.hpp): the twin

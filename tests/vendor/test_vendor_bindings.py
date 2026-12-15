@@ -1,6 +1,6 @@
 """ctest vendor-bindings (docs/history.md#vortex-net-crypto NC.1):
 regenerates every vendored binding leaf from bind.toml and verifies exact match with committed
-stdlib/std/sys/vendor/*.cx, plus fails on a hand-tampered copy.
+stdlib/std/sys/vendor/*.agni, plus fails on a hand-tampered copy.
 
 Usage: python -I tests/vendor/test_vendor_bindings.py <crux> <work_dir> <cache_dir>
 """
@@ -56,8 +56,8 @@ def main():
     )
 
     # Verify drift detection fails non-zero when a generated binding file is hand-edited.
-    tampered = work / "tampered_lz4.cx"
-    orig = (REPO / "stdlib" / "std" / "sys" / "vendor" / "lz4.cx").read_text(encoding="utf-8")
+    tampered = work / "tampered_lz4.agni"
+    orig = (REPO / "stdlib" / "std" / "sys" / "vendor" / "lz4.agni").read_text(encoding="utf-8")
     tampered.write_text("// hand edit\n" + orig, encoding="utf-8", newline="\n")
     res = subprocess.run(
         [sys.executable, "-I", str(GEN_BIND), "lz4", "--built", str(built_root / "lz4"), "--crux", str(crux),

@@ -26,7 +26,7 @@ The words MUST, MUST NOT, SHOULD, and MAY express requirements on a conforming i
 
 ### Complexity and Inference Principle
 
-A Clynx program states ownership, external contracts, and actions with observable
+A Agni program states ownership, external contracts, and actions with observable
 runtime costs—including heap allocation, synchronization, suspension, and
 failure—explicitly at declarations and call sites. The compiler MAY infer facts
 that follow predictably and safely from local code or declared contracts,
@@ -103,7 +103,7 @@ First-class Zed and VS Code support is an early parallel milestone alongside com
 
 ## 3. Source and lexical conventions
 
-- Source extension: `.cx`. Source encoding: UTF-8. Canonical line endings: LF.
+- Source extension: `.agni`. Source encoding: UTF-8. Canonical line endings: LF.
 - v0 identifiers use ASCII letters, digits, and underscore, and cannot start with a digit. Text literals support Unicode. Broader identifiers are a later, explicit decision.
 - Comments: `//` to end of line and non-nesting `/* ... */`. Documentation comments: `///`.
 - Statements end with semicolons. Blocks use braces. Trailing commas are allowed in lists and initializers.
@@ -1390,7 +1390,7 @@ Calling, storing, or copying a raw function pointer does not prove its code will
 Proposed explicit command:
 
 ```text
-crux bind-c --header vendor.h --module vendor --target linux-x64 --out bindings/vendor.cx
+crux bind-c --header vendor.h --module vendor --target linux-x64 --out bindings/vendor.agni
 ```
 
 Use Clang as the C parser and semantic authority. A libclang or Clang tooling adapter must extract the required type/layout/ABI facts; use a stronger adapter or a C shim when a libclang query is insufficient. Do not write a second approximate C parser or reconstruct complex ABI classification from field sizes alone.
@@ -1399,7 +1399,7 @@ Inputs include selected root symbols, header/dependency files, include paths, ma
 
 Outputs:
 
-- Inspectable `.cx` bindings using the same source grammar as handwritten code.
+- Inspectable `.agni` bindings using the same source grammar as handwritten code.
 - A versioned binding manifest with C spelling/origin, Crux spelling, linkage, calling convention, sizes/alignments/offsets where supported, enum representation, qualifiers, nullability, and ownership obligations known or unknown.
 - Optional `.c` shims and their build inputs for selected constructs.
 - A report of unsupported/skipped declarations and reasons.
@@ -1944,7 +1944,7 @@ unchanged MUST NOT invalidate downstream units outside the permitted scope. Cach
 diagnostics (`--explain-cache`) MUST name the changed published fact when an
 interface fingerprint invalidates an importer.
 
-Development builds minimize optimization, preserve debugging, and retain safety. Release builds use a more extensive LLVM pipeline and retain safety. LTO is an explicit additional option. Independent modules may compile in parallel, and function/method body checking runs deterministically in parallel across workers via isolated `BodyResult` arenas (`L4.10`, `-j N` producing byte-identical diagnostics, warnings, and canonical tables to `-j 1`; `CLYNX_PARALLEL_BODIES=off` disables worker threads). Dependency metadata must distinguish build-host executables from target libraries.
+Development builds minimize optimization, preserve debugging, and retain safety. Release builds use a more extensive LLVM pipeline and retain safety. LTO is an explicit additional option. Independent modules may compile in parallel, and function/method body checking runs deterministically in parallel across workers via isolated `BodyResult` arenas (`L4.10`, `-j N` producing byte-identical diagnostics, warnings, and canonical tables to `-j 1`; `AGNI_PARALLEL_BODIES=off` disables worker threads). Dependency metadata must distinguish build-host executables from target libraries.
 
 Build benchmarks cover cold builds, no-op builds, private-function edits, public-interface edits, one generic instantiation, and link-only changes. Record machine, target, compiler build, flags, median, and tail latency. Do not invent C/C++/Rust comparisons or promise absolute subsecond builds before measurement. Establish regression budgets from real baseline workloads; runtime performance and binary size are measured alongside compilation time.
 
@@ -1989,7 +1989,7 @@ validated Mach-O debugging until macOS execution.
 
 ### Tools, source names and commands
 
-New sources use `.cx`; declarations use `crux.toml`, and resolved state uses `crux.lock`. `crux` is the provisional project/package/build command, with no separate package-manager brand. `cruxc` is the standalone compiler. Compiler argument spellings are documented from the actual implementation; source `check`, `build` and `run` remain usable directly without hidden project preparation. Object/LLVM-IR emission and additional flags become available only when implemented and reported by capabilities.
+New sources use `.agni`; declarations use `crux.toml`, and resolved state uses `crux.lock`. `crux` is the provisional project/package/build command, with no separate package-manager brand. `cruxc` is the standalone compiler. Compiler argument spellings are documented from the actual implementation; source `check`, `build` and `run` remain usable directly without hidden project preparation. Object/LLVM-IR emission and additional flags become available only when implemented and reported by capabilities.
 
 Intended everyday commands, implemented by stage:
 
@@ -2011,7 +2011,7 @@ crux abi --format json
 crux bind-c
 ```
 
-The project tool may dispatch checking, semantic queries, binding generation and formatting to their owning component. Reserved commands/routes are reported unsupported, not implemented by placeholder success. Direct compiler commands are documented separately, for example `cruxc check src/main.cx` and `cruxc build src/main.cx -o app`. Arguments/response files are structured; paths are not assembled into shell command strings, and human diagnostic prose is not an internal protocol. Machine interfaces are versioned independently from the language. A branding change preserves stable diagnostic codes and protocol meaning.
+The project tool may dispatch checking, semantic queries, binding generation and formatting to their owning component. Reserved commands/routes are reported unsupported, not implemented by placeholder success. Direct compiler commands are documented separately, for example `cruxc check src/main.agni` and `cruxc build src/main.agni -o app`. Arguments/response files are structured; paths are not assembled into shell command strings, and human diagnostic prose is not an internal protocol. Machine interfaces are versioned independently from the language. A branding change preserves stable diagnostic codes and protocol meaning.
 
 ### Package declarations and identity
 
@@ -2100,7 +2100,7 @@ Mapping (roadmap phase -> spec rules):
 
 Keep checkout paths and working remotes intact unless separately changed. Update owned current targets/docs/scripts/templates/examples/namespaces without rewriting third-party sources, external identities, supplied original design artifacts or historical measurements. Original language/syntax/ownership/C/performance requirements remain in force.
 
-Pre-rename project formats (`cairn.toml`, `cairn.lock`, `.crn` sources) are not read and there is no migration command (SA.11, D-C305: the project is pre-release, no compatibility path). The project tool reads only `crux.toml` / `crux.lock`; the compiler loads only `.cx` modules.
+Pre-rename project formats (`cairn.toml`, `cairn.lock`, `.crn` sources) are not read and there is no migration command (SA.11, D-C305: the project is pre-release, no compatibility path). The project tool reads only `crux.toml` / `crux.lock`; the compiler loads only `.agni` modules.
 
 After securing the current compiler milestone, verify manifest/local graph parsing, portable package identities, cycles/aliases, versioned locking/offline policy and two local Crux packages through the normal CLI. Then compile one declared C-source library with bindings and link a real Crux-to-C call when the C ABI permits it. Exercise unchanged builds, Crux edits, C/header edits, target/definition changes, native conflicts, missing tools, host/target separation and path spaces. If C ABI execution is unavailable, complete independent graph/cache work and mark that integration unsupported. Pinned Git, larger workspaces, adapters, prebuilt distribution, registry hosting and publishing can follow; unsupported routes remain visible through capabilities. No placeholder package or weakened safety substitutes for an executed integration test.
 

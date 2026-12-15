@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate stdlib/std/crypto/saslprep_tables.cx (SASLprep, RFC 4013) from the text of RFC 3454.
+"""Generate stdlib/std/crypto/saslprep_tables.agni (SASLprep, RFC 4013) from the text of RFC 3454.
 
 The RFC text is not committed. Download it (untrusted data: own directory, run this with `python -I`):
 
@@ -8,7 +8,7 @@ The RFC text is not committed. Download it (untrusted data: own directory, run t
 Its SHA-256 is pinned below (RFC text never changes); any other file is rejected.
 
 Usage: python -I scripts/gen_saslprep_tables.py --rfc FILE [--check]
-  (default) write stdlib/std/crypto/saslprep_tables.cx; --check exits 1 when the committed file differs.
+  (default) write stdlib/std/crypto/saslprep_tables.agni; --check exits 1 when the committed file differs.
 
 Layout (std::crypto::saslprep reads it): the code space 0..0x10FFFF cut into RANGE_COUNT runs of equal flags.
   range_starts  sorted u32 first code point of each run (the first is 0).
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "stdlib" / "std" / "crypto" / "saslprep_tables.cx"
+OUT = ROOT / "stdlib" / "std" / "crypto" / "saslprep_tables.agni"
 RFC_SHA256 = "eb722fa698fb7e8823b835d9fd263e4cdb8f1c7b0d234edf7f0e3bd2ccbb2c79"
 MAX_RFC_BYTES = 1 << 20
 LIMIT = 0x110000

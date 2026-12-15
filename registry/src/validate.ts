@@ -8,7 +8,7 @@ const RESERVED_PACKAGE_NAMES = new Set([
   "c",
   "main",
   "test",
-  "clynx",
+  "agni",
   "crux",
 ]);
 
@@ -124,7 +124,7 @@ export function normalizeAndValidateArchivePath(rawPath: string, isDir: boolean)
       );
     }
     const lowerSeg = seg.toLowerCase();
-    if (lowerSeg === ".git" || lowerSeg === ".clynx" || lowerSeg === ".crux") {
+    if (lowerSeg === ".git" || lowerSeg === ".agni" || lowerSeg === ".crux") {
       throw new HttpError(400, "invalid_archive", `Forbidden VCS/build directory '${seg}' in archive`);
     }
     if (si === segments.length - 1 && (lowerSeg === ".env" || lowerSeg.startsWith(".env."))) {
@@ -170,17 +170,17 @@ export function validateManifest(
   expectedVersion: string,
 ): ValidatedManifest {
   if (tomlText.length > 256 * 1024) {
-    throw new HttpError(400, "invalid_manifest", "clynx.toml exceeds 256 KiB cap");
+    throw new HttpError(400, "invalid_manifest", "agni.toml exceeds 256 KiB cap");
   }
   let doc: Record<string, unknown>;
   try {
     doc = parseToml(tomlText) as Record<string, unknown>;
   } catch {
-    throw new HttpError(400, "invalid_manifest", "clynx.toml is not valid TOML");
+    throw new HttpError(400, "invalid_manifest", "agni.toml is not valid TOML");
   }
   const pkg = doc["package"];
   if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
-    throw new HttpError(400, "invalid_manifest", "clynx.toml missing [package] table");
+    throw new HttpError(400, "invalid_manifest", "agni.toml missing [package] table");
   }
   const pkgObj = pkg as Record<string, unknown>;
   if (pkgObj["name"] !== expectedName) {
