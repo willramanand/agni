@@ -24,6 +24,7 @@
 #include "registry_source.hpp"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
+#include "upgrade.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1666,6 +1667,7 @@ struct Report {
     std::vector<std::string> copied_artifacts;
     MigrationSummary migration;
     std::optional<cp::PublishSummary> publish_summary;
+    std::optional<cp::UpgradeResult> upgrade_result;
     std::vector<std::pair<std::string, std::string>> owners_list;
     bool owners_listed = false;
     void emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const {
@@ -1844,6 +1846,21 @@ struct Report {
                           << ",\"added_at\":" << crux::json_string(owners_list[i].second) << '}';
             }
             std::cout << ']';
+        }
+        if (upgrade_result) {
+            std::cout << ",\"upgrade\":{\"current_version\":"
+                      << crux::json_string(upgrade_result->current_version)
+                      << ",\"target_version\":"
+                      << crux::json_string(upgrade_result->target_version)
+                      << ",\"tag_name\":" << crux::json_string(upgrade_result->tag_name)
+                      << ",\"repo\":" << crux::json_string(upgrade_result->repo)
+                      << ",\"asset\":" << crux::json_string(upgrade_result->asset_name)
+                      << ",\"install_root\":" << crux::json_string(upgrade_result->install_root)
+                      << ",\"check_only\":" << (upgrade_result->check_only ? "true" : "false")
+                      << ",\"update_available\":"
+                      << (upgrade_result->update_available ? "true" : "false")
+                      << ",\"upgraded\":" << (upgrade_result->upgraded ? "true" : "false")
+                      << ",\"forced\":" << (upgrade_result->forced ? "true" : "false") << '}';
         }
         if (migration.active) {
             std::cout << ",\"migrate_id\":" << crux::json_string(migration.migrate_target)
@@ -3494,6 +3511,9 @@ void help() {
         << "  " << cli << " yank [--undo] PKG@VER [--reason R] [--registry R]\n"
         << "  " << cli << " owner (add|remove|list) PKG [LOGIN] [--registry R]\n"
         << "  " << cli
+        << " upgrade [--check] [--version VER] [--force] [--repo OWNER/REPO] [--api-url URL]  "
+           "(alias: self-update)\n"
+        << "  " << cli
         << " fetch|check|build|run|test|plan [--manifest-path PATH] [--locked] [--offline]\n"
         << "  " << cli << " check [--lint] [--doc-check] [--test] [--deny-warnings]\n"
         << "  " << cli << " lint [--deny-warnings] [--test]\n"
@@ -3888,6 +3908,8 @@ int run_project(int argc, char** argv) {
     }
     const bool is_lint_command = report.command == "lint";
     const bool check_or_lint = report.command == "check" || is_lint_command;
+    const bool is_upgrade_command =
+        report.command == "upgrade" || report.command == "self-update";
     try {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
         std::vector<std::string> positional, fuzz_arguments;
@@ -3935,6 +3957,9 @@ int run_project(int argc, char** argv) {
         std::string registry_opt, login_token_val, yank_reason, owner_add_login, owner_remove_login;
         bool has_login_device = false, has_login_token = false, allow_dirty = false,
              yank_undo = false, owner_list = false;
+        std::string upgrade_repo, upgrade_api_url;
+        bool upgrade_check = false, upgrade_force = false, has_upgrade_repo = false,
+             has_upgrade_api_url = false;
         // RF2.d.5 (F-040): forwarded to cruxc; the flags win over `[lib]` deny-panic-from /
         // panic-allowlist.
         std::vector<std::string> deny_panic_from;
@@ -4246,6 +4271,16 @@ int run_project(int argc, char** argv) {
                 owner_remove_login = arg == "--remove" ? value() : arg.substr(9);
             } else if (arg == "--list") {
                 owner_list = true;
+            } else if (arg == "--check") {
+                upgrade_check = true;
+            } else if (arg == "--force") {
+                upgrade_force = true;
+            } else if (arg == "--repo" || arg.starts_with("--repo=")) {
+                upgrade_repo = arg == "--repo" ? value() : arg.substr(7);
+                has_upgrade_repo = true;
+            } else if (arg == "--api-url" || arg.starts_with("--api-url=")) {
+                upgrade_api_url = arg == "--api-url" ? value() : arg.substr(10);
+                has_upgrade_api_url = true;
             } else if (arg == "--apply" || arg == "--no-dry-run") {
                 apply_flag = true;
             } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
@@ -4380,8 +4415,11 @@ int run_project(int argc, char** argv) {
                                        bench_cmd || fuzz || report.command == "clean";
         if ((library && report.command != "new") ||
             ((!path.empty() || has_git_url || has_git_rev || has_git_tag || has_git_branch ||
-              has_git_version || has_git_subdir || has_git_package) &&
+              has_git_subdir || has_git_package) &&
              report.command != "add") ||
+            (has_git_version && report.command != "add" && !is_upgrade_command) ||
+            ((upgrade_check || upgrade_force || has_upgrade_repo || has_upgrade_api_url) &&
+             !is_upgrade_command) ||
             (!output.empty() && !executable_command) ||
             (!timings.empty() && !executable_command && report.command != "check") ||
             (!build_dir.empty() && !build_dir_command) ||
@@ -4441,7 +4479,7 @@ int run_project(int argc, char** argv) {
         }
         if (report.offline &&
             (report.command == "login" || report.command == "yank" || report.command == "owner" ||
-             (report.command == "publish" && !dry_run))) {
+             is_upgrade_command || (report.command == "publish" && !dry_run))) {
             throw cp::Error("PKG0001",
                             "--offline cannot be used with `" + report.command + "`" +
                                 (report.command == "publish" ? " (without --dry-run)" : ""));
@@ -4722,6 +4760,58 @@ int run_project(int argc, char** argv) {
                               << " on " << pkg_name << "\n";
                 }
             }
+            report.emit(0);
+            return 0;
+        }
+        if (is_upgrade_command) {
+            if (!positional.empty()) {
+                throw cp::Error("PKG0001", report.command + " takes no positional arguments");
+            }
+            if (has_git_version && git_version.empty()) {
+                throw cp::Error("PKG0001",
+                                "--version takes a version string (e.g. 0.5.0 or v0.5.0)");
+            }
+            if (has_upgrade_repo && upgrade_repo.empty()) {
+                throw cp::Error("PKG0001", "--repo takes owner/repo");
+            }
+            if (has_upgrade_api_url && upgrade_api_url.empty()) {
+                throw cp::Error("PKG0001", "--api-url takes a URL");
+            }
+            cp::UpgradeOptions opts;
+            opts.check_only = upgrade_check;
+            opts.force = upgrade_force;
+            opts.quiet = report.quiet;
+            opts.verbose = verbose;
+            opts.json = report.json;
+            opts.version = git_version;
+            opts.repo = upgrade_repo;
+            opts.api_url = upgrade_api_url;
+            auto res = cp::run_upgrade(opts);
+            if (!report.json && !report.quiet) {
+                if (res.check_only) {
+                    if (res.update_available) {
+                        std::cout << "Update available: " << res.current_version << " -> "
+                                  << res.target_version << " (" << res.asset_name << ")\n";
+                    } else if (!opts.version.empty() &&
+                               res.target_version != res.current_version) {
+                        std::cout << "Release " << res.target_version
+                                  << " is available (current: " << res.current_version
+                                  << ", asset: " << res.asset_name << ")\n";
+                    } else {
+                        std::cout << crux::invoked_brand_cli() << " " << res.current_version
+                                  << " is already up to date (latest: " << res.target_version
+                                  << ")\n";
+                    }
+                } else if (!res.upgraded) {
+                    std::cout << crux::invoked_brand_cli() << " " << res.current_version
+                              << " is already up to date (use --force to reinstall)\n";
+                } else {
+                    std::cout << "Upgraded " << crux::invoked_brand_cli() << " from "
+                              << res.current_version << " to " << res.target_version << " in "
+                              << res.install_root << "\n";
+                }
+            }
+            report.upgrade_result = std::move(res);
             report.emit(0);
             return 0;
         }
@@ -6473,6 +6563,7 @@ int main(int argc, char** argv) {
     crux::set_invoked_program(argc > 0 ? argv[0] : "");
     driver_start = std::chrono::steady_clock::now();
     crux::tune_process();
+    cp::cleanup_stale_upgrade_files();
     try {
         // `crux fmt` parses in process: run every command on the frontend stack (stack.hpp).
         return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });

@@ -35,6 +35,9 @@ export function Header({ onOpenSearch }: HeaderProps) {
           </Link>
 
           <nav className="hidden md:flex items-center gap-6" aria-label="Primary">
+            <NavLink to="/install" className={navClass}>
+              Install
+            </NavLink>
             <NavLink to="/docs/01-tour" className={navClass}>
               Tour
             </NavLink>

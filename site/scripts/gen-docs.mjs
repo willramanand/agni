@@ -241,6 +241,12 @@ const routeMeta = {
       "Agni is a native systems programming language with explicit ownership, clean borrowing, checked errors, and LLVM code generation.",
     kind: "home",
   },
+  "/install": {
+    title: "Install Agni — Agni",
+    description:
+      "Install the Agni compiler and toolchain on Windows, Linux, or macOS with one command, verify SHA-256 checksums, or build from source.",
+    kind: "article",
+  },
   "/docs": {
     title: "The Agni Programmer's Manual — Agni",
     description:
@@ -318,6 +324,7 @@ fs.writeFileSync(path.join(outDir, "route-meta.ts"), routeMetaTs, "utf8");
 const today = new Date().toISOString().slice(0, 10);
 const urls = [
   "https://agnilang.org/",
+  "https://agnilang.org/install",
   "https://agnilang.org/docs",
   ...docs.map((d) => `https://agnilang.org/docs/${d.slug}`),
   "https://agnilang.org/std",

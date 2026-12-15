@@ -169,15 +169,25 @@ const PILLARS = [
   },
 ];
 
-export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
+export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => void }) {
   const [activeTab, setActiveTab] = useState(CODE_TABS[0]!);
+  const [installOs, setInstallOs] = useState<"windows" | "unix">(() => {
+    if (typeof navigator !== "undefined") {
+      const ua = (navigator.userAgent || "").toLowerCase();
+      if (ua.includes("mac") || ua.includes("linux") || ua.includes("x11")) return "unix";
+    }
+    return "windows";
+  });
   const [copiedCli, setCopiedCli] = useState(false);
 
-  const cliSnippet = "agni new hello && cd hello && agni run";
+  const installCmd =
+    installOs === "windows"
+      ? "irm https://agnilang.org/install.ps1 | iex"
+      : "curl -fsSL https://agnilang.org/install.sh | sh";
 
   async function copyCli() {
     try {
-      await navigator.clipboard.writeText(cliSnippet);
+      await navigator.clipboard.writeText(installCmd);
       setCopiedCli(true);
       window.setTimeout(() => setCopiedCli(false), 1600);
     } catch {
@@ -208,36 +218,78 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                 sparse package registry.
               </p>
 
-              {/* Quickstart CLI bar */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-elevated px-4 py-2.5 font-mono text-xs sm:text-sm max-w-lg">
-                <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto">
-                  <span className="select-none font-bold text-agni-orange">$</span>
-                  <code className="whitespace-nowrap text-text-primary">{cliSnippet}</code>
+              {/* Quick Install Bar */}
+              <div className="max-w-xl overflow-hidden rounded-xl border border-border-subtle bg-surface-elevated">
+                <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 text-[11px]">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setInstallOs("windows")}
+                      className={`rounded-md px-2 py-0.5 font-mono transition ${
+                        installOs === "windows"
+                          ? "bg-agni-orange/15 font-semibold text-agni-orange"
+                          : "text-text-muted hover:text-text-primary"
+                      }`}
+                    >
+                      PowerShell
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstallOs("unix")}
+                      className={`rounded-md px-2 py-0.5 font-mono transition ${
+                        installOs === "unix"
+                          ? "bg-agni-orange/15 font-semibold text-agni-orange"
+                          : "text-text-muted hover:text-text-primary"
+                      }`}
+                    >
+                      Linux / macOS
+                    </button>
+                  </div>
+                  <Link
+                    to="/install"
+                    className="font-mono text-[11px] text-text-muted hover:text-agni-orange transition"
+                  >
+                    All install options →
+                  </Link>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void copyCli()}
-                  className="shrink-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-xs font-sans font-medium text-text-secondary hover:border-agni-orange hover:text-text-primary transition"
-                >
-                  {copiedCli ? "Copied" : "Copy"}
-                </button>
+                <div className="flex items-center justify-between gap-3 px-4 py-2.5 font-mono text-xs sm:text-sm">
+                  <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto">
+                    <span className="select-none font-bold text-agni-orange">
+                      {installOs === "windows" ? ">" : "$"}
+                    </span>
+                    <code className="whitespace-nowrap text-text-primary">{installCmd}</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyCli()}
+                    className="shrink-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-xs font-sans font-medium text-text-secondary hover:border-agni-orange hover:text-text-primary transition"
+                  >
+                    {copiedCli ? "Copied" : "Copy"}
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link to="/docs/01-tour" className="agni-btn-chamfer px-6 py-3 text-sm">
-                  Start the Language Tour
+                <Link to="/install" className="agni-btn-chamfer px-6 py-3 text-sm">
+                  Install Agni
+                </Link>
+                <Link
+                  to="/docs/01-tour"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-elevated px-5 py-3 text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
+                >
+                  Language Tour
                 </Link>
                 <Link
                   to="/std"
-                  className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-elevated px-5 py-3 text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
                 >
-                  Standard Library (/std)
+                  Standard Library
                 </Link>
                 <Link
                   to="/errors"
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
                 >
-                  Error Encyclopedia
+                  Errors
                 </Link>
               </div>
             </div>

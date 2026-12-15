@@ -183,6 +183,9 @@ Json Server::diagnostics(const Analysis& analysis) const {
                         .set("code", Json::string(warning.code))
                         .set("source", Json::string(std::string(invoked_brand_cli())))
                         .set("message", Json::string(user_text(warning.message)));
+        if (warning.code == diagnostic_rules::deprecated_use.code) {
+            item.set("tags", Json::array().push(Json::number(2)));
+        }
         // D348: doc warnings link their manual section like errors do (W07xx / E07xx indexed).
         if (const auto explanation =
                 code_descriptions ? explain_diagnostic(warning.code) : std::nullopt) {

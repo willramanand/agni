@@ -985,6 +985,255 @@ std::optional<std::pair<Module*, std::string>> module_member(Program& program, U
     }
     return {};
 }
+
+namespace {
+thread_local int deprecated_suppress_depth = 0;
+thread_local const void* deprecated_self_owner = nullptr;
+
+struct DeprecatedSuppressGuard {
+    bool active;
+    explicit DeprecatedSuppressGuard(bool enable = true) noexcept : active(enable) {
+        if (active) {
+            ++deprecated_suppress_depth;
+        }
+    }
+    DeprecatedSuppressGuard(const DeprecatedSuppressGuard&) = delete;
+    DeprecatedSuppressGuard& operator=(const DeprecatedSuppressGuard&) = delete;
+    ~DeprecatedSuppressGuard() {
+        if (active) {
+            --deprecated_suppress_depth;
+        }
+    }
+};
+
+struct DeprecatedOwnerGuard {
+    const void* prev;
+    explicit DeprecatedOwnerGuard(const void* owner) noexcept : prev(deprecated_self_owner) {
+        if (owner) {
+            deprecated_self_owner = owner;
+        }
+    }
+    DeprecatedOwnerGuard(const DeprecatedOwnerGuard&) = delete;
+    DeprecatedOwnerGuard& operator=(const DeprecatedOwnerGuard&) = delete;
+    ~DeprecatedOwnerGuard() {
+        deprecated_self_owner = prev;
+    }
+};
+
+std::optional<annotations::DeprecationInfo>
+find_deprecation(const std::vector<BuiltinAnnotation>& annotations) {
+    for (const auto& a : annotations) {
+        if (a.space == "lint" && a.name == "deprecated") {
+            annotations::DeprecationInfo info;
+            if (!a.more_texts.empty()) {
+                info.since = a.more_texts.front();
+            }
+            if (a.text) {
+                info.note = *a.text;
+            }
+            return info;
+        }
+    }
+    return std::nullopt;
+}
+
+bool comment_allows_w0937(std::string_view raw) {
+    std::string lower;
+    lower.reserve(raw.size());
+    for (char raw_ch : raw) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(raw_ch))));
+    }
+    auto contains_word = [&](std::string_view needle) {
+        auto is_word = [](char c) {
+            const auto u = static_cast<unsigned char>(c);
+            return std::isalnum(u) != 0 || c == '_';
+        };
+        size_t p = 0;
+        while ((p = lower.find(needle, p)) != std::string_view::npos) {
+            const bool left_ok = p == 0 || !is_word(lower[p - 1]);
+            const bool right_ok =
+                p + needle.size() >= lower.size() || !is_word(lower[p + needle.size()]);
+            if (left_ok && right_ok) {
+                return true;
+            }
+            ++p;
+        }
+        return false;
+    };
+    if (contains_word("nolint") || lower.find("lint:ignore") != std::string::npos) {
+        return true;
+    }
+    for (std::string_view prefix : {"agni:allow", "crux:allow", "allow"}) {
+        size_t pos = 0;
+        while ((pos = lower.find(prefix, pos)) != std::string::npos) {
+            const size_t after = pos + prefix.size();
+            if (prefix != "allow" && (after >= lower.size() || lower[after] != '(')) {
+                return true;
+            }
+            if (after < lower.size() && lower[after] == '(') {
+                const size_t close = lower.find(')', after + 1);
+                const std::string_view inside =
+                    close == std::string::npos
+                        ? std::string_view(lower).substr(after + 1)
+                        : std::string_view(lower).substr(after + 1, close - (after + 1));
+                if (inside.find("w0937") != std::string::npos ||
+                    inside.find("deprecated.use") != std::string::npos ||
+                    inside.find("all") != std::string::npos) {
+                    return true;
+                }
+            }
+            pos = after;
+        }
+    }
+    return false;
+}
+
+bool is_w0937_suppressed(const Source& source, Span span) {
+    const std::string_view text = source.text;
+    if (span.start >= span.end || span.end > text.size()) {
+        return false;
+    }
+    auto line_start_of = [&](size_t at) {
+        while (at > 0 && text[at - 1] != '\n') {
+            --at;
+        }
+        return at;
+    };
+    auto line_end_of = [&](size_t at) {
+        while (at < text.size() && text[at] != '\n') {
+            ++at;
+        }
+        return at;
+    };
+    auto check_range_comments = [&](size_t from, size_t to, bool require_pure_comment) {
+        size_t i = from;
+        while (i < to) {
+            if (text[i] == '"' || text[i] == '\'') {
+                if (require_pure_comment) {
+                    return false;
+                }
+                const char q = text[i++];
+                while (i < to && text[i] != q) {
+                    if (text[i] == '\\' && i + 1 < to) {
+                        i += 2;
+                    } else {
+                        ++i;
+                    }
+                }
+                if (i < to) {
+                    ++i;
+                }
+                continue;
+            }
+            if (text[i] == '/' && i + 1 < to && text[i + 1] == '/') {
+                const size_t start = i;
+                i += 2;
+                while (i < to && text[i] != '\n') {
+                    ++i;
+                }
+                if (comment_allows_w0937(text.substr(start, i - start))) {
+                    return true;
+                }
+                continue;
+            }
+            if (text[i] == '/' && i + 1 < to && text[i + 1] == '*') {
+                const size_t start = i;
+                i += 2;
+                while (i + 1 < to && !(text[i] == '*' && text[i + 1] == '/')) {
+                    ++i;
+                }
+                i = (i + 1 < to) ? i + 2 : to;
+                if (comment_allows_w0937(text.substr(start, i - start))) {
+                    return true;
+                }
+                continue;
+            }
+            if (require_pure_comment && text[i] != ' ' && text[i] != '\t' && text[i] != '\r') {
+                return false;
+            }
+            ++i;
+        }
+        return false;
+    };
+
+    const size_t ls = line_start_of(span.start);
+    const size_t end_le = line_end_of(span.end);
+    if (check_range_comments(ls, end_le, false)) {
+        return true;
+    }
+
+    size_t cursor = ls;
+    while (cursor > 0) {
+        const size_t prev_end = cursor - 1;
+        const size_t prev_start = line_start_of(prev_end);
+        const std::string_view line = text.substr(prev_start, prev_end - prev_start);
+        bool blank = true;
+        size_t non_ws = 0;
+        for (size_t k = 0; k < line.size(); ++k) {
+            if (line[k] != ' ' && line[k] != '\t' && line[k] != '\r') {
+                blank = false;
+                non_ws = k;
+                break;
+            }
+        }
+        if (blank) {
+            break;
+        }
+        if (line[non_ws] == '@') {
+            cursor = prev_start;
+            continue;
+        }
+        if (check_range_comments(prev_start, prev_end, true)) {
+            return true;
+        }
+        if (!(non_ws + 1 < line.size() && line[non_ws] == '/' &&
+              (line[non_ws + 1] == '/' || line[non_ws + 1] == '*'))) {
+            break;
+        }
+        cursor = prev_start;
+    }
+    return false;
+}
+
+void emit_deprecation_warning(const Program& program, const Unit& unit, Source& src, Span span,
+                              std::string_view item_name, const annotations::DeprecationInfo& info,
+                              const void* decl_ptr = nullptr) {
+    if (deprecated_suppress_depth > 0 || program.navigating || unit.shipped_std ||
+        unit.snapshot_hydrated) {
+        return;
+    }
+    if (decl_ptr && decl_ptr == deprecated_self_owner) {
+        return;
+    }
+    if (span.start >= span.end || span.end > src.text.size()) {
+        return;
+    }
+    if (is_w0937_suppressed(src, span)) {
+        return;
+    }
+    std::string msg = annotations::format_deprecation_message(item_name, info);
+    for (const auto& w : src.warnings) {
+        if (w.code == diagnostic_rules::deprecated_use.code && w.span.start == span.start &&
+            w.span.end == span.end && w.message == msg) {
+            return;
+        }
+    }
+    Diagnostic d;
+    d.code = diagnostic_rules::deprecated_use.code;
+    d.message = std::move(msg);
+    d.span = span;
+    d.location = src.locate(span);
+    auto& facts = d.facts.emplace();
+    facts.kind = diagnostic_rules::deprecated_use.kind;
+    facts.rule = diagnostic_rules::deprecated_use.name;
+    facts.operation = "use-deprecated";
+    facts.place = std::string(item_name);
+    if (!info.note.empty()) {
+        facts.notes.push_back(info.note);
+    }
+    src.warnings.push_back(std::move(d));
+}
+} // namespace
 // R4d d1: the interface a written `&X` / `&mut X` referent names (`I`, `m::I`, an imported
 // `I`), else null. Privacy and generic interfaces are refused here (E0111 / E0901).
 static bool is_owned_interface(const Type& t) {
@@ -1020,6 +1269,10 @@ const Interface* reference_interface(Program& program, Unit& unit, const Type& w
                                           "a reference to generic interface '" + written.name +
                                               "' (dynamic dispatch) is not implemented",
                                           span);
+        }
+        if (const auto info = find_deprecation(candidate.annotations)) {
+            emit_deprecation_warning(program, unit, active_unit_source(unit), span, candidate.name,
+                                     *info, &candidate);
         }
         return &candidate;
     }
@@ -3579,6 +3832,17 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
                         std::string(context) + " constant '" + name + "' must have an integer type",
                         span);
         }
+        for (const auto& u : program.units) {
+            if (&u->module == target && u->source) {
+                annotations::DeprecationInfo info;
+                if (annotations::parse_leading_deprecation(u->source->text, constant.span.start,
+                                                           constant.span.end, info)) {
+                    emit_deprecation_warning(program, unit, source, span, constant.name, info,
+                                             &constant);
+                }
+                break;
+            }
+        }
         return *constant.expr->constant;
     }
     if (require_found) {
@@ -3735,6 +3999,9 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
                     nullptr};
         }
         if (const Function* f = ready_const_fn(program, unit, e.text)) {
+            if (const auto info = find_deprecation(f->annotations)) {
+                emit_deprecation_warning(program, unit, source, e.span, f->name, *info, f);
+            }
             // L-7 slice 3: a const fn whose body is checked runs here (body-local types).
             if (e.args.size() != f->parameters.size()) {
                 source.fail("E0102",
@@ -4692,6 +4959,11 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
         }
     };
     auto resolved = [&] {
+        annotations::DeprecationInfo dep_info;
+        const bool self_deprecated =
+            owner.source && annotations::parse_leading_deprecation(
+                                owner.source->text, alias.span.start, alias.span.end, dep_info);
+        const DeprecatedSuppressGuard dep_guard(self_deprecated);
         Resolving resolving{active_alias_targets_resolving(program)};
         // A generic alias's template target checks once with its parameters opaque
         // (D474); uses expand it per argument set (expand_generic_alias).
@@ -5249,6 +5521,32 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
     if (poisoned && !program.navigating) {
         throw Poisoned{};
     }
+    if (alias) {
+        if (const auto& owner = owner_unit(program, *target); owner.source) {
+            annotations::DeprecationInfo info;
+            if (annotations::parse_leading_deprecation(owner.source->text, alias->span.start,
+                                                       alias->span.end, info)) {
+                auto& src = active_unit_source(unit);
+                emit_deprecation_warning(program, unit, src,
+                                         generic_name_span(src, type.name.str(), written, span),
+                                         alias->name, info, alias);
+            }
+        }
+    } else if (structure) {
+        if (const auto info = find_deprecation(structure->annotations)) {
+            auto& src = active_unit_source(unit);
+            emit_deprecation_warning(program, unit, src,
+                                     generic_name_span(src, type.name.str(), written, span),
+                                     structure->name, *info, structure);
+        }
+    } else if (enumeration) {
+        if (const auto info = find_deprecation(enumeration->annotations)) {
+            auto& src = active_unit_source(unit);
+            emit_deprecation_warning(program, unit, src,
+                                     generic_name_span(src, type.name.str(), written, span),
+                                     enumeration->name, *info, enumeration);
+        }
+    }
     if (alias && !alias->resolved) {
         // The template check (cycles, unknown names) runs once, before any expansion;
         // navigation never resolves (see resolve_type's alias path).
@@ -5369,6 +5667,7 @@ Type expand_generic_alias(Program& program, Unit& owner, const TypeAlias& alias,
             set_active_type_parameters(program, outer);
         }
     } scope(program, &bound);
+    const DeprecatedSuppressGuard dep_guard(true);
     active_alias_level(program) = std::max(active_alias_level(program), alias.level);
     auto expanded = resolve_type(program, owner, alias.target, alias.span);
     expanded.spelling = use.name;
@@ -6765,6 +7064,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         build(
             instance.poisoned,
             [&] {
+                const DeprecatedSuppressGuard dep_guard(true);
                 if (structure->closure || structure->async_fn) {
                     // d3 slice 7 (D755): a generic closure env has resolved field types (no
                     // written syntax): substitute the template's parameters. R9 s5: so has a
@@ -6857,6 +7157,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     build(
         instance.poisoned,
         [&] {
+            const DeprecatedSuppressGuard dep_guard(true);
             for (size_t v = 0; v < enumeration->variants.size(); ++v) {
                 const auto& variant = enumeration->variants[v];
                 Variant copy{variant.name,    variant.span,  {},
@@ -7478,7 +7779,16 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             }
             resolve_alias(program, owner_unit(program, *target), alias);
         }
-        active_alias_level(program) = std::max(active_alias_level(program), alias.level);
+        if (const auto& owner = owner_unit(program, *target); owner.source) {
+            annotations::DeprecationInfo info;
+            if (annotations::parse_leading_deprecation(owner.source->text, alias.span.start,
+                                                       alias.span.end, info)) {
+                emit_deprecation_warning(program, unit, active_unit_source(unit), span, alias.name,
+                                         info, &alias);
+            }
+        }
+        const DeprecatedSuppressGuard dep_guard(true);
+    active_alias_level(program) = std::max(active_alias_level(program), alias.level);
         if (active_type_nesting(program) + alias.depth > type_nesting_limit()) {
             active_unit_source(unit).fail("E0002", type_nesting_message(), span);
         }
@@ -7513,6 +7823,15 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         if (!enumeration->second->generics.empty() && !program.navigating) {
             active_unit_source(unit).fail(
                 "E0102", "generic enum '" + type.name + "' needs type arguments", span);
+        }
+        {
+            const Enumeration& base = enumeration->second->instance_of
+                                          ? *enumeration->second->instance_of
+                                          : *enumeration->second;
+            if (const auto info = find_deprecation(base.annotations)) {
+                emit_deprecation_warning(program, unit, active_unit_source(unit), span, base.name,
+                                         *info, &base);
+            }
         }
         return enumeration->second->type;
     }
@@ -7555,6 +7874,14 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (!found->second->generics.empty() && !program.navigating) {
         active_unit_source(unit).fail(
             "E0102", "generic struct '" + type.name + "' needs type arguments", span);
+    }
+    {
+        const Structure& base =
+            found->second->instance_of ? *found->second->instance_of : *found->second;
+        if (const auto info = find_deprecation(base.annotations)) {
+            emit_deprecation_warning(program, unit, active_unit_source(unit), span, base.name,
+                                     *info, &base);
+        }
     }
     return found->second->type;
 }
@@ -8258,6 +8585,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
 // (project_associated finds no `Null.Device` yet) and reaches lowering unresolved (E9000). Once
 // every conformance is known, project such fields through the instance's arguments.
 static void reproject_instance_fields(Program& program) {
+    const DeprecatedSuppressGuard dep_guard(true);
     std::vector<Structure*> instances;
     instances.reserve(program.structure_instances.size());
     for (const auto& [name, structure] : *program.structures) {
@@ -10169,6 +10497,7 @@ class Checker {
         const int id = fresh_id(g.span);
         scope[g.name] = {g.type, id, g.mutable_binding, {}, {}, g.link_name, false, true};
         foreign_symbols.insert(id);
+        global_decls_by_symbol[id] = &g;
     }
     // H4.3: a `static` binds at module scope, never assignable; a Name naming it carries its
     // global as link_name (lowering: the defining CGU's global, else a hidden declaration).
@@ -10181,9 +10510,56 @@ class Checker {
         const int id = fresh_id(span);
         scope[name] = {g.type, id, false, {}, {}, g.link_name};
         static_symbols.insert(id);
+        global_decls_by_symbol[id] = &g;
     }
 
   private:
+    std::unordered_map<int, const GlobalDeclaration*> global_decls_by_symbol;
+    std::unordered_map<int, const Constant*> constant_decls_by_symbol;
+
+    void warn_variant_deprecated(const Enumeration& enumeration, size_t variant_idx, Span span) {
+        const Enumeration& base =
+            enumeration.instance_of ? *enumeration.instance_of : enumeration;
+        if (variant_idx >= base.variants.size()) {
+            return;
+        }
+        const auto* owner = unit_named(base.module_name);
+        if (!owner || !owner->source) {
+            return;
+        }
+        const auto& v = base.variants[variant_idx];
+        annotations::DeprecationInfo info;
+        if (annotations::parse_leading_deprecation(owner->source->text, v.span.start, v.span.end,
+                                                   info)) {
+            emit_deprecation_warning(program, unit, s, span, base.name + "." + v.name, info, &v);
+        }
+    }
+    void warn_constant_deprecated(const Unit* owner, const Constant& c, Span span) {
+        if (!owner || !owner->source) {
+            return;
+        }
+        annotations::DeprecationInfo info;
+        if (annotations::parse_leading_deprecation(owner->source->text, c.span.start, c.span.end,
+                                                   info)) {
+            emit_deprecation_warning(program, unit, s, span, c.name, info, &c);
+        }
+    }
+    void warn_global_deprecated(const GlobalDeclaration& g, Span span) {
+        if (const auto info = find_deprecation(g.annotations)) {
+            emit_deprecation_warning(program, unit, s, span, g.name, *info, &g);
+        }
+    }
+    void warn_field_deprecated(const Structure& structure, size_t field_idx, Span span) {
+        const Structure& base = structure.instance_of ? *structure.instance_of : structure;
+        if (field_idx >= base.fields.size()) {
+            return;
+        }
+        const auto& fld = base.fields[field_idx];
+        if (const auto info = find_deprecation(fld.annotations)) {
+            emit_deprecation_warning(program, unit, s, span, base.name + "." + fld.name, *info,
+                                     &fld);
+        }
+    }
     // H4.3: binding ids of this module's statics (E0862 on assignment).
     std::unordered_set<int> static_symbols;
     // Binding ids of `extern C let / var` (E0601 / E0602 checks on a place's root Name).
@@ -11221,6 +11597,13 @@ class Checker {
             }
             const Structure& structure = *found->second;
             if (pat.struct_type) {
+                const Structure& base =
+                    structure.instance_of ? *structure.instance_of : structure;
+                if (const auto info = find_deprecation(base.annotations)) {
+                    emit_deprecation_warning(program, unit, s, pat.span, base.name, *info, &base);
+                }
+            }
+            if (pat.struct_type) {
                 std::string_view written = pat.struct_type->name.str();
                 if (const auto cut = written.find_last_of(":."); cut != std::string_view::npos) {
                     written.remove_prefix(cut + 1);
@@ -11268,6 +11651,7 @@ class Checker {
                 if (listed[idx]) {
                     s.fail("E0102", "field '" + entry.key + "' is listed twice", entry.span);
                 }
+                warn_field_deprecated(structure, idx, entry.span);
                 if (entry.sub->kind != MatchPattern::Kind::Binding ||
                     entry.sub->name != entry.key) {
                     if (const auto* owner = unit_named(structure.module_name)) {
@@ -11353,6 +11737,7 @@ class Checker {
         const auto variant = variant_named(written, pat.span, expected_type);
         const Enumeration& enumeration = *variant->first;
         const size_t index = variant->second;
+        warn_variant_deprecated(enumeration, index, pat.span);
         index_variant(written, pat.span, enumeration, index);
         if (!borrowed && enumeration.has_destructor()) {
             s.fail("E0206",
@@ -12059,6 +12444,7 @@ class Checker {
                 }
                 auto variant = variant_named(arm->variant, arm->span, type);
                 arm->variant_index = variant->second;
+                warn_variant_deprecated(enumeration, arm->variant_index, arm->span);
                 gated_arm(*arm, enumeration.variants[arm->variant_index]);
                 index_variant(arm->variant, arm->span, enumeration, arm->variant_index);
                 if (type.form == Type::Result &&
@@ -13509,6 +13895,7 @@ class Checker {
         if (found->poisoned) {
             throw Poisoned{};
         }
+        warn_constant_deprecated(&unit, *found, e.span);
         if (index) {
             index_name(e);
         }
@@ -16848,6 +17235,16 @@ class Checker {
                         b.type = *b.type.element;
                     }
                     auto f = field(b.type, name.substr(begin, dot - begin), span).first;
+                    if (const auto info = find_deprecation(f->annotations)) {
+                        std::string label = f->name;
+                        if (auto st = program.structures->find(b.type.name);
+                            st != program.structures->end() && !st->second->tuple) {
+                            const auto& base =
+                                st->second->instance_of ? *st->second->instance_of : *st->second;
+                            label = base.name + "." + f->name;
+                        }
+                        emit_deprecation_warning(program, unit, s, span, label, *info, f);
+                    }
                     b.type = f->type;
                     b.constant.reset();
                     b.floating_constant.reset();
@@ -16866,6 +17263,7 @@ class Checker {
                 if (c.poisoned) {
                     throw Poisoned{};
                 }
+                warn_constant_deprecated(unit_named(target->name), c, span);
                 Binding b{c.type,     c.symbol, false, c.expr->constant, c.expr->floating_constant,
                           c.link_name};
                 b.view = static_view_literal(c) ? &c : nullptr;
@@ -16885,6 +17283,7 @@ class Checker {
                 if (g.poisoned) {
                     throw Poisoned{};
                 }
+                warn_global_deprecated(g, span);
                 return {g.type, -1, false, {}, {}, g.link_name};
             }
             probe_name(name);
@@ -16893,10 +17292,18 @@ class Checker {
         }
         for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
             if (i->contains(name)) {
-                if (i->at(name).poisoned) {
+                const auto& found_binding = i->at(name);
+                if (found_binding.poisoned) {
                     throw Poisoned{};
                 }
-                return i->at(name);
+                if (auto git = global_decls_by_symbol.find(found_binding.id);
+                    git != global_decls_by_symbol.end()) {
+                    warn_global_deprecated(*git->second, span);
+                } else if (auto cit = constant_decls_by_symbol.find(found_binding.id);
+                           cit != constant_decls_by_symbol.end()) {
+                    warn_constant_deprecated(&unit, *cit->second, span);
+                }
+                return found_binding;
             }
         }
         if (const auto* symbol = imported_symbol(unit, name);
@@ -16907,6 +17314,7 @@ class Checker {
                     if (constant.poisoned) {
                         throw Poisoned{};
                     }
+                    warn_constant_deprecated(program.units[symbol->unit].get(), constant, span);
                     Binding b{constant.type,
                               constant.symbol,
                               false,
@@ -19414,6 +19822,11 @@ class Checker {
         auto literal = c_enum_literal(*member, e->span);
         expression(literal, d->fields[0].type);
         const auto dot = e->text.find_last_of('.');
+        if (dot == 0) {
+            if (const auto info = find_deprecation(d->annotations)) {
+                emit_deprecation_warning(program, unit, s, e->span, d->name, *info, d);
+            }
+        }
         e->type = dot == 0 ? *expected
                            : resolve_type(program, unit, Type{e->text.substr(0, dot)}, e->span);
         e->kind = Expr::PointerMethod;
@@ -23680,6 +24093,7 @@ class Checker {
         return out;
     }
     std::optional<Type> hint_uncached(const E& e) {
+        const DeprecatedSuppressGuard dep_guard(true);
         validate_qualification(e);
         if (e->kind == Expr::Try) {
             if (e->args[0]->kind == Expr::New) {
@@ -25003,6 +25417,18 @@ class Checker {
             }
             e->type = variant->first->type;
             e->symbol = static_cast<int>(variant->second);
+            {
+                const Enumeration& base = variant->first->instance_of
+                                              ? *variant->first->instance_of
+                                              : *variant->first;
+                if (!e->text.starts_with('.')) {
+                    if (const auto info = find_deprecation(base.annotations)) {
+                        emit_deprecation_warning(program, unit, s, e->span, base.name, *info,
+                                                 &base);
+                    }
+                }
+                warn_variant_deprecated(*variant->first, variant->second, e->span);
+            }
             index_variant(e->text, e->span, *variant->first, variant->second);
             std::set<size_t> seen;
             for (size_t i = 0; i < e->args.size(); ++i) {
@@ -25422,6 +25848,9 @@ class Checker {
                 e->type = instance ? generic_function_value(e, *named)
                                    : function_pointer_of(*named, e->span);
                 index_call(*e, *named, false);
+                if (const auto info = find_deprecation(named->annotations)) {
+                    emit_deprecation_warning(program, unit, s, e->span, named->name, *info, named);
+                }
                 // A generic instance keeps the link name generic_call recorded; inside a
                 // generic body none is recorded and the clone substitutes it.
                 if (!instance || e->link_name.empty()) {
@@ -25580,6 +26009,13 @@ class Checker {
                            "' cannot be initialized with '{ ... }'; use '(a, b)'",
                        e->span);
             }
+            if (e->text.empty() || (!e->type_args && structure.instance_of)) {
+                const Structure& base =
+                    structure.instance_of ? *structure.instance_of : structure;
+                if (const auto info = find_deprecation(base.annotations)) {
+                    emit_deprecation_warning(program, unit, s, e->span, base.name, *info, &base);
+                }
+            }
             index_initializer(*e);
             std::set<size_t> seen;
             for (size_t i = 0; i < e->args.size(); ++i) {
@@ -25588,6 +26024,13 @@ class Checker {
                 if (!seen.insert(index).second) {
                     s.fail("E0101", "duplicate initializer field '" + f->name + "'",
                            e->args[i]->span);
+                }
+                {
+                    Span fspan = identifier_before(s.text, e->args[i]->span.start, ':');
+                    if (fspan.end <= fspan.start) {
+                        fspan = e->args[i]->span;
+                    }
+                    warn_field_deprecated(structure, index, fspan);
                 }
                 e->field_indices.push_back(index);
                 if (i < checked.size() && checked[i]) {
@@ -26096,6 +26539,22 @@ class Checker {
             }
             index_call(*e, *function, instance);
             auto& f = *function;
+            if (const auto info = find_deprecation(f.annotations)) {
+                Span use_span = e->span;
+                if (instance && !e->args.empty() && e->args[0]->span.end < e->span.end) {
+                    const Span m = member_after(s.text, e->args[0]->span.end);
+                    if (m.end > m.start) {
+                        use_span = m;
+                    }
+                } else if (!instance && f.method_type && e->type_args && e->type_args_on_type) {
+                    const Span m =
+                        on_type_member(e->span, f.name.substr(f.name.rfind('.') + 1));
+                    if (m.end > m.start) {
+                        use_span = m;
+                    }
+                }
+                emit_deprecation_warning(program, unit, s, use_span, f.name, *info, &f);
+            }
             if (f.unsafe_function && unsafe_depth == 0) {
                 diagnostic_rules::require_unsafe(
                     s,
@@ -28850,6 +29309,16 @@ class Checker {
             e->bit_width = layout::bit_width(*f); // H3.3a: a bitfield place
         }
         index_member(*e, *f);
+        if (auto found = program.structures->find(e->args[0]->type.name);
+            found != program.structures->end() && !found->second->tuple) {
+            Span at = (!e->args.empty() && e->args[0]->span.end < e->span.end)
+                          ? member_after(s.text, e->args[0]->span.end)
+                          : Span{};
+            if (at.end <= at.start) {
+                at = e->span;
+            }
+            warn_field_deprecated(*found->second, index, at);
+        }
         // H3.1b3 (spec section 15 C unions): a member read / write / borrow is unsafe;
         // nothing tracks the active member.
         if (c_union_type(program, e->args[0]->type)) {
@@ -28901,6 +29370,7 @@ class Checker {
     // the wrong argument count are still checked (their errors dropped), so a nested call is
     // indexed before the count error ends the declaration.
     void probe_arguments(E& e, bool instance) {
+        const DeprecatedSuppressGuard dep_guard(true);
         if (!program.resolutions || !program.resolutions->probing || program.units.empty() ||
             program.units.front().get() != &unit) {
             return;
@@ -28946,6 +29416,8 @@ class Checker {
         user_annotations_checked = parent.user_annotations_checked;
         foreign_symbols = parent.foreign_symbols;
         static_symbols = parent.static_symbols;
+        global_decls_by_symbol = parent.global_decls_by_symbol;
+        constant_decls_by_symbol = parent.constant_decls_by_symbol;
         next_id = parent.next_id;
     }
     int max_symbol_id() const noexcept {
@@ -29390,6 +29862,7 @@ class Checker {
     // constant (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
     // alignment (`@layout::align` raises it) and placement (an InteriorMut inside = writable).
     void static_value(GlobalDeclaration& g) {
+        const DeprecatedSuppressGuard dep_guard(find_deprecation(g.annotations).has_value());
         // R8.5: a `thread_local static` is never shared (each thread has its own copy), but no
         // thread-exit destructor runs, so its type has no cleanup.
         if (g.per_thread && g.type.needs_cleanup()) {
@@ -29955,6 +30428,11 @@ class Checker {
         }
     }
     void constant(Constant& c) {
+        annotations::DeprecationInfo dep_info;
+        const bool self_dep =
+            unit.source && annotations::parse_leading_deprecation(unit.source->text, c.span.start,
+                                                                  c.span.end, dep_info);
+        const DeprecatedSuppressGuard dep_guard(self_dep);
         if (functions.contains(c.name)) {
             s.fail("E0101", "constant conflicts with function '" + c.name + "'", c.span);
         }
@@ -29971,6 +30449,7 @@ class Checker {
                        c.expr->span);
             }
             c.symbol = bind(c.name, c.type, false, c.span);
+            constant_decls_by_symbol[c.symbol] = &c;
             scopes.back()[c.name].link_name = c.link_name;
             scopes.back()[c.name].view = &c;
             return;
@@ -30009,6 +30488,7 @@ class Checker {
                        bad->span);
             }
             c.symbol = bind(c.name, c.type, false, c.span);
+            constant_decls_by_symbol[c.symbol] = &c;
             scopes.back()[c.name].link_name = c.link_name;
             scopes.back()[c.name].composite = &c;
             return;
@@ -30035,6 +30515,7 @@ class Checker {
                        bad->span);
             }
             c.symbol = bind(c.name, c.type, false, c.span);
+            constant_decls_by_symbol[c.symbol] = &c;
             scopes.back()[c.name].link_name = c.link_name;
             scopes.back()[c.name].composite = &c;
             return;
@@ -30065,6 +30546,7 @@ class Checker {
                    c.span);
         }
         c.symbol = bind(c.name, c.type, false, c.span, c.expr->constant, c.expr->floating_constant);
+        constant_decls_by_symbol[c.symbol] = &c;
         scopes.back()[c.name].link_name = c.link_name;
     }
     const std::vector<ConstForReq>& const_for_reqs() const {
@@ -31357,6 +31839,18 @@ class Checker {
         }
     }
     void body(Function& f) {
+        const DeprecatedSuppressGuard dep_guard(find_deprecation(f.annotations).has_value());
+        const void* owner_decl = nullptr;
+        if (f.method_type && f.method_type->form == Type::Named) {
+            if (auto st = program.structures->find(f.method_type->name);
+                st != program.structures->end()) {
+                owner_decl = st->second->instance_of ? st->second->instance_of : st->second;
+            } else if (auto en = program.enumerations->find(f.method_type->name);
+                       en != program.enumerations->end()) {
+                owner_decl = en->second->instance_of ? en->second->instance_of : en->second;
+            }
+        }
+        const DeprecatedOwnerGuard owner_guard(owner_decl);
         // R4d d3: a capturing closure's body checks only after its literal rewrote it (the
         // enclosing body runs first); a literal that never checked has reported its error.
         if (f.closure && !f.closure_rewritten) {
@@ -31445,6 +31939,9 @@ class Checker {
             if (c.poisoned) {
                 scope[c.name] = {c.type, -1, false, {}, {}, c.link_name, true};
                 continue;
+            }
+            if (c.symbol >= 0) {
+                constant_decls_by_symbol[c.symbol] = &c;
             }
             Binding b;
             b.type = c.type;
@@ -33244,6 +33741,7 @@ class Phases {
     // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked with the
     // module's bodies (Checker::static_value), once traits settle.
     void static_signature(Unit& unit, GlobalDeclaration& g, size_t index) {
+        const DeprecatedSuppressGuard dep_guard(find_deprecation(g.annotations).has_value());
         g.unit = index;
         g.type = resolve_type(program, unit, *g.annotation, g.span);
         if (g.type.contains_ref_struct()) {
@@ -33261,6 +33759,7 @@ class Phases {
         }
     }
     void c_storage(Unit& unit, GlobalDeclaration& g) {
+        const DeprecatedSuppressGuard dep_guard(find_deprecation(g.annotations).has_value());
         g.link_name = link_symbol(g.annotations, g.name);
         c_symbol_name(unit, g.link_name, g.span, true, "global", g.c_extern ? &unit : nullptr, 0,
                       &g.annotations);
@@ -34555,6 +35054,8 @@ class Phases {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
                 each(*unit->source, structure, [&] {
+                    const DeprecatedSuppressGuard struct_dep(
+                        find_deprecation(structure.annotations).has_value());
                     TemplateFields scope(program, structure.generics);
                     const std::string c_kind = structure.c_union ? "c union" : "c struct";
                     // H9.3d (D-C398): a generic `c struct` (COM objects: `com::Object<V, T>`)
@@ -34578,6 +35079,8 @@ class Phases {
                     }
                     std::set<std::string> fields;
                     for (auto& field : structure.fields) {
+                        const DeprecatedSuppressGuard field_dep(
+                            find_deprecation(field.annotations).has_value());
                         if (!fields.insert(field.name).second) {
                             unit->source->fail("E0101", "duplicate field '" + field.name + "'",
                                                field.span);
@@ -34702,6 +35205,8 @@ class Phases {
             }
             for (auto& enumeration : unit->module.enumerations) {
                 each(*unit->source, enumeration, [&] {
+                    const DeprecatedSuppressGuard enum_dep(
+                        find_deprecation(enumeration.annotations).has_value());
                     TemplateFields scope(program, enumeration.generics);
                     if (enumeration.variants.empty()) {
                         unit->source->fail("E0102", "an enum requires at least one variant",
@@ -34741,6 +35246,13 @@ class Phases {
                     }
                     std::set<std::string> names;
                     for (auto& variant : enumeration.variants) {
+                        annotations::DeprecationInfo var_dep_info;
+                        const bool var_dep =
+                            unit->source &&
+                            annotations::parse_leading_deprecation(
+                                unit->source->text, variant.span.start, variant.span.end,
+                                var_dep_info);
+                        const DeprecatedSuppressGuard var_dep_guard(var_dep);
                         if (!names.insert(variant.name).second) {
                             unit->source->fail("E0101",
                                                "duplicate enum variant '" + variant.name + "'",
@@ -34831,6 +35343,8 @@ class Phases {
             for (size_t iface_idx = 0; iface_idx < unit->module.interfaces.size(); ++iface_idx) {
                 auto& interface = unit->module.interfaces[iface_idx];
                 each(*unit->source, interface, [&] {
+                    const DeprecatedSuppressGuard iface_dep(
+                        find_deprecation(interface.annotations).has_value());
                     for (const auto& r : interface.requirements) {
                         if (r.generics.empty()) {
                             for (const auto& parameter : r.parameters) {
@@ -34942,6 +35456,23 @@ class Phases {
             }
             auto resolve_fn_signature = [&](Function& f) {
                 each(*unit->source, f, [&] {
+                    const DeprecatedSuppressGuard fn_dep(
+                        find_deprecation(f.annotations).has_value());
+                    const void* sig_owner = nullptr;
+                    if (const auto dot = f.conformance_statement ? f.name.rfind('.')
+                                                                 : f.name.find('.');
+                        dot != std::string::npos && !f.default_body_template) {
+                        const std::string key =
+                            unit->module.name + '.' + f.name.substr(0, dot);
+                        if (auto st = program.structures->find(key);
+                            st != program.structures->end()) {
+                            sig_owner = st->second;
+                        } else if (auto en = program.enumerations->find(key);
+                                   en != program.enumerations->end()) {
+                            sig_owner = en->second;
+                        }
+                    }
+                    const DeprecatedOwnerGuard owner_guard(sig_owner);
                     const TypeParameters scope(program, f);
                     resolve_bounds(*unit, f);
                     std::vector<Type> written;
@@ -36086,6 +36617,10 @@ class Phases {
                                     home->name,
                                 p.span);
                 }
+                if (const auto info = find_deprecation(interface->annotations)) {
+                    emit_deprecation_warning(program, unit, source, p.span, interface->name, *info,
+                                             interface);
+                }
                 if (program.is_lang_item(LangItem::Record, interface)) {
                     if (p.record_bound) {
                         source.fail("E0101", "duplicate bound 'Record'", p.span);
@@ -36736,6 +37271,10 @@ class Phases {
         }
         if (interface->poisoned) {
             throw Poisoned{};
+        }
+        if (const auto info = find_deprecation(interface->annotations)) {
+            emit_deprecation_warning(program, unit, source, span, interface->name, *info,
+                                     interface);
         }
         if (program.is_lang_item(LangItem::Record, interface)) {
             source.fail("E0102",
@@ -38598,13 +39137,21 @@ class Phases {
                 // The decl names its declaration (no name scan); the opaque parameter types
                 // are keyed by the declaration's own GenericParam addresses.
                 const std::vector<GenericParam>* generics = nullptr;
+                bool owner_deprecated = false;
                 if (decl.owner) {
                     assert(decl.owner_enumeration
                                ? module.enumerations[*decl.owner].name == decl.target.name
                                : module.structures[*decl.owner].name == decl.target.name);
                     generics = decl.owner_enumeration ? &module.enumerations[*decl.owner].generics
                                                       : &module.structures[*decl.owner].generics;
+                    owner_deprecated =
+                        decl.owner_enumeration
+                            ? find_deprecation(module.enumerations[*decl.owner].annotations)
+                                  .has_value()
+                            : find_deprecation(module.structures[*decl.owner].annotations)
+                                  .has_value();
                 }
+                const DeprecatedSuppressGuard owner_dep(owner_deprecated);
                 auto resolved = [&] {
                     std::optional<TypeParameters> scope;
                     if (generics && !generics->empty()) {

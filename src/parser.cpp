@@ -1271,14 +1271,23 @@ class Parser {
         return value;
     }
     static std::string directive_name(const BuiltinAnnotation& a) {
+        if (a.space == "lint" && a.name == "deprecated") {
+            return "@deprecated";
+        }
         return "@" + a.space + "::" + a.name;
     }
     // H3.1a: `@ns::name[(arg)]` of a reserved non-target namespace against the registry.
     // One literal argument at most (every schema takes <= 1), so no nesting reaches here.
-    void builtin_annotation(const Token& start, const Token& space) {
-        need("::");
-        auto name = identifier();
-        BuiltinAnnotation a{space.text, name.text, std::nullopt, std::nullopt, start.span};
+    void builtin_annotation(const Token& start, const Token& space, bool bare_deprecated = false) {
+        BuiltinAnnotation a{bare_deprecated ? "lint" : space.text,
+                            bare_deprecated ? "deprecated" : std::string{}, std::nullopt,
+                            std::nullopt, start.span};
+        Token name = space;
+        if (!bare_deprecated) {
+            need("::");
+            name = identifier();
+            a.name = name.text;
+        }
         const auto* entry = annotations::find(a.space, a.name);
         if (!entry) {
             if (import_aliases.contains(space.text)) {
@@ -1298,6 +1307,78 @@ class Parser {
             }
         }
         a.span.end = name.span.end;
+        if (entry->argument == annotations::Argument::Deprecated) {
+            if (at("(")) {
+                mark(take(), SyntaxLayout::Tight);
+                if (!at(")")) {
+                    if (peek().kind == Token::Text) {
+                        a.text = decode_text(s, take());
+                        if (at(",")) {
+                            s.fail("E0802",
+                                   "@deprecated(\"...\") takes one reason string; for named "
+                                   "fields write `@deprecated(since = \"...\", note = \"...\")`",
+                                   peek().span);
+                        }
+                    } else {
+                        bool seen_since = false;
+                        bool seen_note = false;
+                        std::string since_val;
+                        std::string note_val;
+                        do {
+                            if (peek().kind != Token::Word) {
+                                s.fail("E0802",
+                                       "@deprecated takes a string literal or named fields "
+                                       "`since = \"...\", note = \"...\"`",
+                                       peek().span);
+                            }
+                            const auto key = take();
+                            if (key.text != "since" && key.text != "note") {
+                                s.fail("E0802",
+                                       "unknown @deprecated field '" + key.text +
+                                           "'; expected `since` or `note`",
+                                       key.span);
+                            }
+                            if (!eat("=")) {
+                                s.fail("E0802",
+                                       "@deprecated field '" + key.text + "' requires `= \"...\"`",
+                                       peek().span);
+                            }
+                            if (peek().kind != Token::Text) {
+                                s.fail("E0802",
+                                       "@deprecated '" + key.text + "' value must be a string "
+                                       "literal",
+                                       peek().span);
+                            }
+                            auto val = decode_text(s, take());
+                            if (key.text == "since") {
+                                if (seen_since) {
+                                    s.fail("E0802", "duplicate 'since' argument in @deprecated",
+                                           key.span);
+                                }
+                                seen_since = true;
+                                since_val = std::move(val);
+                            } else {
+                                if (seen_note) {
+                                    s.fail("E0802", "duplicate 'note' argument in @deprecated",
+                                           key.span);
+                                }
+                                seen_note = true;
+                                note_val = std::move(val);
+                            }
+                        } while (eat(",") && !at(")"));
+                        if (seen_since || seen_note) {
+                            a.text = seen_note ? std::move(note_val) : std::string{};
+                            if (seen_since) {
+                                a.more_texts.push_back(std::move(since_val));
+                            }
+                        }
+                    }
+                }
+                a.span.end = need(")").span.end;
+            }
+            builtins.push_back(std::move(a));
+            return;
+        }
         bool parenthesized = false;
         if (at("(")) {
             parenthesized = true;
@@ -1421,7 +1502,8 @@ class Parser {
             break;
         }
         case annotations::Argument::TargetValue:
-            break; // `@target` never reaches here
+        case annotations::Argument::Deprecated:
+            break; // handled before this switch
         case annotations::Argument::EmbedPath:
             s.fail("E0801",
                    directive_name(a) + " is an expression (`let data = " + directive_name(a) +
@@ -1655,6 +1737,41 @@ class Parser {
     // Whether the declaration after an `@` stack can take built-in directives: `[pub] struct`,
     // `[pub] let` / `var`. Any other kind refuses the stack before it parses (E0801).
     bool directive_attachable() const {
+        if (!builtins.empty() && std::ranges::all_of(builtins, [](const auto& a) {
+                return a.space == "lint" && a.name == "deprecated";
+            })) {
+            if (user_annotation_attachable()) {
+                return true;
+            }
+            size_t at_token = pos;
+            if (at_token < ts.size() && ts[at_token].text == "pub") {
+                ++at_token;
+                if (at_token + 2 < ts.size() && ts[at_token].text == "(" &&
+                    (ts[at_token + 1].text == "pkg" || ts[at_token + 1].text == "std") &&
+                    ts[at_token + 2].text == ")") {
+                    at_token += 3;
+                }
+            }
+            if (at_token >= ts.size()) {
+                return false;
+            }
+            if ((ts[at_token].text == "extern" || ts[at_token].text == "export") &&
+                at_token + 2 < ts.size() && parse_abi(ts[at_token + 1].text) &&
+                (ts[at_token + 2].text == "let" || ts[at_token + 2].text == "var" ||
+                 ts[at_token + 2].text == "fn" || ts[at_token + 2].text == "unsafe")) {
+                return true;
+            }
+            const auto& word = ts[at_token].text;
+            const bool c_decl =
+                word == "c" && at_token + 1 < ts.size() &&
+                (ts[at_token + 1].text == "struct" || ts[at_token + 1].text == "union" ||
+                 ts[at_token + 1].text == "enum" || ts[at_token + 1].text == "opaque");
+            const bool unsafe_iface = word == "unsafe" && at_token + 1 < ts.size() &&
+                                      ts[at_token + 1].text == "interface";
+            return word == "const" || word == "type" || word == "distinct" ||
+                   word == "interface" || word == "static" || word == "thread_local" ||
+                   word == "let" || word == "var" || c_decl || unsafe_iface;
+        }
         if (std::ranges::any_of(builtins, [](const auto& a) {
                 return a.space == "task" || a.space == "codegen";
             })) {
@@ -1749,7 +1866,8 @@ class Parser {
         if (raw.empty()) {
             return false;
         }
-        for (unsigned char c : raw) {
+        for (char raw_c : raw) {
+            const auto c = static_cast<unsigned char>(raw_c);
             if (c < 0x20 || c > 0x7E) {
                 return false;
             }
@@ -1832,6 +1950,10 @@ class Parser {
             auto start = ts[pos - 1];
             mark(start, SyntaxLayout::Prefix);
             auto space = identifier();
+            if (space.text == "deprecated" && !at("::")) {
+                builtin_annotation(start, space, true);
+                continue;
+            }
             // H5.3b: `@build::feature("x")` / `@build::profile("x")` / `@build::test` are
             // conditions; other `@build::` directives stay built-in annotations.
             const bool build_condition =
@@ -1839,12 +1961,12 @@ class Parser {
                 (ts[pos + 1].text == "feature" || ts[pos + 1].text == "profile" ||
                  ts[pos + 1].text == "test");
             if (space.text != "target" && !build_condition) {
-                // Reserve only these spellings. A user module named task may still define
+                // Reserve only these spellings. A user module named task/lint may still define
                 // annotations with other names.
                 if (annotations::reserved_namespace(space.text) ||
-                    (space.text == "task" && at("::") && pos + 1 < ts.size() &&
-                     (pos + 2 >= ts.size() || ts[pos + 2].text != "::") &&
-                     annotations::find("task", ts[pos + 1].text))) {
+                    ((space.text == "task" || space.text == "lint") && at("::") &&
+                     pos + 1 < ts.size() && (pos + 2 >= ts.size() || ts[pos + 2].text != "::") &&
+                     annotations::find(space.text, ts[pos + 1].text))) {
                     builtin_annotation(start, space);
                 } else {
                     user_annotation(start, space);
@@ -4867,13 +4989,17 @@ class Parser {
                     take();
                     f.const_fn = true;
                 } else if (eat("const")) {
+                    bool assoc_const = false;
                     auto name = identifier();
                     if (at(".")) {
                         // R4-11 (D1011): `const T.NAME: X = v;` = a conformance's associated
                         // constant, an ordinary constant named `T.NAME`.
                         take();
                         name.text += '.' + identifier().text;
+                        assoc_const = true;
                     }
+                    std::vector<BuiltinAnnotation> const_anns;
+                    attach_builtins(const_anns, assoc_const ? 0U : annotations::Constant);
                     expect(Pending::Kind::Constant, name.text);
                     need(":");
                     auto ty = type();
@@ -4905,6 +5031,7 @@ class Parser {
                     };
                     auto owner_args = owner_args_at();
                     if (at(".") || at("::")) {
+                        refuse_unattached();
                         // IS1 A1 (spec 20 `assoc_def`): `type T.Name = X;`,
                         // `type T.I<A>.Name = X;`, `type q::Sq.Name = X;`.
                         if (f.public_symbol) {
@@ -4946,6 +5073,8 @@ class Parser {
                         m.associated_definitions.push_back(std::move(definition));
                         continue;
                     }
+                    std::vector<BuiltinAnnotation> alias_anns;
+                    attach_builtins(alias_anns, annotations::TypeAlias);
                     expect(Pending::Kind::Alias, name.text);
                     auto generics = generic_params();
                     need("=");
@@ -5001,18 +5130,18 @@ class Parser {
                         // H5.4b: `@build::feature("d3d12") d3d12 { .. },` gates one variant;
                         // UA.1: user annotations may attach to variants too.
                         std::vector<TargetPredicate> variant_conditions;
+                        std::vector<BuiltinAnnotation> variant_builtins;
                         std::vector<UserAnnotation> variant_users;
                         const size_t variant_start = peek().span.start;
                         if (at("@")) {
                             variant_conditions = target_annotations();
-                            if (!builtins.empty()) {
-                                refuse_unattached();
-                            }
+                            attach_builtins(variant_builtins, annotations::Variant);
                             attach_user_annotations(variant_users);
                         }
                         auto name = identifier();
                         Variant variant{name.text, name.span, {}};
-                        if (!variant_conditions.empty() || !variant_users.empty()) {
+                        if (!variant_conditions.empty() || !variant_users.empty() ||
+                            !variant_builtins.empty()) {
                             variant.span.start = variant_start;
                             variant.target_conditions = std::move(variant_conditions);
                             variant.user_annotations = std::move(variant_users);
@@ -5071,7 +5200,7 @@ class Parser {
                     structure.module_name = m.name;
                     structure.public_symbol = f.public_symbol;
                     structure.target_conditions = std::move(f.target_conditions);
-                    attach_builtins(structure.annotations, 0); // no directive attaches (E0801)
+                    attach_builtins(structure.annotations, annotations::Distinct);
                     need(":");
                     const auto repr_start = peek().span.start;
                     auto repr = type();
@@ -5101,7 +5230,7 @@ class Parser {
                     structure.module_name = m.name;
                     structure.public_symbol = f.public_symbol;
                     structure.target_conditions = std::move(f.target_conditions);
-                    attach_builtins(structure.annotations, 0); // no directive attaches (E0801)
+                    attach_builtins(structure.annotations, annotations::Distinct);
                     if (c_opaque) {
                         structure.span.end = need(";").span.end;
                         m.structures.push_back(std::move(structure));

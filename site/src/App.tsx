@@ -7,6 +7,7 @@ import { ThemeProvider } from "./context/ThemeContext.tsx";
 import { DocsPage } from "./pages/DocsPage.tsx";
 import { ErrorsPage } from "./pages/ErrorsPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
+import { InstallPage } from "./pages/InstallPage.tsx";
 import { StdPage } from "./pages/StdPage.tsx";
 
 function Shell() {
@@ -37,6 +38,7 @@ function Shell() {
       <div className="flex-1">
         <Routes>
           <Route path="/" element={<HomePage onOpenSearch={() => setSearchOpen(true)} />} />
+          <Route path="/install" element={<InstallPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/docs/:slug" element={<DocsPage />} />
           <Route path="/std" element={<StdPage />} />

@@ -1,0 +1,261 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.5.0 or v0.5.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build & Package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: ubuntu-latest
+            target: linux-x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            raw="${{ inputs.version }}"
+          else
+            raw="${GITHUB_REF_NAME}"
+          fi
+          clean="${raw#v}"
+          echo "version=${clean}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${clean}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+
+      - name: Setup LLVM 23.1.1 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
+          if (!(Test-Path -LiteralPath $clang)) {
+            $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/LLVM-23.1.1-win64.exe'
+            $installer = Join-Path $env:RUNNER_TEMP 'LLVM-23.1.1-win64.exe'
+            Invoke-WebRequest -Uri $url -OutFile $installer
+            $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "LLVM installer failed with exit $($proc.ExitCode)" }
+          }
+          if (!(Test-Path -LiteralPath $clang)) { throw "clang++ missing at $clang" }
+
+      - name: Build, stage, and package (Windows x64)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$installPath) { throw 'Visual Studio C++ x64 tools not found' }
+          $vcvars = Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat'
+          $envLines = & $env:ComSpec /d /c ('"{0}" >nul && set' -f $vcvars)
+          if ($LASTEXITCODE -ne 0) { throw 'vcvars64.bat failed' }
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "Env:$($Matches[1])" -Value $Matches[2] }
+          }
+
+          $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
+          & cmake -S . -B build -G Ninja `
+            "-DCMAKE_BUILD_TYPE=Release" `
+            "-DCMAKE_CXX_COMPILER=$clang"
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
+
+          & cmake --build build --parallel --target agni agnic fmt-cx-tool crux-bins
+          if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
+
+          & python -I scripts/stage_vendors.py build --fetch
+          if ($LASTEXITCODE -ne 0) { throw 'stage_vendors.py failed' }
+
+          & python -I scripts/stage_install.py cmake build stage-verify
+          if ($LASTEXITCODE -ne 0) { throw 'stage_install.py verification failed' }
+
+          if (Test-Path stage) { Remove-Item -Recurse -Force stage }
+          & cmake --install build --prefix stage
+          if ($LASTEXITCODE -ne 0) { throw 'cmake --install failed' }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & python -I scripts/package_release.py `
+            --staged-dir stage `
+            --version '${{ steps.ver.outputs.version }}' `
+            --target '${{ matrix.target }}' `
+            --out-dir dist `
+            --stdlib-dir stdlib `
+            --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'package_release.py failed' }
+
+      - name: Install build dependencies (Linux x64)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils
+
+      - name: Setup LLVM 23.1.6, build, stage, and package (Linux x64)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_ver="23.1.6"
+          bundle="LLVM-${llvm_ver}-Linux-X64"
+          digest="59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
+          llvm_work="${RUNNER_TEMP}/llvm"
+          mkdir -p "$llvm_work"
+          pushd "$llvm_work" >/dev/null
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 600 --output "llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvm_ver}/${bundle}.tar.zst"
+          echo "${digest}  llvm.tar.zst" | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "${bundle}/bin/{clang,clang++,clang-23,ld.lld,lld}" \
+            "${bundle}/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj}" \
+            "${bundle}/lib/{libLLVM*.a,libPolly*.a,libclang.so*,clang/*}"
+          bin="${llvm_work}/${bundle}/bin"
+          lib="${llvm_work}/${bundle}/lib"
+          "${bin}/llvm-config" --link-static --libnames > components
+          read -r -a libraries < components
+          "${bin}/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
+            -Wl,--whole-archive "${libraries[@]/#/$lib/}" -Wl,--no-whole-archive \
+            -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "${lib}/libLLVM-23.so"
+          popd >/dev/null
+
+          export PATH="${bin}:${PATH}"
+          export CRUX_CLANG="${bin}/clang"
+          export CRUX_CXX="${bin}/clang++"
+          export CRUX_LLVM_VERSION="${llvm_ver}"
+          export CRUX_LLVM_AR="${bin}/llvm-ar"
+          export CRUX_LLVM_NM="${bin}/llvm-nm"
+
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="${CRUX_CXX}" \
+            -DCRUX_CLANG="${CRUX_CLANG}" \
+            -DCRUX_LLVM_VERSION="${llvm_ver}" \
+            -DCRUX_LLVM_AR="${CRUX_LLVM_AR}" \
+            -DCRUX_LLVM_NM="${CRUX_LLVM_NM}" \
+            -DCRUX_LLD="${bin}/ld.lld" \
+            -DCRUX_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
+            -DCRUX_LIBCLANG_LIBRARY="${lib}/libclang.so"
+
+          cmake --build build --parallel "$(nproc)" --target agni agnic fmt-cx-tool crux-bins
+          python3 -I scripts/stage_vendors.py build --fetch
+          python3 -I scripts/stage_install.py cmake build stage-verify
+
+          rm -rf stage
+          cmake --install build --prefix stage
+
+          mkdir -p dist
+          python3 -I scripts/package_release.py \
+            --staged-dir stage \
+            --version "${{ steps.ver.outputs.version }}" \
+            --target "${{ matrix.target }}" \
+            --out-dir dist \
+            --stdlib-dir stdlib \
+            --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
+
+      - name: Upload release archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/agni-*
+            dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve release tag
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            raw="${{ inputs.version }}"
+          else
+            raw="${GITHUB_REF_NAME}"
+          fi
+          clean="${raw#v}"
+          echo "version=${clean}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${clean}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS.txt and verify archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp artifacts/agni-* release-assets/
+          cat artifacts/SHA256SUMS-*.txt | sort -k2 > release-assets/SHA256SUMS.txt
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/agni-*
+            release-assets/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: willramanand/agni
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Agni ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/agni-*
+            release-assets/SHA256SUMS.txt

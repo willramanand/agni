@@ -145,6 +145,7 @@ Inside the package directory:
 | `crux fix [--dry-run]` | apply automatic fixes and migrations |
 | `crux symbolize EXE [LOG]` | resolve panic stack addresses to `function` at `file:line` |
 | `crux clean` | remove build artifacts under `.agni/build` / `.crux/build` |
+| `agni upgrade` (`agni self-update`) | check or install the latest Agni toolchain release |
 
 Use a local path or a Git dependency. The manifest reader rejects a
 `registry` field in a dependency table with `PKG0901`.
@@ -288,6 +289,27 @@ one file; `cruxc doc FILE --format json` prints the data the site is built from.
 `crux lsp` is a language server over stdio. The Zed and VS Code extensions in `editors/` start it for you.
 It gives diagnostics as you type, hover, go-to-definition, references, rename, completion, semantic
 highlighting, inlay hints, code actions and formatting.
+
+## `agni upgrade`
+
+`agni upgrade` (alias `agni self-update`) updates an installed Agni toolchain (`bin/agni`, `bin/agnic`,
+sibling tools, `stdlib/`, `lib/`, and `share/`) in place from GitHub Releases.
+
+```text
+agni upgrade [--check] [--version VER] [--force] [--repo OWNER/REPO] [--api-url URL]
+```
+
+- `--check`: query the latest (or `--version`) release without downloading or modifying files.
+- `--version VER`: install a specific release version such as `0.5.0` or `v0.5.0`.
+- `--force`: reinstall even if the target version matches the currently installed toolchain.
+- `--repo OWNER/REPO`: override the GitHub release repository (default: `willramanand/agni`).
+- `--api-url URL`: override the GitHub API base URL (or set `AGNI_UPGRADE_API_URL`, e.g. for local mirrors or mock testing).
+
+Before replacing any files, `agni upgrade` downloads `SHA256SUMS.txt` alongside the platform archive
+(`agni-<ver>-windows-x64.zip`, `agni-<ver>-linux-x64.tar.gz`, `agni-<ver>-macos-arm64.tar.gz`, or
+`agni-<ver>-macos-x64.tar.gz`) and verifies the archive's SHA-256 digest. On Windows, the running
+`agni.exe` is moved aside to `agni.exe.old` during replacement and cleaned up automatically on the next
+`agni` invocation.
 
 ## The `.crux/` directory
 

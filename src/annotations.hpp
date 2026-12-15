@@ -36,6 +36,9 @@ enum Target : unsigned {
     // Test declarations (`@test::tag(...)`, `@test::serial`).
     Test = 1U << 13,
     Interface = 1U << 14,
+    TypeAlias = 1U << 15,
+    Constant = 1U << 16,
+    Distinct = 1U << 17,
 };
 
 enum class Argument {
@@ -50,6 +53,7 @@ enum class Argument {
     FeatureList,        // `@codegen::target_feature("avx2", "fma")`: 1+ texts (H7.4, E0802)
     TargetList,         // `@meta::annotation("field", "struct")`: 1+ texts from `choices` (UA.1)
     TagList,            // `@test::tag("slow", "gpu")`: 1+ tag texts
+    Deprecated,         // `@deprecated`, `@deprecated("...")`, `@deprecated(since = "...", note = "...")`
 };
 
 struct Entry {
@@ -72,5 +76,14 @@ std::span<const Entry> entries();
 std::string capabilities_json();
 // Largest `align` / `packed` argument: LLVM's maximum alignment (representation limit, D-C55).
 constexpr std::uint64_t max_alignment = std::uint64_t{1} << 32U;
+
+struct DeprecationInfo {
+    std::string since;
+    std::string note;
+};
+
+std::string format_deprecation_message(std::string_view item_name, const DeprecationInfo& info);
+bool parse_leading_deprecation(std::string_view source_text, size_t start, size_t end,
+                               DeprecationInfo& out);
 
 } // namespace crux::annotations

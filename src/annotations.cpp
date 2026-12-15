@@ -2,6 +2,7 @@
 
 #include "lang_items.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace crux::annotations {
@@ -40,13 +41,16 @@ constexpr std::array<std::string_view, 5> hook_kinds = {"args", "ignore_sigpipe"
 // (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
 constexpr std::array<std::string_view, 2> scope_roles = {"entry", "spawn"};
 constexpr unsigned record = Struct | CStruct | CUnion;
+constexpr unsigned deprecated_targets = Function | CFunction | Struct | CStruct | CUnion | Distinct |
+                                      Enum | Variant | Interface | TypeAlias | Constant | Static |
+                                      Field | GpuField | CField;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align is effective on
 // struct since H3.1b, field + c struct since H3.1b2 (c union H3.1b3, static H4.3, D696), packed
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 33> table = {{
+constexpr std::array<Entry, 34> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"task",
@@ -177,6 +181,14 @@ constexpr std::array<Entry, 33> table = {{
     // Test filtering and concurrency metadata on `test "..."` declarations.
     {"test", "tag", Test, Argument::TagList, {}, "test declarations", Test},
     {"test", "serial", Test, Argument::None, {}, "test declarations", Test},
+    {"lint",
+     "deprecated",
+     deprecated_targets,
+     Argument::Deprecated,
+     {},
+     "fn, method, struct, enum, variant, interface, type alias, const, static, and field "
+     "declarations",
+     deprecated_targets},
 }};
 
 std::string_view argument_name(Argument argument) {
@@ -203,6 +215,8 @@ std::string_view argument_name(Argument argument) {
         return "target_list";
     case Argument::TagList:
         return "tag_texts";
+    case Argument::Deprecated:
+        return "deprecated";
     }
     return "none";
 }
@@ -261,6 +275,240 @@ std::string capabilities_json() {
     }
     out += ']';
     return out;
+}
+
+std::string format_deprecation_message(std::string_view item_name, const DeprecationInfo& info) {
+    std::string msg = "'";
+    msg += item_name;
+    msg += "' is deprecated";
+    if (!info.since.empty()) {
+        msg += " (since ";
+        msg += info.since;
+        msg += ')';
+    }
+    if (!info.note.empty()) {
+        msg += ": ";
+        msg += info.note;
+    }
+    return msg;
+}
+
+namespace {
+
+bool is_ident_start(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '_';
+}
+
+bool is_ident_char(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return is_ident_start(c) || (u >= '0' && u <= '9');
+}
+
+void skip_ws_comments(std::string_view text, size_t& pos, size_t end) {
+    while (pos < end) {
+        const char c = text[pos];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            ++pos;
+            continue;
+        }
+        if (c == '/' && pos + 1 < end && text[pos + 1] == '/') {
+            pos += 2;
+            while (pos < end && text[pos] != '\n') {
+                ++pos;
+            }
+            continue;
+        }
+        if (c == '/' && pos + 1 < end && text[pos + 1] == '*') {
+            pos += 2;
+            while (pos + 1 < end && !(text[pos] == '*' && text[pos + 1] == '/')) {
+                ++pos;
+            }
+            pos = (pos + 1 < end) ? pos + 2 : end;
+            continue;
+        }
+        break;
+    }
+}
+
+bool parse_string_lit(std::string_view text, size_t& pos, size_t end, std::string& out) {
+    if (pos >= end || text[pos] != '"') {
+        return false;
+    }
+    ++pos;
+    out.clear();
+    while (pos < end) {
+        const char c = text[pos++];
+        if (c == '"') {
+            return true;
+        }
+        if (c == '\\' && pos < end) {
+            const char esc = text[pos++];
+            switch (esc) {
+            case 'n':
+                out.push_back('\n');
+                break;
+            case 'r':
+                out.push_back('\r');
+                break;
+            case 't':
+                out.push_back('\t');
+                break;
+            case '0':
+                out.push_back('\0');
+                break;
+            case '\\':
+                out.push_back('\\');
+                break;
+            case '"':
+                out.push_back('"');
+                break;
+            default:
+                out.push_back(esc);
+                break;
+            }
+            continue;
+        }
+        out.push_back(c);
+    }
+    return false;
+}
+
+void skip_balanced(std::string_view text, size_t& pos, size_t end, char open_ch, char close_ch) {
+    if (pos >= end || text[pos] != open_ch) {
+        return;
+    }
+    int depth = 0;
+    while (pos < end) {
+        const char c = text[pos];
+        if (c == '"') {
+            std::string dummy;
+            (void)parse_string_lit(text, pos, end, dummy);
+            continue;
+        }
+        if (c == '/' && pos + 1 < end && (text[pos + 1] == '/' || text[pos + 1] == '*')) {
+            skip_ws_comments(text, pos, end);
+            continue;
+        }
+        if (c == open_ch) {
+            ++depth;
+        } else if (c == close_ch) {
+            --depth;
+            ++pos;
+            if (depth <= 0) {
+                return;
+            }
+            continue;
+        }
+        ++pos;
+    }
+}
+
+} // namespace
+
+bool parse_leading_deprecation(std::string_view source_text, size_t start, size_t end,
+                               DeprecationInfo& out) {
+    end = std::min(end, source_text.size());
+    if (start >= end) {
+        return false;
+    }
+    size_t pos = start;
+    while (true) {
+        skip_ws_comments(source_text, pos, end);
+        if (pos >= end || source_text[pos] != '@') {
+            return false;
+        }
+        ++pos;
+        skip_ws_comments(source_text, pos, end);
+        if (pos >= end || !is_ident_start(source_text[pos])) {
+            return false;
+        }
+        const size_t first_start = pos;
+        while (pos < end && is_ident_char(source_text[pos])) {
+            ++pos;
+        }
+        const std::string_view first = source_text.substr(first_start, pos - first_start);
+        skip_ws_comments(source_text, pos, end);
+
+        bool is_dep = false;
+        if (pos + 1 < end && source_text[pos] == ':' && source_text[pos + 1] == ':') {
+            pos += 2;
+            skip_ws_comments(source_text, pos, end);
+            const size_t second_start = pos;
+            while (pos < end && is_ident_char(source_text[pos])) {
+                ++pos;
+            }
+            const std::string_view second = source_text.substr(second_start, pos - second_start);
+            skip_ws_comments(source_text, pos, end);
+            const bool more_colons =
+                pos + 1 < end && source_text[pos] == ':' && source_text[pos + 1] == ':';
+            is_dep = !more_colons && first == "lint" && second == "deprecated";
+            while (pos + 1 < end && source_text[pos] == ':' && source_text[pos + 1] == ':') {
+                pos += 2;
+                skip_ws_comments(source_text, pos, end);
+                while (pos < end && is_ident_char(source_text[pos])) {
+                    ++pos;
+                }
+                skip_ws_comments(source_text, pos, end);
+            }
+        } else {
+            is_dep = (first == "deprecated");
+        }
+
+        if (!is_dep) {
+            if (pos < end && source_text[pos] == '(') {
+                skip_balanced(source_text, pos, end, '(', ')');
+                skip_ws_comments(source_text, pos, end);
+            }
+            if (pos < end && source_text[pos] == '{') {
+                skip_balanced(source_text, pos, end, '{', '}');
+            }
+            continue;
+        }
+
+        out = {};
+        if (pos < end && source_text[pos] == '(') {
+            ++pos;
+            skip_ws_comments(source_text, pos, end);
+            if (pos < end && source_text[pos] == '"') {
+                (void)parse_string_lit(source_text, pos, end, out.note);
+            } else {
+                while (pos < end && source_text[pos] != ')') {
+                    if (!is_ident_start(source_text[pos])) {
+                        break;
+                    }
+                    const size_t kstart = pos;
+                    while (pos < end && is_ident_char(source_text[pos])) {
+                        ++pos;
+                    }
+                    const std::string_view key = source_text.substr(kstart, pos - kstart);
+                    skip_ws_comments(source_text, pos, end);
+                    if (pos >= end || source_text[pos] != '=') {
+                        break;
+                    }
+                    ++pos;
+                    skip_ws_comments(source_text, pos, end);
+                    std::string val;
+                    if (!parse_string_lit(source_text, pos, end, val)) {
+                        break;
+                    }
+                    if (key == "since") {
+                        out.since = std::move(val);
+                    } else if (key == "note") {
+                        out.note = std::move(val);
+                    }
+                    skip_ws_comments(source_text, pos, end);
+                    if (pos < end && source_text[pos] == ',') {
+                        ++pos;
+                        skip_ws_comments(source_text, pos, end);
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        return true;
+    }
 }
 
 } // namespace crux::annotations

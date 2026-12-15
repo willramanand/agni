@@ -203,8 +203,38 @@ function extractImplList(header) {
     .filter(Boolean);
 }
 
-function extractBadges(sig, target) {
+function parseDeprecatedAnnotation(annotations) {
+  for (const ann of annotations) {
+    const m = /^@(?:lint::)?deprecated(?:\s*\(([\s\S]*)\))?\s*$/.exec(ann.trim());
+    if (!m) continue;
+    const rawArgs = (m[1] || "").trim();
+    if (!rawArgs) {
+      return {};
+    }
+    const info = {};
+    const sinceMatch = /\bsince\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(rawArgs);
+    if (sinceMatch) {
+      info.since = sinceMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    }
+    const noteMatch = /\b(?:note|reason|message)\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(rawArgs);
+    if (noteMatch) {
+      info.note = noteMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    } else if (!sinceMatch) {
+      const posMatch = /^"((?:[^"\\]|\\.)*)"$/.exec(rawArgs);
+      if (posMatch) {
+        info.note = posMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+      } else {
+        info.note = rawArgs;
+      }
+    }
+    return info;
+  }
+  return undefined;
+}
+
+function extractBadges(sig, target, deprecated) {
   const badges = [];
+  if (deprecated) badges.push("deprecated");
   if (/\bunsafe\b/.test(sig)) badges.push("unsafe");
   if (/\basync\b/.test(sig)) badges.push("async");
   if (/\bconst\s+fn\b/.test(sig) || /^pub\s+const\b/.test(sig)) badges.push("const");
@@ -222,6 +252,7 @@ function extractBadges(sig, target) {
 function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
   const members = [];
   let docBuf = [];
+  let pendingAnnotations = [];
   let braceDepth = 0;
   for (let i = openIdx + 1; i < closeIdx; i++) {
     const raw = lines[i];
@@ -235,15 +266,21 @@ function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
     }
     if (!trimmed) {
       docBuf = [];
+      pendingAnnotations = [];
       continue;
     }
     if (trimmed.startsWith("///")) {
       docBuf.push(raw);
       continue;
     }
-    if (trimmed.startsWith("//") || trimmed.startsWith("@")) {
+    if (trimmed.startsWith("//")) {
       continue;
     }
+    if (trimmed.startsWith("@")) {
+      pendingAnnotations.push(trimmed);
+      continue;
+    }
+    const deprecated = parseDeprecatedAnnotation(pendingAnnotations);
     if (kind === "struct") {
       if (trimmed.startsWith("pub ")) {
         const clean = trimmed.replace(/;$/, "").trim();
@@ -253,9 +290,11 @@ function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
           signature: clean,
           docs: formatDocComment(docBuf),
           line: i + 1,
+          ...(deprecated ? { deprecated } : {}),
         });
       }
       docBuf = [];
+      pendingAnnotations = [];
     } else if (kind === "enum") {
       if (/^[A-Za-z_][A-Za-z0-9_]*/.test(trimmed) && !trimmed.startsWith("}")) {
         let sigText = trimmed;
@@ -271,9 +310,11 @@ function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
           signature: sigText,
           docs: formatDocComment(docBuf),
           line: i + 1,
+          ...(deprecated ? { deprecated } : {}),
         });
       }
       docBuf = [];
+      pendingAnnotations = [];
     } else if (kind === "interface") {
       if (/^(?:unsafe\s+|async\s+|const\s+|gen\s+)*fn\s+/.test(trimmed) || /^type\s+/.test(trimmed)) {
         const sigRes = collectUntilBraceOrSemi(lines, i);
@@ -284,6 +325,7 @@ function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
           signature: sig,
           docs: formatDocComment(docBuf),
           line: i + 1,
+          ...(deprecated ? { deprecated } : {}),
         });
         if (sigRes.terminatedBy === "{") {
           i = collectBlockEnd(lines, sigRes.endIdx);
@@ -292,6 +334,7 @@ function parseStructOrEnumMembers(lines, openIdx, closeIdx, kind) {
         }
       }
       docBuf = [];
+      pendingAnnotations = [];
     }
   }
   return members;
@@ -422,6 +465,7 @@ function parseAgniFile(filePath) {
       const startLine = i + 1;
       const targetAnnot = pendingAnnotations.find((a) => a.startsWith("@target::"));
       const targetLabel = targetAnnot ? targetAnnot.replace(/^@target::/, "") : undefined;
+      const deprecated = parseDeprecatedAnnotation(pendingAnnotations);
       const docs = formatDocComment(docBuf);
       docBuf = [];
       pendingAnnotations = [];
@@ -449,8 +493,9 @@ function parseAgniFile(filePath) {
           signature: sig,
           docs,
           line: startLine,
-          badges: extractBadges(sig, targetLabel),
+          badges: extractBadges(sig, targetLabel, deprecated),
           target: targetLabel,
+          ...(deprecated ? { deprecated } : {}),
           impls,
           fields,
           methods: [],
@@ -480,8 +525,9 @@ function parseAgniFile(filePath) {
           signature: sig,
           docs,
           line: startLine,
-          badges: extractBadges(sig, targetLabel),
+          badges: extractBadges(sig, targetLabel, deprecated),
           target: targetLabel,
+          ...(deprecated ? { deprecated } : {}),
           impls,
           variants,
           methods: [],
@@ -510,15 +556,17 @@ function parseAgniFile(filePath) {
           signature: sig,
           docs,
           line: startLine,
-          badges: extractBadges(sig, targetLabel),
+          badges: extractBadges(sig, targetLabel, deprecated),
           target: targetLabel,
+          ...(deprecated ? { deprecated } : {}),
           methods: members.map((m) => ({
             name: m.name,
             owner: name,
             signature: m.signature,
             docs: m.docs,
             line: m.line,
-            badges: extractBadges(m.signature),
+            badges: extractBadges(m.signature, undefined, m.deprecated),
+            ...(m.deprecated ? { deprecated: m.deprecated } : {}),
           })),
         });
         continue;
@@ -537,7 +585,7 @@ function parseAgniFile(filePath) {
         const sigAfterFn = /\bfn\s+(.+)$/.exec(sig);
         const rawFnPath = extractFnPath(sigAfterFn ? sigAfterFn[1] : fnPrefix[1]);
         const split = splitMethodPath(rawFnPath);
-        const badges = extractBadges(sig, targetLabel);
+        const badges = extractBadges(sig, targetLabel, deprecated);
         if (split.owner) {
           methodsList.push({
             name: split.name,
@@ -548,6 +596,7 @@ function parseAgniFile(filePath) {
             line: startLine,
             badges,
             target: targetLabel,
+            ...(deprecated ? { deprecated } : {}),
           });
         } else {
           functions.push({
@@ -559,6 +608,7 @@ function parseAgniFile(filePath) {
             line: startLine,
             badges,
             target: targetLabel,
+            ...(deprecated ? { deprecated } : {}),
           });
         }
         continue;
@@ -578,8 +628,9 @@ function parseAgniFile(filePath) {
           signature: sig,
           docs,
           line: startLine,
-          badges: extractBadges(sig, targetLabel),
+          badges: extractBadges(sig, targetLabel, deprecated),
           target: targetLabel,
+          ...(deprecated ? { deprecated } : {}),
         });
         continue;
       }
@@ -598,8 +649,9 @@ function parseAgniFile(filePath) {
           signature: sig,
           docs,
           line: startLine,
-          badges: extractBadges(sig, targetLabel),
+          badges: extractBadges(sig, targetLabel, deprecated),
           target: targetLabel,
+          ...(deprecated ? { deprecated } : {}),
           methods: [],
         });
         continue;
@@ -779,11 +831,17 @@ for (const mod of modules) {
 const manifestTs = `// Auto-generated by scripts/gen-std-docs.mjs — do not edit manually.
 export type StdItemKind = "struct" | "enum" | "interface" | "fn" | "const" | "type";
 
+export interface StdDeprecatedInfo {
+  since?: string;
+  note?: string;
+}
+
 export interface StdFieldOrVariant {
   name: string;
   signature: string;
   docs: string;
   line: number;
+  deprecated?: StdDeprecatedInfo;
 }
 
 export interface StdMethod {
@@ -795,6 +853,7 @@ export interface StdMethod {
   line: number;
   badges: string[];
   target?: string;
+  deprecated?: StdDeprecatedInfo;
 }
 
 export interface StdItem {
@@ -806,6 +865,7 @@ export interface StdItem {
   line: number;
   badges: string[];
   target?: string;
+  deprecated?: StdDeprecatedInfo;
   impls?: string[];
   fields?: StdFieldOrVariant[];
   variants?: StdFieldOrVariant[];

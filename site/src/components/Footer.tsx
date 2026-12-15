@@ -24,6 +24,9 @@ export function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-5 text-xs text-text-secondary">
+          <Link to="/install" className="hover:text-text-primary transition">
+            Install
+          </Link>
           <Link to="/docs/01-tour" className="hover:text-text-primary transition">
             Language Tour
           </Link>

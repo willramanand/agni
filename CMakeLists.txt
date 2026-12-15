@@ -382,7 +382,7 @@ target_link_libraries(agnic PRIVATE crux_frontend crux_codegen crux_runtime)
 target_compile_options(agnic PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
-add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/format_main.cpp
+add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/upgrade.cpp src/format_main.cpp
   src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/features_completion.cpp src/lsp/features_format.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
@@ -1484,6 +1484,8 @@ if(BUILD_TESTING)
   set_tests_properties(g0-3-vendor-bindings PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME registry-cli COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_cli.py")
   set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME agni-upgrade COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_upgrade.py" "$<TARGET_FILE:agni>")
+  set_tests_properties(agni-upgrade PROPERTIES LABELS fast TIMEOUT 120)
   add_test(NAME p1-deferred-static-assert COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p1_deferred_static_assert.py"
     "$<TARGET_FILE:agnic>")
   set_tests_properties(p1-deferred-static-assert PROPERTIES LABELS fast TIMEOUT 300)

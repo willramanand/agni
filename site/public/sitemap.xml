@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://agnilang.org/</loc><lastmod>2026-12-15</lastmod></url>
+  <url><loc>https://agnilang.org/install</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/docs</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/docs/01-tour</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/docs/02-toolchain</loc><lastmod>2026-12-15</lastmod></url>
@@ -464,6 +465,7 @@
   <url><loc>https://agnilang.org/errors/W0934</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/errors/W0935</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/errors/W0936</loc><lastmod>2026-12-15</lastmod></url>
+  <url><loc>https://agnilang.org/errors/W0937</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/errors/W0700</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/errors/E0700</loc><lastmod>2026-12-15</lastmod></url>
   <url><loc>https://agnilang.org/errors/W0701</loc><lastmod>2026-12-15</lastmod></url>

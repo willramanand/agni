@@ -6,6 +6,7 @@ import {
   loadStdModule,
   loadStdSymbols,
   normalizeStdSlug,
+  type StdDeprecatedInfo,
   type StdFieldOrVariant,
   type StdItem,
   type StdMethod,
@@ -78,6 +79,8 @@ const FEATURED_SLUGS = [
 
 function badgeStyle(badge: string): string {
   switch (badge) {
+    case "deprecated":
+      return "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold";
     case "unsafe":
       return "border-red-500/40 bg-red-500/10 text-red-400";
     case "fails":
@@ -95,6 +98,31 @@ function badgeStyle(badge: string): string {
     default:
       return "border-border-subtle bg-surface-muted text-text-secondary";
   }
+}
+
+function DeprecatedBadge({ info }: { info?: StdDeprecatedInfo }) {
+  if (!info) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+      title={info.note || "Deprecated"}
+    >
+      <span>Deprecated</span>
+      {info.since ? <span className="opacity-80">since {info.since}</span> : null}
+    </span>
+  );
+}
+
+function DeprecatedCallout({ info }: { info?: StdDeprecatedInfo }) {
+  if (!info || (!info.since && !info.note)) return null;
+  return (
+    <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+      <span className="shrink-0 font-mono font-semibold uppercase tracking-wide text-[10px] pt-0.5 text-amber-700 dark:text-amber-300">
+        Deprecated{info.since ? ` (${info.since})` : ""}:
+      </span>
+      <span className="leading-relaxed">{info.note || "This item is deprecated."}</span>
+    </div>
+  );
 }
 
 function kindBadgeLabel(kind: StdItem["kind"]): string {
@@ -119,16 +147,17 @@ function kindColor(kind: StdItem["kind"] | "method"): string {
   }
 }
 
-function BadgeRow({ badges }: { badges: string[] }) {
-  if (!badges.length) return null;
+function BadgeRow({ badges, hasDeprecated }: { badges: string[]; hasDeprecated?: boolean }) {
+  const filtered = hasDeprecated ? badges.filter((b) => b !== "deprecated") : badges;
+  if (!filtered.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {badges.map((b) => (
+      {filtered.map((b) => (
         <span
           key={b}
           className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${badgeStyle(b)}`}
         >
-          {b}
+          {b === "deprecated" ? "Deprecated" : b}
         </span>
       ))}
     </div>
@@ -180,11 +209,15 @@ function MemberRows({
             className="rounded-lg border border-border-subtle/60 bg-surface px-3 py-2"
           >
             <div className="flex items-start justify-between gap-2">
-              <code className="font-mono text-xs text-text-primary break-all">
-                {highlightCode(m.signature, "agni")}
-              </code>
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <code className={`font-mono text-xs break-all ${m.deprecated ? "text-text-secondary line-through decoration-amber-500/60" : "text-text-primary"}`}>
+                  {highlightCode(m.signature, "agni")}
+                </code>
+                <DeprecatedBadge info={m.deprecated} />
+              </div>
               <SourceLink relPath={relPath} line={m.line} />
             </div>
+            <DeprecatedCallout info={m.deprecated} />
             {m.docs ? (
               <div className="mt-1.5 text-xs text-text-secondary">
                 <DocMarkdown content={m.docs} />
@@ -225,7 +258,9 @@ function MethodRows({
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <a
                   href={`#${prefixId}.${m.name}`}
-                  className="font-mono text-sm font-semibold text-text-primary hover:text-agni-orange transition"
+                  className={`font-mono text-sm font-semibold hover:text-agni-orange transition ${
+                    m.deprecated ? "text-text-secondary line-through decoration-amber-500/60" : "text-text-primary"
+                  }`}
                 >
                   {m.name}
                 </a>
@@ -234,11 +269,13 @@ function MethodRows({
                     impl {m.interfaceName}
                   </span>
                 ) : null}
-                <BadgeRow badges={m.badges} />
+                <DeprecatedBadge info={m.deprecated} />
+                <BadgeRow badges={m.badges} hasDeprecated={Boolean(m.deprecated)} />
               </div>
               <SourceLink relPath={relPath} line={m.line} />
             </div>
             <SignatureBlock code={m.signature} />
+            <DeprecatedCallout info={m.deprecated} />
             {m.docs ? (
               <div className="mt-2.5 text-sm">
                 <DocMarkdown content={m.docs} />
@@ -266,16 +303,21 @@ function ItemCard({ item, relPath }: { item: StdItem; relPath: string }) {
           </span>
           <a
             href={`#${item.id}`}
-            className="font-display text-lg font-bold text-text-primary hover:text-agni-orange transition"
+            className={`font-display text-lg font-bold hover:text-agni-orange transition ${
+              item.deprecated ? "text-text-secondary line-through decoration-amber-500/60" : "text-text-primary"
+            }`}
           >
             {item.name}
           </a>
-          <BadgeRow badges={item.badges} />
+          <DeprecatedBadge info={item.deprecated} />
+          <BadgeRow badges={item.badges} hasDeprecated={Boolean(item.deprecated)} />
         </div>
         <SourceLink relPath={relPath} line={item.line} />
       </div>
 
       <SignatureBlock code={item.signature} />
+
+      <DeprecatedCallout info={item.deprecated} />
 
       {item.impls && item.impls.length > 0 ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">

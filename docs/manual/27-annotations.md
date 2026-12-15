@@ -298,6 +298,64 @@ fn main(): i32 {
 }
 ```
 
+## Deprecation (`@deprecated`)
+
+Mark functions, methods (`fn T.m`), structs, enums, enum variants, interfaces, type aliases, constants, statics, and struct fields as deprecated with `@deprecated` (canonical) or `@lint::deprecated`. The compiler and language server emit warning `W0937` at every use site (and attach LSP `Deprecated` strikethrough tags in editors).
+
+Three argument forms are supported:
+
+- `@deprecated` — bare marker (`'name' is deprecated`)
+- `@deprecated("reason")` — positional replacement message (`'name' is deprecated: reason`)
+- `@deprecated(since = "0.5.0", note = "use new_fn")` — named `since` and/or `note` metadata (`'name' is deprecated (since 0.5.0): use new_fn`)
+
+References inside a deprecated declaration's own body or signature do not emit `W0937`, and individual use sites can opt out with `// agni:allow(W0937)`:
+
+```crux run expect-exit=0
+module manual::deprecation_forms;
+
+@deprecated("use new_add instead")
+fn old_add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+@deprecated(since = "0.5.0", note = "use ConfigV2")
+pub struct OldConfig {
+    @deprecated(note = "use timeout_ms")
+    pub timeout: i32;
+    pub timeout_ms: i32;
+}
+
+@deprecated
+const LEGACY_LIMIT: i32 = 16;
+
+fn main(): i32 {
+    // agni:allow(W0937)
+    let cfg = OldConfig { timeout: 1, timeout_ms: 1000 };
+    // agni:allow(W0937)
+    let sum = old_add(cfg.timeout_ms, LEGACY_LIMIT);
+    if (sum != 1016) {
+        return 1;
+    }
+    return 0;
+}
+```
+
+```crux compile
+module manual::deprecation_allow;
+
+@deprecated(since = "0.5.0", note = "use v2")
+fn v1(): i32 {
+    return v1(); // self-recursion does not warn
+}
+
+fn caller(): i32 {
+    // agni:allow(W0937)
+    return v1();
+}
+
+fn main() {}
+```
+
 ## Common diagnostics
 
 Compiler annotations have their own rules. For example, the built-in
