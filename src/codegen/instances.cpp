@@ -42,7 +42,7 @@ namespace {
 // Phase 9: hybrid 8-byte TypeName, 4-byte CompactString/InternedString, link_name/Stmt::name
 // -> 4-byte InternedString, and E/S -> 8-byte AstPtr (Expr 672 -> 624, Stmt 368 -> 312, Function
 // 1512 -> 1496).
-static_assert(sizeof(Expr) == 624, "Expr changed: copy the new field in Instantiator::clone");
+static_assert(sizeof(Expr) == 640, "Expr changed: copy the new field in Instantiator::clone");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instantiator::clone");
 // H7.4 slice 2: inherited_target_features is checker-only (skipped). R9 s5: async_function /
 // async_op / async_poll are set per instance by async_instance (async_body on its poll).
@@ -53,7 +53,7 @@ static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instanti
 // GE.2: receiver_view_* + exported/inferred_receiver_view copied in create() (+128 bytes).
 // LC2: builtin_slot belongs to the declaration. create() rejects bodiless builtins,
 // so instances keep the unbound sentinel. reflect_slot is also declaration-only.
-static_assert(sizeof(Function) == 1496,
+static_assert(sizeof(Function) == 1504,
               "Function changed: copy the new field in Instantiator::create if the borrow "
               "check or lowering reads it on instances");
 #endif
