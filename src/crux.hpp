@@ -2679,7 +2679,6 @@ struct Enumeration {
     std::string name, module_name;
     Type type;
     Span span;
-    bool public_symbol = false;
     OptionalType repr_type = std::nullopt;
     Span repr_span = {};
     bool has_backing_int() const {
@@ -2695,41 +2694,42 @@ struct Enumeration {
     const Enumeration* instance_of = nullptr;
     std::vector<Type> instance_args = {};
     size_t instance_depth = 0; // D481: as Structure
-    // Made while a check phase visited units[0] (Program::checking_unit), for a use in it, or
-    // outside any phase: forget_root_checking drops root-only instances (when !non_root_used).
-    bool root_made = false;
-    bool non_root_used = false;
     // c5 slice 7 (D486): `drop fn Opt(self: &mut Self)`; instances keep it on the template.
     Function* destructor = nullptr;
     bool has_destructor() const {
         return destructor || (instance_of && instance_of->destructor);
     }
     std::vector<TargetPredicate> target_conditions = {};
-    // R4-13 (D948, spec 6): `ref enum`: payloads may borrow, storage limited as a ref struct.
-    bool ref_enum = false;
-    // R4-13 (spec 9 Linear): `linear [ref] enum`: every value must be consumed (E0208).
-    bool linear = false;
-    bool poisoned = false;    // failed to check; uses abort silently (D201)
-    bool placeholder = false; // failed to parse; kept by name, poisoned (R3b.2, D227)
+    Span doc = {}; // `///` block directly above (doc::attach_doc_comments); empty = none
+    Span not_share_span = {}, not_transfer_span = {}, not_reload_safe_span = {}, not_copy_span = {};
+    Span promised_copy_span = {}, promised_plain_span = {};
+    std::vector<uint8_t> share_needs = {}, transfer_needs = {}, reload_safe_needs = {};
+    std::vector<uint8_t> copy_needs = {}, plain_needs = {};
+    CapFormulas cap_formulas = {};
     // Result shapes only (Program::result_shapes; D242). `import_phase`:
     // the earliest check phase (Program::phase_*) in which a unit other than units[0] resolved
     // it; a root-created shape with one survives a root recheck, marked `reclaim` by
     // forget_root_checking until the new root resolves it. `root_seen`: the recheck's root
     // resolved it (its first resolution decides who a full check would create it with).
     int import_phase = 5; // Program::phase_never
+    bool public_symbol = false;
+    // Made while a check phase visited units[0] (Program::checking_unit), for a use in it, or
+    // outside any phase: forget_root_checking drops root-only instances (when !non_root_used).
+    bool root_made = false;
+    bool non_root_used = false;
+    // R4-13 (D948, spec 6): `ref enum`: payloads may borrow, storage limited as a ref struct.
+    bool ref_enum = false;
+    // R4-13 (spec 9 Linear): `linear [ref] enum`: every value must be consumed (E0208).
+    bool linear = false;
+    bool poisoned = false;    // failed to check; uses abort silently (D201)
+    bool placeholder = false; // failed to parse; kept by name, poisoned (R3b.2, D227)
     bool reclaim = false;
     bool root_seen = false;
     bool post_check_only = false; // Created post-check by partition()'s instance_result_shape
-    Span doc = {}; // `///` block directly above (doc::attach_doc_comments); empty = none
     // H4.1: as Structure (`enum E impl unsafe Share { .. }`); H4.1b conditions too.
     bool unsafe_share = false, unsafe_transfer = false, unsafe_reload_safe = false;
     bool not_share = false, not_transfer = false, not_reload_safe = false, not_copy = false;
-    Span not_share_span = {}, not_transfer_span = {}, not_reload_safe_span = {}, not_copy_span = {};
     bool promised_copy = false, promised_plain = false;
-    Span promised_copy_span = {}, promised_plain_span = {};
-    std::vector<uint8_t> share_needs = {}, transfer_needs = {}, reload_safe_needs = {};
-    std::vector<uint8_t> copy_needs = {}, plain_needs = {};
-    CapFormulas cap_formulas = {};
     bool snapshot_hydrated = false;
 };
 // H4.1b: the markers a conditional override or promise needs of one type argument.
