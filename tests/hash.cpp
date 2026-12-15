@@ -918,7 +918,7 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     const auto hex = [](unsigned char i) { return to_hex(test_key(i)); };
     const std::string head =
         "context " + hex(1) + "\noutput 3:abc\ncgus " + hex(2) + " 1\nexe " + hex(3) + '\n';
-    const std::string file = "file " + hex(4) + " 5 7:main.agni\n";
+    const std::string file = "file " + hex(4) + " 5 9:main.agni\n";
     std::string upper = hex(4);
     upper[0] = 'A';
     const std::vector<std::pair<std::string, std::string>> grammar{
@@ -927,13 +927,13 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"end twice", head + file + "end\nend\n"},
         {"field longer than the rest", head + "file " + hex(4) + " 5 999:main.agni\nend\n"},
         {"field shorter than its bytes", head + "file " + hex(4) + " 5 6:main.agni\nend\n"},
-        {"leading zero size", head + "file " + hex(4) + " 05 7:main.agni\nend\n"},
-        {"negative size", head + "file " + hex(4) + " -5 7:main.agni\nend\n"},
+        {"leading zero size", head + "file " + hex(4) + " 05 9:main.agni\nend\n"},
+        {"negative size", head + "file " + hex(4) + " -5 9:main.agni\nend\n"},
         {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(object_size_limit + 1) +
-                               " 7:main.agni\nend\n"},
+                               " 9:main.agni\nend\n"},
         {"field length over 2^40",
          head + "file " + hex(4) + " 5 " + std::to_string(object_size_limit + 1) + ":x\nend\n"},
-        {"upper-case hex", head + "file " + upper + " 5 7:main.agni\nend\n"},
+        {"upper-case hex", head + "file " + upper + " 5 9:main.agni\nend\n"},
         {"cgu count over the entry limit", "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) +
                                                ' ' + std::to_string(manifest_entry_limit + 1) +
                                                "\nexe " + hex(3) + '\n' + file + "end\n"},
@@ -941,7 +941,7 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"file after probe", head + file + "probe e 1:a 0: 1:0\n" + file + "end\n"},
         {"unknown probe kind", head + file + "probe z 1:a 0: 1:0\nend\n"},
         {"probe missing field", head + file + "probe e 1:a 0:\nend\n"},
-        {"carriage return", head + "file " + hex(4) + " 5 7:main.agni\r\nend\n"},
+        {"carriage return", head + "file " + hex(4) + " 5 9:main.agni\r\nend\n"},
         {"unknown record", head + file + "obj 1:a\nend\n"},
         {"missing exe",
          "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) + " 1\n" + file + "end\n"},

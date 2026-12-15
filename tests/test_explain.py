@@ -82,8 +82,9 @@ class ExplainTests(unittest.TestCase):
                          ("Borrowing and `from`", "Loans end at the last use", "loans-end-at-the-last-use"))
         self.assertEqual(gen.chapter_info(manual, "03-types.md", "E0004"),
                          ("Types and numeric checks", "`bool` and comparisons", "bool-and-comparisons"))
-        # Linked from the index but not shown under a `##` section: no section, no anchor.
-        self.assertEqual(gen.chapter_info(manual, "02-toolchain.md", "E0005"), ("The toolchain", "", ""))
+        # Linked from the index and shown under `## Watch-outs` in 02-toolchain.md.
+        self.assertEqual(gen.chapter_info(manual, "02-toolchain.md", "E0005"),
+                         ("The toolchain", "Watch-outs", "watch-outs"))
 
     def test_generated_index_is_in_sync(self):
         result = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "gen_diagnostic_index.py"),
