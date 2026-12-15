@@ -31,7 +31,7 @@ jobs:
         include:
           - os: windows-latest
             target: windows-x64
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: linux-x64
 
     steps:
@@ -139,7 +139,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils
+          sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils libxml2
 
       - name: Setup LLVM 23.1.6, build, stage, and package (Linux x64)
         if: runner.os == 'Linux'
