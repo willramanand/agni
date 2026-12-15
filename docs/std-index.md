@@ -100,16 +100,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::core` (18 items, `stdlib/std/http/core.agni`)
 - `std::http::core::h1` (23 items, `stdlib/std/http/core/h1.agni`)
 - `std::http::core::h2` (26 items, `stdlib/std/http/core/h2.agni`)
-- `std::http::core::ws` (14 items, `stdlib/std/http/core/ws.agni`)
+- `std::http::core::ws` (16 items, `stdlib/std/http/core/ws.agni`)
 - `std::http::events` (6 items, `stdlib/std/http/events.agni`)
 - `std::http::h2` (4 items, `stdlib/std/http/h2.agni`)
 - `std::http::message` (52 items, `stdlib/std/http/message.agni`)
 - `std::http::multipart` (17 items, `stdlib/std/http/multipart.agni`)
 - `std::http::parser` (6 items, `stdlib/std/http/parser.agni`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.agni`)
-- `std::http::server` (80 items, `stdlib/std/http/server.agni`)
+- `std::http::server` (97 items, `stdlib/std/http/server.agni`)
 - `std::http::types` (56 items, `stdlib/std/http/types.agni`)
-- `std::http::websocket` (33 items, `stdlib/std/http/websocket.agni`)
+- `std::http::websocket` (36 items, `stdlib/std/http/websocket.agni`)
 - `std::http::websocket::client` (15 items, `stdlib/std/http/websocket/client.agni`)
 - `std::http::websocket::conn` (14 items, `stdlib/std/http/websocket/conn.agni`)
 - `std::http::websocket::error` (20 items, `stdlib/std/http/websocket/error.agni`)
@@ -2949,6 +2949,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WsConnCore.is_close_sent` | fn | `pub fn WsConnCore.is_close_sent(self: &Self): bool` | True once a wire Close frame has been encoded via `encode_close`. |
 | `WsConnCore.is_close_received` | fn | `pub fn WsConnCore.is_close_received(self: &Self): bool` | True once an incoming Close frame has been decoded via `poll_event`. |
 | `WsConnCore.buffered_bytes` | fn | `pub fn WsConnCore.buffered_bytes(self: &Self): usize` | Number of buffered unparsed wire bytes currently inside `WsConnCore`. |
+| `WsConnCore.in_fragment` | fn | `pub fn WsConnCore.in_fragment(self: &Self): bool` | True when a non-FIN data fragment has been received and a continuation frame is still pending. |
+| `WsConnCore.abort_fragment` | fn | `pub fn WsConnCore.abort_fragment(self: &mut Self)` | Aborts any in-progress fragmented message, releases buffered partial fragment and wire bytes, and marks the inbound parser failed-closed so subsequent `poll_event()` calls cannot misparse orphaned... |
 | `WsConnCore.feed` | fn | `pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>)` | Appends incoming wire bytes for incremental frame decoding. |
 | `WsConnCore.poll_event` | fn | `pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError` | Attempts to decode one complete WebSocket control frame or reassembled message from fed bytes. |
 | `WsConnCore.encode_text` | fn | `pub fn WsConnCore.encode_text(self: &Self, dst: &mut ArrayList<u8>, text: StringView, mask_key: u8[4] ) fails WsError` | Encodes a complete UTF-8 text frame into `dst`. |
@@ -3092,8 +3094,25 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `DEFAULT_WS_MAX_SEND_BUFFER_BYTES:` | const | `pub const DEFAULT_WS_MAX_SEND_BUFFER_BYTES: usize = 1048576` | Default per-connection outbound WebSocket send buffer cap (1 MiB). |
 | `error_response_for_http` | fn | `pub fn error_response_for_http(e: &HttpError): Response` | Maps a request-parse `HttpError` to the HTTP problem response the server sends before closing: `431` (header too large), `413` (body too large), `408` (timeout), `415`, else `400`. |
+| `AsyncWsSender` | struct | `pub struct AsyncWsSender` | Thread-safe, cloneable outbound WebSocket sender handle (`Share + Transfer`). |
+| `AsyncWsSender.clone` | fn | `pub fn AsyncWsSender.clone(self: &Self): Self` | Returns another `AsyncWsSender` handle targeting the same `AsyncWebSocket`. |
+| `AsyncWsSender.is_closed` | fn | `pub fn AsyncWsSender.is_closed(self: &Self): bool` | Returns `true` if the underlying WebSocket session is closed or a Close frame is queued. |
+| `AsyncWsSender.buffered_bytes` | fn | `pub fn AsyncWsSender.buffered_bytes(self: &Self): usize` | Returns the number of queued + in-flight outbound wire bytes currently buffered. |
+| `AsyncWsSender.max_send_buffer_bytes` | fn | `pub fn AsyncWsSender.max_send_buffer_bytes(self: &Self): usize` | Returns the configured outbound send buffer cap in bytes (`0` means unbounded). |
+| `AsyncWsSender.send` | fn | `pub fn AsyncWsSender.send(self: &Self, msg: Message) fails WsError` | Enqueues a text or binary `Message` for transmission and wakes the owning shard immediately. |
+| `AsyncWsSender.send_text` | fn | `pub fn AsyncWsSender.send_text(self: &Self, text: StringView) fails WsError` | Enqueues a UTF-8 text message for transmission and wakes the owning shard immediately. |
+| `AsyncWsSender.send_binary` | fn | `pub fn AsyncWsSender.send_binary(self: &Self, data: Slice<u8>) fails WsError` | Enqueues a binary message for transmission and wakes the owning shard immediately. |
+| `AsyncWsSender.ping` | fn | `pub fn AsyncWsSender.ping(self: &Self, payload: Slice<u8>) fails WsError` | Enqueues a WebSocket Ping control frame (`<= 125` bytes) and wakes the owning shard immediately. |
+| `AsyncWsSender.close` | fn | `pub fn AsyncWsSender.close(self: &Self, code: u16, reason: StringView) fails WsError` | Enqueues an RFC 6455 Close frame and wakes the owning shard to flush and close the session. |
 | `AsyncWebSocket` | struct | `pub struct AsyncWebSocket impl not Transfer, not Share` | Asynchronous bidirectional RFC 6455 / RFC 8441 WebSocket connection returned by `await ex.upgrade_ws(cfg)`. |
+| `AsyncWebSocket.sender` | fn | `pub fn AsyncWebSocket.sender(self: &Self): AsyncWsSender` | Returns a cloneable, thread-safe `AsyncWsSender` (`Share + Transfer`) bound to this session. |
+| `AsyncWebSocket.split` | fn | `pub fn AsyncWebSocket.split(self: Self): (AsyncWebSocket, AsyncWsSender)` | Splits this `AsyncWebSocket` into `(ws, sender)` where `sender` is `Share + Transfer`. |
+| `AsyncWebSocket.set_max_send_buffer_bytes` | fn | `pub fn AsyncWebSocket.set_max_send_buffer_bytes(self: &mut Self, max_bytes: usize)` | Sets the maximum outbound send buffer size in bytes (`0` disables the cap). |
+| `AsyncWebSocket.with_max_send_buffer_bytes` | fn | `pub fn AsyncWebSocket.with_max_send_buffer_bytes(self: Self, max_bytes: usize): Self` | Builder-style helper setting `max_send_buffer_bytes` and returning `self`. |
+| `AsyncWebSocket.max_send_buffer_bytes` | fn | `pub fn AsyncWebSocket.max_send_buffer_bytes(self: &Self): usize` | Returns the configured outbound send buffer cap in bytes (`0` means unbounded). |
+| `AsyncWebSocket.buffered_tx_bytes` | fn | `pub fn AsyncWebSocket.buffered_tx_bytes(self: &Self): usize` | Returns the number of queued + in-flight outbound wire bytes currently buffered. |
 | `AsyncWebSocket.subprotocol` | fn | `pub fn AsyncWebSocket.subprotocol(self: &Self): StringView?` | Returns the negotiated `Sec-WebSocket-Protocol` subprotocol, or `null` if none. |
 | `AsyncWebSocket.is_closed` | fn | `pub fn AsyncWebSocket.is_closed(self: &Self): bool` | Returns `true` if a Close frame has been sent or received on this WebSocket. |
 | `AsyncWebSocket.received_close` | fn | `pub fn AsyncWebSocket.received_close(self: &Self): (&CloseFrame)?` | Returns the peer's Close frame payload if one was received, or `null`. |
@@ -3238,6 +3257,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `AsyncWebSocket` | re-export | `pub import std::http::server::AsyncWebSocket` |  |
+| `AsyncWsSender` | re-export | `pub import std::http::server::AsyncWsSender` |  |
+| `DEFAULT_WS_MAX_SEND_BUFFER_BYTES` | re-export | `pub import std::http::server::DEFAULT_WS_MAX_SEND_BUFFER_BYTES` |  |
 | `WsClientConfig` | re-export | `pub import std::http::websocket::client::WsClientConfig` |  |
 | `connect` | re-export | `pub import std::http::websocket::client::connect` |  |
 | `connect_with` | re-export | `pub import std::http::websocket::client::connect_with` |  |
