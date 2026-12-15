@@ -284,9 +284,13 @@ struct TempDirGuard {
         fail("PKG0002", "cannot allocate temporary directory under " + parent.string());
     }
     ~TempDirGuard() {
-        if (!dir.empty()) {
-            std::error_code ec;
-            fs::remove_all(dir, ec);
+        try {
+            if (!dir.empty()) {
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+            }
+        } catch (...) {
+            return;
         }
     }
     TempDirGuard(const TempDirGuard&) = delete;
@@ -408,7 +412,12 @@ DownloadResponse http_get_to_file(const std::string& url, const fs::path& out_pa
     cfg += "output = " + escape_curl_cfg(out_path.string()) + "\n";
     cfg += "write-out = \"%{http_code}\"\n";
     for (const auto& [k, v] : headers) {
-        cfg += "header = " + escape_curl_cfg(k + ": " + v) + "\n";
+        std::string hdr_line = k;
+        hdr_line += ": ";
+        hdr_line += v;
+        cfg += "header = ";
+        cfg += escape_curl_cfg(hdr_line);
+        cfg += '\n';
     }
 
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
@@ -486,7 +495,9 @@ std::string body_error_hint(const fs::path& body_path) {
                 return shown(*e);
             }
         }
-    } catch (...) {}
+    } catch (const std::exception&) {
+        return shown(text);
+    }
     return shown(text);
 }
 
@@ -874,23 +885,28 @@ void replace_dir_atomic(const fs::path& src_dir, const fs::path& dst_dir) {
 }
 
 void remove_stale_old_files_in(const fs::path& dir) noexcept {
-    std::error_code ec;
-    if (dir.empty() || !fs::is_directory(dir, ec)) {
+    try {
+        std::error_code ec;
+        if (dir.empty() || !fs::is_directory(dir, ec)) {
+            return;
+        }
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (ec) {
+                break;
+            }
+            const std::string name = entry.path().filename().string();
+            const bool is_old_file =
+                name.ends_with(".old") || name.find(".old.") != std::string::npos;
+            if (!is_old_file) {
+                continue;
+            }
+            const auto st = fs::symlink_status(entry.path(), ec);
+            if (!ec && st.type() == fs::file_type::regular) {
+                fs::remove(entry.path(), ec);
+            }
+        }
+    } catch (...) {
         return;
-    }
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (ec) {
-            break;
-        }
-        const std::string name = entry.path().filename().string();
-        const bool is_old_file = name.ends_with(".old") || name.find(".old.") != std::string::npos;
-        if (!is_old_file) {
-            continue;
-        }
-        const auto st = fs::symlink_status(entry.path(), ec);
-        if (!ec && st.type() == fs::file_type::regular) {
-            fs::remove(entry.path(), ec);
-        }
     }
 }
 
@@ -900,7 +916,9 @@ void cleanup_stale_upgrade_files() noexcept {
     try {
         const fs::path self_exe = crux::executable_path();
         remove_stale_old_files_in(self_exe.parent_path());
-    } catch (...) {}
+    } catch (...) {
+        return;
+    }
 }
 
 UpgradeResult run_upgrade(const UpgradeOptions& options) {
@@ -945,7 +963,7 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     const fs::path self_exe = crux::executable_path();
     const fs::path exe_dir = self_exe.parent_path();
     const bool has_bin_dir = ascii_lower(exe_dir.filename().string()) == "bin";
-    const fs::path bin_dir = exe_dir;
+    const fs::path& bin_dir = exe_dir;
     const fs::path install_root = has_bin_dir ? exe_dir.parent_path() : exe_dir;
 
     TempDirGuard scratch(upgrade_scratch_parent(), "upgrade");
