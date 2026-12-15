@@ -516,7 +516,7 @@ std::optional<fs::path> resolve_interop_path(const fs::path& package_root, std::
         return std::nullopt;
     }
     const fs::path root_canon = canonical_confined_path(package_root);
-    const fs::path resolved = canonical_confined_path(root_canon / fs::path(entry));
+    fs::path resolved = canonical_confined_path(root_canon / fs::path(entry));
     if (!path_within_root(resolved, root_canon)) {
         error = "PKG0001: interop path escapes package root";
         return std::nullopt;

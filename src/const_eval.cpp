@@ -211,7 +211,7 @@ struct Machine {
                     charge(step_budget + 1, at);
                 }
                 charge(each * t.length, at);
-                out.parts.assign(static_cast<size_t>(t.length), std::move(elem));
+                out.parts.assign(static_cast<size_t>(t.length), elem);
             }
             return out;
         }

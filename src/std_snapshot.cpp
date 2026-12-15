@@ -6231,12 +6231,12 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     auto save_map_write = [&](auto& mp, const auto& key, auto new_val) {
         const auto it = mp.find(key);
         if (it == mp.end()) {
-            undo_steps.emplace_back([&mp, key]() { mp.erase(key); });
+            undo_steps.emplace_back([&mp, k = key]() { mp.erase(k); });
             mp.emplace(key, std::move(new_val));
         } else {
             auto prev = it->second;
             undo_steps.emplace_back(
-                [&mp, key, prev = std::move(prev)]() mutable { mp[key] = std::move(prev); });
+                [&mp, k = key, prev = std::move(prev)]() mutable { mp[k] = std::move(prev); });
             it->second = std::move(new_val);
         }
     };
@@ -6430,12 +6430,12 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             if (fn.sealed_builtin && !fn.poisoned) {
                 const auto dot = fn.name.rfind('.');
                 if (dot != std::string::npos) {
-                    const std::string method = fn.name.substr(dot + 1);
+                    std::string method = fn.name.substr(dot + 1);
                     auto& bucket = program.sealed_methods[method];
                     if (std::ranges::find(bucket, &fn) == bucket.end()) {
                         const size_t prev_sz = bucket.size();
                         bucket.push_back(&fn);
-                        undo_steps.emplace_back([&program, method, prev_sz]() {
+                        undo_steps.emplace_back([&program, method = std::move(method), prev_sz]() {
                             if (prev_sz == 0) {
                                 program.sealed_methods.erase(method);
                             } else if (auto it = program.sealed_methods.find(method);
@@ -6638,19 +6638,19 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         }
         if (program.conformances.emplace(iface, target).second) {
             undo_steps.emplace_back(
-                [&program, iface, target]() { program.conformances.erase({iface, target}); });
+                [&program, iface, t = target]() { program.conformances.erase({iface, t}); });
         }
         if (!heads.empty()) {
-            const auto ckey = std::pair{iface, target};
+            auto ckey = std::pair{iface, target};
             const auto cit = program.conformance_conditions.find(ckey);
             if (cit == program.conformance_conditions.end()) {
                 undo_steps.emplace_back(
                     [&program, ckey]() { program.conformance_conditions.erase(ckey); });
             } else {
-                auto prev_heads = cit->second;
+                auto prev_heads = std::make_shared<Program::ConformanceHeads>(cit->second);
                 undo_steps.emplace_back(
                     [&program, ckey, prev_heads = std::move(prev_heads)]() mutable {
-                        program.conformance_conditions[ckey] = std::move(prev_heads);
+                        program.conformance_conditions[ckey] = std::move(*prev_heads);
                     });
             }
             program.conformance_conditions[ckey].merge(heads);
@@ -6674,14 +6674,14 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         if (br.failed || !iface) {
             return abort_all();
         }
-        const auto akey = std::pair{iface, target};
+        auto akey = std::pair{iface, target};
         const auto ait = program.associated_types.find(akey);
         if (ait == program.associated_types.end()) {
             undo_steps.emplace_back([&program, akey]() { program.associated_types.erase(akey); });
         } else {
-            auto prev_mp = ait->second;
+            auto prev_mp = std::make_shared<std::decay_t<decltype(ait->second)>>(ait->second);
             undo_steps.emplace_back([&program, akey, prev_mp = std::move(prev_mp)]() mutable {
-                program.associated_types[akey] = std::move(prev_mp);
+                program.associated_types[akey] = std::move(*prev_mp);
             });
         }
         auto& mp = program.associated_types[akey];
@@ -6710,15 +6710,15 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         if (br.failed || !iface) {
             return abort_all();
         }
-        const auto ackey = std::pair{iface, target};
+        auto ackey = std::pair{iface, target};
         const auto acit = program.associated_consts.find(ackey);
         if (acit == program.associated_consts.end()) {
             undo_steps.emplace_back(
                 [&program, ackey]() { program.associated_consts.erase(ackey); });
         } else {
-            auto prev_mp = acit->second;
+            auto prev_mp = std::make_shared<std::decay_t<decltype(acit->second)>>(acit->second);
             undo_steps.emplace_back([&program, ackey, prev_mp = std::move(prev_mp)]() mutable {
-                program.associated_consts[ackey] = std::move(prev_mp);
+                program.associated_consts[ackey] = std::move(*prev_mp);
             });
         }
         auto& mp = program.associated_consts[ackey];
@@ -6749,10 +6749,10 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         if (br.failed || !iface || !fn || !home) {
             return abort_all();
         }
-        const auto mkey = std::tuple{iface, target, args_text, req};
+        auto mkey = std::tuple{iface, target, args_text, req};
         if (program.conformance_methods.emplace(mkey, std::pair{fn, &home->module}).second) {
             undo_steps.emplace_back(
-                [&program, mkey]() { program.conformance_methods.erase(mkey); });
+                [&program, mkey = std::move(mkey)]() { program.conformance_methods.erase(mkey); });
         }
     }
     for (const auto& entry : pt.conformance_homes) {
@@ -6771,9 +6771,10 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         if (br.failed || !iface || !home) {
             return abort_all();
         }
-        const auto hkey = std::tuple{iface, target, args_text};
+        auto hkey = std::tuple{iface, target, args_text};
         if (program.conformance_homes.emplace(hkey, &home->module).second) {
-            undo_steps.emplace_back([&program, hkey]() { program.conformance_homes.erase(hkey); });
+            undo_steps.emplace_back(
+                [&program, hkey = std::move(hkey)]() { program.conformance_homes.erase(hkey); });
         }
     }
     // Union-merged `Structure::interface_methods` (covers both module-owned structures and
@@ -6956,10 +6957,21 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         }
         for (const auto& [key, _] : program.conformance_homes) {
             const auto& [iface, tgt, args_text] = key;
-            const bool found = has_conf(iface, tgt) ||
-                               (!args_text.empty() && has_conf(iface, tgt + "|" + args_text));
+            bool found = has_conf(iface, tgt);
+            if (!found && !args_text.empty()) {
+                std::string full_tgt;
+                full_tgt.reserve(tgt.size() + 1 + args_text.size());
+                full_tgt.append(tgt);
+                full_tgt.push_back('|');
+                full_tgt.append(args_text);
+                found = has_conf(iface, full_tgt);
+            }
             if (!found) {
-                return abort_all(("missing_conf_for_home:" + tgt + "|" + args_text).c_str());
+                std::string msg = "missing_conf_for_home:";
+                msg.append(tgt);
+                msg.push_back('|');
+                msg.append(args_text);
+                return abort_all(msg.c_str());
             }
         }
     }
@@ -9823,9 +9835,24 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
         const auto mit = ptrs.mod_to_name.find(home);
         if (mit != ptrs.mod_to_name.end() && ptrs.std_modules.contains(mit->second)) {
             const auto iit = ptrs.iface_to_ref.find(iface);
-            conf_keys.push_back((iit != ptrs.iface_to_ref.end() ? iit->second.module_name : "") +
-                                "|" + (iface ? iface->name : "") + "|" + target + "|" + args_text +
-                                "|@" + mit->second);
+            const std::string_view mod_name = iit != ptrs.iface_to_ref.end()
+                                                  ? std::string_view(iit->second.module_name)
+                                                  : std::string_view();
+            const std::string_view iface_name =
+                iface ? std::string_view(iface->name) : std::string_view();
+            std::string entry_key;
+            entry_key.reserve(mod_name.size() + iface_name.size() + target.size() +
+                              args_text.size() + mit->second.size() + 5);
+            entry_key.append(mod_name);
+            entry_key.push_back('|');
+            entry_key.append(iface_name);
+            entry_key.push_back('|');
+            entry_key.append(target);
+            entry_key.push_back('|');
+            entry_key.append(args_text);
+            entry_key.append("|@");
+            entry_key.append(mit->second);
+            conf_keys.push_back(std::move(entry_key));
         }
     }
     std::sort(conf_keys.begin(), conf_keys.end());

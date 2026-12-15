@@ -24,6 +24,7 @@ struct ContractCard {
     ThreadContract thread = ThreadContract::Any;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move allocates on MSVC
 struct ContractIndex {
     std::unordered_map<std::string_view, const Function*> by_link_name;
     std::unordered_map<const Function*, ContractCard> memo;

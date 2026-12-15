@@ -321,6 +321,7 @@ inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0
 inline constexpr uint32_t pkg_snapshot_version = 4;
 inline constexpr size_t pkg_snapshot_max_deps = 4096;
 
+// NOLINTNEXTLINE(bugprone-exception-escape): map move allocates on MSVC
 struct PackageSnapshot {
     std::string package_id;
     SplitSurfaceHash package_surface{};

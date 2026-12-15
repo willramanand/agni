@@ -422,7 +422,7 @@ struct FlowState {
         std::sort(dst.begin(), dst.end(), origin_less);
     }
 
-    void set_origins(int sym, std::vector<TrackedPlace> origins) {
+    void set_origins(int sym, const std::vector<TrackedPlace>& origins) {
         if (origins.empty()) {
             ref_origins.erase(sym);
             return;
@@ -531,6 +531,7 @@ struct FlowState {
     }
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map/set move allocates on MSVC
 struct FnLookup {
     std::unordered_map<std::string_view, const Function*> by_link;
     std::unordered_map<std::string_view, const Function*> by_name;
@@ -1555,10 +1556,7 @@ class FunctionPinChecker {
                 : &scrutinee;
         TrackedPlace scrut_place;
         const bool has_scrut = extract_tracked_place(*target, state, scrut_place, true);
-        if (has_scrut && scrut_place.steps.empty() && !scrut_val.ref_origins.empty() &&
-            target->type.form == Type::MutableReference) {
-            scrut_places = scrut_val.ref_origins;
-        } else if (has_scrut && target->type.form != Type::MutableReference) {
+        if (has_scrut && target->type.form != Type::MutableReference) {
             scrut_places.push_back(scrut_place);
         } else if (!scrut_val.ref_origins.empty()) {
             scrut_places = scrut_val.ref_origins;

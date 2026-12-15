@@ -621,8 +621,8 @@ void Backend::emit_async_defers() {
         begin(target.entry_label);
         fn.set_ended(false);
         fn.store(fn.boolean(false), deferred_calls.at(&st).flag);
-        const auto saved_temps = std::move(owned_temporaries);
-        const auto saved_pending = std::move(pending_temporaries);
+        auto saved_temps = std::move(owned_temporaries);
+        auto saved_pending = std::move(pending_temporaries);
         owned_temporaries.clear();
         pending_temporaries.clear();
         scopes.emplace_back();
@@ -806,13 +806,13 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
                                                   !is_async_defer(*defers[idx]);
                                        });
     if (has_defers) {
-        const auto saved_frame = std::move(async_frame);
-        const auto saved_locals = std::move(locals);
+        auto saved_frame = std::move(async_frame);
+        auto saved_locals = std::move(locals);
         const auto saved_partial = partial_moves;
-        const auto saved_deferred = std::move(deferred_calls);
-        const auto saved_scopes = std::move(scopes);
-        const auto saved_pending = std::move(pending_temporaries);
-        const auto saved_temps = std::move(owned_temporaries);
+        auto saved_deferred = std::move(deferred_calls);
+        auto saved_scopes = std::move(scopes);
+        auto saved_pending = std::move(pending_temporaries);
+        auto saved_temps = std::move(owned_temporaries);
         const bool saved_artificial = in_artificial;
         const bool saved_async_drop = in_async_drop;
         const size_t saved_unit = current_unit;

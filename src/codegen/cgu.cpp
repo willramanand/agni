@@ -472,8 +472,11 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
                 std::cerr << "[partition-memo] written "
                           << (*memo_dir / (to_hex(out_memo.slot_key) + ".pmem")).string() << "\n";
             }
-        } catch (const std::exception&) {
+        } catch (const std::exception& ex) {
             // Best effort: never fail a build on partition memo write error.
+            if (trace_memo) {
+                std::cerr << "[partition-memo] write failed: " << ex.what() << "\n";
+            }
         }
     }
     return result;

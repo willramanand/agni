@@ -3747,6 +3747,7 @@ Wide eval_length_binary(Wide a, Wide b, std::string_view op, const FailFn& inval
     }
     if (b == 0) {
         invalid("division by zero");
+        return 0;
     }
     return a / b;
 }
@@ -6505,7 +6506,7 @@ static std::string borrowed_instance_note(const Program& program, const Type& ty
             }
         }
     }
-    note += ")";
+    note += ')';
     return note;
 }
 
@@ -6730,6 +6731,9 @@ Type scoped_parameter(const Unit& unit, Span site, const std::string& name) {
 }
 Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
                    std::vector<Type> args, Unit* use, Span use_span) {
+    if (!structure && !enumeration) {
+        return Type{};
+    }
     const EffectCaptureScope fx_scope(program);
     capture_type_instance_effect(program, structure, enumeration, args);
     const auto& generics = structure ? structure->generics : enumeration->generics;
@@ -23023,7 +23027,7 @@ class Checker {
         cond->text = "$async_let";
         cond->span = span;
         cond->type = std::move(out_type);
-        cond->link_name = std::move(out_link);
+        cond->link_name = out_link;
         cond->instance_call = std::move(out_call);
         if (const auto* cx = program.lang_struct(LangItem::Context); cx && program.structures) {
             std::string key = cx->type.name.str();
@@ -25025,7 +25029,7 @@ class Checker {
             e = std::move(finish);
             return true;
         }
-        const auto make_builtin_assert = [&](bool holds, std::string link_msg) {
+        const auto make_builtin_assert = [&](bool holds, const std::string& link_msg) {
             auto cond = make_expr();
             cond->kind = Expr::Boolean;
             cond->text = holds ? "true" : "false";
@@ -25036,7 +25040,7 @@ class Checker {
             auto check = make_expr();
             check->kind = Expr::PointerMethod;
             check->text = "assert";
-            check->link_name = std::move(link_msg);
+            check->link_name = link_msg;
             check->span = span;
             check->type = Type{"void"};
             check->prechecked = true;
@@ -27970,7 +27974,7 @@ class Checker {
                 }
                 st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
                 async_let_polls[st.symbol] = out_link;
-                st.condition = make_async_let_condition(std::move(out_type), std::move(out_link),
+                st.condition = make_async_let_condition(std::move(out_type), out_link,
                                                         std::move(out_call), st.span);
                 break;
             }
@@ -29423,8 +29427,8 @@ class Checker {
         return index && index->probing && index->probe_focus && !program.units.empty() &&
                &unit == program.units[0].get();
     }
-    const Function& canonical_current_fn(const Function& f) const noexcept {
-        return (active_body_ctx && active_body_ctx->canonical_fn) ? *active_body_ctx->canonical_fn
+    const Function* canonical_current_fn(const Function* f) const noexcept {
+        return (active_body_ctx && active_body_ctx->canonical_fn) ? active_body_ctx->canonical_fn
                                                                   : f;
     }
     // Runs before signatures resolve (units deps first) so array lengths can name constants
@@ -31302,7 +31306,7 @@ class Checker {
 
         out.capture_failed = ctx.capture_failed;
         out.non_replayable_effects = ctx.non_replayable_effects;
-        out.active_effects = std::move(ctx.active_effects);
+        out.active_effects = ctx.active_effects;
         out.touched_non_root_structs = std::move(ctx.touched_non_root_structs);
         out.touched_non_root_enums = std::move(ctx.touched_non_root_enums);
         out.implicit_import_uses = std::move(ctx.implicit_import_uses);
@@ -31879,8 +31883,8 @@ class Checker {
                 set = std::move(prev);
             }
         } self_eq_guard(default_self_eq_params,
-                        canonical_current_fn(f).default_body_template
-                            ? default_interface_self_params(unit, canonical_current_fn(f))
+                        canonical_current_fn(&f)->default_body_template
+                            ? default_interface_self_params(unit, *canonical_current_fn(&f))
                             : std::unordered_set<std::string>{});
         if (f.async_function && !f.async_op &&
             !(f.closure && (f.infer_closure_result ||
@@ -32969,12 +32973,18 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
                                                  field.type)
                         : field.type;
                 if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-                    source.fail("E0806",
-                                context_prefix + ": variant '" + variant.name + "' field '" +
-                                    field.name + "' of " + display_type(target) +
-                                    " does not satisfy `const for` bound '" + req.bound.name +
-                                    "': " + why,
-                                span);
+                    std::string msg = context_prefix;
+                    msg += ": variant '";
+                    msg += variant.name;
+                    msg += "' field '";
+                    msg += field.name;
+                    msg += "' of ";
+                    msg += display_type(target);
+                    msg += " does not satisfy `const for` bound '";
+                    msg += req.bound.name;
+                    msg += "': ";
+                    msg += why;
+                    source.fail("E0806", msg, span);
                 }
             }
         }
@@ -32995,10 +33005,16 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
                                          field.type)
                 : field.type;
         if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-            source.fail("E0806",
-                        context_prefix + ": field '" + field.name + "' of " + display_type(target) +
-                            " does not satisfy `const for` bound '" + req.bound.name + "': " + why,
-                        span);
+            std::string msg = context_prefix;
+            msg += ": field '";
+            msg += field.name;
+            msg += "' of ";
+            msg += display_type(target);
+            msg += " does not satisfy `const for` bound '";
+            msg += req.bound.name;
+            msg += "': ";
+            msg += why;
+            source.fail("E0806", msg, span);
         }
     }
 }
@@ -37767,10 +37783,12 @@ class Phases {
                             (decl.target.integer() || decl.target.floating() || target == "bool" ||
                              target == "char" || target == "void");
                         if ((is_copy || is_plain) && !decl.negated && is_builtin) {
-                            source.fail(cap_code,
-                                        "'" + path + "' on primitive type '" + target +
-                                            "' is built in and cannot be declared",
-                                        decl.target_span);
+                            std::string msg = "'";
+                            msg += path;
+                            msg += "' on primitive type '";
+                            msg += target;
+                            msg += "' is built in and cannot be declared";
+                            source.fail(cap_code, msg, decl.target_span);
                         }
                         std::string message =
                             decl.negated ? "a capability opt-out `" + qualifier_text(decl.target) +
@@ -37795,12 +37813,14 @@ class Phases {
                     const bool is_public =
                         structure ? structure->public_symbol : enumeration->public_symbol;
                     if (!is_public) {
-                        source.fail(cap_code,
-                                    "'" + target + "' is private; `" + path +
-                                        "` is inferred privately and only `pub` types declare "
-                                        "`impl " +
-                                        path + "`",
-                                    decl.span);
+                        std::string msg = "'";
+                        msg += target;
+                        msg += "' is private; `";
+                        msg += path;
+                        msg += "` is inferred privately and only `pub` types declare `impl ";
+                        msg += path;
+                        msg += '`';
+                        source.fail(cap_code, msg, decl.span);
                     }
                 }
                 if (!seen.insert({target, kind_id}).second) {
@@ -37914,10 +37934,14 @@ class Phases {
                 uint8_t need = 0;
                 for (const auto& bound : p.bounds) {
                     if (scope_item(unit, bound) || p.const_type) {
-                        source.fail(cond_code,
-                                    "unsupported conditional parameter bound '" + p.name + ": " +
-                                        bound + "' on `" + path + "`",
-                                    p.span);
+                        std::string msg = "unsupported conditional parameter bound '";
+                        msg += p.name;
+                        msg += ": ";
+                        msg += bound;
+                        msg += "' on `";
+                        msg += path;
+                        msg += '`';
+                        source.fail(cond_code, msg, p.span);
                     }
                     if (need_mode == 1) {
                         if (bound != "Copy" && bound != "Plain") {
@@ -39731,9 +39755,13 @@ class Phases {
                         }
                     }
                     if (redundant) {
-                        const std::string msg = "`impl unsafe " + path + "` on '" + target +
-                                                "' is redundant: the type already satisfies `" +
-                                                path + "` structurally";
+                        std::string msg = "`impl unsafe ";
+                        msg += path;
+                        msg += "` on '";
+                        msg += target;
+                        msg += "' is redundant: the type already satisfies `";
+                        msg += path;
+                        msg += "` structurally";
                         each(*unit->source, decl, [&] {
                             unit->source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg,
                                                decl.span);
@@ -40123,9 +40151,11 @@ class Phases {
                 if (colon == std::string_view::npos || colon == 0) {
                     return std::nullopt;
                 }
+                const std::string_view len_sv = cur.substr(0, colon);
                 size_t len = 0;
-                const auto [ptr, ec] = std::from_chars(cur.data(), cur.data() + colon, len);
-                if (ec != std::errc{} || ptr != cur.data() + colon) {
+                const auto [ptr, ec] =
+                    std::from_chars(len_sv.data(), len_sv.data() + len_sv.size(), len);
+                if (ec != std::errc{} || ptr != len_sv.data() + len_sv.size()) {
                     return std::nullopt;
                 }
                 cur.remove_prefix(colon + 1);
@@ -40181,7 +40211,7 @@ class Phases {
                     if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
                         return canonical_type(tn);
                     }
-                    if (const Type cand{tn}; const_argument(cand)) {
+                    if (Type cand{tn}; const_argument(cand)) {
                         const bool negative = sv->front() == '-';
                         const std::string_view digits = negative ? sv->substr(1) : *sv;
                         if (digits.empty() || (digits.size() > 1 && digits.front() == '0') ||

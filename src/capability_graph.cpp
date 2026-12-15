@@ -467,7 +467,10 @@ std::string CapFormulas::canonical_text() const {
                           "," + ref_str(n.rhs) + ")";
         if (ref_counts[id] > 1) {
             std::string label = "n" + std::to_string(next_local++);
-            out += label + "=" + rhs + ";";
+            out += label;
+            out += '=';
+            out += rhs;
+            out += ';';
             exprs.emplace(id, std::move(label));
         } else {
             exprs.emplace(id, std::move(rhs));
@@ -815,9 +818,7 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
         zero_valid = zero_valid && (is_c_enum || fc.zero_valid);
     });
 
-    if (root->not_share) {
-        share = false;
-    } else if (traits.interior_root) {
+    if (root->not_share || traits.interior_root) {
         share = false;
     } else if constexpr (requires { item.async_fn; }) {
         if (root->async_fn && !root->async_fn->generator) {

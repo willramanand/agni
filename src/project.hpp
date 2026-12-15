@@ -68,6 +68,7 @@ struct CImportLock {
 };
 inline constexpr size_t max_c_import_lock_entries = 1024;
 // G0.3 Phase 2A: declarative `[c-interop]`, `[c-interop.target.<t>]`, `[c-interop.<name>]`.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropConfig {
     std::vector<std::string> include_dirs;
     std::vector<std::string> system_includes;
@@ -83,6 +84,7 @@ struct CInteropConfig {
     std::string strip_prefix;
     std::string dylib_table;
 };
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropSpec {
     CInteropConfig base;
     std::map<std::string, CInteropConfig> targets;

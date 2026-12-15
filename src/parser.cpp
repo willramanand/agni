@@ -710,13 +710,11 @@ class Parser {
                     if (brace_depth == 0) {
                         rbrace = t;
                     }
-                } else if (t.text == ".." || t.text == "..=") {
+                } else if (t.text == ".." || t.text == "..=" ||
+                           (t.text == "@" && peek().kind == Token::Word &&
+                            (peek().text == "build" || peek().text == "target"))) {
                     // Range syntax may represent slice slicing, for-headers, or value Range;
-                    // fall back to full block parsing to preserve exact $Range imports.
-                    restore();
-                    return false;
-                } else if (t.text == "@" && peek().kind == Token::Word &&
-                           (peek().text == "build" || peek().text == "target")) {
+                    // `@build`/`@target` also need full block parsing to preserve exact imports.
                     restore();
                     return false;
                 }

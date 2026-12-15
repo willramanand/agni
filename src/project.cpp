@@ -757,8 +757,11 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
                         check_header_spec(h, where + " headers");
                         const auto alias = stem_alias(h, where + " headers");
                         if (!out.headers.emplace(alias, h).second) {
-                            fail("PKG0001",
-                                 where + " headers derives duplicate alias '" + alias + "'");
+                            std::string msg = where;
+                            msg += " headers derives duplicate alias '";
+                            msg += alias;
+                            msg += '\'';
+                            fail("PKG0001", msg);
                         }
                     }
                 } else if (const auto* htbl = value.as_table()) {
@@ -771,8 +774,11 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
                         if (!c_import_identifier(alias)) {
                             fail("PKG0001", where + " headers alias must be an Agni identifier");
                         }
-                        const auto h = text_of(hv, where + " headers." + alias);
-                        check_header_spec(h, where + " headers." + alias);
+                        std::string field_where = where;
+                        field_where += " headers.";
+                        field_where += alias;
+                        const auto h = text_of(hv, field_where);
+                        check_header_spec(h, field_where);
                         out.headers.emplace(alias, h);
                     }
                 } else {
@@ -815,12 +821,14 @@ CInteropSpec c_interop_from_toml(const toml::node& node, bool is_root) {
         for (const auto& [tk, tv] : *ttbl) {
             const std::string tkey = canonical_target_key(tk.str(), parent_where + ".target");
             const auto* child = tv.as_table();
+            std::string target_where = parent_where;
+            target_where += ".target.";
+            target_where += tkey;
             if (!child) {
-                fail("PKG0001", parent_where + ".target." + tkey + " must be a table");
+                fail("PKG0001", target_where + " must be a table");
             }
             CInteropConfig cfg;
-            parse_config_fields(*child, parent_where + ".target." + tkey, false, cfg, nullptr,
-                                nullptr);
+            parse_config_fields(*child, target_where, false, cfg, nullptr, nullptr);
             dest.emplace(tkey, std::move(cfg));
         }
     };
@@ -1781,8 +1789,12 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                         }
                     }
                     if (!best) {
-                        fail("PKG0002", "no non-yanked version of registry package '" + pkg_name +
-                                            "' matches '" + req_version + "'");
+                        std::string msg = "no non-yanked version of registry package '";
+                        msg += pkg_name;
+                        msg += "' matches '";
+                        msg += req_version;
+                        msg += '\'';
+                        fail("PKG0002", msg);
                     }
                     chosen = {best->vers, best->cksum, best->tree_blake3, reg_cfg};
                 }

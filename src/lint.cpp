@@ -829,7 +829,7 @@ SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan) {
                     }
                 } else {
                     std::string_view tail = line.substr(after_kw);
-                    if (tail.starts_with("(")) {
+                    if (tail.starts_with('(')) {
                         const size_t close = tail.find(')');
                         if (close == std::string_view::npos) {
                             return {SafetyParse::InvalidClass, std::string(tail), cspan};
@@ -875,9 +875,8 @@ void check_safety_target(const Source& source, const SourceIndex& index, Span ta
         if (v.kind == SafetyParse::Valid) {
             return;
         }
-        if (v.kind == SafetyParse::InvalidClass && best.kind != SafetyParse::InvalidClass) {
-            best = v;
-        } else if (v.kind == SafetyParse::NonDocComment && best.kind == SafetyParse::Missing) {
+        if ((v.kind == SafetyParse::InvalidClass && best.kind != SafetyParse::InvalidClass) ||
+            (v.kind == SafetyParse::NonDocComment && best.kind == SafetyParse::Missing)) {
             best = v;
         }
     }
@@ -1141,7 +1140,6 @@ struct Linter {
             case Stmt::Continue:
                 return true;
             case Stmt::Expression:
-                return st->expr && st->expr->terminates;
             case Stmt::Match:
                 return st->expr && st->expr->terminates;
             case Stmt::Block:
@@ -1910,8 +1908,13 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         const Span fix_span = marker_removal_span(text, decl);
         Diagnostic d;
         d.code = diagnostic_rules::capability_redundant_unsafe.code;
-        d.message = "redundant `impl unsafe " + path + "` on '" + target +
-                    "' (the type satisfies `" + path + "` structurally)";
+        d.message = "redundant `impl unsafe ";
+        d.message += path;
+        d.message += "` on '";
+        d.message += target;
+        d.message += "' (the type satisfies `";
+        d.message += path;
+        d.message += "` structurally)";
         d.span = fix_span.start < fix_span.end ? fix_span : decl.span;
         d.location = unit.source->locate(d.span);
         if (fix_span.start < fix_span.end) {
@@ -2729,8 +2732,13 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
 
             Diagnostic d;
             d.code = diagnostic_rules::callable_stricter_bound.code;
-            d.message = "callable bound `" + current_kind + "` on `" + display_param +
-                        "` is stricter than needed; `" + target_kind + "` suffices";
+            d.message = "callable bound `";
+            d.message += current_kind;
+            d.message += "` on `";
+            d.message += display_param;
+            d.message += "` is stricter than needed; `";
+            d.message += target_kind;
+            d.message += "` suffices";
             d.span = *bound_span;
             d.location = source.locate(d.span);
             if (fix_safe) {
@@ -2741,13 +2749,21 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             facts.rule = diagnostic_rules::callable_stricter_bound.name;
             facts.operation = "declare-bound";
             facts.place = display_param;
+            std::string note = "Relax `";
+            note += current_kind;
+            note += "` to `";
+            note += target_kind;
+            note += '`';
             if (fix_safe) {
-                facts.notes.push_back("Relax `" + current_kind + "` to `" + target_kind + "`.");
+                note += '.';
             } else {
-                facts.notes.push_back("Relax `" + current_kind + "` to `" + target_kind +
-                                      "` (with `var " + target_param.name + "` or `&mut " +
-                                      gp.name + "`).");
+                note += " (with `var ";
+                note += target_param.name;
+                note += "` or `&mut ";
+                note += gp.name;
+                note += "`).";
             }
+            facts.notes.push_back(std::move(note));
             out.push_back(std::move(d));
         }
     }

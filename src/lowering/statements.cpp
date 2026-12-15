@@ -212,8 +212,8 @@ void Backend::cleanup_deferred(const Stmt& st) {
     begin(yes);
     fn.store(fn.boolean(false), deferred.flag);
     if (st.body) {
-        const auto saved_temps = std::move(owned_temporaries);
-        const auto saved_pending = std::move(pending_temporaries);
+        auto saved_temps = std::move(owned_temporaries);
+        auto saved_pending = std::move(pending_temporaries);
         owned_temporaries.clear();
         pending_temporaries.clear();
         scopes.emplace_back();

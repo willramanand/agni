@@ -341,8 +341,9 @@ struct ScratchDirectory {
             (void)remove_tree_or_warn(path);
         } catch (...) {
             // Best-effort cleanup; the next lock holder empties the directory again.
-            std::fprintf(stderr, "%s: warning: could not remove cache staging directory\n",
-                         std::string(invoked_brand_compiler()).c_str());
+            const std::string_view brand = invoked_brand_compiler();
+            std::fprintf(stderr, "%.*s: warning: could not remove cache staging directory\n",
+                         static_cast<int>(brand.size()), brand.empty() ? "" : brand.data());
         }
     }
     ScratchDirectory(const ScratchDirectory&) = delete;
@@ -2116,7 +2117,11 @@ static int run_compiler(int argc, char** argv) {
                     std::error_code std_ec;
                     const fs::path base = std_root.empty() ? fs::path(CRUX_STDLIB_DIR) : std_root;
                     auto canon = fs::weakly_canonical(base, std_ec);
-                    effective_std_root = (!std_ec && !canon.empty()) ? std::move(canon) : base;
+                    if (!std_ec && !canon.empty()) {
+                        effective_std_root = std::move(canon);
+                    } else {
+                        effective_std_root = base;
+                    }
                 }
                 const std::string std_root_str = effective_std_root.string();
 
@@ -5966,9 +5971,9 @@ int run_daemon_stop_cli() {
 } // namespace
 
 int main(int argc, char** argv) {
-    crux::set_invoked_program(argc > 0 ? argv[0] : "");
-    crux::tune_process();
     try {
+        crux::set_invoked_program(argc > 0 ? argv[0] : "");
+        crux::tune_process();
         if (argc >= 2) {
             const std::string_view cmd(argv[1]);
             if (cmd == "--daemon-serve") {
@@ -6030,11 +6035,13 @@ int main(int argc, char** argv) {
             }
         });
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s: fatal error: %s\n",
-                     std::string(crux::invoked_brand_compiler()).c_str(), error.what());
+        const std::string_view brand = crux::invoked_brand_compiler();
+        std::fprintf(stderr, "%.*s: fatal error: %s\n", static_cast<int>(brand.size()),
+                     brand.empty() ? "" : brand.data(), error.what());
     } catch (...) {
-        std::fprintf(stderr, "%s: unknown fatal error\n",
-                     std::string(crux::invoked_brand_compiler()).c_str());
+        const std::string_view brand = crux::invoked_brand_compiler();
+        std::fprintf(stderr, "%.*s: unknown fatal error\n", static_cast<int>(brand.size()),
+                     brand.empty() ? "" : brand.data());
     }
     return 1;
 }

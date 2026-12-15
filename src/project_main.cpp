@@ -375,6 +375,7 @@ struct ScannedCImportSite {
     fs::path caller_dir;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropPrepared {
     std::vector<cp::CImport> entry_c_imports;
     std::map<std::string, std::vector<cp::CImport>> per_pkg_c_imports;
@@ -383,6 +384,14 @@ struct CInteropPrepared {
     std::vector<cp::CImportLock> lock_rows;
     std::set<std::string> lock_names;
 };
+
+fs::path try_discover_project_root(const fs::path& manifest) {
+    try {
+        return cp::discover(manifest);
+    } catch (const std::exception&) {
+        return {};
+    }
+}
 
 bool write_file_if_changed(const fs::path& dst, std::string_view content) {
     std::error_code ec;
@@ -1145,6 +1154,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
         // 3) Scanned source `import c` / `@import_c` declarations
         const auto pkg_cs_include_dirs =
             is_root ? root_cs_include_dirs : collect_pkg_c_source_include_dirs(pkg);
+        // NOLINTNEXTLINE(bugprone-exception-escape): CInteropConfig move allocates on MSVC
         struct BindingJob {
             std::string alias;
             std::string module;
@@ -3024,6 +3034,7 @@ std::string edit_label(const FixEdit& e) {
     }
     return tag + "@" + std::to_string(e.start) + ".." + std::to_string(e.end);
 }
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct ParsedMigrationDiagnostics {
     std::map<fs::path, std::vector<FixEdit>> by_file;
     std::map<fs::path, std::string> rel_names;
@@ -3221,12 +3232,20 @@ int run_migrate_fix_command(
 
         for (const auto& e : edits) {
             if (e.original_sha256.empty() || e.original_sha256 != file_sha) {
-                throw cp::Error(
-                    "PKG0011",
-                    "stale diagnostic edit for " + rel_str + ":" + std::to_string(e.line) + ":" +
-                        std::to_string(e.column) + " [" + edit_label(e) + "]: expected sha256 " +
-                        (e.original_sha256.empty() ? std::string("<missing>") : e.original_sha256) +
-                        ", found " + file_sha);
+                std::string msg = "stale diagnostic edit for ";
+                msg += rel_str;
+                msg += ':';
+                msg += std::to_string(e.line);
+                msg += ':';
+                msg += std::to_string(e.column);
+                msg += " [";
+                msg += edit_label(e);
+                msg += "]: expected sha256 ";
+                msg += e.original_sha256.empty() ? std::string_view("<missing>")
+                                                 : std::string_view(e.original_sha256);
+                msg += ", found ";
+                msg += file_sha;
+                throw cp::Error("PKG0011", msg);
             }
             if (e.end > text.size() || e.start > e.end) {
                 throw cp::Error("PKG0011", "out-of-range diagnostic edit in " + rel_str + " [" +
@@ -3286,7 +3305,7 @@ int run_migrate_fix_command(
                                                    std::to_string(second_plan.machine_fix_groups) +
                                                    " mechanical fix(es) remain after apply");
                 }
-                plan.deferred = std::move(second_plan.deferred);
+                plan.deferred = second_plan.deferred;
             }
             report.migration.verified_empty_second_diff = true;
         }
@@ -4594,10 +4613,7 @@ int run_project(int argc, char** argv) {
                 throw cp::Error("PKG0001",
                                 "login takes [--registry R] and at most one of --device | --token");
             }
-            fs::path proj_root;
-            try {
-                proj_root = cp::discover(manifest);
-            } catch (...) {}
+            const fs::path proj_root = try_discover_project_root(manifest);
             const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
                                                          !report.offline);
             std::string who;
@@ -4630,10 +4646,7 @@ int run_project(int argc, char** argv) {
             if (!positional.empty()) {
                 throw cp::Error("PKG0001", "logout takes [--registry R] with no positional args");
             }
-            fs::path proj_root;
-            try {
-                proj_root = cp::discover(manifest);
-            } catch (...) {}
+            const fs::path proj_root = try_discover_project_root(manifest);
             const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, true, false);
             const bool removed = cp::remove_registry_token(cfg);
             if (!report.json && !report.quiet) {
@@ -4680,10 +4693,7 @@ int run_project(int argc, char** argv) {
             }
             const std::string pkg_name = positional[0].substr(0, at);
             const std::string ver = positional[0].substr(at + 1);
-            fs::path proj_root;
-            try {
-                proj_root = cp::discover(manifest);
-            } catch (...) {}
+            const fs::path proj_root = try_discover_project_root(manifest);
             const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
                                                          !report.offline);
             cp::registry_yank(cfg, pkg_name, ver, yank_undo, yank_reason);
@@ -4736,10 +4746,7 @@ int run_project(int argc, char** argv) {
                     "PKG0001",
                     "owner requires (add|remove|list) PKG [LOGIN] or (--add|--remove|--list) PKG");
             }
-            fs::path proj_root;
-            try {
-                proj_root = cp::discover(manifest);
-            } catch (...) {}
+            const fs::path proj_root = try_discover_project_root(manifest);
             const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
                                                          !report.offline);
             if (op == "list") {
@@ -6188,9 +6195,13 @@ int run_project(int argc, char** argv) {
                         dispatcher += "    let arg = args[1].to_string_lossy();\n";
                         for (const auto& entry : bundle_entries) {
                             const std::string s = std::to_string(entry.slot);
-                            dispatcher += "    if (arg == \"--agni-run-prog=" + s +
-                                          "\") { return p" + s + "::__agni_prog_main_" + s +
-                                          "(); }\n";
+                            dispatcher += "    if (arg == \"--agni-run-prog=";
+                            dispatcher += s;
+                            dispatcher += "\") { return p";
+                            dispatcher += s;
+                            dispatcher += "::__agni_prog_main_";
+                            dispatcher += s;
+                            dispatcher += "(); }\n";
                         }
                         dispatcher += "    discard io::eprintln(\"agni test bundle: unknown test "
                                       "program argument\");\n";
@@ -6556,19 +6567,21 @@ int run_project(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-    crux::set_invoked_program(argc > 0 ? argv[0] : "");
-    driver_start = std::chrono::steady_clock::now();
-    crux::tune_process();
-    cp::cleanup_stale_upgrade_files();
     try {
+        crux::set_invoked_program(argc > 0 ? argv[0] : "");
+        driver_start = std::chrono::steady_clock::now();
+        crux::tune_process();
+        cp::cleanup_stale_upgrade_files();
         // `crux fmt` parses in process: run every command on the frontend stack (stack.hpp).
         return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s: fatal error: %s\n",
-                     std::string(crux::invoked_brand_cli()).c_str(), error.what());
+        const std::string_view brand = crux::invoked_brand_cli();
+        std::fprintf(stderr, "%.*s: fatal error: %s\n", static_cast<int>(brand.size()),
+                     brand.empty() ? "" : brand.data(), error.what());
     } catch (...) {
-        std::fprintf(stderr, "%s: unknown fatal error\n",
-                     std::string(crux::invoked_brand_cli()).c_str());
+        const std::string_view brand = crux::invoked_brand_cli();
+        std::fprintf(stderr, "%.*s: unknown fatal error\n", static_cast<int>(brand.size()),
+                     brand.empty() ? "" : brand.data());
     }
     return 1;
 }

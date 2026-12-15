@@ -734,6 +734,7 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
     };
     std::vector<BindingSpan> bindings;
     std::vector<size_t> await_positions;
+    bindings.reserve(fn.parameters.size());
     for (const auto& p : fn.parameters) {
         bindings.push_back({p.name, p.symbol, &p.type, p.span.start, p.span.end});
     }
@@ -920,7 +921,7 @@ std::string ownership_hover_notes(const Analysis& analysis, const SymbolReferenc
                         }
                         origin_line += origins[i];
                     }
-                    origin_line += "`";
+                    origin_line += '`';
                     lines.push_back(std::move(origin_line));
                 }
             }

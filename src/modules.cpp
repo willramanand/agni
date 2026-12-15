@@ -210,6 +210,7 @@ class Loader final {
         bool target_selected = false;
         std::string selected_package;
     };
+    // NOLINTNEXTLINE(bugprone-exception-escape): map move allocates on MSVC
     struct ExportSummary {
         bool usable = false;
         std::string package_id;

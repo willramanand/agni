@@ -177,8 +177,12 @@ struct TempDirGuard {
     }
     ~TempDirGuard() {
         if (!dir.empty()) {
-            std::error_code ec;
-            fs::remove_all(dir, ec);
+            try {
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+            } catch (...) {
+                std::fputs("warning: failed to remove temporary registry directory\n", stderr);
+            }
         }
     }
     TempDirGuard(const TempDirGuard&) = delete;
@@ -389,6 +393,7 @@ std::string escape_curl_cfg(std::string_view value) {
     return out;
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct HttpResponse {
     int status = 0;
     std::vector<uint8_t> body;
@@ -427,7 +432,12 @@ HttpResponse http_request(const std::string& method, const std::string& url,
     cfg += "output = " + escape_curl_cfg(out_path.string()) + "\n";
     cfg += "write-out = \"%{http_code}\"\n";
     for (const auto& [k, v] : headers) {
-        cfg += "header = " + escape_curl_cfg(k + ": " + v) + "\n";
+        std::string hdr_line = k;
+        hdr_line += ": ";
+        hdr_line += v;
+        cfg += "header = ";
+        cfg += escape_curl_cfg(hdr_line);
+        cfg += '\n';
     }
     if (req_body != nullptr) {
         std::ofstream req_out(req_path, std::ios::binary | std::ios::trunc);
@@ -510,7 +520,9 @@ std::string body_error_hint(const HttpResponse& resp) {
                 return shown(*e);
             }
         }
-    } catch (...) {}
+    } catch (const crux::lsp::JsonError&) {
+        return shown(text);
+    }
     return shown(text);
 }
 
@@ -723,7 +735,8 @@ struct HuffTable {
             code |= static_cast<int>(bs.read_bits(1));
             const int count = counts[static_cast<size_t>(len)];
             if (code - count < first) {
-                return symbols[static_cast<size_t>(index + (code - first))];
+                return symbols[static_cast<size_t>(index) +
+                               (static_cast<size_t>(code) - static_cast<size_t>(first))];
             }
             index += count;
             first += count;
@@ -2071,7 +2084,10 @@ void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& s
         std::string raw_name = read_tar_cstr(hdr, 100);
         const std::string raw_prefix = read_tar_cstr(hdr + 345, 155);
         if (!raw_prefix.empty()) {
-            raw_name = raw_prefix + "/" + raw_name;
+            std::string full_name = raw_prefix;
+            full_name += '/';
+            full_name += raw_name;
+            raw_name = std::move(full_name);
         }
         offset += 512;
 
@@ -2437,7 +2453,9 @@ std::string registry_whoami(const RegistryConfig& cfg, const std::string& token)
         if (const auto* login = j.string_at("github_login"); login && !login->empty()) {
             return *login;
         }
-    } catch (...) {}
+    } catch (...) {
+        return "authenticated-user";
+    }
     return "authenticated-user";
 }
 
@@ -2763,7 +2781,7 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
         fs::path git_root;
         for (;;) {
             if (fs::exists(probe / ".git", ec)) {
-                git_root = probe;
+                git_root = std::move(probe);
                 break;
             }
             if (probe == probe.parent_path()) {

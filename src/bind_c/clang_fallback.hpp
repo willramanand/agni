@@ -961,7 +961,9 @@ class FallbackTranslator {
                     }
                 }
             }
-        } catch (...) {}
+        } catch (...) {
+            res.clear();
+        }
         return res;
     }
 
@@ -1111,7 +1113,7 @@ class FallbackTranslator {
         }
 
         // Pointer type: e.g., "const char *", "struct Foo *", "const int **", "int *const *".
-        if (qt.ends_with("*")) {
+        if (qt.ends_with('*')) {
             std::string inner = trim_copy(std::string_view(qt).substr(0, qt.size() - 1));
             bool is_const = false;
             const bool has_inner_ptr = inner.find('*') != std::string::npos;
@@ -1136,7 +1138,7 @@ class FallbackTranslator {
         }
 
         // Array parameter decay "const float[4]" or "int[4]" when in signature:
-        if (is_sig && qt.ends_with("]")) {
+        if (is_sig && qt.ends_with(']')) {
             const size_t lb = qt.find('[');
             if (lb != std::string::npos) {
                 std::string elem = trim_copy(std::string_view(qt).substr(0, lb));
@@ -1153,7 +1155,7 @@ class FallbackTranslator {
         }
 
         // Fixed field array "T[M][N]" -> in Agni `T[N][M]` (outer C dim [M] wraps inner `T[N]`).
-        if (!is_sig && qt.ends_with("]")) {
+        if (!is_sig && qt.ends_with(']')) {
             const size_t lb = qt.find('[');
             const size_t rb = lb != std::string::npos ? qt.find(']', lb + 1) : std::string::npos;
             if (lb != std::string::npos && rb != std::string::npos) {
@@ -1180,7 +1182,7 @@ class FallbackTranslator {
             qt = trim_copy(std::string_view(qt).substr(5));
         }
         if (fb_ascii_c_id(qt)) {
-            const std::string cname = fb_crux_name(qt);
+            std::string cname = fb_crux_name(qt);
             if (is_sig && typedefs_.contains(cname)) {
                 return typedefs_.at(cname);
             }
@@ -1226,7 +1228,7 @@ class FallbackTranslator {
             }
             out += pm;
         }
-        out += ")";
+        out += ')';
         if (ret_mapped != "void") {
             out += ": " + ret_mapped;
         }
@@ -1385,8 +1387,14 @@ class FallbackTranslator {
                 const std::string cname = fb_crux_name(ename);
                 if (claim(cname, "constant", ename)) {
                     enum_const_values_[cname] = val;
-                    constants_.push_back("pub const " + cname + ": " + underlying + " = " + val +
-                                         ";\n");
+                    std::string decl = "pub const ";
+                    decl += cname;
+                    decl += ": ";
+                    decl += underlying;
+                    decl += " = ";
+                    decl += val;
+                    decl += ";\n";
+                    constants_.push_back(std::move(decl));
                 }
             }
             return;
@@ -1603,7 +1611,7 @@ class FallbackTranslator {
             std::string hdr_line;
             while (std::getline(iss, hdr_line)) {
                 const std::string tr = trim_copy(hdr_line);
-                if (!tr.starts_with("#")) {
+                if (!tr.starts_with('#')) {
                     continue;
                 }
                 std::string_view rest = trim_view(std::string_view(tr).substr(1));
@@ -1692,7 +1700,12 @@ class FallbackTranslator {
                         fl.insert(exp == std::string::npos ? fl.size() : exp, ".0");
                     }
                     if (claim(cname, "macro", name)) {
-                        constants_.push_back("pub const " + cname + ": f64 = " + fl + ";\n");
+                        std::string decl = "pub const ";
+                        decl += cname;
+                        decl += ": f64 = ";
+                        decl += fl;
+                        decl += ";\n";
+                        constants_.push_back(std::move(decl));
                     }
                 } else {
                     std::string lit =
@@ -1717,8 +1730,14 @@ class FallbackTranslator {
                         continue;
                     }
                     if (claim(cname, "macro", name)) {
-                        constants_.push_back("pub const " + cname + ": " + ty + " = " + lit +
-                                             ";\n");
+                        std::string decl = "pub const ";
+                        decl += cname;
+                        decl += ": ";
+                        decl += ty;
+                        decl += " = ";
+                        decl += lit;
+                        decl += ";\n";
+                        constants_.push_back(std::move(decl));
                     }
                 }
             } else {

@@ -29,6 +29,7 @@ struct RegistryIndexDep {
     bool default_features = true;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct RegistryIndexVersion {
     std::string name;
     std::string vers;

@@ -1705,7 +1705,6 @@ class StaticDefs {
                     }
                     break;
                 case Step::ReturnFinish:
-                    break;
                 default: // Enter / Prune / ClearHeld / End: deaths only
                     break;
                 }

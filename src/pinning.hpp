@@ -28,6 +28,7 @@ struct PinParamOverride {
 // Monotone fixed-point classification of structural/annotated `Fixed` nominal types (`$op` from
 // async fn, `@task::fixed`, structs/enums/tuples/arrays containing `Fixed`; stops at `own`, `&`,
 // `&mut`, raw pointers, interfaces, and `fn(..)` pointers).
+// NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_set move allocates on MSVC
 struct FixedIndex {
     std::unordered_set<const Structure*> fixed_structs;
     std::unordered_set<const Enumeration*> fixed_enums;

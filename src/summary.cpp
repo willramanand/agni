@@ -1604,7 +1604,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                         sd.replace_bit = unit_has_replace_bit(program, imp);
                         sd.surface = unit_split_surface_hash(program, imp);
                         if (!digest_equal(sd.unit_key, unit.predict)) {
-                            unit.surface_deps.push_back(std::move(sd));
+                            unit.surface_deps.push_back(sd);
                         }
                     }
                 }
@@ -1614,7 +1614,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                 self_sd.replace_bit = false;
                 self_sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};
                 if (!digest_equal(self_sd.unit_key, unit.predict)) {
-                    unit.surface_deps.push_back(std::move(self_sd));
+                    unit.surface_deps.push_back(self_sd);
                 }
                 std::sort(unit.surface_deps.begin(), unit.surface_deps.end(),
                           [](const SurfaceDependency& a, const SurfaceDependency& b) {

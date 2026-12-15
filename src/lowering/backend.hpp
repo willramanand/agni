@@ -7,6 +7,7 @@
 #include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 
+#include <memory>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -434,6 +435,12 @@ class Backend {
     // async.cpp (R9 steps 4 + 6): the operation constructor, the state-machine poll and the
     // frame's flagged drop glue.
     struct AsyncFrame {
+        AsyncFrame() = default;
+        AsyncFrame(const AsyncFrame&) = delete;
+        AsyncFrame& operator=(const AsyncFrame&) = delete;
+        AsyncFrame(AsyncFrame&&) = delete;
+        AsyncFrame& operator=(AsyncFrame&&) = delete;
+        ~AsyncFrame() = default;
         const Function* body = nullptr;
         Addr state, poll_slot;
         Value cx;
@@ -481,7 +488,32 @@ class Backend {
         size_t next_state = 0;
         bool done = false;
     };
-    std::optional<AsyncFrame> async_frame;
+    struct AsyncFrameSlot {
+        std::unique_ptr<AsyncFrame> ptr;
+        AsyncFrame& emplace() {
+            ptr = std::make_unique<AsyncFrame>();
+            return *ptr;
+        }
+        void reset() noexcept {
+            ptr.reset();
+        }
+        explicit operator bool() const noexcept {
+            return static_cast<bool>(ptr);
+        }
+        AsyncFrame& operator*() noexcept {
+            return *ptr;
+        }
+        const AsyncFrame& operator*() const noexcept {
+            return *ptr;
+        }
+        AsyncFrame* operator->() noexcept {
+            return ptr.get();
+        }
+        const AsyncFrame* operator->() const noexcept {
+            return ptr.get();
+        }
+    };
+    AsyncFrameSlot async_frame;
     // The IR result of `f`: an async fn returns its operation.
     static const Type& lowered_result(const Function& f);
     static bool is_async_defer(const Stmt& st);

@@ -2587,9 +2587,10 @@ std::optional<std::string_view> take_len_prefixed_sv(std::string_view& cur, size
     if (colon == std::string_view::npos || colon == 0) {
         return std::nullopt;
     }
+    const std::string_view len_sv = cur.substr(0, colon);
     size_t len = 0;
-    const auto [ptr, ec] = std::from_chars(cur.data(), cur.data() + colon, len);
-    if (ec != std::errc{} || ptr != cur.data() + colon || len > max_len) {
+    const auto [ptr, ec] = std::from_chars(len_sv.data(), len_sv.data() + len_sv.size(), len);
+    if (ec != std::errc{} || ptr != len_sv.data() + len_sv.size() || len > max_len) {
         return std::nullopt;
     }
     cur.remove_prefix(colon + 1);
@@ -3969,7 +3970,7 @@ bool atomic_write_file(const fs::path& dir, const std::string& name, std::string
             return false;
         }
     }
-    require_no_links(norm, name, std::string(label));
+    require_no_links(norm, name, label);
     const fs::path target = norm / name;
     static std::atomic<uint64_t> write_seq{0};
 #ifdef _WIN32
@@ -4682,10 +4683,9 @@ std::optional<std::string> read_regular_cache_file(const fs::path& file, std::st
         const fs::path parent = norm.parent_path();
         if (!parent.empty()) {
             if (!parent.parent_path().empty() && !parent.filename().empty()) {
-                require_no_links(parent.parent_path(), parent.filename() / norm.filename(),
-                                 std::string(label));
+                require_no_links(parent.parent_path(), parent.filename() / norm.filename(), label);
             }
-            require_no_links(parent, norm.filename(), std::string(label));
+            require_no_links(parent, norm.filename(), label);
         }
         const auto read = read_bounded(file, max_bytes);
         if (read.status != BoundedRead::Ok) {

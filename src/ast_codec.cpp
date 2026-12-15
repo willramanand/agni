@@ -14,6 +14,7 @@
 #include "daemon_cache.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -4526,7 +4527,7 @@ bool decode_module_ast(std::string_view bytes, size_t source_size, Module& out) 
         return false;
     }
 
-    const std::string_view prefix(bytes.data(), ast_codec_prefix_bytes);
+    const std::string_view prefix = bytes.substr(0, ast_codec_prefix_bytes);
     const std::string_view payload(bytes.data() + ast_codec_header_bytes, payload_bytes);
     const Digest expected = ast_codec_checksum(prefix, payload);
     const auto* actual = reinterpret_cast<const uint8_t*>(bytes.data() + ast_codec_prefix_bytes);
@@ -4941,18 +4942,25 @@ bool test_reject_malformed_and_bounds() {
 
 bool test_daemon_ast_cache_lifecycle() {
     namespace fs = std::filesystem;
-    const fs::path work =
-        fs::temp_directory_path() /
-        ("agni_ast_cache_selftest_" +
-         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::error_code ec;
+    const fs::path temp_dir = fs::temp_directory_path(ec);
+    if (ec) {
+        std::cerr << "FAIL: cannot resolve temp dir\n";
+        return false;
+    }
+    const fs::path work =
+        temp_dir / ("agni_ast_cache_selftest_" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(work, ec);
     if (ec) {
         std::cerr << "FAIL: cannot create temp dir\n";
         return false;
     }
 
-    const fs::path mod_path = fs::weakly_canonical(work / "mod.agni");
+    fs::path mod_path = fs::weakly_canonical(work / "mod.agni", ec);
+    if (ec) {
+        mod_path = work / "mod.agni";
+    }
     const std::string v1 = "module mod;\npub fn add1(x: i32): i32 { return x + 1; }\n";
     {
         std::ofstream f(mod_path, std::ios::binary);
@@ -5040,17 +5048,25 @@ bool test_daemon_ast_cache_lifecycle() {
 } // namespace
 
 int main() {
-    if (!test_roundtrip_corpus()) {
+    try {
+        if (!test_roundtrip_corpus()) {
+            return 1;
+        }
+        if (!test_reject_malformed_and_bounds()) {
+            return 1;
+        }
+        if (!test_daemon_ast_cache_lifecycle()) {
+            return 1;
+        }
+        std::cout << "AST_CODEC_SELFTEST: OK\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: %s\n", e.what());
+        return 1;
+    } catch (...) {
+        std::fprintf(stderr, "FAIL: unknown exception\n");
         return 1;
     }
-    if (!test_reject_malformed_and_bounds()) {
-        return 1;
-    }
-    if (!test_daemon_ast_cache_lifecycle()) {
-        return 1;
-    }
-    std::cout << "AST_CODEC_SELFTEST: OK\n";
-    return 0;
 }
 
 #endif

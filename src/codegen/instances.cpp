@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -358,8 +359,12 @@ std::unordered_set<const Function*> expanding_generics(const Program& program) {
 
 class Instantiator {
   public:
-    struct MemoNeedsSerial {
+    struct MemoNeedsSerial : std::exception {
         const char* why = "";
+        explicit MemoNeedsSerial(const char* why = "") noexcept : why(why) {}
+        const char* what() const noexcept override {
+            return why;
+        }
     };
     Instantiator(const Program& program, Partition& result, bool memo_replay = false,
                  bool memo_bail_on_write = false)
@@ -5622,7 +5627,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
     memo.instances.reserve(result.instances.size());
     for (size_t i = 0; i < result.instances.size(); ++i) {
         const auto& fn = result.instances[i];
-        if (!fn || i >= result.instance_units.size() || i >= inst->templates.size() ||
+        if (!fn || !inst || i >= result.instance_units.size() || i >= inst->templates.size() ||
             i >= inst->args_of.size() || !inst->templates[i]) {
             return false;
         }

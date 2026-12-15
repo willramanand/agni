@@ -292,6 +292,7 @@ void daemon_store_std_snapshot(const Digest& secret, const Digest& expected_cont
                                const Digest& content_mac, size_t byte_size,
                                const StdSnapshot& snapshot);
 
+// NOLINTNEXTLINE(bugprone-exception-escape): PackageSnapshot move allocates on MSVC
 struct PackageSnapshotLookup {
     bool hit = false;
     std::optional<PackageSnapshot> snapshot;

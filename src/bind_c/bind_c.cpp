@@ -3667,8 +3667,7 @@ std::optional<fs::path> clang_builtin_include(bool allow_fallback_clang = false,
         return from_lib;
     }
     if (allow_fallback_clang) {
-        const std::string clang_exe =
-            fallback_detail::find_clang_executable(std::string(explicit_clang));
+        const std::string clang_exe = fallback_detail::find_clang_executable(explicit_clang);
         if (!clang_exe.empty()) {
             return clang_builtin_include_from_binary(canonical_confined_path(fs::path(clang_exe)));
         }

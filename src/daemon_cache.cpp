@@ -501,7 +501,11 @@ void daemon_note_ast_skip_mismatch(const std::filesystem::path& canonical_path) 
 }
 
 bool daemon_ast_fault_injection_active() noexcept {
-    return !ast_fault_mode().empty();
+    try {
+        return !ast_fault_mode().empty();
+    } catch (...) {
+        return false;
+    }
 }
 
 // --- 2. Warm StatIndex Cache ---
