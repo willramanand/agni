@@ -411,7 +411,7 @@ def main():
             "    var pool = try sql_sqlite::open_memory_pool(PoolConfig.default());\n"
             "    var lease = try pool.acquire();\n"
             "    let empty: SqlParam[0] = [];\n"
-            "    discard try lease.exec_sv(\"CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", &empty);\n"
+            "    discard try lease.exec(\"CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", &empty);\n"
             "    let name_val = String.from(\"alpha\");\n"
             "    let rows_ins = try lease.exec_args(\"INSERT INTO items (name) VALUES (?)\", &name_val);\n"
             "    if (rows_ins != 1) { return ok(2); }\n"

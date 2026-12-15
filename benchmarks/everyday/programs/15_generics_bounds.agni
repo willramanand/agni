@@ -1,0 +1,35 @@
+module everyday_15_generics_bounds;
+
+import std::io;
+
+interface Metric {
+    fn score(self: &Self): i64;
+}
+
+struct Task impl Metric {
+    weight: i64;
+    priority: i64;
+}
+
+fn Task.score(self: &Self): i64 => self.weight * self.priority;
+
+struct Pair<T> {
+    first: T;
+    second: T;
+}
+
+fn best_score<ref T: Metric>(a: &T, b: &T): i64 {
+    let sa = a.score();
+    let sb = b.score();
+    return if (sa >= sb) { sa } else { sb };
+}
+
+fn main(): i32 {
+    let pair = Pair<Task> {
+        first: Task { weight: 4, priority: 5 },
+        second: Task { weight: 3, priority: 9 },
+    };
+    let best = best_score(&pair.first, &pair.second);
+    discard io::println($"best={best}");
+    return 0;
+}

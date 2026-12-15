@@ -12,7 +12,7 @@ import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
-import std::string::utf8;
+
 import std::string::view::Text;
 
 const HEX_UPPER: StringView = "0123456789ABCDEF";
@@ -126,10 +126,7 @@ fn is_invalid_regname_byte(b: u8): bool {
 }
 
 fn scheme_requires_host(scheme: Slice<u8>): bool {
-    return slice::eq<u8>(scheme, b"http") || slice::eq<u8>(scheme, b"https") || slice::eq<u8>(
-        scheme,
-        b"ws"
-    ) || slice::eq<u8>(scheme, b"wss");
+    return scheme.eq(b"http") || scheme.eq(b"https") || scheme.eq(b"ws") || scheme.eq(b"wss");
 }
 
 fn validate_ipv6_literal(inner: Slice<u8>): bool {
@@ -629,7 +626,7 @@ fn remove_dot_segments(path: Slice<u8>): ArrayList<u8> {
             }
         }
     }
-    return move out;
+    return out;
 }
 
 // RFC 3986 section 5.2.3 `merge`.
@@ -638,7 +635,7 @@ fn merge_paths(has_auth: bool, base_path: Slice<u8>, rel_path: Slice<u8>): Array
     if (has_auth && base_path.len() == 0) {
         out.push(b'/');
         out.extend_from_slice(rel_path);
-        return move out;
+        return out;
     }
     var last_slash: usize? = null;
     var i = base_path.len();
@@ -653,7 +650,7 @@ fn merge_paths(has_auth: bool, base_path: Slice<u8>, rel_path: Slice<u8>): Array
         out.extend_from_slice(base_path[0..(ls + 1)]);
     }
     out.extend_from_slice(rel_path);
-    return move out;
+    return out;
 }
 
 fn has_scheme_separator(bytes: Slice<u8>): bool {
@@ -881,22 +878,22 @@ pub fn Url.port_or_known_default(self: &Self): u16? {
         return p;
     }
     let s = self.scheme().bytes();
-    if (slice::eq<u8>(s, b"http") || slice::eq<u8>(s, b"ws")) {
+    if (s.eq(b"http") || s.eq(b"ws")) {
         return 80;
     }
-    if (slice::eq<u8>(s, b"https") || slice::eq<u8>(s, b"wss")) {
+    if (s.eq(b"https") || s.eq(b"wss")) {
         return 443;
     }
-    if (slice::eq<u8>(s, b"ftp")) {
+    if (s.eq(b"ftp")) {
         return 21;
     }
-    if (slice::eq<u8>(s, b"postgres") || slice::eq<u8>(s, b"postgresql")) {
+    if (s.eq(b"postgres") || s.eq(b"postgresql")) {
         return 5432;
     }
-    if (slice::eq<u8>(s, b"mysql")) {
+    if (s.eq(b"mysql")) {
         return 3306;
     }
-    if (slice::eq<u8>(s, b"mssql")) {
+    if (s.eq(b"mssql")) {
         return 1433;
     }
     return null;
@@ -990,7 +987,7 @@ pub fn Url.query_pairs(self: &Self): ArrayList<QueryPair> {
             i += 1;
         }
     }
-    return move pairs;
+    return pairs;
 }
 
 /// Equality check for `Url` based on normalized URL text.
@@ -1021,7 +1018,7 @@ fn percent_encode_view(input: StringView): String {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => {
             assert(false, "unreachable: percent_encode produces ASCII");
@@ -1059,7 +1056,7 @@ fn percent_decode_view(input: StringView): ArrayList<u8> fails UrlError {
             i += 1;
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Percent-encodes `input` per RFC 3986 (unreserved `A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~` unchanged; uppercase `%XX`).
@@ -1082,7 +1079,7 @@ pub fn percent_decode_str<ref T: Text>(input: T): String fails UrlError {
     let decoded = try percent_decode_view(input.view());
     match String.from_utf8(move decoded) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(UrlError.invalid_utf8);

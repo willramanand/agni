@@ -11,7 +11,7 @@ import std::io::stream::Write;
 import std::io::stream::WriteRef;
 import std::iter;
 import std::ops;
-import std::slice;
+
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
@@ -101,7 +101,7 @@ pub ref struct Attrs impl iter::Iterator, Copy {
 
 type Attrs.Item = AttrView;
 
-fn slice_str(doc: &Document, sp: StrSpan): StringView from doc {
+fn slice_str(doc: &Document, sp: StrSpan): StringView {
     if (sp.len == 0) {
         return "";
     }
@@ -275,7 +275,7 @@ pub fn Element.text(self: Self): String fails Error {
         let nd = self.doc.nodes[cur];
         if (nd.kind == .text || nd.kind == .cdata) {
             let s = slice_str(self.doc, nd.text).bytes();
-            match collection_array_list::try_extend_from_slice(&mut out, s) {
+            match out.try_extend_from_slice(s) {
                 ok() => {},
                 err(_) => { return err(Error.from_kind(.out_of_memory)); },
             }
@@ -283,7 +283,7 @@ pub fn Element.text(self: Self): String fails Error {
         cur = nd.next_sibling;
     }
     match String.from_utf8(move out) {
-        ok(st) => { return ok(move st); },
+        ok(st) => { return ok(st); },
         err(_) => { return err(Error.from_kind(.invalid_utf8)); },
     }
 }
@@ -354,12 +354,12 @@ pub fn Node.text(self: Self): String fails Error {
         return (Element { doc: self.doc, idx: self.idx }).text();
     }
     var out = ArrayList<u8>.new();
-    match collection_array_list::try_extend_from_slice(&mut out, slice_str(self.doc, nd.text).bytes()) {
+    match out.try_extend_from_slice(slice_str(self.doc, nd.text).bytes()) {
         ok() => {},
         err(_) => { return err(Error.from_kind(.out_of_memory)); },
     }
     match String.from_utf8(move out) {
-        ok(st) => { return ok(move st); },
+        ok(st) => { return ok(st); },
         err(_) => { return err(Error.from_kind(.invalid_utf8)); },
     }
 }
@@ -367,7 +367,7 @@ pub fn Node.text(self: Self): String fails Error {
 fn push_str(pool: &mut ArrayList<u8>, s: StringView, line: u64, col: u64, off: usize): StrSpan fails Error {
     let bytes = s.bytes();
     let start = pool.len();
-    match collection_array_list::try_extend_from_slice(pool, bytes) {
+    match pool.try_extend_from_slice(bytes) {
         ok() => {
             return ok(StrSpan { start: start, len: bytes.len() });
         },
@@ -434,8 +434,8 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
             continue;
         }
         if (k == .end_element) {
-            discard stack.pop();
-            discard tails.pop();
+            stack.pop();
+            tails.pop();
             continue;
         }
         if (k == .start_element) {
@@ -528,7 +528,7 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     if (doc.root_idx == 0) {
         return err(Error.from_kind(.missing_root));
     }
-    return ok(move doc);
+    return ok(doc);
 }
 
 /// Parses XML 1.0 `src` into an owned `Document` using `Options.default()`.
@@ -578,7 +578,7 @@ pub fn Document.to_string(self: &Self): String fails Error {
     var sink = ByteWriter.new();
     try write_document(&mut sink, self);
     match String.from_utf8((move sink).into_bytes()) {
-        ok(s) => { return ok(move s); },
+        ok(s) => { return ok(s); },
         err(_) => { return err(Error.from_kind(.invalid_utf8)); },
     }
 }

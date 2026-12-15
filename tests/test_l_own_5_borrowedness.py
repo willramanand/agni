@@ -132,7 +132,7 @@ fn main(): i32 {
         ok(n) => { if (n != 3) { return 1; } },
         err(_) => { return 2; },
     }
-    if (!slice::eq(line.as_bytes(), b"hi\\n")) { return 3; }
+    if (!line.as_bytes().eq(b"hi\\n")) { return 3; }
 
     let sh = Shared.new(BufReader<MemReader>.new(MemReader { data: [65, 66, 67, 68, 69], pos: 0 }));
     discard move sh;
@@ -145,7 +145,7 @@ fn main(): i32 {
         ok(n) => { if (n != 4) { return 4; } },
         err(_) => { return 5; },
     }
-    if (!slice::eq(line2.as_bytes(), b"one\\n")) { return 6; }
+    if (!line2.as_bytes().eq(b"one\\n")) { return 6; }
 
     var mr = MemReader { data: [1, 2, 3, 4, 5], pos: 0 };
     var rr = ReadRef.new(&mut mr);

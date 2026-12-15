@@ -249,7 +249,7 @@ pub(pkg) fn read_bounded_tzif_file(file: &mut fs::File): ArrayList<u8> fails Zon
             out.push(chunk[i]);
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn path_is_strictly_inside(root: Slice<u8>, target: Slice<u8>): bool {
@@ -262,7 +262,7 @@ fn path_is_strictly_inside(root: Slice<u8>, target: Slice<u8>): bool {
     if (target.len() <= root.len()) {
         return false;
     }
-    if (!slice::eq<u8>(target[0..root.len()], root)) {
+    if (!target[0..root.len()].eq(root)) {
         return false;
     }
     let sep = target[root.len()];
@@ -345,7 +345,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
             if let tzdir = move maybe_dir {
                 if (tzdir.len() > 0) {
                     if let lz = try load_confined_from_dir(tzdir.view(), id) {
-                        return ok(move lz);
+                        return ok(lz);
                     }
                 }
             }
@@ -353,7 +353,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
         err(_) => {},
     }
     if let lz = try load_confined_from_dir("/usr/share/zoneinfo", id) {
-        return ok(move lz);
+        return ok(lz);
     }
     return err(.unknown_zone);
 }
@@ -371,7 +371,7 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
             if let tzdir = move maybe_dir {
                 if (tzdir.len() > 0) {
                     if let lz = try load_confined_from_dir(tzdir.view(), id) {
-                        return ok(move lz);
+                        return ok(lz);
                     }
                 }
             }
@@ -379,10 +379,10 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
         err(_) => {},
     }
     if let embedded = try load_embedded_zone(id) {
-        return ok(move embedded);
+        return ok(embedded);
     }
     if let sys_tz = try load_confined_from_dir("/usr/share/zoneinfo", id) {
-        return ok(move sys_tz);
+        return ok(sys_tz);
     }
     return err(.unknown_zone);
 }
@@ -396,7 +396,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
             if let iana = lookup_windows_iana_id(key_buf.as_slice()) {
                 match load_zone_by_id(iana) {
                     ok(lz) => {
-                        return move lz;
+                        return lz;
                     },
                     err(_) => {},
                 }
@@ -469,7 +469,7 @@ fn extract_zoneinfo_suffix(path_bytes: Slice<u8>): StringView? {
     }
     var i: usize = 0;
     while (i + needle.len() <= path_bytes.len()) {
-        if (slice::eq<u8>(path_bytes[i..(i + needle.len())], needle)) {
+        if (path_bytes[i..(i + needle.len())].eq(needle)) {
             let tail = path_bytes[(i + needle.len())..path_bytes.len()];
             match utf8::view(tail) {
                 ok(sv) => {

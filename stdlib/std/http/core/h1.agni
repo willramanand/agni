@@ -91,7 +91,7 @@ pub fn encode_response_head(
     keep_alive: bool
 ) fails HttpError {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code as u64);
+    push_u64_dec(dst, status.code);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
@@ -878,10 +878,7 @@ fn H1ClientCore.drain_body_buf(self: &mut Self, out: SliceMut<u8>): usize {
     }
     let avail = self.state.body_buf.len() - self.state.body_buf_pos;
     let take = if (avail < out.len()) { avail } else { out.len() };
-    slice::copy_from(
-        out[0..take],
-        self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]
-    );
+    out[0..take].copy_from(self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]);
     self.state.body_buf_pos += take;
     if (self.state.body_buf_pos >= self.state.body_buf.len()) {
         self.state.body_buf.clear();

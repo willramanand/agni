@@ -1,0 +1,44 @@
+module everyday_13_closures_fn_traits;
+
+import std::io;
+
+fn apply_all<F: Fn(i32): i32>(xs: Slice<i32>, f: &F): i32 {
+    var sum: i32 = 0;
+    var i: usize = 0;
+    while (i < xs.len()) {
+        sum += f(xs[i]);
+        i += 1;
+    }
+    return sum;
+}
+
+fn fold_mut<F: FnMut(i32)>(xs: Slice<i32>, f: &mut F) {
+    var i: usize = 0;
+    while (i < xs.len()) {
+        f(xs[i]);
+        i += 1;
+    }
+}
+
+fn finish_once<F: FnOnce(i32): i32>(v: i32, f: F): i32 {
+    return f(v);
+}
+
+fn main(): i32 {
+    let nums: i32[5] = [1, 2, 3, 4, 5];
+    let scale: i32 = 3;
+    let mapper = fn(x: i32): i32 => x * scale;
+    let mapped_sum = apply_all(&nums, &mapper);
+
+    var acc: i32 = 0;
+    var counter = fn(x: i32) {
+        if (x % 2 == 1) {
+            acc += x;
+        }
+    };
+    fold_mut(&nums, &mut counter);
+
+    let final_val = finish_once(mapped_sum + acc, fn(x: i32): i32 => x + 1);
+    discard io::println($"closures={final_val}");
+    return 0;
+}

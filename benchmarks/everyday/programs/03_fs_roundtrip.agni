@@ -1,0 +1,38 @@
+module everyday_03_fs_roundtrip;
+
+import std::fs;
+import std::io;
+import std::io::IoError;
+import std::path::Path;
+
+fn roundtrip(path: &Path): usize fails IoError {
+    let payload = "alpha\nbeta\ngamma\n";
+    try fs::write_file(path, payload.bytes());
+    defer {
+        discard fs::remove_file(path);
+    }
+    let text = try fs::read_to_string(path);
+    var lines: usize = 0;
+    var i: usize = 0;
+    let bytes = text.as_bytes();
+    while (i < bytes.len()) {
+        if (bytes[i] == 10) {
+            lines += 1;
+        }
+        i += 1;
+    }
+    return ok(bytes.len() * 10 + lines);
+}
+
+fn main(): i32 {
+    let p = Path.from("everyday_03_tmp.txt");
+    match roundtrip(&p) {
+        ok(score) => {
+            discard io::println($"fs_score={score}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

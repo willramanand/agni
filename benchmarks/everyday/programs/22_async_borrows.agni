@@ -1,0 +1,27 @@
+module everyday_22_async_borrows;
+
+import std::io;
+import std::task;
+
+async fn sum_borrowed(xs: Slice<i64>): i64 {
+    var total: i64 = 0;
+    var i: usize = 0;
+    while (i < xs.len()) {
+        total += xs[i];
+        i += 1;
+    }
+    return total;
+}
+
+async fn pipeline(xs: Slice<i64>): i64 {
+    let left = await sum_borrowed(xs[0..3]);
+    let right = await sum_borrowed(xs[3..6]);
+    return left * 10 + right;
+}
+
+fn main(): i32 {
+    let data: i64[6] = [2, 4, 6, 1, 3, 5];
+    let res = task::block_on(pipeline(&data));
+    discard io::println($"async_borrow={res}");
+    return 0;
+}

@@ -7,7 +7,7 @@ module std::memory::core;
 
 /// Exchanges the values of two places (any `T`, moved bitwise; nothing is dropped). The two
 /// `&mut` borrows are already disjoint, so `memory::swap(&mut front, &mut back)` is safe;
-/// two elements of one array or view use `slice::swap(view, i, j)`. A `T` that borrows (two
+/// two elements of one array or view use `view.swap(i, j)`. A `T` that borrows (two
 /// local views) is checked as the two stores at the call: each place takes the other's loans
 /// (SA.12, spec section 6); through a parameter's reference only loans it already holds.
 /// A linear `T` is admitted (F-037, D1069): both values stay owned, only their places change.
@@ -128,7 +128,7 @@ pub fn replace<linear ref T>(dest: &mut T, value: T): T from dest {
         var old = uninit_value<T>();
         copy_nonoverlapping(&raw *dest, &raw mut old, 1);
         (&raw mut *dest).write(move value);
-        return move old;
+        return old;
     }
 }
 
@@ -204,7 +204,7 @@ pub fn InteriorMut.into_inner(self: Self): T {
     unsafe {
         let value = (&raw self.value).read();
         spent.write(move self);
-        return move value;
+        return value;
     }
 }
 

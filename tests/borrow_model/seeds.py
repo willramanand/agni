@@ -217,7 +217,7 @@ RAW["RR3"] = ("module rr3;\nfn main() { var x: i32 = 1; var p = &mut x; let r = 
 K16_HEAD = ("module {m};\nimport std::slice;\nref struct ItemsMut {{ rest: SliceMut<i32>; }}\n")
 K16_NEXT = ("fn ItemsMut.next(self: &mut ItemsMut): &mut i32? from self.rest {\n"
             "    if (self.rest.len() == 0) { return null; }\n"
-            "    let s = slice::split_first_mut<i32>(move self.rest);\n"
+            "    let s = (move self.rest).split_first_mut();\n"
             "    self.rest = move s.rest;\n    return move s.first;\n}\n")
 RAW["K16b"] = (K16_HEAD.format(m="k16b") +
                "fn ItemsMut.next(self: &mut ItemsMut): &mut i32? from self.rest {\n"
@@ -400,11 +400,11 @@ CL_HEAD = ("struct Box { v: i32; }\ndrop fn Box(self: &mut Box) { }\n"
 for _k, (_body, _target) in CL.items():
     RAW[_k] = (f"module {_k.lower()};\n{CL_HEAD}fn main() {{ {_body} }}\n", _target)
 SPV = {
-    "SP1": ("var xs: i32[3] = [1, 2, 3]; let s = slice::split_at_mut<i32>(&mut xs, 1); "
+    "SP1": ("var xs: i32[3] = [1, 2, 3]; let s = (&mut xs[..]).split_at_mut(1); "
             "s.left[0] += 1; s.right[0] += 1; xs[0] = 5;", "accept: split parts dead"),
-    "SP2": ("var xs: i32[3] = [1, 2, 3]; let s = slice::split_at_mut<i32>(&mut xs, 1); xs[0] = 5; "
+    "SP2": ("var xs: i32[3] = [1, 2, 3]; let s = (&mut xs[..]).split_at_mut(1); xs[0] = 5; "
             "s.right[0] += 1;", "reject: owner write under a live split part"),
-    "SP3": ("var xs: i32[3] = [1, 2, 3]; let s = slice::split_first_mut<i32>(&mut xs); "
+    "SP3": ("var xs: i32[3] = [1, 2, 3]; let s = (&mut xs[..]).split_first_mut(); "
             "let p = move s.first; let q = move s.rest; *p += 1; q[0] += 1; *p += 1;",
             "accept: split items are disjoint"),
     "SV1": ("var t: String = String.from(\"abc\"); let v = t.view(); let n = v.byte_len(); t.push('d');",

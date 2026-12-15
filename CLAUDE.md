@@ -11,3 +11,13 @@ actual gap that would affect any user, or something users of a language / std / 
   general version a library would offer instead.
 - Bugs, soundness holes and security issues always count as general.
 - std stays building blocks (small, general primitives); opinionated framework / policy code belongs in packages.
+
+## Complexity Review Gate (`AS-21`, Spec §1 F1–F8)
+
+Before landing any new language feature, type-system rule, or core stdlib abstraction, verify the 6-point F1–F8 gate in `docs/Crux_Language_Spec.md` (§1):
+1. **Demand (`F8`):** Real consumer counts, failing scenario fixture, or soundness requirement.
+2. **Simpler alternatives (`F1`–`F2`):** Keep current rule, compose existing rules, or library API rejected with reason.
+3. **Rule interactions (`F3`):** Local reasoning, ownership/borrowing/async safety, and Inference-Publication Rule preserved.
+4. **Runtime & build cost (`F1`, `F4`):** Observable runtime cost explicit; matched A/B build/borrow cost within F4 (`<=1%` edit, `<=5%` borrow).
+5. **Diagnostics & migration (`F5`–`F6`):** Registered error/lint code, fix-it where mechanical, and migration path.
+6. **Net complexity (`F2`, `F7`):** Single C++ implementation path; note what existing complexity is removed or frozen in exchange.

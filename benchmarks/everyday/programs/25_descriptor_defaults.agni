@@ -1,0 +1,33 @@
+module everyday_25_descriptor_defaults;
+
+import std::io;
+
+struct RetryPolicy {
+    max_attempts: u32 = 3;
+    backoff_ms: u32 = 50;
+}
+
+struct ServiceConfig {
+    port: u16 = 8080;
+    workers: u32 = 4;
+    tls: bool = true;
+    retry: RetryPolicy = RetryPolicy { .. };
+}
+
+fn score_config(cfg: ServiceConfig): i64 {
+    let tls_bonus: i64 = if (cfg.tls) { 1 } else { 0 };
+    return (cfg.port as i64) + (cfg.workers as i64) * 10 + (cfg.retry.max_attempts as i64) + tls_bonus;
+}
+
+fn main(): i32 {
+    let def_cfg = ServiceConfig { .. };
+    let custom_cfg = ServiceConfig {
+        port: 9090,
+        retry: RetryPolicy { max_attempts: 5, .. },
+        ..
+    };
+    let s1 = score_config(def_cfg);
+    let s2 = score_config(custom_cfg);
+    discard io::println($"cfg={s1},{s2}");
+    return 0;
+}

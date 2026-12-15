@@ -1,0 +1,24 @@
+module everyday_24_linear_resource;
+
+import std::io;
+
+linear struct CommitToken {
+    id: i64;
+    amount: i64;
+}
+
+fn begin_tx(id: i64, amount: i64): CommitToken {
+    return CommitToken { id: id, amount: amount };
+}
+
+fn commit(token: CommitToken): i64 {
+    let CommitToken { id, amount } = move token;
+    return id * 100 + amount;
+}
+
+fn main(): i32 {
+    let tx = begin_tx(7, 42);
+    let receipt = commit(move tx);
+    discard io::println($"linear={receipt}");
+    return 0;
+}

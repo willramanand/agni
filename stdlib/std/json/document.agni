@@ -317,10 +317,7 @@ fn validate_object_duplicates(
         while (i < count) {
             var j = i + 1;
             while (j < count) {
-                if (slice::eq<u8>(
-                    key_slice_at(doc, keys[i]),
-                    key_slice_at(doc, keys[j])
-                )) {
+                if (key_slice_at(doc, keys[i]).eq(key_slice_at(doc, keys[j]))) {
                     let off = (doc.tape[keys[j]].payload & 0xFFFFFFFF) as usize;
                     return err(
                         err_mod::fail_at(doc.input.as_slice(), .duplicate_key, off)
@@ -357,7 +354,7 @@ fn validate_object_duplicates(
     while (i + 1 < count) {
         let a = scratch.as_slice()[i];
         let b = scratch.as_slice()[i + 1];
-        if (slice::eq<u8>(key_slice_at(doc, a), key_slice_at(doc, b))) {
+        if (key_slice_at(doc, a).eq(key_slice_at(doc, b))) {
             let mut_off = (doc.tape[b].payload & 0xFFFFFFFF) as usize;
             return err(
                 err_mod::fail_at(doc.input.as_slice(), .duplicate_key, mut_off)
@@ -607,7 +604,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
         }
     }
 
-    return ok(move doc);
+    return ok(doc);
 }
 
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
@@ -645,7 +642,7 @@ pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef):
         return err(err_mod::fail_at(bytes, .input_too_large, options.limits.max_input_bytes));
     }
     var buf = ArrayList<u8>.using(move allocator);
-    match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
+    match buf.try_extend_from_slice(bytes) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
             return err(err_mod::fail_at(bytes, .out_of_memory, 0));
@@ -664,7 +661,7 @@ pub fn Document.root(self: &Self): Value {
 }
 
 fn doc_push_bytes(out: &mut ArrayList<u8>, s: Slice<u8>) fails Error {
-    match collection_array_list::try_extend_from_slice(out, s) {
+    match out.try_extend_from_slice(s) {
         ok() => { return ok(); },
         err(_) => { return err(Error.from_kind(.out_of_memory)); },
     }
@@ -711,7 +708,7 @@ fn doc_push_quoted(out: &mut ArrayList<u8>, sv: StringView) fails Error {
         } else if (b == 0x0D) {
             try doc_push_bytes(out, b"\\r");
         } else if (b < 0x20) {
-            try doc_push_u16_esc(out, b as u32);
+            try doc_push_u16_esc(out, b);
         } else {
             try doc_push_byte(out, b);
         }
@@ -811,7 +808,7 @@ pub fn Document.to_string(self: &Self): String fails Error {
     var out = ArrayList<u8>.new();
     try doc_append_value(&mut out, self.root());
     match String.from_utf8(move out) {
-        ok(s) => { return ok(move s); },
+        ok(s) => { return ok(s); },
         err(_) => { return err(Error.from_kind(.writer_state)); },
     }
 }
@@ -869,10 +866,7 @@ fn Value.get_view(self: Self, key: StringView): Value {
         let kn = self.doc.tape[cursor];
         let kstart = (kn.payload & 0xFFFFFFFF) as usize;
         let klen = (kn.payload >> 32) as usize;
-        if (slice::eq<u8>(
-            self.doc.input.as_slice()[kstart..kstart + klen],
-            key_bytes
-        )) {
+        if (self.doc.input.as_slice()[kstart..kstart + klen].eq(key_bytes)) {
             found = cursor + 1;
             if (self.doc.duplicates != .keep_last) {
                 return Value { doc: self.doc, index: found };

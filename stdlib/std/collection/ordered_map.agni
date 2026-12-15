@@ -304,9 +304,9 @@ OrderedMap<K: ops::Clone, V: ops::Clone> impl ops::Clone;
 pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
     var out = OrderedMap<K, V>.using(self.alloc.clone());
     for (entry in self.iter()) {
-        discard out.insert(entry.0.clone(), entry.1.clone());
+        out.insert(entry.0.clone(), entry.1.clone());
     }
-    return move out;
+    return out;
 }
 
 /// An empty map on the global heap; allocates nothing until the first insertion.
@@ -761,7 +761,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
 pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V? {
     match self.try_insert_inner(move key, move value) {
         ok(res) => {
-            return move res.old;
+            return res.old;
         },
         err(_) => { // non-fatal: fatal invariant abort handles failure directly
             while (true) {
@@ -1021,7 +1021,7 @@ pub fn OrderedMap.remove_entry(self: &mut Self, key: &K): (K, V)? {
 pub fn OrderedMap.remove(self: &mut Self, key: &K): V? {
     if let kv = self.remove_entry(key) {
         let pair = move kv;
-        return move pair.1;
+        return pair.1;
     }
     return null;
 }
@@ -1351,7 +1351,7 @@ pub fn OrderedMapEntry.remove(self: &mut Self): V? {
     self.height = 0;
     self.idx = 0;
     self.occupied = false;
-    return move pair.1;
+    return pair.1;
 }
 
 /// Retreats an in-order B-tree cursor one step backward to the predecessor entry, or sets
@@ -1591,7 +1591,7 @@ pub fn OrderedMapIterMut.next(self: &mut Self): (&K, &mut V)? from self.rest {
     self.node = cur.node;
     self.idx = cur.idx;
     self.height = cur.height;
-    let s = slice::split_first_mut<IterToken>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     self.rest = move s.rest;
     return borrow_pair_mut<K, V>(move s.first, lp, slot);
 }
@@ -1611,7 +1611,7 @@ pub fn OrderedMap.values_mut(self: &mut Self): OrderedMapValuesMut<K, V> {
 /// Advances the iterator and returns the next writable `&mut V`, or `null` at the end.
 pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest {
     if let kv = self.inner.next() {
-        return move kv.1;
+        return kv.1;
     }
     return null;
 }

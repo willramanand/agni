@@ -117,7 +117,7 @@ def unique_fields(pairs):
 
 def validation_controls(data):
     for field, value in (("stages", "unknown"), ("owner", "src/missing-owner.cpp"),
-                         ("targets", ["invalid"]), ("evidence", []), ("status", "stable"),
+                         ("targets", ["invalid"]), ("evidence", ["manual::generators"]), ("status", "stable"),
                          ("negative", []), ("also", ["parallel_codegen"]), ("diagnostics", ["E9999"])):
         broken = copy.deepcopy(data)
         broken["feature"]["generators"][field] = value
@@ -157,7 +157,7 @@ def projections(inventory, cwd, cc, tool):
             require(doc["compiler_version"] and doc["language_version"], "missing version")
             require(not {"stage", "unsupported", "unsupported_details", "scheduler"} & doc.keys(),
                     "legacy capability flags remain")
-            require(doc["features"]["generators"]["status"] == "experimental", "generator policy")
+            require(doc["features"]["generators"]["status"] == "removed", "generator policy")
             for feature in ("parallel_codegen", "inprocess_llvm", "object_generation", "binding_generation"):
                 require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
             require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64"],

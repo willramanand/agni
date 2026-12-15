@@ -47,7 +47,7 @@ fn path_without_verbatim(p: PathView): Path {
             var out = ArrayList<u8>.new();
             out.push(b'\\');
             out.push(b'\\');
-            collection_array_list::extend_from_slice(&mut out, b[8..b.len()]);
+            out.extend_from_slice(b[8..b.len()]);
             return PathView.windows_bytes(out.as_slice()).to_path();
         }
         // `\\?\C:\...` -> `C:\...`
@@ -156,7 +156,7 @@ pub(pkg) fn validate_archive_path_at(
     }
     try check_drive_prefix_segments(out.as_slice(), entry_index, offset);
     return match String.from_utf8(move out) {
-        ok(s) => ok(move s),
+        ok(s) => ok(s),
         err(_) => err(err_mod::make_error_at(.invalid_path, entry_index, offset)),
     };
 }
@@ -237,7 +237,7 @@ pub(pkg) fn validate_symlink_target(
     }
     try check_drive_prefix_segments(out.as_slice(), entry_index, offset);
     return match String.from_utf8(move out) {
-        ok(s) => ok(move s),
+        ok(s) => ok(s),
         err(_) => err(err_mod::make_error_at(.invalid_path, entry_index, offset)),
     };
 }
@@ -251,7 +251,7 @@ pub(pkg) fn prepare_dest_root(dest_dir: PathView): Path fails ArchiveError {
         },
     }
     return match fs::canonical(dest_dir) {
-        ok(p) => ok(move p),
+        ok(p) => ok(p),
         err(e) => err(err_mod::from_io_error(e, 0, 0)),
     };
 }
@@ -392,7 +392,7 @@ pub(pkg) fn resolve_confined_target(
                     }
                     cur = move next;
                 } else {
-                    return ok(move next);
+                    return ok(next);
                 }
             }
             start = i + 1;
@@ -408,7 +408,7 @@ pub(pkg) fn resolve_confined_target(
     if (!canonical_within(canon_dir.view(), canonical_root)) {
         return err(err_mod::make_error_at(.path_traversal, entry_index, offset));
     }
-    return ok(move cur);
+    return ok(cur);
 }
 
 /// Safely creates an output regular file at `target`, refusing symlinks and respecting `opts.overwrite`.
@@ -450,7 +450,7 @@ pub(pkg) fn create_confined_file(
     open_opts.write = true;
     open_opts.create_new = true;
     return match fs::File.open_with(target, &open_opts) {
-        ok(f) => ok(move f),
+        ok(f) => ok(f),
         err(e) => err(err_mod::from_io_error(e, entry_index, offset)),
     };
 }

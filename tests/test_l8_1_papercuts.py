@@ -273,14 +273,14 @@ fn main(): i32 {
     xs.push(97);
     xs.push(98);
 
-    if (!slice::eq("ab".bytes(), b"ab")) { return 1; }
-    if (!slice::eq(xs.as_slice(), b"ab")) { return 2; }
-    if (!slice::eq(&arr, b"ab")) { return 3; }
-    if (!slice::eq("ab".bytes(), &arr)) { return 4; }
-    if (!slice::eq(&mut_arr[..], &rhs_i32[..])) { return 5; }
-    if (!slice::eq(&mut_arr, &rhs_i32)) { return 6; }
-    if (!slice::starts_with(&rhs_i32[..], &rhs_i32[0..2])) { return 7; }
-    if (!slice::ends_with(&rhs_i32[..], &rhs_i32[1..3])) { return 8; }
+    if (!"ab".bytes().eq(b"ab")) { return 1; }
+    if (!xs.as_slice().eq(b"ab")) { return 2; }
+    if (!(&arr[..]).eq(b"ab")) { return 3; }
+    if (!"ab".bytes().eq(&arr)) { return 4; }
+    if (!(&mut_arr[..]).eq(&rhs_i32[..])) { return 5; }
+    if (!(&mut_arr[..]).eq(&rhs_i32)) { return 6; }
+    if (!(&rhs_i32[..]).starts_with(&rhs_i32[0..2])) { return 7; }
+    if (!(&rhs_i32[..]).ends_with(&rhs_i32[1..3])) { return 8; }
     return 0;
 }
 """,

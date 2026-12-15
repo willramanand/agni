@@ -1245,7 +1245,7 @@ class CompilerTests(unittest.TestCase):
                 "list.push(make(3));var w=Walk<D>{view:list.as_slice(),at:0};var sum=0;"
                 "while(true){if let d=w.next(){sum+=d.m.id;}else{break;}}"
                 "let old=memory::replace(&mut list.as_mut_slice()[0],make(4));"
-                "slice::swap(list.as_mut_slice(),1,2);slice::swap(list.as_mut_slice(),0,0);"
+                "list.as_mut_slice().swap(1, 2);list.as_mut_slice().swap(0, 0);"
                 "put(list.as_mut_slice(),1,make(5));let v=list.as_slice();"
                 "return sum+old.m.id+v[0].m.id+v[1].m.id+v[2].m.id+5;}")
         # sum 6 + old 1 + elements [4, 5, 2] + 5 = 23.
@@ -22921,18 +22921,18 @@ fn main(): i32 {
             "   memory::swap(&mut d1, &mut d2); if (drops != 0 || d1.n != 10 || d2.n != 1) { return 3; } }"
             " if (drops != 11) { return 4; }"
             " var arr: i32[4] = [1, 2, 3, 4];"
-            " slice::swap<i32>(&mut arr, 0, 3); slice::swap<i32>(arr[1..3], 0, 1);"
-            " slice::swap<i32>(&mut arr, 2, 2);"
+            " (&mut arr[..]).swap(0, 3); arr[1..3].swap(0, 1);"
+            " (&mut arr[..]).swap(2, 2);"
             " if (arr[0] != 4 || arr[1] != 3 || arr[2] != 2 || arr[3] != 1) { return 5; }"
             " var hs: Holder<i32>[2] = [Holder<i32> { value: 7 }, Holder<i32> { value: 8 }];"
-            " slice::swap<Holder<i32>>(&mut hs, 0, 1); if (hs[0].value != 8) { return 6; }"
+            " (&mut hs[..]).swap(0, 1); if (hs[0].value != 8) { return 6; }"
             " return 42; }")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
         # Out of bounds: the checked index inside slice::swap panics (P0006), O0 and O2.
         source = self.fixture("module main; import std::slice; fn main(): i32 {"
-                              " var arr: i32[2] = [1, 2]; slice::swap<i32>(&mut arr, 0, 2);"
+                              " var arr: i32[2] = [1, 2]; (&mut arr[..]).swap(0, 2);"
                               " return 0; }")
         executable = source.parent / ("program.exe" if os.name == "nt" else "program")
         for mode in ([], ["--release"]):
@@ -22947,7 +22947,7 @@ fn main(): i32 {
         for body in ("var a: i32 = 1; memory::swap(&mut a, &mut a);",
                      "var arr: i32[2] = [1, 2]; memory::swap(&mut arr[0], &mut arr[1]);",
                      "var arr: i32[2] = [1, 2]; let v: SliceMut<i32> = &mut arr;"
-                     " slice::swap<i32>(&mut arr, 0, 1); v[0] = 3;"):
+                     " (&mut arr[..]).swap(0, 1); v[0] = 3;"):
             with self.subTest(body=body):
                 self.reject(prelude + "fn main() {" + body + "}", "E0202")
 
@@ -23018,18 +23018,18 @@ fn main(): i32 {
         program = (
             "module main; import std::slice;"
             " fn main(): i32 { var xs: u32[4] = [1, 2, 3, 4];"
-            " let f = slice::split_first_mut<u32>(&mut xs);"
+            " let f = (&mut xs[..]).split_first_mut();"
             " *f.first += f.rest[2]; f.rest[0] = *f.first + 1;"
             " if (xs[0] != 5 || xs[1] != 6 || xs[3] != 4) { return 1; }"
-            " var one: u32[1] = [5]; let g = slice::split_first_mut<u32>(&mut one);"
+            " var one: u32[1] = [5]; let g = (&mut one[..]).split_first_mut();"
             " *g.first = 9; if (g.rest.len() != 0 || one[0] != 9) { return 2; }"
-            " let a = slice::split_at_mut<u32>(&mut xs, 0);"
+            " let a = (&mut xs[..]).split_at_mut(0);"
             " if (a.left.len() != 0 || a.right.len() != 4) { return 3; }"
-            " let b = slice::split_at_mut<u32>(&mut xs, 4);"
+            " let b = (&mut xs[..]).split_at_mut(4);"
             " if (b.left.len() != 4 || b.right.len() != 0) { return 4; }"
-            " let c = slice::split_at_mut<u32>(&mut xs, 2);"
+            " let c = (&mut xs[..]).split_at_mut(2);"
             " c.left[1] = c.right[0]; c.right[1] = c.left[0];"
-            " let d = slice::split_at_mut<u32>(c.right, 1); d.left[0] = 10; d.right[0] += 1;"
+            " let d = c.right.split_at_mut(1); d.left[0] = 10; d.right[0] += 1;"
             " if (xs[0] != 5 || xs[1] != 3 || xs[2] != 10 || xs[3] != 6) { return 5; }"
             " return (xs[0] + xs[1] + xs[2] + xs[3]) as i32 + 18; }")
         for mode in ("debug", "release"):
@@ -23038,14 +23038,14 @@ fn main(): i32 {
         self.accept(program, env=recheck)
         head = "module main; import std::slice; "
         # A part of a parameter view returned through a fn boundary keeps the caller's loan.
-        tail = (head + "fn tail(v: SliceMut<u32>): SliceMut<u32> { let s = slice::split_at_mut<u32>(v, 1);"
+        tail = (head + "fn tail(v: SliceMut<u32>): SliceMut<u32> { let s = v.split_at_mut(1);"
                 " return move s.right; }"
                 " fn main(): i32 { var xs: u32[3] = [1, 2, 3]; let t = tail(&mut xs); t[1] = 40;"
                 " return (xs[1] + xs[2]) as i32; }")
         self.native(tail, 42)
         self.accept(tail, env=recheck)
-        for body in ("var xs: u32[0] = []; let s = slice::split_first_mut<u32>(&mut xs); return (*s.first) as i32;",
-                     "var xs: u32[2] = [1, 2]; let s = slice::split_at_mut<u32>(&mut xs, 3); return s.left.len() as i32;"):
+        for body in ("var xs: u32[0] = []; let s = (&mut xs[..]).split_first_mut(); return (*s.first) as i32;",
+                     "var xs: u32[2] = [1, 2]; let s = (&mut xs[..]).split_at_mut(3); return s.left.len() as i32;"):
             with self.subTest(panic=body):
                 source = self.fixture(head + "fn main(): i32 {" + body + "}")
                 executable = source.parent / ("program.exe" if os.name == "nt" else "program")
@@ -23059,24 +23059,24 @@ fn main(): i32 {
         # Soundness: the parts keep the view's exclusive loan.
         cases = {
             # The parent used while a part lives (write and read).
-            "parent write": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = slice::split_at_mut<u32>(&mut xs, 1);"
+            "parent write": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = (&mut xs[..]).split_at_mut(1);"
                              " xs[1] = 7; s.left[0] = 1; return 0; }", "E0202"),
-            "parent read": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = slice::split_first_mut<u32>(&mut xs);"
+            "parent read": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = (&mut xs[..]).split_first_mut();"
                             " let v = xs[1]; *s.first = v; return 0; }", "E0202"),
             # Two overlapping parts: a second split of the same array while the first lives.
-            "overlap": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = slice::split_at_mut<u32>(&mut xs, 1);"
-                        " let t = slice::split_at_mut<u32>(&mut xs, 1); s.right[0] = 1; t.right[0] = 2; return 0; }",
+            "overlap": ("fn main(): i32 { var xs: u32[2] = [1, 2]; let s = (&mut xs[..]).split_at_mut(1);"
+                        " let t = (&mut xs[..]).split_at_mut(1); s.right[0] = 1; t.right[0] = 2; return 0; }",
                         "E0202"),
             # A part split again: the outer part is blocked while the inner ones live.
-            "part reused": ("fn main(): i32 { var xs: u32[3] = [1, 2, 3]; let s = slice::split_at_mut<u32>(&mut xs, 1);"
-                            " let t = slice::split_at_mut<u32>(s.right, 1); s.right[0] = 9; t.left[0] = 1; return 0; }",
+            "part reused": ("fn main(): i32 { var xs: u32[3] = [1, 2, 3]; let s = (&mut xs[..]).split_at_mut(1);"
+                            " let t = s.right.split_at_mut(1); s.right[0] = 9; t.left[0] = 1; return 0; }",
                             "E0202"),
             # A part outliving its parent.
             "dangle": ("fn bad(): SliceMut<u32> { var xs: u32[2] = [1, 2];"
-                       " let s = slice::split_at_mut<u32>(&mut xs, 1); return move s.right; } fn main() {}",
+                       " let s = (&mut xs[..]).split_at_mut(1); return move s.right; } fn main() {}",
                        "E0204"),
             "dangle first": ("fn bad(): &mut u32 { var xs: u32[2] = [1, 2];"
-                             " let s = slice::split_first_mut<u32>(&mut xs); return move s.first; } fn main() {}",
+                             " let s = (&mut xs[..]).split_first_mut(); return move s.first; } fn main() {}",
                              "E0204"),
             # The primitive: unsafe only, a named anchor only, the owner blocked while a view lives,
             # a view never outlives the anchor's loan; an exclusive (non-split) anchor used twice
@@ -23123,38 +23123,38 @@ fn main(): i32 {
             struct Zst {}
             fn items(): i32 {
                 var xs: Item[3] = [Item { v: 1 }, Item { v: 2 }, Item { v: 3 }];
-                let s = slice::split_at_mut<Item>(&mut xs, 1);
+                let s = (&mut xs[..]).split_at_mut(1);
                 s.right[0] = Item { v: 20 };
                 if (DROPS.load() != 1) { return 1; }
                 let a = memory::replace<Item>(&mut s.left[0], Item { v: 0 });
                 let b = memory::replace<Item>(&mut s.right[1], move a);
                 s.left[0] = move b;
                 if (DROPS.load() != 2) { return 11; }
-                let f = slice::split_first_mut<Item>(&mut xs);
+                let f = (&mut xs[..]).split_first_mut();
                 f.rest[1].v += 100;
                 *f.first = Item { v: 30 };
                 if (xs[0].v != 30 || xs[1].v != 20 || xs[2].v != 101 || DROPS.load() != 3) { return 2; }
                 var none: Item[0] = [];
-                let e = slice::split_at_mut<Item>(&mut none, 0);
+                let e = (&mut none[..]).split_at_mut(0);
                 if (e.left.len() != 0 || e.right.len() != 0) { return 3; }
                 var one: Item[1] = [Item { v: 7 }];
-                let g = slice::split_first_mut<Item>(&mut one);
+                let g = (&mut one[..]).split_first_mut();
                 if (g.first.v != 7 || g.rest.len() != 0) { return 4; }
                 return 0;
             }
             fn zero_size(): i32 {
                 var zs: Zst[4] = [Zst {}, Zst {}, Zst {}, Zst {}];
-                let a = slice::split_at_mut<Zst>(&mut zs, 3);
+                let a = (&mut zs[..]).split_at_mut(3);
                 if (a.left.len() != 3 || a.right.len() != 1) { return 5; }
-                let b = slice::split_at_mut<Zst>(a.left, 0);
+                let b = a.left.split_at_mut(0);
                 if (b.left.len() != 0 || b.right.len() != 3) { return 6; }
-                let f = slice::split_first_mut<Zst>(&mut zs);
+                let f = (&mut zs[..]).split_first_mut();
                 if (f.rest.len() != 3) { return 7; }
                 var empty: u32[0] = [];
-                let e = slice::split_at_mut<u32>(&mut empty, 0);
+                let e = (&mut empty[..]).split_at_mut(0);
                 if (e.left.len() != 0 || e.right.len() != 0) { return 8; }
                 var nz: Zst[0] = [];
-                let z = slice::split_at_mut<Zst>(&mut nz, 0);
+                let z = (&mut nz[..]).split_at_mut(0);
                 if (z.left.len() != 0 || z.right.len() != 0) { return 9; }
                 return 0;
             }
@@ -23217,7 +23217,7 @@ fn main(): i32 {
                 " ref struct ItemsMut<T> impl Iterator { rest: SliceMut<T>; } type ItemsMut.Item = &mut T;"
                 " fn ItemsMut.next(self: &mut ItemsMut<T>): &mut T? from self.rest {"
                 " if (self.rest.len() == 0) { return null; }"
-                " let s = slice::split_first_mut<T>(move self.rest); self.rest = move s.rest;"
+                " let s = (move self.rest).split_first_mut(); self.rest = move s.rest;"
                 " return move s.first; }"
                 " fn two<ref I: Iterator>(var it: I): i32 { let a = it.next(); let b = it.next();"
                 " if let x = move a { if let y = move b { return 2; } } return 0; }")
@@ -23258,7 +23258,7 @@ fn main(): i32 {
                                  " if (self.rest.len() == 0) { return null; } return &self.rest[0]; }",
             "split of a reborrow": " fn ItemsMut.tail(self: &mut ItemsMut<T>): SliceMut<T> from self.rest {"
                                    " let n = self.rest.len();"
-                                   " let s = slice::split_at_mut<T>(self.rest[0..n], 0); return move s.right; }",
+                                   " let s = self.rest[0..n].split_at_mut(0); return move s.right; }",
             "whole reborrow": " fn ItemsMut.all(self: &mut ItemsMut<T>): SliceMut<T> from self.rest {"
                               " let n = self.rest.len(); return self.rest[0..n]; }",
         }.items():
@@ -23293,13 +23293,13 @@ fn main(): i32 {
                 " var it: ItemsMut<u32> = { rest: &mut xs, other: 0 };"
                 " if let a = it.next(true) { *a += 40; } if let b = it.next(false) { *b += 0; }"
                 " let n = it.rest.len() as u32; return (xs[0] + xs[1] - 1 + n - 1) as i32; }")
-        split = " let s = slice::split_first_mut<T>(move self.rest);"
+        split = " let s = (move self.rest).split_first_mut();"
         for label, body in {
             "next": split + " self.other = 1; self.rest = move s.rest; return move s.first; }",
-            "split again": split + " let t = slice::split_at_mut<T>(move s.rest, 0);"
+            "split again": split + " let t = (move s.rest).split_at_mut(0);"
                            " self.rest = move t.right; return move s.first; }",
             "loop": " var k: usize = 0; while (k < 0) {" + split + " self.rest = move s.rest; k += 1; }"
-                    " let n = self.rest.len(); let s = slice::split_first_mut<T>(move self.rest);"
+                    " let n = self.rest.len(); let s = (move self.rest).split_first_mut();"
                     " self.rest = move s.rest; return move s.first; }",
         }.items():
             with self.subTest(accept=label):
@@ -23321,7 +23321,7 @@ fn main(): i32 {
                           "E0203"),
             "foreign store": (split + " var ys: T[0] = []; self.rest = &mut ys; return move s.first; }",
                               "E0204"),
-            "reborrow store": (" let n = self.rest.len(); let s = slice::split_at_mut<T>(self.rest[0..n], 1);"
+            "reborrow store": (" let n = self.rest.len(); let s = self.rest[0..n].split_at_mut(1);"
                                " self.rest = move s.right; return null; }", "E0204"),
             # DF.3c slice 4 (s3 review nit): old E0902 "reference liveness could not be
             # established" (self dead after the move, the hole never restored).
@@ -23333,7 +23333,7 @@ fn main(): i32 {
         # Only a `&mut` parameter's referent (a local reference keeps the same-statement rule).
         local = ("module main; import std::slice; ref struct ItemsMut<T> { rest: SliceMut<T>; }"
                  " fn main(): i32 { var xs: u32[2] = [1, 2]; var it: ItemsMut<u32> = { rest: &mut xs };"
-                 " let r = &mut it; let s = slice::split_first_mut<u32>(move r.rest);"
+                 " let r = &mut it; let s = (move r.rest).split_first_mut();"
                  " r.rest = move s.rest; return 0; }")
         self.reject(local, "E0902", status="unsupported")
         # A reassigned `var` parameter no longer designates the caller's referent (DF.3c slice 4;
@@ -23341,7 +23341,7 @@ fn main(): i32 {
         reassigned = ("module main; import std::slice; ref struct ItemsMut<T> { rest: SliceMut<T>; }"
                       " fn ItemsMut.next(var self: &mut ItemsMut<T>, other: &mut ItemsMut<T>): &mut T?"
                       " from self.rest { self = move other;"
-                      " let s = slice::split_first_mut<T>(move self.rest);"
+                      " let s = (move self.rest).split_first_mut();"
                       " self.rest = move s.rest; return null; } fn main(): i32 { return 0; }")
         data = self.reject(reassigned, "E0206")
         self.assertIn("may not designate the incoming referent", data["diagnostics"][0]["message"])
@@ -23365,11 +23365,11 @@ fn main(): i32 {
             " }"
             " fn main(): i32 {"
             " let xs: i32[4] = [1, 2, 3, 2];"
-            " if (!slice::eq(\"ab\".bytes(), b\"ab\") || slice::eq(b\"ab\", b\"abc\") || slice::eq(b\"ab\", b\"ac\")) { return 1; }"
-            " if (!slice::eq<i32>(&xs, &xs) || !slice::eq(b\"\", b\"\")) { return 2; }"
-            " if (!slice::starts_with(b\"hello\", b\"he\") || !slice::starts_with(b\"hello\", b\"\") || slice::starts_with(b\"he\", b\"hello\")) { return 3; }"
-            " if (!slice::ends_with(b\"hello\", b\"llo\") || !slice::ends_with(b\"hello\", b\"\") || slice::ends_with(b\"lo\", b\"hello\") || slice::ends_with(b\"hello\", b\"he\")) { return 4; }"
-            " if (at(slice::find<i32>(&xs, 2)) != 1 || at(slice::find<i32>(&xs, 9)) != -1 || at(slice::find(b\"\", b'a')) != -1) { return 5; }"
+            " if (!\"ab\".bytes().eq(b\"ab\") || b\"ab\".eq(b\"abc\") || b\"ab\".eq(b\"ac\")) { return 1; }"
+            " if (!(&xs[..]).eq(&xs) || !b\"\".eq(b\"\")) { return 2; }"
+            " if (!b\"hello\".starts_with(b\"he\") || !b\"hello\".starts_with(b\"\") || b\"he\".starts_with(b\"hello\")) { return 3; }"
+            " if (!b\"hello\".ends_with(b\"llo\") || !b\"hello\".ends_with(b\"\") || b\"lo\".ends_with(b\"hello\") || b\"hello\".ends_with(b\"he\")) { return 4; }"
+            " if (at((&xs[..]).find(&2)) != 1 || at((&xs[..]).find(&9)) != -1 || at(b\"\".find(&b'a')) != -1) { return 5; }"
             " if (!\"crux fmt\".starts_with(\"crux\") || \"cr\".starts_with(\"crux\") || !\"main.agni\".ends_with(\".agni\") || \"main.agni\".ends_with(\".c\")) { return 6; }"
             " if (at(\"a::b::c\".find(\"::\")) != 1 || at(\"abc\".find(\"\")) != 0 || at(\"abc\".find(\"abcd\")) != -1 || at(\"aab\".find(\"ab\")) != 1 || at(\"h\\u{e9}llo\".find(\"llo\")) != 3) { return 7; }"
             " if (!ascii::is_alpha(b'a') || !ascii::is_alpha(b'Z') || ascii::is_alpha(b'0') || ascii::is_alpha(b'@') || ascii::is_alpha(b'[') || ascii::is_alpha(b'\\xC3')) { return 8; }"
@@ -23412,7 +23412,7 @@ fn main(): i32 {
                    " let a = it.next(); let b = it.next(); let c = it.next();"
                    " if (c != null) { return 8; }"
                    " if let p = a { if let q = b {"
-                   " if (!slice::eq(p.bytes(), b\"x\") || !slice::eq(q.bytes(), b\"y\")) { return 9; }"
+                   " if (!p.bytes().eq(b\"x\") || !q.bytes().eq(b\"y\")) { return 9; }"
                    " } else { return 10; } } else { return 11; }"
                    " return 42; }")
         for mode in ("debug", "release"):
@@ -23449,10 +23449,10 @@ fn main(): i32 {
             "module main; import std::memory; import std::slice;"
             " struct Vertex { x: f32; y: f32; c: u32; }"
             " fn main(): i32 { var a: i32[4] = [1, 2, 3, 4]; var b: i32[4] = [0, 0, 0, 0];"
-            " slice::copy_from<i32>(&mut b, &a); if (b[0] != 1 || b[3] != 4) { return 1; }"
-            " var bytes: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]; slice::fill<u8>(&mut bytes, 7);"
+            " (&mut b[..]).copy_from(&a); if (b[0] != 1 || b[3] != 4) { return 1; }"
+            " var bytes: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]; (&mut bytes[..]).fill(7);"
             " if (bytes[0] != 7 || bytes[7] != 7) { return 2; }"
-            " slice::fill<i32>(a[1..3], 9);"
+            " a[1..3].fill(9);"
             " if (a[0] != 1 || a[1] != 9 || a[2] != 9 || a[3] != 4) { return 3; }"
             " var w: i32[5] = [1, 2, 3, 4, 5]; slice::copy_within<i32>(&mut w, 0, 3, 2);"
             " if (w[0] != 1 || w[1] != 2 || w[2] != 1 || w[3] != 2 || w[4] != 3) { return 4; }"
@@ -23460,7 +23460,7 @@ fn main(): i32 {
             " if (w[0] != 2 || w[3] != 3 || w[4] != 3) { return 6; }"
             " let verts: Vertex[2] = [Vertex { x: 1.0, y: 2.0, c: 3 }, Vertex { x: 4.0, y: 5.0, c: 6 }];"
             " var mapped: u8[24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,"
-            " 0, 0, 0]; slice::copy_from<u8>(&mut mapped, memory::bytes_of(&verts));"
+            " 0, 0, 0]; (&mut mapped[..]).copy_from(memory::bytes_of(&verts));"
             " if (mapped[8] != 3 || mapped[20] != 6) { return 5; }"
             " return 42; }")
         for mode in ("debug", "release"):
@@ -23493,7 +23493,7 @@ fn main(): i32 {
         # Each guard panics (P0009) before the raw copy: length mismatch, source range past the
         # end / reversed, destination past the end incl. a dest that would wrap `dest + count`.
         for body, message in (
-                ("var b: i32[3] = [1, 2, 3]; slice::copy_from<i32>(&mut a, &b);",
+                ("var b: i32[3] = [1, 2, 3]; (&mut a[..]).copy_from(&b);",
                  "copy_from: length mismatch"),
                 ("slice::copy_within<i32>(&mut a, 0, 5, 0);", "source range out of bounds"),
                 ("slice::copy_within<i32>(&mut a, 3, 2, 0);", "source range out of bounds"),
@@ -23512,9 +23512,9 @@ fn main(): i32 {
                 self.assertIn("P0009", run.stderr)
                 self.assertIn(message, run.stderr)
         # Overlap is a borrow error: the exclusive dest loan conflicts with the source view.
-        for body in ("var a: i32[2] = [1, 2]; slice::copy_from<i32>(&mut a, &a);",
+        for body in ("var a: i32[2] = [1, 2]; (&mut a[..]).copy_from(&a);",
                      "var a: i32[2] = [1, 2]; let s: SliceMut<i32> = &mut a;"
-                     " slice::copy_from<i32>(s, s);"):
+                     " s.copy_from(s);"):
             with self.subTest(body=body):
                 self.reject("module main; import std::slice; fn main() {" + body + "}", "E0202")
 
@@ -28359,7 +28359,7 @@ fn shade(px: SliceMut<u32>) {{
 }}
 fn main() {{
     var image: u32[4] = [1, 2, 3, 4];
-    let halves = slice::split_at_mut<u32>(&mut image, 2);
+    let halves = (&mut image[..]).split_at_mut(2);
     {lib}::scope(fn [move halves](s: &{lib}::Scope) {{
         let left = move halves.left;
         let right = move halves.right;
@@ -33523,7 +33523,7 @@ test "unannotated_always_checked" {{
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
         rows={row['name']:row for row in caps['builtin_annotations']}
         self.assertEqual(set(rows),{'target::os','target::arch','target::family','layout::align','layout::packed',
-                                    'layout::bits','layout::gpu','layout::vec','layout::cb_element',
+                                    'layout::bits','layout::gpu','layout::vec',
                                     'build::embed','build::embed_text','build::embed_dir',  # L4: expression directives
                                     'link::dllimport','link::library','link::name',  # R6a.7 slice 4 (D-C241), L5.1b, R6a.8
                                     'runtime::lang_item',  # D780: shipped std's StringView
@@ -34194,7 +34194,7 @@ test "unannotated_always_checked" {{
                  ('c struct S<T>{v:T;} extern C fn f(s: S<u8>);','E0609','cannot be exposed in a C'),
                  ('c struct S{v:u8;} drop fn S(self:&mut S){}','E0609','no custom destructor'),
                  ('@layout::gpu("hlsl_cbuffer") c struct S{v:u32;}','E0901','has no layout effect yet'),
-                 ('@layout::cb_element c struct S{v:u32;}','E0901','has no layout effect yet'),
+                 ('@layout::cb_element c struct S{v:u32;}','E0801','was removed'),
                  ('c opaque O; c struct S{o:O;}','E0607','no size or value')]
         for text,code,needle in rejects:
             with self.subTest(text=text):
@@ -40462,7 +40462,7 @@ fn main(): i32 {
             }
             match fs::read_bytes("utf8.txt") {
                 ok(bs) => {
-                    if (!slice::eq<u8>(bs.as_slice(), "héllo 🌍".bytes())) { return 51; }
+                    if (!bs.as_slice().eq("héllo 🌍".bytes())) { return 51; }
                 },
                 err(_) => { return 52; },
             }
@@ -40511,7 +40511,7 @@ fn main(): i32 {
             }
             match fs::read_bytes("big_copy.bin") {
                 ok(bs) => {
-                    if (!slice::eq<u8>(bs.as_slice(), big.as_slice())) { return 66; }
+                    if (!bs.as_slice().eq(big.as_slice())) { return 66; }
                 },
                 err(_) => { return 67; },
             }
@@ -40580,7 +40580,7 @@ fn main(): i32 {
             if (sym_ok) {
                 match fs::read_link("sym_victim/link_file") {
                     ok(target) => {
-                        if (!slice::eq<u8>(target.as_bytes(), "outside/keep.txt".bytes())) { return 84; }
+                        if (!target.as_bytes().eq("outside/keep.txt".bytes())) { return 84; }
                     },
                     err(_) => { return 85; },
                 }
@@ -40590,7 +40590,7 @@ fn main(): i32 {
                 }
                 match fs::read_link("sym_victim/link_dir") {
                     ok(target) => {
-                        if (!slice::eq<u8>(target.as_bytes(), "outside/dir".bytes())) { return 87; }
+                        if (!target.as_bytes().eq("outside/dir".bytes())) { return 87; }
                     },
                     err(_) => { return 88; },
                 }
@@ -40675,8 +40675,8 @@ fn main(): i32 {
                 if (k.len() > 0 && k[0] == b'=') {
                     return 120;
                 }
-                if (slice::eq<u8>(k, "CRUX_F_UTF8".bytes())) {
-                    if (!slice::eq<u8>(all[i].value.as_bytes(), "val-é".bytes())) { return 121; }
+                if (k.eq("CRUX_F_UTF8".bytes())) {
+                    if (!all[i].value.as_bytes().eq("val-é".bytes())) { return 121; }
                     found_utf8 = true;
                 }
             }
@@ -40859,7 +40859,7 @@ fn regular(): fs::OpenOptions {
 }
 
 fn same_path(a: &Path, b: &Path): bool {
-    return slice::eq<u8>(a.as_bytes(), b.as_bytes());
+    return a.as_bytes().eq(b.as_bytes());
 }
 
 fn main(): i32 {
@@ -42529,7 +42529,7 @@ fn main(): i32 {
             if (s != "a\\u{E9}b\\u{4E2D}\\u{1F600}") { return 75; }
             s.make_ascii_uppercase();
             if (s != "A\\u{E9}B\\u{4E2D}\\u{1F600}") { return 76; }
-            if (!slice::eq<u8>(s.as_bytes(), "A\\u{E9}B\\u{4E2D}\\u{1F600}".bytes())) { return 77; }
+            if (!s.as_bytes().eq("A\\u{E9}B\\u{4E2D}\\u{1F600}".bytes())) { return 77; }
             if ((s.pop() ?? 'x') != '\\u{1F600}' || s != "A\\u{E9}B\\u{4E2D}") { return 78; }
             if ((s.pop() ?? 'x') != '\\u{4E2D}' || s != "A\\u{E9}B") { return 79; }
             s.truncate(100);
@@ -49905,8 +49905,8 @@ fn main(): i32 {
             "    if (pid != CONST_POS_ID) { return 1; }\n"
             "    if (pid != aid) { return 2; }\n"
             "    if (pid == vid || pid == iid || vid == iid) { return 3; }\n"
-            "    if (!slice::eq<u8>(reflect::type_name<Pos>().bytes(), \"main::Pos\".bytes())) { return 4; }\n"
-            "    if (!slice::eq<u8>(reflect::type_name<i32>().bytes(), \"i32\".bytes())) { return 5; }\n"
+            "    if (!reflect::type_name<Pos>().bytes().eq(\"main::Pos\".bytes())) { return 4; }\n"
+            "    if (!reflect::type_name<i32>().bytes().eq(\"i32\".bytes())) { return 5; }\n"
             "    if (!(pid < vid || vid < pid)) { return 6; }\n"
             "\n"
             "    var tm: reflect::TypeMap<i32> = reflect::TypeMap<i32>.new();\n"
@@ -49974,7 +49974,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    let h = source::here();\n"
             "    if (h.line() != 22 || h.column() == 0) { return 1; }\n"
-            "    if (!slice::eq<u8>(h.function().bytes(), \"main\".bytes())) { return 2; }\n"
+            "    if (!h.function().bytes().eq(\"main\".bytes())) { return 2; }\n"
             "    if (h.file().byte_len() == 0) { return 3; }\n"
             "    let fc = h.file_c();\n"
             "    if (fc.len() != h.file().byte_len()) { return 4; }\n"
@@ -49989,10 +49989,10 @@ fn main(): i32 {
             "    let fwd = c.emit(\"gate\", h);\n"
             "    if (fwd != h || fwd.line() != h.line() || fwd.id() != h.id()) { return 7; }\n"
             "    let hs = helper(&c);\n"
-            "    if (!slice::eq<u8>(hs.function().bytes(), \"helper\".bytes())) { return 8; }\n"
+            "    if (!hs.function().bytes().eq(\"helper\".bytes())) { return 8; }\n"
             "    if (hs.line() != 19) { return 9; }\n"
             "    let gs = generic_site<i32>(42);\n"
-            "    if (gs.line() != 41 || !slice::eq<u8>(gs.function().bytes(), \"main\".bytes())) { return 10; }\n"
+            "    if (gs.line() != 41 || !gs.function().bytes().eq(\"main\".bytes())) { return 10; }\n"
             "    let fp: fn(i32, source::Caller): u32 = fp_site;\n"
             "    let fp_line = fp(7);\n"
             "    if (fp_line != 44) { return 11; }\n"
@@ -50062,15 +50062,15 @@ fn main(): i32 {
             "    // Round-trip Ryu format check\n"
             "    var buf: u8[32] = [0; 32];\n"
             "    let n1 = float::format_f64(0.1, &mut buf[..]);\n"
-            "    if (!slice::eq<u8>(buf[0..n1], \"0.1\".bytes())) { return 17; }\n"
+            "    if (!buf[0..n1].eq(\"0.1\".bytes())) { return 17; }\n"
             "    let n2 = float::format_f64(-0.0, &mut buf[..]);\n"
-            "    if (!slice::eq<u8>(buf[0..n2], \"-0.0\".bytes())) { return 18; }\n"
+            "    if (!buf[0..n2].eq(\"-0.0\".bytes())) { return 18; }\n"
             "    let n3 = float::format_f64(42.0, &mut buf[..]);\n"
-            "    if (!slice::eq<u8>(buf[0..n3], \"42.0\".bytes())) { return 19; }\n"
+            "    if (!buf[0..n3].eq(\"42.0\".bytes())) { return 19; }\n"
             "    let n4 = float::format_f64(1e21, &mut buf[..]);\n"
-            "    if (!slice::eq<u8>(buf[0..n4], \"1e21\".bytes())) { return 20; }\n"
+            "    if (!buf[0..n4].eq(\"1e21\".bytes())) { return 20; }\n"
             "    let n5 = float::format_f64(1e-7, &mut buf[..]);\n"
-            "    if (!slice::eq<u8>(buf[0..n5], \"1e-7\".bytes())) { return 21; }\n"
+            "    if (!buf[0..n5].eq(\"1e-7\".bytes())) { return 21; }\n"
             "    return 0;\n"
             "}\n"
         )
@@ -50120,7 +50120,7 @@ fn main(): i32 {
             "    if (try r.next() != .begin_object) { return ok(1); }\n"
             "    if (try r.next() != .key) { return ok(2); }\n"
             "    if let kv = r.str().view() {\n"
-            "        if (!slice::eq<u8>(kv.bytes(), \"k\".bytes())) { return ok(3); }\n"
+            "        if (!kv.bytes().eq(\"k\".bytes())) { return ok(3); }\n"
             "    } else { return ok(4); }\n"
             "    if (try r.next() != .begin_array) { return ok(5); }\n"
             "    if (try r.next() != .number || try r.number().as_i64() != 1) { return ok(6); }\n"
@@ -50132,7 +50132,7 @@ fn main(): i32 {
             "    var buf: u8[32] = [0; 32];\n"
             "    let decoded = try r.str().decode_to(&mut buf[..]);\n"
             "    let expect_emoji: u8[7] = [b'h', b'i', 0x0A, 0xF0, 0x9F, 0x98, 0x80];\n"
-            "    if (!slice::eq<u8>(decoded.bytes(), expect_emoji[0..7])) { return ok(12); }\n"
+            "    if (!decoded.bytes().eq(expect_emoji[0..7])) { return ok(12); }\n"
             "    if (try r.next() != .end_array) { return ok(13); }\n"
             "    if (try r.next() != .end_object) { return ok(14); }\n"
             "    if (try r.next() != .end) { return ok(15); }\n"
@@ -50219,7 +50219,7 @@ fn main(): i32 {
             "    } else { return ok(3); }\n"
             "    if (d.root().get(\"a\").get(\"missing\").get(\"deep\").kind() != .missing) { return ok(4); }\n"
             "    if let ptr_v = d.root().pointer(\"/a/b~1c/2/~0k\").as_str() {\n"
-            "        if (!slice::eq<u8>(ptr_v.bytes(), \"hi\\nthere\".bytes())) { return ok(5); }\n"
+            "        if (!ptr_v.bytes().eq(\"hi\\nthere\".bytes())) { return ok(5); }\n"
             "    } else { return ok(6); }\n"
             "    if let uv = d.root().get(\"u\").as_u64() {\n"
             "        if (uv != 18446744073709551615) { return ok(7); }\n"
@@ -50322,7 +50322,7 @@ fn main(): i32 {
                 "    }\n"
                 "    if let _ue = utf8::first_error(s1.as_bytes()) { return ok(1); }\n"
                 "    let expected1 = \"{\\\"s\\\":\\\"a\\\\\\\"\\\\\\\\\\\\n<>&\\\\u0001\\u{1F600}\\\",\\\"i\\\":-42,\\\"u\\\":18446744073709551615,\\\"f\\\":1.5,\\\"b\\\":true,\\\"n\\\":null,\\\"arr\\\":[1,2]}\";\n"
-                "    if (!slice::eq<u8>(s1.as_bytes(), expected1.bytes())) { return ok(2); }\n"
+                "    if (!s1.as_bytes().eq(expected1.bytes())) { return ok(2); }\n"
                 "\n"
                 "    // 2. Pretty + escape_html + escape_non_ascii golden\n"
                 "    var s2 = io::ByteWriter.new();\n"
@@ -50336,7 +50336,7 @@ fn main(): i32 {
                 "        try w2.finish();\n"
                 "    }\n"
                 "    let expected2 = \"{\\n  \\\"tag\\\": \\\"\\\\u003chi\\\\u003e\\\\ud83d\\\\ude00\\\",\\n  \\\"empty\\\": []\\n}\";\n"
-                "    if (!slice::eq<u8>(s2.as_bytes(), expected2.bytes())) { return ok(3); }\n"
+                "    if (!s2.as_bytes().eq(expected2.bytes())) { return ok(3); }\n"
                 "\n"
                 "    // 3. non_finite_float error on NaN / Inf\n"
                 "    var s3 = io::ByteWriter.new();\n"
@@ -50367,14 +50367,14 @@ fn main(): i32 {
                 "    let src = \"{\\\"arr\\\":[true,false,null,-7,18446744073709551615,2.5,\\\"ok\\\"],\\\"nested\\\":{\\\"k\\\":\\\"v\\\"}}\";\n"
                 "    let d1 = try json::parse(src);\n"
                 "    let out_compact = try json::to_string(&d1, json::Format.compact());\n"
-                "    if (!slice::eq<u8>(out_compact.view().bytes(), src.bytes())) { return ok(21); }\n"
+                "    if (!out_compact.view().bytes().eq(src.bytes())) { return ok(21); }\n"
                 "    let out_pretty = try json::to_string(&d1, json::Format.pretty());\n"
                 "    let d2 = try json::parse(&out_pretty);\n"
                 "    if let uv = d2.root().pointer(\"/arr/4\").as_u64() {\n"
                 "        if (uv != 18446744073709551615) { return ok(22); }\n"
                 "    } else { return ok(22); }\n"
                 "    if let kv = d2.root().pointer(\"/nested/k\").as_str() {\n"
-                "        if (!slice::eq<u8>(kv.bytes(), \"v\".bytes())) { return ok(23); }\n"
+                "        if (!kv.bytes().eq(\"v\".bytes())) { return ok(23); }\n"
                 "    } else { return ok(23); }\n"
                 "\n"
                 "    let opts = json::Options.default();\n"
@@ -50444,17 +50444,17 @@ fn main(): i32 {
                 "}\n"
                 "\n"
                 "fn run_child(mode: Slice<u8>): i32 {\n"
-                "    if (slice::eq<u8>(mode, \"exit0\".bytes())) { return 0; }\n"
-                "    if (slice::eq<u8>(mode, \"exit7\".bytes())) { return 7; }\n"
-                "    if (slice::eq<u8>(mode, \"sleep\".bytes())) {\n"
+                "    if (mode.eq(\"exit0\".bytes())) { return 0; }\n"
+                "    if (mode.eq(\"exit7\".bytes())) { return 7; }\n"
+                "    if (mode.eq(\"sleep\".bytes())) {\n"
                 "        thread::sleep(Duration.from_millis(5000));\n"
                 "        return 0;\n"
                 "    }\n"
-                "    if (slice::eq<u8>(mode, \"env\".bytes())) {\n"
+                "    if (mode.eq(\"env\".bytes())) {\n"
                 "        match env::var_os(\"CRUX_RO1_K\") {\n"
                 "            ok(ov) => {\n"
                 "                if let s = &ov {\n"
-                "                    if (!slice::eq<u8>(s.as_bytes(), \"v=1\".bytes())) { return 11; }\n"
+                "                    if (!s.as_bytes().eq(\"v=1\".bytes())) { return 11; }\n"
                 "                } else { return 12; }\n"
                 "            },\n"
                 "            err(_) => { return 13; },\n"
@@ -50465,7 +50465,7 @@ fn main(): i32 {
                 "        }\n"
                 "        return 0;\n"
                 "    }\n"
-                "    if (slice::eq<u8>(mode, \"envclear\".bytes())) {\n"
+                "    if (mode.eq(\"envclear\".bytes())) {\n"
                 "        match env::var_os(\"PATH\") {\n"
                 "            ok(ov) => { if (ov != null) { return 16; } },\n"
                 "            err(_) => { return 17; },\n"
@@ -50473,20 +50473,20 @@ fn main(): i32 {
                 "        match env::var_os(\"ONLY_KEY\") {\n"
                 "            ok(ov) => {\n"
                 "                if let s = &ov {\n"
-                "                    if (!slice::eq<u8>(s.as_bytes(), \"yes\".bytes())) { return 18; }\n"
+                "                    if (!s.as_bytes().eq(\"yes\".bytes())) { return 18; }\n"
                 "                } else { return 19; }\n"
                 "            },\n"
                 "            err(_) => { return 20; },\n"
                 "        }\n"
                 "        return 0;\n"
                 "    }\n"
-                "    if (slice::eq<u8>(mode, \"cwd\".bytes())) {\n"
+                "    if (mode.eq(\"cwd\".bytes())) {\n"
                 "        match env::current_dir() {\n"
                 "            ok(d) => {\n"
                 "                let b = d.as_bytes();\n"
                 "                let tail = \"ro1_cwd_leaf\".bytes();\n"
                 "                if (b.len() < tail.len()) { return 21; }\n"
-                "                if (!slice::eq<u8>(b[b.len() - tail.len()..b.len()], tail)) { return 22; }\n"
+                "                if (!(b[b.len() - tail.len()..b.len()]).eq(tail)) { return 22; }\n"
                 "                return 0;\n"
                 "            },\n"
                 "            err(_) => { return 23; },\n"
@@ -50517,9 +50517,9 @@ fn main(): i32 {
                 "        err(_) => { return 34; },\n"
                 "    }\n"
                 "    if (parsed.len() != 8) { return 35; }\n"
-                "    if (!slice::eq<u8>(parsed[0].as_bytes(), \"C:\\\\Program Files\\\\app.exe\".bytes())) { return 36; }\n"
+                "    if (!parsed[0].as_bytes().eq(\"C:\\\\Program Files\\\\app.exe\".bytes())) { return 36; }\n"
                 "    for (var i: usize = 0; i < args.len(); i += 1) {\n"
-                "        if (!slice::eq<u8>(parsed[i + 1].as_bytes(), args[i].as_bytes())) { return 40 + (i as i32); }\n"
+                "        if (!(parsed[i + 1].as_bytes()).eq(args[i].as_bytes())) { return 40 + (i as i32); }\n"
                 "    }\n"
                 "    return 0;\n"
                 "}\n"
@@ -50622,7 +50622,7 @@ fn main(): i32 {
                 "\n"
                 "fn main(): i32 {\n"
                 "    let argv = env::args();\n"
-                "    if (argv.len() >= 3 && slice::eq<u8>(argv[1].as_bytes(), \"--ro1-child\".bytes())) {\n"
+                "    if (argv.len() >= 3 && argv[1].as_bytes().eq(\"--ro1-child\".bytes())) {\n"
                 "        return run_child(argv[2].as_bytes());\n"
                 "    }\n"
                 "    let cj = check_cmdline_join();\n"
@@ -50651,7 +50651,7 @@ fn main(): i32 {
             "import std::time::Duration;\n"
             "\n"
             "fn run_child(mode: Slice<u8>): i32 {\n"
-            "    if (slice::eq<u8>(mode, \"flood\".bytes())) {\n"
+            "    if (mode.eq(\"flood\".bytes())) {\n"
             "        var chunk: u8[1024] = [b'O'; 1024];\n"
             "        var echunk: u8[1024] = [b'E'; 1024];\n"
             "        var out = io::stdout();\n"
@@ -50662,7 +50662,7 @@ fn main(): i32 {
             "        }\n"
             "        return 0;\n"
             "    }\n"
-            "    if (slice::eq<u8>(mode, \"echo\".bytes())) {\n"
+            "    if (mode.eq(\"echo\".bytes())) {\n"
             "        var sin = io::stdin();\n"
             "        var sout = io::stdout();\n"
             "        var data = ArrayList<u8>.new();\n"
@@ -50670,7 +50670,7 @@ fn main(): i32 {
             "        discard io::write_all(&mut sout, data.as_slice());\n"
             "        return 0;\n"
             "    }\n"
-            "    if (slice::eq<u8>(mode, \"shortwait\".bytes())) {\n"
+            "    if (mode.eq(\"shortwait\".bytes())) {\n"
             "        thread::sleep(Duration.from_millis(30));\n"
             "        return 5;\n"
             "    }\n"
@@ -50708,7 +50708,7 @@ fn main(): i32 {
             "    } else { return ok(46); }\n"
             "    let est = try child.wait();\n"
             "    if (!est.success()) { return ok(47); }\n"
-            "    if (!slice::eq<u8>(echoed.as_slice(), \"hello-pipe\".bytes())) { return ok(48); }\n"
+            "    if (!echoed.as_slice().eq(\"hello-pipe\".bytes())) { return ok(48); }\n"
             "\n"
             "    // 3. Async Child.exited() awaited under OsReactor.block_on\n"
             "    var reactor = try OsReactor.new();\n"
@@ -50723,7 +50723,7 @@ fn main(): i32 {
             "\n"
             "fn main(): i32 {\n"
             "    let argv = env::args();\n"
-            "    if (argv.len() >= 3 && slice::eq<u8>(argv[1].as_bytes(), \"--ro2-child\".bytes())) {\n"
+            "    if (argv.len() >= 3 && argv[1].as_bytes().eq(\"--ro2-child\".bytes())) {\n"
             "        return run_child(argv[2].as_bytes());\n"
             "    }\n"
             "    return match run_parent() {\n"
@@ -50797,12 +50797,12 @@ fn main(): i32 {
                 "    var got_cfg = false;\n"
                 "    while (true) {\n"
                 "        if let ev = d.ready(late) {\n"
-                "            if (slice::eq<u8>(ev.path.as_bytes(), \"b.txt\".bytes())) { return 12; }\n"
-                "            if (slice::eq<u8>(ev.path.as_bytes(), \"a.txt\".bytes())) {\n"
+                "            if (ev.path.as_bytes().eq(\"b.txt\".bytes())) { return 12; }\n"
+                "            if (ev.path.as_bytes().eq(\"a.txt\".bytes())) {\n"
                 "                if (kind_id(&ev.kind) != 1) { return 13; }\n"
                 "                got_a = true;\n"
                 "            }\n"
-                "            if (slice::eq<u8>(ev.path.as_bytes(), \"cfg.json\".bytes())) {\n"
+                "            if (ev.path.as_bytes().eq(\"cfg.json\".bytes())) {\n"
                 "                got_cfg = true;\n"
                 "            }\n"
                 "        } else {\n"
@@ -53062,7 +53062,7 @@ fn seal_ok(k: &aead::Key): bool {
     let empty: u8[1] = [0];
     var out: u8[16] = [0; 16];
     match k.seal(&nonce[..], &empty[0..0], &empty[0..0], &mut out[..]) {
-        ok(n) => { return n == 16 && slice::eq<u8>(&out[..], &want[..]); },
+        ok(n) => { return n == 16 && (&out[..]).eq(&want[..]); },
         err(_) => { return false; },
     }
 }
@@ -55386,7 +55386,7 @@ fn run(): i32 fails quic::QuicError {
                     },
                     .readable { conn, stream } => {
                         let n = try cli.engine().read(conn, stream, &mut buf[..]);
-                        if (n == 10 && slice::eq<u8>(&buf[0..10], "demux-ping".bytes())) {
+                        if (n == 10 && (&buf[0..10]).eq("demux-ping".bytes())) {
                             got = true;
                         }
                     },
@@ -56187,7 +56187,7 @@ fn verify_handshake_roundtrip(srv_id: quic::Identity, pin: u8[32]): i32 fails qu
             if let .readable { conn: _, stream } = ev {
                 let n = try srv.read(srv_cid, stream, &mut buf[..]);
                 let fin = try srv.stream_finished(srv_cid, stream);
-                if (!fin || !slice::eq<u8>(&buf[..n], "ping".bytes())) { return ok(41); }
+                if (!fin || !(&buf[..n]).eq("ping".bytes())) { return ok(41); }
                 discard try srv.write(srv_cid, stream, "pong".bytes(), true);
                 got_req = true;
             }
@@ -56203,7 +56203,7 @@ fn verify_handshake_roundtrip(srv_id: quic::Identity, pin: u8[32]): i32 fails qu
             if let .readable { conn: _, stream } = ev {
                 let n = try cli.read(cid, stream, &mut buf[..]);
                 let fin = try cli.stream_finished(cid, stream);
-                if (!fin || !slice::eq<u8>(&buf[..n], "pong".bytes())) { return ok(43); }
+                if (!fin || !(&buf[..n]).eq("pong".bytes())) { return ok(43); }
                 got_resp = true;
             }
         } else { break; }
@@ -56214,7 +56214,7 @@ fn verify_handshake_roundtrip(srv_id: quic::Identity, pin: u8[32]): i32 fails qu
 
 fn starts_with(haystack: Slice<u8>, prefix: Slice<u8>): bool {
     if (haystack.len() < prefix.len()) { return false; }
-    return slice::eq<u8>(&haystack[..prefix.len()], prefix);
+    return (&haystack[..prefix.len()]).eq(prefix);
 }
 
 fn hash_eq(a: u8[32], b: u8[32]): bool {
@@ -56264,17 +56264,17 @@ fn run(): i32 fails quic::QuicError {
     // 1. from_der round-trip + handshake
     let from_der_id = try quic::Identity.from_der(orig_cert_der, orig_key_der);
     if (!hash_eq(orig_hash, from_der_id.cert_hash())) { return ok(13); }
-    if (!slice::eq<u8>(orig_cert_der, from_der_id.cert_der())) { return ok(14); }
-    if (!slice::eq<u8>(orig_key_der, from_der_id.key_der())) { return ok(15); }
-    if (!slice::eq<u8>(from_der_id.description().bytes(), "Identity(<redacted>)".bytes())) { return ok(16); }
+    if (!orig_cert_der.eq(from_der_id.cert_der())) { return ok(14); }
+    if (!orig_key_der.eq(from_der_id.key_der())) { return ok(15); }
+    if (!from_der_id.description().bytes().eq("Identity(<redacted>)".bytes())) { return ok(16); }
     let rc_der = try verify_handshake_roundtrip(move from_der_id, orig_hash);
     if (rc_der != 0) { return ok(rc_der); }
 
     // 2. from_pem round-trip + handshake
     let from_pem_id = try quic::Identity.from_pem(orig_cert_pem.as_slice(), orig_key_pem.as_slice());
     if (!hash_eq(orig_hash, from_pem_id.cert_hash())) { return ok(17); }
-    if (!slice::eq<u8>(orig_cert_der, from_pem_id.cert_der())) { return ok(18); }
-    if (!slice::eq<u8>(orig_key_der, from_pem_id.key_der())) { return ok(19); }
+    if (!orig_cert_der.eq(from_pem_id.cert_der())) { return ok(18); }
+    if (!orig_key_der.eq(from_pem_id.key_der())) { return ok(19); }
     let rc_pem = try verify_handshake_roundtrip(move from_pem_id, orig_hash);
     if (rc_pem != 0) { return ok(100 + rc_pem); }
 
@@ -56414,14 +56414,14 @@ fn check_identity(): i32 {
         i += 1;
     }
     let desc = id.description();
-    if (!slice::eq<u8>(desc.bytes(), "Identity(<redacted>)".bytes())) { return 13; }
+    if (!desc.bytes().eq("Identity(<redacted>)".bytes())) { return 13; }
     var fmt_buf_mem: u8[64] = [0; 64];
     var fbuf = Buffer.over(&mut fmt_buf_mem);
     match fbuf.try_write($"{id}") {
         ok() => {},
         err(_) => { return 14; },
     }
-    if (!slice::eq<u8>(fbuf.as_bytes(), "Identity(<redacted>)".bytes())) { return 14; }
+    if (!fbuf.as_bytes().eq("Identity(<redacted>)".bytes())) { return 14; }
     unsafe {
         var p = &raw der[0];
         let x509 = awslc::d2i_X509(null, &raw mut p, der.len() as c_long);
@@ -56868,7 +56868,7 @@ fn check_udp_pump_loopback(): i32 fails quic::QuicError {
                     },
                     .readable { conn, stream } => {
                         let n = try cli.engine().read(conn, stream, &mut buf[..]);
-                        if (n == 9 && slice::eq<u8>(&buf[0..9], "pump-ping".bytes())) {
+                        if (n == 9 && (&buf[0..9]).eq("pump-ping".bytes())) {
                             got_echo = true;
                         }
                     },
@@ -56968,7 +56968,7 @@ fn check_udp_reactor_loopback(): i32 fails quic::QuicError {
             },
             .readable { conn, stream } => {
                 let n = try cli.engine().read(conn, stream, &mut buf[..]);
-                if (n == 10 && slice::eq<u8>(&buf[0..10], "reactor-ok".bytes())) {
+                if (n == 10 && (&buf[0..10]).eq("reactor-ok".bytes())) {
                     echoed = true;
                     try cli.engine().close(Instant.now(), conn, 77);
                     try cli.pump(Duration.from_millis(5));
@@ -63218,14 +63218,14 @@ fn main(): i32 {
                 "        ok() => {}, err(_) => { return ok(1); },\n"
                 "    }\n"
                 "    let exp_b = expected.view().bytes();\n"
-                "    if (!slice::eq<u8>(bw.as_bytes(), exp_b)) { return ok(2); }\n"
+                "    if (!bw.as_bytes().eq(exp_b)) { return ok(2); }\n"
                 "\n"
                 "    var raw_storage: u8[256] = [0; 256];\n"
                 "    var fbuf = Buffer.over(&mut raw_storage);\n"
                 "    match json::encode_to(&cfg, &mut fbuf, json::Format.compact()) {\n"
                 "        ok() => {}, err(_) => { return ok(3); },\n"
                 "    }\n"
-                "    if (!slice::eq<u8>(fbuf.as_bytes(), exp_b)) { return ok(4); }\n"
+                "    if (!fbuf.as_bytes().eq(exp_b)) { return ok(4); }\n"
                 "\n"
                 f"    let json_path = \"{json_file}\";\n"
                 "    var out_file = try File.create(json_path);\n"
@@ -63239,14 +63239,14 @@ fn main(): i32 {
                 "        err(e) => { return err((move e).abort()); },\n"
                 "    }\n"
                 "    let file_bytes = try fs::read_file(json_path);\n"
-                "    if (!slice::eq<u8>(file_bytes.as_slice(), exp_b)) { return ok(6); }\n"
+                "    if (!file_bytes.as_slice().eq(exp_b)) { return ok(6); }\n"
                 "\n"
                 "    // 2. Partial write + interrupted retry regression via json::encode_to.\n"
                 "    var ow = OneByteWriter { data: ArrayList<u8>.new(), step: 0 };\n"
                 "    match json::encode_to(&cfg, &mut ow, json::Format.compact()) {\n"
                 "        ok() => {}, err(_) => { return ok(7); },\n"
                 "    }\n"
-                "    if (!slice::eq<u8>(ow.data.as_slice(), exp_b)) { return ok(8); }\n"
+                "    if (!ow.data.as_slice().eq(exp_b)) { return ok(8); }\n"
                 "\n"
                 "    // 3. BufWriter.flush() partial-write recovery regression.\n"
                 "    var bwm = BufWriter<FailMidWriter>.new(FailMidWriter { data: ArrayList<u8>.new(), step: 0 });\n"
@@ -63262,7 +63262,7 @@ fn main(): i32 {
                 "        ok(w) => move w,\n"
                 "        err(e) => { return err((move e).abort()); },\n"
                 "    };\n"
-                "    if (!slice::eq<u8>(inner_mid.data.as_slice(), \"abcdefghij\".bytes())) { return ok(11); }\n"
+                "    if (!inner_mid.data.as_slice().eq(\"abcdefghij\".bytes())) { return ok(11); }\n"
                 "\n"
                 "    // 4. Document round-trip across write_document & load_reader + BufReader.read_line + copy + read_exact.\n"
                 "    let doc_c = AtomicShared.new(Counting.new(Heap {}));\n"
@@ -63275,7 +63275,7 @@ fn main(): i32 {
                 "    match json::write_document(&doc, &mut doc_bw, json::Format.compact()) {\n"
                 "        ok() => {}, err(_) => { return ok(14); },\n"
                 "    }\n"
-                "    if (!slice::eq<u8>(doc_bw.as_bytes(), exp_b)) { return ok(15); }\n"
+                "    if (!doc_bw.as_bytes().eq(exp_b)) { return ok(15); }\n"
                 "\n"
                 "    var sr = SliceReader.new(exp_b);\n"
                 "    let rdoc = match jfile::load_reader(&mut sr, &opts) {\n"
@@ -63291,7 +63291,7 @@ fn main(): i32 {
                 "    var rebuilt = ArrayList<u8>.new();\n"
                 "    collection::extend_from_slice(&mut rebuilt, &prefix);\n"
                 "    collection::extend_from_slice(&mut rebuilt, tail_bw.as_bytes());\n"
-                "    if (copied + 4 != exp_b.len() as u64 || !slice::eq<u8>(rebuilt.as_slice(), exp_b)) {\n"
+                "    if (copied + 4 != exp_b.len() as u64 || !rebuilt.as_slice().eq(exp_b)) {\n"
                 "        return ok(18);\n"
                 "    }\n"
                 "\n"
@@ -63309,7 +63309,7 @@ fn main(): i32 {
                 "    let p_via_str = base_view.join(&rel_name);\n"
                 "    try fs::write_file(&p_via_str, \"hi\".bytes());\n"
                 "    let got_via_os = try fs::read_file(p_via_str.as_os_str());\n"
-                "    if (!slice::eq<u8>(got_via_os.as_slice(), \"hi\".bytes())) { return ok(22); }\n"
+                "    if (!got_via_os.as_slice().eq(\"hi\".bytes())) { return ok(22); }\n"
                 "    let os_ref = p_via_str.as_os_str();\n"
                 "    let p_dup = match os_ref.to_str() {\n"
                 "        ok(sv) => Path.from(sv),\n"
@@ -63331,19 +63331,19 @@ fn main(): i32 {
                 "    let ip4 = match Ipv4Addr.parse(&host_s) { ok(a) => a, err(_) => { return ok(26); }, };\n"
                 "    var ip_bw = ByteWriter.new();\n"
                 "    try ip4.write_to(&mut ip_bw);\n"
-                "    if (!slice::eq<u8>(ip_bw.as_bytes(), \"127.0.0.1\".bytes())) { return ok(27); }\n"
+                "    if (!ip_bw.as_bytes().eq(\"127.0.0.1\".bytes())) { return ok(27); }\n"
                 "    let sock_s = String.from(\"127.0.0.1:9000\");\n"
                 "    let sa = match SocketAddr.parse(&sock_s) { ok(s) => s, err(_) => { return ok(28); }, };\n"
                 "    var sa_stor: u8[64] = [0; 64];\n"
                 "    var sa_fbuf = Buffer.over(&mut sa_stor);\n"
                 "    try sa.write_to(&mut sa_fbuf);\n"
-                "    if (!slice::eq<u8>(sa_fbuf.as_bytes(), \"127.0.0.1:9000\".bytes())) { return ok(29); }\n"
+                "    if (!sa_fbuf.as_bytes().eq(\"127.0.0.1:9000\".bytes())) { return ok(29); }\n"
                 "\n"
                 "    let args = env::args();\n"
                 "    let cmd_c = AtomicShared.new(Counting.new(Heap {}));\n"
                 "    let out = try Command.new(&args[0]).arg(\"--child-probe\").output_in(AllocRef.shared(cmd_c.clone()));\n"
                 "    if (!out.status.success() || cmd_c.get().allocations() == 0) { return ok(30); }\n"
-                "    if (!slice::eq<u8>(out.stdout.as_slice(), \"ok-out\".bytes()) || !slice::eq<u8>(out.stderr.as_slice(), \"ok-err\".bytes())) {\n"
+                "    if (!out.stdout.as_slice().eq(\"ok-out\".bytes()) || !out.stderr.as_slice().eq(\"ok-err\".bytes())) {\n"
                 "        return ok(31);\n"
                 "    }\n"
                 "    return ok(0);\n"
@@ -63351,7 +63351,7 @@ fn main(): i32 {
                 "\n"
                 "fn main(): i32 {\n"
                 "    let args = env::args();\n"
-                "    if (args.len() >= 2 && slice::eq<u8>(args[1].as_bytes(), \"--child-probe\".bytes())) {\n"
+                "    if (args.len() >= 2 && args[1].as_bytes().eq(\"--child-probe\".bytes())) {\n"
                 "        var so = io::stdout();\n"
                 "        var se = io::stderr();\n"
                 "        discard io::write_all(&mut so, \"ok-out\".bytes());\n"
@@ -63446,7 +63446,7 @@ fn main(): i32 {
                 "    if (n != 12) { return ok(6); }\n"
                 "    let d1 = h.finish();\n"
                 "    let d2 = sha2::sha256(\"agni-interop\".bytes());\n"
-                "    if (!slice::eq<u8>(&d1[..], &d2[..])) { return ok(7); }\n"
+                "    if (!(&d1[..]).eq(&d2[..])) { return ok(7); }\n"
                 "\n"
                 "    // 3. password::verify accepting &String via <ref T: Text>.\n"
                 "    var phc = String.new();\n"
@@ -63474,7 +63474,7 @@ fn main(): i32 {
                 "    );\n"
                 "    var dec = ArrayList<u8>.new();\n"
                 "    try io::read_to_end(&mut lr, &mut dec);\n"
-                "    if (!slice::eq<u8>(dec.as_slice(), \"lz4-short-header-check\".bytes())) { return ok(13); }\n"
+                "    if (!dec.as_slice().eq(\"lz4-short-header-check\".bytes())) { return ok(13); }\n"
                 "\n"
                 "    // 5. zstd::FrameReader valid 0-byte empty-frame regression.\n"
                 "    var zw0 = match zstd::FrameWriter<ByteWriter>.new(ByteWriter.new(), 3) {\n"
@@ -63720,7 +63720,7 @@ fn main(): i32 {
             "    var xs: Item[3] = [Item { label: String.from(\"a\"), val: 1 },\n"
             "                       Item { label: String.from(\"b\"), val: 2 },\n"
             "                       Item { label: String.from(\"c\"), val: 3 }];\n"
-            "    let pair = slice::get_two_mut<Item>(&mut xs, 0, 2);\n"
+            "    let pair = (&mut xs[..]).get_two_mut(0, 2);\n"
             "    bump(pair.first, pair.second);\n"
             "    if (xs[0].val != 13 || xs[2].val != 21) { return 1; }\n"
             "    var s: SliceMut<Item> = &mut xs;\n"
@@ -63749,7 +63749,7 @@ fn main(): i32 {
             "import std::slice;\n"
             "fn main(): i32 {\n"
             "    var xs: i32[3] = [1, 2, 3];\n"
-            "    let pair = slice::get_two_mut<i32>(&mut xs, 0, 2);\n"
+            "    let pair = (&mut xs[..]).get_two_mut(0, 2);\n"
             "    let conflict = xs[1];\n"
             "    *pair.first += conflict;\n"
             "    return 0;\n"
@@ -63763,7 +63763,7 @@ fn main(): i32 {
             "import std::slice;\n"
             "fn main(): i32 {\n"
             "    var xs: i32[2] = [1, 2];\n"
-            "    let pair = slice::get_two_mut<i32>(&mut xs, 1, 1);\n"
+            "    let pair = (&mut xs[..]).get_two_mut(1, 1);\n"
             "    return *pair.first;\n"
             "}\n",
         )
@@ -71413,7 +71413,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "import std::slice;\n"
             "enum Op: u8 { a = 1, b = 2 }\n"
             "fn main(): i32 {\n"
-            "    if (slice::eq(b\"ab\", b\"ac\") || !slice::eq(b\"ab\", b\"ab\")) { return 1; }\n"
+            "    if (b\"ab\".eq(b\"ac\") || !b\"ab\".eq(b\"ab\")) { return 1; }\n"
             "    if (!Op.eq(&Op.a, &Op.a) || Op.eq(&Op.a, &Op.b)) { return 2; }\n"
             "    return 42;\n"
             "}\n"
@@ -85053,7 +85053,7 @@ fn main(): i32 {
             "    var n = bytes.len();\n"
             "    if (n > 3) { n = 3; }\n"
             "    let dst: SliceMut<u8> = &mut self.buf;\n"
-            "    slice::copy_from(dst[self.used..self.used + n], bytes[0..n]);\n"
+            "    (dst[self.used..self.used + n]).copy_from(bytes[0..n]);\n"
             "    self.used += n;\n"
             "    return ok(n);\n"
             "}\n"
@@ -85073,7 +85073,7 @@ fn main(): i32 {
             "fn FullSink.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {\n"
             "    self.calls += 1;\n"
             "    let dst: SliceMut<u8> = &mut self.buf;\n"
-            "    slice::copy_from(dst[self.used..self.used + bytes.len()], bytes);\n"
+            "    (dst[self.used..self.used + bytes.len()]).copy_from(bytes);\n"
             "    self.used += bytes.len();\n"
             "    return ok(bytes.len());\n"
             "}\n"

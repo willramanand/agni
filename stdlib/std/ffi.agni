@@ -173,7 +173,7 @@ fn c_string_try_from_in_view(text: StringView, allocator: AllocRef): CString fai
 
 // Appends `bytes` and a NUL to `list`, or the allocator's error.
 fn nul_terminated(list: &mut ArrayList<u8>, bytes: Slice<u8>) fails AllocError {
-    try collection_array_list::try_extend_from_slice(list, bytes);
+    try list.try_extend_from_slice(bytes);
     try list.try_push(0);
     return ok();
 }
@@ -189,7 +189,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
         return err(NulError { position: at });
     }
     var list = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut list, text.bytes());
+    list.extend_from_slice(text.bytes());
     list.push(0);
     return ok(CString { data: move list });
 }
@@ -260,7 +260,7 @@ fn w_string_from_view(text: StringView): WString fails NulError {
         },
         err(_e) => assert(false, "WString: allocation failed"), // non-fatal: fatal invariant abort handles failure directly
     }
-    return ok(move made);
+    return ok(made);
 }
 
 /// The units for a Windows `const u16*` (`LPCWSTR`) parameter, NUL-terminated; valid while
@@ -356,7 +356,7 @@ drop fn UserData(self: &mut UserData<T>) {
     /// SAFETY(alloc): Sole drop of `UserData<T>` reads `T` out to run its destructor then frees `(alloc_size, align)`.
     unsafe {
         let typed = memory_core::transmute<T*>(self.ptr);
-        discard typed.read();
+        typed.read();
         memory_core::free(self.ptr, alloc_size, align);
     }
 }

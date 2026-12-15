@@ -1,0 +1,31 @@
+module everyday_17_sql_params_args;
+
+import std::io;
+import std::sql::Dialect;
+import std::sql::SqlError;
+import std::sql::testing::FakeServer;
+
+fn run_sql(): u64 fails SqlError {
+    let server = FakeServer.new(Dialect.postgres);
+    let sql = "INSERT INTO users (id, name, active) VALUES ($1, $2, $3)";
+    server.on_exec(sql, 1);
+    var conn = server.connect();
+    let id: i64 = 42;
+    let name = "alice";
+    let active = true;
+    let affected = try conn.exec_args(sql, &id, &name, &active);
+    let log = server.take_log();
+    return ok(affected * 1000 + (log.len() as u64));
+}
+
+fn main(): i32 {
+    match run_sql() {
+        ok(score) => {
+            discard io::println($"sql_exec={score}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

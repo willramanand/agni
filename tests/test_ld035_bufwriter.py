@@ -153,7 +153,7 @@ fn main(): void fails IoError {
     assert(retry1.buffered() == 9, "exact 9-byte tail preserved after first failure");
     {
         let g = st.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), "hel".bytes()), "prefix accepted once");
+        assert(g.get().data.as_slice().eq("hel".bytes()), "prefix accepted once");
     }
 
     // Attempt 2: writes "lo" (2 bytes), then fails broken_pipe leaving 7-byte tail " world!".
@@ -174,7 +174,7 @@ fn main(): void fails IoError {
     assert(w2.buffered() == 7, "exact 7-byte tail preserved after second failure");
     {
         let g = st.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), "hello".bytes()), "second prefix accepted once");
+        assert(g.get().data.as_slice().eq("hello".bytes()), "second prefix accepted once");
     }
 
     // Attempt 3: finishes remaining 7-byte tail and returns ScriptWriter cleanly.
@@ -190,7 +190,7 @@ fn main(): void fails IoError {
         let s = g.get();
         assert(s.writes == 5, "exact write count with zero extra retries");
         assert(s.drops == 1, "inner dropped once");
-        assert(slice::eq<u8>(s.data.as_slice(), "hello world!".bytes()), "exact byte-for-byte output");
+        assert(s.data.as_slice().eq("hello world!".bytes()), "exact byte-for-byte output");
     }
 
     // Also verify into_inner delegates cleanly and preserves tail on failure.
@@ -210,7 +210,7 @@ fn main(): void fails IoError {
     discard move inner2;
     {
         let g = st2.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), "abc".bytes()), "abort after into_inner writes nothing more");
+        assert(g.get().data.as_slice().eq("abc".bytes()), "abort after into_inner writes nothing more");
         assert(g.get().writes == 2, "no write call during abort");
     }
     return ok();
@@ -496,7 +496,7 @@ fn main(): void fails IoError {
     try finish_or_abort(move bw1);
     {
         let g = s1.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), msg1), "passthrough exact no-dup output");
+        assert(g.get().data.as_slice().eq(msg1), "passthrough exact no-dup output");
     }
 
     // 2. Line-mode pass-through (lines > size - held.len()): short write 4000, then error -> returns ok(4000).
@@ -519,7 +519,7 @@ fn main(): void fails IoError {
     try finish_or_abort(move bw2);
     {
         let g = s2.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), msg2), "line-mode passthrough exact no-dup output");
+        assert(g.get().data.as_slice().eq(msg2), "line-mode passthrough exact no-dup output");
     }
 
     // 3. Line-mode buffered fit (lines <= size - held.len()) with mid-flush short write + error -> returns ok(lines).
@@ -534,7 +534,7 @@ fn main(): void fails IoError {
     try finish_or_abort(move bw3);
     {
         let g = s3.get().lock();
-        assert(slice::eq<u8>(g.get().data.as_slice(), msg3), "line-mode buffered fit exact no-dup output");
+        assert(g.get().data.as_slice().eq(msg3), "line-mode buffered fit exact no-dup output");
     }
     return ok();
 }

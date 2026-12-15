@@ -1,0 +1,34 @@
+module everyday_23_threads_atomics;
+
+import std::atomic::Atomic;
+import std::atomic::MemoryOrder;
+import std::io;
+import std::sync::AtomicShared;
+import std::thread;
+
+fn main(): i32 {
+    let counter = AtomicShared<Atomic<i64>>.new(Atomic<i64>.new(0));
+    let c1 = counter.clone();
+    let c2 = counter.clone();
+
+    let h1 = thread::spawn_void(fn [move c1]() {
+        var i: i64 = 0;
+        while (i < 100) {
+            c1.get().fetch_add_wrapping_explicit(1, MemoryOrder.acq_rel);
+            i += 1;
+        }
+    });
+    let h2 = thread::spawn_void(fn [move c2]() {
+        var i: i64 = 0;
+        while (i < 100) {
+            c2.get().fetch_add_wrapping_explicit(2, MemoryOrder.acq_rel);
+            i += 1;
+        }
+    });
+    (move h1).join();
+    (move h2).join();
+
+    let final_val = counter.get().load();
+    discard io::println($"atomic={final_val}");
+    return 0;
+}

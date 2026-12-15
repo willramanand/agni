@@ -349,7 +349,7 @@ fn Printer.append(self: &mut Self, b: Slice<u8>) {
             room = b.len() - at;
         }
         let dest: SliceMut<u8> = &mut self.bytes;
-        slice::copy_from(dest[self.used..self.used + room], b[at..at + room]);
+        dest[self.used..self.used + room].copy_from(b[at..at + room]);
         self.used += room;
         at += room;
     }
@@ -772,7 +772,7 @@ fn append_to(out: &mut OutBuffer, bytes: Slice<u8>) fails IoError {
             room = bytes.len() - at;
         }
         let dest: SliceMut<u8> = &mut out.bytes;
-        slice::copy_from(dest[out.used..out.used + room], bytes[at..at + room]);
+        dest[out.used..out.used + room].copy_from(bytes[at..at + room]);
         out.used += room;
         at += room;
     }

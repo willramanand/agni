@@ -176,7 +176,7 @@ fn append_slice_bounded(
     if (src.len() > max_len || buf.len() > max_len - src.len()) {
         return err(err_mod::err_at(bytes, .string_too_long, err_pos));
     }
-    match collection_array_list::try_extend_from_slice(buf, src) {
+    match buf.try_extend_from_slice(src) {
         ok() => {
             return ok();
         },
@@ -361,7 +361,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             return err(self.error_at(.invalid_key, start_pos));
         }
         self.pos += 3;
-        discard try self.consume_newline();
+        try self.consume_newline();
         var buf = ArrayList<u8>.new();
         while (true) {
             if (self.pos >= len) {
@@ -473,7 +473,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         }
         match String.from_utf8(move buf) {
             ok(s) => {
-                return ok(move s);
+                return ok(s);
             },
             err(_) => {
                 return err(self.error_at(.invalid_utf8, start_pos));
@@ -513,7 +513,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         unsafe {
             match String.try_from(StringView.from_utf8_unchecked(span)) {
                 ok(s) => {
-                    return ok(move s);
+                    return ok(s);
                 },
                 err(_) => {
                     return err(self.error_at(.out_of_memory, fast_start));
@@ -564,7 +564,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
     }
     match String.from_utf8(move buf) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(self.error_at(.invalid_utf8, start_pos));
@@ -581,7 +581,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             return err(self.error_at(.invalid_key, start_pos));
         }
         self.pos += 3;
-        discard try self.consume_newline();
+        try self.consume_newline();
         var buf = ArrayList<u8>.new();
         while (true) {
             if (self.pos >= len) {
@@ -670,7 +670,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
         }
         match String.from_utf8(move buf) {
             ok(s) => {
-                return ok(move s);
+                return ok(s);
             },
             err(_) => {
                 return err(self.error_at(.invalid_utf8, start_pos));
@@ -694,7 +694,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             unsafe {
                 match String.try_from(StringView.from_utf8_unchecked(span)) {
                     ok(s) => {
-                        return ok(move s);
+                        return ok(s);
                     },
                     err(_) => {
                         return err(self.error_at(.out_of_memory, fast_start));
@@ -738,7 +738,7 @@ fn Parser.parse_key_segment(self: &mut Self): String fails Error {
             StringView.from_utf8_unchecked(self.bytes[start..self.pos])
         ) {
             ok(s) => {
-                return ok(move s);
+                return ok(s);
             },
             err(_) => {
                 return err(self.error_at(.out_of_memory, start));
@@ -768,7 +768,7 @@ fn Parser.parse_dotted_key(self: &mut Self): ArrayList<String> fails Error {
         }
         break;
     }
-    return ok(move segs);
+    return ok(segs);
 }
 
 // ---- Numbers & Temporal Values ----
@@ -1098,22 +1098,22 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
     if (tok.len() > self.opts.limits.max_number_bytes) {
         return err(self.error_at(.number_too_long, start));
     }
-    if (slice::eq<u8>(tok, b"true")) {
+    if (tok.eq(b"true")) {
         return ok(Value.boolean { value: true });
     }
-    if (slice::eq<u8>(tok, b"false")) {
+    if (tok.eq(b"false")) {
         return ok(Value.boolean { value: false });
     }
-    if (slice::eq<u8>(tok, b"inf") || slice::eq<u8>(tok, b"+inf")) {
+    if (tok.eq(b"inf") || tok.eq(b"+inf")) {
         return ok(Value.float { value: memory::bitcast<f64>(F64_POS_INF_BITS) });
     }
-    if (slice::eq<u8>(tok, b"-inf")) {
+    if (tok.eq(b"-inf")) {
         return ok(Value.float { value: memory::bitcast<f64>(F64_NEG_INF_BITS) });
     }
-    if (slice::eq<u8>(tok, b"nan") || slice::eq<u8>(tok, b"+nan")) {
+    if (tok.eq(b"nan") || tok.eq(b"+nan")) {
         return ok(Value.float { value: memory::bitcast<f64>(F64_POS_NAN_BITS) });
     }
-    if (slice::eq<u8>(tok, b"-nan")) {
+    if (tok.eq(b"-nan")) {
         return ok(Value.float { value: memory::bitcast<f64>(F64_NEG_NAN_BITS) });
     }
 
@@ -1249,7 +1249,7 @@ fn Parser.insert_dotted_rec(
                 return err(self.error_at(.out_of_memory, stmt_pos));
             },
         }
-        discard try cur.try_push_new_entry(move last_owned, move val, val_mod::ENTRY_NORMAL);
+        try cur.try_push_new_entry(move last_owned, move val, val_mod::ENTRY_NORMAL);
         return ok();
     }
 
@@ -1424,7 +1424,7 @@ fn Parser.parse_value(self: &mut Self): Value fails Error {
 
 fn resolve_table_path(root: &mut Table, path: Slice<PathStep>, step: usize): &mut Table from root {
     if (step >= path.len()) {
-        return move root;
+        return root;
     }
     let ps = path[step];
     let entry = root.entry_at_mut(ps.entry_idx);
@@ -1438,7 +1438,7 @@ fn resolve_table_path(root: &mut Table, path: Slice<PathStep>, step: usize): &mu
     } else if let sub = entry.value.as_table_mut() {
         return resolve_table_path(move sub, path, step + 1);
     }
-    return move root;
+    return root;
 }
 
 fn Parser.navigate_header_rec(
@@ -1648,7 +1648,7 @@ fn Parser.navigate_header(
         hdr_pos,
         &mut path
     );
-    return ok(move path);
+    return ok(path);
 }
 
 fn Parser.parse_table_header(self: &mut Self, root: &mut Table): ArrayList<PathStep> fails Error {
@@ -1704,7 +1704,7 @@ fn Parser.parse_document(self: &mut Self): Document fails Error {
         if (b == b'#') {
             try self.skip_comment();
             if (self.pos < len) {
-                discard try self.consume_newline();
+                try self.consume_newline();
             }
             continue;
         }

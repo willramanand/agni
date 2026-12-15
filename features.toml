@@ -782,15 +782,14 @@ negative = [
 title = "Generators using gen fn and yield"
 kind = "language"
 milestone = "M6"
-status = "experimental"
+status = "removed"
 targets = ["*"]
 stages = "frontend"
-owner = "src/lowering/async.cpp"
+owner = "src/parser.cpp"
 diagnostics = ["E0209", "E0901"]
-evidence = ["manual::generators"]
+evidence = []
 negative = [
-    { test = "manual::gen_frame_borrow", code = "E0209", limit = "A borrow into a generator frame cannot remain live across yield." },
-    { test = "manual::generator_param", code = "E0901", limit = "Generic gen fn declarations are unavailable." },
+    { test = "tests/features/removed-gen-fn.agni", code = "E0901", limit = "Generators (`gen fn` / `yield`) were removed; implement `std::iter::Iterator` with `type Item = ...;` instead." },
 ]
 
 [feature.simd]

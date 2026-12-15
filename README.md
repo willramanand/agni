@@ -27,7 +27,7 @@ Run `agnic capabilities --format json` or `agni capabilities --format json` to i
 <!-- BEGIN generated feature inventory -->
 | Scope | Stable | Limited | Experimental | Unsupported | Planned | Removed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Language | 100 | 22 | 1 | 1 | 0 | 0 |
+| Language | 100 | 22 | 0 | 1 | 0 | 1 |
 | Standard library | 7 | 0 | 0 | 0 | 0 | 0 |
 | Compiler | 10 | 1 | 0 | 0 | 0 | 0 |
 | Project tool | 4 | 0 | 0 | 0 | 0 | 0 |

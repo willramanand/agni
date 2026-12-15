@@ -206,7 +206,7 @@ pub fn Store.with_first_generation(generation: u32): Self {
 pub fn Store.with_first_generation_in(generation: u32, allocator: AllocRef): Self {
     var out = Store<T>.using(move allocator);
     out.first_gen = generation;
-    return move out;
+    return out;
 }
 
 /// An empty store on the global heap preallocated for at least `capacity` slots. Panics on
@@ -226,7 +226,7 @@ pub fn Store.try_with_capacity(capacity: usize): Self fails AllocError {
 pub fn Store.with_capacity_in(capacity: usize, allocator: AllocRef): Self {
     var out = Store<T>.using(move allocator);
     out.reserve(capacity);
-    return move out;
+    return out;
 }
 
 /// `Store.with_capacity_in`, returning `AllocError` instead of panicking.
@@ -235,7 +235,7 @@ pub fn Store.with_capacity_in(capacity: usize, allocator: AllocRef): Self {
 pub fn Store.try_with_capacity_in(capacity: usize, allocator: AllocRef): Self fails AllocError {
     var out = Store<T>.using(move allocator);
     try out.try_reserve(capacity);
-    return ok(move out);
+    return ok(out);
 }
 
 /// The process-unique identity of this store.
@@ -477,7 +477,7 @@ pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::Tw
         "Store: get_two_mut handles must refer to distinct slots"
     );
     if let pair = self.checked_get_two_mut(a, b) {
-        return move pair;
+        return pair;
     }
     assert(false, "Store: invalid or stale handle in get_two_mut");
     /// SAFETY(pun): unreachable fallback after `assert(false, ...)` returning a typed dummy `TwoMut<T>` that never executes.
@@ -510,7 +510,7 @@ pub fn Store.remove(self: &mut Self, handle: Handle<T>): T? {
                 (*slot).next_free = self.free_head;
                 self.free_head = idx as u32; // bounded: value range validated by invariant
             }
-            return move out;
+            return out;
         }
     }
     return null;
@@ -634,8 +634,8 @@ fn StoreIterMut.next_occupied(self: &Self): usize? {
 /// Yields the next live `(handle, &mut value)` entry, or `null` at the end.
 pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots {
     if let j = self.next_occupied() {
-        let cut = slice::split_at_mut<Slot<T>>(move self.slots, j);
-        let s = slice::split_first_mut<Slot<T>>(move cut.right);
+        let cut = (move self.slots).split_at_mut(j);
+        let s = (move cut.right).split_first_mut();
         self.slots = move s.rest;
         let idx = self.at + j;
         self.at = idx + 1;

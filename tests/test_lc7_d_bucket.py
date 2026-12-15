@@ -408,7 +408,7 @@ fn main(): i32 {
         ok() => {},
         err(_) => { return 1; },
     }
-    if (!slice::eq(buf.as_bytes(), "tag=20".bytes())) { return 2; }
+    if (!buf.as_bytes().eq("tag=20".bytes())) { return 2; }
     return PAIR_STATIC.a + PAIR_STATIC.b;
 }
 """,

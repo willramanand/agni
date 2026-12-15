@@ -27,12 +27,13 @@ import std::sql::value::Row;
 import std::sql::value::SqlDecode;
 import std::sql::value::SqlEncode;
 import std::sql::value::SqlParam;
+import std::sql::value::SqlStatement;
 import std::sql::wire::boxed::box_value;
 import std::sql::wire::boxed::release_boxed;
 import std::sql::wire::boxed::BoxPtr;
 import std::sql::wire::driver::WireConfig;
 import std::sql::wire::driver::WireConnector;
-import std::string::String;
+
 import std::string::StringView;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Condvar;
@@ -232,7 +233,7 @@ fn wake_one_async_waiter_locked(st: &mut PoolState): task::Waker? {
 fn wake_one_waiter_locked(inner: &PoolInner, st: &mut PoolState, prefer_async: bool): task::Waker? {
     if (prefer_async) {
         if let w = wake_one_async_waiter_locked(st) {
-            return move w;
+            return w;
         }
         if (st.waiters > 0) {
             inner.available.notify_one();
@@ -244,7 +245,7 @@ fn wake_one_waiter_locked(inner: &PoolInner, st: &mut PoolState, prefer_async: b
         return null;
     }
     if let w = wake_one_async_waiter_locked(st) {
-        return move w;
+        return w;
     }
     if (st.waiters > 0) {
         inner.available.notify_one();
@@ -551,15 +552,14 @@ fn try_pop_or_reserve(inner: &PoolInner, max_connections: usize, initial_started
             started = Instant.now();
         }
         st.waiters += 1;
-        discard inner.available.wait_timeout(&mut guard, rem);
+        inner.available.wait_timeout(&mut guard, rem);
         guard.get_mut().waiters -= 1;
     }
     return err(SqlError.of(.pool_timeout));
 }
 
 fn ping_conn(c: &mut Connection): bool {
-    let empty: SqlParam[0] = [];
-    match c.query_rows_sv("SELECT 1", &empty) {
+    match c.query_rows_args("SELECT 1") {
         ok(_) => {
             return !c.is_broken();
         },
@@ -634,7 +634,7 @@ pub fn Pool.acquire(self: &Self): PooledConn fails SqlError {
                         if let w = move wake_waker {
                             w.wake();
                         }
-                        return err(move e);
+                        return err(e);
                     },
                 }
             },
@@ -661,7 +661,7 @@ fn take_lease_cookie(raw_cookie: u8*): AsyncLeaseCookie {
         release_boxed<AsyncLeaseCookie?>(raw_cookie);
     }
     if let c = move slot {
-        return move c;
+        return c;
     }
     assert(false, "take_lease_cookie: empty");
     while (true) {}
@@ -736,7 +736,7 @@ fn remove_async_waiter_locked(st: &mut PoolState, waiter_id: u64): bool {
     while (i < st.async_waiters.len()) {
         if (st.async_waiters[i].id == waiter_id) {
             let timed = st.async_waiters[i].timed_out;
-            discard st.async_waiters.remove(i);
+            st.async_waiters.remove(i);
             return timed;
         }
         i += 1;
@@ -820,7 +820,7 @@ drop fn PoolAcquireWaitOp(self: &mut PoolAcquireWaitOp) {
     {
         var guard = inner.state.lock();
         let st = guard.get_mut();
-        discard remove_async_waiter_locked(st, self.waiter_id);
+        remove_async_waiter_locked(st, self.waiter_id);
         if let nw = release_timer_leader_locked(st, self.waiter_id) {
             wakers.push(move nw);
         }
@@ -864,7 +864,7 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
             if (st.closed) {
                 if (self.registered) {
                     self.registered = false;
-                    discard remove_async_waiter_locked(st, self.waiter_id);
+                    remove_async_waiter_locked(st, self.waiter_id);
                     if let nw = release_timer_leader_locked(st, self.waiter_id) {
                         wake_list.push(move nw);
                     }
@@ -883,7 +883,7 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                     if let ia = st.idle_async.pop() {
                         if (self.registered) {
                             self.registered = false;
-                            discard remove_async_waiter_locked(st, self.waiter_id);
+                            remove_async_waiter_locked(st, self.waiter_id);
                             if let nw = release_timer_leader_locked(st, self.waiter_id) {
                                 wake_list.push(move nw);
                             }
@@ -899,7 +899,7 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                     }
                     if (self.registered) {
                         self.registered = false;
-                        discard remove_async_waiter_locked(st, self.waiter_id);
+                        remove_async_waiter_locked(st, self.waiter_id);
                         if let nw = release_timer_leader_locked(st, self.waiter_id) {
                             wake_list.push(move nw);
                         }
@@ -928,7 +928,7 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                     if (now >= dl) {
                         if (self.registered) {
                             self.registered = false;
-                            discard remove_async_waiter_locked(st, self.waiter_id);
+                            remove_async_waiter_locked(st, self.waiter_id);
                             if let nw = release_timer_leader_locked(st, self.waiter_id) {
                                 wake_list.push(move nw);
                             }
@@ -1097,7 +1097,7 @@ fn new_async_lease(
 }
 
 async fn async_ping_conn(c: &mut AsyncConnection): bool {
-    match await c.query_rows_sv("SELECT 1") {
+    match await c.query_rows_args("SELECT 1") {
         ok(_) => {
             return !c.is_broken();
         },
@@ -1150,7 +1150,7 @@ async fn pool_acquire_async_impl(inner: AtomicShared<PoolInner>, max_connections
             let healthy = if (c.is_broken()) {
                 false
             } else if (inner.get().cfg.test_on_acquire) {
-                match await c.query_rows_sv("SELECT 1") {
+                match await c.query_rows_args("SELECT 1") {
                     ok(_) => !c.is_broken(),
                     err(_) => false,
                 }
@@ -1268,7 +1268,7 @@ pub fn Pool.close(self: &Self) {
 /// Borrows the checked-out `Connection` mutably (`begin`, `prepare`, `savepoint`, raw SQL).
 pub fn PooledConn.conn(self: &mut Self): &mut Connection {
     if let c = &mut self.raw_conn {
-        return move c;
+        return c;
     }
     assert(false, "PooledConn: connection already released");
     while (true) {}
@@ -1287,10 +1287,10 @@ pub fn PooledConn.dialect(self: &Self): Dialect {
     return Dialect.sqlite;
 }
 
-/// Executes a parameterized SQL statement on the checked-out connection.
+/// Executes a parameterized SQL statement on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution failure.
-pub fn PooledConn.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
-    return self.conn().exec_sv(sql, params);
+pub fn PooledConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
+    return self.conn().exec(sql, params);
 }
 
 /// `Connection.exec_args` on the checked-out connection.
@@ -1303,16 +1303,42 @@ pub fn PooledConn.exec_args(
     return self.conn().exec_args(sql, args);
 }
 
+/// Executes an inspectable `SqlStatement` on the checked-out connection.
+/// @fails SqlError on SQL execution failure.
+pub fn PooledConn.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError {
+    return self.conn().exec_stmt(stmt);
+}
+
 /// Compiles `sql` into a reusable `Statement` borrowing this checked-out connection (`SqlExecutor`).
 /// @fails SqlError if preparing the SQL fails on the active backend.
 pub fn PooledConn.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
     return self.conn().prepare(sql);
 }
 
-/// Queries raw `Row` objects on the checked-out connection.
+/// Queries raw `Row` objects on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution or decode failure.
-pub fn PooledConn.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
-    return self.conn().query_rows_sv(sql, params);
+pub fn PooledConn.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
+    return self.conn().query_rows(sql, params);
+}
+
+/// `Connection.query_rows_args` on the checked-out connection.
+/// @fails SqlError on SQL execution or decode failure.
+pub fn PooledConn.query_rows_args(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>
+): ArrayList<Row> fails SqlError {
+    return self.conn().query_rows_args(sql, args);
+}
+
+/// `Connection.query` on the checked-out connection.
+/// @fails SqlError on SQL error, bind error, or row mapping failure.
+pub fn PooledConn.query<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): ArrayList<T> fails SqlError {
+    return self.conn().query<T>(sql, params);
 }
 
 /// `Connection.query_args` on the checked-out connection.
@@ -1325,6 +1351,16 @@ pub fn PooledConn.query_args<T: meta::Record>(
     return self.conn().query_args<T>(sql, args);
 }
 
+/// `Connection.query_one` on the checked-out connection.
+/// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
+pub fn PooledConn.query_one<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T? fails SqlError {
+    return self.conn().query_one<T>(sql, params);
+}
+
 /// `Connection.query_one_args` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
 pub fn PooledConn.query_one_args<T: meta::Record>(
@@ -1335,6 +1371,16 @@ pub fn PooledConn.query_one_args<T: meta::Record>(
     return self.conn().query_one_args<T>(sql, args);
 }
 
+/// `Connection.scalar` on the checked-out connection.
+/// @fails SqlError on SQL error, row count != 1, or decoding failure.
+pub fn PooledConn.scalar<T: SqlDecode>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T fails SqlError {
+    return self.conn().scalar<T>(sql, params);
+}
+
 /// `Connection.scalar_args` on the checked-out connection.
 /// @fails SqlError on SQL error, row count != 1, or decoding failure.
 pub fn PooledConn.scalar_args<T: SqlDecode>(
@@ -1343,6 +1389,16 @@ pub fn PooledConn.scalar_args<T: SqlDecode>(
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
     return self.conn().scalar_args<T>(sql, args);
+}
+
+/// `Connection.scalar_opt` on the checked-out connection.
+/// @fails SqlError on SQL error, >1 rows returned, or decoding failure.
+pub fn PooledConn.scalar_opt<T: SqlDecode>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T? fails SqlError {
+    return self.conn().scalar_opt<T>(sql, params);
 }
 
 /// `Connection.scalar_opt_args` on the checked-out connection.

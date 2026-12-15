@@ -638,7 +638,7 @@ pub(pkg) fn open_file(
     create_new: bool,
     regular_only: bool
 ): usize fails i32 {
-    discard regular_only;
+    regular_only;
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -944,7 +944,7 @@ pub(pkg) fn open_kind_code(code: i32): bool {
 
 /// Nothing to undo on Windows (`open_file` never sets a non-blocking mode).
 pub(pkg) fn set_blocking(handle: usize) fails i32 {
-    discard handle;
+    handle;
     return ok();
 }
 
@@ -1073,7 +1073,7 @@ fn verbatim_of_full(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
 }
 
 fn put_units(units: Slice<u16>, out: &mut ArrayList<u16>): bool {
-    return match collection_array_list::try_extend_from_slice(out, units) {
+    return match out.try_extend_from_slice(units) {
         ok() => true,
         err(_e) => false, // fallback: error mapped to sentinel return status
     };
@@ -1142,7 +1142,7 @@ pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 }
 
 fn put_bytes(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
-    return match collection_array_list::try_extend_from_slice(out, bytes) {
+    return match out.try_extend_from_slice(bytes) {
         ok() => true,
         err(_e) => false, // fallback: error mapped to sentinel return status
     };
@@ -1240,7 +1240,7 @@ pub(pkg) fn read_dir(
 ) fails i32 {
     var pattern = ArrayList<u8>.new();
     if (
-        !match collection_array_list::try_extend_from_slice(&mut pattern, path) {
+        !match pattern.try_extend_from_slice(path) {
             ok() => true,
             err(_e) => false, // fallback: error mapped to sentinel return status
         }
@@ -1545,7 +1545,7 @@ pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
             }
         }
     }
-    close_handle(handle as usize);
+    close_handle(handle);
     if (status == 0) {
         return err(win32_code(code));
     }
@@ -2166,7 +2166,7 @@ pub(pkg) fn error_text(code: u32, out: &mut ArrayList<u8>) {
     while (end > 0 && (units[end - 1] == 10 || units[end - 1] == 13)) {
         end -= 1;
     }
-    discard put_wtf8(units[0..end], out);
+    put_wtf8(units[0..end], out);
 }
 
 /// Loads the DLL `name` (WTF-8, NUL-free, checked by std::dylib): a bare name from System32
@@ -2241,7 +2241,7 @@ pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList
 pub(pkg) fn dylib_close(handle: usize) {
     /// SAFETY(ffi): `handle` came from `LoadLibraryExW` and is unloaded once by `FreeLibrary`.
     unsafe {
-        discard FreeLibrary(handle);
+        FreeLibrary(handle);
     }
 }
 
@@ -2890,7 +2890,7 @@ fn build_env_block(
             if (env_set[i] != 0) {
                 pairs[existing].val = move v16;
             } else {
-                discard pairs.swap_remove(existing);
+                pairs.swap_remove(existing);
             }
         } else if (env_set[i] != 0) {
             pairs.push(WinEnvPair { key: move k16, val: move v16 });
@@ -2919,9 +2919,9 @@ fn build_env_block(
     out.clear();
     for (i in 0..n) {
         let p_idx = order[i];
-        discard collection_array_list::try_extend_from_slice(out, pairs[p_idx].key.as_slice());
+        discard out.try_extend_from_slice(pairs[p_idx].key.as_slice());
         out.push(61); // '='
-        discard collection_array_list::try_extend_from_slice(out, pairs[p_idx].val.as_slice());
+        discard out.try_extend_from_slice(pairs[p_idx].val.as_slice());
         out.push(0);
     }
     if (out.len() == 0) {
@@ -3167,7 +3167,7 @@ pub(pkg) fn spawn_process(
 
 /// Waits for process `handle` to exit and returns raw exit code.
 pub(pkg) fn process_wait(handle: usize): u32 fails i32 {
-    discard try handle_wait(handle, INFINITE);
+    try handle_wait(handle, INFINITE);
     var code: u32 = 0;
     var ok_get: c_int = 0;
     var err_code: u32 = 0;
@@ -3525,7 +3525,7 @@ fn issue_pipe_read(
             if (got == 0) {
                 *done_flag = true;
             } else if (
-                !match collection_array_list::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
+                !match out_buf.try_extend_from_slice(chunk[0..got as usize]) {
                     ok() => true,
                     err(_) => false, // fallback: error mapped to sentinel return status
                 }
@@ -3569,7 +3569,7 @@ fn check_pipe_overlapped(
         if (got == 0) {
             *done_flag = true;
         } else if (
-            !match collection_array_list::try_extend_from_slice(out_buf, chunk[0..got as usize]) {
+            !match out_buf.try_extend_from_slice(chunk[0..got as usize]) {
                 ok() => true,
                 err(_) => false, // fallback: error mapped to sentinel return status
             }
@@ -3866,7 +3866,7 @@ pub(pkg) fn decode_win32_watch_bytes(
             u16s.push(u);
         }
         var wtf8 = ArrayList<u8>.new();
-        discard put_wtf8(u16s.as_slice(), &mut wtf8);
+        put_wtf8(u16s.as_slice(), &mut wtf8);
         out_actions.push(action);
         out_names.push(OsString.from_bytes(move wtf8));
         if (next == 0) {

@@ -10,7 +10,7 @@ import std::dylib::Library;
 import std::dylib::Loaded;
 import std::ffi::OsString;
 import std::fs;
-import std::memory::alloc_ref::AllocRef;
+
 import std::memory::core as memory;
 import std::path::Path;
 import std::path::PathLike;
@@ -117,7 +117,7 @@ fn path_copy(view: PathView): Path {
 fn read_stamp(stamp_path: &Path): ArrayList<u8>? {
     match fs::read_file(stamp_path.view()) {
         ok(b) => {
-            return move b;
+            return b;
         },
         err(_) => { // fallback: error mapped to sentinel return status
             return null;
@@ -227,7 +227,7 @@ fn pid_alive(pid: u64): bool {
                 if (GetExitCodeProcess(h, &raw mut code) != 0 && code != WIN_STILL_ACTIVE) {
                     alive = false;
                 }
-                discard CloseHandle(h);
+                CloseHandle(h);
             }
         }
     }
@@ -241,7 +241,7 @@ fn c_path(path: Slice<u8>): ArrayList<u8> {
         out.push(path[i]);
     }
     out.push(0);
-    return move out;
+    return out;
 }
 
 // Creates directory `dir`, owner-only (0700) on POSIX. `exist_ok`: a directory already there
@@ -379,7 +379,7 @@ fn make_session_dir(src: &Path, base: PathView): Path fails DylibError {
         push_u64_hex(&mut name, nonce);
         let dir = hot_root.view().join(PathView.from_bytes(name.as_slice()));
         if (make_private_dir(&dir, false)) {
-            return ok(move dir);
+            return ok(dir);
         }
     }
     return err(
@@ -418,7 +418,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
             return err(dylib_missing(dst.as_bytes(), "failed to stage hot-reload copy"));
         },
     }
-    return ok(move dst);
+    return ok(dst);
 }
 
 unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fails DylibError {
@@ -523,10 +523,7 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
     } else {
         return ok((null, null, null));
     }
-    if (self.has_stamp && slice::eq<u8>(
-        next_stamp.as_slice(),
-        self.last_stamp.as_slice()
-    )) {
+    if (self.has_stamp && next_stamp.as_slice().eq(self.last_stamp.as_slice())) {
         return ok((null, null, null));
     }
     self.last_stamp = move next_stamp;
@@ -594,7 +591,7 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
     unsafe {
         let (maybe_loaded, maybe_info, maybe_err) = try self.stage_next();
         if let r = move maybe_err {
-            return ok(move r);
+            return ok(r);
         }
         if let nl = move maybe_loaded {
             if let ni = maybe_info {
@@ -630,7 +627,7 @@ pub unsafe fn Reloadable.poll_migrating(
     unsafe {
         let (maybe_loaded, maybe_info, maybe_err) = try self.stage_next();
         if let r = move maybe_err {
-            return ok(move r);
+            return ok(r);
         }
         if let nl = move maybe_loaded {
             if let ni = maybe_info {

@@ -161,8 +161,8 @@ def matrix_shapes(n):
                "".join(f"j{i}(); " for i in range(n)),
                "".join(f"discard k{i}(); " for i in range(n)) + "} fn main() {}", "a0 = 7; ")
     spl = both("import std::slice; fn g() { var xs: i32[" + str(n + 1) + "] = [0; " + str(n + 1) + "]; "
-               "let s0 = slice::split_first_mut<i32>(&mut xs); let p0 = move s0.first; "
-               + "".join(f"let s{i} = slice::split_first_mut<i32>(move s{i - 1}.rest); "
+               "let s0 = (&mut xs[..]).split_first_mut(); let p0 = move s0.first; "
+               + "".join(f"let s{i} = (move s{i - 1}.rest).split_first_mut(); "
                          f"let p{i} = move s{i}.first; " for i in range(1, n)),
                "",
                "".join(f"*p{i} += 1; " for i in range(n)) + "} fn main() {}", "xs[0] = 5; ")

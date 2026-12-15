@@ -111,7 +111,7 @@ pub struct AutoIncrement impl Copy {}
 pub fn decode_enum<E, I: SqlDecode, F: Fn(I): E?>(val: &SqlValue, from_raw: F): E fails SqlError {
     let raw = try I.from_sql(val);
     if let parsed = from_raw(move raw) {
-        return ok(move parsed);
+        return ok(parsed);
     }
     return err(SqlError.with_detail(.type_mismatch, 0, "invalid enum discriminant"));
 }
@@ -340,7 +340,7 @@ pub fn escape_like<ref T: Text>(text: T, escape: char): String {
             out.extend_from_slice(esc_bytes);
             out.push(b);
             i += 1;
-        } else if (i + esc_len <= n && slice::eq<u8>(src[i..i + esc_len], esc_bytes)) {
+        } else if (i + esc_len <= n && src[i..i + esc_len].eq(esc_bytes)) {
             out.extend_from_slice(esc_bytes);
             out.extend_from_slice(esc_bytes);
             i += esc_len;
@@ -351,7 +351,7 @@ pub fn escape_like<ref T: Text>(text: T, escape: char): String {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => { // fallback: `src` and `esc_bytes` are both valid UTF-8
             return String.new();
@@ -488,7 +488,7 @@ fn skip_dollar_body(src: Slice<u8>, from: usize, at: usize, close: usize): usize
     let width = close - at + 1;
     var i = from;
     while (i + width <= n) {
-        if (slice::eq<u8>(src[i..i + width], src[at..at + width])) {
+        if (src[i..i + width].eq(src[at..at + width])) {
             return i + width;
         }
         i += 1;
@@ -499,7 +499,7 @@ fn skip_dollar_body(src: Slice<u8>, from: usize, at: usize, close: usize): usize
 fn find_named_param(params: Slice<NamedParam>, name: Slice<u8>): usize? {
     var i: usize = 0;
     while (i < params.len()) {
-        if (slice::eq<u8>(params[i].name.view().bytes(), name)) {
+        if (params[i].name.view().bytes().eq(name)) {
             return i;
         }
         i += 1;
@@ -923,7 +923,7 @@ fn Row.take_text(self: &mut Self, idx: usize): String fails SqlError {
     let cell = memory::replace(&mut self.vals[idx], SqlValue.null_val);
     match move cell {
         .text_val { v } => {
-            return ok(move v);
+            return ok(v);
         },
         _ => {
             return err(SqlError.of(.type_mismatch));
@@ -1738,7 +1738,7 @@ pub fn Option<T: SqlDecode>.from_sql(val: &SqlValue): Self fails SqlError {
         },
         _ => {
             let inner = try T.from_sql(val);
-            return ok(move inner);
+            return ok(inner);
         },
     }
 }
@@ -1750,7 +1750,7 @@ pub fn Option<T: SqlDecode>.from_col(col: &SqlCol): Self fails SqlError {
         return ok(null);
     }
     let inner = try T.from_col(col);
-    return ok(move inner);
+    return ok(inner);
 }
 
 sv::StringView impl SqlEncode;
@@ -1859,7 +1859,7 @@ fn drop_decoded_prefix<T: meta::Record>(slot: &mut memory::Uninit<T>, init_count
             unsafe {
                 let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                 let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
-                discard fp.read();
+                fp.read();
             }
         }
     }
@@ -1870,7 +1870,7 @@ fn with_column(e: SqlError, col_name: StringView): SqlError {
     if (fe.column.is_empty()) {
         fe.column = String.from(col_name);
     }
-    return move fe;
+    return fe;
 }
 
 /// Every field must be visible to SQL before a decoder can initialize the entire record.
@@ -1892,7 +1892,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
         return err(SqlError.of(.missing_column));
     }
     if let e = check_extra_columns<T>(row) {
-        return err(move e);
+        return err(e);
     }
     var slot = memory::Uninit<T>.new();
     var init_count: usize = 0;
@@ -1926,7 +1926,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
     }
     if let err_val = move failed {
         drop_decoded_prefix<T>(&mut slot, init_count);
-        return err(move err_val);
+        return err(err_val);
     }
     /// SAFETY(init): all `meta::fields<T>()` succeeded and initialized `slot` without error.
     unsafe {
@@ -1942,7 +1942,7 @@ pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
         return err(SqlError.of(.missing_column));
     }
     if let e = check_extra_columns<T>(&*row) {
-        return err(move e);
+        return err(e);
     }
     var slot = memory::Uninit<T>.new();
     var init_count: usize = 0;
@@ -2010,7 +2010,7 @@ pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
     }
     if let err_val = move failed {
         drop_decoded_prefix<T>(&mut slot, init_count);
-        return err(move err_val);
+        return err(err_val);
     }
     /// SAFETY(init): all `meta::fields<T>()` succeeded and initialized `slot` without error.
     unsafe {
@@ -2115,7 +2115,7 @@ pub fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T 
     }
     if let err_val = move failed {
         drop_decoded_prefix<T>(&mut slot, init_count);
-        return err(move err_val);
+        return err(err_val);
     }
     /// SAFETY(init): all `meta::fields<T>()` succeeded via `from_col` and initialized `slot`.
     unsafe {

@@ -178,10 +178,7 @@ pub fn Path.as_path_view(self: &Self): PathView {
 
 /// Equality check comparing raw bytes and path style.
 pub fn Path.Eq.eq(self: &Self, other: &Self): bool {
-    return self.win == other.win && slice::eq<u8>(
-        self.os.as_bytes(),
-        other.os.as_bytes()
-    );
+    return self.win == other.win && self.os.as_bytes().eq(other.os.as_bytes());
 }
 
 /// Hashes both the path bytes and its style.
@@ -912,10 +909,7 @@ fn prefix_eq(a_path: PathView, a: Slice<u8>, b_path: PathView, b: Slice<u8>): bo
             return a[0].to_ascii_uppercase() == b[0].to_ascii_uppercase() && a[1] == b[1];
         },
         .verbatim_disk => {
-            return a[4].to_ascii_uppercase() == b[4].to_ascii_uppercase() && slice::eq<u8>(
-                a[0..4],
-                b[0..4]
-            ) && a[5] == b[5];
+            return a[4].to_ascii_uppercase() == b[4].to_ascii_uppercase() && a[0..4].eq(b[0..4]) && a[5] == b[5];
         },
         .unc => {
             return bytes_eq_norm_sep(a, b);
@@ -924,10 +918,10 @@ fn prefix_eq(a_path: PathView, a: Slice<u8>, b_path: PathView, b: Slice<u8>): bo
             return bytes_eq_norm_sep(a, b);
         },
         .verbatim => {
-            return slice::eq<u8>(a, b);
+            return a.eq(b);
         },
         .verbatim_unc => {
-            return slice::eq<u8>(a, b);
+            return a.eq(b);
         },
         .none => {
             return true;
@@ -949,10 +943,7 @@ fn component_eq(me: PathView, a: &Component, base: PathView, b: &Component): boo
             );
         },
         .normal => {
-            return slice::eq<u8>(
-                me.bytes[a.start..a.end],
-                base.bytes[b.start..b.end]
-            );
+            return me.bytes[a.start..a.end].eq(base.bytes[b.start..b.end]);
         },
         _ => {
             return true;
@@ -1019,7 +1010,7 @@ pub fn Path.from<ref T: Text>(text: T): Self {
 
 fn path_from_view(text: StringView): Path {
     var bytes = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut bytes, text.bytes());
+    bytes.extend_from_slice(text.bytes());
     return Path { os: OsString.from_bytes(move bytes), win: is_windows(native_style()) };
 }
 
@@ -1031,7 +1022,7 @@ pub fn Path.from_os(os: OsString): Self {
 /// An owned copy.
 pub fn PathView.to_path(self: &Self): Path {
     var bytes = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut bytes, self.bytes);
+    bytes.extend_from_slice(self.bytes);
     return Path { os: OsString.from_bytes(move bytes), win: self.win };
 }
 
@@ -1086,9 +1077,9 @@ fn push_view(dest: &mut Path, other: PathView) {
             return;
         }
         if (dest.win && o.has_root) {
-            collection_array_list::extend_from_slice(&mut bytes, mine[0..l.prefix.len]);
+            bytes.extend_from_slice(mine[0..l.prefix.len]);
         } else {
-            collection_array_list::extend_from_slice(&mut bytes, mine);
+            bytes.extend_from_slice(mine);
             let n = mine.len();
             var need_sep = n > 0 && !me.sep_at(n - 1, false);
             if (dest.win && l.prefix.len == n) {
@@ -1104,7 +1095,7 @@ fn push_view(dest: &mut Path, other: PathView) {
             }
         }
     }
-    collection_array_list::extend_from_slice(&mut bytes, other.bytes);
+    bytes.extend_from_slice(other.bytes);
     dest.os = OsString.from_bytes(move bytes);
 }
 
@@ -1115,7 +1106,7 @@ fn push_view(dest: &mut Path, other: PathView) {
 fn push_verbatim(me: PathView, other: PathView): ArrayList<u8> {
     let l = me.layout();
     var out = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut out, me.bytes[0..l.prefix.len]);
+    out.extend_from_slice(me.bytes[0..l.prefix.len]);
     out.push(BACKSLASH);
     let base = out.len();
     // Start of each component in `out` past `base`, and whether it is a name `..` may pop.
@@ -1145,7 +1136,7 @@ fn push_verbatim(me: PathView, other: PathView): ArrayList<u8> {
             }
             starts.push(out.len());
             names.push(is_name);
-            collection_array_list::extend_from_slice(&mut out, me.bytes[c.start..c.end]);
+            out.extend_from_slice(me.bytes[c.start..c.end]);
         } else {
             break;
         }
@@ -1185,19 +1176,19 @@ fn push_verbatim(me: PathView, other: PathView): ArrayList<u8> {
             }
             starts.push(out.len());
             names.push(true);
-            collection_array_list::extend_from_slice(&mut out, other.bytes[c.start..c.end]);
+            out.extend_from_slice(other.bytes[c.start..c.end]);
         } else {
             break;
         }
     }
-    return move out;
+    return out;
 }
 
 /// This path followed by `other` (see `Path.push`).
 pub fn PathView.join<ref P: PathLike>(self: &Self, other: P): Path {
     var out = self.to_path();
     push_view(&mut out, other.as_path_view());
-    return move out;
+    return out;
 }
 
 /// Truncates `self` to `self.view().parent()`. Returns `false` and leaves `self` unchanged if
@@ -1206,7 +1197,7 @@ pub fn Path.pop(self: &mut Self): bool {
     var out = ArrayList<u8>.new();
     let view = self.view();
     if let p = view.parent() {
-        collection_array_list::extend_from_slice(&mut out, p.as_bytes());
+        out.extend_from_slice(p.as_bytes());
     } else {
         return false;
     }
@@ -1227,7 +1218,7 @@ fn set_file_name_view(dest: &mut Path, file_name: PathView) {
         has_name = true;
     }
     if (has_name) {
-        discard dest.pop();
+        dest.pop();
     }
     push_view(dest, file_name);
 }
@@ -1255,10 +1246,10 @@ fn set_extension_view(dest: &mut Path, extension: PathView): bool {
     let bytes = dest.os.as_bytes();
     let dot = range.start + dot_split(bytes[range.start..range.end]);
     var out = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut out, bytes[0..dot]);
+    out.extend_from_slice(bytes[0..dot]);
     if (!extension.is_empty()) {
         out.push(DOT);
-        collection_array_list::extend_from_slice(&mut out, extension.bytes);
+        out.extend_from_slice(extension.bytes);
     }
     dest.os = OsString.from_bytes(move out);
     return true;
@@ -1316,7 +1307,7 @@ pub fn PathView.normalize(self: &Self): Path {
                 out.push(sep);
             }
             starts.push(at);
-            collection_array_list::extend_from_slice(&mut out, self.bytes[c.start..c.end]);
+            out.extend_from_slice(self.bytes[c.start..c.end]);
             match (c.kind) {
                 .normal => {
                     names += 1;

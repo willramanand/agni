@@ -119,7 +119,7 @@ fn test_g0_16_ascii_slice_string_arraylist() {
     let h = "Content-Type: Application/JSON".bytes();
     let n = "content-type: application/json".bytes();
     assert(h.eq_ignore_ascii_case(n));
-    assert(slice::eq_ignore_ascii_case(h, n));
+    assert(h.eq_ignore_ascii_case(n));
     assert(h.contains_ignore_ascii_case("APPLICATION/json".bytes()));
     assert(!h.contains_ignore_ascii_case("text/plain".bytes()));
     assert(h.contains_ignore_ascii_case("".bytes()));
@@ -180,7 +180,7 @@ fn test_g2_6_escape_js_string() {
         err(_) => { assert(false, "write_escaped_js_string"); },
     }
     let bytes = (move bw).into_bytes();
-    assert(slice::eq<u8>(bytes.as_slice(), want.bytes()));
+    assert(bytes.as_slice().eq(want.bytes()));
 }
 
 fn main(): i32 {

@@ -15,23 +15,6 @@ import std::ops;
 /// argument yet; see std/shared.agni).
 type ConstBytePtr = const u8*;
 
-/// Exchanges elements `i` and `j` of `view` (an array passes as `&mut array`); panics (index
-/// out of bounds) unless both are below `view.len()`. `i == j` leaves the view unchanged.
-/// Any `T`: the elements move bitwise, nothing is dropped (like `memory::swap`).
-pub fn swap<T>(view: SliceMut<T>, i: usize, j: usize) {
-    let pi = &raw mut view[i];
-    let pj = &raw mut view[j];
-    if (i == j) {
-        return;
-    }
-    /// SAFETY(raw-rw): Both indices were bounds-checked and `i != j`, granting non-aliasing swaps inside `SliceMut`.
-    unsafe {
-        let t = pi.read();
-        pi.write(pj.read());
-        pj.write(move t);
-    }
-}
-
 /// The first element of a view and the elements after it: the result of `split_first`. Both
 /// borrow the split view's elements (a ref struct, spec section 6).
 pub ref struct SplitFirst<T> impl Copy {
@@ -120,37 +103,6 @@ pub ref struct TwoMut<T> {
     pub second: &mut T;
 }
 
-/// Splits `view` into its first element and the rest, both writable at once (Rust
-/// `[T]::split_first_mut`, which returns `None` on an empty slice). Panics (index out of
-/// bounds) when `view` is empty: check `view.len() > 0` first (DF.3c, D771). The parts keep
-/// `view`'s exclusive loan: the viewed array is not usable while either lives.
-/// @example run expect-exit=0
-/// module ex::split_first_mut;
-/// import std::slice;
-/// fn main(): i32 {
-///     var xs: u32[3] = [7, 8, 9];
-///     let s = slice::split_first_mut<u32>(&mut xs);
-///     *s.first += s.rest[1];
-///     s.rest[0] = 1;
-///     if (xs[0] != 16 || xs[1] != 1) {
-///         return 1;
-///     }
-///     return 0;
-/// }
-pub fn split_first_mut<T>(view: SliceMut<T>): SplitFirstMut<T> {
-    let n = view.len();
-    let head = &raw mut view[0];
-    let tail = data_mut<T>(view[1..n]);
-    /// SAFETY(parts): Bounds-checked `[0]` and `[1..n]` split `view` into disjoint non-overlapping regions.
-    unsafe {
-        // Sound: index 0 and the range 1..n were bounds-checked above, so the one-element
-        // view at 0 and the rest are disjoint parts of `view` (the split anchor, D772).
-        let first = SliceMut.from_raw_parts_split(view, head, 1);
-        let rest = SliceMut.from_raw_parts_split(view, tail, n - 1);
-        return { first: &mut first[0], rest: move rest };
-    }
-}
-
 /// The last element of an exclusive view and the elements before it: the result of
 /// `split_last_mut`.
 pub ref struct SplitLastMut<T> {
@@ -158,122 +110,6 @@ pub ref struct SplitLastMut<T> {
     pub last: &mut T;
     /// Every element before `last` (empty for a one-element view).
     pub rest: SliceMut<T>;
-}
-
-/// Splits `view` into its last element and the prefix before it, both writable at once
-/// (`[T]::split_last_mut`). Panics when `view` is empty.
-pub fn split_last_mut<T>(view: SliceMut<T>): SplitLastMut<T> {
-    let n = view.len();
-    let tail = &raw mut view[n - 1];
-    let head = data_mut<T>(view[0..n - 1]);
-    /// SAFETY(parts): Bounds-checked `[n-1]` and `[0..n-1]` split `view` into disjoint non-overlapping regions.
-    unsafe {
-        let last = SliceMut.from_raw_parts_split(view, tail, 1);
-        let rest = SliceMut.from_raw_parts_split(view, head, n - 1);
-        return { last: &mut last[0], rest: move rest };
-    }
-}
-
-/// Cuts `view` at `mid` into two halves writable at once: `left` holds elements `0..mid`,
-/// `right` the rest (Rust `[T]::split_at_mut`). Panics (index out of bounds) unless `mid <=
-/// view.len()`. The halves keep `view`'s exclusive loan.
-/// @example run expect-exit=0
-/// module ex::split_at_mut;
-/// import std::slice;
-/// fn main(): i32 {
-///     var xs: u32[4] = [1, 2, 3, 4];
-///     let s = slice::split_at_mut<u32>(&mut xs, 1);
-///     s.left[0] = s.right[2];
-///     s.right[0] = 0;
-///     if (xs[0] != 4 || xs[1] != 0) {
-///         return 1;
-///     }
-///     return 0;
-/// }
-pub fn split_at_mut<T>(view: SliceMut<T>, mid: usize): SplitAtMut<T> {
-    let n = view.len();
-    let tail = data_mut<T>(view[mid..n]);
-    let head = view.as_mut_ptr();
-    /// SAFETY(parts): `mid <= n` checked above splits `view` into disjoint `[0..mid)` and `[mid..n)` slices.
-    unsafe {
-        // Sound: mid <= n was bounds-checked above, so 0..mid and mid..n are disjoint parts
-        // of `view` (the split anchor, D772).
-        let left = SliceMut.from_raw_parts_split(view, head, mid);
-        let right = SliceMut.from_raw_parts_split(view, tail, n - mid);
-        return { left: move left, right: move right };
-    }
-}
-
-/// Returns exclusive references to elements `i` and `j` at once (Rust `[T]::get_disjoint_mut`),
-/// panicking unless `i != j` and both are in bounds (`i < view.len()` and `j < view.len()`). The
-/// references keep `view`'s exclusive loan.
-pub fn get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T> {
-    assert(i != j, "get_two_mut: indices must be distinct");
-    let pi = &raw mut view[i];
-    let pj = &raw mut view[j];
-    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint 1-element mutable loans.
-    unsafe {
-        // Sound: `i != j` and both indices were bounds-checked above, so `pi` and `pj` point to
-        // distinct live elements of `view` (the split anchor, D772).
-        let a = SliceMut.from_raw_parts_split(view, pi, 1);
-        let b = SliceMut.from_raw_parts_split(view, pj, 1);
-        return { first: &mut a[0], second: &mut b[0] };
-    }
-}
-
-/// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
-/// either index is out of bounds.
-pub fn checked_get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T>? {
-    let n = view.len();
-    if (i == j || i >= n || j >= n) {
-        return null;
-    }
-    let pi = &raw mut view[i];
-    let pj = &raw mut view[j];
-    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint `TwoMut` element loans.
-    unsafe {
-        // Sound: `i != j` and both indices are `< n`, so `pi` and `pj` point to distinct live
-        // elements of `view` (the split anchor, D772).
-        let a = SliceMut.from_raw_parts_split(view, pi, 1);
-        let b = SliceMut.from_raw_parts_split(view, pj, 1);
-        return TwoMut<T> { first: &mut a[0], second: &mut b[0] };
-    }
-}
-
-/// Copies every element of `source` into `dest` (one `memcpy`). Panics unless both have the
-/// same length. The two views never overlap: `dest` is an exclusive borrow, so `source` cannot
-/// view the same elements (`copy_from(&mut a, &a)` is a borrow error).
-pub fn copy_from<T: Copy>(dest: SliceMut<T>, source: Slice<T>) {
-    let count = source.len();
-    assert(dest.len() == count, "copy_from: length mismatch");
-    /// SAFETY(raw-rw): Equal lengths verified; borrow rules ensure disjoint `source` and `dest` for `Copy` `T`.
-    unsafe {
-        // Sound: lengths equal (checked above), the views are disjoint (borrow rules), T is
-        // Copy (a bitwise copy duplicates nothing that owns).
-        memory::copy_nonoverlapping(source.as_ptr(), dest.as_mut_ptr(), count);
-    }
-}
-
-/// Stores `value` in every element of `dest`. A one-byte `T` lowers to one `memset`; wider
-/// elements are a store loop (which LLVM turns into `memset` when the bytes repeat).
-pub fn fill<T: Copy>(dest: SliceMut<T>, value: T) {
-    let count = dest.len();
-    if (memory::size_of<T>() == 1) {
-        /// SAFETY(pun): Reads 1-byte `Copy` `T` representation as `u8` and fills `dest` over `count` bytes.
-        unsafe {
-            // Sound: T is one byte, so its value is exactly the byte read here; `count`
-            // elements = `count` bytes, all inside `dest`.
-            let p: const u8* = memory::transmute<ConstBytePtr>(&raw value);
-            let byte = *p;
-            memory::set_bytes(dest.as_mut_ptr(), byte, count);
-        }
-        return;
-    }
-    var i: usize = 0;
-    while (i < count) {
-        dest[i] = value;
-        i = i + 1;
-    }
 }
 
 /// Copies elements `start..end` of `view` to the elements starting at `dest` in the same view
@@ -293,52 +129,23 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
     }
 }
 
-/// True when `a` and `b` hold equal elements in the same order (Rust `a == b` on `[T]`). A
-/// free function with `T: ops::Eq` until std can declare methods on built-in views (R5c.1,
-/// D-C284): `slice::eq("ab".bytes(), b"ab")` is true.
-pub fn eq<T: ops::Eq>(a: Slice<T>, b: Slice<T>): bool {
-    if (a.len() != b.len()) {
-        return false;
+/// Returns an empty view (length 0, aligned non-null dangling pointer, no allocation).
+/// @example run expect-exit=0
+/// module ex::slice_empty;
+/// import std::slice;
+/// fn main(): i32 {
+///     let s: Slice<u32> = slice::empty<u32>();
+///     if (!s.is_empty() || s.len() != 0) {
+///         return 1;
+///     }
+///     return 0;
+/// }
+pub fn empty<ref T>(): Slice<T> {
+    /// SAFETY(parts): Zero-length slice with an aligned non-null dangling pointer never dereferences memory.
+    unsafe {
+        let p = memory::without_provenance<T>(memory::align_of<T>()).cast_const();
+        return Slice.from_raw_parts("".bytes(), p, 0);
     }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (!a[i].eq(&b[i])) {
-            return false;
-        }
-        i = i + 1;
-    }
-    return true;
-}
-
-/// True when the first `prefix.len()` elements of `view` equal `prefix` (Rust
-/// `[T]::starts_with`); an empty prefix always matches.
-pub fn starts_with<T: ops::Eq>(view: Slice<T>, prefix: Slice<T>): bool {
-    if (prefix.len() > view.len()) {
-        return false;
-    }
-    return eq<T>(view[0..prefix.len()], prefix);
-}
-
-/// True when the last `suffix.len()` elements of `view` equal `suffix` (Rust
-/// `[T]::ends_with`); an empty suffix always matches.
-pub fn ends_with<T: ops::Eq>(view: Slice<T>, suffix: Slice<T>): bool {
-    if (suffix.len() > view.len()) {
-        return false;
-    }
-    return eq<T>(view[view.len() - suffix.len()..view.len()], suffix);
-}
-
-/// The index of the first element of `view` equal to `value`, or `null` (Rust
-/// `iter().position(|x| *x == value)`).
-pub fn find<T: ops::Eq>(view: Slice<T>, value: T): usize? {
-    var i: usize = 0;
-    while (i < view.len()) {
-        if (view[i].eq(&value)) {
-            return i;
-        }
-        i = i + 1;
-    }
-    return null;
 }
 
 /// True when the view has no elements (Rust `[T]::is_empty`). A sealed method (D-R5c.10):
@@ -376,7 +183,7 @@ pub fn Slice.last(self: Self): &T? {
 }
 
 /// True when both views hold equal elements in the same order (Rust `a == b` on `[T]`). A
-/// bounded member (D-R5c.11): only views whose `T` implements `ops::Eq`. Same as `slice::eq`.
+/// bounded member (D-R5c.11): only views whose `T` implements `ops::Eq`.
 /// @example run expect-exit=0
 /// module ex::slice_eq_method;
 /// import std::slice;
@@ -392,7 +199,17 @@ pub fn Slice.last(self: Self): &T? {
 ///     return 0;
 /// }
 pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool {
-    return eq<T>(self, other);
+    if (self.len() != other.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.len()) {
+        if (!self[i].eq(&other[i])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
 }
 
 /// True when an element equals `value` (Rust `[T]::contains`).
@@ -407,15 +224,20 @@ pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool {
     return false;
 }
 
-/// True when the view begins with `prefix` (Rust `[T]::starts_with`). Same as
-/// `slice::starts_with`.
+/// True when the view begins with `prefix` (Rust `[T]::starts_with`); an empty prefix always matches.
 pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool {
-    return starts_with<T>(self, prefix);
+    if (prefix.len() > self.len()) {
+        return false;
+    }
+    return self[0..prefix.len()].eq(prefix);
 }
 
-/// True when the view ends with `suffix` (Rust `[T]::ends_with`). Same as `slice::ends_with`.
+/// True when the view ends with `suffix` (Rust `[T]::ends_with`); an empty suffix always matches.
 pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool {
-    return ends_with<T>(self, suffix);
+    if (suffix.len() > self.len()) {
+        return false;
+    }
+    return self[self.len() - suffix.len()..self.len()].eq(suffix);
 }
 
 fn ascii_lower_byte(b: u8): u8 {
@@ -471,16 +293,6 @@ pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Sl
     return false;
 }
 
-/// Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`).
-pub fn eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool {
-    return a.eq_ignore_ascii_case(b);
-}
-
-/// True when `haystack` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub fn contains_ignore_ascii_case(haystack: Slice<u8>, needle: Slice<u8>): bool {
-    return haystack.contains_ignore_ascii_case(needle);
-}
-
 /// The index of the first element equal to `value`, or `null` (Rust
 /// `iter().position(|x| x == value)`).
 pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize? {
@@ -495,48 +307,146 @@ pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize? {
 }
 
 /// Exchanges elements `i` and `j` (Rust `[T]::swap`); panics (index out of bounds) unless both
-/// are below `len()`. Same as the free `slice::swap`.
+/// are below `len()`. `i == j` leaves the view unchanged. Any `T`: moved bitwise.
 pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
-    swap<T>(self, i, j);
+    let pi = &raw mut self[i];
+    let pj = &raw mut self[j];
+    if (i == j) {
+        return;
+    }
+    /// SAFETY(raw-rw): Both indices were bounds-checked and `i != j`, granting non-aliasing swaps inside `SliceMut`.
+    unsafe {
+        let t = pi.read();
+        pi.write(pj.read());
+        pj.write(move t);
+    }
 }
 
 /// Splits `self` into its first element and the rest, both writable at once (panics when empty).
+/// @example run expect-exit=0
+/// module ex::split_first_mut;
+/// import std::slice;
+/// fn main(): i32 {
+///     var xs: u32[3] = [7, 8, 9];
+///     let s = (&mut xs).split_first_mut();
+///     *s.first += s.rest[1];
+///     s.rest[0] = 1;
+///     if (xs[0] != 16 || xs[1] != 1) {
+///         return 1;
+///     }
+///     return 0;
+/// }
 pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> {
-    return split_first_mut<T>(move self);
+    let n = self.len();
+    let head = &raw mut self[0];
+    let tail = data_mut<T>(self[1..n]);
+    /// SAFETY(parts): Bounds-checked `[0]` and `[1..n]` split `self` into disjoint non-overlapping regions.
+    unsafe {
+        let first = SliceMut.from_raw_parts_split(self, head, 1);
+        let rest = SliceMut.from_raw_parts_split(self, tail, n - 1);
+        return { first: &mut first[0], rest: move rest };
+    }
 }
 
 /// Splits `self` into its last element and the prefix before it, both writable at once (panics
 /// when empty).
 pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
-    return split_last_mut<T>(move self);
+    let n = self.len();
+    let tail = &raw mut self[n - 1];
+    let head = data_mut<T>(self[0..n - 1]);
+    /// SAFETY(parts): Bounds-checked `[n-1]` and `[0..n-1]` split `self` into disjoint non-overlapping regions.
+    unsafe {
+        let last = SliceMut.from_raw_parts_split(self, tail, 1);
+        let rest = SliceMut.from_raw_parts_split(self, head, n - 1);
+        return { last: &mut last[0], rest: move rest };
+    }
 }
 
 /// Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`).
+/// @example run expect-exit=0
+/// module ex::split_at_mut;
+/// import std::slice;
+/// fn main(): i32 {
+///     var xs: u32[4] = [1, 2, 3, 4];
+///     let s = (&mut xs).split_at_mut(1);
+///     s.left[0] = s.right[2];
+///     s.right[0] = 0;
+///     if (xs[0] != 4 || xs[1] != 0) {
+///         return 1;
+///     }
+///     return 0;
+/// }
 pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> {
-    return split_at_mut<T>(move self, mid);
+    let n = self.len();
+    let tail = data_mut<T>(self[mid..n]);
+    let head = self.as_mut_ptr();
+    /// SAFETY(parts): `mid <= n` checked above splits `self` into disjoint `[0..mid)` and `[mid..n)` slices.
+    unsafe {
+        let left = SliceMut.from_raw_parts_split(self, head, mid);
+        let right = SliceMut.from_raw_parts_split(self, tail, n - mid);
+        return { left: move left, right: move right };
+    }
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and
 /// both are in bounds.
 pub fn SliceMut.get_two_mut(self: Self, i: usize, j: usize): TwoMut<T> {
-    return get_two_mut<T>(move self, i, j);
+    assert(i != j, "get_two_mut: indices must be distinct");
+    let pi = &raw mut self[i];
+    let pj = &raw mut self[j];
+    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint 1-element mutable loans.
+    unsafe {
+        let a = SliceMut.from_raw_parts_split(self, pi, 1);
+        let b = SliceMut.from_raw_parts_split(self, pj, 1);
+        return { first: &mut a[0], second: &mut b[0] };
+    }
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
 pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>? {
-    return checked_get_two_mut<T>(move self, i, j);
+    let n = self.len();
+    if (i == j || i >= n || j >= n) {
+        return null;
+    }
+    let pi = &raw mut self[i];
+    let pj = &raw mut self[j];
+    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint `TwoMut` element loans.
+    unsafe {
+        let a = SliceMut.from_raw_parts_split(self, pi, 1);
+        let b = SliceMut.from_raw_parts_split(self, pj, 1);
+        return TwoMut<T> { first: &mut a[0], second: &mut b[0] };
+    }
 }
 
 /// Copies every element of `source` into `self` (one `memcpy`, Rust `[T]::copy_from_slice`);
-/// panics unless both have the same length. Same as the free `slice::copy_from`.
+/// panics unless both have the same length.
 pub fn SliceMut<T: Copy>.copy_from(self: Self, source: Slice<T>) {
-    copy_from<T>(self, source);
+    let count = source.len();
+    assert(self.len() == count, "copy_from: length mismatch");
+    /// SAFETY(raw-rw): Equal lengths verified; borrow rules ensure disjoint `source` and `self` for `Copy` `T`.
+    unsafe {
+        memory::copy_nonoverlapping(source.as_ptr(), self.as_mut_ptr(), count);
+    }
 }
 
-/// Stores `value` in every element (Rust `[T]::fill`). Same as the free `slice::fill`.
+/// Stores `value` in every element (Rust `[T]::fill`).
 pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
-    fill<T>(self, value);
+    let count = self.len();
+    if (memory::size_of<T>() == 1) {
+        /// SAFETY(pun): Reads 1-byte `Copy` `T` representation as `u8` and fills `self` over `count` bytes.
+        unsafe {
+            let p: const u8* = memory::transmute<ConstBytePtr>(&raw value);
+            let byte = *p;
+            memory::set_bytes(self.as_mut_ptr(), byte, count);
+        }
+        return;
+    }
+    var i: usize = 0;
+    while (i < count) {
+        self[i] = value;
+        i = i + 1;
+    }
 }
 
 /// Reverses the elements in place (Rust `[T]::reverse`); any `T`, moved bitwise.
@@ -556,7 +466,7 @@ pub fn SliceMut.reverse(self: Self) {
     let n = self.len();
     var i: usize = 0;
     while (i < n / 2) {
-        swap<T>(self, i, n - 1 - i);
+        self.swap(i, n - 1 - i);
         i = i + 1;
     }
 }
@@ -810,7 +720,7 @@ pub fn SliceMut.rotate_left(self: Self, mid: usize) {
     if (mid == 0 || mid == n) {
         return;
     }
-    let parts = split_at_mut<T>(self, mid);
+    let parts = (move self).split_at_mut(mid);
     parts.left.reverse();
     parts.right.reverse();
     // Re-reverse the whole range via raw pointer since `split_at_mut` consumed `self`.
@@ -889,9 +799,9 @@ pub fn SliceIterMut.next(self: &mut Self): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = split_first_mut<T>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     self.rest = move s.rest;
-    return move s.first;
+    return s.first;
 }
 
 /// The previous writable element reference from the back, or `null` at the end.
@@ -899,9 +809,9 @@ pub fn SliceIterMut.next_back(self: &mut Self): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = split_last_mut<T>(move self.rest);
+    let s = (move self.rest).split_last_mut();
     self.rest = move s.rest;
-    return move s.last;
+    return s.last;
 }
 
 /// Iterator over a writable view's elements by exclusive reference (`for (x in view.iter_mut())`).
@@ -1022,9 +932,9 @@ pub fn ChunksMut.next(self: &mut Self): SliceMut<T>? from self.rest {
     if (n < step) {
         step = n;
     }
-    let cut = split_at_mut<T>(move self.rest, step);
+    let cut = (move self.rest).split_at_mut(step);
     self.rest = move cut.right;
-    return move cut.left;
+    return cut.left;
 }
 
 /// Returns an iterator over non-overlapping writable chunks of up to `size` elements (Rust
@@ -1043,7 +953,7 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.sort_unstable(self: Self) {
 /// Sorts the view in place with comparator `compare` without preserving equal-element order
 /// (zero allocations, Rust `[T]::sort_unstable_by`).
 pub fn SliceMut.sort_unstable_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) {
-    sort_unstable_by<T, F>(move self, move compare);
+    sort_unstable_by_impl<T, F>(move self, move compare);
 }
 
 /// Sorts the view in place by extracted key `key(&elem)` without preserving equal-element order
@@ -1065,7 +975,7 @@ pub fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
     index: usize,
     compare: F
 ) {
-    select_nth_unstable_by<T, F>(move self, index, move compare);
+    select_nth_unstable_by_impl<T, F>(move self, index, move compare);
 }
 
 /// Stable sort using `alloc` for scratch memory (`<= n/2` elements; returns `AllocError` on
@@ -1114,7 +1024,7 @@ pub fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
     alloc: &AllocRef,
     compare: F
 ) fails AllocError {
-    return try_sort_by_in<T, F>(move self, alloc, move compare);
+    return try_sort_by_in_impl<T, F>(move self, alloc, move compare);
 }
 
 /// `try_sort_by_in`; stops the program on allocation failure (D830).
@@ -1133,7 +1043,7 @@ pub fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
 /// Stable sort with comparator `compare` on the global heap, returning `AllocError` on failure.
 pub fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) fails AllocError {
     let heap = AllocRef.heap();
-    return try_sort_by_in<T, F>(move self, &heap, move compare);
+    return try_sort_by_in_impl<T, F>(move self, &heap, move compare);
 }
 
 /// Stable sort with comparator `compare` on the global heap (Rust `[T]::sort_by`).
@@ -1516,22 +1426,22 @@ fn order_cmp<T: ops::Eq + ops::Order>(a: &T, b: &T): ops::Ordering {
 
 /// Unstable sort using `T`'s `ops::Order` implementation.
 pub fn sort_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>) {
-    sort_unstable_by(move view, order_cmp<T>);
+    sort_unstable_by_impl(move view, order_cmp<T>);
 }
 
 /// Unstable nth-element selection using `T`'s `ops::Order` implementation.
 pub fn select_nth_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>, index: usize) {
-    select_nth_unstable_by(move view, index, order_cmp<T>);
+    select_nth_unstable_by_impl(move view, index, order_cmp<T>);
 }
 
 /// Stable merge sort using `T`'s `ops::Order` implementation and `alloc`.
 pub fn try_sort_order_in<T: ops::Eq + ops::Order>(view: SliceMut<T>, alloc: &AllocRef) fails AllocError {
-    return try_sort_by_in(move view, alloc, order_cmp<T>);
+    return try_sort_by_in_impl(move view, alloc, order_cmp<T>);
 }
 
 /// Unstable sort by extracted key `key(&elem)`.
 pub fn sort_key_unstable<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, key: F) {
-    sort_unstable_by(
+    sort_unstable_by_impl(
         move view,
         fn(a: &T, b: &T): ops::Ordering {
             let ka = key(a);
@@ -1547,7 +1457,7 @@ pub fn try_sort_key_in<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(
     alloc: &AllocRef,
     key: F
 ) fails AllocError {
-    return try_sort_by_in(
+    return try_sort_by_in_impl(
         move view,
         alloc,
         fn(a: &T, b: &T): ops::Ordering {
@@ -1565,7 +1475,7 @@ fn floor_log2(n: usize): usize {
 
 /// Sorts `view` in place without preserving equal-element order (O(n log n) worst case, zero
 /// allocations, Rust `sort_unstable_by` parity). Safe under inconsistent comparators.
-pub fn sort_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F) {
+fn sort_unstable_by_impl<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F) {
     let n = view.len();
     if (n <= 1 || memory::size_of<T>() == 0) {
         return;
@@ -1587,7 +1497,7 @@ pub fn sort_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, comp
 /// Reorders `view` so `view[index]` equals what would sit at `index` in a sorted view, with all
 /// elements before `index` <= `view[index]` and all elements after >= `view[index]` (Rust
 /// `select_nth_unstable_by`, O(n) average, zero allocations). Panics unless `index < len()`.
-pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(
+fn select_nth_unstable_by_impl<T, F: Fn(&T, &T): ops::Ordering>(
     view: SliceMut<T>,
     index: usize,
     compare: F
@@ -1614,7 +1524,7 @@ pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(
         unsafe {
             choose_pivot(ptr, lo, hi, &compare);
             let (p, swapped) = partition_range(ptr, lo, hi, &compare);
-            discard swapped;
+            swapped;
             if (p == index) {
                 return;
             }
@@ -1827,7 +1737,7 @@ unsafe fn next_sorted_run<T, F: Fn(&T, &T): ops::Ordering>(
 /// Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch
 /// buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). Safe under OOM
 /// (elements kept as a valid permutation) and inconsistent comparators.
-pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
+fn try_sort_by_in_impl<T, F: Fn(&T, &T): ops::Ordering>(
     view: SliceMut<T>,
     alloc: &AllocRef,
     compare: F

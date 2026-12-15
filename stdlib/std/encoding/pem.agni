@@ -190,7 +190,7 @@ fn find_boundary_end(rest: Slice<u8>): usize? {
     }
     var i: usize = 0;
     while (i + suffix.len() <= rest.len()) {
-        if (slice::eq<u8>(rest[i..i + suffix.len()], suffix)) {
+        if (rest[i..i + suffix.len()].eq(suffix)) {
             return i;
         }
         i += 1;
@@ -273,7 +273,7 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
     var found_begin = false;
     while (true) {
         if let line = next_line_from(bytes, &mut self.pos) {
-            if (slice::starts_with<u8>(line, begin_p)) {
+            if (line.starts_with(begin_p)) {
                 if (self.blocks_seen >= self.limits.max_blocks) {
                     self.done = true;
                     return err(PemError.too_many_blocks);
@@ -293,7 +293,7 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
                         return err(e);
                     },
                 }
-            } else if (slice::starts_with<u8>(line, end_p)) {
+            } else if (line.starts_with(end_p)) {
                 self.done = true;
                 return err(PemError.unexpected_end);
             }
@@ -310,14 +310,14 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
     var found_end = false;
     while (true) {
         if let line = next_line_from(bytes, &mut self.pos) {
-            if (slice::starts_with<u8>(line, begin_p)) {
+            if (line.starts_with(begin_p)) {
                 self.done = true;
                 return err(PemError.nested_begin);
             }
-            if (slice::starts_with<u8>(line, end_p)) {
+            if (line.starts_with(end_p)) {
                 match parse_boundary_label(line, end_p.len()) {
                     ok(end_lbl) => {
-                        if (!slice::eq<u8>(label_slice, end_lbl)) {
+                        if (!label_slice.eq(end_lbl)) {
                             self.done = true;
                             return err(PemError.label_mismatch);
                         }
@@ -415,7 +415,7 @@ pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError
 fn parse_view_with_limits(src: StringView, limits: Limits): PemBlock fails PemError {
     var it = try iter_view_with_limits(src, limits);
     if let blk = try it.next() {
-        return ok(move blk);
+        return ok(blk);
     }
     return err(PemError.no_block);
 }
@@ -445,7 +445,7 @@ fn parse_all_view_with_limits(src: StringView, limits: Limits): ArrayList<PemBlo
             break;
         }
     }
-    return ok(move blocks);
+    return ok(blocks);
 }
 
 /// Parses all RFC 7468 PEM encapsulation blocks in `src` using default limits.
@@ -577,7 +577,7 @@ fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails Pe
 fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
     var out = String.new();
     try encode_to_view(&mut out, label, data);
-    return ok(move out);
+    return ok(out);
 }
 
 /// Encodes `data` as an RFC 7468 PEM block with validated `label`, 64-char Base64 lines, and LF endings.

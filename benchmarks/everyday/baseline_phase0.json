@@ -1,0 +1,2204 @@
+{
+  "meta": {
+    "suite_version": "1.0",
+    "timestamp_utc": "2026-12-15T22:27:25Z",
+    "git_head": "92656fe43",
+    "agnic_path": "C:\\repos\\cairn\\build-release\\agnic.exe",
+    "agnic_version": "agnic 0.4.1-prototype",
+    "agnic_size_bytes": 19965440,
+    "agnic_mtime_utc": "2026-12-15T22:27:25Z",
+    "opt_level": 0,
+    "daemon": false,
+    "reps": 5,
+    "program_count": 25
+  },
+  "summary": {
+    "total_loc": 721,
+    "total_move": 9,
+    "total_discard": 30,
+    "total_from": 1,
+    "total_unsafe": 0,
+    "total_at_attr": 0,
+    "sum_build_median_ms": 21584.783,
+    "median_build_ms": 728.358,
+    "sum_run_median_ms": 2616.963,
+    "median_binary_size_bytes": 312832
+  },
+  "programs": [
+    {
+      "name": "01_fn_basics",
+      "category": "ordinary_functions",
+      "file": "programs/01_fn_basics.agni",
+      "stdout": "fib=6765 sum_sq=385",
+      "static": {
+        "total_lines": 40,
+        "loc": 34,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266752,
+      "build_wall": {
+        "raw_ms": [
+          637.427,
+          514.409,
+          542.085,
+          571.758,
+          711.023
+        ],
+        "median_ms": 571.758,
+        "iqr_ms": 95.342,
+        "min_ms": 514.409,
+        "max_ms": 711.023
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          196943872,
+          199438336,
+          198217728,
+          199495680,
+          189923328
+        ],
+        "median": 198217728,
+        "max": 199495680
+      },
+      "run_wall": {
+        "raw_ms": [
+          95.351,
+          86.285,
+          100.031,
+          92.027,
+          89.246
+        ],
+        "median_ms": 92.027,
+        "iqr_ms": 6.105,
+        "min_ms": 86.285,
+        "max_ms": 100.031
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4677632,
+          4673536,
+          4677632,
+          4677632
+        ],
+        "median": 4677632,
+        "max": 4677632
+      },
+      "timings": {
+        "total_ms": 604.116,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "02_control_flow",
+      "category": "ordinary_functions",
+      "file": "programs/02_control_flow.agni",
+      "stdout": "total=32 evens=30",
+      "static": {
+        "total_lines": 47,
+        "loc": 42,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 268288,
+      "build_wall": {
+        "raw_ms": [
+          627.794,
+          513.355,
+          495.787,
+          658.749,
+          769.834
+        ],
+        "median_ms": 627.794,
+        "iqr_ms": 145.394,
+        "min_ms": 495.787,
+        "max_ms": 769.834
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          194818048,
+          200593408,
+          196239360,
+          198086656,
+          196481024
+        ],
+        "median": 196481024,
+        "max": 200593408
+      },
+      "run_wall": {
+        "raw_ms": [
+          87.495,
+          82.643,
+          89.509,
+          93.653,
+          95.641
+        ],
+        "median_ms": 89.509,
+        "iqr_ms": 6.158,
+        "min_ms": 82.643,
+        "max_ms": 95.641
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4661248,
+          4661248,
+          4665344,
+          4665344,
+          4661248
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 595.544,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "03_fs_roundtrip",
+      "category": "files_io",
+      "file": "programs/03_fs_roundtrip.agni",
+      "stdout": "fs_score=173",
+      "static": {
+        "total_lines": 38,
+        "loc": 35,
+        "move_count": 0,
+        "discard_count": 2,
+        "from_count": 1,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 425472,
+      "build_wall": {
+        "raw_ms": [
+          765.161,
+          762.957,
+          745.104,
+          694.514,
+          723.683
+        ],
+        "median_ms": 745.104,
+        "iqr_ms": 39.274,
+        "min_ms": 694.514,
+        "max_ms": 765.161
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          232960000,
+          246018048,
+          247803904,
+          249421824,
+          243544064
+        ],
+        "median": 246018048,
+        "max": 249421824
+      },
+      "run_wall": {
+        "raw_ms": [
+          120.555,
+          110.763,
+          116.241,
+          118.312,
+          103.026
+        ],
+        "median_ms": 116.241,
+        "iqr_ms": 7.549,
+        "min_ms": 103.026,
+        "max_ms": 120.555
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4931584,
+          4931584,
+          4927488,
+          4927488,
+          4935680
+        ],
+        "median": 4931584,
+        "max": 4935680
+      },
+      "timings": {
+        "total_ms": 727.597,
+        "counters": {
+          "bodies_checked": 130,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 129,
+          "borrow_runs": 2697,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2695,
+          "instances_requested": 968,
+          "user_instances_requested": 0,
+          "std_instances_requested": 968,
+          "instances_created": 258,
+          "user_instances_created": 0,
+          "std_instances_created": 258,
+          "partition_keys_recomputed": 57,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 56,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "04_io_buffered",
+      "category": "files_io",
+      "file": "programs/04_io_buffered.agni",
+      "stdout": "io_buf=419",
+      "static": {
+        "total_lines": 38,
+        "loc": 35,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 312832,
+      "build_wall": {
+        "raw_ms": [
+          533.245,
+          4323.709,
+          1254.719,
+          909.471,
+          552.105
+        ],
+        "median_ms": 909.471,
+        "iqr_ms": 702.614,
+        "min_ms": 533.245,
+        "max_ms": 4323.709
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          201256960,
+          160989184,
+          152543232,
+          195428352,
+          198606848
+        ],
+        "median": 195428352,
+        "max": 201256960
+      },
+      "run_wall": {
+        "raw_ms": [
+          104.46,
+          101.606,
+          99.546,
+          106.058,
+          104.249
+        ],
+        "median_ms": 104.249,
+        "iqr_ms": 2.854,
+        "min_ms": 99.546,
+        "max_ms": 106.058
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4718592,
+          4722688,
+          4722688,
+          4722688,
+          4718592
+        ],
+        "median": 4722688,
+        "max": 4722688
+      },
+      "timings": {
+        "total_ms": 502.277,
+        "counters": {
+          "bodies_checked": 75,
+          "user_bodies_checked": 2,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2172,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2170,
+          "instances_requested": 856,
+          "user_instances_requested": 0,
+          "std_instances_requested": 856,
+          "instances_created": 240,
+          "user_instances_created": 0,
+          "std_instances_created": 240,
+          "partition_keys_recomputed": 49,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 48,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "05_string_builder",
+      "category": "text_strings",
+      "file": "programs/05_string_builder.agni",
+      "stdout": "len=27 hits=3",
+      "static": {
+        "total_lines": 32,
+        "loc": 29,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 304640,
+      "build_wall": {
+        "raw_ms": [
+          746.388,
+          3216.436,
+          5401.931,
+          1262.124,
+          1118.25
+        ],
+        "median_ms": 1262.124,
+        "iqr_ms": 2098.185,
+        "min_ms": 746.388,
+        "max_ms": 5401.931
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          191549440,
+          135376896,
+          122810368,
+          191029248,
+          192110592
+        ],
+        "median": 191029248,
+        "max": 192110592
+      },
+      "run_wall": {
+        "raw_ms": [
+          95.939,
+          101.385,
+          93.109,
+          98.372,
+          103.118
+        ],
+        "median_ms": 98.372,
+        "iqr_ms": 5.447,
+        "min_ms": 93.109,
+        "max_ms": 103.118
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4702208,
+          4706304,
+          4706304,
+          4706304,
+          4710400
+        ],
+        "median": 4706304,
+        "max": 4710400
+      },
+      "timings": {
+        "total_ms": 675.863,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2162,
+          "instances_requested": 834,
+          "user_instances_requested": 0,
+          "std_instances_requested": 834,
+          "instances_created": 232,
+          "user_instances_created": 0,
+          "std_instances_created": 232,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "06_unicode_text",
+      "category": "text_strings",
+      "file": "programs/06_unicode_text.agni",
+      "stdout": "nfc_len=5 is_c=true is_d=true",
+      "static": {
+        "total_lines": 14,
+        "loc": 12,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 444928,
+      "build_wall": {
+        "raw_ms": [
+          3068.192,
+          1415.492,
+          547.219,
+          571.694,
+          549.349
+        ],
+        "median_ms": 571.694,
+        "iqr_ms": 866.143,
+        "min_ms": 547.219,
+        "max_ms": 3068.192
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          191815680,
+          191459328,
+          203165696,
+          196100096,
+          200462336
+        ],
+        "median": 196100096,
+        "max": 203165696
+      },
+      "run_wall": {
+        "raw_ms": [
+          110.627,
+          115.199,
+          96.669,
+          102.819,
+          108.971
+        ],
+        "median_ms": 108.971,
+        "iqr_ms": 7.808,
+        "min_ms": 96.669,
+        "max_ms": 115.199
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4784128,
+          4792320,
+          4788224,
+          4788224,
+          4792320
+        ],
+        "median": 4788224,
+        "max": 4792320
+      },
+      "timings": {
+        "total_ms": 3025.88,
+        "counters": {
+          "bodies_checked": 87,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 86,
+          "borrow_runs": 2218,
+          "user_borrow_runs": 1,
+          "std_borrow_runs": 2217,
+          "instances_requested": 888,
+          "user_instances_requested": 0,
+          "std_instances_requested": 888,
+          "instances_created": 244,
+          "user_instances_created": 0,
+          "std_instances_created": 244,
+          "partition_keys_recomputed": 53,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 52,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "07_json_parse_query",
+      "category": "json",
+      "file": "programs/07_json_parse_query.agni",
+      "stdout": "json_sum=50",
+      "static": {
+        "total_lines": 33,
+        "loc": 30,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 545792,
+      "build_wall": {
+        "raw_ms": [
+          652.888,
+          648.194,
+          680.824,
+          752.015,
+          749.077
+        ],
+        "median_ms": 680.824,
+        "iqr_ms": 96.19,
+        "min_ms": 648.194,
+        "max_ms": 752.015
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          247033856,
+          248127488,
+          257867776,
+          249036800,
+          240340992
+        ],
+        "median": 248127488,
+        "max": 257867776
+      },
+      "run_wall": {
+        "raw_ms": [
+          123.935,
+          126.032,
+          122.743,
+          125.388,
+          132.804
+        ],
+        "median_ms": 125.388,
+        "iqr_ms": 2.096,
+        "min_ms": 122.743,
+        "max_ms": 132.804
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4911104,
+          4911104,
+          4911104,
+          4911104,
+          4911104
+        ],
+        "median": 4911104,
+        "max": 4911104
+      },
+      "timings": {
+        "total_ms": 615.799,
+        "counters": {
+          "bodies_checked": 162,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 161,
+          "borrow_runs": 3245,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 3243,
+          "instances_requested": 1068,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1068,
+          "instances_created": 297,
+          "user_instances_created": 0,
+          "std_instances_created": 297,
+          "partition_keys_recomputed": 52,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 51,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "08_json_build_emit",
+      "category": "json",
+      "file": "programs/08_json_build_emit.agni",
+      "stdout": "json_rt=391",
+      "static": {
+        "total_lines": 37,
+        "loc": 34,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 595456,
+      "build_wall": {
+        "raw_ms": [
+          658.256,
+          679.814,
+          665.749,
+          627.909,
+          641.696
+        ],
+        "median_ms": 658.256,
+        "iqr_ms": 24.053,
+        "min_ms": 627.909,
+        "max_ms": 679.814
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          251772928,
+          253165568,
+          250359808,
+          249331712,
+          257822720
+        ],
+        "median": 251772928,
+        "max": 257822720
+      },
+      "run_wall": {
+        "raw_ms": [
+          151.325,
+          267.296,
+          125.767,
+          129.231,
+          144.904
+        ],
+        "median_ms": 144.904,
+        "iqr_ms": 22.094,
+        "min_ms": 125.767,
+        "max_ms": 267.296
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4947968,
+          4952064,
+          4947968,
+          4947968,
+          4952064
+        ],
+        "median": 4947968,
+        "max": 4952064
+      },
+      "timings": {
+        "total_ms": 621.57,
+        "counters": {
+          "bodies_checked": 164,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 161,
+          "borrow_runs": 3252,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 3249,
+          "instances_requested": 1087,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1087,
+          "instances_created": 303,
+          "user_instances_created": 0,
+          "std_instances_created": 303,
+          "partition_keys_recomputed": 56,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 55,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "09_slice_ops",
+      "category": "slices",
+      "file": "programs/09_slice_ops.agni",
+      "stdout": "slice_sum=35",
+      "static": {
+        "total_lines": 32,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267264,
+      "build_wall": {
+        "raw_ms": [
+          569.023,
+          521.02,
+          877.652,
+          978.966,
+          806.53
+        ],
+        "median_ms": 806.53,
+        "iqr_ms": 308.629,
+        "min_ms": 521.02,
+        "max_ms": 978.966
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          199589888,
+          194011136,
+          195575808,
+          194596864,
+          194080768
+        ],
+        "median": 194596864,
+        "max": 199589888
+      },
+      "run_wall": {
+        "raw_ms": [
+          88.129,
+          87.775,
+          93.115,
+          88.33,
+          88.317
+        ],
+        "median_ms": 88.317,
+        "iqr_ms": 0.201,
+        "min_ms": 87.775,
+        "max_ms": 93.115
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4665344,
+          4669440,
+          4657152,
+          4661248
+        ],
+        "median": 4665344,
+        "max": 4669440
+      },
+      "timings": {
+        "total_ms": 522.379,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "10_collections_map_list",
+      "category": "slices_collections",
+      "file": "programs/10_collections_map_list.agni",
+      "stdout": "list=10 b0=5 b1=5",
+      "static": {
+        "total_lines": 31,
+        "loc": 29,
+        "move_count": 0,
+        "discard_count": 3,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 326656,
+      "build_wall": {
+        "raw_ms": [
+          568.953,
+          1348.351,
+          740.989,
+          709.358,
+          672.034
+        ],
+        "median_ms": 709.358,
+        "iqr_ms": 68.955,
+        "min_ms": 568.953,
+        "max_ms": 1348.351
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          215113728,
+          213577728,
+          209702912,
+          205709312,
+          204521472
+        ],
+        "median": 209702912,
+        "max": 215113728
+      },
+      "run_wall": {
+        "raw_ms": [
+          94.108,
+          93.137,
+          88.547,
+          92.923,
+          96.495
+        ],
+        "median_ms": 93.137,
+        "iqr_ms": 1.185,
+        "min_ms": 88.547,
+        "max_ms": 96.495
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5226496,
+          5222400,
+          5230592,
+          5230592,
+          5222400
+        ],
+        "median": 5226496,
+        "max": 5230592
+      },
+      "timings": {
+        "total_ms": 520.194,
+        "counters": {
+          "bodies_checked": 101,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 100,
+          "borrow_runs": 2586,
+          "user_borrow_runs": 1,
+          "std_borrow_runs": 2585,
+          "instances_requested": 924,
+          "user_instances_requested": 0,
+          "std_instances_requested": 924,
+          "instances_created": 269,
+          "user_instances_created": 0,
+          "std_instances_created": 269,
+          "partition_keys_recomputed": 50,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 49,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "11_error_try_wraps",
+      "category": "errors_try_wraps",
+      "file": "programs/11_error_try_wraps.agni",
+      "stdout": "port=8080 err_code=3",
+      "static": {
+        "total_lines": 50,
+        "loc": 44,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267776,
+      "build_wall": {
+        "raw_ms": [
+          1292.393,
+          1262.091,
+          1659.719,
+          493.026,
+          587.4
+        ],
+        "median_ms": 1262.091,
+        "iqr_ms": 704.993,
+        "min_ms": 493.026,
+        "max_ms": 1659.719
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          175685632,
+          197505024,
+          171368448,
+          194682880,
+          192417792
+        ],
+        "median": 192417792,
+        "max": 197505024
+      },
+      "run_wall": {
+        "raw_ms": [
+          88.211,
+          109.74,
+          89.621,
+          89.356,
+          89.087
+        ],
+        "median_ms": 89.356,
+        "iqr_ms": 0.534,
+        "min_ms": 88.211,
+        "max_ms": 109.74
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4661248,
+          4661248,
+          4657152,
+          4665344
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 1255.72,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "12_result_combinators",
+      "category": "errors_try_wraps",
+      "file": "programs/12_result_combinators.agni",
+      "stdout": "sum=75 cleanups=4",
+      "static": {
+        "total_lines": 42,
+        "loc": 37,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 268288,
+      "build_wall": {
+        "raw_ms": [
+          935.038,
+          596.825,
+          432.874,
+          728.358,
+          1241.265
+        ],
+        "median_ms": 728.358,
+        "iqr_ms": 338.213,
+        "min_ms": 432.874,
+        "max_ms": 1241.265
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          188653568,
+          192311296,
+          200974336,
+          199704576,
+          189136896
+        ],
+        "median": 192311296,
+        "max": 200974336
+      },
+      "run_wall": {
+        "raw_ms": [
+          110.452,
+          75.665,
+          76.954,
+          88.037,
+          88.454
+        ],
+        "median_ms": 88.037,
+        "iqr_ms": 11.5,
+        "min_ms": 75.665,
+        "max_ms": 110.452
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4657152,
+          4665344,
+          4661248,
+          4661248,
+          4657152
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 866.666,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2163,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "13_closures_fn_traits",
+      "category": "callbacks_fn",
+      "file": "programs/13_closures_fn_traits.agni",
+      "stdout": "closures=55",
+      "static": {
+        "total_lines": 44,
+        "loc": 37,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267776,
+      "build_wall": {
+        "raw_ms": [
+          564.624,
+          564.137,
+          471.687,
+          542.124,
+          1266.225
+        ],
+        "median_ms": 564.137,
+        "iqr_ms": 22.5,
+        "min_ms": 471.687,
+        "max_ms": 1266.225
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          194719744,
+          193105920,
+          194367488,
+          196653056,
+          190357504
+        ],
+        "median": 194367488,
+        "max": 196653056
+      },
+      "run_wall": {
+        "raw_ms": [
+          85.13,
+          87.966,
+          85.577,
+          94.713,
+          97.506
+        ],
+        "median_ms": 87.966,
+        "iqr_ms": 9.136,
+        "min_ms": 85.13,
+        "max_ms": 97.506
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4661248,
+          4665344,
+          4661248,
+          4657152
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 532.554,
+        "counters": {
+          "bodies_checked": 77,
+          "user_bodies_checked": 4,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2171,
+          "user_borrow_runs": 10,
+          "std_borrow_runs": 2161,
+          "instances_requested": 837,
+          "user_instances_requested": 6,
+          "std_instances_requested": 831,
+          "instances_created": 234,
+          "user_instances_created": 3,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 46,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "14_fn_pointers_dispatch",
+      "category": "callbacks_fn",
+      "file": "programs/14_fn_pointers_dispatch.agni",
+      "stdout": "dispatch=36",
+      "static": {
+        "total_lines": 27,
+        "loc": 22,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266240,
+      "build_wall": {
+        "raw_ms": [
+          1035.69,
+          540.343,
+          537.93,
+          561.408,
+          503.642
+        ],
+        "median_ms": 540.343,
+        "iqr_ms": 23.477,
+        "min_ms": 503.642,
+        "max_ms": 1035.69
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          198451200,
+          195039232,
+          197767168,
+          191795200,
+          199503872
+        ],
+        "median": 197767168,
+        "max": 199503872
+      },
+      "run_wall": {
+        "raw_ms": [
+          154.392,
+          87.79,
+          89.848,
+          86.78,
+          82.71
+        ],
+        "median_ms": 87.79,
+        "iqr_ms": 3.067,
+        "min_ms": 82.71,
+        "max_ms": 154.392
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4669440,
+          4669440,
+          4665344,
+          4669440
+        ],
+        "median": 4669440,
+        "max": 4669440
+      },
+      "timings": {
+        "total_ms": 1001.75,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2166,
+          "user_borrow_runs": 5,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "15_generics_bounds",
+      "category": "generics_interfaces",
+      "file": "programs/15_generics_bounds.agni",
+      "stdout": "best=27",
+      "static": {
+        "total_lines": 35,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 265728,
+      "build_wall": {
+        "raw_ms": [
+          532.498,
+          866.096,
+          675.52,
+          531.68,
+          846.948
+        ],
+        "median_ms": 675.52,
+        "iqr_ms": 314.45,
+        "min_ms": 531.68,
+        "max_ms": 866.096
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          200175616,
+          194002944,
+          181575680,
+          195477504,
+          197095424
+        ],
+        "median": 195477504,
+        "max": 200175616
+      },
+      "run_wall": {
+        "raw_ms": [
+          86.09,
+          97.029,
+          98.534,
+          92.177,
+          116.082
+        ],
+        "median_ms": 97.029,
+        "iqr_ms": 6.356,
+        "min_ms": 86.09,
+        "max_ms": 116.082
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4673536,
+          4669440,
+          4665344,
+          4669440
+        ],
+        "median": 4669440,
+        "max": 4673536
+      },
+      "timings": {
+        "total_ms": 493.671,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 833,
+          "user_instances_requested": 2,
+          "std_instances_requested": 831,
+          "instances_created": 232,
+          "user_instances_created": 1,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 46,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "16_interface_dyn_dispatch",
+      "category": "generics_interfaces",
+      "file": "programs/16_interface_dyn_dispatch.agni",
+      "stdout": "area=67",
+      "static": {
+        "total_lines": 32,
+        "loc": 24,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266240,
+      "build_wall": {
+        "raw_ms": [
+          694.833,
+          1085.817,
+          609.423,
+          535.308,
+          978.582
+        ],
+        "median_ms": 694.833,
+        "iqr_ms": 369.16,
+        "min_ms": 535.308,
+        "max_ms": 1085.817
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          199147520,
+          190038016,
+          195305472,
+          192626688,
+          196825088
+        ],
+        "median": 195305472,
+        "max": 199147520
+      },
+      "run_wall": {
+        "raw_ms": [
+          93.663,
+          82.714,
+          88.952,
+          130.264,
+          89.033
+        ],
+        "median_ms": 89.033,
+        "iqr_ms": 4.711,
+        "min_ms": 82.714,
+        "max_ms": 130.264
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4665344,
+          4665344,
+          4665344,
+          4669440
+        ],
+        "median": 4665344,
+        "max": 4669440
+      },
+      "timings": {
+        "total_ms": 660.646,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "17_sql_params_args",
+      "category": "sql_params",
+      "file": "programs/17_sql_params_args.agni",
+      "stdout": "sql_exec=1227",
+      "static": {
+        "total_lines": 31,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 783872,
+      "build_wall": {
+        "raw_ms": [
+          1488.965,
+          1760.765,
+          1518.997,
+          2206.489,
+          1660.516
+        ],
+        "median_ms": 1660.516,
+        "iqr_ms": 241.768,
+        "min_ms": 1488.965,
+        "max_ms": 2206.489
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          439844864,
+          419803136,
+          430600192,
+          426954752,
+          447987712
+        ],
+        "median": 430600192,
+        "max": 447987712
+      },
+      "run_wall": {
+        "raw_ms": [
+          147.439,
+          157.661,
+          144.809,
+          156.603,
+          147.795
+        ],
+        "median_ms": 147.795,
+        "iqr_ms": 9.164,
+        "min_ms": 144.809,
+        "max_ms": 157.661
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5742592,
+          5742592,
+          5750784,
+          5742592,
+          5742592
+        ],
+        "median": 5742592,
+        "max": 5750784
+      },
+      "timings": {
+        "total_ms": 1442.91,
+        "counters": {
+          "bodies_checked": 422,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 421,
+          "borrow_runs": 5750,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 5748,
+          "instances_requested": 4703,
+          "user_instances_requested": 0,
+          "std_instances_requested": 4703,
+          "instances_created": 1223,
+          "user_instances_created": 0,
+          "std_instances_created": 1223,
+          "partition_keys_recomputed": 240,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 238,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "18_sql_query_rows",
+      "category": "sql_params",
+      "file": "programs/18_sql_query_rows.agni",
+      "stdout": "sql_q=95",
+      "static": {
+        "total_lines": 35,
+        "loc": 31,
+        "move_count": 1,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 812032,
+      "build_wall": {
+        "raw_ms": [
+          1505.545,
+          1493.337,
+          1989.103,
+          1526.839,
+          2173.238
+        ],
+        "median_ms": 1526.839,
+        "iqr_ms": 483.559,
+        "min_ms": 1493.337,
+        "max_ms": 2173.238
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          433238016,
+          446242816,
+          439488512,
+          429596672,
+          442937344
+        ],
+        "median": 439488512,
+        "max": 446242816
+      },
+      "run_wall": {
+        "raw_ms": [
+          163.639,
+          185.147,
+          159.317,
+          166.315,
+          267.059
+        ],
+        "median_ms": 166.315,
+        "iqr_ms": 21.507,
+        "min_ms": 159.317,
+        "max_ms": 267.059
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5783552,
+          5787648,
+          5799936,
+          5783552,
+          5787648
+        ],
+        "median": 5787648,
+        "max": 5799936
+      },
+      "timings": {
+        "total_ms": 1466.55,
+        "counters": {
+          "bodies_checked": 422,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 421,
+          "borrow_runs": 5750,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 5748,
+          "instances_requested": 4706,
+          "user_instances_requested": 0,
+          "std_instances_requested": 4706,
+          "instances_created": 1223,
+          "user_instances_created": 0,
+          "std_instances_created": 1223,
+          "partition_keys_recomputed": 240,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 238,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "19_http_request",
+      "category": "http",
+      "file": "programs/19_http_request.agni",
+      "stdout": "http_req=21",
+      "static": {
+        "total_lines": 27,
+        "loc": 24,
+        "move_count": 2,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 423936,
+      "build_wall": {
+        "raw_ms": [
+          1026.981,
+          1006.03,
+          922.471,
+          945.717,
+          1206.058
+        ],
+        "median_ms": 1006.03,
+        "iqr_ms": 81.264,
+        "min_ms": 922.471,
+        "max_ms": 1206.058
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          305741824,
+          318672896,
+          316874752,
+          316039168,
+          315531264
+        ],
+        "median": 316039168,
+        "max": 318672896
+      },
+      "run_wall": {
+        "raw_ms": [
+          132.685,
+          120.24,
+          130.589,
+          125.216,
+          117.26
+        ],
+        "median_ms": 125.216,
+        "iqr_ms": 10.349,
+        "min_ms": 117.26,
+        "max_ms": 132.685
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4845568,
+          4841472,
+          4845568,
+          4841472,
+          4841472
+        ],
+        "median": 4841472,
+        "max": 4845568
+      },
+      "timings": {
+        "total_ms": 987.185,
+        "counters": {
+          "bodies_checked": 233,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 232,
+          "borrow_runs": 4115,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 4113,
+          "instances_requested": 1579,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1579,
+          "instances_created": 430,
+          "user_instances_created": 0,
+          "std_instances_created": 430,
+          "partition_keys_recomputed": 89,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 88,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "20_http_response",
+      "category": "http",
+      "file": "programs/20_http_response.agni",
+      "stdout": "http_status=804",
+      "static": {
+        "total_lines": 24,
+        "loc": 21,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 335360,
+      "build_wall": {
+        "raw_ms": [
+          907.718,
+          937.675,
+          766.733,
+          1129.544,
+          1477.384
+        ],
+        "median_ms": 937.675,
+        "iqr_ms": 221.825,
+        "min_ms": 766.733,
+        "max_ms": 1477.384
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          312139776,
+          312602624,
+          316071936,
+          311947264,
+          299671552
+        ],
+        "median": 312139776,
+        "max": 316071936
+      },
+      "run_wall": {
+        "raw_ms": [
+          90.188,
+          104.418,
+          89.241,
+          109.338,
+          117.828
+        ],
+        "median_ms": 104.418,
+        "iqr_ms": 19.149,
+        "min_ms": 89.241,
+        "max_ms": 117.828
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4730880,
+          4726784,
+          4726784,
+          4730880,
+          4730880
+        ],
+        "median": 4730880,
+        "max": 4730880
+      },
+      "timings": {
+        "total_ms": 864.203,
+        "counters": {
+          "bodies_checked": 233,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 232,
+          "borrow_runs": 4115,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 4113,
+          "instances_requested": 1581,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1581,
+          "instances_created": 430,
+          "user_instances_created": 0,
+          "std_instances_created": 430,
+          "partition_keys_recomputed": 89,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 88,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "21_async_basic",
+      "category": "async_await",
+      "file": "programs/21_async_basic.agni",
+      "stdout": "async_sum=81",
+      "static": {
+        "total_lines": 21,
+        "loc": 17,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 355840,
+      "build_wall": {
+        "raw_ms": [
+          1861.718,
+          1013.807,
+          1067.555,
+          615.945,
+          621.666
+        ],
+        "median_ms": 1013.807,
+        "iqr_ms": 445.888,
+        "min_ms": 615.945,
+        "max_ms": 1861.718
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          178987008,
+          203677696,
+          218161152,
+          219639808,
+          220233728
+        ],
+        "median": 218161152,
+        "max": 220233728
+      },
+      "run_wall": {
+        "raw_ms": [
+          130.551,
+          99.197,
+          94.833,
+          91.73,
+          92.855
+        ],
+        "median_ms": 94.833,
+        "iqr_ms": 6.342,
+        "min_ms": 91.73,
+        "max_ms": 130.551
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4726784,
+          4722688,
+          4722688,
+          4718592,
+          4718592
+        ],
+        "median": 4722688,
+        "max": 4726784
+      },
+      "timings": {
+        "total_ms": 1733.08,
+        "counters": {
+          "bodies_checked": 90,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 87,
+          "borrow_runs": 2430,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2427,
+          "instances_requested": 1082,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1082,
+          "instances_created": 300,
+          "user_instances_created": 0,
+          "std_instances_created": 300,
+          "partition_keys_recomputed": 66,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 64,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "22_async_borrows",
+      "category": "async_await",
+      "file": "programs/22_async_borrows.agni",
+      "stdout": "async_borrow=129",
+      "static": {
+        "total_lines": 27,
+        "loc": 23,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 355840,
+      "build_wall": {
+        "raw_ms": [
+          728.202,
+          618.17,
+          590.155,
+          606.562,
+          1108.017
+        ],
+        "median_ms": 618.17,
+        "iqr_ms": 121.64,
+        "min_ms": 590.155,
+        "max_ms": 1108.017
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          203390976,
+          220413952,
+          224608256,
+          224587776,
+          218939392
+        ],
+        "median": 220413952,
+        "max": 224608256
+      },
+      "run_wall": {
+        "raw_ms": [
+          86.554,
+          94.797,
+          102.034,
+          95.844,
+          106.024
+        ],
+        "median_ms": 95.844,
+        "iqr_ms": 7.237,
+        "min_ms": 86.554,
+        "max_ms": 106.024
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4714496,
+          4718592,
+          4722688,
+          4718592,
+          4722688
+        ],
+        "median": 4718592,
+        "max": 4722688
+      },
+      "timings": {
+        "total_ms": 697.456,
+        "counters": {
+          "bodies_checked": 90,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 87,
+          "borrow_runs": 2430,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2427,
+          "instances_requested": 1082,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1082,
+          "instances_created": 300,
+          "user_instances_created": 0,
+          "std_instances_created": 300,
+          "partition_keys_recomputed": 66,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 64,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "23_threads_atomics",
+      "category": "threads_atomics",
+      "file": "programs/23_threads_atomics.agni",
+      "stdout": "atomic=300",
+      "static": {
+        "total_lines": 34,
+        "loc": 30,
+        "move_count": 4,
+        "discard_count": 3,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 339968,
+      "build_wall": {
+        "raw_ms": [
+          815.856,
+          625.488,
+          929.082,
+          1829.4,
+          580.088
+        ],
+        "median_ms": 815.856,
+        "iqr_ms": 303.595,
+        "min_ms": 580.088,
+        "max_ms": 1829.4
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          203980800,
+          201670656,
+          193679360,
+          201023488,
+          202625024
+        ],
+        "median": 201670656,
+        "max": 203980800
+      },
+      "run_wall": {
+        "raw_ms": [
+          81.028,
+          109.894,
+          96.313,
+          105.298,
+          88.443
+        ],
+        "median_ms": 96.313,
+        "iqr_ms": 16.856,
+        "min_ms": 81.028,
+        "max_ms": 109.894
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4718592,
+          4722688,
+          4722688,
+          4718592,
+          4726784
+        ],
+        "median": 4722688,
+        "max": 4726784
+      },
+      "timings": {
+        "total_ms": 786.201,
+        "counters": {
+          "bodies_checked": 89,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 86,
+          "borrow_runs": 2265,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2262,
+          "instances_requested": 886,
+          "user_instances_requested": 0,
+          "std_instances_requested": 886,
+          "instances_created": 251,
+          "user_instances_created": 0,
+          "std_instances_created": 251,
+          "partition_keys_recomputed": 55,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 53,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "24_linear_resource",
+      "category": "linear_resources",
+      "file": "programs/24_linear_resource.agni",
+      "stdout": "linear=742",
+      "static": {
+        "total_lines": 24,
+        "loc": 19,
+        "move_count": 2,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 265728,
+      "build_wall": {
+        "raw_ms": [
+          528.794,
+          635.9,
+          717.054,
+          879.28,
+          555.28
+        ],
+        "median_ms": 635.9,
+        "iqr_ms": 161.774,
+        "min_ms": 528.794,
+        "max_ms": 879.28
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          194633728,
+          187871232,
+          195194880,
+          181436416,
+          194301952
+        ],
+        "median": 194301952,
+        "max": 195194880
+      },
+      "run_wall": {
+        "raw_ms": [
+          93.306,
+          94.451,
+          93.47,
+          95.291,
+          92.326
+        ],
+        "median_ms": 93.47,
+        "iqr_ms": 1.145,
+        "min_ms": 92.326,
+        "max_ms": 95.291
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4673536,
+          4669440,
+          4673536,
+          4669440,
+          4673536
+        ],
+        "median": 4673536,
+        "max": 4673536
+      },
+      "timings": {
+        "total_ms": 496.625,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    },
+    {
+      "name": "25_descriptor_defaults",
+      "category": "descriptor_structs",
+      "file": "programs/25_descriptor_defaults.agni",
+      "stdout": "cfg=8124,9136",
+      "static": {
+        "total_lines": 33,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267264,
+      "build_wall": {
+        "raw_ms": [
+          725.529,
+          759.122,
+          1921.517,
+          2925.05,
+          1361.795
+        ],
+        "median_ms": 1361.795,
+        "iqr_ms": 1162.394,
+        "min_ms": 725.529,
+        "max_ms": 2925.05
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          201129984,
+          196231168,
+          185425920,
+          195362816,
+          176197632
+        ],
+        "median": 195362816,
+        "max": 201129984
+      },
+      "run_wall": {
+        "raw_ms": [
+          92.433,
+          91.436,
+          124.936,
+          137.69,
+          86.786
+        ],
+        "median_ms": 92.433,
+        "iqr_ms": 33.499,
+        "min_ms": 86.786,
+        "max_ms": 137.69
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4673536,
+          4673536,
+          4677632,
+          4669440,
+          4677632
+        ],
+        "median": 4673536,
+        "max": 4677632
+      },
+      "timings": {
+        "total_ms": 687.196,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2163,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2161,
+          "instances_requested": 831,
+          "user_instances_requested": 0,
+          "std_instances_requested": 831,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {}
+      }
+    }
+  ]
+}

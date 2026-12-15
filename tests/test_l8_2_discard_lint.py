@@ -1,4 +1,4 @@
-"""L8.2 tests: needless `discard` lint (W0928), required Result discards, `_` silencing, and E0301 preservation.
+"""L8.2 tests: needless `discard` lint (W0938, transitional W0928 allow), required Result discards, `_` silencing, and E0301 preservation.
 
 Usage:
   python -I tests/test_l8_2_discard_lint.py [<agnic>] [<work_dir>]
@@ -101,7 +101,9 @@ def main(argv=None):
             "    let _unused_i32 = plain_i32();\n"
             "    let _unused_opt = opt_val();\n"
             "\n"
-            "    // Comment-suppressed needless discards (must emit 0 W0928 hits):\n"
+            "    // Comment-suppressed needless discards (must emit 0 W0938 hits; both W0938 and transitional W0928 accepted):\n"
+            "    // allow(w0938)\n"
+            "    discard plain_i32();\n"
             "    // allow(w0928)\n"
             "    discard plain_i32();\n"
             "    // allow(needless_discard)\n"
@@ -122,15 +124,17 @@ def main(argv=None):
         plain_data = parse_diagnostics(plain_res)
         assert plain_data["diagnostics"] == [], f"expected no plain diagnostics: {plain_data}"
 
-        # With --lint: exactly the 5 needless discards are flagged with W0928 and mechanical fixes.
+        # With --lint: exactly the 5 needless discards are flagged with W0938 and mechanical fixes.
         lint_res = run_check(agnic, lint_src, ("--lint",))
         assert lint_res.returncode == 0, f"lint check failed: {lint_res.stdout}\n{lint_res.stderr}"
         lint_data = parse_diagnostics(lint_res)
         text = lint_src.read_text(encoding="utf-8")
         lines = text.splitlines()
+        w938 = [d for d in lint_data["diagnostics"] if d["code"] == "W0938"]
         w928 = [d for d in lint_data["diagnostics"] if d["code"] == "W0928"]
-        assert len(w928) == 5, f"expected 5 W0928 diagnostics, got {len(w928)}: {lint_data}"
-        flagged_lines = [lines[d["primary_span"]["start_line"] - 1].strip() for d in w928]
+        assert w928 == [], f"expected 0 W0928 diagnostics on needless discards, got {w928}"
+        assert len(w938) == 5, f"expected 5 W0938 diagnostics, got {len(w938)}: {lint_data}"
+        flagged_lines = [lines[d["primary_span"]["start_line"] - 1].strip() for d in w938]
         assert flagged_lines == [
             "discard plain_i32();",
             "discard side_effect();",
@@ -138,17 +142,17 @@ def main(argv=None):
             "discard try fallible(true);",
             "discard 42;",
         ], flagged_lines
-        for d in w928:
+        for d in w938:
             assert d.get("fixes"), f"expected mechanical fix on {d}"
             assert "needless `discard`" in d["message"], d
 
         # --deny-warnings fails when needless discards exist.
         deny_res = run_check(agnic, lint_src, ("--lint", "--deny-warnings"))
-        assert deny_res.returncode != 0, "expected --lint --deny-warnings to reject W0928"
+        assert deny_res.returncode != 0, "expected --lint --deny-warnings to reject W0938"
 
         # Applying fixes yields clean `--lint --deny-warnings`.
         fixed_src = work / "lint_fixed.agni"
-        fixed_src.write_bytes(apply_byte_fixes(lint_src.read_bytes(), w928))
+        fixed_src.write_bytes(apply_byte_fixes(lint_src.read_bytes(), w938))
         fixed_res = run_check(agnic, fixed_src, ("--lint", "--deny-warnings"))
         assert fixed_res.returncode == 0, f"fixed check failed: {fixed_res.stdout}\n{fixed_res.stderr}"
         fixed_data = parse_diagnostics(fixed_res)

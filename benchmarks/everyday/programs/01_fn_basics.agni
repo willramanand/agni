@@ -1,0 +1,40 @@
+module everyday_01_fn_basics;
+
+import std::io;
+
+const LIMIT: i64 = 20;
+
+fn square(x: i64): i64 => x * x;
+
+fn fib(n: i64): i64 {
+    if (n <= 1) {
+        return n;
+    }
+    var a: i64 = 0;
+    var b: i64 = 1;
+    var i: i64 = 2;
+    while (i <= n) {
+        let next = a + b;
+        a = b;
+        b = next;
+        i += 1;
+    }
+    return b;
+}
+
+fn sum_squares(n: i64): i64 {
+    var total: i64 = 0;
+    var i: i64 = 1;
+    while (i <= n) {
+        total += square(i);
+        i += 1;
+    }
+    return total;
+}
+
+fn main(): i32 {
+    let f = fib(LIMIT);
+    let s = sum_squares(10);
+    discard io::println($"fib={f} sum_sq={s}");
+    return 0;
+}

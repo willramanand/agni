@@ -52,14 +52,14 @@ pub fn String.using(allocator: AllocRef): Self {
 pub fn String.try_with_capacity(bytes: usize): Self fails AllocError {
     var made = String.new();
     try made.try_reserve(bytes);
-    return ok(move made);
+    return ok(made);
 }
 
 /// `try_with_capacity`; stops the program when the allocator fails.
 pub fn String.with_capacity(bytes: usize): Self {
     var made = String.new();
     made.reserve(bytes);
-    return move made;
+    return made;
 }
 
 /// An owned copy of `text` (a `StringView`, `&String`: any `Text`, D938) on the global heap, or
@@ -71,7 +71,7 @@ pub fn String.try_from<ref T: Text>(text: T): Self fails AllocError {
 fn try_from_view(text: StringView): String fails AllocError {
     var made = String.new();
     try made.try_push_view(text);
-    return ok(move made);
+    return ok(made);
 }
 
 /// `try_from`; stops the program when the allocator fails.
@@ -87,7 +87,7 @@ pub fn String.clone(self: &Self): Self {
 fn from_view(text: StringView): String {
     var made = String.new();
     made.push_view(text);
-    return move made;
+    return made;
 }
 
 /// `bytes` as text on the global heap, each maximal ill-formed subpart replaced with U+FFFD
@@ -96,7 +96,7 @@ fn from_view(text: StringView): String {
 pub fn String.try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError {
     var made = String.new();
     try made.try_push_utf8_lossy(bytes);
-    return ok(move made);
+    return ok(made);
 }
 
 /// `try_from_utf8_lossy`; stops the program when the allocator fails.
@@ -119,7 +119,7 @@ pub fn String.try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError {
 pub fn String.from_utf8_lossy(bytes: Slice<u8>): Self {
     var made = String.new();
     made.push_utf8_lossy(bytes);
-    return move made;
+    return made;
 }
 
 /// Takes ownership of `bytes` as text without copying, or fails with the first invalid
@@ -193,7 +193,7 @@ pub fn String.as_bytes(self: &Self): Slice<u8> {
 
 /// Consumes this `String` and returns its underlying `ArrayList<u8>` buffer.
 pub fn String.into_bytes(self: Self): ArrayList<u8> {
-    return move self.bytes;
+    return self.bytes;
 }
 
 /// Converts ASCII uppercase letters (`A`..=`Z`) to lowercase in place.
@@ -236,7 +236,7 @@ pub fn String.reserve(self: &mut Self, additional: usize) {
 pub fn String.try_push(self: &mut Self, c: char) fails AllocError {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(c, &mut encoded);
-    return collection_array_list::try_extend_from_slice(&mut self.bytes, (&encoded)[0..n]);
+    return self.bytes.try_extend_from_slice((&encoded)[0..n]);
 }
 
 /// `try_push`; stops the program when the allocator fails.
@@ -267,7 +267,7 @@ pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocErr
 }
 
 fn String.try_push_view(self: &mut Self, text: StringView) fails AllocError {
-    return collection_array_list::try_extend_from_slice(&mut self.bytes, text.bytes());
+    return self.bytes.try_extend_from_slice(text.bytes());
 }
 
 /// `try_push_str`; stops the program when the allocator fails.
@@ -320,20 +320,20 @@ fn String.try_append_padded(
     let lead = fmt::lead_spaces(align, scalar_width);
     let trail = fmt::trail_spaces(align, scalar_width);
     try self.try_push_repeated(0x20, lead);
-    try collection_array_list::try_extend_from_slice(&mut self.bytes, text);
+    try self.bytes.try_extend_from_slice(text);
     try self.try_push_repeated(0x30, zeros);
     return self.try_push_repeated(0x20, trail);
 }
 
 /// Starts one `try_write($"...")` formatting sequence on `self`.
 pub fn String.fmt_begin(self: &mut Self): bool {
-    discard self.bytes.len();
+    self.bytes.len();
     return true;
 }
 
 /// Completes one `try_write($"...")` sequence, returning `AllocError` if any step failed to allocate.
 pub fn String.fmt_finish(self: &mut Self, steps: Slice<bool>) fails AllocError {
-    discard self.bytes.len();
+    self.bytes.len();
     for (step in steps) {
         if (!(*step)) {
             return err(AllocError.out_of_memory);
@@ -421,7 +421,7 @@ fn String.fmt_digits(
         ok() => {},
         err(_) => { return false; },
     }
-    match collection_array_list::try_extend_from_slice(&mut self.bytes, (&scratch)[at..64]) {
+    match self.bytes.try_extend_from_slice((&scratch)[at..64]) {
         ok() => {},
         err(_) => { return false; },
     }
@@ -508,11 +508,11 @@ pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails Alloc
     while (at < bytes.len()) {
         let rest = bytes[at..bytes.len()];
         if let error = utf8::first_error(rest) {
-            collection_array_list::extend_from_slice(&mut self.bytes, rest[0..error.offset]);
-            collection_array_list::extend_from_slice(&mut self.bytes, (&replacement)[0..3]);
+            self.bytes.extend_from_slice(rest[0..error.offset]);
+            self.bytes.extend_from_slice((&replacement)[0..3]);
             at = at + error.offset + utf8::maximal_subpart(bytes, at + error.offset);
         } else {
-            collection_array_list::extend_from_slice(&mut self.bytes, rest);
+            self.bytes.extend_from_slice(rest);
             at = bytes.len();
         }
     }
@@ -561,14 +561,14 @@ pub fn String.compare(self: &Self, other: &Self): ops::Ordering {
 
 /// `s == view`: byte equality with a view or literal (`s == "text"`).
 pub fn String.Eq<StringView>.eq(self: &Self, other: &StringView): bool {
-    return slice::eq<u8>(self.bytes.as_slice(), other.bytes());
+    return self.bytes.as_slice().eq(other.bytes());
 }
 
 sv::StringView impl Eq<String>;
 
 /// `view == s`: byte equality between a view or literal and a `String` (`"text" == s`).
 pub fn sv::StringView.Eq<String>.eq(self: &sv::StringView, other: &String): bool {
-    return slice::eq<u8>(self.bytes(), other.bytes.as_slice());
+    return self.bytes().eq(other.bytes.as_slice());
 }
 
 /// Feeds UTF-8 bytes via `SipHash13.write_str`, matching `StringView.hash`.
@@ -702,7 +702,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
     while (at < len) {
         let b = bytes[at];
         if (b < 0x80) {
-            if (sv::is_unicode_whitespace(b as u32)) {
+            if (sv::is_unicode_whitespace(b)) {
                 /// SAFETY(pun): ASCII byte `b` places `at` and `at + 1` on UTF-8 scalar boundaries.
                 unsafe {
                     self.rest = StringView.from_utf8_unchecked(bytes[at + 1..len]);
@@ -835,7 +835,7 @@ pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): Str
             at += step_len;
         }
         try out.try_push_view(to);
-        return ok(move out);
+        return ok(out);
     }
     let from_len = from.byte_len();
     var at: usize = 0;
@@ -861,14 +861,14 @@ pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): Str
             break;
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// `try_replace`; stops the program when the allocator fails.
 pub fn StringView.replace(self: Self, from: StringView, to: StringView): String {
     match self.try_replace(from, to) {
         ok(s) => {
-            return move s;
+            return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             grown(false);
@@ -881,14 +881,14 @@ pub fn StringView.replace(self: Self, from: StringView, to: StringView): String 
 pub fn StringView.try_to_ascii_lowercase(self: Self): String fails AllocError {
     var out = try try_from_view(self);
     out.make_ascii_lowercase();
-    return ok(move out);
+    return ok(out);
 }
 
 /// `try_to_ascii_lowercase`; stops the program when the allocator fails.
 pub fn StringView.to_ascii_lowercase(self: Self): String {
     match self.try_to_ascii_lowercase() {
         ok(s) => {
-            return move s;
+            return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             grown(false);
@@ -901,14 +901,14 @@ pub fn StringView.to_ascii_lowercase(self: Self): String {
 pub fn StringView.try_to_ascii_uppercase(self: Self): String fails AllocError {
     var out = try try_from_view(self);
     out.make_ascii_uppercase();
-    return ok(move out);
+    return ok(out);
 }
 
 /// `try_to_ascii_uppercase`; stops the program when the allocator fails.
 pub fn StringView.to_ascii_uppercase(self: Self): String {
     match self.try_to_ascii_uppercase() {
         ok(s) => {
-            return move s;
+            return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             grown(false);
@@ -935,14 +935,14 @@ pub fn StringView.try_repeat(self: Self, n: usize): String fails AllocError {
         try out.try_push_view(self);
         i += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// `try_repeat`; stops the program when the allocator fails or byte count overflows.
 pub fn StringView.repeat(self: Self, n: usize): String {
     match self.try_repeat(n) {
         ok(s) => {
-            return move s;
+            return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             grown(false);
@@ -983,14 +983,14 @@ pub fn try_join(parts: Slice<StringView>, sep: StringView): String fails AllocEr
         try out.try_push_view(parts[i]);
         i += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// `try_join`; stops the program when the allocator fails or byte count overflows.
 pub fn join(parts: Slice<StringView>, sep: StringView): String {
     match try_join(parts, sep) {
         ok(s) => {
-            return move s;
+            return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             grown(false);

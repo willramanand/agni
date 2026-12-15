@@ -101,7 +101,7 @@ def validate(data):
         if row["status"] == "limited":
             require(any(n.get("limit") for n in row["negative"]), f"{key}: missing checked limit")
     require(mapped == codes - reserved, f"diagnostic map mismatch {sorted(mapped ^ (codes - reserved))}")
-    require(data["feature"]["generators"]["status"] == "experimental", "gen fn remains experimental")
+    require(data["feature"]["generators"]["status"] == "removed", "gen fn is removed")
 
 
 def fields(data):

@@ -337,8 +337,8 @@ fn main(): i32 {
     // DF.1b: owned elements moved out / exchanged through a view (no leak, no double free).
     let v: SliceMut<D> = &mut a;
     let old = memory::replace(&mut v[0], make(60));
-    slice::swap(v, 0, 1);
-    slice::swap(v, 1, 0);
+    v.swap(0, 1);
+    v.swap(1, 0);
     if (old.m.id != 48) { return 2; }
     var hs: ((own M)?)[4] = [null; 4];
     hs[1] = new M{id: 7};

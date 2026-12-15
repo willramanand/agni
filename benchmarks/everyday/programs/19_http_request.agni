@@ -1,0 +1,27 @@
+module everyday_19_http_request;
+
+import std::http::HttpError;
+import std::http::Method;
+import std::http::Request;
+import std::io;
+
+fn build_request(): usize fails HttpError {
+    let req0 = try Request.new(Method.post, "/api/items?limit=25&tag=agni");
+    let req1 = try (move req0).with_header("content-type", "application/json");
+    let req = try (move req1).with_json_body("{\"ok\":true}");
+    let limit_len: usize = if let v = req.query_param("limit") { v.byte_len() } else { 0 };
+    let is_json: usize = if (req.is_json_content_type()) { 1 } else { 0 };
+    return ok(limit_len * 10 + is_json);
+}
+
+fn main(): i32 {
+    match build_request() {
+        ok(score) => {
+            discard io::println($"http_req={score}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

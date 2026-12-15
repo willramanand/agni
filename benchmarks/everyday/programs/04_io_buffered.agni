@@ -1,0 +1,38 @@
+module everyday_04_io_buffered;
+
+import std::io;
+import std::io::BufReader;
+import std::io::ByteWriter;
+import std::io::IoError;
+import std::io::SliceReader;
+import std::string::String;
+
+fn process_stream(input: Slice<u8>): usize fails IoError {
+    var reader = BufReader.new(SliceReader.new(input));
+    var line = String.new();
+    var writer = ByteWriter.new();
+    var count: usize = 0;
+    while (true) {
+        line.clear();
+        let n = try io::read_line(&mut reader, &mut line);
+        if (n == 0) {
+            break;
+        }
+        try io::write_all(&mut writer, line.as_bytes());
+        count += 1;
+    }
+    return ok(count * 100 + writer.as_bytes().len());
+}
+
+fn main(): i32 {
+    let data = "one\ntwo\nthree\nfour\n";
+    match process_stream(data.bytes()) {
+        ok(v) => {
+            discard io::println($"io_buf={v}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

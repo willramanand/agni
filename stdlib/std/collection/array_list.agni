@@ -92,14 +92,14 @@ pub fn ArrayList.using(allocator: AllocRef): Self {
 pub fn ArrayList.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var list = ArrayList<T>.using(move allocator);
     try list.try_reserve(cap);
-    return ok(move list);
+    return ok(list);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails (D830).
 pub fn ArrayList.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var list = ArrayList<T>.using(move allocator);
     list.reserve(cap);
-    return move list;
+    return list;
 }
 
 /// An empty list on the global heap with room for at least `cap` elements pre-allocated.
@@ -140,7 +140,7 @@ pub fn ArrayList<T: ops::Clone>.clone(self: &Self): Self {
         out.push(self[i].clone());
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// A block for `layout`: a fresh one, or the current block resized (its elements kept). On
@@ -279,7 +279,7 @@ pub fn ArrayList.remove(self: &mut Self, index: usize): T {
         let at = self.ptr.add(index);
         let value = at.read();
         memory_core::copy(at.add(1).cast_const(), at, self.count - index);
-        return move value;
+        return value;
     }
 }
 
@@ -299,7 +299,7 @@ pub fn ArrayList.swap_remove(self: &mut Self, index: usize): T {
                 1
             );
         }
-        return move value;
+        return value;
     }
 }
 
@@ -375,7 +375,7 @@ pub fn ArrayList<T>.try_retain<E, F: FnMut(&T): bool fails E>(
                     }
                 }
                 self.count = write + tail;
-                return err(move e);
+                return err(e);
             },
         }
         read += 1;
@@ -563,14 +563,14 @@ pub fn ArrayList<T>.try_split_off(self: &mut Self, at: usize): ArrayList<T> fail
     }
     other.count = other_len;
     self.count = at;
-    return ok(move other);
+    return ok(other);
 }
 
 /// `try_split_off`; stops the program when the allocator fails (D830).
 pub fn ArrayList<T>.split_off(self: &mut Self, at: usize): ArrayList<T> {
     match self.try_split_off(at) {
         ok(other) => {
-            return move other;
+            return other;
         }
         err(_e) => { // non-fatal: fatal invariant abort handles failure directly
             assert(false, "ArrayList: allocation failed");
@@ -820,39 +820,27 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
 }
 
 /// Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the
-/// list is unchanged. Free function with `T: Copy` (D831); `items` cannot borrow `list`.
-pub fn try_extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>) fails AllocError {
+/// list is unchanged (Rust `Vec::extend_from_slice`, fallible).
+pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError {
     let n = items.len();
-    try list.try_reserve(n);
-    /// SAFETY(parts): `try_reserve(n)` ensures `list.ptr[list.count..list.count + n)` is writable and disjoint from borrowed `items`.
+    try self.try_reserve(n);
+    /// SAFETY(parts): `try_reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
     unsafe {
-        memory_core::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
+        memory_core::copy_nonoverlapping(items.as_ptr(), self.ptr.add(self.count), n);
     }
-    list.count = list.count + n;
+    self.count = self.count + n;
     return ok();
 }
 
 /// `try_extend_from_slice`; stops the program when the allocator fails (D830).
-pub fn extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>) {
-    let n = items.len();
-    list.reserve(n);
-    /// SAFETY(parts): `reserve(n)` ensures `list.ptr[list.count..list.count + n)` is writable and disjoint from borrowed `items`.
-    unsafe {
-        memory_core::copy_nonoverlapping(items.as_ptr(), list.ptr.add(list.count), n);
-    }
-    list.count = list.count + n;
-}
-
-/// Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the
-/// list is unchanged. Method form of the free `try_extend_from_slice` (Rust
-/// `Vec::extend_from_slice`, fallible).
-pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError {
-    return try_extend_from_slice<T>(self, items);
-}
-
-/// `try_extend_from_slice`; stops the program when the allocator fails (D830).
 pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>) {
-    extend_from_slice<T>(self, items);
+    let n = items.len();
+    self.reserve(n);
+    /// SAFETY(parts): `reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
+    unsafe {
+        memory_core::copy_nonoverlapping(items.as_ptr(), self.ptr.add(self.count), n);
+    }
+    self.count = self.count + n;
 }
 
 /// Sets the length to `n`: drops the tail when shorter, else appends all-zero elements (a
@@ -977,7 +965,7 @@ pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item
 ): ArrayList<T> fails AllocError {
     var list = ArrayList<T>.using(move allocator);
     try list.try_extend_with(move it, move f);
-    return ok(move list);
+    return ok(list);
 }
 
 /// `try_from_iter_in_with`; stops the program when allocation fails.
@@ -988,7 +976,7 @@ pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T
 ): ArrayList<T> {
     var list = ArrayList<T>.using(move allocator);
     list.extend_with(move it, move f);
-    return move list;
+    return list;
 }
 
 /// Collects all items from `it` mapped through `f` into a heap-backed `ArrayList<T>`, returning
@@ -1043,7 +1031,7 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
             list.alloc.clone()
         );
         list.count = 0;
-        return ok(move frozen);
+        return ok(frozen);
     }
 }
 
@@ -1051,7 +1039,7 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
 pub fn ArrayList<T>.freeze(self: Self): FrozenList<T> {
     match (move self).try_freeze() {
         ok(fl) => {
-            return move fl;
+            return fl;
         },
         err(_) => { // non-fatal: fatal invariant abort handles failure directly
             while (true) {
@@ -1075,13 +1063,13 @@ pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> {
 /// Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and
 /// both are below `len()`.
 pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> {
-    return slice::get_two_mut<T>(self.as_mut_slice(), i, j);
+    return self.as_mut_slice().get_two_mut(i, j);
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
 pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? {
-    return slice::checked_get_two_mut<T>(self.as_mut_slice(), i, j);
+    return self.as_mut_slice().checked_get_two_mut(i, j);
 }
 
 /// Stable sort using `compare(&a, &b)` and the list's allocator, returning `AllocError` on

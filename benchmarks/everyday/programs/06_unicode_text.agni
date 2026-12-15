@@ -1,0 +1,14 @@
+module everyday_06_unicode_text;
+
+import std::io;
+import std::string::unicode;
+
+fn main(): i32 {
+    let decomposed = "cafe\u{0301}";
+    let composed = unicode::nfc(decomposed);
+    let is_c = unicode::is_nfc(&composed);
+    let is_d = unicode::is_nfd(decomposed);
+    let n = composed.len();
+    discard io::println($"nfc_len={n} is_c={is_c} is_d={is_d}");
+    return 0;
+}

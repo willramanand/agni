@@ -342,7 +342,7 @@ pub fn Record.get(self: &Self, idx: usize): StringView? {
 /// Appends a field `text` to the record, failing `.out_of_memory` if allocation fails.
 pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails Error {
     let view = text.view();
-    match collection_array_list::try_extend_from_slice(&mut self.buf, view.bytes()) {
+    match self.buf.try_extend_from_slice(view.bytes()) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -361,26 +361,26 @@ pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails Error 
 /// Appends a field `text` to the record; panics on allocation failure.
 pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T) {
     let view = text.view();
-    collection_array_list::extend_from_slice(&mut self.buf, view.bytes());
+    self.buf.extend_from_slice(view.bytes());
     self.ends.push(self.buf.len());
 }
 
 /// Returns a deep copy of this record.
 pub fn Record.try_clone(self: &Self): Self fails Error {
     var copy = Record.new();
-    match collection_array_list::try_extend_from_slice(&mut copy.buf, self.buf.as_slice()) {
+    match copy.buf.try_extend_from_slice(self.buf.as_slice()) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
         },
     }
-    match collection_array_list::try_extend_from_slice(&mut copy.ends, self.ends.as_slice()) {
+    match copy.ends.try_extend_from_slice(self.ends.as_slice()) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
         },
     }
-    return ok(move copy);
+    return ok(copy);
 }
 
 /// Equality check for `Record` (compares field count and each field's exact string contents).
@@ -469,7 +469,7 @@ pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
     try validate_config(&options);
     var r = Reader<R>.new(move inner);
     r.config = options;
-    return ok(move r);
+    return ok(r);
 }
 
 /// Creates a CSV `Reader` borrowing `src` with `Options.default()`.
@@ -614,7 +614,7 @@ fn append_field_bytes(
     if (bytes.len() > max_field - cur_len) {
         return err(make_err(.string_too_long, line, col, rec_idx, field_idx));
     }
-    match collection_array_list::try_extend_from_slice(&mut out.buf, bytes) {
+    match out.buf.try_extend_from_slice(bytes) {
         ok() => {
             return ok();
         },
@@ -661,18 +661,18 @@ fn Reader.consume_separator(
     }
     let term = next_opt ?? 0;
     if (term == self.config.delimiter) {
-        discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+        try self.consume_byte(rec_bytes, rec_idx, field_idx);
         return ok(true);
     }
     if (term == b'\n') {
-        discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+        try self.consume_byte(rec_bytes, rec_idx, field_idx);
         return ok(false);
     }
     if (term == b'\r') {
-        discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+        try self.consume_byte(rec_bytes, rec_idx, field_idx);
         let lf_opt = try self.peek_byte();
         if ((lf_opt ?? 0) == b'\n') {
-            discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+            try self.consume_byte(rec_bytes, rec_idx, field_idx);
             return ok(false);
         }
         return err(
@@ -704,7 +704,7 @@ fn Reader.read_quoted_field(
     let max_field = self.config.limits.max_string_bytes;
     let max_rec = self.config.max_record_bytes;
     let max_in = self.config.limits.max_input_bytes;
-    discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+    try self.consume_byte(rec_bytes, rec_idx, field_idx);
     var or_bytes: u8 = 0;
 
     while (true) {
@@ -803,12 +803,12 @@ fn Reader.read_quoted_field(
         if ((next_opt ?? 0) != quote) {
             continue;
         }
-        discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+        try self.consume_byte(rec_bytes, rec_idx, field_idx);
 
         let after_q = try self.peek_byte();
         if let aq = after_q {
             if (aq == quote) {
-                discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
+                try self.consume_byte(rec_bytes, rec_idx, field_idx);
                 var q_arr: u8[1] = [quote];
                 or_bytes = or_bytes | quote;
                 try append_field_bytes(
@@ -1091,7 +1091,7 @@ pub fn Reader.read_record(self: &mut Self, out: &mut Record): bool fails Error {
 pub fn Reader.next(self: &mut Self): Record? fails Error {
     var rec = Record.new();
     if (try self.read_record(&mut rec)) {
-        return ok(move rec);
+        return ok(rec);
     }
     return ok(null);
 }
@@ -1214,7 +1214,7 @@ pub fn Writer.with_options(inner: W, config: Options): Self fails Error {
     try validate_config(&config);
     var w = Writer<W>.new(move inner);
     w.config = config;
-    return ok(move w);
+    return ok(w);
 }
 
 /// Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`.
@@ -1269,7 +1269,7 @@ fn Writer.append_bytes(self: &mut Self, bytes: Slice<u8>) fails Error {
             )
         );
     }
-    match collection_array_list::try_extend_from_slice(&mut self.row_buf, bytes) {
+    match self.row_buf.try_extend_from_slice(bytes) {
         ok() => {
             return ok();
         },
@@ -1498,7 +1498,7 @@ pub fn Document.to_string(self: &Self): String fails Error {
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));
@@ -1521,7 +1521,7 @@ pub fn to_string_with(records: Slice<Record>, config: &Options): String fails Er
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));
@@ -1971,7 +1971,7 @@ fn push_signed_i64(out: &mut ArrayList<u8>, value: i64) fails Error {
         at -= 1;
         scratch[at] = b'-';
     }
-    match collection_array_list::try_extend_from_slice(out, (&scratch)[at..24]) {
+    match out.try_extend_from_slice((&scratch)[at..24]) {
         ok() => {
             return ok();
         },
@@ -1993,7 +1993,7 @@ fn push_unsigned_u64(out: &mut ArrayList<u8>, value: u64) fails Error {
             break;
         }
     }
-    match collection_array_list::try_extend_from_slice(out, (&scratch)[at..24]) {
+    match out.try_extend_from_slice((&scratch)[at..24]) {
         ok() => {
             return ok();
         },
@@ -2021,7 +2021,7 @@ pub fn bool.decode_csv_field(cell: StringView): bool fails Error {
 /// Writes `"true"` or `"false"`.
 pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bytes = if (*self) { "true".bytes() } else { "false".bytes() };
-    match collection_array_list::try_extend_from_slice(out, bytes) {
+    match out.try_extend_from_slice(bytes) {
         ok() => {
             return ok();
         },
@@ -2050,7 +2050,7 @@ pub fn i8.decode_csv_field(cell: StringView): i8 fails Error {
 }
 /// Formats an `i8` as decimal text.
 pub fn i8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_signed_i64(out, (*self) as i64);
+    return push_signed_i64(out, (*self));
 }
 
 i16 impl DecodeField, EncodeField;
@@ -2072,7 +2072,7 @@ pub fn i16.decode_csv_field(cell: StringView): i16 fails Error {
 }
 /// Formats an `i16` as decimal text.
 pub fn i16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_signed_i64(out, (*self) as i64);
+    return push_signed_i64(out, (*self));
 }
 
 i32 impl DecodeField, EncodeField;
@@ -2094,7 +2094,7 @@ pub fn i32.decode_csv_field(cell: StringView): i32 fails Error {
 }
 /// Formats an `i32` as decimal text.
 pub fn i32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_signed_i64(out, (*self) as i64);
+    return push_signed_i64(out, (*self));
 }
 
 i64 impl DecodeField, EncodeField;
@@ -2160,7 +2160,7 @@ pub fn u8.decode_csv_field(cell: StringView): u8 fails Error {
 }
 /// Formats a `u8` as decimal text.
 pub fn u8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_unsigned_u64(out, (*self) as u64);
+    return push_unsigned_u64(out, (*self));
 }
 
 u16 impl DecodeField, EncodeField;
@@ -2182,7 +2182,7 @@ pub fn u16.decode_csv_field(cell: StringView): u16 fails Error {
 }
 /// Formats a `u16` as decimal text.
 pub fn u16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_unsigned_u64(out, (*self) as u64);
+    return push_unsigned_u64(out, (*self));
 }
 
 u32 impl DecodeField, EncodeField;
@@ -2204,7 +2204,7 @@ pub fn u32.decode_csv_field(cell: StringView): u32 fails Error {
 }
 /// Formats a `u32` as decimal text.
 pub fn u32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    return push_unsigned_u64(out, (*self) as u64);
+    return push_unsigned_u64(out, (*self));
 }
 
 u64 impl DecodeField, EncodeField;
@@ -2276,7 +2276,7 @@ pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     }
     var buf: u8[32] = [0; 32];
     let n = float::format_f32(*self, (&mut buf)[0..32]);
-    match collection_array_list::try_extend_from_slice(out, (&buf)[0..n]) {
+    match out.try_extend_from_slice((&buf)[0..n]) {
         ok() => {
             return ok();
         },
@@ -2311,7 +2311,7 @@ pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     }
     var buf: u8[32] = [0; 32];
     let n = float::format_f64(*self, (&mut buf)[0..32]);
-    match collection_array_list::try_extend_from_slice(out, (&buf)[0..n]) {
+    match out.try_extend_from_slice((&buf)[0..n]) {
         ok() => {
             return ok();
         },
@@ -2330,7 +2330,7 @@ pub fn std::string::String.default_csv(): String {
 pub fn std::string::String.decode_csv_field(cell: StringView): String fails Error {
     match String.try_from(cell) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -2339,7 +2339,7 @@ pub fn std::string::String.decode_csv_field(cell: StringView): String fails Erro
 }
 /// Appends the UTF-8 bytes of `self` to `out`.
 pub fn std::string::String.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    match collection_array_list::try_extend_from_slice(out, self.view().bytes()) {
+    match out.try_extend_from_slice(self.view().bytes()) {
         ok() => {
             return ok();
         },
@@ -2368,7 +2368,7 @@ pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails Err
         return ok(null);
     }
     let val = try T.decode_csv_field(cell);
-    return ok(move val);
+    return ok(val);
 }
 
 Option<T: EncodeField> impl EncodeField;
@@ -2389,7 +2389,7 @@ fn Reader.build_map_for<T: Decode>(self: &mut Self): ColumnMap? fails Error {
         return ok(null);
     }
     let map = try T.build_csv_column_map(hdr);
-    return ok(move map);
+    return ok(map);
 }
 
 /// Decodes the next CSV row as a typed struct `T`, or returns `null` at EOF.
@@ -2408,7 +2408,7 @@ pub fn Reader.decode_row<T: Decode>(self: &mut Self): T? fails Error {
             row_line,
             self.config.limits.max_number_bytes
         );
-        return ok(move row);
+        return ok(row);
     }
     return ok(null);
 }
@@ -2442,7 +2442,7 @@ pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error {
             }
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Writes the header row for typed struct `T` (honoring `@serial::{Rename, Skip}` and `@csv::Column`).
@@ -2512,7 +2512,7 @@ pub fn encode_with<T: Encode>(rows: Slice<T>, config: &Options): String fails Er
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));

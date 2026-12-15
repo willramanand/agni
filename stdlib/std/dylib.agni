@@ -218,8 +218,8 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 @target::os("macos")
 fn load_bare(bytes: Slice<u8>): Library fails DylibError {
     var lib = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut lib, "/usr/lib/".bytes());
-    collection_array_list::extend_from_slice(&mut lib, bytes);
+    lib.extend_from_slice("/usr/lib/".bytes());
+    lib.extend_from_slice(bytes);
     var message = ArrayList<u8>.new();
     match sys::dylib_open(lib.as_slice(), true, &mut message) {
         ok(handle) => {
@@ -229,10 +229,10 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
         err(_) => {},
     }
     var framework = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut framework, "/System/Library/Frameworks/".bytes());
-    collection_array_list::extend_from_slice(&mut framework, bytes);
-    collection_array_list::extend_from_slice(&mut framework, ".framework/".bytes());
-    collection_array_list::extend_from_slice(&mut framework, bytes);
+    framework.extend_from_slice("/System/Library/Frameworks/".bytes());
+    framework.extend_from_slice(bytes);
+    framework.extend_from_slice(".framework/".bytes());
+    framework.extend_from_slice(bytes);
     return load(framework.as_slice(), true);
 }
 
@@ -290,8 +290,8 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
         cut -= 1;
     }
     var full = ArrayList<u8>.new();
-    collection_array_list::extend_from_slice(&mut full, exe.as_slice()[0..cut]);
-    collection_array_list::extend_from_slice(&mut full, bytes);
+    full.extend_from_slice(exe.as_slice()[0..cut]);
+    full.extend_from_slice(bytes);
     return load(full.as_slice(), true);
 }
 
@@ -304,7 +304,7 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
         return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
     }
     var cname = ArrayList<u8>.new();
-    var copied = match collection_array_list::try_extend_from_slice(&mut cname, bytes) {
+    var copied = match cname.try_extend_from_slice(bytes) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -336,7 +336,7 @@ pub unsafe fn Library.require_abi(self: &Library, symbol: StringView, expected: 
             var e = fail(DylibErrorKind.abi_mismatch, symbol.bytes(), "".bytes());
             e.expected = expected;
             e.found = found;
-            return err(move e);
+            return err(e);
         }
     }
     return ok();

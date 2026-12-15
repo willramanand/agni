@@ -130,9 +130,9 @@ pub fn size(): TermSize? {
 /// @fails IoError if `SetConsoleMode` fails on an active Windows console.
 pub fn enable_virtual_terminal() fails IoError {
     @target::os("windows") {
-        discard try sys::enable_vt_stream(1);
-        discard try sys::enable_vt_stream(2);
-        discard try sys::enable_vt_stream(0);
+        try sys::enable_vt_stream(1);
+        try sys::enable_vt_stream(2);
+        try sys::enable_vt_stream(0);
     }
     return ok();
 }
@@ -196,7 +196,7 @@ fn env_is_force_color(): bool {
         ok(maybe) => {
             if let v = &maybe {
                 let bytes = v.as_bytes();
-                return bytes.len() > 0 && !slice::eq<u8>(bytes, b"0");
+                return bytes.len() > 0 && !bytes.eq(b"0");
             }
             return false;
         },
@@ -211,7 +211,7 @@ fn env_equals(name: StringView, expected: StringView): bool {
     match env::var_os(name) {
         ok(maybe) => {
             if let v = &maybe {
-                return slice::eq<u8>(v.as_bytes(), expected.bytes());
+                return v.as_bytes().eq(expected.bytes());
             }
             return false;
         },

@@ -1,6 +1,6 @@
-# Crux Language Specification v0
+# Agni (Crux) Language Specification v0
 
-Design draft 0.1 — 16 November 2026
+Design draft 0.1 — 16 November 2026 *(renamed from Crux to Agni; historical prose may still say `Crux` / `cruxc` / `crux`, which correspond to `Agni` / `agnic` / `agni` and `agni.toml` / `agni.lock`)*
 
 Crux is a general-purpose native language intended for systems, graphics, games, native applications, and everyday tools. Its priorities are readable syntax, memory and data-race safety in safe code, predictable runtime costs, fast incremental compilation, first-class cross-platform development, and bidirectional C interoperability.
 
@@ -66,6 +66,15 @@ budgets are set in the active engineering roadmap.
 | **F6 Migration** | Breaking changes have a documented migration path and mechanical tool support where automatable. | Migration guide entry (ID, revision, reason, examples, search, rewrite, diagnostic, verification) plus mechanical fix-it when unambiguous. |
 | **F7 Single implementation** | Exactly one compiler implementation exists; shared tables are generated rather than hand-ported. | Single C++ frontend/checker path and generated registries verified. |
 | **F8 Evidence of demand** | Demand is backed by real consumer counts, failing scenario fixtures, or a soundness requirement. | Measured consumer corpus counts, scenario regressions, or soundness proof attached. |
+
+#### Complexity Review Gate Checklist (`AS-21`)
+Before any language, type-system, or core stdlib PR/RFC lands, attach a brief F1–F8 sign-off answering:
+1. **Demand (`F8`):** Real consumer counts, failing fixture, or soundness proof.
+2. **Alternatives (`F1`–`F2`):** Why keeping current rules, composing existing rules, or a library API is insufficient.
+3. **Rule interactions (`F3`):** Effect on ownership, borrowing, async, incremental boundaries (IPR), and local reasoning.
+4. **Runtime & build cost (`F1`, `F4`):** Observable runtime cost and paired A/B compile/borrow measurements (`<=1%` edit, `<=5%` borrow).
+5. **Diagnostics & migration (`F5`–`F6`):** Error/lint codes, fix-its, and migration path.
+6. **Net complexity (`F2`, `F7`):** Single-implementation cost and what existing complexity is removed or frozen in exchange.
 
 ### Systems tenet tags
 
@@ -418,12 +427,12 @@ For overlapping memory, any number of read-only loans or one exclusive loan may 
 ### Field-scoped method receivers (D-C118, GE.2)
 
 - Value-struct methods whose receiver is `self: &T` or `self: &mut T` (excluding `ref struct`, `extern`, destructors, `async fn`, `gen fn`, closures, and sealed built-in methods) track which fields of `self` their bodies read (`&`) or mutate (`mut`).
-- Within the defining module, the compiler infers each such method's minimal receiver view as a monotone fixpoint across same-module `self` calls and narrows same-module calls to borrow only those field paths (`mut` or shared). Calling `world.emit(event)` while another field of `world` (`&mut world.bodies[i]`) is borrowed compiles without workarounds when `World.emit` only touches `self.events`.
+- Within the same package (`L-OWN.8`), the compiler infers each such method's minimal receiver view as a monotone fixpoint across same-package `self` calls (published via a package-internal summary excluded from the external interface fingerprint, see [Inference-Publication Rule](#inference-publication-rule)) and narrows same-package calls to borrow only those field paths (`mut` or shared). Calling `world.emit(event)` while another field of `world` (`&mut world.bodies[i]`) is borrowed compiles without workarounds when `World.emit` only touches `self.events`.
 - `pub fn` methods may publish an explicit field-scoped contract directly on `self`: `pub fn World.step(self: &mut World.{events, &velocities})` or `pub fn World.noop(self: &World.{})`. Inside `&mut T.{...}`, bare `f` / `mut f` permits exclusive access and `&f` permits shared access; `&T.{mut f}` is `E0201`. Nested paths (`a.b`) are permitted on value structs.
 - Every written `.{...}` method body is verified against its declared receiver view (`E0201` on whole-`self` use or access to an unlisted/shared-only field); `ref struct`, `extern`, destructor, `async`, `gen`, closure, and interface-requirement signatures reject `.{...}` (`E0102` / `E0201`).
-- Cross-module callers rely solely on the published `.{...}` contract (defaulting to whole `self` when omitted). `cruxc check --lint` and the editor warn (`W0929`) when a `pub fn` method's written `.{...}` view is strictly wider than its body needs, unless suppressed by an intentionality comment.
+- Cross-package callers rely solely on the published `.{...}` contract (defaulting to whole `self` when omitted). `agnic check --lint` and the editor warn (`W0929`) when a `pub fn` method's written `.{...}` view is strictly wider than its body needs, unless suppressed by an intentionality comment.
 
-Function bodies are checked using signatures, input-origin information and local control flow; callers use the published dependency contract. Loans normally end at their last transitively dependent use, including values that retain references and deferred calls. Eventual closures must participate in the same dependency model. A prototype may conservatively retain loans longer but must advertise the limitation and use an unsupported/conservative-analysis diagnostic for otherwise supported patterns; it may not claim complete v0 borrowing conformance.
+Function bodies are checked using signatures, input-origin information and local control flow; callers use the published dependency contract. Loans normally end at their last transitively dependent use, including values that retain references, closures, and deferred calls. Any conservative analysis limitation must be advertised with an unsupported/conservative-analysis diagnostic (`E0902`) rather than silently weakening safety.
 
 ### Returned borrows and readable dependency contracts
 
@@ -479,7 +488,7 @@ Later `Shared<T>` uses explicit reference counting. Cloning the owner is explici
 
 ## 7. Control flow, optionals, and tagged unions
 
-`if`, `else`, `while`, C-style `for`, `break`, `continue`, and `return` behave conventionally. Conditions require `bool`. A later range `for` is library iteration with a fixed language protocol, not arbitrary syntax expansion. Early prototypes can defer it explicitly.
+`if`, `else`, `while`, C-style `for`, range `for`, `break`, `continue`, and `return` behave conventionally. Conditions require `bool`. Range `for` is library iteration with a fixed language protocol, not arbitrary syntax expansion.
 
 Range `for` (L1, D627-D631): `for (x in a..b) { }` counts `a` up to, not including, `b`; `a..=b` includes `b`. Both bounds have one integer type (a literal bound takes the other bound's type), are evaluated once before the loop, and `x` is an immutable copy of the counter. As the value of a binding, an assignment or a `return`, `a..b` is a `std::ops::Range<T>` and `a..=b` a `std::ops::RangeInclusive<T>` (two public fields `start`, `end`; copyable; no import needed, D628); `for (x in r)` over one counts a copy of `r` exactly like `for (x in r.start..r.end)` and needs an integer `T` (else E0102, D-C268); `for (x in &r)` or a `&Range<T>` value counts a copy the same way. `for (x in xs) { }` over an array `T[N]` or a shared view `Slice<T>` binds `x: &T` to each element in order; the loop holds a shared loan on `xs` for its whole extent, so mutating elements or `xs` in the body is rejected (`E0104` / `E0202`). `for (x in px)` over an exclusive view (`SliceMut<T>`, `&mut T[N]`, or `xs.as_mut_slice()`, L-DX.7) binds `x: &mut T` directly under an exclusive loan (`for (x in &mut xs)` works identically). A container with `as_slice()` / `as_mut_slice()` (`ArrayList<T>`) iterates its view the same way (D-C265). Any other iterable implements `std::iter::Iterator` (`next(self: &mut Self): Self.Item?`, with generic default combinators such as `map`, `filter`, `fold`, `any`, `all`, `find`, and `position`) or has `iter()` / `iter_mut()` returning one: the loop is `while let x = it.next() { }` over the iterable, which `for (x in it)` takes by value (a copyable iterator is copied; a non-copyable one needs `for (x in move it)`, else E0205) and `for (x in &mut it)` borrows. `xs.enumerate()` (L1 slice 6, D627) yields `(usize, Item)` pairs (`for ((i, x) in xs.enumerate())`, `&mut` elements with `(&mut xs).enumerate()`, and a zero-overhead counter loop over arrays / slices / containers with `as_slice()` / `as_mut_slice()`). Any binding destructuring pattern (`(a, b)`, `{ x, y: z }`, nested, `_`, `..`) works in the `for` head (`for ((k, v) in pairs)`). Anything else is E0102. There is no index form (`for (i, x in xs)` is E0003, D-C203). Labels, `break` and `continue` work as on C-style `for`. `while let PATTERN = value { }` (D-C221) re-tests `value` before each iteration and takes the same name or pattern forms as `if let` (including tuple and struct patterns), without `else`. A C-style `for` that only counts (`var i = a; i < b` or `i <= b`; `i += 1`; the body assigns neither `i` nor `b`'s root local; the range form would keep `i`'s type) draws lint warning W0920 (`cruxc check --lint`, the editor) suggesting `for (i in a..b)` (D-C219, D-C266); warnings never change the exit code.
 
@@ -1048,7 +1057,8 @@ reflect struct Transform {
     pub scale: Vec3;
 }
 
-inline fn square(value: f32): f32 {
+@codegen::inline
+fn square(value: f32): f32 {
     return value * value;
 }
 ```
@@ -1059,11 +1069,11 @@ Compile-time `const fn` evaluates ordinary checked code in constant contexts. It
 
 Compiler-supported derivation uses ordinary interface default bodies and `const for` field/variant iteration (below); there are no arbitrary user macros or syntax rewrites, and native layout and runtime type IDs are not durable file formats. Serialization defines an explicit schema/versioning contract (`std::json` or domain codecs).
 
-`inline` and `noinline` are optimization requests, not alternate execution semantics. There is no mandatory force-inline feature initially. Cross-module inlining may invalidate caller caches when an implementation changes; ordinary non-inlined callers depend on published interface hashes. Expensive whole-program optimization and LTO are opt-in.
+`@codegen::inline` and `@codegen::noinline` (replacing the removed `inline` function keyword, `L7.12`) are optimization requests, not alternate execution semantics. There is no mandatory force-inline feature initially. Cross-module inlining may invalidate caller caches when an implementation changes; ordinary non-inlined callers depend on published interface hashes. Expensive whole-program optimization and LTO are opt-in.
 
-`inline` asks the optimizer to consider substituting a function's body at a call site instead of making an ordinary call. It is unrelated to header inclusion, multiple-definition permission, syntax macros, or whether a function is visible to another module. Those language/linkage rules remain independent.
+`@codegen::inline` asks the optimizer to consider substituting a function's body at a call site instead of making an ordinary call. It is unrelated to header inclusion, multiple-definition permission, syntax macros, or whether a function is visible to another module. Those language/linkage rules remain independent.
 
-The compiler may inline ordinary functions without an annotation. It may decline an `inline` request, especially in development builds prioritizing compilation speed and debugging. `noinline` expresses the opposite preference; neither spelling establishes a correctness guarantee. There is no force-inline feature.
+The compiler may inline ordinary functions without an annotation. It may decline an `@codegen::inline` request, especially in development builds prioritizing compilation speed and debugging. `@codegen::noinline` expresses the opposite preference; neither spelling establishes a correctness guarantee. There is no force-inline feature.
 
 Within a module, the backend can already inspect function bodies. Across modules, the compiler can make selected typed bodies/IR available through explicit optimization metadata; this does not require source headers. Body availability and inlining are separate choices. A declaration alone, including a plain imported C function signature, does not supply an inlineable implementation. If a caller actually depends on another module's body for inlining or specialization, that body hash becomes a build-cache dependency and changing it may rebuild affected callers. Unrelated non-inlined callers retain the normal interface-only dependency behavior. Cross-module optimization is not a reason to parse every dependency's source on every edit.
 
@@ -1912,7 +1922,7 @@ Deferred: hosted custom entry and no-CRT hosted executables; 32-bit and Cortex-M
 
 ## 17. Compiler architecture and build performance
 
-The standalone compiler is `cruxc`; the everyday project tool is `crux`. The compiler owns parsing, source/module identity, type/ownership checking, lowering, LLVM generation, semantic/incremental caches and structured diagnostics from explicitly resolved inputs. It remains usable without a manifest or registry. It must not acquire packages, resolve registry versions or execute native recipes. The project tool owns the package graph, acquisition, lockfiles, build scheduling, native preparation and package/native artifact caches. It passes explicit source/module mappings, target/options/output paths and native link inputs to the compiler/linker through a documented, versioned interface. Shared frontend/checker services remain reusable; dispatch must not duplicate semantic checking or weaken read-only/network rules. Both executables ship together. Final linking may be compiler-driven from explicit inputs or a dedicated step.
+The standalone compiler is `agnic` (historically `cruxc`); the everyday project tool is `agni` (historically `crux`). The compiler owns parsing, source/module identity, type/ownership checking, lowering, LLVM generation, semantic/incremental caches and structured diagnostics from explicitly resolved inputs. It remains usable without a manifest or registry. It must not acquire packages, resolve registry versions or execute native recipes. The project tool owns the package graph, acquisition, lockfiles, build scheduling, native preparation and package/native artifact caches. It passes explicit source/module mappings, target/options/output paths and native link inputs to the compiler/linker through a documented, versioned interface. Shared frontend/checker services remain reusable; dispatch must not duplicate semantic checking or weaken read-only/network rules. Both executables ship together. Final linking may be compiler-driven from explicit inputs or a dedicated step.
 
 Use a frontend-owned typed representation and explicit ownership/cleanup IR before lowering to LLVM. The safety model must not be encoded only in LLVM metadata. Keep source mapping through generated checks, cleanup, and async transformations.
 
@@ -1989,7 +1999,7 @@ validated Mach-O debugging until macOS execution.
 
 ### Tools, source names and commands
 
-New sources use `.agni`; declarations use `crux.toml`, and resolved state uses `crux.lock`. `crux` is the provisional project/package/build command, with no separate package-manager brand. `cruxc` is the standalone compiler. Compiler argument spellings are documented from the actual implementation; source `check`, `build` and `run` remain usable directly without hidden project preparation. Object/LLVM-IR emission and additional flags become available only when implemented and reported by capabilities.
+New sources use `.agni`; declarations use `agni.toml` (legacy alias `crux.toml`), and resolved state uses `agni.lock` (legacy alias `crux.lock`). `agni` is the provisional project/package/build command, with no separate package-manager brand. `cruxc` is the standalone compiler. Compiler argument spellings are documented from the actual implementation; source `check`, `build` and `run` remain usable directly without hidden project preparation. Object/LLVM-IR emission and additional flags become available only when implemented and reported by capabilities.
 
 Intended everyday commands, implemented by stage:
 
@@ -2423,6 +2433,6 @@ toolchain. See [the report format](architecture/feature-inventory.md).
 | M5 | `atomics` | stable | All profiles | Atomics and shared globals |
 | M5 | `threads`, `thread_scopes` | stable | windows-x64, linux-x64 | Native threads and scopes |
 | M6 | `async_functions`, `async_await` | limited | All profiles | Async functions and local tasks. Values marked @task::not_across_await (such as lock guards) cannot be held across await. (E0923) Pinned values and active task slots cannot be moved or overwritten. (E0211) |
-| M6 | `generators` | experimental | All profiles | Generators using gen fn and yield. A borrow into a generator frame cannot remain live across yield. (E0209) Generic gen fn declarations are unavailable. (E0901) |
+| M6 | `generators` | removed | All profiles | Generators using gen fn and yield. Generators (`gen fn` / `yield`) were removed; implement `std::iter::Iterator` with `type Item = ...;` instead. (E0901) |
 | M7 | `simd` | stable | All profiles | SIMD operations |
 <!-- END generated feature inventory -->

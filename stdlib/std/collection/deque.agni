@@ -81,14 +81,14 @@ pub fn Deque.using(allocator: AllocRef): Self {
 pub fn Deque.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var dq = Deque<T>.using(move allocator);
     try dq.try_reserve(cap);
-    return ok(move dq);
+    return ok(dq);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails (D830).
 pub fn Deque.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var dq = Deque<T>.using(move allocator);
     dq.reserve(cap);
-    return move dq;
+    return dq;
 }
 
 /// An empty queue on the global heap with room for at least `cap` elements pre-allocated.
@@ -539,7 +539,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
         /// SAFETY(raw-rw): `!is_wrapped` so `p[h .. h + n)` is contiguous initialized `T` exclusively borrowed from `self`.
         unsafe {
             let whole = SliceMut.from_raw_parts_mut(self, p.add(h), n);
-            let cut = slice::split_at_mut<T>(move whole, n);
+            let cut = (move whole).split_at_mut(n);
             return DequeSlicesMut<T> { first: move cut.left, second: move cut.right };
         }
     }
@@ -547,8 +547,8 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
     /// SAFETY(parts): `second_len < h` when wrapped, so `split_at_mut` yields disjoint `[h..r)` and `[0..second_len)` slices.
     unsafe {
         let whole = SliceMut.from_raw_parts_mut(self, p, r);
-        let c1 = slice::split_at_mut<T>(move whole, h);
-        let c2 = slice::split_at_mut<T>(move c1.left, second_len);
+        let c1 = (move whole).split_at_mut(h);
+        let c2 = (move c1.left).split_at_mut(second_len);
         return DequeSlicesMut<T> { first: move c1.right, second: move c2.left };
     }
 }
@@ -647,7 +647,7 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
         self.room = 0;
         return ok();
     }
-    discard self.make_contiguous();
+    self.make_contiguous();
     let new_lay = try block_layout<T>(self.count);
     let raw = try self.alloc.alloc(new_lay);
     var new_ptr = dangling<T>();
@@ -738,9 +738,9 @@ pub fn DequeIterMut.next(self: &mut Self): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = slice::split_first_mut<T>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     self.rest = move s.rest;
-    return move s.first;
+    return s.first;
 }
 
 /// The previous writable element reference from back to front, or `null` at the end.
@@ -748,9 +748,9 @@ pub fn DequeIterMut.next_back(self: &mut Self): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = slice::split_last_mut<T>(move self.rest);
+    let s = (move self.rest).split_last_mut();
     self.rest = move s.rest;
-    return move s.last;
+    return s.last;
 }
 
 /// Iterator over writable element references from front to back (`for (x in dq.iter_mut())`).

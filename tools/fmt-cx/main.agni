@@ -198,20 +198,20 @@ fn too_large(): StringView {
 
 fn add(tool: &mut Tool, path: &Path, explicit: bool) {
     let start = tool.names.len();
-    collection::extend_from_slice(&mut tool.names, path.as_bytes());
+    tool.names.extend_from_slice(path.as_bytes());
     // Dedup key + write target: the symlink-resolved path. A path that does not resolve (missing)
     // keeps its logical name; `run_files` reports it as not a file.
     let key_start = tool.keys.len();
     var resolved = false;
     match fs::canonical(path) {
         ok(real) => {
-            collection::extend_from_slice(&mut tool.keys, real.as_bytes());
+            tool.keys.extend_from_slice(real.as_bytes());
             resolved = true;
         },
         err(e) => {},
     }
     if (!resolved) {
-        collection::extend_from_slice(&mut tool.keys, path.as_bytes());
+        tool.keys.extend_from_slice(path.as_bytes());
     }
     tool.entries.push(
         Entry {
@@ -242,12 +242,12 @@ fn hidden_or_unowned(name: StringView): bool {
 
 /// `bytes` spells exactly `text`.
 fn is(bytes: Slice<u8>, text: StringView): bool {
-    return slice::eq<u8>(bytes, text.bytes());
+    return bytes.eq(text.bytes());
 }
 
 /// `a` and `b` spell the same text (no `==` on StringView yet: ROADMAP L1 carry).
 fn same(a: StringView, b: StringView): bool {
-    return slice::eq<u8>(a.bytes(), b.bytes());
+    return a.bytes().eq(b.bytes());
 }
 
 /// The flags that take the next argument as their value.
@@ -301,7 +301,7 @@ fn walk(tool: &mut Tool, dir: &Path): void fails Stop {
     var i: usize = 0;
     while (i < entries.len()) {
         starts.push(buf.len());
-        collection::extend_from_slice(&mut buf, entries[i].name.as_bytes());
+        buf.extend_from_slice(entries[i].name.as_bytes());
         ends.push(buf.len());
         order.push(i);
         i += 1;
@@ -337,7 +337,8 @@ fn response_file(tool: &mut Tool, list: Slice<u8>): void fails Stop {
     let body = bytes.as_slice()[bom(bytes.as_slice())..bytes.len()];
     // C++ checks each line for a NUL byte, then for UTF-8, before using any path.
     var nul_line: usize = 0;
-    if let at = slice::find<u8>(body, 0) {
+    let zero_byte: u8 = 0;
+    if let at = body.find(&zero_byte) {
         nul_line = line_at(body, at);
     }
     match utf8::view(body) {
@@ -673,11 +674,11 @@ fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
         return ok(tool.fixed_options);
     }
     if let dir = file.parent() {
-        if (tool.cached && slice::eq<u8>(tool.cache_dir.as_slice(), dir.as_bytes())) {
+        if (tool.cached && tool.cache_dir.as_slice().eq(dir.as_bytes())) {
             return ok(tool.cache_options);
         }
         tool.cache_dir.clear();
-        collection::extend_from_slice(&mut tool.cache_dir, dir.as_bytes());
+        tool.cache_dir.extend_from_slice(dir.as_bytes());
         tool.cached = true;
         tool.cache_options = writer::defaults();
         var at = dir.to_path();
@@ -763,7 +764,7 @@ fn run_stdin(
     try format_one(data.as_slice(), options, path.as_bytes(), p, f, c);
     let formatted = f.out.as_slice()[0..f.len];
     if (tool.check) {
-        if (slice::eq<u8>(formatted, data.as_slice())) {
+        if (formatted.eq(data.as_slice())) {
             return ok(0);
         }
         let n = shown(path.as_bytes());
@@ -801,8 +802,7 @@ fn run_files(
     while (k < order.len()) {
         let keep = order[k];
         var m = k + 1;
-        while (m < order.len() && slice::eq<u8>(
-            tool.keys.as_slice()[starts[order[m]]..ends[order[m]]],
+        while (m < order.len() && tool.keys.as_slice()[starts[order[m]]..ends[order[m]]].eq(
             tool.keys.as_slice()[starts[keep]..ends[keep]]
         )) {
             let dup = order[m];
@@ -848,17 +848,17 @@ fn run_files(
             }
             try format_one(data.as_slice(), options, path.as_bytes(), p, f, c);
             let formatted = f.out.as_slice()[0..f.len];
-            let is_changed = !slice::eq<u8>(formatted, data.as_slice());
+            let is_changed = !formatted.eq(data.as_slice());
             tool.entries[i].changed = is_changed;
             changed = changed || is_changed;
             if (!tool.check) {
                 let in_start = tool.ins.len();
-                collection::extend_from_slice(&mut tool.ins, data.as_slice());
+                tool.ins.extend_from_slice(data.as_slice());
                 tool.entries[i].in_start = in_start;
                 tool.entries[i].in_end = tool.ins.len();
                 if (is_changed) {
                     let start = tool.outs.len();
-                    collection::extend_from_slice(&mut tool.outs, formatted);
+                    tool.outs.extend_from_slice(formatted);
                     tool.entries[i].out_start = start;
                     tool.entries[i].out_end = tool.outs.len();
                 }
@@ -876,8 +876,7 @@ fn run_files(
                     tool.names.as_slice()[e.name_start..e.name_end]
                 ).to_path();
                 let same_bytes = match fs::read_file(&path) {
-                    ok(now) => slice::eq<u8>(
-                        now.as_slice(),
+                    ok(now) => now.as_slice().eq(
                         tool.ins.as_slice()[e.in_start..e.in_end]
                     ),
                     err(x) => false,

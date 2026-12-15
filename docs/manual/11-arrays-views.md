@@ -406,8 +406,13 @@ invisible, so writes would be lost), and closures cannot take one (`E0124`). Pas
 
 `params` is a keyword only right before a parameter name, so `fn f(params: i32)` still names a
 parameter `params`. Generic elements work too: `fn first<T: Copy>(fallback: T, params xs: Slice<T>): T`
-binds `T` from the packed arguments. Editors show the whole `params xs: Slice<T>` in hover and
-signature help, and every argument from its position on highlights it.
+binds `T` from the packed arguments (an empty call with no other source for `T` requires an explicit
+type argument). For heterogeneous borrowed interface slices such as `std::sql`'s
+`params args: Slice<&SqlEncode>`, each trailing argument coerces to the interface view on the stack
+with zero heap allocation, non-`Copy` temporaries drop in LIFO order after the call (or stay live in
+an `async` operation frame across `await`), and the packed view cannot escape the call (`E0204`).
+Editors show the whole `params xs: Slice<T>` in hover and signature help, and every argument from its
+position on highlights it.
 
 ## Swapping
 

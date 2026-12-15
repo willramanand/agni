@@ -1,0 +1,37 @@
+module everyday_08_json_build_emit;
+
+import std::io;
+import std::json;
+
+fn roundtrip_json(): usize fails json::Error {
+    let compact = try json::to_compact_string(fn(w: &mut json::Writer) fails json::Error {
+        try w.begin_object();
+        try w.key("ok");
+        try w.boolean(true);
+        try w.key("nums");
+        try w.begin_array();
+        try w.int(1);
+        try w.int(2);
+        try w.int(3);
+        try w.end_array();
+        try w.key("tag");
+        try w.string("agni");
+        try w.end_object();
+        return ok();
+    });
+    let reparsed = try json::parse(compact.view());
+    let has_tag: usize = if let _t = reparsed.root().get("tag").as_str() { 1 } else { 0 };
+    return ok(compact.len() * 10 + has_tag);
+}
+
+fn main(): i32 {
+    match roundtrip_json() {
+        ok(score) => {
+            discard io::println($"json_rt={score}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

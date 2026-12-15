@@ -81,7 +81,7 @@ fn publish_default_keys(k0: u64, k1: u64): (u64, u64) {
     while (true) {
         match DEFAULT_KEY_STATE.compare_exchange_weak_explicit(0, 1, .acq_rel, .acquire) {
             ok(old) => {
-                discard old;
+                old;
                 DEFAULT_K0.store_explicit(k0, .relaxed);
                 DEFAULT_K1.store_explicit(k1, .relaxed);
                 DEFAULT_KEY_STATE.store_explicit(2, .release);
@@ -203,9 +203,9 @@ pub fn Map<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
     var out = Map<K, V>.with_alloc_and_seed(self.alloc.clone(), self.k0, self.k1);
     out.reserve(self.count);
     for (kv in self.iter()) {
-        discard out.insert(kv.key.clone(), kv.value.clone());
+        out.insert(kv.key.clone(), kv.value.clone());
     }
-    return move out;
+    return out;
 }
 
 /// The most entries `room` slots hold before a rebuild (7/8 load factor).
@@ -335,7 +335,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
             m.alloc.clone()
         );
         m.clear_without_drop();
-        return ok(move fm);
+        return ok(fm);
     }
 }
 
@@ -343,7 +343,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
 pub fn Map.freeze(self: Self): FrozenMap<K, V> {
     match (move self).try_freeze() {
         ok(fm) => {
-            return move fm;
+            return fm;
         },
         err(_) => { // non-fatal: fatal invariant abort handles failure directly
             while (true) {
@@ -357,14 +357,14 @@ pub fn Map.freeze(self: Self): FrozenMap<K, V> {
 pub fn Map.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var m = Map<K, V>.using(move allocator);
     try m.try_reserve(cap);
-    return ok(move m);
+    return ok(m);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails (D830).
 pub fn Map.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var m = Map<K, V>.using(move allocator);
     m.reserve(cap);
-    return move m;
+    return m;
 }
 
 /// An empty map on the global heap pre-sized for at least `cap` entries without rebuilding.
@@ -787,7 +787,7 @@ fn Map.take_slot(self: &mut Self, i: usize): KeyValue<K, V> {
 /// Removes `key`; returns its value, or `null` when absent. The stored key is dropped.
 pub fn Map.remove(self: &mut Self, key: &K): V? {
     if let entry = self.remove_entry(key) {
-        return move entry.value;
+        return entry.value;
     }
     return null;
 }
@@ -854,7 +854,7 @@ pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValu
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
 pub fn Map<K: Text, V>.remove_str<ref Q: Text>(self: &mut Self, key: Q): V? {
     if let entry = self.remove_entry_str<Q>(move key) {
-        return move entry.value;
+        return entry.value;
     }
     return null;
 }
@@ -1169,7 +1169,7 @@ pub fn Entry.remove(self: &mut Self): V? {
     let entry = self.map.take_slot(at);
     let kv = move entry;
     self.wanted = move kv.key;
-    return move kv.value;
+    return kv.value;
 }
 
 /// The entries in `iter` order with writable values, borrowing the map:
@@ -1237,8 +1237,8 @@ fn MapIterMut.advance(self: &Self): usize? {
 /// disjoint part of the map's loan and items of different calls may live at once.
 pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots {
     if let j = self.advance() {
-        let cut = slice::split_at_mut<KeyValue<K, V>>(move self.slots, j);
-        let s = slice::split_first_mut<KeyValue<K, V>>(move cut.right);
+        let cut = (move self.slots).split_at_mut(j);
+        let s = (move cut.right).split_first_mut();
         self.slots = move s.rest;
         self.at = self.at + j + 1;
         return kv_parts<K, V>(move s.first);
@@ -1256,7 +1256,7 @@ type MapValuesMut.Item = &mut V;
 /// The next writable value, or `null` at the end.
 pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
     if let kv = self.inner.next() {
-        return move kv.value;
+        return kv.value;
     }
     return null;
 }

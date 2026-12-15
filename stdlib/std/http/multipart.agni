@@ -108,7 +108,7 @@ fn unquote_param_value(raw: Slice<u8>, allow_ws: bool, only_quote_escape: bool):
         }
         match String.from_utf8(move out) {
             ok(s) => {
-                return ok(move s);
+                return ok(s);
             },
             err(_) => {
                 return err(
@@ -139,7 +139,7 @@ fn unquote_param_value(raw: Slice<u8>, allow_ws: bool, only_quote_escape: bool):
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(HttpError.with_detail(.invalid_request, "non-UTF-8 parameter value"));
@@ -255,7 +255,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
     }
 
     if let b_str = move boundary_out {
-        return ok(move b_str);
+        return ok(b_str);
     }
     return err(
         HttpError.with_detail(.invalid_request, "missing multipart boundary parameter")
@@ -374,9 +374,9 @@ pub fn sanitize_filename(raw: StringView): String {
     if (is_windows_reserved_stem(cb[0..stem_end])) {
         var out = String.from("_");
         out.push_str(clean_str.view());
-        return move out;
+        return out;
     }
-    return move clean_str;
+    return clean_str;
 }
 
 /// Resource limits protecting the streaming `multipart/form-data` parser.
@@ -608,10 +608,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
 
     while (self.phase == .preamble) {
         let avail = self.buf.len() - self.pos;
-        if (self.preamble_bytes == 0 && avail >= d_len && slice::starts_with(
-            self.buf.as_slice()[self.pos..self.buf.len()],
-            self.dash_boundary.as_slice()
-        )) {
+        if (self.preamble_bytes == 0 && avail >= d_len && self.buf.as_slice()[self.pos..self.buf.len()].starts_with(self.dash_boundary.as_slice())) {
             match self.match_boundary_suffix(self.pos + d_len) {
                 .next_part { end_pos } => {
                     self.pos = end_pos;
@@ -624,7 +621,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                     return ok();
                 },
                 .need_more => {
-                    discard try self.fill_more();
+                    try self.fill_more();
                     continue;
                 },
                 .truncated => {
@@ -667,7 +664,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                     return ok();
                 },
                 .need_more => {
-                    discard try self.fill_more();
+                    try self.fill_more();
                     continue;
                 },
                 .truncated => {
@@ -701,7 +698,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
             self.pos += drop_n;
             self.preamble_bytes += drop_n;
         }
-        discard try self.fill_more();
+        try self.fill_more();
     }
     return ok();
 }
@@ -730,10 +727,7 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
                         )
                     );
                 }
-                slice::copy_from(
-                    out[0..take],
-                    self.buf.as_slice()[self.pos..(self.pos + take)]
-                );
+                out[0..take].copy_from(self.buf.as_slice()[self.pos..(self.pos + take)]);
                 self.pos += take;
                 self.total_bytes += take;
                 return ok(take);
@@ -757,7 +751,7 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
                     );
                 },
                 .need_more => {
-                    discard try self.fill_more();
+                    try self.fill_more();
                     continue;
                 },
                 .not_a_boundary => {
@@ -801,16 +795,13 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
                     )
                 );
             }
-            slice::copy_from(
-                out[0..take],
-                self.buf.as_slice()[self.pos..(self.pos + take)]
-            );
+            out[0..take].copy_from(self.buf.as_slice()[self.pos..(self.pos + take)]);
             self.pos += take;
             self.total_bytes += take;
             return ok(take);
         }
 
-        discard try self.fill_more();
+        try self.fill_more();
     }
 }
 
@@ -1042,7 +1033,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
         }
         line_start = i;
     }
-    return ok(move headers);
+    return ok(headers);
 }
 
 /// Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window.
@@ -1160,7 +1151,7 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
         ok(pair) => move pair,
         err(e) => {
             self.state.phase = .failed;
-            return err(move e);
+            return err(e);
         },
     };
     var san_opt: String? = null;
@@ -1270,7 +1261,7 @@ pub fn MultipartPart.read_to_bytes(self: &mut Self, max_bytes: usize): ArrayList
         }
         out.extend_from_slice((&tmp)[0..n]);
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Reads the entire part body as a validated UTF-8 `String`, enforcing `min(max_bytes, limits.max_field_bytes)`.
@@ -1280,7 +1271,7 @@ pub fn MultipartPart.read_to_string(self: &mut Self, max_bytes: usize): String f
     let bytes = try self.read_to_bytes(max_bytes);
     match String.from_utf8(move bytes) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(

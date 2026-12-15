@@ -224,7 +224,7 @@ pub fn Style.strikethrough(self: Self): Self {
 
 /// Returns a cleared `Style` (`Style.new()`).
 pub fn Style.reset(self: Self): Self {
-    discard self;
+    self;
     return Style.new();
 }
 
@@ -364,7 +364,7 @@ pub fn Style.prefix_to(self: &Self, dst: SliceMut<u8>): usize? {
     if (n > dst.len()) {
         return null;
     }
-    slice::copy_from(dst[0..n], tmp[0..n]);
+    dst[0..n].copy_from(tmp[0..n]);
     return n;
 }
 
@@ -403,8 +403,8 @@ pub fn Style.write_styled<ref W: Write>(self: &Self, w: &mut W, text: StringView
         let total = prefix_len + bytes.len() + reset.len();
         if (total <= INLINE_WRITE_CAP) {
             let dst: SliceMut<u8> = &mut stack;
-            slice::copy_from(dst[prefix_len..prefix_len + bytes.len()], bytes);
-            slice::copy_from(dst[prefix_len + bytes.len()..total], reset);
+            dst[prefix_len..prefix_len + bytes.len()].copy_from(bytes);
+            dst[prefix_len + bytes.len()..total].copy_from(reset);
             return write_all(w, stack[0..total]);
         }
     }
@@ -467,12 +467,12 @@ pub fn StyledText.to_string(self: &Self): String {
     let prefix_len = encode_prefix_unchecked(&self.style, &mut prefix);
     let reset = ansi::RESET.bytes();
     var out = ArrayList<u8>.with_capacity(prefix_len + bytes.len() + reset.len());
-    collection_array_list::extend_from_slice(&mut out, prefix[0..prefix_len]);
-    collection_array_list::extend_from_slice(&mut out, bytes);
-    collection_array_list::extend_from_slice(&mut out, reset);
+    out.extend_from_slice(prefix[0..prefix_len]);
+    out.extend_from_slice(bytes);
+    out.extend_from_slice(reset);
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         // Safe to ignore: wrapping valid UTF-8 with ASCII SGR sequences preserves UTF-8.
         err(_) => {

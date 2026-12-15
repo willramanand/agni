@@ -67,7 +67,7 @@ class MockReleaseState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.base_url = ""
-        self.latest_tag = "v0.4.1"
+        self.latest_tag = "v0.5.0"
         self.repo = "willramanand/agni"
         self.tags: dict[str, dict] = {}
         self.downloads: dict[str, bytes] = {}
@@ -153,7 +153,7 @@ class UpgradeTests(unittest.TestCase):
         self.agni_exe = self.bin_dir / f"agni{EXE}"
         self.agnic_exe = self.bin_dir / f"agnic{EXE}"
         shutil.copy2(AGNI_BIN, self.agni_exe)
-        self.agnic_exe.write_bytes(b"old-agnic-0.4.1")
+        self.agnic_exe.write_bytes(b"old-agnic-0.5.0")
         (self.stdlib_dir / "std" / "old_only.agni").write_text("module std::old_only;\n", encoding="utf-8")
 
         self.slug, self.ext = host_platform_slug()
@@ -215,13 +215,13 @@ class UpgradeTests(unittest.TestCase):
         archive = build_archive(
             {
                 f"bin/agni{EXE}": self.orig_agni_bytes,
-                f"bin/agnic{EXE}": b"agnic-0.4.1",
+                f"bin/agnic{EXE}": b"agnic-0.5.0",
             },
             self.ext,
         )
-        self._register_release("v0.4.1", archive)
+        self._register_release("v0.5.0", archive)
         with self.state.lock:
-            self.state.latest_tag = "v0.4.1"
+            self.state.latest_tag = "v0.5.0"
 
         res_same = self._run_agni("upgrade", "--check", "--api-url", self.state.base_url, "--format", "json")
         self.assertEqual(res_same.returncode, 0, res_same.stderr)
@@ -230,19 +230,19 @@ class UpgradeTests(unittest.TestCase):
         self.assertTrue(payload["upgrade"]["check_only"])
         self.assertFalse(payload["upgrade"]["update_available"])
         self.assertFalse(payload["upgrade"]["upgraded"])
-        self.assertEqual(payload["upgrade"]["current_version"], "0.4.1")
-        self.assertEqual(payload["upgrade"]["target_version"], "0.4.1")
+        self.assertEqual(payload["upgrade"]["current_version"], "0.5.0")
+        self.assertEqual(payload["upgrade"]["target_version"], "0.5.0")
 
-        # Now publish v0.5.0 as latest and verify --check reports update available without modifying install
-        self._register_release("v0.5.0", archive)
+        # Now publish v0.6.0 as latest and verify --check reports update available without modifying install
+        self._register_release("v0.6.0", archive)
         with self.state.lock:
-            self.state.latest_tag = "v0.5.0"
+            self.state.latest_tag = "v0.6.0"
 
         res_new = self._run_agni("upgrade", "--check", "--api-url", self.state.base_url)
         self.assertEqual(res_new.returncode, 0, res_new.stderr)
-        self.assertIn("0.4.1 -> 0.5.0", res_new.stdout)
+        self.assertIn("0.5.0 -> 0.6.0", res_new.stdout)
         # Ensure nothing was downloaded or modified during --check
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.4.1")
+        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
         with self.state.lock:
             self.assertFalse(any(p.startswith("/download/") for p in self.state.requests))
 
@@ -256,12 +256,12 @@ class UpgradeTests(unittest.TestCase):
             self.ext,
         )
         asset_name = self._register_release(
-            "v0.5.0",
+            "v0.6.0",
             archive,
-            sums_override=f"{'0' * 64}  agni-0.5.0-{self.slug}{self.ext}\n",
+            sums_override=f"{'0' * 64}  agni-0.6.0-{self.slug}{self.ext}\n",
         )
         with self.state.lock:
-            self.state.latest_tag = "v0.5.0"
+            self.state.latest_tag = "v0.6.0"
 
         res = self._run_agni("upgrade", "--api-url", self.state.base_url)
         self.assertNotEqual(res.returncode, 0)
@@ -270,14 +270,14 @@ class UpgradeTests(unittest.TestCase):
 
         # Original files must remain completely intact
         self.assertEqual(self.agni_exe.read_bytes(), self.orig_agni_bytes)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.4.1")
+        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
         self.assertTrue((self.stdlib_dir / "std" / "old_only.agni").is_file())
         self.assertFalse((self.stdlib_dir / "std" / "new.agni").exists())
 
     def test_staged_self_upgrade_and_old_cleanup(self) -> None:
         upgraded_marker = b"UPGRADE_TEST_MARKER_050"
         upgraded_agni = self.orig_agni_bytes + upgraded_marker
-        upgraded_agnic = b"upgraded-agnic-0.5.0"
+        upgraded_agnic = b"upgraded-agnic-0.6.0"
         archive = build_archive(
             {
                 f"bin/agni{EXE}": upgraded_agni,
@@ -286,13 +286,13 @@ class UpgradeTests(unittest.TestCase):
             },
             self.ext,
         )
-        self._register_release("v0.5.0", archive, use_redirect=True)
+        self._register_release("v0.6.0", archive, use_redirect=True)
         with self.state.lock:
-            self.state.latest_tag = "v0.5.0"
+            self.state.latest_tag = "v0.6.0"
 
         res = self._run_agni("upgrade", "--api-url", self.state.base_url)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("0.4.1 to 0.5.0", res.stdout)
+        self.assertIn("0.5.0 to 0.6.0", res.stdout)
 
         # Verify binaries and stdlib were replaced atomically
         self.assertTrue(self.agni_exe.read_bytes().endswith(upgraded_marker))
@@ -306,7 +306,7 @@ class UpgradeTests(unittest.TestCase):
         # Running the upgraded binary cleans up *.old files on startup
         ver_res = self._run_agni("--version")
         self.assertEqual(ver_res.returncode, 0, ver_res.stderr)
-        self.assertIn("0.4.1-prototype", ver_res.stdout)
+        self.assertIn("0.5.0-prototype", ver_res.stdout)
         if os.name == "nt":
             self.assertFalse((self.bin_dir / "agni.exe.old").exists())
 
@@ -314,40 +314,40 @@ class UpgradeTests(unittest.TestCase):
         archive = build_archive(
             {
                 f"bin/agni{EXE}": self.orig_agni_bytes,
-                f"bin/agnic{EXE}": b"reinstalled-0.4.1",
+                f"bin/agnic{EXE}": b"reinstalled-0.5.0",
                 "stdlib/std/core.agni": b"module std::core;\n",
             },
             self.ext,
         )
         with self.state.lock:
             self.state.repo = "custom/agni-fork"
-        self._register_release("v0.4.1", archive)
+        self._register_release("v0.5.0", archive)
 
         # Without --force, same version skips upgrade
         skip_res = self._run_agni(
             "self-update",
             "--version",
-            "0.4.1",
+            "0.5.0",
             "--repo",
             "custom/agni-fork",
             env_extra={"AGNI_UPGRADE_API_URL": self.state.base_url},
         )
         self.assertEqual(skip_res.returncode, 0, skip_res.stderr)
         self.assertIn("already up to date", skip_res.stdout)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.4.1")
+        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
 
         # With --force, reinstalls same version via AGNI_UPGRADE_API_URL
         force_res = self._run_agni(
             "self-update",
             "--version",
-            "v0.4.1",
+            "v0.5.0",
             "--force",
             "--repo",
             "custom/agni-fork",
             env_extra={"AGNI_UPGRADE_API_URL": self.state.base_url},
         )
         self.assertEqual(force_res.returncode, 0, force_res.stderr)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"reinstalled-0.4.1")
+        self.assertEqual(self.agnic_exe.read_bytes(), b"reinstalled-0.5.0")
         self.assertTrue((self.stdlib_dir / "std" / "core.agni").is_file())
 
 

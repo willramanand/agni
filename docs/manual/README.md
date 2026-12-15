@@ -1,6 +1,6 @@
-# The Crux Programmer's Manual
+# The Agni Programmer's Manual
 
-A guide to Crux for C, C++ and Rust programmers. It covers what the prototype compiler (`cruxc`) accepts today;
+A guide to Agni (formerly Crux) for C, C++ and Rust programmers. It covers what the compiler (`agnic` / `agni`) accepts today;
 the language spec (`docs/Crux_Language_Spec.md`) stays the authority on edge rules.
 
 Every `crux` code block in these chapters is compiled and run by the manual doc-test harness.
@@ -8,10 +8,12 @@ Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offl
 
 ## Chapters
 
+### Introductory Core (Everyday Agni)
+
 | # | Chapter | Status |
 |---|---|---|
 | 01 | [Tour](01-tour.md) | written |
-| 02 | [Toolchain: `cruxc`, `crux` projects, `crux fmt`](02-toolchain.md) | written |
+| 02 | [Toolchain: `agnic`, `agni` projects, `agni fmt`](02-toolchain.md) | written |
 | 03 | [Types and numeric checks](03-types.md) | written |
 | 04 | [Structs and methods](04-structs-methods.md) | written |
 | 05 | [Ownership and moves](05-ownership.md) | written |
@@ -20,25 +22,30 @@ Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offl
 | 08 | [Optionals, enums and `match`](08-optionals-enums.md) | written |
 | 09 | [Errors: `fails` and `try`](09-errors.md) | written |
 | 10 | [Modules, `pub` and imports](10-modules.md) | written |
-| 11 | [Arrays and views](11-arrays-views.md) | written |
-| 12 | [Targets and `@target`](12-targets.md) | written |
+| 11 | [Arrays, views, and `params` variadics](11-arrays-views.md) | written |
 | 13 | [Reading diagnostics](13-diagnostics.md) (error code index) | written |
-| 14 | [Unsafe and raw memory](14-unsafe-raw-memory.md) | written |
-| 15 | [Interior mutability: `InteriorMut`, `Cell`](15-interior-mutability.md) | written |
 | 16 | [Operators on your own types (`std::ops`)](16-operators.md) | written |
-| 17 | [C interop: `extern C` / `export C`](17-c-interop.md) | started (R6a.1) |
 | 18 | [Functions as values: `fn(A): R` and closures](18-closures.md) | started (R4d d2) |
 | 19 | [Collections: `ArrayList`, hashing](19-collections.md) | started (R5.4c, R5.10a) |
 | 20 | [Input, output and exit: `std::io`, `std::process`](20-io.md) | started (R6a.2a) |
 | 21 | [OS and files: `std::env`, `std::path`, `std::fs`](21-os-files.md) | written (R6a.5) |
+| 29 | [Formatting text: `$".."` holes and `std::fmt`](29-formatting.md) | started (R5.9b) |
+
+### Advanced Reference (Systems, Concurrency, Interop & Metaprogramming)
+
+| # | Chapter | Status |
+|---|---|---|
+| 12 | [Targets and `@target`](12-targets.md) | written |
+| 14 | [Unsafe and raw memory](14-unsafe-raw-memory.md) | written |
+| 15 | [Interior mutability: `InteriorMut`, `Cell`](15-interior-mutability.md) | written |
+| 17 | [C interop: `extern C` / `export C`](17-c-interop.md) | started (R6a.1) |
 | 22 | [Atomics and statics: `std::atomic`, `static`](22-atomics.md) | written (H4.5) |
 | 23 | [Threads: `std::thread`](23-threads.md) | started (R8.1) |
 | 24 | [SIMD: `Simd<T, N>`](24-simd.md) | started (H7.3) |
 | 25 | [Native interop: COM, `BSTR`, binding overlays](25-native-interop.md) | written (H9.6) |
-| 26 | [Async: `std::task`, `async fn`, `await`](26-async.md) | started (R9) |
+| 26 | [Async: `std::task`, `async fn`, `await`, `pin`](26-async.md) | started (R9) |
 | 27 | [User annotations and `const for`](27-annotations.md) | written (UA) |
 | 28 | [Networking, cryptography, and compression](28-net-crypto-compress.md) | written (NC) |
-| 29 | [Formatting text: `$".."` holes and `std::fmt`](29-formatting.md) | started (R5.9b) |
 
 ## "Which one" tables (D-C222)
 

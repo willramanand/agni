@@ -62,7 +62,7 @@ pub fn BinaryHeap.from_list(list: ArrayList<T>): Self {
         i -= 1;
         heap.sift_down_range(i, n);
     }
-    return move heap;
+    return heap;
 }
 
 /// The number of elements.
@@ -187,7 +187,7 @@ pub fn BinaryHeap.pop(self: &mut Self): T? {
     if (n > 1) {
         self.sift_down_range(0, n);
     }
-    return move item;
+    return item;
 }
 
 /// Pushes `value` if empty (returning `null`), otherwise removes the greatest element, puts
@@ -202,7 +202,7 @@ pub fn BinaryHeap.replace_top(self: &mut Self, value: T): T? {
     if (n > 1) {
         self.sift_down_range(0, n);
     }
-    return move old;
+    return old;
 }
 
 /// Conceptually pushes `value` then pops and returns the greatest element without allocating:
@@ -211,17 +211,17 @@ pub fn BinaryHeap.replace_top(self: &mut Self, value: T): T? {
 pub fn BinaryHeap.push_pop(self: &mut Self, value: T): T {
     if let top = self.peek() {
         if (!(&value < top)) {
-            return move value;
+            return value;
         }
     } else {
-        return move value;
+        return value;
     }
     let old = memory_core::replace(&mut self.data[0], move value);
     let n = self.data.len();
     if (n > 1) {
         self.sift_down_range(0, n);
     }
-    return move old;
+    return old;
 }
 
 /// Drops all elements; keeps allocated capacity.
@@ -237,7 +237,7 @@ pub fn BinaryHeap.shrink_to_fit(self: &mut Self) {
 /// Consumes the heap and returns its underlying `ArrayList<T>` in arbitrary order (O(1)).
 pub fn BinaryHeap.into_list(self: Self): ArrayList<T> {
     let h = move self;
-    return move h.data;
+    return h.data;
 }
 
 /// Consumes the heap and sorts its elements in ascending order in place (heapsort, O(n log n),
@@ -247,10 +247,10 @@ pub fn BinaryHeap.into_sorted_list(self: Self): ArrayList<T> {
     var end = h.data.len();
     while (end > 1) {
         end -= 1;
-        slice::swap(h.data.as_mut_slice(), 0, end);
+        h.data.as_mut_slice().swap(0, end);
         h.sift_down_range(0, end);
     }
-    return move h.data;
+    return h.data;
 }
 
 /// Iterator over shared element references in arbitrary heap order (`for (x in heap.iter())`).

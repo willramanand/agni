@@ -283,7 +283,7 @@ fn main(): i32 {{
     assert(narrow_bad == null, "checked_to_u8 overflow returns null");
 
     var arr: i32[3] = [10, 20, 30];
-    if let pair = slice::checked_get_two_mut(&mut arr, 0, 2) {{
+    if let pair = (&mut arr[..]).checked_get_two_mut(0, 2) {{
         *pair.first = 11;
         *pair.second = 33;
     }} else {{
@@ -340,11 +340,11 @@ fn main(): i32 {{
         err(_) => {{ assert(false, "write_file fixture failed"); }},
     }}
     match fs::read_file("{sample_file}") {{
-        ok(bytes) => {{ assert(slice::eq<u8>(bytes.as_slice(), "abc".bytes()), "read_file default heap"); }},
+        ok(bytes) => {{ assert(bytes.as_slice().eq("abc".bytes()), "read_file default heap"); }},
         err(_) => {{ assert(false, "read_file default heap failed"); }},
     }}
     match fs::read_file_in("{sample_file}", AllocRef.heap()) {{
-        ok(bytes) => {{ assert(slice::eq<u8>(bytes.as_slice(), "abc".bytes()), "read_file_in arena"); }},
+        ok(bytes) => {{ assert(bytes.as_slice().eq("abc".bytes()), "read_file_in arena"); }},
         err(_) => {{ assert(false, "read_file_in arena failed"); }},
     }}
 
@@ -398,27 +398,27 @@ fn main(): i32 {{
     var b64_to_long = String.new();
     base64::encode_to(&mut b64_to_long, &b64_long);
     let b64_exp_long = base64::encode(&b64_long);
-    assert(slice::eq<u8>(b64_to_long.view().bytes(), b64_exp_long.view().bytes()), "base64::encode_to >48B parity");
+    assert(b64_to_long.view().bytes().eq(b64_exp_long.view().bytes()), "base64::encode_to >48B parity");
 
     var b64_np = String.new();
     base64::encode_nopad_to(&mut b64_np, "f".bytes());
-    assert(slice::eq<u8>(b64_np.view().bytes(), "Zg".bytes()), "base64::encode_nopad_to");
+    assert(b64_np.view().bytes().eq("Zg".bytes()), "base64::encode_nopad_to");
 
     var b64_u = String.new();
     base64::encode_url_to(&mut b64_u, "f".bytes());
-    assert(slice::eq<u8>(b64_u.view().bytes(), "Zg==".bytes()), "base64::encode_url_to");
+    assert(b64_u.view().bytes().eq("Zg==".bytes()), "base64::encode_url_to");
 
     var b64_unp = String.new();
     base64::encode_url_nopad_to(&mut b64_unp, &b64_long);
     let b64_unp_exp = base64::encode_url_nopad(&b64_long);
-    assert(slice::eq<u8>(b64_unp.view().bytes(), b64_unp_exp.view().bytes()), "base64::encode_url_nopad_to >48B parity");
+    assert(b64_unp.view().bytes().eq(b64_unp_exp.view().bytes()), "base64::encode_url_nopad_to >48B parity");
 
     var pem_out = String.new();
     match pem::encode_to(&mut pem_out, "TEST", &b64_long) {{
         ok() => {{
             match pem::encode("TEST", &b64_long) {{
                 ok(pem_exp) => {{
-                    assert(slice::eq<u8>(pem_out.view().bytes(), pem_exp.view().bytes()), "pem::encode_to >48B parity");
+                    assert(pem_out.view().bytes().eq(pem_exp.view().bytes()), "pem::encode_to >48B parity");
                 }},
                 err(_) => {{ assert(false, "pem::encode failed"); }},
             }}
@@ -445,7 +445,7 @@ fn main(): i32 {{
             let xbytes = (move xml_bw).into_bytes();
             match xmlw::to_string(xml_evs.as_slice()) {{
                 ok(expected) => {{
-                    assert(slice::eq<u8>(xbytes.as_slice(), expected.view().bytes()), "xml::writer::write_to");
+                    assert(xbytes.as_slice().eq(expected.view().bytes()), "xml::writer::write_to");
                 }},
                 err(_) => {{ assert(false, "xml::writer::to_string failed"); }},
             }}

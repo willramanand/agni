@@ -107,7 +107,6 @@ constexpr std::array<Entry, 34> table = {{
     // (Parser::attach_builtins refuses it, E0901).
     {"layout", "gpu", CStruct, Argument::Choice, gpu_rules, "c struct", CStruct},
     {"layout", "vec", GpuField, Argument::None, {}, "fields of a @layout::gpu c struct", GpuField},
-    {"layout", "cb_element", CStruct, Argument::None, {}, "c struct", 0},
     // R6a.7 slice 4 (D-C241): an `extern C let / var` defined in a DLL; Windows reads it
     // through the import table (`__imp_name`), other targets ignore it.
     {"link", "dllimport", Static, Argument::None, {}, "extern C let / var", Static},

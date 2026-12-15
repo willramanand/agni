@@ -1,0 +1,42 @@
+module everyday_12_result_combinators;
+
+import std::io;
+
+enum StepErr {
+    negative,
+    too_large,
+}
+
+struct Tracker {
+    cleanups: i32;
+}
+
+fn run_step(t: &mut Tracker, x: i32): i32 fails StepErr {
+    defer {
+        t.cleanups += 1;
+    }
+    if (x < 0) {
+        return err(.negative);
+    }
+    if (x > 100) {
+        return err(.too_large);
+    }
+    return ok(x * 3);
+}
+
+fn main(): i32 {
+    var tracker = Tracker { cleanups: 0 };
+    var sum: i32 = 0;
+    let inputs: i32[4] = [10, -2, 200, 15];
+    var i: usize = 0;
+    while (i < inputs.len()) {
+        match run_step(&mut tracker, inputs[i]) {
+            ok(v) => { sum += v; },
+            err(_e) => {},
+        }
+        i += 1;
+    }
+    let cleanups = tracker.cleanups;
+    discard io::println($"sum={sum} cleanups={cleanups}");
+    return 0;
+}

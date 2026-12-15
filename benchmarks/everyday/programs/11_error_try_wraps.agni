@@ -1,0 +1,50 @@
+module everyday_11_error_try_wraps;
+
+import std::io;
+
+enum ParseErr {
+    empty,
+    overflow,
+}
+
+enum ConfigErr {
+    missing_key,
+    bad_value wraps ParseErr,
+}
+
+fn parse_port(v: i32): i32 fails ParseErr {
+    if (v <= 0) {
+        return err(.empty);
+    }
+    if (v > 65535) {
+        return err(.overflow);
+    }
+    return ok(v);
+}
+
+fn load_port(raw: i32): i32 fails ConfigErr {
+    if (raw == -1) {
+        return err(.missing_key);
+    }
+    let p = try parse_port(raw);
+    return ok(p);
+}
+
+fn main(): i32 {
+    let a = match load_port(8080) {
+        ok(p) => p,
+        err(_e) => -1,
+    };
+    let b = match load_port(70000) {
+        ok(p) => p,
+        err(e) => match e {
+            .missing_key => 1,
+            .bad_value { cause } => match cause {
+                .empty => 2,
+                .overflow => 3,
+            },
+        },
+    };
+    discard io::println($"port={a} err_code={b}");
+    return 0;
+}

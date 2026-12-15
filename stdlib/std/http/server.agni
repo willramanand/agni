@@ -13,7 +13,7 @@ module std::http::server;
 import std::atomic as atomic;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
-import std::collection::deque::Deque;
+
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::DoneHook;
@@ -536,7 +536,7 @@ fn BridgeUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize 
                 if (take > buf.len()) {
                     take = buf.len();
                 }
-                slice::copy_from(buf[0..take], st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]);
+                buf[0..take].copy_from(st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]);
                 st.rx_pos += take;
                 if (st.rx_pos >= st.rx.len()) {
                     st.rx.clear();
@@ -561,7 +561,7 @@ fn BridgeUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize 
         }
         if (need_wait) {
             if let rem = self.ctx.remaining() {
-                discard b.rx_cv.wait_timeout(&mut g, rem);
+                b.rx_cv.wait_timeout(&mut g, rem);
             } else {
                 b.rx_cv.wait(&mut g);
             }
@@ -780,7 +780,7 @@ fn h2_conn_pop_rx(
                 if (max_wait_len > 0 && take > max_wait_len) {
                     take = max_wait_len;
                 }
-                slice::copy_from(out[0..take], slot.rx.as_slice()[slot.rx_pos..(slot.rx_pos + take)]);
+                out[0..take].copy_from(slot.rx.as_slice()[slot.rx_pos..(slot.rx_pos + take)]);
                 h2_slot_consume_rx(slot, take);
                 (*conn_p).core.consume_recv(stream_id, take);
                 if ((*conn_p).core.wants_write()) {
@@ -873,7 +873,7 @@ fn h2_conn_release_stream(h2: &H2ConnHandle, stream_id: i32) {
                 }
                 need_rst = !sl.rx_eof && !sl.rx_reset && !sl.upgraded;
             }
-            discard (*conn_p).streams.swap_remove(idx);
+            (*conn_p).streams.swap_remove(idx);
             if (need_rst) {
                 // Defer RST_STREAM(NO_ERROR) until outbound response HEADERS/DATA finish draining so
                 // nghttp2 does not emit RST_STREAM ahead of final response HEADERS (e.g. Extended CONNECT 403).
@@ -1179,7 +1179,7 @@ pub fn AsyncWebSocket.set_max_send_buffer_bytes(self: &mut Self, max_bytes: usiz
 pub fn AsyncWebSocket.with_max_send_buffer_bytes(self: Self, max_bytes: usize): Self {
     var next = move self;
     next.set_max_send_buffer_bytes(max_bytes);
-    return move next;
+    return next;
 }
 
 /// Returns the configured outbound send buffer cap in bytes (`0` means unbounded).
@@ -1403,7 +1403,7 @@ pub async fn AsyncWebSocket.flush_tx(self: &mut Self) fails WsError {
             if (!is_cancel) {
                 self.failed = true;
             }
-            return err(move e);
+            return err(e);
         }
         if (do_close) {
             self.close_sent = true;
@@ -1596,7 +1596,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
             err(e) => {
                 self.failed = true;
                 self.mark_tx_closed();
-                return err(move e);
+                return err(e);
             },
         };
         if let ev = move ev_opt {
@@ -1665,7 +1665,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                 if (self.is_in_fragment()) {
                     self.abort_fragment();
                 }
-                return err(move e);
+                return err(e);
             },
         }
         if (step == 0) {
@@ -1989,10 +1989,7 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
         if (take > budget) {
             return err(HttpError.of(.body_too_large));
         }
-        slice::copy_from(
-            buf[0..take],
-            self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]
-        );
+        buf[0..take].copy_from(self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]);
         self.buf_pos += take;
         self.total_read += take;
         if (self.buf_pos >= total_buf) {
@@ -2035,7 +2032,7 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                         }
                         if (n == 0) {
                             if let fe = (*core).finish_eof() {
-                                return err(move fe);
+                                return err(fe);
                             }
                             self.eof = true;
                             return ok(0);
@@ -2174,7 +2171,7 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                                 }
                                 if (n == 0) {
                                     if let fe = (*core).finish_eof() {
-                                        return err(move fe);
+                                        return err(fe);
                                     }
                                     break;
                                 }
@@ -2291,10 +2288,7 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
         if (take > budget) {
             return err(HttpError.of(.body_too_large));
         }
-        slice::copy_from(
-            buf[0..take],
-            self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]
-        );
+        buf[0..take].copy_from(self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]);
         self.buf_pos += take;
         self.total_read += take;
         if (self.buf_pos >= total_buf) {
@@ -2334,7 +2328,7 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                         }
                         if (n == 0) {
                             if let fe = (*core).finish_eof() {
-                                return err(move fe);
+                                return err(fe);
                             }
                             self.eof = true;
                             return ok(0);
@@ -2525,13 +2519,13 @@ pub async fn Exchange.read_body_async(self: &mut Self): ArrayList<u8> fails Http
     self.body.mark_read();
     var out = ArrayList<u8>.new();
     out.extend_from_slice(self.req.body_buf.as_slice());
-    return ok(move out);
+    return ok(out);
 }
 
 /// Acquires an `AsyncBodyReader` streaming decoded body chunks asynchronously within `max_body_bytes`.
 ///
 /// @fails Returns `HttpError` if a stream was already acquired.
-pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError from self {
+pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError {
     let limit = self.body.limit;
     return self.async_body_with_limit(limit);
 }
@@ -2539,7 +2533,7 @@ pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError fro
 /// Acquires an `AsyncBodyReader` enforcing `max_bytes`.
 ///
 /// @fails Returns `HttpError` if a stream was already acquired.
-pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError from self {
+pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError {
     if (self.body.streaming) {
         return err(HttpError.with_detail(.protocol, "async body already acquired for this request"));
     }
@@ -2822,7 +2816,7 @@ pub fn SyncHandler.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handle
 pub fn SyncHandler.with_limits(self: Self, limits: ServerLimits): Self {
     var next = move self;
     next.server_limits = limits;
-    return move next;
+    return next;
 }
 
 /// Registers a diagnostic transport event callback on `self`.
@@ -2887,7 +2881,7 @@ pub fn Server.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F)
 pub fn Server.with_limits(self: Self, limits: ServerLimits): Self {
     var next = move self;
     next.server_limits = limits;
-    return move next;
+    return next;
 }
 
 /// Returns the configured `ServerLimits`.
@@ -3167,7 +3161,7 @@ async fn run_handler_in_slab<H: AsyncHandler>(
         }
         discard move guard;
         if let r = move resp_out {
-            return move r;
+            return r;
         }
         return Response.text(500, "");
     }
@@ -3235,7 +3229,7 @@ fn ScopedExecOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outpu
             self.scope_hook = null;
             self.ctx_hook = null;
             let prev_taken = memory::replace(&mut prev, task::Scope.none());
-            discard memory::replace(&mut (*cx).scope, move prev_taken);
+            memory::replace(&mut (*cx).scope, move prev_taken);
             if let bh = &self.busy_hook {
                 (*bh).busy_since_us.get().store_explicit(0, .release);
             }
@@ -3273,7 +3267,7 @@ fn ScopedExecOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outpu
                         self.scope_hook = null;
                         self.ctx_hook = null;
                         let prev_taken = memory::replace(&mut prev, task::Scope.none());
-                        discard memory::replace(&mut (*cx).scope, move prev_taken);
+                        memory::replace(&mut (*cx).scope, move prev_taken);
                         if let bh = &self.busy_hook {
                             (*bh).busy_since_us.get().store_explicit(0, .release);
                         }
@@ -3283,7 +3277,7 @@ fn ScopedExecOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outpu
                 }
             }
             let prev_taken = memory::replace(&mut prev, task::Scope.none());
-            discard memory::replace(&mut (*cx).scope, move prev_taken);
+            memory::replace(&mut (*cx).scope, move prev_taken);
             if let bh = &self.busy_hook {
                 (*bh).busy_since_us.get().store_explicit(0, .release);
             }
@@ -3414,7 +3408,7 @@ fn append_h1_response_head(
     is_upgrade: bool
 ) {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code as u64);
+    push_u64_dec(dst, status.code);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
@@ -3524,7 +3518,7 @@ fn poll_chunk_next(p: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): Chun
 
 fn take_upgrade_callback(body: ResponseBody): TransferUpgradeCallback? {
     return match move body {
-        .upgrade { on_upgrade } => move on_upgrade,
+        .upgrade { on_upgrade } => on_upgrade,
         _ => null,
     };
 }
@@ -3587,10 +3581,10 @@ async fn pool_run_waking<T: Transfer, F: FnOnce(): T + Transfer>(
         {
             var g = res_slot.get().lock();
             if let v = memory::replace(g.get_mut(), null) {
-                return move v;
+                return v;
             }
         }
-        discard await n.notified();
+        await n.notified();
     }
 }
 
@@ -4168,10 +4162,10 @@ async fn h2_stream_task<H: AsyncHandler>(
                 discard h2_conn_write_data(&h2_local, stream_id, tail.as_slice(), true);
                 break;
             }
-            discard await tx_notify.notified();
+            await tx_notify.notified();
         }
         while (!worker_done_flag.get().load_explicit(.acquire)) {
-        discard await tx_notify.notified();
+        await tx_notify.notified();
     }
     discard move worker_op;
         rx_stop_w.get().store_explicit(true, .release);
@@ -4354,7 +4348,7 @@ fn h2_head_event_into_request(
 
 fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringView): h2_core::H2SessionCore? {
     match h2_core::H2SessionCore.server(cfg) {
-        ok(c) => { return move c; },
+        ok(c) => { return c; },
         err(he) => {
             emit_async_event(h, .protocol_error, peer, he.description(), 400);
             return null;
@@ -4364,7 +4358,7 @@ fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringVi
 
 fn h2_try_parse_uri(target: StringView, h2: &H2ConnHandle, stream_id: i32): Uri? {
     match Uri.parse(target) {
-        ok(u) => { return move u; },
+        ok(u) => { return u; },
         err(ue) => {
             let bad = error_response_for_http(&ue);
             discard h2_conn_submit_response(h2, stream_id, bad.status.code, &bad.headers, bad.body_bytes(), true);
@@ -4562,7 +4556,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
             if let ev_sid = spawn_sids.pop() {
                 if let req = spawn_reqs.pop() {
                     let req_ctx = req_base_ctx.clone();
-                    discard await stream_tasks.spawn(
+                    await stream_tasks.spawn(
                         boxed(
                             h2_stream_task(
                                 app.clone(),
@@ -4608,7 +4602,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 emit_async_event(h, .write_error, peer_str.view(), we.description(), 0);
                 break;
             }
-            discard h2_flush_pending_rst(&h2);
+            h2_flush_pending_rst(&h2);
             continue;
         }
 
@@ -4694,9 +4688,9 @@ async fn serve_h2_wire<H: AsyncHandler>(
                     }
                     continue;
                 }
-                discard await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
+                await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
             } else {
-                discard await conn_n.notified();
+                await conn_n.notified();
             }
         } else if let dl = wake_dl {
             let now = Instant.now();
@@ -4747,7 +4741,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
 
     discard move done_hook;
     conn_cancel_src.cancel();
-    discard await (move stream_tasks).close();
+    await (move stream_tasks).close();
     await wire_local.close_graceful();
     return 0;
 }
@@ -5003,7 +4997,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 emit_async_event(h, .protocol_error, peer, he.description(), 400);
                 let problem = error_response_for_http(&he);
                 if let w = &mut wire_slot {
-                    discard await write_h1_response(w, move problem, false, false, &pool, &rw, limits.write_timeout);
+                    await write_h1_response(w, move problem, false, false, &pool, &rw, limits.write_timeout);
                 }
                 await close_wire_opt(&mut wire_slot);
                 return null;
@@ -5028,7 +5022,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                         emit_async_event(h, .header_timeout, peer, "request head not complete within header_timeout", 408);
                         let p408 = error_response_for_http(&HttpError.with_detail(.timeout, "header timeout"));
                         if let w = &mut wire_slot {
-                            discard await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
+                            await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
                         }
                         await close_wire_opt(&mut wire_slot);
                         return null;
@@ -5051,7 +5045,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                         emit_async_event(h, .header_timeout, peer, "request head timed out", 408);
                         let p408 = error_response_for_http(&HttpError.with_detail(.timeout, "header timeout"));
                         if let w = &mut wire_slot {
-                            discard await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
+                            await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
                         }
                     } else {
                         emit_async_event(h, .idle_timeout, peer, "idle keep-alive timeout", 0);
@@ -5682,7 +5676,7 @@ fn make_tls_accept_op(
 fn tls_res_to_wire(res: Result<async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>, TlsError>): Result<H1Wire, TlsError> {
     match move res {
         ok(tls_s) => { return ok(H1Wire.tls { s: move tls_s }); },
-        err(te) => { return err(move te); },
+        err(te) => { return err(te); },
     }
 }
 
@@ -5707,7 +5701,7 @@ async fn accept_tls_wire_op(
         ok(op) => { tls_op_opt = move op; },
         err(te) => {
             discard move done_hook;
-            return err(move te);
+            return err(te);
         },
     }
     let tls_op = if let o = move tls_op_opt { move o } else {
@@ -5819,7 +5813,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     };
     if (is_h2) {
         emit_async_event(h, .conn_opened, peer.view(), "h2", 0);
-        discard await boxed(
+        await boxed(
             serve_h2_wire(sc.app.clone(), move wire, peer.view(), sc.ctx.clone(), is_secure, sc.pool.clone(), sc.reactor_waker.clone(), move slab, move bh, sc.wait_sync_h2_body)
         );
         emit_async_event(h, .conn_closed, peer.view(), "", 0);
@@ -5900,7 +5894,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
     while (!aid.is_empty()) {
         if let ic = aid.pop() {
             if let sg = dsl.pop() {
-                discard await conns.spawn(
+                await conns.spawn(
                     boxed(handle_idle_connection(ctrl.clone(), reg.clone(), move ic, move sg, slab.clone()))
                 );
             }
@@ -5918,7 +5912,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
         }
         while (!batch.is_empty()) {
             if let nc = batch.pop() {
-                discard await conns.spawn(
+                await conns.spawn(
                     boxed(drive_accepted_connection(ctrl.clone(), reg.clone(), move nc, slab.clone()))
                 );
             }
@@ -5955,14 +5949,14 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
                     }
                 }
             }
-            discard await task::select(sc.notify.notified(), timer::sleep(Duration.from_millis(rem_ms)));
+            await task::select(sc.notify.notified(), timer::sleep(Duration.from_millis(rem_ms)));
         } else {
-            discard await sc.notify.notified();
+            await sc.notify.notified();
         }
     }
 
     discard move done_hook;
-    discard await (move conns).close();
+    await (move conns).close();
     return 0;
 }
 
@@ -6051,7 +6045,7 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                     match old.handed_off.compare_exchange_weak_explicit(false, true, .acq_rel, .relaxed) {
                         ok(_) => {
                             old.accept_active.store_explicit(false, .release);
-                            discard reg.get().active_spawns.fetch_add_wrapping(1);
+                            reg.get().active_spawns.fetch_add_wrapping(1);
                             // Steal detached Transfer-safe NewConns & IdleH1Conns from stalled shard!
                             var stolen_new = ArrayList<NewConn>.new();
                             {
@@ -6198,7 +6192,7 @@ fn Drain.wait_drained(self: &Self, timeout: Duration): bool {
             return false;
         }
         let rem = timeout - elapsed;
-        discard state.drained.wait_timeout(&mut guard, rem);
+        state.drained.wait_timeout(&mut guard, rem);
     }
     return true;
 }
@@ -6377,7 +6371,7 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
             signal_all_shards(&reg, Instant.now());
             reg.get().all_stopped.store_explicit(true, .release);
             reg.get().park.get().wake();
-            discard (move wd_thread).join();
+            (move wd_thread).join();
             join_all_shard_threads(&reg);
             return false;
         },
@@ -6484,7 +6478,7 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     let all_drained = drain.wait_drained(drain_timeout);
     reg.get().all_stopped.store_explicit(true, .release);
     reg.get().park.get().wake();
-    discard (move wd_thread).join();
+    (move wd_thread).join();
 
     if (all_drained) {
         join_all_shard_threads(&reg);
@@ -6528,7 +6522,7 @@ fn join_all_shard_threads<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared
     }
     while (!handles.is_empty()) {
         if let th = handles.pop() {
-            discard (move th).join();
+            (move th).join();
         }
     }
 }
@@ -6558,7 +6552,7 @@ async fn single_h2_wire_task<H: AsyncHandler + Share + Transfer>(
     slab: LocalCell<RequestOpSlab>
 ): u8 {
     emit_async_event(app_cl.get(), .conn_opened, p_str.view(), "h2", 0);
-    discard await boxed(
+    await boxed(
         serve_h2_wire(app_cl.clone(), move wire, p_str.view(), move cctx, is_secure, move pool, move rw, move slab, null, true)
     );
     emit_async_event(app_cl.get(), .conn_closed, p_str.view(), "", 0);
@@ -6680,7 +6674,7 @@ pub fn serve_async<H: AsyncHandler + Share + Transfer>(
     listener: &TcpListener,
     ctx: &Context
 ) {
-    discard serve_async_with_drain(handler, listener, ctx, Duration.from_secs(10));
+    serve_async_with_drain(handler, listener, ctx, Duration.from_secs(10));
 }
 
 /// Runs an async-native sharded HTTPS (ALPN `h2` / `http/1.1`) server until `ctx` completes,
@@ -6709,7 +6703,7 @@ pub fn serve_async_tls<H: AsyncHandler + Share + Transfer>(
     tls_ctx: &AtomicShared<ServerContext>,
     ctx: &Context
 ) {
-    discard serve_async_tls_with_drain(handler, listener, tls_ctx, ctx, Duration.from_secs(10));
+    serve_async_tls_with_drain(handler, listener, tls_ctx, ctx, Duration.from_secs(10));
 }
 
 /// Runs an async-native sharded HTTPS server reading fresh TLS contexts from `tls_holder`.
@@ -6777,7 +6771,7 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
         err(te) => {
             let norm = normalize_tls_handshake_error(move te);
             emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-            return err(move norm);
+            return err(norm);
         },
     };
     var tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
@@ -6788,7 +6782,7 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
                 err(te) => {
                     let norm = normalize_tls_handshake_error(move te);
                     emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-                    return err(move norm);
+                    return err(norm);
                 },
             }
         },
@@ -6797,7 +6791,7 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
                 TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) }
             );
             emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-            return err(move norm);
+            return err(norm);
         },
     }
     let tls_s = if let ts = move tls_opt { move ts } else {
@@ -6825,7 +6819,7 @@ pub fn serve<H: ExchangeHandler + Share + Transfer>(
     listener: &TcpListener,
     ctx: &Context
 ) {
-    discard serve_with_drain(server, listener, ctx, Duration.from_secs(10));
+    serve_with_drain(server, listener, ctx, Duration.from_secs(10));
 }
 
 /// Runs a concurrent sharded HTTPS (ALPN `h2` / `http/1.1`) server until `ctx` completes,
@@ -6855,7 +6849,7 @@ pub fn serve_tls<H: ExchangeHandler + Share + Transfer>(
     tls_ctx: &AtomicShared<ServerContext>,
     ctx: &Context
 ) {
-    discard serve_tls_with_drain(server, listener, tls_ctx, ctx, Duration.from_secs(10));
+    serve_tls_with_drain(server, listener, tls_ctx, ctx, Duration.from_secs(10));
 }
 
 /// Runs a concurrent sharded HTTPS server reading fresh TLS contexts from `tls_holder`.
@@ -6974,7 +6968,7 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
         err(te) => {
             let norm = normalize_tls_handshake_error(move te);
             emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-            return err(move norm);
+            return err(norm);
         },
     };
     var tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
@@ -6985,7 +6979,7 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
                 err(te) => {
                     let norm = normalize_tls_handshake_error(move te);
                     emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-                    return err(move norm);
+                    return err(norm);
                 },
             }
         },
@@ -6994,7 +6988,7 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
                 TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) }
             );
             emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
-            return err(move norm);
+            return err(norm);
         },
     }
     let tls_s = if let ts = move tls_opt { move ts } else {

@@ -15,7 +15,7 @@ fn main(): i32 {
     var image: u32[8] = [1, 2, 3, 4, 5, 6, 7, 8];
     let tint: u32 = 0;
     {
-        let halves = slice::split_at_mut<u32>(&mut image, 4);   // free fn, ref struct, no tuple destructure
+        let halves = (&mut image[..]).split_at_mut(4);
         // E0901: closure can't borrow a noncopyable ref struct -> explicit move chain
         thread::scope(fn [move halves](s: &thread::Scope) {
             let left = move halves.left;

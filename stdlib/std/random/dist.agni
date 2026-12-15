@@ -90,7 +90,7 @@ pub fn shuffle<R: Rng, T>(rng: &mut R, items: SliceMut<T>) {
     while (i > 0) {
         let j = below<R>(rng, (i + 1) as u64) as usize;
         if (i != j) {
-            slice::swap<T>(items, i, j);
+            items.swap(i, j);
         }
         i = i - 1;
     }

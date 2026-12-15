@@ -24,7 +24,7 @@ fn main(): i32 {
     while (i < COUNT) {
         var j: usize = i + 1;
         while (j < COUNT) {
-            let pair = slice::get_two_mut<Body>(&mut bodies, i, j);
+            let pair = (&mut bodies[..]).get_two_mut(i, j);
             resolve(pair.first, pair.second);
             j += 1;
         }

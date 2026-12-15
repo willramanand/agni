@@ -1,0 +1,27 @@
+module everyday_14_fn_pointers_dispatch;
+
+import std::io;
+
+type BinOp = fn(i32, i32): i32;
+
+fn op_add(a: i32, b: i32): i32 => a + b;
+fn op_sub(a: i32, b: i32): i32 => a - b;
+fn op_mul(a: i32, b: i32): i32 => a * b;
+
+fn run_pipeline(init: i32, ops: Slice<BinOp>, arg: i32): i32 {
+    var cur = init;
+    var i: usize = 0;
+    while (i < ops.len()) {
+        let f = ops[i];
+        cur = f(cur, arg);
+        i += 1;
+    }
+    return cur;
+}
+
+fn main(): i32 {
+    let table: BinOp[3] = [op_add, op_mul, op_sub];
+    let res = run_pipeline(10, &table, 3);
+    discard io::println($"dispatch={res}");
+    return 0;
+}

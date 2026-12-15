@@ -19,8 +19,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::archive::zip` (31 items, `stdlib/std/archive/zip.agni`)
 - `std::atomic` (9 items, `stdlib/std/atomic.agni`)
 - `std::cell` (7 items, `stdlib/std/cell.agni`)
-- `std::collection` (72 items, `stdlib/std/collection.agni`)
-- `std::collection::array_list` (89 items, `stdlib/std/collection/array_list.agni`)
+- `std::collection` (70 items, `stdlib/std/collection.agni`)
+- `std::collection::array_list` (87 items, `stdlib/std/collection/array_list.agni`)
 - `std::collection::binary_heap` (29 items, `stdlib/std/collection/binary_heap.agni`)
 - `std::collection::bit_set` (39 items, `stdlib/std/collection/bit_set.agni`)
 - `std::collection::deque` (52 items, `stdlib/std/collection/deque.agni`)
@@ -192,17 +192,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::result` (11 items, `stdlib/std/result.agni`)
 - `std::serial` (15 items, `stdlib/std/serial.agni`)
 - `std::shared` (12 items, `stdlib/std/shared.agni`)
-- `std::slice` (106 items, `stdlib/std/slice.agni`)
-- `std::slice::sort` (9 items, `stdlib/std/slice/sort.agni`)
+- `std::slice` (90 items, `stdlib/std/slice.agni`)
+- `std::slice::sort` (6 items, `stdlib/std/slice/sort.agni`)
 - `std::source` (10 items, `stdlib/std/source.agni`)
 - `std::sql` (55 items, `stdlib/std/sql.agni`)
-- `std::sql::async_sql` (130 items, `stdlib/std/sql/async_sql.agni`)
+- `std::sql::async_sql` (125 items, `stdlib/std/sql/async_sql.agni`)
 - `std::sql::async_sql::driver` (57 items, `stdlib/std/sql/async_sql/driver.agni`)
 - `std::sql::conn` (153 items, `stdlib/std/sql/conn.agni`)
 - `std::sql::control` (29 items, `stdlib/std/sql/control.agni`)
 - `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.agni`)
 - `std::sql::error` (19 items, `stdlib/std/sql/error.agni`)
-- `std::sql::pool` (31 items, `stdlib/std/sql/pool.agni`)
+- `std::sql::pool` (37 items, `stdlib/std/sql/pool.agni`)
 - `std::sql::testing` (18 items, `stdlib/std/sql/testing.agni`)
 - `std::sql::types` (21 items, `stdlib/std/sql/types.agni`)
 - `std::sql::value` (151 items, `stdlib/std/sql/value.agni`)
@@ -540,8 +540,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList` | re-export | `pub import std::collection::array_list::ArrayList` |  |
 | `ArrayListDrain` | re-export | `pub import std::collection::array_list::ArrayListDrain` |  |
 | `ArrayListIntoIter` | re-export | `pub import std::collection::array_list::ArrayListIntoIter` |  |
-| `try_extend_from_slice` | re-export | `pub import std::collection::array_list::try_extend_from_slice` |  |
-| `extend_from_slice` | re-export | `pub import std::collection::array_list::extend_from_slice` |  |
 | `InlineList` | re-export | `pub import std::collection::inline_list::InlineList` |  |
 | `Full` | re-export | `pub import std::collection::inline_list::Full` |  |
 | `FixedBitSet` | re-export | `pub import std::collection::fixed_bit_set::FixedBitSet` |  |
@@ -605,9 +603,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayListDrain.next` | fn | `pub fn ArrayListDrain.next(self: &mut Self): T?` | Yields the next removed element in the drained range, or `null` when done. |
 | `ArrayList.destroy_empty` | fn | `pub fn ArrayList.destroy_empty(self: Self)` | Ends an empty list and frees its block: the consumer of an `ArrayList` of a linear `T` (D1071), which is never dropped implicitly. |
 | `ArrayList.shrink_to_fit` | fn | `pub fn ArrayList.shrink_to_fit(self: &mut Self)` | Gives back unused capacity: an empty list frees its block, otherwise the block shrinks to `len()` elements. |
-| `try_extend_from_slice` | fn | `pub fn try_extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>) fails AllocError` | Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the list is unchanged. |
-| `extend_from_slice` | fn | `pub fn extend_from_slice<T: Copy>(list: &mut ArrayList<T>, items: Slice<T>)` | `try_extend_from_slice`; stops the program when the allocator fails (D830). |
-| `ArrayList.try_extend_from_slice` | fn | `pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError` | Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the list is unchanged. |
+| `ArrayList.try_extend_from_slice` | fn | `pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError` | Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the list is unchanged (Rust `Vec::extend_from_slice`, fallible). |
 | `ArrayList.extend_from_slice` | fn | `pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>)` | `try_extend_from_slice`; stops the program when the allocator fails (D830). |
 | `ArrayList.try_resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails AllocError` | Sets the length to `n`: drops the tail when shorter, else appends all-zero elements (a buffer a C call fills: `VkExtensionProperties[count]`). |
 | `ArrayList.resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.resize_zeroed(self: &mut Self, n: usize)` | `try_resize_zeroed`; stops the program when the allocator fails (D830). |
@@ -1636,8 +1632,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Profile` | enum | `pub enum Profile impl Copy` | Which stringprep profile to apply (RFC 3454 section 7). |
 | `SaslprepError` | enum | `pub enum SaslprepError impl fmt::Describe, Copy` | Why a string cannot be prepared. |
 | `SaslprepError.description` | fn | `pub fn SaslprepError.description(self: &Self): StringView` | Human-readable description of a SASLprep error. |
-| `prepare` | fn | `pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails SaslprepError` | `text` prepared by SASLprep under `profile`, as a new string on the global heap. |
-| `prepare_in` | fn | `pub fn prepare_in<ref T: Text>(text: T, profile: Profile, allocator: AllocRef): String fails SaslprepError` | `prepare` with the result and the working buffers (freed before returning) from `allocator`. |
+| `prepare` | fn | `pub fn prepare(text: StringView, profile: Profile): String fails SaslprepError` | `text` prepared by SASLprep under `profile`, as a new string on the global heap. |
+| `prepare_in` | fn | `pub fn prepare_in(text: StringView, profile: Profile, allocator: AllocRef): String fails SaslprepError` | `prepare` with the result and the working buffers (freed before returning) from `allocator`. |
 
 ## `std::crypto::sha2`
 
@@ -2285,14 +2281,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_nopad_to` | fn | `pub fn write_nopad_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError` | Streams unpadded standard Base32 output for `src` to `w` without heap allocation. |
 | `write_hex_to` | fn | `pub fn write_hex_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError` | Streams padded extended hex Base32 output for `src` to `w` without heap allocation. |
 | `write_hex_nopad_to` | fn | `pub fn write_hex_nopad_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError` | Streams unpadded extended hex Base32 output for `src` to `w` without heap allocation. |
-| `decode` | fn | `pub fn decode<ref T: Text>(src: T): ArrayList<u8> fails Base32Error` | Decodes `src` using strict padded standard Base32 (RFC 4648 section 6). |
-| `decode_nopad` | fn | `pub fn decode_nopad<ref T: Text>(src: T): ArrayList<u8> fails Base32Error` | Decodes `src` using strict unpadded standard Base32 (RFC 4648 section 6). |
-| `decode_hex` | fn | `pub fn decode_hex<ref T: Text>(src: T): ArrayList<u8> fails Base32Error` | Decodes `src` using strict padded extended hex Base32 (RFC 4648 section 7). |
-| `decode_hex_nopad` | fn | `pub fn decode_hex_nopad<ref T: Text>(src: T): ArrayList<u8> fails Base32Error` | Decodes `src` using strict unpadded extended hex Base32 (RFC 4648 section 7). |
-| `decode_to` | fn | `pub fn decode_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict padded standard Base32 into `dst`, returning bytes written. |
-| `decode_nopad_to` | fn | `pub fn decode_nopad_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict unpadded standard Base32 into `dst`, returning bytes written. |
-| `decode_hex_to` | fn | `pub fn decode_hex_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict padded extended hex Base32 into `dst`, returning bytes written. |
-| `decode_hex_nopad_to` | fn | `pub fn decode_hex_nopad_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict unpadded extended hex Base32 into `dst`, returning bytes written. |
+| `decode` | fn | `pub fn decode(src: StringView): ArrayList<u8> fails Base32Error` | Decodes `src` using strict padded standard Base32 (RFC 4648 section 6). |
+| `decode_nopad` | fn | `pub fn decode_nopad(src: StringView): ArrayList<u8> fails Base32Error` | Decodes `src` using strict unpadded standard Base32 (RFC 4648 section 6). |
+| `decode_hex` | fn | `pub fn decode_hex(src: StringView): ArrayList<u8> fails Base32Error` | Decodes `src` using strict padded extended hex Base32 (RFC 4648 section 7). |
+| `decode_hex_nopad` | fn | `pub fn decode_hex_nopad(src: StringView): ArrayList<u8> fails Base32Error` | Decodes `src` using strict unpadded extended hex Base32 (RFC 4648 section 7). |
+| `decode_to` | fn | `pub fn decode_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict padded standard Base32 into `dst`, returning bytes written. |
+| `decode_nopad_to` | fn | `pub fn decode_nopad_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict unpadded standard Base32 into `dst`, returning bytes written. |
+| `decode_hex_to` | fn | `pub fn decode_hex_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict padded extended hex Base32 into `dst`, returning bytes written. |
+| `decode_hex_nopad_to` | fn | `pub fn decode_hex_nopad_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error` | Decodes `src` using strict unpadded extended hex Base32 into `dst`, returning bytes written. |
 
 ## `std::encoding::base64`
 
@@ -2322,19 +2318,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `EscapeError` | enum | `pub enum EscapeError impl Eq, fmt::Describe, Copy` | Error returned by buffer-based escaping or strict entity unescaping. |
 | `EscapeError.Eq.eq` | fn | `pub fn EscapeError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `EscapeError` (compares `io` errors by `kind` and `code`). |
 | `EscapeError.description` | fn | `pub fn EscapeError.description(self: &Self): StringView` | Human-readable description of an `EscapeError`. |
-| `escape_text` | fn | `pub fn escape_text<ref T: Text>(src: T): String` | Escapes `&`, `<`, and `>` as `&amp;`, `&lt;`, and `&gt;` for HTML/XML element text nodes. |
-| `escape_attr` | fn | `pub fn escape_attr<ref T: Text>(src: T): String` | Escapes `&`, `<`, `>`, `"`, and `'` (`&#39;`) for HTML quoted attributes (also valid in XML). |
-| `escape_xml_attr` | fn | `pub fn escape_xml_attr<ref T: Text>(src: T): String` | Escapes `&`, `<`, `>`, `"`, and `'` (`&apos;`) for canonical XML 1.0 quoted attributes. |
-| `escape_text_to` | fn | `pub fn escape_text_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for HTML/XML element text nodes into `dst` without heap allocation. |
-| `escape_attr_to` | fn | `pub fn escape_attr_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for HTML quoted attributes into `dst` without heap allocation. |
-| `escape_xml_attr_to` | fn | `pub fn escape_xml_attr_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for canonical XML 1.0 quoted attributes into `dst` without heap allocation. |
-| `write_escaped_text` | fn | `pub fn write_escaped_text<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` with `&`, `<`, `>` escaped directly to `w` without heap allocation. |
-| `write_escaped_attr` | fn | `pub fn write_escaped_attr<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` with `&`, `<`, `>`, `"`, `'` (`&#39;`) escaped directly to `w` without heap allocation. |
-| `write_escaped_xml_attr` | fn | `pub fn write_escaped_xml_attr<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` with `&`, `<`, `>`, `"`, `'` (`&apos;`) escaped directly to `w` without heap allocation. |
-| `write_unescaped` | fn | `pub fn write_unescaped<ref T: Text>(w: &mut Write, src: T) fails EscapeError` | Streams single-pass unescaped text to `w` (supports `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#D;`, `&#xH;`). |
-| `unescape` | fn | `pub fn unescape<ref T: Text>(src: T): String fails EscapeError` | Unescapes XML 1.0 predefined entities and valid numeric character references in a single non-recursive pass. |
-| `escape_js_string` | fn | `pub fn escape_js_string<ref T: Text>(src: T): String` | Escapes `src` for safe embedding inside an inline HTML `<script>` JavaScript string literal. |
-| `write_escaped_js_string` | fn | `pub fn write_escaped_js_string<ref T: Text>(w: &mut Write, src: T) fails IoError` | Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`. |
+| `escape_text` | fn | `pub fn escape_text(src: StringView): String` | Escapes `&`, `<`, and `>` as `&amp;`, `&lt;`, and `&gt;` for HTML/XML element text nodes. |
+| `escape_attr` | fn | `pub fn escape_attr(src: StringView): String` | Escapes `&`, `<`, `>`, `"`, and `'` (`&#39;`) for HTML quoted attributes (also valid in XML). |
+| `escape_xml_attr` | fn | `pub fn escape_xml_attr(src: StringView): String` | Escapes `&`, `<`, `>`, `"`, and `'` (`&apos;`) for canonical XML 1.0 quoted attributes. |
+| `escape_text_to` | fn | `pub fn escape_text_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for HTML/XML element text nodes into `dst` without heap allocation. |
+| `escape_attr_to` | fn | `pub fn escape_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for HTML quoted attributes into `dst` without heap allocation. |
+| `escape_xml_attr_to` | fn | `pub fn escape_xml_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError` | Escapes `src` for canonical XML 1.0 quoted attributes into `dst` without heap allocation. |
+| `write_escaped_text` | fn | `pub fn write_escaped_text(w: &mut Write, src: StringView) fails IoError` | Streams `src` with `&`, `<`, `>` escaped directly to `w` without heap allocation. |
+| `write_escaped_attr` | fn | `pub fn write_escaped_attr(w: &mut Write, src: StringView) fails IoError` | Streams `src` with `&`, `<`, `>`, `"`, `'` (`&#39;`) escaped directly to `w` without heap allocation. |
+| `write_escaped_xml_attr` | fn | `pub fn write_escaped_xml_attr(w: &mut Write, src: StringView) fails IoError` | Streams `src` with `&`, `<`, `>`, `"`, `'` (`&apos;`) escaped directly to `w` without heap allocation. |
+| `write_unescaped` | fn | `pub fn write_unescaped(w: &mut Write, src: StringView) fails EscapeError` | Streams single-pass unescaped text to `w` (supports `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#D;`, `&#xH;`). |
+| `unescape` | fn | `pub fn unescape(src: StringView): String fails EscapeError` | Unescapes XML 1.0 predefined entities and valid numeric character references in a single non-recursive pass. |
+| `escape_js_string` | fn | `pub fn escape_js_string(src: StringView): String` | Escapes `src` for safe embedding inside an inline HTML `<script>` JavaScript string literal. |
+| `write_escaped_js_string` | fn | `pub fn write_escaped_js_string(w: &mut Write, src: StringView) fails IoError` | Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`. |
 
 ## `std::encoding::hex`
 
@@ -3138,8 +3134,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Exchange.read_body` | fn | `pub fn Exchange.read_body(self: &mut Self): Slice<u8> fails HttpError` | Synchronously decodes and returns the request body bytes, sending lazy `100 Continue` if requested. |
 | `Exchange.body_stream` | fn | `pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError` | Synchronously acquires a pull-based `BodyStream` bounded by `ServerLimits.max_body_bytes`. |
 | `Exchange.body_stream_with_limit` | fn | `pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError` | Synchronously acquires a pull-based `BodyStream` bounded by `max_bytes`. |
-| `Exchange.async_body` | fn | `pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError from self` | Acquires an `AsyncBodyReader` streaming decoded body chunks asynchronously within `max_body_bytes`. |
-| `Exchange.async_body_with_limit` | fn | `pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError from self` | Acquires an `AsyncBodyReader` enforcing `max_bytes`. |
+| `Exchange.async_body` | fn | `pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError` | Acquires an `AsyncBodyReader` streaming decoded body chunks asynchronously within `max_body_bytes`. |
+| `Exchange.async_body_with_limit` | fn | `pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError` | Acquires an `AsyncBodyReader` enforcing `max_bytes`. |
 | `AsyncHandler` | interface | `pub interface AsyncHandler` | Asynchronous HTTP server handler contract: `handle` executes natively on shard event loops (`OsReactor` + `LocalExecutor`) with `!Transfer` / `!Share` request futures and automatic `std::task::Scop... |
 | `ExchangeHandler` | interface | `pub interface ExchangeHandler` | Synchronous HTTP server handler interface (`fn(Exchange): Response`) implemented by `Server` and external routers. |
 | `Service` | interface | `pub interface Service` | In-memory dispatcher interface (`fn dispatch(Request): Response`) used by HTTP/3 endpoints and tests. |
@@ -6564,7 +6560,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `swap` | fn | `pub fn swap<T>(view: SliceMut<T>, i: usize, j: usize)` | Exchanges elements `i` and `j` of `view` (an array passes as `&mut array`); panics (index out of bounds) unless both are below `view.len()`. |
 | `SplitFirst` | ref struct | `pub ref struct SplitFirst<T> impl Copy` | The first element of a view and the elements after it: the result of `split_first`. |
 | `SplitAt` | ref struct | `pub ref struct SplitAt<T> impl Copy` | The two halves of a view cut at one index: the result of `split_at`. |
 | `split_first` | fn | `pub fn split_first<T>(view: Slice<T>): SplitFirst<T>` | Splits `view` into its first element and the rest (Rust `[T]::split_first`, which returns `None` on an empty slice). |
@@ -6572,32 +6567,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SplitFirstMut` | ref struct | `pub ref struct SplitFirstMut<T>` | The first element of an exclusive view and the elements after it: the result of `split_first_mut`. |
 | `SplitAtMut` | ref struct | `pub ref struct SplitAtMut<T>` | The two disjoint halves of an exclusive view cut at one index: the result of `split_at_mut`. |
 | `TwoMut` | ref struct | `pub ref struct TwoMut<T>` | Two disjoint writable elements of an exclusive view: the result of `get_two_mut` / `checked_get_two_mut`. |
-| `split_first_mut` | fn | `pub fn split_first_mut<T>(view: SliceMut<T>): SplitFirstMut<T>` | Splits `view` into its first element and the rest, both writable at once (Rust `[T]::split_first_mut`, which returns `None` on an empty slice). |
 | `SplitLastMut` | ref struct | `pub ref struct SplitLastMut<T>` | The last element of an exclusive view and the elements before it: the result of `split_last_mut`. |
-| `split_last_mut` | fn | `pub fn split_last_mut<T>(view: SliceMut<T>): SplitLastMut<T>` | Splits `view` into its last element and the prefix before it, both writable at once (`[T]::split_last_mut`). |
-| `split_at_mut` | fn | `pub fn split_at_mut<T>(view: SliceMut<T>, mid: usize): SplitAtMut<T>` | Cuts `view` at `mid` into two halves writable at once: `left` holds elements `0..mid`, `right` the rest (Rust `[T]::split_at_mut`). |
-| `get_two_mut` | fn | `pub fn get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T>` | Returns exclusive references to elements `i` and `j` at once (Rust `[T]::get_disjoint_mut`), panicking unless `i != j` and both are in bounds (`i < view.len()` and `j < view.len()`). |
-| `checked_get_two_mut` | fn | `pub fn checked_get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T>?` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
-| `copy_from` | fn | `pub fn copy_from<T: Copy>(dest: SliceMut<T>, source: Slice<T>)` | Copies every element of `source` into `dest` (one `memcpy`). |
-| `fill` | fn | `pub fn fill<T: Copy>(dest: SliceMut<T>, value: T)` | Stores `value` in every element of `dest`. |
 | `copy_within` | fn | `pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: usize)` | Copies elements `start..end` of `view` to the elements starting at `dest` in the same view (one `memmove`; the ranges may overlap). |
-| `eq` | fn | `pub fn eq<T: ops::Eq>(a: Slice<T>, b: Slice<T>): bool` | True when `a` and `b` hold equal elements in the same order (Rust `a == b` on `[T]`). |
-| `starts_with` | fn | `pub fn starts_with<T: ops::Eq>(view: Slice<T>, prefix: Slice<T>): bool` | True when the first `prefix.len()` elements of `view` equal `prefix` (Rust `[T]::starts_with`); an empty prefix always matches. |
-| `ends_with` | fn | `pub fn ends_with<T: ops::Eq>(view: Slice<T>, suffix: Slice<T>): bool` | True when the last `suffix.len()` elements of `view` equal `suffix` (Rust `[T]::ends_with`); an empty suffix always matches. |
-| `find` | fn | `pub fn find<T: ops::Eq>(view: Slice<T>, value: T): usize?` | The index of the first element of `view` equal to `value`, or `null` (Rust `iter().position(\|x\| *x == value)`). |
+| `empty` | fn | `pub fn empty<ref T>(): Slice<T>` | Returns an empty view (length 0, aligned non-null dangling pointer, no allocation). |
 | `Slice.is_empty` | fn | `pub fn Slice.is_empty(self: Self): bool` | True when the view has no elements (Rust `[T]::is_empty`). |
 | `Slice.first` | fn | `pub fn Slice.first(self: Self): &T?` | The first element, or `null` when the view is empty (Rust `[T]::first`). |
 | `Slice.last` | fn | `pub fn Slice.last(self: Self): &T?` | The last element, or `null` when the view is empty (Rust `[T]::last`). |
 | `Slice.eq` | fn | `pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool` | True when both views hold equal elements in the same order (Rust `a == b` on `[T]`). |
 | `Slice.contains` | fn | `pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool` | True when an element equals `value` (Rust `[T]::contains`). |
-| `Slice.starts_with` | fn | `pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool` | True when the view begins with `prefix` (Rust `[T]::starts_with`). |
-| `Slice.ends_with` | fn | `pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool` | True when the view ends with `suffix` (Rust `[T]::ends_with`). |
+| `Slice.starts_with` | fn | `pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool` | True when the view begins with `prefix` (Rust `[T]::starts_with`); an empty prefix always matches. |
+| `Slice.ends_with` | fn | `pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool` | True when the view ends with `suffix` (Rust `[T]::ends_with`); an empty suffix always matches. |
 | `AsciiCaseByte` | interface | `pub interface AsciiCaseByte` | Marker interface implemented only by `u8` so `Slice<u8>` supports ASCII case-insensitive methods. |
 | `u8.as_ascii_byte` | fn | `pub fn u8.as_ascii_byte(self: &Self): u8` | Returns `*self` as a raw `u8` byte for `AsciiCaseByte`. |
 | `Slice.eq_ignore_ascii_case` | fn | `pub fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(self: Self, other: Slice<T>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
 | `Slice.contains_ignore_ascii_case` | fn | `pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Slice<T>): bool` | True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
-| `eq_ignore_ascii_case` | fn | `pub fn eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
-| `contains_ignore_ascii_case` | fn | `pub fn contains_ignore_ascii_case(haystack: Slice<u8>, needle: Slice<u8>): bool` | True when `haystack` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `Slice.find` | fn | `pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize?` | The index of the first element equal to `value`, or `null` (Rust `iter().position(\|x\| x == value)`). |
 | `SliceMut.swap` | fn | `pub fn SliceMut.swap(self: Self, i: usize, j: usize)` | Exchanges elements `i` and `j` (Rust `[T]::swap`); panics (index out of bounds) unless both are below `len()`. |
 | `SliceMut.split_first_mut` | fn | `pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T>` | Splits `self` into its first element and the rest, both writable at once (panics when empty). |
@@ -6667,9 +6650,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `try_sort_order_in` | fn | `pub fn try_sort_order_in<T: ops::Eq + ops::Order>(view: SliceMut<T>, alloc: &AllocRef) fails AllocError` | Stable merge sort using `T`'s `ops::Order` implementation and `alloc`. |
 | `sort_key_unstable` | fn | `pub fn sort_key_unstable<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, key: F)` | Unstable sort by extracted key `key(&elem)`. |
 | `try_sort_key_in` | fn | `pub fn try_sort_key_in<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, alloc: &AllocRef, key: F ) fails AllocError` | Stable sort by extracted key `key(&elem)` using `alloc`. |
-| `sort_unstable_by` | fn | `pub fn sort_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F)` | Sorts `view` in place without preserving equal-element order (O(n log n) worst case, zero allocations, Rust `sort_unstable_by` parity). |
-| `select_nth_unstable_by` | fn | `pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, index: usize, compare: F )` | Reorders `view` so `view[index]` equals what would sit at `index` in a sorted view, with all elements before `index` <= `view[index]` and all elements after >= `view[index]` (Rust `select_nth_unsta... |
-| `try_sort_by_in` | fn | `pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, alloc: &AllocRef, compare: F ) fails AllocError` | Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). |
 
 ## `std::slice::sort`
 
@@ -6681,9 +6661,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `try_sort_order_in` | re-export | `pub import std::slice::try_sort_order_in` |  |
 | `sort_key_unstable` | re-export | `pub import std::slice::sort_key_unstable` |  |
 | `try_sort_key_in` | re-export | `pub import std::slice::try_sort_key_in` |  |
-| `sort_unstable_by` | re-export | `pub import std::slice::sort_unstable_by` |  |
-| `select_nth_unstable_by` | re-export | `pub import std::slice::select_nth_unstable_by` |  |
-| `try_sort_by_in` | re-export | `pub import std::slice::try_sort_by_in` |  |
 
 ## `std::source`
 
@@ -6783,11 +6760,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncConnection.stmt_cache_len` | fn | `pub fn AsyncConnection.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements currently retained by the driver's LRU cache. |
 | `AsyncConnection.is_clean_for_idle_sync` | fn | `pub fn AsyncConnection.is_clean_for_idle_sync(self: &Self): bool` | Fast synchronous check whether this connection can return directly to an idle pool slot. |
 | `AsyncConnection.exec` | fn | `pub fn AsyncConnection.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes `sql` with `params` asynchronously, returning affected row count. |
-| `AsyncConnection.exec_sv` | fn | `pub fn AsyncConnection.exec_sv(self: &mut Self, sql: StringView): AsyncResultOp<u64>` | Executes `sql` with no parameters asynchronously. |
+| `AsyncConnection.exec_stmt` | fn | `pub fn AsyncConnection.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64>` | Executes an inspectable `SqlStatement` asynchronously, returning affected row count. |
 | `AsyncConnection.exec_args` | fn | `pub fn AsyncConnection.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<u64>` | Executes `sql` with typed variadic `&SqlEncode` arguments asynchronously. |
 | `AsyncConnection.query_rows` | fn | `pub fn AsyncConnection.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<Row>>` | Executes `sql` with `params` and materializes all result rows asynchronously. |
-| `AsyncConnection.query_rows_sv` | fn | `pub fn AsyncConnection.query_rows_sv(self: &mut Self, sql: StringView): AsyncResultOp<ArrayList<Row>>` | Executes `sql` with no parameters and materializes all result rows asynchronously. |
-| `AsyncConnection.scalar_sv` | fn | `pub fn AsyncConnection.scalar_sv<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView): AsyncResultOp<T>` | Executes `sql` with no parameters and decodes the single scalar cell of the single row. |
+| `AsyncConnection.query_rows_args` | fn | `pub fn AsyncConnection.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Executes `sql` with typed variadic `&SqlEncode` arguments and materializes all result rows asynchronously. |
 | `AsyncConnection.query` | fn | `pub fn AsyncConnection.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Executes `sql` with `params` and decodes all rows as `T` asynchronously. |
 | `AsyncConnection.query_args` | fn | `pub fn AsyncConnection.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Executes `sql` with variadic `&SqlEncode` args and decodes all rows as `T` asynchronously. |
 | `AsyncConnection.query_one` | fn | `pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Executes `sql` with `params` and decodes the single result row as `T` asynchronously. |
@@ -6798,19 +6774,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncConnection.scalar_opt_args` | fn | `pub fn AsyncConnection.scalar_opt_args<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Executes `sql` with variadic args, returning `null` if zero rows or decoding the single scalar. |
 | `AsyncConnection.prepare` | fn | `pub fn AsyncConnection.prepare(self: &mut Self, sql: StringView): AsyncResultOp<AsyncStatement>` | Prepares `sql` asynchronously and returns a reusable `AsyncStatement`. |
 | `AsyncConnection.cursor` | fn | `pub fn AsyncConnection.cursor(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with `params`. |
-| `AsyncConnection.cursor_sv` | fn | `pub fn AsyncConnection.cursor_sv(self: &mut Self, sql: StringView): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with no parameters. |
 | `AsyncConnection.cursor_args` | fn | `pub fn AsyncConnection.cursor_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with variadic args. |
 | `AsyncConnection.begin` | fn | `pub fn AsyncConnection.begin(self: &mut Self): AsyncResultOp<AsyncTx>` | Begins an async transaction with default options. |
 | `AsyncConnection.begin_with` | fn | `pub fn AsyncConnection.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx>` | Begins an async transaction with `opts`. |
 | `AsyncStatement` | struct | `pub struct AsyncStatement impl not Share` | Reusable prepared asynchronous SQL statement. |
 | `AsyncStatement.close` | fn | `pub fn AsyncStatement.close(self: &mut Self)` | Explicitly closes this prepared statement handle. |
 | `AsyncStatement.exec` | fn | `pub fn AsyncStatement.exec(self: &mut Self, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes this prepared statement with `params`. |
-| `AsyncStatement.exec_sv` | fn | `pub fn AsyncStatement.exec_sv(self: &mut Self): AsyncResultOp<u64>` | Executes this prepared statement with no parameters. |
 | `AsyncStatement.exec_args` | fn | `pub fn AsyncStatement.exec_args(self: &mut Self, params args: Slice<&SqlEncode>): AsyncResultOp<u64>` | Executes this prepared statement with variadic `&SqlEncode` arguments. |
 | `AsyncStatement.cursor` | fn | `pub fn AsyncStatement.cursor(self: &mut Self, params: Slice<SqlParam>): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) for this prepared statement with `params`. |
 | `AsyncStatement.cursor_args` | fn | `pub fn AsyncStatement.cursor_args(self: &mut Self, params args: Slice<&SqlEncode>): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) for this prepared statement with variadic args. |
 | `AsyncStatement.query_rows` | fn | `pub fn AsyncStatement.query_rows(self: &mut Self, params: Slice<SqlParam>): AsyncResultOp<ArrayList<Row>>` | Materializes all rows produced by executing this prepared statement with `params`. |
-| `AsyncStatement.query_rows_sv` | fn | `pub fn AsyncStatement.query_rows_sv(self: &mut Self): AsyncResultOp<ArrayList<Row>>` | Materializes all rows with no parameters. |
+| `AsyncStatement.query_rows_args` | fn | `pub fn AsyncStatement.query_rows_args(self: &mut Self, params args: Slice<&SqlEncode>): AsyncResultOp<ArrayList<Row>>` | Materializes all rows produced by executing this prepared statement with variadic `&SqlEncode` arguments. |
 | `AsyncStatement.query` | fn | `pub fn AsyncStatement.query<T: meta::Record + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes all rows produced by executing this prepared statement with `params` as `T`. |
 | `AsyncStatement.query_args` | fn | `pub fn AsyncStatement.query_args<T: meta::Record + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Decodes all rows produced by executing this prepared statement with variadic args as `T`. |
 | `AsyncStatement.query_one` | fn | `pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T>` | Decodes the single row produced by this prepared statement with `params` as `T`. |
@@ -6841,10 +6815,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTx.rollback` | fn | `pub fn AsyncTx.rollback(self: &mut Self): AsyncResultOp<bool>` | Rolls back the transaction asynchronously. |
 | `AsyncTx.close` | fn | `pub fn AsyncTx.close(self: &mut Self): AsyncOp<bool>` | Async close: rolls back cleanly if still active. |
 | `AsyncTx.exec` | fn | `pub fn AsyncTx.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes SQL with bound parameters and yields the affected row count. |
-| `AsyncTx.exec_sv` | fn | `pub fn AsyncTx.exec_sv(self: &mut Self, sql: StringView): AsyncResultOp<u64>` | Executes SQL without parameters and yields the affected row count. |
+| `AsyncTx.exec_stmt` | fn | `pub fn AsyncTx.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64>` | Executes an inspectable `SqlStatement` inside this transaction and yields the affected row count. |
 | `AsyncTx.exec_args` | fn | `pub fn AsyncTx.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<u64>` | Executes SQL with variadic `SqlEncode` arguments and yields the affected row count. |
 | `AsyncTx.query_rows` | fn | `pub fn AsyncTx.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a parameterized query. |
-| `AsyncTx.query_rows_sv` | fn | `pub fn AsyncTx.query_rows_sv(self: &mut Self, sql: StringView): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query without parameters. |
+| `AsyncTx.query_rows_args` | fn | `pub fn AsyncTx.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query with variadic `SqlEncode` arguments. |
 | `AsyncTx.query` | fn | `pub fn AsyncTx.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes each result row of a parameterized query as a record of type `T`. |
 | `AsyncTx.query_args` | fn | `pub fn AsyncTx.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Binds variadic arguments and decodes each result row as a record of type `T`. |
 | `AsyncTx.query_one` | fn | `pub fn AsyncTx.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Runs a parameterized query that must return exactly one record of type `T`. |
@@ -6875,11 +6849,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn.set_context` | fn | `pub fn AsyncPooledConn.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
 | `AsyncPooledConn.clear_context` | fn | `pub fn AsyncPooledConn.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
 | `AsyncPooledConn.exec` | fn | `pub fn AsyncPooledConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes SQL with bound parameters and yields the affected row count. |
-| `AsyncPooledConn.exec_sv` | fn | `pub fn AsyncPooledConn.exec_sv(self: &mut Self, sql: StringView): AsyncResultOp<u64>` | Executes SQL without parameters and yields the affected row count. |
+| `AsyncPooledConn.exec_stmt` | fn | `pub fn AsyncPooledConn.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64>` | Executes an inspectable `SqlStatement` and yields the affected row count. |
 | `AsyncPooledConn.exec_args` | fn | `pub fn AsyncPooledConn.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<u64>` | Executes SQL with variadic `SqlEncode` arguments and yields the affected row count. |
 | `AsyncPooledConn.query_rows` | fn | `pub fn AsyncPooledConn.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a parameterized query. |
-| `AsyncPooledConn.query_rows_sv` | fn | `pub fn AsyncPooledConn.query_rows_sv(self: &mut Self, sql: StringView): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query without parameters. |
-| `AsyncPooledConn.scalar_sv` | fn | `pub fn AsyncPooledConn.scalar_sv<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView): AsyncResultOp<T>` | Decodes a single scalar result from a query without parameters. |
+| `AsyncPooledConn.query_rows_args` | fn | `pub fn AsyncPooledConn.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query with variadic `SqlEncode` arguments. |
 | `AsyncPooledConn.query` | fn | `pub fn AsyncPooledConn.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes each result row of a parameterized query as a record of type `T`. |
 | `AsyncPooledConn.query_args` | fn | `pub fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Binds variadic arguments and decodes each result row as a record of type `T`. |
 | `AsyncPooledConn.query_one` | fn | `pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Runs a parameterized query that must return exactly one record of type `T`. |
@@ -6890,7 +6863,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn.scalar_opt_args` | fn | `pub fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Decodes one scalar with variadic arguments, yielding `null` for no rows. |
 | `AsyncPooledConn.prepare` | fn | `pub fn AsyncPooledConn.prepare(self: &mut Self, sql: StringView): AsyncResultOp<AsyncStatement>` | Prepares SQL for repeated asynchronous execution. |
 | `AsyncPooledConn.cursor` | fn | `pub fn AsyncPooledConn.cursor(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<AsyncRows>` | Opens a streaming result cursor with the supplied parameters. |
-| `AsyncPooledConn.cursor_sv` | fn | `pub fn AsyncPooledConn.cursor_sv(self: &mut Self, sql: StringView): AsyncResultOp<AsyncRows>` | Opens a streaming result cursor without parameters. |
 | `AsyncPooledConn.cursor_args` | fn | `pub fn AsyncPooledConn.cursor_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<AsyncRows>` | Opens a streaming result cursor with variadic arguments. |
 | `AsyncPooledConn.begin` | fn | `pub fn AsyncPooledConn.begin(self: &mut Self): AsyncResultOp<AsyncTx>` | Begins a transaction with the default options. |
 | `AsyncPooledConn.begin_with` | fn | `pub fn AsyncPooledConn.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx>` | Begins a transaction with the supplied options. |
@@ -6961,7 +6933,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SqlExecutor` | interface | `pub interface SqlExecutor` | Shared execution contract implemented by `Connection`, `Tx`, and `Savepoint`. |
+| `SqlExecutor` | interface | `pub interface SqlExecutor` | Shared execution contract implemented by `Connection`, `Tx`, `Savepoint`, and `PooledConn`. |
 | `Connection` | struct | `pub struct Connection impl SqlExecutor` | Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`). |
 | `Connection.from_wire` | fn | `pub fn Connection.from_wire(conn: WireConn): Connection` | Wraps an already connected type-erased `WireConn` in a `Connection`. |
 | `Connection.wire_mut` | fn | `pub fn Connection.wire_mut(self: &mut Self): &mut WireConn` | Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.). |
@@ -6975,12 +6947,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.is_broken` | fn | `pub fn Connection.is_broken(self: &Self): bool` | Returns `true` once the connection is broken and must be discarded. |
 | `Connection.mark_broken` | fn | `pub fn Connection.mark_broken(self: &mut Self)` | Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it. |
 | `Connection.reset_for_reuse` | fn | `pub fn Connection.reset_for_reuse(self: &mut Self): bool` | Prepares the connection for reuse by another owner (pool return). |
-| `Connection.exec_sv` | fn | `pub fn Connection.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes raw SQL (`exec_sv` conformance for `SqlExecutor`). |
-| `Connection.query_rows_sv` | fn | `pub fn Connection.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows (`query_rows_sv` conformance for `SqlExecutor`). |
-| `Connection.exec` | fn | `pub fn Connection.exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows. |
+| `Connection.exec` | fn | `pub fn Connection.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows. |
+| `Connection.query_rows` | fn | `pub fn Connection.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Executes a parameterized SQL query and returns raw `Row` values. |
+| `Connection.query_rows_args` | fn | `pub fn Connection.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<Row> fails SqlError` | Executes a SQL query with typed arguments (`params args: Slice<&SqlEncode>`) and returns raw `Row` values. |
 | `Connection.exec_args` | fn | `pub fn Connection.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): u64 fails SqlError` | Executes `sql` with typed arguments, no parameter array: `db.exec_args(sql, &id, &name)`. |
 | `Connection.exec_stmt` | fn | `pub fn Connection.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` and returns affected rows. |
-| `Connection.query_rows` | fn | `pub fn Connection.query_rows<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam> ): ArrayList<Row> fails SqlError` | Executes a parameterized SQL query and returns raw `Row` values. |
 | `Connection.query` | fn | `pub fn Connection.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | Executes a parameterized SQL query and maps every row into struct `T` by field name / `@sql::Column`. |
 | `Connection.query_args` | fn | `pub fn Connection.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | Executes a SQL query with borrowed typed arguments (`params args: Slice<&SqlEncode>`) and maps every row into struct `T`. |
 | `Connection.find` | fn | `pub fn Connection.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError` | Looks up one row of `T` by its `@sql::PrimaryKey` (`null` if missing). |
@@ -6993,7 +6964,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.scalar_opt_args` | fn | `pub fn Connection.scalar_opt_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | Executes an optional single-column scalar query with borrowed typed arguments. |
 | `Connection.query_column` | fn | `pub fn Connection.query_column<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | Executes a SQL query and decodes column 0 of every returned row into `T`. |
 | `Connection.query_column_args` | fn | `pub fn Connection.query_column_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | Executes a SQL query with borrowed typed arguments and decodes column 0 of every returned row into `T`. |
-| `Connection.exec_named` | fn | `pub fn Connection.exec_named<ref S: Text>(self: &mut Self, sql: S, params: Slice<NamedParam>): u64 fails SqlError` | Executes a SQL statement using named `@param` placeholders and returns affected rows. |
+| `Connection.exec_named` | fn | `pub fn Connection.exec_named(self: &mut Self, sql: StringView, params: Slice<NamedParam>): u64 fails SqlError` | Executes a SQL statement using named `@param` placeholders and returns affected rows. |
 | `Connection.query_named` | fn | `pub fn Connection.query_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | Executes a query using named `@param` placeholders and maps every row into struct `T`. |
 | `Connection.query_one_named` | fn | `pub fn Connection.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty). |
 | `Connection.scalar_named` | fn | `pub fn Connection.scalar_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | Executes a single-column scalar query using named `@param` placeholders. |
@@ -7011,9 +6982,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tx.rollback` | fn | `pub fn Tx.rollback(self: &mut Self) fails SqlError` | Rolls back this transaction explicitly. |
 | `Tx.is_active` | fn | `pub fn Tx.is_active(self: &Self): bool` | Returns `true` until this transaction has been committed or rolled back successfully. |
 | `Tx.dialect` | fn | `pub fn Tx.dialect(self: &Self): Dialect` | Returns the active SQL dialect of the underlying connection. |
-| `Tx.exec_sv` | fn | `pub fn Tx.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes parameterized raw SQL inside this transaction (`SqlExecutor` conformance). |
-| `Tx.query_rows_sv` | fn | `pub fn Tx.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows inside this transaction (`SqlExecutor` conformance). |
-| `Tx.exec` | fn | `pub fn Tx.exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement inside this transaction. |
+| `Tx.exec` | fn | `pub fn Tx.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement inside this transaction (`SqlExecutor` conformance). |
+| `Tx.query_rows` | fn | `pub fn Tx.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows inside this transaction (`SqlExecutor` conformance). |
+| `Tx.query_rows_args` | fn | `pub fn Tx.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<Row> fails SqlError` | `Connection.query_rows_args` inside this transaction. |
 | `Tx.exec_args` | fn | `pub fn Tx.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): u64 fails SqlError` | `Connection.exec_args` inside this transaction. |
 | `Tx.exec_stmt` | fn | `pub fn Tx.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` inside this transaction. |
 | `Tx.query` | fn | `pub fn Tx.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | Executes a query inside this transaction and maps all rows to struct `T`. |
@@ -7028,7 +6999,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tx.scalar_opt_args` | fn | `pub fn Tx.scalar_opt_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.scalar_opt_args` inside this transaction. |
 | `Tx.query_column` | fn | `pub fn Tx.query_column<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | `Connection.query_column` inside this transaction. |
 | `Tx.query_column_args` | fn | `pub fn Tx.query_column_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_column_args` inside this transaction. |
-| `Tx.exec_named` | fn | `pub fn Tx.exec_named<ref S: Text>(self: &mut Self, sql: S, params: Slice<NamedParam>,): u64 fails SqlError` | `Connection.exec_named` inside this transaction. |
+| `Tx.exec_named` | fn | `pub fn Tx.exec_named(self: &mut Self, sql: StringView, params: Slice<NamedParam>,): u64 fails SqlError` | `Connection.exec_named` inside this transaction. |
 | `Tx.query_named` | fn | `pub fn Tx.query_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | `Connection.query_named` inside this transaction. |
 | `Tx.query_one_named` | fn | `pub fn Tx.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | `Connection.query_one_named` inside this transaction. |
 | `Tx.scalar_named` | fn | `pub fn Tx.scalar_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | `Connection.scalar_named` inside this transaction. |
@@ -7051,6 +7022,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Statement.exec` | fn | `pub fn Statement.exec(self: &mut Self, params: Slice<SqlParam>): u64 fails SqlError` | Executes this prepared statement with `params` and returns affected row count. |
 | `Statement.exec_args` | fn | `pub fn Statement.exec_args(self: &mut Self, params args: Slice<&SqlEncode>): u64 fails SqlError` | Executes this prepared statement with typed arguments, no parameter array: `st.exec_args(&id, &name, &score)` (see `Connection.exec_args`). |
 | `Statement.query_rows` | fn | `pub fn Statement.query_rows(self: &mut Self, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Executes this prepared statement and materializes all returned rows. |
+| `Statement.query_rows_args` | fn | `pub fn Statement.query_rows_args(self: &mut Self, params args: Slice<&SqlEncode>): ArrayList<Row> fails SqlError` | Executes this prepared statement with typed arguments and materializes all returned rows. |
 | `Statement.query` | fn | `pub fn Statement.query<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | Executes this prepared statement and maps all returned rows into `T`. |
 | `Statement.query_one` | fn | `pub fn Statement.query_one<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError` | Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1). |
 | `Statement.scalar` | fn | `pub fn Statement.scalar<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T fails SqlError` | Executes this prepared statement expecting 1 row with 1 column decoded as `T`. |
@@ -7075,10 +7047,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Savepoint.rollback` | fn | `pub fn Savepoint.rollback(self: &mut Self) fails SqlError` | Explicitly rolls back changes made since this savepoint was created. |
 | `Savepoint.is_active` | fn | `pub fn Savepoint.is_active(self: &Self): bool` | Returns `true` until this savepoint has been released or rolled back successfully. |
 | `Savepoint.dialect` | fn | `pub fn Savepoint.dialect(self: &Self): Dialect` | Returns the active SQL dialect. |
-| `Savepoint.exec_sv` | fn | `pub fn Savepoint.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes parameterized raw SQL inside this savepoint (`SqlExecutor` conformance). |
-| `Savepoint.query_rows_sv` | fn | `pub fn Savepoint.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows inside this savepoint (`SqlExecutor` conformance). |
+| `Savepoint.exec` | fn | `pub fn Savepoint.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement inside this savepoint (`SqlExecutor` conformance). |
+| `Savepoint.query_rows` | fn | `pub fn Savepoint.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows inside this savepoint (`SqlExecutor` conformance). |
+| `Savepoint.query_rows_args` | fn | `pub fn Savepoint.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<Row> fails SqlError` | `Connection.query_rows_args` inside this savepoint. |
 | `Savepoint.prepare` | fn | `pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` inside this active savepoint. |
-| `Savepoint.exec` | fn | `pub fn Savepoint.exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement inside this savepoint. |
 | `Savepoint.exec_args` | fn | `pub fn Savepoint.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): u64 fails SqlError` | `Connection.exec_args` inside this savepoint. |
 | `Savepoint.exec_stmt` | fn | `pub fn Savepoint.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` inside this savepoint. |
 | `Savepoint.query` | fn | `pub fn Savepoint.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): ArrayList<T> fails SqlError` | Executes a query inside this savepoint and maps all rows to struct `T`. |
@@ -7108,10 +7080,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqlBatch.len` | fn | `pub fn SqlBatch.len(self: &Self): usize` | Number of queued statements in this batch. |
 | `SqlBatch.is_empty` | fn | `pub fn SqlBatch.is_empty(self: &Self): bool` | True when no statements are queued. |
 | `SqlBatch.clear` | fn | `pub fn SqlBatch.clear(self: &mut Self)` | Discards all queued statements without executing them. |
-| `SqlBatch.push_exec` | fn | `pub fn SqlBatch.push_exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>)` | Queues a non-query statement (`INSERT`, `UPDATE`, `DELETE`, DDL) with owned `SqlParam`s. |
-| `SqlBatch.push_exec_args` | fn | `pub fn SqlBatch.push_exec_args<ref S: Text>(self: &mut Self, sql: S, params args: Slice<&SqlEncode> ) fails SqlError` | Queues a non-query statement with borrowed typed arguments. |
-| `SqlBatch.push_query` | fn | `pub fn SqlBatch.push_query<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>)` | Queues a row-returning query (`SELECT`, `... |
-| `SqlBatch.push_query_args` | fn | `pub fn SqlBatch.push_query_args<ref S: Text>(self: &mut Self, sql: S, params args: Slice<&SqlEncode> ) fails SqlError` | Queues a row-returning query with borrowed typed arguments. |
+| `SqlBatch.push_exec` | fn | `pub fn SqlBatch.push_exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>)` | Queues a non-query statement (`INSERT`, `UPDATE`, `DELETE`, DDL) with owned `SqlParam`s. |
+| `SqlBatch.push_exec_args` | fn | `pub fn SqlBatch.push_exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ) fails SqlError` | Queues a non-query statement with borrowed typed arguments. |
+| `SqlBatch.push_query` | fn | `pub fn SqlBatch.push_query(self: &mut Self, sql: StringView, params: Slice<SqlParam>)` | Queues a row-returning query (`SELECT`, `... |
+| `SqlBatch.push_query_args` | fn | `pub fn SqlBatch.push_query_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ) fails SqlError` | Queues a row-returning query with borrowed typed arguments. |
 | `SqlBatch.execute` | fn | `pub fn SqlBatch.execute(self: &mut Self): BatchResults fails SqlError` | Executes all queued statements atomically in order and clears the queue. |
 | `SqlBatch.send` | fn | `pub fn SqlBatch.send(self: &mut Self): BatchResults fails SqlError` | Alias for `SqlBatch.execute()`. |
 
@@ -7204,13 +7176,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PooledConn.conn` | fn | `pub fn PooledConn.conn(self: &mut Self): &mut Connection` | Borrows the checked-out `Connection` mutably (`begin`, `prepare`, `savepoint`, raw SQL). |
 | `PooledConn.discard_conn` | fn | `pub fn PooledConn.discard_conn(self: &mut Self)` | Marks this lease to be closed rather than returned to the idle pool when dropped. |
 | `PooledConn.dialect` | fn | `pub fn PooledConn.dialect(self: &Self): Dialect` | Returns the active backend SQL dialect for this checked-out connection. |
-| `PooledConn.exec_sv` | fn | `pub fn PooledConn.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement on the checked-out connection. |
+| `PooledConn.exec` | fn | `pub fn PooledConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement on the checked-out connection (`SqlExecutor`). |
 | `PooledConn.exec_args` | fn | `pub fn PooledConn.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): u64 fails SqlError` | `Connection.exec_args` on the checked-out connection. |
+| `PooledConn.exec_stmt` | fn | `pub fn PooledConn.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` on the checked-out connection. |
 | `PooledConn.prepare` | fn | `pub fn PooledConn.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` borrowing this checked-out connection (`SqlExecutor`). |
-| `PooledConn.query_rows_sv` | fn | `pub fn PooledConn.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw `Row` objects on the checked-out connection. |
+| `PooledConn.query_rows` | fn | `pub fn PooledConn.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw `Row` objects on the checked-out connection (`SqlExecutor`). |
+| `PooledConn.query_rows_args` | fn | `pub fn PooledConn.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<Row> fails SqlError` | `Connection.query_rows_args` on the checked-out connection. |
+| `PooledConn.query` | fn | `pub fn PooledConn.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | `Connection.query` on the checked-out connection. |
 | `PooledConn.query_args` | fn | `pub fn PooledConn.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_args` on the checked-out connection. |
+| `PooledConn.query_one` | fn | `pub fn PooledConn.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | `Connection.query_one` on the checked-out connection. |
 | `PooledConn.query_one_args` | fn | `pub fn PooledConn.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_one_args` on the checked-out connection. |
+| `PooledConn.scalar` | fn | `pub fn PooledConn.scalar<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | `Connection.scalar` on the checked-out connection. |
 | `PooledConn.scalar_args` | fn | `pub fn PooledConn.scalar_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | `Connection.scalar_args` on the checked-out connection. |
+| `PooledConn.scalar_opt` | fn | `pub fn PooledConn.scalar_opt<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | `Connection.scalar_opt` on the checked-out connection. |
 | `PooledConn.scalar_opt_args` | fn | `pub fn PooledConn.scalar_opt_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.scalar_opt_args` on the checked-out connection. |
 | `PooledConn.insert_returning_id_args` | fn | `pub fn PooledConn.insert_returning_id_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): i64 fails SqlError` | `Connection.insert_returning_id_args` on the checked-out connection. |
 | `PooledConn.transaction` | fn | `pub fn PooledConn.transaction<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(self: &mut Self, f: F): R fails SqlError` | `Connection.transaction` on the checked-out connection. |
@@ -7739,19 +7717,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Form` | enum | `pub enum Form impl Copy` | A Unicode normalization form (UAX #15 section 1.2). |
 | `QuickCheck` | enum | `pub enum QuickCheck impl Copy` | The answer of the quick-check algorithm (UAX #15 section 9). |
-| `quick_check` | fn | `pub fn quick_check<ref T: Text>(text: T, form: Form): QuickCheck` | The quick-check answer for `text` in `form` (UAX #15 section 9). |
-| `is_normalized` | fn | `pub fn is_normalized<ref T: Text>(text: T, form: Form): bool` | True when `text` is in `form`. |
-| `is_nfc` | fn | `pub fn is_nfc<ref T: Text>(text: T): bool` | True when `text` is in NFC. |
-| `is_nfd` | fn | `pub fn is_nfd<ref T: Text>(text: T): bool` | True when `text` is in NFD. |
-| `is_nfkc` | fn | `pub fn is_nfkc<ref T: Text>(text: T): bool` | True when `text` is in NFKC. |
-| `is_nfkd` | fn | `pub fn is_nfkd<ref T: Text>(text: T): bool` | True when `text` is in NFKD. |
-| `try_normalize` | fn | `pub fn try_normalize<ref T: Text>(text: T, form: Form): String fails AllocError` | `text` in `form` as a new string on the global heap, or the allocator's error. |
-| `try_normalize_in` | fn | `pub fn try_normalize_in<ref T: Text>(text: T, form: Form, allocator: AllocRef): String fails AllocError` | `try_normalize` with the result and the working buffer (reserved at 4 bytes per input byte after the stable prefix, growing if decompositions need more; freed before returning) from `allocator`. |
-| `normalize` | fn | `pub fn normalize<ref T: Text>(text: T, form: Form): String` | `try_normalize`; stops the program when the allocator fails. |
-| `nfc` | fn | `pub fn nfc<ref T: Text>(text: T): String` | `text` in NFC (canonical composition) on the global heap. |
-| `nfd` | fn | `pub fn nfd<ref T: Text>(text: T): String` | `text` in NFD (canonical decomposition) on the global heap. |
-| `nfkc` | fn | `pub fn nfkc<ref T: Text>(text: T): String` | `text` in NFKC (compatibility decomposition, canonical composition) on the global heap. |
-| `nfkd` | fn | `pub fn nfkd<ref T: Text>(text: T): String` | `text` in NFKD (compatibility decomposition) on the global heap. |
+| `quick_check` | fn | `pub fn quick_check(text: StringView, form: Form): QuickCheck` | The quick-check answer for `text` in `form` (UAX #15 section 9). |
+| `is_normalized` | fn | `pub fn is_normalized(text: StringView, form: Form): bool` | True when `text` is in `form`. |
+| `is_nfc` | fn | `pub fn is_nfc(text: StringView): bool` | True when `text` is in NFC. |
+| `is_nfd` | fn | `pub fn is_nfd(text: StringView): bool` | True when `text` is in NFD. |
+| `is_nfkc` | fn | `pub fn is_nfkc(text: StringView): bool` | True when `text` is in NFKC. |
+| `is_nfkd` | fn | `pub fn is_nfkd(text: StringView): bool` | True when `text` is in NFKD. |
+| `try_normalize` | fn | `pub fn try_normalize(text: StringView, form: Form): String fails AllocError` | `text` in `form` as a new string on the global heap, or the allocator's error. |
+| `try_normalize_in` | fn | `pub fn try_normalize_in(text: StringView, form: Form, allocator: AllocRef): String fails AllocError` | `try_normalize` with the result and the working buffer (reserved at 4 bytes per input byte after the stable prefix, growing if decompositions need more; freed before returning) from `allocator`. |
+| `normalize` | fn | `pub fn normalize(text: StringView, form: Form): String` | `try_normalize`; stops the program when the allocator fails. |
+| `nfc` | fn | `pub fn nfc(text: StringView): String` | `text` in NFC (canonical composition) on the global heap. |
+| `nfd` | fn | `pub fn nfd(text: StringView): String` | `text` in NFD (canonical decomposition) on the global heap. |
+| `nfkc` | fn | `pub fn nfkc(text: StringView): String` | `text` in NFKC (compatibility decomposition, canonical composition) on the global heap. |
+| `nfkd` | fn | `pub fn nfkd(text: StringView): String` | `text` in NFKD (compatibility decomposition) on the global heap. |
 
 ## `std::string::utf16`
 

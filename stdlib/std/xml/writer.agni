@@ -65,7 +65,7 @@ pub fn Writer.with_options(inner: W, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
     var w = Writer<W>.new(move inner);
     w.options = options;
-    return ok(move w);
+    return ok(w);
 }
 
 /// Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`.
@@ -164,7 +164,7 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
         while (i < n) {
             let s: usize = if (i == 0) { 0 } else { self.attr_names_ends[i - 1] };
             let e = self.attr_names_ends[i];
-            if (slice::eq<u8>(buf[s..e], name)) {
+            if (buf[s..e].eq(name)) {
                 return err(Error.from_kind(.duplicate_attribute));
             }
             i += 1;
@@ -201,14 +201,14 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
             let idx = (entry - 1) as usize;
             let s: usize = if (idx == 0) { 0 } else { self.attr_names_ends[idx - 1] };
             let e = self.attr_names_ends[idx];
-            if (slice::eq<u8>(buf[s..e], name)) {
+            if (buf[s..e].eq(name)) {
                 return err(Error.from_kind(.duplicate_attribute));
             }
             slot = (slot + 1) & mask;
         }
     }
     let old_buf_len = self.attr_names_buf.len();
-    match collection_array_list::try_extend_from_slice(&mut self.attr_names_buf, name) {
+    match self.attr_names_buf.try_extend_from_slice(name) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -278,7 +278,7 @@ pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error 
     }
     try self.close_open_start_tag();
 
-    match collection_array_list::try_extend_from_slice(&mut self.stack_buf, nb) {
+    match self.stack_buf.try_extend_from_slice(nb) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -369,7 +369,7 @@ pub fn Writer.end_element_named_view(self: &mut Self, expected: StringView) fail
     }
     let s: usize = if (depth == 1) { 0 } else { self.stack_ends[depth - 2] };
     let e = self.stack_ends[depth - 1];
-    if (!slice::eq<u8>(self.stack_buf.as_slice()[s..e], expected.bytes())) {
+    if (!self.stack_buf.as_slice()[s..e].eq(expected.bytes())) {
         return err(Error.from_kind(.mismatched_tag));
     }
     return self.end_element();
@@ -560,7 +560,7 @@ pub fn to_string_with(events: Slice<Event>, options: &Options): String fails Err
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));

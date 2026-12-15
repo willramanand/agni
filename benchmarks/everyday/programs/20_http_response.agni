@@ -1,0 +1,24 @@
+module everyday_20_http_response;
+
+import std::http::Response;
+import std::io;
+import std::string::StringView;
+
+fn handle(path: StringView): Response {
+    if (path == "/health") {
+        return Response.text(200, "ok");
+    }
+    if (path == "/data") {
+        return Response.json_raw(200, "{\"v\":1}");
+    }
+    return Response.text(404, "not found");
+}
+
+fn main(): i32 {
+    let r1 = handle("/health");
+    let r2 = handle("/data");
+    let r3 = handle("/missing");
+    let sum = (r1.status.code as i64) + (r2.status.code as i64) + (r3.status.code as i64);
+    discard io::println($"http_status={sum}");
+    return 0;
+}

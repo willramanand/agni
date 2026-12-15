@@ -424,7 +424,7 @@ unsafe fn raw_method_from_parser(parser: llhttp::llhttp_t*?): String {
                 }
                 match String.from_utf8(move bytes) {
                     ok(s) => {
-                        return move s;
+                        return s;
                     },
                     err(_) => {}, // fallback: error translated to domain error type
                 }
@@ -573,7 +573,7 @@ pub(pkg) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
     }
     self.buf.clear();
     self.buf_pos = 0;
-    return move out;
+    return out;
 }
 
 /// Creates a fresh strict HTTP/1.1 `HttpReader` configured with `limits`.
@@ -744,7 +744,7 @@ pub(pkg) fn HttpReader.poll_head(
         return ok(null);
     }
     let head = try self.finish_parsed_head(remote_addr);
-    return ok(move head);
+    return ok(head);
 }
 
 /// Sans-IO EOF completion check while parsing headers/body.
@@ -912,10 +912,7 @@ fn HttpReader.drain_body_buf_into(self: &mut Self, out: SliceMut<u8>): usize {
     }
     let avail = self.state.body_buf.len() - self.state.body_buf_pos;
     let take = if (avail < out.len()) { avail } else { out.len() };
-    slice::copy_from(
-        out[0..take],
-        self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]
-    );
+    out[0..take].copy_from(self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]);
     self.state.body_buf_pos += take;
     if (self.state.body_buf_pos >= self.state.body_buf.len()) {
         self.state.body_buf.clear();
@@ -980,7 +977,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
     }
 
     let head = try self.finish_parsed_head(remote_addr);
-    return ok(move head);
+    return ok(head);
 }
 
 /// Decodes the next chunk of the request body incrementally into `out` (`0` at end of body),
@@ -1040,20 +1037,20 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
             ok(got) => got,
             err(e) => {
                 self.clear_body_out();
-                return err(move e);
+                return err(e);
             },
         };
         self.state.body_wire_bytes += n as u64;
         if (n == 0) {
             if let e = self.finish_body_at_eof() {
                 self.clear_body_out();
-                return err(move e);
+                return err(e);
             }
             break;
         }
         if let e = check_body_min_rate(&self.state) {
             self.clear_body_out();
-            return err(move e);
+            return err(e);
         }
     }
 
@@ -1116,12 +1113,12 @@ pub fn HttpReader.read_body<ref S: io_stream::Read>(
         self.state.body_wire_bytes += n as u64;
         if (n == 0) {
             if let e = self.finish_body_at_eof() {
-                return err(move e);
+                return err(e);
             }
             break;
         }
         if let e = check_body_min_rate(&self.state) {
-            return err(move e);
+            return err(e);
         }
     }
 

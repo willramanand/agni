@@ -570,7 +570,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0209` | a borrow of a generator's own frame (a local, a by-value parameter, a loop view) is live across `yield` (`async fn` frames are pinned, while `gen fn` `Iterator.next` takes `&mut self`) | [26](26-async.md) |
 | `E0210` | invalid destructor result or effect | [7](07-cleanup.md) |
 | `E0211` | pinned value moved, passed to a non-pin '&mut' parameter, stored as a pinned reference, copied via 'Copy'/'Plain', or pinned through an untracked place | [26](26-async.md) |
-| `E0212` | ambiguous returned borrow (name the source with `from a` or list sources with `from a, b`) | [6](06-borrowing.md) |
+| `E0212` | ambiguous returned borrow (multi-input free functions default to the union of borrowed inputs; name explicit sources with `from a` or `from a, b` where needed) | [6](06-borrowing.md) |
 | `E0213` | generic parameter does not admit borrowed arguments (declare `<ref T>`) | [6](06-borrowing.md), [14](14-unsafe-raw-memory.md) |
 | `E0301` | unhandled result | [9](09-errors.md) |
 | `E0302` | `try` outside a matching fallible function | [9](09-errors.md) |
@@ -675,6 +675,8 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0935` | lint (`--lint`, editor): redundant `ref` on an `Fn`/`FnMut`/`FnOnce` bound without `Transfer` (`Fn` bounds imply `ref`); the fix removes `ref` | [18](18-closures.md) |
 | `W0936` | lint (`--lint`, editor): outer method or field shadows a member of its `Deref` target; the outer member wins | [11](11-arrays-views.md) |
 | `W0937` | use of a `@deprecated` declaration, field, or variant | [27](27-annotations.md) |
+| `W0938` | lint (`--lint`, editor): needless `discard` on a non-result, non-linear, non-move-drop, non-borrow expression without an intentionality comment; the fix drops `discard` | 13 |
+| `W0939` | lint (`--lint`, editor): redundant `move` in return position where the compiler already moves the returned value; the fix drops `move` | [5](05-ownership.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |

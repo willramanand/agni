@@ -1,0 +1,3167 @@
+{
+  "meta": {
+    "suite_version": "1.0",
+    "timestamp_utc": "2026-12-15T22:41:06Z",
+    "git_head": "92656fe43",
+    "agnic_path": "C:\\repos\\cairn\\build-release\\agnic.exe",
+    "agnic_version": "agnic 0.4.1-prototype",
+    "agnic_size_bytes": 19965952,
+    "agnic_mtime_utc": "2026-12-15T22:37:10Z",
+    "opt_level": 0,
+    "daemon": false,
+    "reps": 5,
+    "program_count": 25
+  },
+  "summary": {
+    "total_loc": 721,
+    "total_move": 9,
+    "total_discard": 26,
+    "total_from": 1,
+    "total_unsafe": 0,
+    "total_at_attr": 0,
+    "sum_build_median_ms": 10778.023,
+    "median_build_ms": 388.601,
+    "sum_run_median_ms": 2221.441,
+    "median_binary_size_bytes": 312832
+  },
+  "programs": [
+    {
+      "name": "01_fn_basics",
+      "category": "ordinary_functions",
+      "file": "programs/01_fn_basics.agni",
+      "stdout": "fib=6765 sum_sq=385",
+      "static": {
+        "total_lines": 40,
+        "loc": 34,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266752,
+      "build_wall": {
+        "raw_ms": [
+          479.812,
+          485.672,
+          466.715,
+          322.523,
+          446.684
+        ],
+        "median_ms": 466.715,
+        "iqr_ms": 33.128,
+        "min_ms": 322.523,
+        "max_ms": 485.672
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          199925760,
+          200540160,
+          194695168,
+          200454144,
+          205045760
+        ],
+        "median": 200454144,
+        "max": 205045760
+      },
+      "run_wall": {
+        "raw_ms": [
+          89.145,
+          81.794,
+          75.795,
+          67.122,
+          88.075
+        ],
+        "median_ms": 81.794,
+        "iqr_ms": 12.28,
+        "min_ms": 67.122,
+        "max_ms": 89.145
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4673536,
+          4673536,
+          4673536,
+          4677632,
+          4669440
+        ],
+        "median": 4673536,
+        "max": 4677632
+      },
+      "timings": {
+        "total_ms": 445.87,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 4.1191,
+          "cgu_codegen": 65.6818,
+          "exe_record": 0.3056,
+          "fast_x64": 601.568,
+          "lex": 0.0552,
+          "link": 61.6514,
+          "llvm_ir": 172.065,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 62.1772,
+          "load_modules.lex": 0.0242,
+          "load_modules.parse": 0.076,
+          "load_modules.prefetch": 48.7551,
+          "load_modules.read": 0.0011,
+          "lowering_setup": 0.7902,
+          "metadata": 32.6211,
+          "object_generation": 25.9812,
+          "output_guard": 0.2919,
+          "parse": 0.5724,
+          "partition": 32.602,
+          "publish": 0.6449,
+          "read": 0.1099,
+          "reference_loans": 22.6501,
+          "resolve_and_typecheck": 88.2304,
+          "resolve_and_typecheck.annotations_declare": 0.0037,
+          "resolve_and_typecheck.bodies": 57.6281,
+          "resolve_and_typecheck.constants": 1.3827,
+          "resolve_and_typecheck.declare": 4.6462,
+          "resolve_and_typecheck.layout_constants": 2.6661,
+          "resolve_and_typecheck.layouts": 1.7972,
+          "resolve_and_typecheck.prepare": 0.0019,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 15.1563,
+          "resolve_and_typecheck.traits": 3.8986,
+          "runtime_stage": 3.1406,
+          "std_bundle": 8.2245,
+          "summary_verify": 2.6784,
+          "summary_write": 20.6561
+        }
+      }
+    },
+    {
+      "name": "02_control_flow",
+      "category": "ordinary_functions",
+      "file": "programs/02_control_flow.agni",
+      "stdout": "total=32 evens=30",
+      "static": {
+        "total_lines": 47,
+        "loc": 42,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 268288,
+      "build_wall": {
+        "raw_ms": [
+          520.134,
+          373.076,
+          407.407,
+          335.179,
+          395.476
+        ],
+        "median_ms": 395.476,
+        "iqr_ms": 34.331,
+        "min_ms": 335.179,
+        "max_ms": 520.134
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          196763648,
+          200122368,
+          200962048,
+          200880128,
+          195940352
+        ],
+        "median": 200122368,
+        "max": 200962048
+      },
+      "run_wall": {
+        "raw_ms": [
+          86.45,
+          82.266,
+          79.41,
+          79.833,
+          81.398
+        ],
+        "median_ms": 81.398,
+        "iqr_ms": 2.432,
+        "min_ms": 79.41,
+        "max_ms": 86.45
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4661248,
+          4661248,
+          4665344,
+          4657152,
+          4661248
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 490.706,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 4.1768,
+          "cgu_codegen": 69.624,
+          "exe_record": 0.5265,
+          "fast_x64": 653.913,
+          "lex": 0.0843,
+          "link": 65.6901,
+          "llvm_ir": 200.446,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 68.5925,
+          "load_modules.lex": 0.0248,
+          "load_modules.parse": 0.106,
+          "load_modules.prefetch": 54.119,
+          "load_modules.read": 0.0018,
+          "lowering_setup": 1.2644,
+          "metadata": 22.3782,
+          "object_generation": 27.947,
+          "output_guard": 0.2914,
+          "parse": 0.7973,
+          "partition": 32.8881,
+          "publish": 1.3587,
+          "read": 0.2097,
+          "reference_loans": 23.0588,
+          "resolve_and_typecheck": 97.5977,
+          "resolve_and_typecheck.annotations_declare": 0.0039,
+          "resolve_and_typecheck.bodies": 63.4894,
+          "resolve_and_typecheck.constants": 1.7247,
+          "resolve_and_typecheck.declare": 5.0052,
+          "resolve_and_typecheck.layout_constants": 2.5797,
+          "resolve_and_typecheck.layouts": 1.8064,
+          "resolve_and_typecheck.prepare": 0.0042,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 17.1789,
+          "resolve_and_typecheck.traits": 4.2461,
+          "runtime_stage": 5.4157,
+          "std_bundle": 11.7642,
+          "summary_verify": 2.6783,
+          "summary_write": 12.431
+        }
+      }
+    },
+    {
+      "name": "03_fs_roundtrip",
+      "category": "files_io",
+      "file": "programs/03_fs_roundtrip.agni",
+      "stdout": "fs_score=173",
+      "static": {
+        "total_lines": 38,
+        "loc": 35,
+        "move_count": 0,
+        "discard_count": 2,
+        "from_count": 1,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 425472,
+      "build_wall": {
+        "raw_ms": [
+          578.732,
+          437.265,
+          482.882,
+          603.558,
+          528.03
+        ],
+        "median_ms": 528.03,
+        "iqr_ms": 95.85,
+        "min_ms": 437.265,
+        "max_ms": 603.558
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          248565760,
+          251523072,
+          242630656,
+          251531264,
+          254681088
+        ],
+        "median": 251523072,
+        "max": 254681088
+      },
+      "run_wall": {
+        "raw_ms": [
+          85.435,
+          110.314,
+          106.039,
+          109.36,
+          96.177
+        ],
+        "median_ms": 106.039,
+        "iqr_ms": 13.183,
+        "min_ms": 85.435,
+        "max_ms": 110.314
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4931584,
+          4931584,
+          4935680,
+          4931584,
+          4931584
+        ],
+        "median": 4931584,
+        "max": 4935680
+      },
+      "timings": {
+        "total_ms": 551.374,
+        "counters": {
+          "bodies_checked": 130,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 129,
+          "borrow_runs": 2697,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2695,
+          "instances_requested": 969,
+          "user_instances_requested": 0,
+          "std_instances_requested": 969,
+          "instances_created": 258,
+          "user_instances_created": 0,
+          "std_instances_created": 258,
+          "partition_keys_recomputed": 57,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 56,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.8513,
+          "cgu_codegen": 82.4744,
+          "exe_record": 0.4273,
+          "fast_x64": 780.828,
+          "lex": 0.075,
+          "link": 49.2801,
+          "llvm_ir": 179.472,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 94.6222,
+          "load_modules.lex": 0.3558,
+          "load_modules.parse": 0.5153,
+          "load_modules.prefetch": 74.1865,
+          "load_modules.read": 0.002,
+          "lowering_setup": 1.4533,
+          "metadata": 21.6905,
+          "object_generation": 30.2784,
+          "output_guard": 0.2066,
+          "parse": 0.6706,
+          "partition": 31.4421,
+          "publish": 0.5901,
+          "read": 0.1851,
+          "reference_loans": 24.1683,
+          "resolve_and_typecheck": 139.216,
+          "resolve_and_typecheck.annotations_declare": 0.0027,
+          "resolve_and_typecheck.bodies": 115.507,
+          "resolve_and_typecheck.constants": 1.1355,
+          "resolve_and_typecheck.declare": 4.3628,
+          "resolve_and_typecheck.layout_constants": 1.5514,
+          "resolve_and_typecheck.layouts": 1.042,
+          "resolve_and_typecheck.prepare": 0.0057,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 10.7105,
+          "resolve_and_typecheck.traits": 3.0814,
+          "runtime_stage": 6.5314,
+          "std_bundle": 13.5353,
+          "summary_verify": 4.3819,
+          "summary_write": 14.0749
+        }
+      }
+    },
+    {
+      "name": "04_io_buffered",
+      "category": "files_io",
+      "file": "programs/04_io_buffered.agni",
+      "stdout": "io_buf=419",
+      "static": {
+        "total_lines": 38,
+        "loc": 35,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 312832,
+      "build_wall": {
+        "raw_ms": [
+          330.347,
+          315.522,
+          351.461,
+          429.518,
+          356.362
+        ],
+        "median_ms": 351.461,
+        "iqr_ms": 26.015,
+        "min_ms": 315.522,
+        "max_ms": 429.518
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          201555968,
+          201248768,
+          195088384,
+          198430720,
+          200724480
+        ],
+        "median": 200724480,
+        "max": 201555968
+      },
+      "run_wall": {
+        "raw_ms": [
+          81.295,
+          88.622,
+          98.404,
+          92.398,
+          84.465
+        ],
+        "median_ms": 88.622,
+        "iqr_ms": 7.933,
+        "min_ms": 81.295,
+        "max_ms": 98.404
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4722688,
+          4722688,
+          4722688,
+          4714496,
+          4722688
+        ],
+        "median": 4722688,
+        "max": 4722688
+      },
+      "timings": {
+        "total_ms": 306.312,
+        "counters": {
+          "bodies_checked": 75,
+          "user_bodies_checked": 2,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2172,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2170,
+          "instances_requested": 857,
+          "user_instances_requested": 0,
+          "std_instances_requested": 857,
+          "instances_created": 240,
+          "user_instances_created": 0,
+          "std_instances_created": 240,
+          "partition_keys_recomputed": 49,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 48,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.5413,
+          "cgu_codegen": 47.4486,
+          "exe_record": 0.3366,
+          "fast_x64": 459.316,
+          "lex": 0.0458,
+          "link": 44.6649,
+          "llvm_ir": 148.495,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 40.8506,
+          "load_modules.lex": 0.0149,
+          "load_modules.parse": 0.051,
+          "load_modules.prefetch": 34.0117,
+          "load_modules.read": 0.0002,
+          "lowering_setup": 0.7443,
+          "metadata": 17.3119,
+          "object_generation": 20.3616,
+          "output_guard": 0.2431,
+          "parse": 0.4374,
+          "partition": 16.9992,
+          "publish": 0.6072,
+          "read": 0.0924,
+          "reference_loans": 16.4839,
+          "resolve_and_typecheck": 61.0789,
+          "resolve_and_typecheck.annotations_declare": 0.0027,
+          "resolve_and_typecheck.bodies": 43.2897,
+          "resolve_and_typecheck.constants": 1.0093,
+          "resolve_and_typecheck.declare": 2.6822,
+          "resolve_and_typecheck.layout_constants": 1.5245,
+          "resolve_and_typecheck.layouts": 0.9471,
+          "resolve_and_typecheck.prepare": 0.0028,
+          "resolve_and_typecheck.propagate": 0,
+          "resolve_and_typecheck.signatures": 8.5346,
+          "resolve_and_typecheck.traits": 2.2926,
+          "runtime_stage": 2.4621,
+          "std_bundle": 6.5749,
+          "summary_verify": 2.674,
+          "summary_write": 11.5028
+        }
+      }
+    },
+    {
+      "name": "05_string_builder",
+      "category": "text_strings",
+      "file": "programs/05_string_builder.agni",
+      "stdout": "len=27 hits=3",
+      "static": {
+        "total_lines": 32,
+        "loc": 29,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 304640,
+      "build_wall": {
+        "raw_ms": [
+          332.297,
+          468.833,
+          324.988,
+          401.802,
+          380.636
+        ],
+        "median_ms": 380.636,
+        "iqr_ms": 69.505,
+        "min_ms": 324.988,
+        "max_ms": 468.833
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          198451200,
+          198246400,
+          198926336,
+          201064448,
+          197722112
+        ],
+        "median": 198451200,
+        "max": 201064448
+      },
+      "run_wall": {
+        "raw_ms": [
+          81.856,
+          89.448,
+          90.526,
+          90.927,
+          94.562
+        ],
+        "median_ms": 90.526,
+        "iqr_ms": 1.48,
+        "min_ms": 81.856,
+        "max_ms": 94.562
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4706304,
+          4706304,
+          4710400,
+          4706304,
+          4706304
+        ],
+        "median": 4706304,
+        "max": 4710400
+      },
+      "timings": {
+        "total_ms": 308.446,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2162,
+          "instances_requested": 835,
+          "user_instances_requested": 0,
+          "std_instances_requested": 835,
+          "instances_created": 232,
+          "user_instances_created": 0,
+          "std_instances_created": 232,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.3322,
+          "cgu_codegen": 42.0881,
+          "exe_record": 0.4143,
+          "fast_x64": 398.927,
+          "lex": 0.0431,
+          "link": 55.4547,
+          "llvm_ir": 129.283,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 42.0917,
+          "load_modules.lex": 0.0154,
+          "load_modules.parse": 0.0569,
+          "load_modules.prefetch": 35.5532,
+          "load_modules.read": 0.0006,
+          "lowering_setup": 0.7114,
+          "metadata": 17.3446,
+          "object_generation": 21.6561,
+          "output_guard": 0.1532,
+          "parse": 0.4563,
+          "partition": 16.84,
+          "publish": 0.8058,
+          "read": 0.0925,
+          "reference_loans": 15.1783,
+          "resolve_and_typecheck": 59.1107,
+          "resolve_and_typecheck.annotations_declare": 0.0026,
+          "resolve_and_typecheck.bodies": 41.2724,
+          "resolve_and_typecheck.constants": 0.9019,
+          "resolve_and_typecheck.declare": 2.6702,
+          "resolve_and_typecheck.layout_constants": 1.5619,
+          "resolve_and_typecheck.layouts": 0.9853,
+          "resolve_and_typecheck.prepare": 0.0018,
+          "resolve_and_typecheck.propagate": 0,
+          "resolve_and_typecheck.signatures": 8.6597,
+          "resolve_and_typecheck.traits": 2.3195,
+          "runtime_stage": 3.1202,
+          "std_bundle": 6.0497,
+          "summary_verify": 2.8396,
+          "summary_write": 11.8022
+        }
+      }
+    },
+    {
+      "name": "06_unicode_text",
+      "category": "text_strings",
+      "file": "programs/06_unicode_text.agni",
+      "stdout": "nfc_len=5 is_c=true is_d=true",
+      "static": {
+        "total_lines": 14,
+        "loc": 12,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 444416,
+      "build_wall": {
+        "raw_ms": [
+          359.101,
+          337.168,
+          376.807,
+          414.54,
+          348.151
+        ],
+        "median_ms": 359.101,
+        "iqr_ms": 28.656,
+        "min_ms": 337.168,
+        "max_ms": 414.54
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          198897664,
+          202473472,
+          203296768,
+          198701056,
+          199438336
+        ],
+        "median": 199438336,
+        "max": 203296768
+      },
+      "run_wall": {
+        "raw_ms": [
+          85.176,
+          100.747,
+          102.435,
+          91.734,
+          87.236
+        ],
+        "median_ms": 91.734,
+        "iqr_ms": 13.51,
+        "min_ms": 85.176,
+        "max_ms": 102.435
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4784128,
+          4780032,
+          4780032,
+          4771840,
+          4780032
+        ],
+        "median": 4780032,
+        "max": 4784128
+      },
+      "timings": {
+        "total_ms": 332.389,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2212,
+          "user_borrow_runs": 1,
+          "std_borrow_runs": 2211,
+          "instances_requested": 883,
+          "user_instances_requested": 0,
+          "std_instances_requested": 883,
+          "instances_created": 241,
+          "user_instances_created": 0,
+          "std_instances_created": 241,
+          "partition_keys_recomputed": 52,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 51,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.3786,
+          "cgu_codegen": 49.4366,
+          "exe_record": 0.4779,
+          "fast_x64": 477.202,
+          "lex": 0.027,
+          "link": 47.51,
+          "llvm_ir": 109.431,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 50.0244,
+          "load_modules.lex": 0.0231,
+          "load_modules.parse": 0.0644,
+          "load_modules.prefetch": 37.9847,
+          "load_modules.read": 0.001,
+          "lowering_setup": 0.6774,
+          "metadata": 18.1298,
+          "object_generation": 20.1278,
+          "output_guard": 0.2009,
+          "parse": 0.3363,
+          "partition": 17.6474,
+          "publish": 0.7053,
+          "read": 0.0829,
+          "reference_loans": 16.4838,
+          "resolve_and_typecheck": 68.8342,
+          "resolve_and_typecheck.annotations_declare": 0.0016,
+          "resolve_and_typecheck.bodies": 46.0299,
+          "resolve_and_typecheck.constants": 0.9618,
+          "resolve_and_typecheck.declare": 3.2708,
+          "resolve_and_typecheck.layout_constants": 2.1725,
+          "resolve_and_typecheck.layouts": 1.5108,
+          "resolve_and_typecheck.prepare": 0.0017,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 10.9827,
+          "resolve_and_typecheck.traits": 3.1314,
+          "runtime_stage": 2.4897,
+          "std_bundle": 7.2599,
+          "summary_verify": 2.6808,
+          "summary_write": 11.8427
+        }
+      }
+    },
+    {
+      "name": "07_json_parse_query",
+      "category": "json",
+      "file": "programs/07_json_parse_query.agni",
+      "stdout": "json_sum=50",
+      "static": {
+        "total_lines": 33,
+        "loc": 30,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 545792,
+      "build_wall": {
+        "raw_ms": [
+          374.477,
+          408.081,
+          471.239,
+          432.044,
+          449.4
+        ],
+        "median_ms": 432.044,
+        "iqr_ms": 41.318,
+        "min_ms": 374.477,
+        "max_ms": 471.239
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          259436544,
+          254820352,
+          254406656,
+          252207104,
+          252751872
+        ],
+        "median": 254406656,
+        "max": 259436544
+      },
+      "run_wall": {
+        "raw_ms": [
+          105.158,
+          88.092,
+          111.457,
+          87.638,
+          106.088
+        ],
+        "median_ms": 105.158,
+        "iqr_ms": 17.996,
+        "min_ms": 87.638,
+        "max_ms": 111.457
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4907008,
+          4911104,
+          4911104,
+          4915200,
+          4915200
+        ],
+        "median": 4911104,
+        "max": 4915200
+      },
+      "timings": {
+        "total_ms": 349.721,
+        "counters": {
+          "bodies_checked": 162,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 161,
+          "borrow_runs": 3245,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 3243,
+          "instances_requested": 1069,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1069,
+          "instances_created": 297,
+          "user_instances_created": 0,
+          "std_instances_created": 297,
+          "partition_keys_recomputed": 52,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 51,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.586,
+          "cgu_codegen": 37.6957,
+          "exe_record": 0.4585,
+          "fast_x64": 361.441,
+          "lex": 0.0403,
+          "link": 42.599,
+          "llvm_ir": 140.198,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 47.5595,
+          "load_modules.lex": 0.0142,
+          "load_modules.parse": 0.0455,
+          "load_modules.prefetch": 38.7625,
+          "load_modules.read": 0.0012,
+          "lowering_setup": 1.6908,
+          "metadata": 18.2391,
+          "object_generation": 21.8448,
+          "output_guard": 0.1513,
+          "parse": 0.424,
+          "partition": 22.4311,
+          "publish": 0.6194,
+          "read": 0.0808,
+          "reference_loans": 22.2643,
+          "resolve_and_typecheck": 84.7343,
+          "resolve_and_typecheck.annotations_declare": 0.0048,
+          "resolve_and_typecheck.bodies": 57.3627,
+          "resolve_and_typecheck.constants": 0.9861,
+          "resolve_and_typecheck.declare": 4.0256,
+          "resolve_and_typecheck.layout_constants": 1.5353,
+          "resolve_and_typecheck.layouts": 1.718,
+          "resolve_and_typecheck.prepare": 0.0028,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 14.1536,
+          "resolve_and_typecheck.traits": 3.8353,
+          "runtime_stage": 2.4476,
+          "std_bundle": 7.0041,
+          "summary_verify": 3.834,
+          "summary_write": 12.4275
+        }
+      }
+    },
+    {
+      "name": "08_json_build_emit",
+      "category": "json",
+      "file": "programs/08_json_build_emit.agni",
+      "stdout": "json_rt=391",
+      "static": {
+        "total_lines": 37,
+        "loc": 34,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 595456,
+      "build_wall": {
+        "raw_ms": [
+          393.762,
+          408.064,
+          455.945,
+          521.434,
+          409.698
+        ],
+        "median_ms": 409.698,
+        "iqr_ms": 47.881,
+        "min_ms": 393.762,
+        "max_ms": 521.434
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          254824448,
+          257298432,
+          257478656,
+          254373888,
+          256376832
+        ],
+        "median": 256376832,
+        "max": 257478656
+      },
+      "run_wall": {
+        "raw_ms": [
+          102.208,
+          112.951,
+          135.509,
+          125.017,
+          115.773
+        ],
+        "median_ms": 115.773,
+        "iqr_ms": 12.066,
+        "min_ms": 102.208,
+        "max_ms": 135.509
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4947968,
+          4947968,
+          4947968,
+          4947968,
+          4952064
+        ],
+        "median": 4947968,
+        "max": 4952064
+      },
+      "timings": {
+        "total_ms": 367.156,
+        "counters": {
+          "bodies_checked": 164,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 161,
+          "borrow_runs": 3252,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 3249,
+          "instances_requested": 1088,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1088,
+          "instances_created": 303,
+          "user_instances_created": 0,
+          "std_instances_created": 303,
+          "partition_keys_recomputed": 56,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 55,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 3.0738,
+          "cgu_codegen": 49.223,
+          "exe_record": 0.4816,
+          "fast_x64": 474.079,
+          "lex": 0.0484,
+          "link": 41.9439,
+          "llvm_ir": 161.709,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 47.1962,
+          "load_modules.lex": 0.0161,
+          "load_modules.parse": 0.0397,
+          "load_modules.prefetch": 38.0371,
+          "load_modules.read": 0.0009,
+          "lowering_setup": 1.4177,
+          "metadata": 18.9109,
+          "object_generation": 25.9071,
+          "output_guard": 0.1538,
+          "parse": 0.4521,
+          "partition": 22.4491,
+          "publish": 0.5839,
+          "read": 0.0779,
+          "reference_loans": 22.0334,
+          "resolve_and_typecheck": 87.8244,
+          "resolve_and_typecheck.annotations_declare": 0.0046,
+          "resolve_and_typecheck.bodies": 58.1595,
+          "resolve_and_typecheck.constants": 1.0934,
+          "resolve_and_typecheck.declare": 4.3953,
+          "resolve_and_typecheck.layout_constants": 1.5292,
+          "resolve_and_typecheck.layouts": 1.7796,
+          "resolve_and_typecheck.prepare": 0.0038,
+          "resolve_and_typecheck.propagate": 0,
+          "resolve_and_typecheck.signatures": 15.2881,
+          "resolve_and_typecheck.traits": 4.4217,
+          "runtime_stage": 2.4601,
+          "std_bundle": 8.1801,
+          "summary_verify": 3.6909,
+          "summary_write": 12.8301
+        }
+      }
+    },
+    {
+      "name": "09_slice_ops",
+      "category": "slices",
+      "file": "programs/09_slice_ops.agni",
+      "stdout": "slice_sum=35",
+      "static": {
+        "total_lines": 32,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 268288,
+      "build_wall": {
+        "raw_ms": [
+          303.777,
+          305.757,
+          327.306,
+          302.749,
+          356.242
+        ],
+        "median_ms": 305.757,
+        "iqr_ms": 23.529,
+        "min_ms": 302.749,
+        "max_ms": 356.242
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          200458240,
+          200699904,
+          201314304,
+          200531968,
+          197603328
+        ],
+        "median": 200531968,
+        "max": 201314304
+      },
+      "run_wall": {
+        "raw_ms": [
+          68.382,
+          74.649,
+          74.933,
+          71.574,
+          83.462
+        ],
+        "median_ms": 74.649,
+        "iqr_ms": 3.359,
+        "min_ms": 68.382,
+        "max_ms": 83.462
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4657152,
+          4665344,
+          4661248,
+          4665344
+        ],
+        "median": 4665344,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 280.765,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2162,
+          "instances_requested": 834,
+          "user_instances_requested": 0,
+          "std_instances_requested": 834,
+          "instances_created": 232,
+          "user_instances_created": 0,
+          "std_instances_created": 232,
+          "partition_keys_recomputed": 46,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 45,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.3376,
+          "cgu_codegen": 31.5347,
+          "exe_record": 0.2988,
+          "fast_x64": 300.001,
+          "lex": 0.0404,
+          "link": 42.3654,
+          "llvm_ir": 116.958,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 41.3154,
+          "load_modules.lex": 0.0145,
+          "load_modules.parse": 0.0459,
+          "load_modules.prefetch": 34.3727,
+          "load_modules.read": 0.0009,
+          "lowering_setup": 0.7031,
+          "metadata": 16.0724,
+          "object_generation": 20.9826,
+          "output_guard": 0.1599,
+          "parse": 0.4693,
+          "partition": 16.5787,
+          "publish": 0.572,
+          "read": 0.0705,
+          "reference_loans": 17.6565,
+          "resolve_and_typecheck": 58.8537,
+          "resolve_and_typecheck.annotations_declare": 0.0025,
+          "resolve_and_typecheck.bodies": 41.9087,
+          "resolve_and_typecheck.constants": 0.8391,
+          "resolve_and_typecheck.declare": 2.4638,
+          "resolve_and_typecheck.layout_constants": 1.5019,
+          "resolve_and_typecheck.layouts": 0.9362,
+          "resolve_and_typecheck.prepare": 0.0023,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 7.9828,
+          "resolve_and_typecheck.traits": 2.2511,
+          "runtime_stage": 2.3653,
+          "std_bundle": 6.154,
+          "summary_verify": 2.2841,
+          "summary_write": 10.4856
+        }
+      }
+    },
+    {
+      "name": "10_collections_map_list",
+      "category": "slices_collections",
+      "file": "programs/10_collections_map_list.agni",
+      "stdout": "list=10 b0=5 b1=5",
+      "static": {
+        "total_lines": 31,
+        "loc": 29,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 326656,
+      "build_wall": {
+        "raw_ms": [
+          455.995,
+          447.975,
+          354.227,
+          339.312,
+          344.45
+        ],
+        "median_ms": 354.227,
+        "iqr_ms": 103.525,
+        "min_ms": 339.312,
+        "max_ms": 455.995
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          209436672,
+          212549632,
+          216764416,
+          216322048,
+          212332544
+        ],
+        "median": 212549632,
+        "max": 216764416
+      },
+      "run_wall": {
+        "raw_ms": [
+          91.82,
+          67.835,
+          78.799,
+          79.782,
+          77.812
+        ],
+        "median_ms": 78.799,
+        "iqr_ms": 1.969,
+        "min_ms": 67.835,
+        "max_ms": 91.82
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5226496,
+          5226496,
+          5226496,
+          5226496,
+          5226496
+        ],
+        "median": 5226496,
+        "max": 5226496
+      },
+      "timings": {
+        "total_ms": 425.498,
+        "counters": {
+          "bodies_checked": 101,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 100,
+          "borrow_runs": 2586,
+          "user_borrow_runs": 1,
+          "std_borrow_runs": 2585,
+          "instances_requested": 925,
+          "user_instances_requested": 0,
+          "std_instances_requested": 925,
+          "instances_created": 269,
+          "user_instances_created": 0,
+          "std_instances_created": 269,
+          "partition_keys_recomputed": 50,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 49,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.8071,
+          "cgu_codegen": 45.1476,
+          "exe_record": 0.7064,
+          "fast_x64": 425.417,
+          "lex": 0.0446,
+          "link": 71.1941,
+          "llvm_ir": 129.463,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 59.1761,
+          "load_modules.lex": 0.0361,
+          "load_modules.parse": 0.0695,
+          "load_modules.prefetch": 47.1717,
+          "load_modules.read": 0.0014,
+          "lowering_setup": 0.917,
+          "metadata": 33.5666,
+          "object_generation": 23.7278,
+          "output_guard": 0.1968,
+          "parse": 0.4424,
+          "partition": 20.0586,
+          "publish": 1.4285,
+          "read": 0.0786,
+          "reference_loans": 22.9793,
+          "resolve_and_typecheck": 79.3729,
+          "resolve_and_typecheck.annotations_declare": 0.0026,
+          "resolve_and_typecheck.bodies": 56.8044,
+          "resolve_and_typecheck.constants": 1.018,
+          "resolve_and_typecheck.declare": 3.1955,
+          "resolve_and_typecheck.layout_constants": 1.5629,
+          "resolve_and_typecheck.layouts": 1.3708,
+          "resolve_and_typecheck.prepare": 0.0013,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 11.0348,
+          "resolve_and_typecheck.traits": 3.1062,
+          "runtime_stage": 3.752,
+          "std_bundle": 8.4277,
+          "summary_verify": 4.0953,
+          "summary_write": 22.3403
+        }
+      }
+    },
+    {
+      "name": "11_error_try_wraps",
+      "category": "errors_try_wraps",
+      "file": "programs/11_error_try_wraps.agni",
+      "stdout": "port=8080 err_code=3",
+      "static": {
+        "total_lines": 50,
+        "loc": 44,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267776,
+      "build_wall": {
+        "raw_ms": [
+          323.167,
+          442.703,
+          381.001,
+          323.505,
+          316.075
+        ],
+        "median_ms": 323.505,
+        "iqr_ms": 57.833,
+        "min_ms": 316.075,
+        "max_ms": 442.703
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          201445376,
+          197320704,
+          202678272,
+          200278016,
+          196775936
+        ],
+        "median": 200278016,
+        "max": 202678272
+      },
+      "run_wall": {
+        "raw_ms": [
+          82.849,
+          85.076,
+          73.926,
+          78.723,
+          74.739
+        ],
+        "median_ms": 78.723,
+        "iqr_ms": 8.11,
+        "min_ms": 73.926,
+        "max_ms": 85.076
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4665344,
+          4661248,
+          4661248,
+          4657152
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 299.594,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.6229,
+          "cgu_codegen": 33.9145,
+          "exe_record": 0.2751,
+          "fast_x64": 328.322,
+          "lex": 0.0449,
+          "link": 44.8564,
+          "llvm_ir": 127.45,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 41.1457,
+          "load_modules.lex": 0.0194,
+          "load_modules.parse": 0.0473,
+          "load_modules.prefetch": 34.8981,
+          "load_modules.read": 0.0007,
+          "lowering_setup": 0.7079,
+          "metadata": 19.1914,
+          "object_generation": 20.6432,
+          "output_guard": 0.1882,
+          "parse": 0.4423,
+          "partition": 18.4161,
+          "publish": 0.6386,
+          "read": 0.0808,
+          "reference_loans": 17.8939,
+          "resolve_and_typecheck": 57.4008,
+          "resolve_and_typecheck.annotations_declare": 0.0026,
+          "resolve_and_typecheck.bodies": 40.3041,
+          "resolve_and_typecheck.constants": 0.8919,
+          "resolve_and_typecheck.declare": 2.5387,
+          "resolve_and_typecheck.layout_constants": 1.5123,
+          "resolve_and_typecheck.layouts": 0.8688,
+          "resolve_and_typecheck.prepare": 0.0025,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 8.3025,
+          "resolve_and_typecheck.traits": 2.2153,
+          "runtime_stage": 3.5278,
+          "std_bundle": 7.2735,
+          "summary_verify": 2.4128,
+          "summary_write": 12.9955
+        }
+      }
+    },
+    {
+      "name": "12_result_combinators",
+      "category": "errors_try_wraps",
+      "file": "programs/12_result_combinators.agni",
+      "stdout": "sum=75 cleanups=4",
+      "static": {
+        "total_lines": 42,
+        "loc": 37,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 268288,
+      "build_wall": {
+        "raw_ms": [
+          319.462,
+          322.328,
+          316.666,
+          452.24,
+          393.962
+        ],
+        "median_ms": 322.328,
+        "iqr_ms": 74.5,
+        "min_ms": 316.666,
+        "max_ms": 452.24
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          199245824,
+          198008832,
+          199921664,
+          199180288,
+          203427840
+        ],
+        "median": 199245824,
+        "max": 203427840
+      },
+      "run_wall": {
+        "raw_ms": [
+          78.531,
+          75.432,
+          69.883,
+          80.486,
+          68.062
+        ],
+        "median_ms": 75.432,
+        "iqr_ms": 8.648,
+        "min_ms": 68.062,
+        "max_ms": 80.486
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4657152,
+          4661248,
+          4665344,
+          4665344,
+          4665344
+        ],
+        "median": 4665344,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 296.378,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2163,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.1551,
+          "cgu_codegen": 45.0886,
+          "exe_record": 0.3181,
+          "fast_x64": 427.102,
+          "lex": 0.0423,
+          "link": 44.1228,
+          "llvm_ir": 124.881,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 44.0862,
+          "load_modules.lex": 0.0161,
+          "load_modules.parse": 0.0409,
+          "load_modules.prefetch": 37.6657,
+          "load_modules.read": 0.0007,
+          "lowering_setup": 0.6568,
+          "metadata": 17.6169,
+          "object_generation": 18.4804,
+          "output_guard": 0.1539,
+          "parse": 0.4604,
+          "partition": 15.0452,
+          "publish": 0.627,
+          "read": 0.0806,
+          "reference_loans": 15.9961,
+          "resolve_and_typecheck": 56.9275,
+          "resolve_and_typecheck.annotations_declare": 0.0025,
+          "resolve_and_typecheck.bodies": 39.7979,
+          "resolve_and_typecheck.constants": 0.9161,
+          "resolve_and_typecheck.declare": 2.5596,
+          "resolve_and_typecheck.layout_constants": 1.5025,
+          "resolve_and_typecheck.layouts": 0.876,
+          "resolve_and_typecheck.prepare": 0.0023,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 8.2639,
+          "resolve_and_typecheck.traits": 2.3016,
+          "runtime_stage": 2.5741,
+          "std_bundle": 7.5082,
+          "summary_verify": 2.3522,
+          "summary_write": 11.4354
+        }
+      }
+    },
+    {
+      "name": "13_closures_fn_traits",
+      "category": "callbacks_fn",
+      "file": "programs/13_closures_fn_traits.agni",
+      "stdout": "closures=55",
+      "static": {
+        "total_lines": 44,
+        "loc": 37,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267776,
+      "build_wall": {
+        "raw_ms": [
+          371.504,
+          463.555,
+          476.611,
+          417.183,
+          454.199
+        ],
+        "median_ms": 454.199,
+        "iqr_ms": 46.372,
+        "min_ms": 371.504,
+        "max_ms": 476.611
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          206286848,
+          198332416,
+          196038656,
+          204906496,
+          197144576
+        ],
+        "median": 198332416,
+        "max": 206286848
+      },
+      "run_wall": {
+        "raw_ms": [
+          68.061,
+          78.019,
+          86.31,
+          75.841,
+          76.259
+        ],
+        "median_ms": 76.259,
+        "iqr_ms": 2.179,
+        "min_ms": 68.061,
+        "max_ms": 86.31
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4661248,
+          4661248,
+          4661248,
+          4661248,
+          4665344
+        ],
+        "median": 4661248,
+        "max": 4665344
+      },
+      "timings": {
+        "total_ms": 346.552,
+        "counters": {
+          "bodies_checked": 77,
+          "user_bodies_checked": 4,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2171,
+          "user_borrow_runs": 10,
+          "std_borrow_runs": 2161,
+          "instances_requested": 838,
+          "user_instances_requested": 6,
+          "std_instances_requested": 832,
+          "instances_created": 234,
+          "user_instances_created": 3,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 46,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.8214,
+          "cgu_codegen": 64.2701,
+          "exe_record": 0.4581,
+          "fast_x64": 617.025,
+          "lex": 0.0551,
+          "link": 51.4151,
+          "llvm_ir": 132.404,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 42.0063,
+          "load_modules.lex": 0.0147,
+          "load_modules.parse": 0.0605,
+          "load_modules.prefetch": 35.4862,
+          "load_modules.read": 0.0008,
+          "lowering_setup": 0.7797,
+          "metadata": 19.7903,
+          "object_generation": 19.244,
+          "output_guard": 0.1431,
+          "parse": 0.5009,
+          "partition": 20.5895,
+          "publish": 0.6614,
+          "read": 0.1283,
+          "reference_loans": 21.7879,
+          "resolve_and_typecheck": 59.1064,
+          "resolve_and_typecheck.annotations_declare": 0.0024,
+          "resolve_and_typecheck.bodies": 41.9832,
+          "resolve_and_typecheck.constants": 0.8847,
+          "resolve_and_typecheck.declare": 2.5619,
+          "resolve_and_typecheck.layout_constants": 1.5514,
+          "resolve_and_typecheck.layouts": 0.8901,
+          "resolve_and_typecheck.prepare": 0.0027,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 8,
+          "resolve_and_typecheck.traits": 2.2245,
+          "runtime_stage": 3.2573,
+          "std_bundle": 7.4229,
+          "summary_verify": 2.4587,
+          "summary_write": 11.7104
+        }
+      }
+    },
+    {
+      "name": "14_fn_pointers_dispatch",
+      "category": "callbacks_fn",
+      "file": "programs/14_fn_pointers_dispatch.agni",
+      "stdout": "dispatch=36",
+      "static": {
+        "total_lines": 27,
+        "loc": 22,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266240,
+      "build_wall": {
+        "raw_ms": [
+          478.462,
+          430.345,
+          419.177,
+          365.283,
+          330.164
+        ],
+        "median_ms": 419.177,
+        "iqr_ms": 65.062,
+        "min_ms": 330.164,
+        "max_ms": 478.462
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          196759552,
+          196874240,
+          204156928,
+          200708096,
+          198627328
+        ],
+        "median": 198627328,
+        "max": 204156928
+      },
+      "run_wall": {
+        "raw_ms": [
+          75.881,
+          79.131,
+          76.644,
+          77.817,
+          81.008
+        ],
+        "median_ms": 77.817,
+        "iqr_ms": 2.487,
+        "min_ms": 75.881,
+        "max_ms": 81.008
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4665344,
+          4665344,
+          4665344,
+          4665344,
+          4669440
+        ],
+        "median": 4665344,
+        "max": 4669440
+      },
+      "timings": {
+        "total_ms": 449.672,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2166,
+          "user_borrow_runs": 5,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 4.0414,
+          "cgu_codegen": 75.3067,
+          "exe_record": 0.4634,
+          "fast_x64": 690.451,
+          "lex": 0.064,
+          "link": 60.5592,
+          "llvm_ir": 163.632,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 65.1002,
+          "load_modules.lex": 0.0404,
+          "load_modules.parse": 0.0791,
+          "load_modules.prefetch": 54.1165,
+          "load_modules.read": 0.0009,
+          "lowering_setup": 0.8007,
+          "metadata": 21.0716,
+          "object_generation": 25.9931,
+          "output_guard": 0.2136,
+          "parse": 0.5855,
+          "partition": 32.5119,
+          "publish": 0.8848,
+          "read": 0.1268,
+          "reference_loans": 24.6448,
+          "resolve_and_typecheck": 80.048,
+          "resolve_and_typecheck.annotations_declare": 0.0037,
+          "resolve_and_typecheck.bodies": 52.3711,
+          "resolve_and_typecheck.constants": 1.37,
+          "resolve_and_typecheck.declare": 4.5259,
+          "resolve_and_typecheck.layout_constants": 2.3012,
+          "resolve_and_typecheck.layouts": 1.3167,
+          "resolve_and_typecheck.prepare": 0.0026,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 13.5379,
+          "resolve_and_typecheck.traits": 3.5976,
+          "runtime_stage": 3.2624,
+          "std_bundle": 8.5178,
+          "summary_verify": 2.9489,
+          "summary_write": 13.3358
+        }
+      }
+    },
+    {
+      "name": "15_generics_bounds",
+      "category": "generics_interfaces",
+      "file": "programs/15_generics_bounds.agni",
+      "stdout": "best=27",
+      "static": {
+        "total_lines": 35,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 265728,
+      "build_wall": {
+        "raw_ms": [
+          348.447,
+          411.379,
+          411.808,
+          334.117,
+          327.241
+        ],
+        "median_ms": 348.447,
+        "iqr_ms": 77.262,
+        "min_ms": 327.241,
+        "max_ms": 411.808
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          199086080,
+          199999488,
+          193462272,
+          201879552,
+          203677696
+        ],
+        "median": 199999488,
+        "max": 203677696
+      },
+      "run_wall": {
+        "raw_ms": [
+          71.94,
+          80.122,
+          83.778,
+          76.855,
+          76.154
+        ],
+        "median_ms": 76.855,
+        "iqr_ms": 3.968,
+        "min_ms": 71.94,
+        "max_ms": 83.778
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4665344,
+          4673536,
+          4669440,
+          4673536
+        ],
+        "median": 4669440,
+        "max": 4673536
+      },
+      "timings": {
+        "total_ms": 321.699,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 834,
+          "user_instances_requested": 2,
+          "std_instances_requested": 832,
+          "instances_created": 232,
+          "user_instances_created": 1,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 46,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.3838,
+          "cgu_codegen": 44.1364,
+          "exe_record": 0.3424,
+          "fast_x64": 423.326,
+          "lex": 0.0415,
+          "link": 53.4677,
+          "llvm_ir": 123.335,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 44.5487,
+          "load_modules.lex": 0.0217,
+          "load_modules.parse": 0.0452,
+          "load_modules.prefetch": 38.0853,
+          "load_modules.read": 0.001,
+          "lowering_setup": 1.1906,
+          "metadata": 16.6733,
+          "object_generation": 19.2784,
+          "output_guard": 0.1625,
+          "parse": 0.5217,
+          "partition": 18.8303,
+          "publish": 0.5967,
+          "read": 0.0863,
+          "reference_loans": 17.6715,
+          "resolve_and_typecheck": 67.0339,
+          "resolve_and_typecheck.annotations_declare": 0.0027,
+          "resolve_and_typecheck.bodies": 44.3951,
+          "resolve_and_typecheck.constants": 0.9134,
+          "resolve_and_typecheck.declare": 2.5605,
+          "resolve_and_typecheck.layout_constants": 1.5639,
+          "resolve_and_typecheck.layouts": 0.9216,
+          "resolve_and_typecheck.prepare": 0.0018,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 12.7925,
+          "resolve_and_typecheck.traits": 2.3221,
+          "runtime_stage": 2.6816,
+          "std_bundle": 6.1345,
+          "summary_verify": 2.0956,
+          "summary_write": 10.3793
+        }
+      }
+    },
+    {
+      "name": "16_interface_dyn_dispatch",
+      "category": "generics_interfaces",
+      "file": "programs/16_interface_dyn_dispatch.agni",
+      "stdout": "area=67",
+      "static": {
+        "total_lines": 32,
+        "loc": 24,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 266240,
+      "build_wall": {
+        "raw_ms": [
+          363.295,
+          405.907,
+          346.756,
+          327.12,
+          321.517
+        ],
+        "median_ms": 346.756,
+        "iqr_ms": 36.175,
+        "min_ms": 321.517,
+        "max_ms": 405.907
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          200265728,
+          197431296,
+          200941568,
+          202227712,
+          197873664
+        ],
+        "median": 200265728,
+        "max": 202227712
+      },
+      "run_wall": {
+        "raw_ms": [
+          84.537,
+          77.99,
+          76.353,
+          77.698,
+          74.77
+        ],
+        "median_ms": 77.698,
+        "iqr_ms": 1.637,
+        "min_ms": 74.77,
+        "max_ms": 84.537
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4665344,
+          4669440,
+          4669440,
+          4669440
+        ],
+        "median": 4669440,
+        "max": 4669440
+      },
+      "timings": {
+        "total_ms": 339.337,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2165,
+          "user_borrow_runs": 4,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.6102,
+          "cgu_codegen": 45.07,
+          "exe_record": 0.2718,
+          "fast_x64": 422.743,
+          "lex": 0.0372,
+          "link": 53.154,
+          "llvm_ir": 161.155,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 50.1858,
+          "load_modules.lex": 0.0189,
+          "load_modules.parse": 0.0669,
+          "load_modules.prefetch": 42.6925,
+          "load_modules.read": 0.0011,
+          "lowering_setup": 0.6918,
+          "metadata": 22.0709,
+          "object_generation": 23.2995,
+          "output_guard": 0.1585,
+          "parse": 0.4503,
+          "partition": 18.5275,
+          "publish": 0.7073,
+          "read": 0.0802,
+          "reference_loans": 16.9606,
+          "resolve_and_typecheck": 65.3281,
+          "resolve_and_typecheck.annotations_declare": 0.0029,
+          "resolve_and_typecheck.bodies": 47.3089,
+          "resolve_and_typecheck.constants": 1.0006,
+          "resolve_and_typecheck.declare": 2.947,
+          "resolve_and_typecheck.layout_constants": 1.5878,
+          "resolve_and_typecheck.layouts": 0.9221,
+          "resolve_and_typecheck.prepare": 0.0024,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 8.4579,
+          "resolve_and_typecheck.traits": 2.2816,
+          "runtime_stage": 2.481,
+          "std_bundle": 6.9697,
+          "summary_verify": 2.88,
+          "summary_write": 13.9377
+        }
+      }
+    },
+    {
+      "name": "17_sql_params_args",
+      "category": "sql_params",
+      "file": "programs/17_sql_params_args.agni",
+      "stdout": "sql_exec=1227",
+      "static": {
+        "total_lines": 31,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 783872,
+      "build_wall": {
+        "raw_ms": [
+          857.422,
+          898.785,
+          928.078,
+          917.267,
+          956.82
+        ],
+        "median_ms": 917.267,
+        "iqr_ms": 29.293,
+        "min_ms": 857.422,
+        "max_ms": 956.82
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          464629760,
+          459452416,
+          461500416,
+          466321408,
+          454139904
+        ],
+        "median": 461500416,
+        "max": 466321408
+      },
+      "run_wall": {
+        "raw_ms": [
+          130.777,
+          117.227,
+          133.481,
+          125.794,
+          123.459
+        ],
+        "median_ms": 125.794,
+        "iqr_ms": 7.318,
+        "min_ms": 117.227,
+        "max_ms": 133.481
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5742592,
+          5742592,
+          5767168,
+          5742592,
+          5742592
+        ],
+        "median": 5742592,
+        "max": 5767168
+      },
+      "timings": {
+        "total_ms": 820.043,
+        "counters": {
+          "bodies_checked": 422,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 421,
+          "borrow_runs": 5750,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 5748,
+          "instances_requested": 4705,
+          "user_instances_requested": 0,
+          "std_instances_requested": 4705,
+          "instances_created": 1223,
+          "user_instances_created": 0,
+          "std_instances_created": 1223,
+          "partition_keys_recomputed": 240,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 238,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 10.0273,
+          "cgu_codegen": 173.388,
+          "exe_record": 0.6438,
+          "fast_x64": 1717.46,
+          "lex": 0.0503,
+          "link": 53.1706,
+          "llvm_ir": 554.18,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 88.5658,
+          "load_modules.prefetch": 68.0468,
+          "load_modules.read": 0.002,
+          "lowering_setup": 1.5497,
+          "metadata": 31.3823,
+          "object_generation": 98.0681,
+          "output_guard": 0.1553,
+          "parse": 0.3335,
+          "partition": 76.2108,
+          "publish": 0.6128,
+          "read": 0.0828,
+          "reference_loans": 32.2144,
+          "resolve_and_typecheck": 173.433,
+          "resolve_and_typecheck.annotations_declare": 0.004,
+          "resolve_and_typecheck.bodies": 136.23,
+          "resolve_and_typecheck.constants": 1.5432,
+          "resolve_and_typecheck.declare": 7.3096,
+          "resolve_and_typecheck.layout_constants": 1.5453,
+          "resolve_and_typecheck.layouts": 1.7875,
+          "resolve_and_typecheck.prepare": 0.0025,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 18.0608,
+          "resolve_and_typecheck.traits": 5.2761,
+          "runtime_stage": 3.4557,
+          "std_bundle": 32.5198,
+          "summary_verify": 6.2568,
+          "summary_write": 23.7427
+        }
+      }
+    },
+    {
+      "name": "18_sql_query_rows",
+      "category": "sql_params",
+      "file": "programs/18_sql_query_rows.agni",
+      "stdout": "sql_q=95",
+      "static": {
+        "total_lines": 35,
+        "loc": 31,
+        "move_count": 1,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 812032,
+      "build_wall": {
+        "raw_ms": [
+          986.312,
+          824.958,
+          896.57,
+          822.576,
+          804.039
+        ],
+        "median_ms": 824.958,
+        "iqr_ms": 73.994,
+        "min_ms": 804.039,
+        "max_ms": 986.312
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          461049856,
+          460165120,
+          462520320,
+          463171584,
+          461078528
+        ],
+        "median": 461078528,
+        "max": 463171584
+      },
+      "run_wall": {
+        "raw_ms": [
+          144.939,
+          136.798,
+          145.357,
+          137.694,
+          132.21
+        ],
+        "median_ms": 137.694,
+        "iqr_ms": 8.141,
+        "min_ms": 132.21,
+        "max_ms": 145.357
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          5787648,
+          5787648,
+          5804032,
+          5804032,
+          5783552
+        ],
+        "median": 5787648,
+        "max": 5804032
+      },
+      "timings": {
+        "total_ms": 953.324,
+        "counters": {
+          "bodies_checked": 422,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 421,
+          "borrow_runs": 5750,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 5748,
+          "instances_requested": 4708,
+          "user_instances_requested": 0,
+          "std_instances_requested": 4708,
+          "instances_created": 1223,
+          "user_instances_created": 0,
+          "std_instances_created": 1223,
+          "partition_keys_recomputed": 240,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 238,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 11.4167,
+          "cgu_codegen": 274.263,
+          "exe_record": 1.2479,
+          "fast_x64": 2705.17,
+          "lex": 0.042,
+          "link": 56.1709,
+          "llvm_ir": 603.565,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 86.6478,
+          "load_modules.prefetch": 66.9872,
+          "load_modules.read": 0.0017,
+          "lowering_setup": 1.8255,
+          "metadata": 30.4131,
+          "object_generation": 106.008,
+          "output_guard": 0.2129,
+          "parse": 0.4234,
+          "partition": 87.3156,
+          "publish": 1.3927,
+          "read": 0.0725,
+          "reference_loans": 35.4624,
+          "resolve_and_typecheck": 180.851,
+          "resolve_and_typecheck.annotations_declare": 0.0047,
+          "resolve_and_typecheck.bodies": 144.486,
+          "resolve_and_typecheck.constants": 1.5584,
+          "resolve_and_typecheck.declare": 7.2344,
+          "resolve_and_typecheck.layout_constants": 1.4619,
+          "resolve_and_typecheck.layouts": 1.7467,
+          "resolve_and_typecheck.prepare": 0.0017,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 17.4206,
+          "resolve_and_typecheck.traits": 5.091,
+          "runtime_stage": 2.4038,
+          "std_bundle": 34.908,
+          "summary_verify": 6.2835,
+          "summary_write": 23.3312
+        }
+      }
+    },
+    {
+      "name": "19_http_request",
+      "category": "http",
+      "file": "programs/19_http_request.agni",
+      "stdout": "http_req=21",
+      "static": {
+        "total_lines": 27,
+        "loc": 24,
+        "move_count": 2,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 423936,
+      "build_wall": {
+        "raw_ms": [
+          520.516,
+          561.593,
+          660.25,
+          541.958,
+          590.152
+        ],
+        "median_ms": 561.593,
+        "iqr_ms": 48.195,
+        "min_ms": 520.516,
+        "max_ms": 660.25
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          320401408,
+          322531328,
+          321134592,
+          327057408,
+          322494464
+        ],
+        "median": 322494464,
+        "max": 327057408
+      },
+      "run_wall": {
+        "raw_ms": [
+          100.386,
+          120.363,
+          106.787,
+          128.828,
+          89.932
+        ],
+        "median_ms": 106.787,
+        "iqr_ms": 19.977,
+        "min_ms": 89.932,
+        "max_ms": 128.828
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4845568,
+          4841472,
+          4845568,
+          4845568,
+          4845568
+        ],
+        "median": 4845568,
+        "max": 4845568
+      },
+      "timings": {
+        "total_ms": 493.9,
+        "counters": {
+          "bodies_checked": 233,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 232,
+          "borrow_runs": 4115,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 4113,
+          "instances_requested": 1580,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1580,
+          "instances_created": 430,
+          "user_instances_created": 0,
+          "std_instances_created": 430,
+          "partition_keys_recomputed": 89,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 88,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 3.8463,
+          "cgu_codegen": 69.6709,
+          "exe_record": 0.361,
+          "fast_x64": 675.635,
+          "lex": 0.0405,
+          "link": 41.4138,
+          "llvm_ir": 216.902,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 62.8384,
+          "load_modules.prefetch": 50.763,
+          "load_modules.read": 0.0011,
+          "lowering_setup": 1.5093,
+          "metadata": 22.1127,
+          "object_generation": 41.4154,
+          "output_guard": 0.1662,
+          "parse": 0.4099,
+          "partition": 31.4617,
+          "publish": 0.6165,
+          "read": 0.0771,
+          "reference_loans": 25.9487,
+          "resolve_and_typecheck": 139.188,
+          "resolve_and_typecheck.annotations_declare": 0.0046,
+          "resolve_and_typecheck.bodies": 106.39,
+          "resolve_and_typecheck.constants": 1.2549,
+          "resolve_and_typecheck.declare": 5.439,
+          "resolve_and_typecheck.layout_constants": 1.4829,
+          "resolve_and_typecheck.layouts": 2.1404,
+          "resolve_and_typecheck.prepare": 0.002,
+          "resolve_and_typecheck.propagate": 0,
+          "resolve_and_typecheck.signatures": 15.9163,
+          "resolve_and_typecheck.traits": 5.1517,
+          "runtime_stage": 2.2879,
+          "std_bundle": 11.4064,
+          "summary_verify": 3.9329,
+          "summary_write": 16.1098
+        }
+      }
+    },
+    {
+      "name": "20_http_response",
+      "category": "http",
+      "file": "programs/20_http_response.agni",
+      "stdout": "http_status=804",
+      "static": {
+        "total_lines": 24,
+        "loc": 21,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 335360,
+      "build_wall": {
+        "raw_ms": [
+          539.171,
+          543.756,
+          559.641,
+          557.884,
+          562.463
+        ],
+        "median_ms": 557.884,
+        "iqr_ms": 15.886,
+        "min_ms": 539.171,
+        "max_ms": 562.463
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          321716224,
+          319180800,
+          321863680,
+          319627264,
+          321728512
+        ],
+        "median": 321716224,
+        "max": 321863680
+      },
+      "run_wall": {
+        "raw_ms": [
+          83.278,
+          89.694,
+          85.817,
+          89.175,
+          85.683
+        ],
+        "median_ms": 85.817,
+        "iqr_ms": 3.491,
+        "min_ms": 83.278,
+        "max_ms": 89.694
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4730880,
+          4730880,
+          4730880,
+          4726784,
+          4726784
+        ],
+        "median": 4730880,
+        "max": 4730880
+      },
+      "timings": {
+        "total_ms": 511.834,
+        "counters": {
+          "bodies_checked": 233,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 232,
+          "borrow_runs": 4115,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 4113,
+          "instances_requested": 1582,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1582,
+          "instances_created": 430,
+          "user_instances_created": 0,
+          "std_instances_created": 430,
+          "partition_keys_recomputed": 89,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 88,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 4.1412,
+          "cgu_codegen": 74.1079,
+          "exe_record": 0.3882,
+          "fast_x64": 727.968,
+          "lex": 0.0384,
+          "link": 45.4464,
+          "llvm_ir": 223.787,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 68.1124,
+          "load_modules.prefetch": 55.7945,
+          "load_modules.read": 0.0017,
+          "lowering_setup": 1.4738,
+          "metadata": 23.1381,
+          "object_generation": 39.8883,
+          "output_guard": 0.2158,
+          "parse": 0.4179,
+          "partition": 32.2138,
+          "publish": 0.6044,
+          "read": 0.0796,
+          "reference_loans": 27.3531,
+          "resolve_and_typecheck": 143.058,
+          "resolve_and_typecheck.annotations_declare": 0.005,
+          "resolve_and_typecheck.bodies": 109.81,
+          "resolve_and_typecheck.constants": 1.2939,
+          "resolve_and_typecheck.declare": 5.5924,
+          "resolve_and_typecheck.layout_constants": 1.5228,
+          "resolve_and_typecheck.layouts": 1.9457,
+          "resolve_and_typecheck.prepare": 0.0017,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 16.1787,
+          "resolve_and_typecheck.traits": 5.1709,
+          "runtime_stage": 2.4768,
+          "std_bundle": 11.8789,
+          "summary_verify": 4.4025,
+          "summary_write": 17.2555
+        }
+      }
+    },
+    {
+      "name": "21_async_basic",
+      "category": "async_await",
+      "file": "programs/21_async_basic.agni",
+      "stdout": "async_sum=81",
+      "static": {
+        "total_lines": 21,
+        "loc": 17,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 355840,
+      "build_wall": {
+        "raw_ms": [
+          394.675,
+          378.067,
+          403.939,
+          389.565,
+          366.288
+        ],
+        "median_ms": 389.565,
+        "iqr_ms": 16.608,
+        "min_ms": 366.288,
+        "max_ms": 403.939
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          222908416,
+          223010816,
+          230105088,
+          223322112,
+          222674944
+        ],
+        "median": 223010816,
+        "max": 230105088
+      },
+      "run_wall": {
+        "raw_ms": [
+          81.925,
+          83.623,
+          80.796,
+          77.492,
+          81.299
+        ],
+        "median_ms": 81.299,
+        "iqr_ms": 1.13,
+        "min_ms": 77.492,
+        "max_ms": 83.623
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4722688,
+          4726784,
+          4722688,
+          4722688,
+          4722688
+        ],
+        "median": 4722688,
+        "max": 4726784
+      },
+      "timings": {
+        "total_ms": 371.6,
+        "counters": {
+          "bodies_checked": 90,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 87,
+          "borrow_runs": 2430,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2427,
+          "instances_requested": 1083,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1083,
+          "instances_created": 300,
+          "user_instances_created": 0,
+          "std_instances_created": 300,
+          "partition_keys_recomputed": 66,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 64,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 3.4226,
+          "cgu_codegen": 45.6996,
+          "exe_record": 0.3375,
+          "fast_x64": 445.162,
+          "lex": 0.0229,
+          "link": 43.6063,
+          "llvm_ir": 144.694,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 45.1001,
+          "load_modules.prefetch": 36.86,
+          "load_modules.read": 0.0009,
+          "lowering_setup": 0.7487,
+          "metadata": 22.71,
+          "object_generation": 21.612,
+          "output_guard": 0.1701,
+          "parse": 0.3107,
+          "partition": 20.4907,
+          "publish": 0.6512,
+          "read": 0.0767,
+          "reference_loans": 21.7404,
+          "resolve_and_typecheck": 103.673,
+          "resolve_and_typecheck.annotations_declare": 0.0016,
+          "resolve_and_typecheck.bodies": 82.6943,
+          "resolve_and_typecheck.constants": 1.1369,
+          "resolve_and_typecheck.declare": 3.0998,
+          "resolve_and_typecheck.layout_constants": 1.7129,
+          "resolve_and_typecheck.layouts": 0.9637,
+          "resolve_and_typecheck.prepare": 0.0017,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 9.7846,
+          "resolve_and_typecheck.traits": 2.5194,
+          "runtime_stage": 2.4103,
+          "std_bundle": 8.682,
+          "summary_verify": 2.2747,
+          "summary_write": 14.996
+        }
+      }
+    },
+    {
+      "name": "22_async_borrows",
+      "category": "async_await",
+      "file": "programs/22_async_borrows.agni",
+      "stdout": "async_borrow=129",
+      "static": {
+        "total_lines": 27,
+        "loc": 23,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 355840,
+      "build_wall": {
+        "raw_ms": [
+          374.71,
+          377.905,
+          392.272,
+          388.601,
+          429.026
+        ],
+        "median_ms": 388.601,
+        "iqr_ms": 14.367,
+        "min_ms": 374.71,
+        "max_ms": 429.026
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          221851648,
+          220368896,
+          219840512,
+          225574912,
+          225972224
+        ],
+        "median": 221851648,
+        "max": 225972224
+      },
+      "run_wall": {
+        "raw_ms": [
+          74.099,
+          78.472,
+          78.505,
+          81.292,
+          82.746
+        ],
+        "median_ms": 78.505,
+        "iqr_ms": 2.82,
+        "min_ms": 74.099,
+        "max_ms": 82.746
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4714496,
+          4714496,
+          4722688,
+          4722688,
+          4722688
+        ],
+        "median": 4722688,
+        "max": 4722688
+      },
+      "timings": {
+        "total_ms": 351.988,
+        "counters": {
+          "bodies_checked": 90,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 87,
+          "borrow_runs": 2430,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2427,
+          "instances_requested": 1083,
+          "user_instances_requested": 0,
+          "std_instances_requested": 1083,
+          "instances_created": 300,
+          "user_instances_created": 0,
+          "std_instances_created": 300,
+          "partition_keys_recomputed": 66,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 64,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 3.2659,
+          "cgu_codegen": 50.1413,
+          "exe_record": 0.3158,
+          "fast_x64": 486.379,
+          "lex": 0.0356,
+          "link": 40.7265,
+          "llvm_ir": 142.18,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 44.3781,
+          "load_modules.prefetch": 36.9133,
+          "load_modules.read": 0.0007,
+          "lowering_setup": 0.7228,
+          "metadata": 16.7409,
+          "object_generation": 20.2495,
+          "output_guard": 0.1806,
+          "parse": 0.3975,
+          "partition": 19.5765,
+          "publish": 0.6157,
+          "read": 0.0719,
+          "reference_loans": 17.2537,
+          "resolve_and_typecheck": 96.7444,
+          "resolve_and_typecheck.annotations_declare": 0.0025,
+          "resolve_and_typecheck.bodies": 77.372,
+          "resolve_and_typecheck.constants": 0.8708,
+          "resolve_and_typecheck.declare": 2.9384,
+          "resolve_and_typecheck.layout_constants": 1.5723,
+          "resolve_and_typecheck.layouts": 1.0092,
+          "resolve_and_typecheck.prepare": 0.0018,
+          "resolve_and_typecheck.propagate": 0.0002,
+          "resolve_and_typecheck.signatures": 9.1489,
+          "resolve_and_typecheck.traits": 2.9268,
+          "runtime_stage": 3.5393,
+          "std_bundle": 7.9064,
+          "summary_verify": 2.4936,
+          "summary_write": 10.9936
+        }
+      }
+    },
+    {
+      "name": "23_threads_atomics",
+      "category": "threads_atomics",
+      "file": "programs/23_threads_atomics.agni",
+      "stdout": "atomic=300",
+      "static": {
+        "total_lines": 34,
+        "loc": 30,
+        "move_count": 4,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 339968,
+      "build_wall": {
+        "raw_ms": [
+          315.025,
+          323.173,
+          339.629,
+          305.633,
+          309.285
+        ],
+        "median_ms": 315.025,
+        "iqr_ms": 13.889,
+        "min_ms": 305.633,
+        "max_ms": 339.629
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          206061568,
+          204959744,
+          204824576,
+          208175104,
+          200925184
+        ],
+        "median": 204959744,
+        "max": 208175104
+      },
+      "run_wall": {
+        "raw_ms": [
+          82.597,
+          86.179,
+          81.086,
+          81.743,
+          80.173
+        ],
+        "median_ms": 81.743,
+        "iqr_ms": 1.512,
+        "min_ms": 80.173,
+        "max_ms": 86.179
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4722688,
+          4726784,
+          4726784,
+          4726784,
+          4718592
+        ],
+        "median": 4726784,
+        "max": 4726784
+      },
+      "timings": {
+        "total_ms": 292.261,
+        "counters": {
+          "bodies_checked": 89,
+          "user_bodies_checked": 3,
+          "std_bodies_checked": 86,
+          "borrow_runs": 2265,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2262,
+          "instances_requested": 887,
+          "user_instances_requested": 0,
+          "std_instances_requested": 887,
+          "instances_created": 251,
+          "user_instances_created": 0,
+          "std_instances_created": 251,
+          "partition_keys_recomputed": 55,
+          "user_partition_keys_recomputed": 2,
+          "std_partition_keys_recomputed": 53,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.9652,
+          "cgu_codegen": 42.6068,
+          "exe_record": 0.298,
+          "fast_x64": 410.427,
+          "lex": 0.0451,
+          "link": 42.5877,
+          "llvm_ir": 117.331,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 38.3024,
+          "load_modules.lex": 0.0177,
+          "load_modules.parse": 0.0552,
+          "load_modules.prefetch": 31.3616,
+          "load_modules.read": 0.001,
+          "lowering_setup": 0.7065,
+          "metadata": 16.4341,
+          "object_generation": 17.0724,
+          "output_guard": 0.1543,
+          "parse": 0.4333,
+          "partition": 16.3622,
+          "publish": 0.6932,
+          "read": 0.0947,
+          "reference_loans": 15.5965,
+          "resolve_and_typecheck": 58.9497,
+          "resolve_and_typecheck.annotations_declare": 0.0027,
+          "resolve_and_typecheck.bodies": 41.3201,
+          "resolve_and_typecheck.constants": 0.8794,
+          "resolve_and_typecheck.declare": 2.7107,
+          "resolve_and_typecheck.layout_constants": 1.5067,
+          "resolve_and_typecheck.layouts": 0.9407,
+          "resolve_and_typecheck.prepare": 0.0011,
+          "resolve_and_typecheck.propagate": 0,
+          "resolve_and_typecheck.signatures": 8.3128,
+          "resolve_and_typecheck.traits": 2.4044,
+          "runtime_stage": 2.7129,
+          "std_bundle": 7.3712,
+          "summary_verify": 2.4442,
+          "summary_write": 10.5832
+        }
+      }
+    },
+    {
+      "name": "24_linear_resource",
+      "category": "linear_resources",
+      "file": "programs/24_linear_resource.agni",
+      "stdout": "linear=742",
+      "static": {
+        "total_lines": 24,
+        "loc": 19,
+        "move_count": 2,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 265728,
+      "build_wall": {
+        "raw_ms": [
+          296.81,
+          306.346,
+          303.423,
+          426.834,
+          314.918
+        ],
+        "median_ms": 306.346,
+        "iqr_ms": 11.495,
+        "min_ms": 296.81,
+        "max_ms": 426.834
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          194494464,
+          201543680,
+          200048640,
+          201793536,
+          203784192
+        ],
+        "median": 201543680,
+        "max": 203784192
+      },
+      "run_wall": {
+        "raw_ms": [
+          73.415,
+          73.015,
+          89.466,
+          71.963,
+          72.787
+        ],
+        "median_ms": 73.015,
+        "iqr_ms": 0.627,
+        "min_ms": 71.963,
+        "max_ms": 89.466
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4669440,
+          4673536,
+          4673536,
+          4669440,
+          4673536
+        ],
+        "median": 4673536,
+        "max": 4673536
+      },
+      "timings": {
+        "total_ms": 275.828,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2164,
+          "user_borrow_runs": 3,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.2378,
+          "cgu_codegen": 35.0887,
+          "exe_record": 0.2937,
+          "fast_x64": 332.158,
+          "lex": 0.0289,
+          "link": 42.8884,
+          "llvm_ir": 113.651,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 39.3407,
+          "load_modules.lex": 0.0171,
+          "load_modules.parse": 0.0503,
+          "load_modules.prefetch": 33.2461,
+          "load_modules.read": 0.0006,
+          "lowering_setup": 0.6821,
+          "metadata": 15.1636,
+          "object_generation": 18.1452,
+          "output_guard": 0.1975,
+          "parse": 0.4085,
+          "partition": 15.0355,
+          "publish": 0.5896,
+          "read": 0.0757,
+          "reference_loans": 16.7354,
+          "resolve_and_typecheck": 56.605,
+          "resolve_and_typecheck.annotations_declare": 0.0023,
+          "resolve_and_typecheck.bodies": 38.9874,
+          "resolve_and_typecheck.constants": 0.7719,
+          "resolve_and_typecheck.declare": 2.3653,
+          "resolve_and_typecheck.layout_constants": 1.7904,
+          "resolve_and_typecheck.layouts": 0.992,
+          "resolve_and_typecheck.prepare": 0.0009,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 8.1684,
+          "resolve_and_typecheck.traits": 2.6303,
+          "runtime_stage": 2.7597,
+          "std_bundle": 5.9168,
+          "summary_verify": 2.1441,
+          "summary_write": 9.4707
+        }
+      }
+    },
+    {
+      "name": "25_descriptor_defaults",
+      "category": "descriptor_structs",
+      "file": "programs/25_descriptor_defaults.agni",
+      "stdout": "cfg=8124,9136",
+      "static": {
+        "total_lines": 33,
+        "loc": 28,
+        "move_count": 0,
+        "discard_count": 1,
+        "from_count": 0,
+        "unsafe_count": 0,
+        "at_attr_count": 0
+      },
+      "binary_size_bytes": 267264,
+      "build_wall": {
+        "raw_ms": [
+          319.227,
+          327.188,
+          313.135,
+          316.066,
+          334.637
+        ],
+        "median_ms": 319.227,
+        "iqr_ms": 11.122,
+        "min_ms": 313.135,
+        "max_ms": 334.637
+      },
+      "build_peak_rss_bytes": {
+        "raw": [
+          200232960,
+          205606912,
+          204365824,
+          199008256,
+          194486272
+        ],
+        "median": 200232960,
+        "max": 205606912
+      },
+      "run_wall": {
+        "raw_ms": [
+          76.273,
+          65.789,
+          66.59,
+          73.511,
+          77.569
+        ],
+        "median_ms": 73.511,
+        "iqr_ms": 9.683,
+        "min_ms": 65.789,
+        "max_ms": 77.569
+      },
+      "run_peak_rss_bytes": {
+        "raw": [
+          4677632,
+          4677632,
+          4677632,
+          4669440,
+          4673536
+        ],
+        "median": 4677632,
+        "max": 4677632
+      },
+      "timings": {
+        "total_ms": 296.818,
+        "counters": {
+          "bodies_checked": 74,
+          "user_bodies_checked": 1,
+          "std_bodies_checked": 73,
+          "borrow_runs": 2163,
+          "user_borrow_runs": 2,
+          "std_borrow_runs": 2161,
+          "instances_requested": 832,
+          "user_instances_requested": 0,
+          "std_instances_requested": 832,
+          "instances_created": 231,
+          "user_instances_created": 0,
+          "std_instances_created": 231,
+          "partition_keys_recomputed": 45,
+          "user_partition_keys_recomputed": 1,
+          "std_partition_keys_recomputed": 44,
+          "std_snapshot_hit": 0,
+          "daemon_program_hit": 0
+        },
+        "stages": {
+          "artifact_validation": 2.3081,
+          "cgu_codegen": 43.5186,
+          "exe_record": 0.2947,
+          "fast_x64": 423.7,
+          "lex": 0.0397,
+          "link": 41.6604,
+          "llvm_ir": 124.688,
+          "llvm_mc_emit": 0,
+          "llvm_passes": 0,
+          "load_modules": 42.9165,
+          "load_modules.lex": 0.0176,
+          "load_modules.parse": 0.0741,
+          "load_modules.prefetch": 35.6761,
+          "load_modules.read": 0.0008,
+          "lowering_setup": 0.7421,
+          "metadata": 15.6899,
+          "object_generation": 18.6738,
+          "output_guard": 0.1837,
+          "parse": 0.4499,
+          "partition": 16.1128,
+          "publish": 0.5843,
+          "read": 0.1195,
+          "reference_loans": 17.2115,
+          "resolve_and_typecheck": 60.8222,
+          "resolve_and_typecheck.annotations_declare": 0.0028,
+          "resolve_and_typecheck.bodies": 41.9072,
+          "resolve_and_typecheck.constants": 0.9099,
+          "resolve_and_typecheck.declare": 2.6275,
+          "resolve_and_typecheck.layout_constants": 1.5773,
+          "resolve_and_typecheck.layouts": 0.9682,
+          "resolve_and_typecheck.prepare": 0.0014,
+          "resolve_and_typecheck.propagate": 0.0001,
+          "resolve_and_typecheck.signatures": 9.3794,
+          "resolve_and_typecheck.traits": 2.402,
+          "runtime_stage": 2.4221,
+          "std_bundle": 5.9252,
+          "summary_verify": 2.3988,
+          "summary_write": 10.0295
+        }
+      }
+    }
+  ]
+}

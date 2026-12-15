@@ -459,6 +459,12 @@ static constexpr DiagnosticChapter links_W0936[] = {
 static constexpr DiagnosticChapter links_W0937[] = {
     {"27-annotations.md", "User annotations and `const for`", "Deprecation (`@deprecated`)", "deprecation-deprecated"},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0938[] = {
+    {"13-diagnostics.md", "Reading diagnostics", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0939[] = {
+    {"05-ownership.md", "Ownership and moves", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

@@ -1,0 +1,47 @@
+module everyday_02_control_flow;
+
+import std::io;
+
+enum Op {
+    add { a: i32, b: i32 },
+    mul { a: i32, b: i32 },
+    neg { x: i32 },
+}
+
+fn eval(op: Op): i32 {
+    return match op {
+        .add { a, b } => a + b,
+        .mul { a, b } => a * b,
+        .neg { x } => -x,
+    };
+}
+
+fn next_even(n: &mut i32): i32? {
+    if (*n > 10) {
+        return null;
+    }
+    let cur = *n;
+    *n += 2;
+    return cur;
+}
+
+fn main(): i32 {
+    let ops: Op[3] = [
+        Op.add { a: 10, b: 5 },
+        Op.mul { a: 3, b: 7 },
+        Op.neg { x: 4 },
+    ];
+    var total: i32 = 0;
+    var i: usize = 0;
+    while (i < ops.len()) {
+        total += eval(ops[i]);
+        i += 1;
+    }
+    var cur: i32 = 2;
+    var even_sum: i32 = 0;
+    while let v = next_even(&mut cur) {
+        even_sum += v;
+    }
+    discard io::println($"total={total} evens={even_sum}");
+    return 0;
+}

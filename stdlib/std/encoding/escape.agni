@@ -4,7 +4,6 @@
 module std::encoding::escape;
 
 import std::collection::array_list::ArrayList;
-import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::io::error::IoError;
 import std::io::stream::Write;
@@ -16,7 +15,6 @@ import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
 import std::string::utf8;
-import std::string::view::Text;
 
 /// Maximum byte span scanned between `&` and `;` when unescaping an entity (bounds lookahead to O(1)).
 pub const MAX_ENTITY_LEN: usize = 12;
@@ -156,13 +154,13 @@ fn escape_to_mode(src: StringView, dst: SliceMut<u8>, mode: u8): usize fails Esc
                 return err(EscapeError.buffer_too_small);
             }
             if (run_len > 0) {
-                slice::copy_from(dst[out_pos..out_pos + run_len], bytes[run_start..i]);
+                dst[out_pos..out_pos + run_len].copy_from(bytes[run_start..i]);
                 out_pos += run_len;
             }
             if (rep.len() > dst.len() - out_pos) {
                 return err(EscapeError.buffer_too_small);
             }
-            slice::copy_from(dst[out_pos..out_pos + rep.len()], rep);
+            dst[out_pos..out_pos + rep.len()].copy_from(rep);
             out_pos += rep.len();
             run_start = i + 1;
         }
@@ -173,7 +171,7 @@ fn escape_to_mode(src: StringView, dst: SliceMut<u8>, mode: u8): usize fails Esc
         return err(EscapeError.buffer_too_small);
     }
     if (tail_len > 0) {
-        slice::copy_from(dst[out_pos..out_pos + tail_len], bytes[run_start..len]);
+        dst[out_pos..out_pos + tail_len].copy_from(bytes[run_start..len]);
     }
     return ok(out_pos + tail_len);
 }
@@ -191,19 +189,19 @@ fn escape_string_mode(src: StringView, mode: u8): String {
         let b = bytes[i];
         if (needs_escape(b, mode)) {
             if (i > run_start) {
-                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
+                out.extend_from_slice(bytes[run_start..i]);
             }
-            collection_array_list::extend_from_slice(&mut out, entity_for(b, mode));
+            out.extend_from_slice(entity_for(b, mode));
             run_start = i + 1;
         }
         i += 1;
     }
     if (run_start < len) {
-        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
+        out.extend_from_slice(bytes[run_start..len]);
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => {
             assert(false, "unreachable: escaping well-formed UTF-8 preserves UTF-8");
@@ -213,48 +211,48 @@ fn escape_string_mode(src: StringView, mode: u8): String {
 }
 
 /// Escapes `&`, `<`, and `>` as `&amp;`, `&lt;`, and `&gt;` for HTML/XML element text nodes.
-pub fn escape_text<ref T: Text>(src: T): String {
-    return escape_string_mode(src.view(), MODE_TEXT);
+pub fn escape_text(src: StringView): String {
+    return escape_string_mode(src, MODE_TEXT);
 }
 
 /// Escapes `&`, `<`, `>`, `"`, and `'` (`&#39;`) for HTML quoted attributes (also valid in XML).
-pub fn escape_attr<ref T: Text>(src: T): String {
-    return escape_string_mode(src.view(), MODE_HTML_ATTR);
+pub fn escape_attr(src: StringView): String {
+    return escape_string_mode(src, MODE_HTML_ATTR);
 }
 
 /// Escapes `&`, `<`, `>`, `"`, and `'` (`&apos;`) for canonical XML 1.0 quoted attributes.
-pub fn escape_xml_attr<ref T: Text>(src: T): String {
-    return escape_string_mode(src.view(), MODE_XML_ATTR);
+pub fn escape_xml_attr(src: StringView): String {
+    return escape_string_mode(src, MODE_XML_ATTR);
 }
 
 /// Escapes `src` for HTML/XML element text nodes into `dst` without heap allocation.
-pub fn escape_text_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError {
-    return escape_to_mode(src.view(), move dst, MODE_TEXT);
+pub fn escape_text_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
+    return escape_to_mode(src, move dst, MODE_TEXT);
 }
 
 /// Escapes `src` for HTML quoted attributes into `dst` without heap allocation.
-pub fn escape_attr_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError {
-    return escape_to_mode(src.view(), move dst, MODE_HTML_ATTR);
+pub fn escape_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
+    return escape_to_mode(src, move dst, MODE_HTML_ATTR);
 }
 
 /// Escapes `src` for canonical XML 1.0 quoted attributes into `dst` without heap allocation.
-pub fn escape_xml_attr_to<ref T: Text>(src: T, dst: SliceMut<u8>): usize fails EscapeError {
-    return escape_to_mode(src.view(), move dst, MODE_XML_ATTR);
+pub fn escape_xml_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
+    return escape_to_mode(src, move dst, MODE_XML_ATTR);
 }
 
 /// Streams `src` with `&`, `<`, `>` escaped directly to `w` without heap allocation.
-pub fn write_escaped_text<ref T: Text>(w: &mut Write, src: T) fails IoError {
-    return write_escaped_mode(move w, src.view(), MODE_TEXT);
+pub fn write_escaped_text(w: &mut Write, src: StringView) fails IoError {
+    return write_escaped_mode(move w, src, MODE_TEXT);
 }
 
 /// Streams `src` with `&`, `<`, `>`, `"`, `'` (`&#39;`) escaped directly to `w` without heap allocation.
-pub fn write_escaped_attr<ref T: Text>(w: &mut Write, src: T) fails IoError {
-    return write_escaped_mode(move w, src.view(), MODE_HTML_ATTR);
+pub fn write_escaped_attr(w: &mut Write, src: StringView) fails IoError {
+    return write_escaped_mode(move w, src, MODE_HTML_ATTR);
 }
 
 /// Streams `src` with `&`, `<`, `>`, `"`, `'` (`&apos;`) escaped directly to `w` without heap allocation.
-pub fn write_escaped_xml_attr<ref T: Text>(w: &mut Write, src: T) fails IoError {
-    return write_escaped_mode(move w, src.view(), MODE_XML_ATTR);
+pub fn write_escaped_xml_attr(w: &mut Write, src: StringView) fails IoError {
+    return write_escaped_mode(move w, src, MODE_XML_ATTR);
 }
 
 fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
@@ -318,23 +316,23 @@ fn decode_entity_bytes(body: Slice<u8>, out: SliceMut<u8>): usize fails EscapeEr
         }
         return err(EscapeError.invalid_codepoint);
     }
-    if (slice::eq<u8>(body, "amp".bytes())) {
+    if (body.eq("amp".bytes())) {
         out[0] = b'&';
         return ok(1);
     }
-    if (slice::eq<u8>(body, "lt".bytes())) {
+    if (body.eq("lt".bytes())) {
         out[0] = b'<';
         return ok(1);
     }
-    if (slice::eq<u8>(body, "gt".bytes())) {
+    if (body.eq("gt".bytes())) {
         out[0] = b'>';
         return ok(1);
     }
-    if (slice::eq<u8>(body, "quot".bytes())) {
+    if (body.eq("quot".bytes())) {
         out[0] = b'"';
         return ok(1);
     }
-    if (slice::eq<u8>(body, "apos".bytes())) {
+    if (body.eq("apos".bytes())) {
         out[0] = b'\'';
         return ok(1);
     }
@@ -386,8 +384,8 @@ fn write_unescaped_view(w: &mut Write, src: StringView) fails EscapeError {
 }
 
 /// Streams single-pass unescaped text to `w` (supports `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#D;`, `&#xH;`).
-pub fn write_unescaped<ref T: Text>(w: &mut Write, src: T) fails EscapeError {
-    return write_unescaped_view(move w, src.view());
+pub fn write_unescaped(w: &mut Write, src: StringView) fails EscapeError {
+    return write_unescaped_view(move w, src);
 }
 
 fn unescape_view(src: StringView): String fails EscapeError {
@@ -403,11 +401,11 @@ fn unescape_view(src: StringView): String fails EscapeError {
     while (i < len) {
         if (bytes[i] == b'&') {
             if (i > run_start) {
-                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
+                out.extend_from_slice(bytes[run_start..i]);
             }
             if let semi = find_entity_end(bytes, i + 1) {
                 let n = try decode_entity_bytes(bytes[i + 1..semi], &mut ch_buf);
-                collection_array_list::extend_from_slice(&mut out, (&ch_buf)[0..n]);
+                out.extend_from_slice((&ch_buf)[0..n]);
                 i = semi + 1;
                 run_start = i;
                 continue;
@@ -417,11 +415,11 @@ fn unescape_view(src: StringView): String fails EscapeError {
         i += 1;
     }
     if (run_start < len) {
-        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
+        out.extend_from_slice(bytes[run_start..len]);
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(EscapeError.invalid_codepoint);
@@ -433,34 +431,34 @@ fn unescape_view(src: StringView): String fails EscapeError {
 ///
 /// @fails invalid_entity on unknown or unterminated entities.
 /// @fails invalid_codepoint on `0`, surrogates, or values above `U+10FFFF`.
-pub fn unescape<ref T: Text>(src: T): String fails EscapeError {
-    return unescape_view(src.view());
+pub fn unescape(src: StringView): String fails EscapeError {
+    return unescape_view(src);
 }
 
 fn js_escape_next(bytes: Slice<u8>, i: usize, rep: SliceMut<u8>): (usize, usize)? {
     let ch = bytes[i];
     if (ch == b'\\') {
-        slice::copy_from(rep[0..2], "\\\\".bytes());
+        rep[0..2].copy_from("\\\\".bytes());
         return (1, 2);
     }
     if (ch == b'"') {
-        slice::copy_from(rep[0..6], "\\u0022".bytes());
+        rep[0..6].copy_from("\\u0022".bytes());
         return (1, 6);
     }
     if (ch == b'\'') {
-        slice::copy_from(rep[0..6], "\\u0027".bytes());
+        rep[0..6].copy_from("\\u0027".bytes());
         return (1, 6);
     }
     if (ch == b'<') {
-        slice::copy_from(rep[0..6], "\\u003C".bytes());
+        rep[0..6].copy_from("\\u003C".bytes());
         return (1, 6);
     }
     if (ch == b'>') {
-        slice::copy_from(rep[0..6], "\\u003E".bytes());
+        rep[0..6].copy_from("\\u003E".bytes());
         return (1, 6);
     }
     if (ch == b'&') {
-        slice::copy_from(rep[0..6], "\\u0026".bytes());
+        rep[0..6].copy_from("\\u0026".bytes());
         return (1, 6);
     }
     if (ch < 0x20 || ch == 0x7F) {
@@ -474,11 +472,11 @@ fn js_escape_next(bytes: Slice<u8>, i: usize, rep: SliceMut<u8>): (usize, usize)
     }
     if (ch == 0xE2 && i + 2 < bytes.len() && bytes[i + 1] == 0x80) {
         if (bytes[i + 2] == 0xA8) {
-            slice::copy_from(rep[0..6], "\\u2028".bytes());
+            rep[0..6].copy_from("\\u2028".bytes());
             return (3, 6);
         }
         if (bytes[i + 2] == 0xA9) {
-            slice::copy_from(rep[0..6], "\\u2029".bytes());
+            rep[0..6].copy_from("\\u2029".bytes());
             return (3, 6);
         }
     }
@@ -487,9 +485,8 @@ fn js_escape_next(bytes: Slice<u8>, i: usize, rep: SliceMut<u8>): (usize, usize)
 
 /// Escapes `src` for safe embedding inside an inline HTML `<script>` JavaScript string literal.
 /// Escapes `\`, `'`, `"`, `<`, `>`, `&`, ASCII control bytes (`0x00..=0x1F`), DEL (`0x7F`), and `U+2028`/`U+2029`; all other UTF-8 sequences are preserved.
-pub fn escape_js_string<ref T: Text>(src: T): String {
-    let view = src.view();
-    let bytes = view.bytes();
+pub fn escape_js_string(src: StringView): String {
+    let bytes = src.bytes();
     let len = bytes.len();
     if (len == 0) {
         return String.new();
@@ -501,9 +498,9 @@ pub fn escape_js_string<ref T: Text>(src: T): String {
     while (i < len) {
         if let hit = js_escape_next(bytes, i, &mut rep_buf[..]) {
             if (i > run_start) {
-                collection_array_list::extend_from_slice(&mut out, bytes[run_start..i]);
+                out.extend_from_slice(bytes[run_start..i]);
             }
-            collection_array_list::extend_from_slice(&mut out, (&rep_buf)[0..hit.1]);
+            out.extend_from_slice((&rep_buf)[0..hit.1]);
             i += hit.0;
             run_start = i;
         } else {
@@ -511,11 +508,11 @@ pub fn escape_js_string<ref T: Text>(src: T): String {
         }
     }
     if (run_start < len) {
-        collection_array_list::extend_from_slice(&mut out, bytes[run_start..len]);
+        out.extend_from_slice(bytes[run_start..len]);
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         // ignore: escaping well-formed UTF-8 produces valid UTF-8
         err(_) => {
@@ -526,9 +523,8 @@ pub fn escape_js_string<ref T: Text>(src: T): String {
 }
 
 /// Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`.
-pub fn write_escaped_js_string<ref T: Text>(w: &mut Write, src: T) fails IoError {
-    let view = src.view();
-    let bytes = view.bytes();
+pub fn write_escaped_js_string(w: &mut Write, src: StringView) fails IoError {
+    let bytes = src.bytes();
     let len = bytes.len();
     var wr = WriteRef.new(move w);
     var run_start: usize = 0;

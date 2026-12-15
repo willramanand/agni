@@ -136,6 +136,8 @@ inline constexpr Rule callable_stricter_bound{"W0934", "proven", "callable.stric
 inline constexpr Rule callable_redundant_ref{"W0935", "proven", "callable.redundant-ref"};
 inline constexpr Rule shadow_deref_member{"W0936", "proven", "shadow.deref-member"};
 inline constexpr Rule deprecated_use{"W0937", "proven", "deprecated.use"};
+inline constexpr Rule needless_discard{"W0938", "proven", "discard.needless"};
+inline constexpr Rule redundant_return_move{"W0939", "proven", "move.redundant-return"};
 inline constexpr Rule capability_redundant_unsafe{"W0930", "proven", "capability.redundant-unsafe"};
 inline constexpr Rule capability_pub_promise{"W0931", "proven", "capability.pub-promise"};
 inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};

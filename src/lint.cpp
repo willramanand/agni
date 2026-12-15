@@ -1226,7 +1226,9 @@ struct Linter {
         static constexpr std::initializer_list<std::string_view> kNeedlessDiscardWords = {
             "ignore", "ignored", "silent", "suppress", "keep", "placeholder", "todo", "fixme",
         };
-        if (has_intentional_comment(source, index, st.span, "W0928", "needless_discard",
+        if (has_intentional_comment(source, index, st.span, "W0938", "needless_discard",
+                                    kNeedlessDiscardWords) ||
+            has_intentional_comment(source, index, st.span, "W0928", "needless_discard",
                                     kNeedlessDiscardWords)) {
             return;
         }
@@ -1260,7 +1262,92 @@ struct Linter {
                               ? "needless `discard` on `void` expression; drop `discard`"
                               : "needless `discard` on non-result value of type `" +
                                     display_diagnostic_type(program, type) + "`; drop `discard`";
-        emit("W0928", std::move(msg), span, std::move(fix));
+        emit("W0938", std::move(msg), span, std::move(fix));
+    }
+
+    static bool return_move_place(const Expr& e) {
+        const Expr* root = &e;
+        while (root->kind == Expr::Member) {
+            if (root->args.empty() || !root->args[0]) {
+                return false;
+            }
+            root = root->args[0].get();
+            if (root->type.reference() || root->type.form == Type::Owner) {
+                return false;
+            }
+        }
+        if (root->kind != Expr::Name || root->symbol < 0 || !root->link_name.empty()) {
+            return false;
+        }
+        if (root->text.empty() || root->text[0] == '$') {
+            return false;
+        }
+        return true;
+    }
+
+    void check_redundant_return_move(const Expr* e) {
+        if (!e || is_inactive(e->span)) {
+            return;
+        }
+        if (e->kind == Expr::Match) {
+            for (const auto& arm : e->arms) {
+                if (arm && arm->expr) {
+                    check_redundant_return_move(arm->expr.get());
+                }
+            }
+            return;
+        }
+        const bool owned_iface = e->type.form == Type::Owner && e->type.element &&
+                                 e->type.element->form == Type::Interface;
+        const bool interface_cast =
+            e->kind == Expr::Cast && (e->type.interface_reference() || owned_iface);
+        if (e->kind == Expr::Present || interface_cast ||
+            (e->kind == Expr::Variant && e->result_constructor) ||
+            (e->kind == Expr::Try && e->text == "$return")) {
+            if (!e->args.empty()) {
+                check_redundant_return_move(e->args[0].get());
+            }
+            return;
+        }
+        if (e->kind != Expr::Move || e->args.size() != 1 || !e->args[0]) {
+            return;
+        }
+        const Expr& inner = *e->args[0];
+        if (e->span.start >= inner.span.start || e->span.end > source.text.size()) {
+            return;
+        }
+        const auto whole = text_of(source, e->span);
+        if (!whole.starts_with("move") || (whole.size() > 4 && word_byte(whole[4]))) {
+            return;
+        }
+        if (!inner.is_place || inner.type.copyable() || !return_move_place(inner)) {
+            return;
+        }
+        static constexpr std::initializer_list<std::string_view> kRedundantMoveWords = {
+            "explicit",
+            "keep",
+        };
+        if (has_intentional_comment(source, index, e->span, "W0939", "redundant_return_move",
+                                    kRedundantMoveWords)) {
+            return;
+        }
+        const std::string_view text = source.text;
+        size_t remove_end = e->span.start + 4;
+        while (remove_end < inner.span.start && remove_end < text.size() &&
+               (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
+                text[remove_end] == '\n')) {
+            ++remove_end;
+        }
+        std::optional<std::string> fix;
+        Span span = {e->span.start, e->span.start + 4};
+        if (remove_end == inner.span.start) {
+            span = {e->span.start, remove_end};
+            fix = std::string{};
+        }
+        emit("W0939",
+             "redundant `move` in return position; the compiler moves this returned value "
+             "automatically",
+             span, std::move(fix));
     }
 
     void stmt(const Stmt* st) {
@@ -1271,6 +1358,10 @@ struct Linter {
             counting_for(*st);
         } else if (st->kind == Stmt::Discard) {
             check_needless_discard(*st);
+        } else if (st->kind == Stmt::Return ||
+                   (st->kind == Stmt::Expression && st->expr && st->expr->kind == Expr::Try &&
+                    st->expr->text == "$return")) {
+            check_redundant_return_move(st->expr.get());
         } else if (st->kind == Stmt::Binding && !st->destructure_end) {
             Span search = st->span;
             if (st->expr && st->expr->span.start > search.start &&

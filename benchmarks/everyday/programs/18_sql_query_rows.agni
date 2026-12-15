@@ -1,0 +1,35 @@
+module everyday_18_sql_query_rows;
+
+import std::io;
+import std::sql::Dialect;
+import std::sql::SqlError;
+import std::sql::testing::FakeCell;
+import std::sql::testing::FakeResult;
+import std::sql::testing::FakeServer;
+
+fn run_query(): i64 fails SqlError {
+    let server = FakeServer.new(Dialect.sqlite);
+    let sql = "SELECT score FROM scores WHERE min_score >= ?1";
+    var res = FakeResult.new();
+    res.col("score");
+    res.row();
+    res.cell(FakeCell.int { v: 95 });
+    server.on_query(sql, move res);
+
+    var conn = server.connect();
+    let threshold: i64 = 50;
+    let score = try conn.scalar_args<i64>(sql, &threshold);
+    return ok(score);
+}
+
+fn main(): i32 {
+    match run_query() {
+        ok(v) => {
+            discard io::println($"sql_q={v}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

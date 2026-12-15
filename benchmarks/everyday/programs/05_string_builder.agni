@@ -1,0 +1,32 @@
+module everyday_05_string_builder;
+
+import std::io;
+import std::string::String;
+import std::string::StringView;
+
+fn count_word(text: StringView, needle: StringView): usize {
+    var count: usize = 0;
+    var offset: usize = 0;
+    let total = text.byte_len();
+    let nlen = needle.byte_len();
+    while (offset + nlen <= total) {
+        let sub = text.slice(offset, total);
+        if let pos = sub.find(needle) {
+            count += 1;
+            offset = offset + pos + nlen;
+        } else {
+            break;
+        }
+    }
+    return count;
+}
+
+fn main(): i32 {
+    var s = String.new();
+    s.push_str("  agni,cairn,agni,stdlib,agni  ");
+    let trimmed = s.view().trim();
+    let hits = count_word(trimmed, "agni");
+    let n = trimmed.byte_len();
+    discard io::println($"len={n} hits={hits}");
+    return 0;
+}

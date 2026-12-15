@@ -26,7 +26,6 @@ import std::memory::alloc_ref::AllocRef;
 import std::string::String;
 import std::string::StringView;
 import std::string::unicode;
-import std::string::view::Text;
 
 /// Which stringprep profile to apply (RFC 3454 section 7).
 pub enum Profile impl Copy {
@@ -108,8 +107,8 @@ pub fn SaslprepError.description(self: &Self): StringView {
 ///     };
 /// }
 /// ```
-pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails SaslprepError {
-    return prepare_view(text.view(), profile, AllocRef.heap());
+pub fn prepare(text: StringView, profile: Profile): String fails SaslprepError {
+    return prepare_in(text, profile, AllocRef.heap());
 }
 
 /// `prepare` with the result and the working buffers (freed before returning) from `allocator`.
@@ -118,11 +117,7 @@ pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails SaslprepErr
 /// @fails unassigned when `profile` is `stored` or `postgres` and the text holds an unassigned code point.
 /// @fails bidi when the prepared text breaks the bidirectional rule.
 /// @fails out_of_memory when `allocator` cannot hold the result or a working buffer.
-pub fn prepare_in<ref T: Text>(text: T, profile: Profile, allocator: AllocRef): String fails SaslprepError {
-    return prepare_view(text.view(), profile, move allocator);
-}
-
-fn prepare_view(text: StringView, profile: Profile, allocator: AllocRef): String fails SaslprepError {
+pub fn prepare_in(text: StringView, profile: Profile, allocator: AllocRef): String fails SaslprepError {
     let b = text.bytes();
     var i: usize = 0;
     while (i < b.len() && b[i] >= 0x20 && b[i] < 0x7F) {
@@ -145,7 +140,7 @@ fn prepare_view(text: StringView, profile: Profile, allocator: AllocRef): String
                 return err(SaslprepError.out_of_memory);
             },
         }
-        return ok(move copy);
+        return ok(copy);
     }
     return match prepare_general(b, r, move allocator) {
         ok(made) => finish(move made),
@@ -163,7 +158,7 @@ fn finish(made: Prepared): String fails SaslprepError {
     if let problem = made.problem {
         return err(problem);
     }
-    return ok(move made.text);
+    return ok(made.text);
 }
 
 fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails AllocError {

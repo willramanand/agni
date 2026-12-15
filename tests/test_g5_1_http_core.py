@@ -201,7 +201,7 @@ fn test_sans_io_h1() {
     if (pos < raw.len()) {
         srv.feed(raw[pos..raw.len()]);
     }
-    assert(slice::eq<u8>(body.as_slice(), "hello world!".bytes()), "h1 chunked body mismatch");
+    assert(body.as_slice().eq("hello world!".bytes()), "h1 chunked body mismatch");
 
     // Pipelined second request must parse immediately after reset_for_next.
     srv.reset_for_next();
@@ -268,7 +268,7 @@ fn test_sans_io_h1() {
             err(_) => { assert(false, "client poll_body_chunk"); },
         }
     }
-    assert(slice::eq<u8>(rbody.as_slice(), "ok-chunk".bytes()), "client chunk body mismatch");
+    assert(rbody.as_slice().eq("ok-chunk".bytes()), "client chunk body mismatch");
 
     // Verify encode_request_head rejects CRLF / space request splitting in target & host.
     let empty_hdrs = http::Headers.new();
@@ -390,7 +390,7 @@ fn test_sans_io_h2() {
         }
     }
     assert(got_end, "h2 server saw END_STREAM");
-    assert(slice::eq<u8>(rx_body.as_slice(), "hello-h2".bytes()), "h2 body mismatch");
+    assert(rx_body.as_slice().eq("hello-h2".bytes()), "h2 body mismatch");
 
     // Server streams response back.
     var resp_h = http::Headers.new();
@@ -433,7 +433,7 @@ fn test_sans_io_h2() {
             break;
         }
     }
-    assert(cend && slice::eq<u8>(cbody.as_slice(), "ok-done".bytes()), "h2 resp body mismatch");
+    assert(cend && cbody.as_slice().eq("ok-done".bytes()), "h2 resp body mismatch");
 
     // Server sends GOAWAY -> client observes last_stream_id.
     match srv.submit_goaway(sid, 0) {
@@ -611,7 +611,7 @@ fn test_sans_io_ws() {
                                 got_text = true;
                             },
                             .ping { payload } => {
-                                assert(slice::eq<u8>(payload.as_slice(), "p".bytes()), "ws ping");
+                                assert(payload.as_slice().eq("p".bytes()), "ws ping");
                                 got_ping = true;
                             },
                             .close { code, reason } => {
@@ -803,7 +803,7 @@ async fn drive_async_read_cancel_half_close(): bool {
     let wrote_ok = await srv_task;
     let peer_bytes = await cli_read_task;
     assert(wrote_ok, "server wrote Close1001");
-    assert(slice::eq<u8>(peer_bytes.as_slice(), "CLOSE1001".bytes()), "peer read Close1001 after cancel");
+    assert(peer_bytes.as_slice().eq("CLOSE1001".bytes()), "peer read Close1001 after cancel");
     return wrote_ok;
 }
 

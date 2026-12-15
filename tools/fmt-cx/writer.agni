@@ -1298,7 +1298,7 @@ fn same_signature(a: StringView, a_splits: Slice<usize>, b: StringView, b_splits
         if (pa.code != pb.code || pa.code == 7 || pa.end - pa.start != pb.end - pb.start) {
             return false;
         }
-        if (!slice::eq<u8>(a.bytes()[pa.start..pa.end], b.bytes()[pb.start..pb.end])) {
+        if (!a.bytes()[pa.start..pa.end].eq(b.bytes()[pb.start..pb.end])) {
             return false;
         }
         if (pa.code == 4) {
@@ -1329,7 +1329,7 @@ fn trusted_text(bytes: Slice<u8>): StringView {
 /// F0001, source unchanged) or a depth cap code (3 / 5) the reformat hit.
 pub fn safety_net(src: StringView, p: &mut layout::Layout, f: &mut Format, c: &mut Check) {
     // Byte-identical output already parsed cleanly and trivially preserves signature + fixpoint.
-    if (f.len == src.bytes().len() && slice::eq<u8>(src.bytes(), f.out.as_slice()[0..f.len])) {
+    if (f.len == src.bytes().len() && src.bytes().eq(f.out.as_slice()[0..f.len])) {
         return;
     }
     c.splits.clear();
@@ -1348,7 +1348,7 @@ pub fn safety_net(src: StringView, p: &mut layout::Layout, f: &mut Format, c: &m
     let source_splits = c.splits.as_slice()[0..c.split_count];
     let output_splits = p.splits.as_slice()[0..p.split_count];
     if (same_signature(src, source_splits, out, output_splits) == false || f.len != c.len ||
-        !slice::eq<u8>(f.out.as_slice()[0..f.len], out.bytes())) {
+        !f.out.as_slice()[0..f.len].eq(out.bytes())) {
         f.failed = 6;
     }
 }

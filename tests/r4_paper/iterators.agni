@@ -47,7 +47,7 @@ fn ItemsMut.next(self: &mut ItemsMut<T>): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = slice::split_first_mut<T>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     self.rest = move s.rest;
     return move s.first;
 }

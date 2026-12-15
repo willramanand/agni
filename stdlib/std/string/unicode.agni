@@ -20,7 +20,6 @@ import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::unicode_tables as tbl;
-import std::string::view::Text;
 
 /// A Unicode normalization form (UAX #15 section 1.2).
 pub enum Form impl Copy {
@@ -175,17 +174,13 @@ fn scan(text: StringView, m: Mode): Scan {
 
 /// The quick-check answer for `text` in `form` (UAX #15 section 9). Allocation-free; `maybe` only for NFC /
 /// NFKC.
-pub fn quick_check<ref T: Text>(text: T, form: Form): QuickCheck {
-    return scan(text.view(), mode(form)).answer;
+pub fn quick_check(text: StringView, form: Form): QuickCheck {
+    return scan(text, mode(form)).answer;
 }
 
 /// True when `text` is in `form`. Allocation-free unless the quick check says `maybe`; then the text from
 /// the last stable code point on is normalized and compared (stops the program when the allocator fails).
-pub fn is_normalized<ref T: Text>(text: T, form: Form): bool {
-    return is_normalized_view(text.view(), form);
-}
-
-fn is_normalized_view(text: StringView, form: Form): bool {
+pub fn is_normalized(text: StringView, form: Form): bool {
     let m = mode(form);
     let found = scan(text, m);
     return match found.answer {
@@ -203,46 +198,42 @@ fn same_after(text: StringView, from: usize, m: Mode): bool {
         err(_e) => false, // fallback: any allocation failure stops the program below
     };
     assert(done, "unicode: allocation failed");
-    return slice::eq<u8>(made.view().bytes(), rest);
+    return made.view().bytes().eq(rest);
 }
 
 /// True when `text` is in NFC.
-pub fn is_nfc<ref T: Text>(text: T): bool {
-    return is_normalized_view(text.view(), .nfc);
+pub fn is_nfc(text: StringView): bool {
+    return is_normalized(text, .nfc);
 }
 
 /// True when `text` is in NFD.
-pub fn is_nfd<ref T: Text>(text: T): bool {
-    return is_normalized_view(text.view(), .nfd);
+pub fn is_nfd(text: StringView): bool {
+    return is_normalized(text, .nfd);
 }
 
 /// True when `text` is in NFKC.
-pub fn is_nfkc<ref T: Text>(text: T): bool {
-    return is_normalized_view(text.view(), .nfkc);
+pub fn is_nfkc(text: StringView): bool {
+    return is_normalized(text, .nfkc);
 }
 
 /// True when `text` is in NFKD.
-pub fn is_nfkd<ref T: Text>(text: T): bool {
-    return is_normalized_view(text.view(), .nfkd);
+pub fn is_nfkd(text: StringView): bool {
+    return is_normalized(text, .nfkd);
 }
 
 /// `text` in `form` as a new string on the global heap, or the allocator's error. Text already in the form
 /// is copied as is (one allocation; none when empty).
 /// @fails out_of_memory when the allocator cannot hold the result or the working buffer.
 /// @fails invalid_layout when a buffer size overflows `usize`.
-pub fn try_normalize<ref T: Text>(text: T, form: Form): String fails AllocError {
-    return try_normalize_view(text.view(), form, AllocRef.heap());
+pub fn try_normalize(text: StringView, form: Form): String fails AllocError {
+    return try_normalize_in(text, form, AllocRef.heap());
 }
 
 /// `try_normalize` with the result and the working buffer (reserved at 4 bytes per input byte after the
 /// stable prefix, growing if decompositions need more; freed before returning) from `allocator`.
 /// @fails out_of_memory when the allocator cannot hold the result or the working buffer.
 /// @fails invalid_layout when a buffer size overflows `usize`.
-pub fn try_normalize_in<ref T: Text>(text: T, form: Form, allocator: AllocRef): String fails AllocError {
-    return try_normalize_view(text.view(), form, move allocator);
-}
-
-fn try_normalize_view(text: StringView, form: Form, allocator: AllocRef): String fails AllocError {
+pub fn try_normalize_in(text: StringView, form: Form, allocator: AllocRef): String fails AllocError {
     let m = mode(form);
     let found = scan(text, m);
     var made = String.using(move allocator);
@@ -255,17 +246,13 @@ fn try_normalize_view(text: StringView, form: Form, allocator: AllocRef): String
     if (found.stable < b.len()) {
         try push_rest(&mut made, b[found.stable..b.len()], m);
     }
-    return ok(move made);
+    return ok(made);
 }
 
 /// `try_normalize`; stops the program when the allocator fails.
-pub fn normalize<ref T: Text>(text: T, form: Form): String {
-    return normalize_view(text.view(), form);
-}
-
-fn normalize_view(text: StringView, form: Form): String {
-    return match try_normalize_view(text, form, AllocRef.heap()) {
-        ok(made) => move made,
+pub fn normalize(text: StringView, form: Form): String {
+    return match try_normalize_in(text, form, AllocRef.heap()) {
+        ok(made) => made,
         err(_e) => fail_alloc(), // fallback: any allocation failure stops the program
     };
 }
@@ -292,13 +279,13 @@ fn fail_alloc(): String {
 ///     return 1;
 /// }
 /// ```
-pub fn nfc<ref T: Text>(text: T): String {
-    return normalize_view(text.view(), .nfc);
+pub fn nfc(text: StringView): String {
+    return normalize(text, .nfc);
 }
 
 /// `text` in NFD (canonical decomposition) on the global heap.
-pub fn nfd<ref T: Text>(text: T): String {
-    return normalize_view(text.view(), .nfd);
+pub fn nfd(text: StringView): String {
+    return normalize(text, .nfd);
 }
 
 /// `text` in NFKC (compatibility decomposition, canonical composition) on the global heap.
@@ -317,13 +304,13 @@ pub fn nfd<ref T: Text>(text: T): String {
 ///     return 1;
 /// }
 /// ```
-pub fn nfkc<ref T: Text>(text: T): String {
-    return normalize_view(text.view(), .nfkc);
+pub fn nfkc(text: StringView): String {
+    return normalize(text, .nfkc);
 }
 
 /// `text` in NFKD (compatibility decomposition) on the global heap.
-pub fn nfkd<ref T: Text>(text: T): String {
-    return normalize_view(text.view(), .nfkd);
+pub fn nfkd(text: StringView): String {
+    return normalize(text, .nfkd);
 }
 
 // Normalizes `rest` (well-formed UTF-8 starting at a stable code point) and appends it to `out`. The

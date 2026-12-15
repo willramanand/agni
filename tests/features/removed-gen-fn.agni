@@ -1,0 +1,9 @@
+module main;
+
+gen fn count_up(): u32 {
+    yield 1;
+}
+
+fn main(): i32 {
+    return 0;
+}

@@ -219,7 +219,7 @@ fn Buffer.append(self: &mut Self, b: Slice<u8>) {
         self.full = true;
         return;
     }
-    slice::copy_from(self.bytes[self.used..self.used + b.len()], b);
+    self.bytes[self.used..self.used + b.len()].copy_from(b);
     self.used += b.len();
 }
 
@@ -387,15 +387,15 @@ fn Buffer.padded(self: &mut Self, text: Slice<u8>, zeros: u64, align: i64) {
 /// `42.0` -> `"42.0"`, `1e21` -> `"1e21"`, `-0.0` -> `"-0.0"`, `NaN`, `Infinity`,
 /// `-Infinity`. Whole or nothing, like `write`.
 pub fn Buffer.write_f64(self: &mut Self, value: f64) fails FormatOverflow {
-    discard self.fmt_begin();
-    discard self.fmt_float(value, 64, 0, 0, 0);
+    self.fmt_begin();
+    self.fmt_float(value, 64, 0, 0, 0);
     return self.settle();
 }
 
 /// `write_f64` with the fewest digits that parse back to the same `f32`: `0.1f32` -> `"0.1"`.
 pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
-    discard self.fmt_begin();
-    discard self.fmt_float(value as f64, 32, 0, 0, 0);
+    self.fmt_begin();
+    self.fmt_float(value as f64, 32, 0, 0, 0);
     return self.settle();
 }
 
@@ -404,22 +404,22 @@ pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
 /// exact value is 2.67499..), `0.125` at 2 -> `"0.12"`, `-0.001` at 2 -> `"-0.00"`. Whole or
 /// nothing, like `write`.
 pub fn Buffer.write_f64_fixed(self: &mut Self, value: f64, digits: u32) fails FormatOverflow {
-    discard self.fmt_begin();
-    discard self.fmt_float(value, 64, 0, 0x46, digits);
+    self.fmt_begin();
+    self.fmt_float(value, 64, 0, 0x46, digits);
     return self.settle();
 }
 
 /// `write_f64_fixed` on the exact value of an `f32` (`0.1f32` at 9 -> `"0.100000001"`).
 pub fn Buffer.write_f32_fixed(self: &mut Self, value: f32, digits: u32) fails FormatOverflow {
-    discard self.fmt_begin();
-    discard self.fmt_float(value as f64, 32, 0, 0x46, digits);
+    self.fmt_begin();
+    self.fmt_float(value as f64, 32, 0, 0x46, digits);
     return self.settle();
 }
 
 // ---- Float hole text, shared with io::Printer (D1115). ----
 
 fn copy_text(out: SliceMut<u8>, text: StringView): usize {
-    slice::copy_from(out[0..text.byte_len()], text.bytes());
+    out[0..text.byte_len()].copy_from(text.bytes());
     return text.byte_len();
 }
 
@@ -740,11 +740,11 @@ pub fn Formatter.fmt_float(
 
 /// Writes `value` using `Display` into `self` atomically (rolls back on overflow).
 pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails FormatOverflow {
-    discard self.fmt_begin();
+    self.fmt_begin();
     var ok_fmt = false;
     {
         var sink = fn(text: StringView): bool {
-            discard self.fmt_literal(text);
+            self.fmt_literal(text);
             return !self.full;
         };
         var out = Formatter.over(&mut sink);
@@ -800,7 +800,7 @@ pub fn char.fmt(self: &Self, out: &mut Formatter): bool { return out.write_char(
 
 i32 impl Display;
 /// Formats `self` in decimal.
-pub fn i32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self as i64); }
+pub fn i32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self); }
 
 i64 impl Display;
 /// Formats `self` in decimal.
@@ -808,7 +808,7 @@ pub fn i64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*s
 
 u32 impl Display;
 /// Formats `self` in decimal.
-pub fn u32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self as u64); }
+pub fn u32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self); }
 
 u64 impl Display;
 /// Formats `self` in decimal.

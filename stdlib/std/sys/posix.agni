@@ -220,7 +220,7 @@ pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
 /// `out`; false when it is unset. The value is copied at once (getenv's storage may change).
 pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     var cname = ArrayList<u8>.new();
-    var named = match collection_array_list::try_extend_from_slice(&mut cname, name) {
+    var named = match cname.try_extend_from_slice(name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -384,7 +384,7 @@ pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
     if (found && out.len() > start) {
         return ok();
     }
-    match collection_array_list::try_extend_from_slice(out, "/tmp".bytes()) {
+    match out.try_extend_from_slice("/tmp".bytes()) {
         ok() => {
             return ok();
         },
@@ -451,7 +451,7 @@ fn o_directory(): c_int {
 
 // `path` (no NUL inside: the caller checks) plus a NUL.
 fn c_path(path: Slice<u8>, out: &mut ArrayList<u8>): bool {
-    let copied = match collection_array_list::try_extend_from_slice(out, path) {
+    let copied = match out.try_extend_from_slice(path) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -834,7 +834,7 @@ fn stat_buf(): ArrayList<u8> fails i32 {
     for (_i in 0..STAT_BYTES) {
         buf.push_within_capacity(0);
     }
-    return ok(move buf);
+    return ok(buf);
 }
 
 // The FileStat of a filled `struct stat`.
@@ -867,7 +867,7 @@ fn fstat_buf(handle: usize): ArrayList<u8> fails i32 {
     if (status != 0) {
         return err(errno());
     }
-    return ok(move buf);
+    return ok(buf);
 }
 
 /// Kind, size, mtime and mode of the open descriptor `handle` (fstat(2)).
@@ -913,7 +913,7 @@ pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     if (p.len() == 0 || p[0] != 47 || !same_file(handle, p)) {
         return err(ENOENT);
     }
-    match collection_array_list::try_extend_from_slice(out, p) {
+    match out.try_extend_from_slice(p) {
         ok() => {
             return ok();
         },
@@ -938,7 +938,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
         }
     }
     var name = ArrayList<u8>.new();
-    var fits = match collection_array_list::try_extend_from_slice(&mut name, "/proc/self/fd/".bytes()) {
+    var fits = match name.try_extend_from_slice("/proc/self/fd/".bytes()) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -980,7 +980,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     while (n < v.len() && v[n] != 0) {
         n += 1;
     }
-    match collection_array_list::try_extend_from_slice(out, v[0..n]) {
+    match out.try_extend_from_slice(v[0..n]) {
         ok() => {
             return ok();
         },
@@ -992,7 +992,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 
 @target::os("windows")
 fn fd_path(handle: usize, _out: &mut ArrayList<u8>) fails i32 {
-    discard handle;
+    handle;
     return err(ENOENT);
 }
 
@@ -1237,7 +1237,7 @@ pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
         var pos: i64 = 0;
         /// SAFETY(ffi): Caller owns open descriptor `handle` passed to `lseek`.
         unsafe {
-            pos = lseek(handle as c_int, offset, whence as c_int); // ffi: range checked for C ABI / wire boundary
+            pos = lseek(handle as c_int, offset, whence); // ffi: range checked for C ABI / wire boundary
         }
         if (pos >= 0) {
             return ok(pos as u64);
@@ -1348,7 +1348,7 @@ fn readlink_c(c_name: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
             return err(errno());
         }
         if ((n as usize) < size) { // ffi: range checked for C ABI / wire boundary
-            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
+            match out.try_extend_from_slice(buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
                 ok() => {
                     return ok();
                 },
@@ -1948,7 +1948,7 @@ pub(pkg) fn dylib_search_path_safe(): bool {
 /// errno contract).
 pub(pkg) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
     var cname = ArrayList<u8>.new();
-    var named = match collection_array_list::try_extend_from_slice(&mut cname, name) {
+    var named = match cname.try_extend_from_slice(name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
     };
@@ -1978,7 +1978,7 @@ pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList
     var found: u8*? = null;
     /// SAFETY(ffi): `handle` is a live `dlopen` handle and `name` is NUL-terminated for `dlerror`/`dlsym`.
     unsafe {
-        discard dlerror();
+        dlerror();
         found = dlsym(handle, name.as_ptr());
     }
     if (found == null) {
@@ -1991,7 +1991,7 @@ pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList
 pub(pkg) fn dylib_close(handle: usize) {
     /// SAFETY(ffi): `handle` came from `dlopen` and is closed once by `dlclose`.
     unsafe {
-        discard dlclose(handle);
+        dlclose(handle);
     }
 }
 
@@ -2026,7 +2026,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
             return err(errno());
         }
         if ((n as usize) < size) { // ffi: range checked for C ABI / wire boundary
-            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
+            match out.try_extend_from_slice(buf.as_slice()[0..n as usize]) { // ffi: range checked for C ABI / wire boundary
                 ok() => {
                     return ok();
                 },
@@ -2068,7 +2068,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
             while (n < size as usize && buf[n] != 0) {
                 n += 1;
             }
-            match collection_array_list::try_extend_from_slice(out, buf.as_slice()[0..n]) {
+            match out.try_extend_from_slice(buf.as_slice()[0..n]) {
                 ok() => {
                     return ok();
                 },
@@ -2471,7 +2471,7 @@ fn same_bytes(a: Slice<u8>, b: Slice<u8>): bool {
 fn nul_terminated(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
     out.clear();
     if (
-        !match collection_array_list::try_extend_from_slice(out, bytes) {
+        !match out.try_extend_from_slice(bytes) {
             ok() => true,
             err(_) => false, // fallback: error translated to domain error type
         }
@@ -2569,9 +2569,9 @@ pub(pkg) fn spawn_process(
         }
         if (last && env_set[i] != 0) {
             var kv = ArrayList<u8>.new();
-            discard collection_array_list::try_extend_from_slice(&mut kv, env_keys[i].as_bytes());
+            discard kv.try_extend_from_slice(env_keys[i].as_bytes());
             kv.push(b'=');
-            discard collection_array_list::try_extend_from_slice(&mut kv, env_vals[i].as_bytes());
+            discard kv.try_extend_from_slice(env_vals[i].as_bytes());
             kv.push(0);
             env_bufs.push(move kv);
         }
@@ -2745,7 +2745,7 @@ pub(pkg) fn drain_two_pipes(
                     if (n == 0) {
                         fd0 = -1;
                     } else if (
-                        !match collection_array_list::try_extend_from_slice(out_buf, (&chunk)[0..n]) {
+                        !match out_buf.try_extend_from_slice((&chunk)[0..n]) {
                             ok() => true,
                             err(_) => false, // fallback: error translated to domain error type
                         }
@@ -2764,7 +2764,7 @@ pub(pkg) fn drain_two_pipes(
                     if (n == 0) {
                         fd1 = -1;
                     } else if (
-                        !match collection_array_list::try_extend_from_slice(err_buf, (&chunk)[0..n]) {
+                        !match err_buf.try_extend_from_slice((&chunk)[0..n]) {
                             ok() => true,
                             err(_) => false, // fallback: error translated to domain error type
                         }
@@ -3154,7 +3154,7 @@ fn decode_sockaddr_un(sa: &PosixSockAddrUn, len: u32, out: &mut ArrayList<u8>) {
 fn configure_unix_fd(fd: c_int) {
     /// SAFETY(ffi): `fd` is an open socket descriptor configured with `FD_CLOEXEC` via `fcntl`.
     unsafe {
-        discard fcntl(fd, SOCK_F_SETFD, SOCK_FD_CLOEXEC);
+        fcntl(fd, SOCK_F_SETFD, SOCK_FD_CLOEXEC);
     }
     @target::os("macos") {
         var one: i32 = 1;
@@ -3230,9 +3230,9 @@ pub(pkg) fn unix_set_timeout(
         return ok();
     }
     @target::os("windows") {
-        discard tv_sec;
-        discard tv_usec;
-        discard opt;
+        tv_sec;
+        tv_usec;
+        opt;
         return err(SOCK_EINVAL);
     }
 }
@@ -3251,9 +3251,9 @@ fn accept_raw_unix(fd: c_int, addr: u8*?, addrlen: u32*?): c_int {
         }
     }
     @target::os("windows") {
-        discard fd;
-        discard addr;
-        discard addrlen;
+        fd;
+        addr;
+        addrlen;
         return -1;
     }
 }
@@ -3277,7 +3277,7 @@ pub(pkg) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): 
             err(e) => {
                 /// SAFETY(ffi): `fd` is an owned socket descriptor closed on `unix_set_nonblocking` error.
                 unsafe {
-                    discard close(fd);
+                    close(fd);
                 }
                 return err(e);
             },
@@ -3287,12 +3287,12 @@ pub(pkg) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): 
     unsafe {
         if (bind(fd, &raw sa.data[0], salen) != 0) {
             let e = errno();
-            discard close(fd);
+            close(fd);
             return err(e);
         }
         if (listen(fd, backlog) != 0) {
             let e = errno();
-            discard close(fd);
+            close(fd);
             return err(e);
         }
     }
@@ -3324,7 +3324,7 @@ pub(pkg) fn unix_accept(fd: i32, nonblocking: bool, peer_out: &mut ArrayList<u8>
             err(e) => {
                 /// SAFETY(ffi): `client` is an owned accepted descriptor closed on `unix_set_nonblocking` error.
                 unsafe {
-                    discard close(client);
+                    close(client);
                 }
                 return err(e);
             },
@@ -3360,7 +3360,7 @@ pub(pkg) fn unix_connect(path: Slice<u8>): i32 fails i32 {
         if (code != EINTR) {
             /// SAFETY(ffi): `fd` is an owned socket descriptor closed on `connect` error.
             unsafe {
-                discard close(fd);
+                close(fd);
             }
             return err(code);
         }
@@ -3475,7 +3475,7 @@ pub(pkg) fn unix_socket_nonblocking(): i32 fails i32 {
         err(e) => {
             /// SAFETY(ffi): `fd` is an owned socket descriptor closed on `unix_set_nonblocking` error.
             unsafe {
-                discard close(fd);
+                close(fd);
             }
             return err(e);
         },

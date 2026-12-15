@@ -115,7 +115,7 @@ fn scalar(value: u32): bool {
 
 // True when src.bytes()[at..] starts with the bytes of `word`.
 fn starts(src: StringView, at: usize, word: StringView): bool {
-    return at <= src.bytes().len() && slice::starts_with<u8>(src.bytes()[at..src.bytes().len()], word.bytes());
+    return at <= src.bytes().len() && src.bytes()[at..src.bytes().len()].starts_with(word.bytes());
 }
 
 fn byte(src: StringView, at: usize): u8 {

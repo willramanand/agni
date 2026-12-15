@@ -144,7 +144,7 @@ pub fn join(program: Slice<u8>, args: Slice<OsString>, out: &mut ArrayList<u16>)
     if (quote_prog) {
         try out.try_push(QUOTE);
     }
-    try collection_array_list::try_extend_from_slice(out, prog_u16.as_slice());
+    try out.try_extend_from_slice(prog_u16.as_slice());
     if (quote_prog) {
         try out.try_push(QUOTE);
     }
@@ -166,7 +166,7 @@ pub fn join(program: Slice<u8>, args: Slice<OsString>, out: &mut ArrayList<u16>)
             }
         }
         if (!needs_q) {
-            try collection_array_list::try_extend_from_slice(out, arg_u16.as_slice());
+            try out.try_extend_from_slice(arg_u16.as_slice());
         } else {
             try out.try_push(QUOTE);
             var bs: usize = 0;

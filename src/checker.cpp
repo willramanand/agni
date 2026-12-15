@@ -9671,8 +9671,24 @@ static bool is_deferred_param_ref_result(const Function& f) {
 static void validate_instantiated_borrow_result(const Program& program, Source& s, Span span,
                                                 const Function& f, const Type& made) {
     const auto role = program.contract_role(f);
+    const bool sealed_empty_slice = [&]() {
+        if (!made.slice() || !f.parameters.empty() || f.name != "empty") {
+            return false;
+        }
+        for (const auto& u : program.units) {
+            if (u && u->shipped_std && u->module.name == "std.slice") {
+                for (const auto& fn : u->module.functions) {
+                    if (&fn == &f) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }();
     const bool sealed =
         role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
+        sealed_empty_slice ||
         (program.builtin_family(f) == BuiltinFamily::Meta && f.name.starts_with("Field."));
     if (sealed) {
         return;
@@ -36104,6 +36120,8 @@ class Phases {
                         }
                         if (!f.borrow_source &&
                             (static_text_result(f.result) ||
+                             (unit->shipped_std && f.result.slice() && f.parameters.empty() &&
+                              f.name == "empty") ||
                              (program.builtin_family(f) == BuiltinFamily::Meta &&
                               f.name == "Field.default"))) {
                             // D776: no borrowed input -> only static text (or Field.default

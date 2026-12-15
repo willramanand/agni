@@ -1288,6 +1288,10 @@ class Parser {
         }
         const auto* entry = annotations::find(a.space, a.name);
         if (!entry) {
+            if (a.space == "layout" && a.name == "cb_element") {
+                fail_note("E0801", "annotation '@layout::cb_element' was removed", name.span,
+                          "use `@layout::gpu(...)` for GPU buffer layout checks instead");
+            }
             if (import_aliases.contains(space.text)) {
                 const std::string note_text = "'" + space.text +
                                               "' is a reserved annotation namespace; alias the "
@@ -4724,17 +4728,15 @@ class Parser {
         } else if (eat("defer")) {
             st->kind = Stmt::Defer;
             st->body = stmt();
-        } else if (generator_body && at("yield")) {
-            // R9 step 8 (D652): in a `gen fn` body a statement starting with `yield` yields.
-            const auto word = take();
-            st->kind = Stmt::Expression;
-            st->expr = make_expr();
-            st->expr->kind = Expr::Await;
-            st->expr->yield_value = true;
-            st->expr->span = word.span;
-            st->expr->args.push_back(value_expr());
-            st->expr->span.end = st->expr->args[0]->span.end;
-            need(";");
+        } else if (at("yield") && pos + 1 < ts.size() &&
+                   (ts[pos + 1].kind == Token::Word || ts[pos + 1].kind == Token::Number ||
+                    ts[pos + 1].kind == Token::FloatNumber || ts[pos + 1].kind == Token::Text ||
+                    ts[pos + 1].kind == Token::Char || ts[pos + 1].text == "&" ||
+                    ts[pos + 1].text == "*" || ts[pos + 1].text == "!" || ts[pos + 1].text == "-" ||
+                    ts[pos + 1].text == "[" || ts[pos + 1].text == "{")) {
+            const Span word_span = take().span;
+            fail_note("E0901", "`yield` has been removed with `gen fn`", word_span,
+                      "implement `std::iter::Iterator` with `type Item = ...;` instead");
         } else if (eat("return")) {
             st->kind = Stmt::Return;
             if (!at(";")) {
@@ -5729,11 +5731,9 @@ class Parser {
                         async_generator = true;
                     }
                 } else if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-                    // R9 step 8 (D652): `gen` is a word only before `fn`.
-                    take();
-                    f.async_function = true;
-                    f.generator = true;
-                    generator_used = true;
+                    const Span gen_span = take().span;
+                    fail_note("E0901", "`gen fn` has been removed", gen_span,
+                              "implement `std::iter::Iterator` with `type Item = ...;` instead");
                 }
                 if (!at("fn")) {
                     // SA.11 (D-C305): Rust's `impl I for T` / `unsafe impl` is no item: the plain

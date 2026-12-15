@@ -1,0 +1,32 @@
+module everyday_09_slice_ops;
+
+import std::io;
+import std::slice;
+
+fn sum_slice(xs: Slice<i32>): i32 {
+    var total: i32 = 0;
+    var i: usize = 0;
+    while (i < xs.len()) {
+        total += xs[i];
+        i += 1;
+    }
+    return total;
+}
+
+fn double_in_place(xs: SliceMut<i32>) {
+    var i: usize = 0;
+    while (i < xs.len()) {
+        xs[i] = xs[i] * 2;
+        i += 1;
+    }
+}
+
+fn main(): i32 {
+    var arr: i32[6] = [1, 2, 3, 4, 5, 6];
+    double_in_place(arr[1..5]);
+    let s1 = sum_slice(&arr);
+    let s0 = sum_slice(slice::empty<i32>());
+    let total = s1 + s0;
+    discard io::println($"slice_sum={total}");
+    return 0;
+}

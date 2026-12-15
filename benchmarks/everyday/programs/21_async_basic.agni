@@ -1,0 +1,21 @@
+module everyday_21_async_basic;
+
+import std::io;
+import std::task;
+
+async fn compute_step(x: i64): i64 {
+    return x * 2 + 1;
+}
+
+async fn run_chain(seed: i64): i64 {
+    let a = await compute_step(seed);
+    let b = await compute_step(a);
+    let c = await compute_step(b);
+    return a + b + c;
+}
+
+fn main(): i32 {
+    let total = task::block_on(run_chain(5));
+    discard io::println($"async_sum={total}");
+    return 0;
+}

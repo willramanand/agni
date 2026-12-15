@@ -2768,7 +2768,8 @@ crux::ProcessOutput invoke_fix_compiler_check(
     const std::string& cpu, const std::vector<std::string>& target_features,
     const std::string& error_limit, const std::string& borrow_scale,
     const std::string& priority_flag, const char* diagnostics_version,
-    const std::vector<std::pair<std::string, std::string>>& diag_environment) {
+    const std::vector<std::pair<std::string, std::string>>& diag_environment,
+    bool unit_tests = false) {
     const auto compiler = find_compiler_binary();
     const auto& entry = graph.packages.at(graph.entry);
     const auto state_dir = cp::state_dir_name(root);
@@ -2777,6 +2778,7 @@ crux::ProcessOutput invoke_fix_compiler_check(
     }
     const auto cache_root = custom_cache ? custom_cache_root : (root / state_dir / "compiler");
     PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
+    std::optional<PlanFile> module_list;
     std::vector<std::string> cmd{compiler.string(),
                                  "check",
                                  entry.entry.string(),
@@ -2791,6 +2793,18 @@ crux::ProcessOutput invoke_fix_compiler_check(
                                  "json",
                                  "--diagnostics-version",
                                  diagnostics_version};
+    if (unit_tests) {
+        cmd.push_back("--test");
+        const auto test_modules = test_module_names(entry);
+        if (!test_modules.empty()) {
+            std::string listed;
+            for (const auto& name : test_modules) {
+                listed += name + '\n';
+            }
+            module_list.emplace(listed);
+            cmd.insert(cmd.end(), {"--test-modules", module_list->path.string()});
+        }
+    }
     if (release) {
         cmd.push_back("--release");
     }
@@ -3356,94 +3370,115 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                     const crux::TargetDescription& selected, bool release, const std::string& cpu,
                     const std::vector<std::string>& target_features, const std::string& error_limit,
                     const std::string& borrow_scale, const std::string& priority_flag, bool dry_run,
+                    const std::set<std::string>& code_filters, bool include_tests,
+                    const std::vector<cp::Graph>& test_graphs,
+                    const cp::FeatureSets& test_feature_sets,
                     const std::vector<std::pair<std::string, std::string>>& diag_environment,
                     Report& report) {
-    const auto checked = invoke_fix_compiler_check(
-        root, graph, feature_sets, profile_chain, custom_cache_root, custom_cache, selected,
-        release, cpu, target_features, error_limit, borrow_scale, priority_flag, "1.1",
-        diag_environment);
-    report.compiler = checked;
-
-    const auto parsed = crux::lsp::parse_json(checked.out);
-    const auto* status = parsed.string_at("status");
-    const auto* diagnostics = parsed.get("diagnostics");
-    if (!status || *status != "success" || !diagnostics || !diagnostics->is_array()) {
-        if (!report.json && diagnostics && diagnostics->is_array()) {
-            const auto p = crux::ansi_palette(report.color);
-            for (const auto& diag : diagnostics->items()) {
-                const auto* sev = diag.string_at("severity");
-                if (!sev || *sev != "error") {
-                    continue;
-                }
-                const auto* code = diag.string_at("code");
-                const auto* msg = diag.string_at("message");
-                const auto* span = diag.get("primary_span");
-                const auto* file = span ? span->string_at("file") : nullptr;
-                const auto line = span ? span->integer_at("start_line").value_or(0) : 0;
-                const auto col = span ? span->integer_at("start_column").value_or(0) : 0;
-                std::cerr << (file ? *file : std::string()) << ':' << line << ':' << col << ": "
-                          << p.red_bold << "error " << (code ? *code : std::string()) << p.reset
-                          << ": " << (msg ? *msg : std::string()) << '\n';
-            }
-        }
-        // Clear compiler so Report::emit doesn't dump raw JSON to stdout in human mode.
-        if (!report.json) {
-            report.compiler.reset();
-        }
-        report.emit(1, "PKG0010", "cannot apply fixes while compilation errors exist");
-        return 1;
-    }
-
     const auto norm_root = fs::weakly_canonical(root);
     const auto norm_root_raw = fs::absolute(root).lexically_normal();
     std::map<fs::path, std::vector<FixEdit>> by_file;
-    for (const auto& diag : diagnostics->items()) {
-        const auto* fixes = diag.get("fixes");
-        if (!fixes || !fixes->is_array()) {
-            continue;
+    auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
+        report.compiler = checked;
+        const auto parsed = crux::lsp::parse_json(checked.out);
+        const auto* status = parsed.string_at("status");
+        const auto* diagnostics = parsed.get("diagnostics");
+        if (!status || *status != "success" || !diagnostics || !diagnostics->is_array()) {
+            if (!report.json && diagnostics && diagnostics->is_array()) {
+                const auto p = crux::ansi_palette(report.color);
+                for (const auto& diag : diagnostics->items()) {
+                    const auto* sev = diag.string_at("severity");
+                    if (!sev || *sev != "error") {
+                        continue;
+                    }
+                    const auto* code = diag.string_at("code");
+                    const auto* msg = diag.string_at("message");
+                    const auto* span = diag.get("primary_span");
+                    const auto* file = span ? span->string_at("file") : nullptr;
+                    const auto line = span ? span->integer_at("start_line").value_or(0) : 0;
+                    const auto col = span ? span->integer_at("start_column").value_or(0) : 0;
+                    std::cerr << (file ? *file : std::string()) << ':' << line << ':' << col << ": "
+                              << p.red_bold << "error " << (code ? *code : std::string()) << p.reset
+                              << ": " << (msg ? *msg : std::string()) << '\n';
+                }
+            }
+            if (!report.json) {
+                report.compiler.reset();
+            }
+            report.emit(1, "PKG0010", "cannot apply fixes while compilation errors exist");
+            return false;
         }
-        const auto code = diag.string_at("code") ? *diag.string_at("code") : std::string();
-        const auto msg = diag.string_at("message") ? *diag.string_at("message") : std::string();
-        const auto* primary_span = diag.get("primary_span");
-        const size_t primary_line = static_cast<size_t>(
-            primary_span ? primary_span->integer_at("start_line").value_or(0) : 0);
-        const size_t primary_col = static_cast<size_t>(
-            primary_span ? primary_span->integer_at("start_column").value_or(0) : 0);
-        for (const auto& fix : fixes->items()) {
-            const auto* applicability = fix.string_at("applicability");
-            if (!applicability || *applicability != "machine_applicable") {
+        for (const auto& diag : diagnostics->items()) {
+            const auto code = diag.string_at("code") ? *diag.string_at("code") : std::string();
+            if (!code_filters.empty() && !code_filters.contains(code)) {
                 continue;
             }
-            const auto* edit_list = fix.get("edits");
-            if (!edit_list || !edit_list->is_array()) {
+            const auto* fixes = diag.get("fixes");
+            if (!fixes || !fixes->is_array()) {
                 continue;
             }
-            for (const auto& edit : edit_list->items()) {
-                const auto* file = edit.string_at("file");
-                const auto* repl = edit.string_at("replacement");
-                const auto* orig_sha = edit.string_at("original_sha256");
-                const auto start = edit.integer_at("start_byte");
-                const auto end = edit.integer_at("end_byte");
-                if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
+            const auto msg = diag.string_at("message") ? *diag.string_at("message") : std::string();
+            const auto* primary_span = diag.get("primary_span");
+            const size_t primary_line = static_cast<size_t>(
+                primary_span ? primary_span->integer_at("start_line").value_or(0) : 0);
+            const size_t primary_col = static_cast<size_t>(
+                primary_span ? primary_span->integer_at("start_column").value_or(0) : 0);
+            for (const auto& fix : fixes->items()) {
+                const auto* applicability = fix.string_at("applicability");
+                if (!applicability || *applicability != "machine_applicable") {
                     continue;
                 }
-                const auto resolved =
-                    resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
-                if (!resolved) {
+                const auto* edit_list = fix.get("edits");
+                if (!edit_list || !edit_list->is_array()) {
                     continue;
                 }
-                by_file[resolved->first].push_back({static_cast<size_t>(*start),
-                                                    static_cast<size_t>(*end),
-                                                    primary_line,
-                                                    primary_col,
-                                                    *repl,
-                                                    orig_sha ? *orig_sha : std::string(),
-                                                    code,
-                                                    msg,
-                                                    {},
-                                                    {},
-                                                    0,
-                                                    0});
+                for (const auto& edit : edit_list->items()) {
+                    const auto* file = edit.string_at("file");
+                    const auto* repl = edit.string_at("replacement");
+                    const auto* orig_sha = edit.string_at("original_sha256");
+                    const auto start = edit.integer_at("start_byte");
+                    const auto end = edit.integer_at("end_byte");
+                    if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
+                        continue;
+                    }
+                    const auto resolved =
+                        resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
+                    if (!resolved) {
+                        continue;
+                    }
+                    by_file[resolved->first].push_back({static_cast<size_t>(*start),
+                                                        static_cast<size_t>(*end),
+                                                        primary_line,
+                                                        primary_col,
+                                                        *repl,
+                                                        orig_sha ? *orig_sha : std::string(),
+                                                        code,
+                                                        msg,
+                                                        {},
+                                                        {},
+                                                        0,
+                                                        0});
+                }
+            }
+        }
+        return true;
+    };
+
+    const auto checked = invoke_fix_compiler_check(
+        root, graph, feature_sets, profile_chain, custom_cache_root, custom_cache, selected,
+        release, cpu, target_features, error_limit, borrow_scale, priority_flag, "1.1",
+        diag_environment, include_tests);
+    if (!collect_from_check(checked)) {
+        return 1;
+    }
+    if (include_tests) {
+        for (const auto& test_graph : test_graphs) {
+            const auto test_checked = invoke_fix_compiler_check(
+                root, test_graph, test_feature_sets, profile_chain, custom_cache_root, custom_cache,
+                selected, release, cpu, target_features, error_limit, borrow_scale, priority_flag,
+                "1.1", diag_environment, false);
+            if (!collect_from_check(test_checked)) {
+                return 1;
             }
         }
     }
@@ -3459,8 +3494,16 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
         const std::string& text = read.text;
         const std::string file_sha = crux::sha256_hex(text);
         std::sort(edits.begin(), edits.end(), [](const FixEdit& a, const FixEdit& b) {
-            return std::tie(a.start, a.end) < std::tie(b.start, b.end);
+            return std::tie(a.start, a.end, a.replacement, a.code) <
+                   std::tie(b.start, b.end, b.replacement, b.code);
         });
+        edits.erase(std::unique(edits.begin(), edits.end(),
+                                [](const FixEdit& a, const FixEdit& b) {
+                                    return a.start == b.start && a.end == b.end &&
+                                           a.replacement == b.replacement && a.code == b.code &&
+                                           a.original_sha256 == b.original_sha256;
+                                }),
+                    edits.end());
         std::vector<FixEdit> kept;
         size_t last_end = 0;
         for (const auto& e : edits) {
@@ -3536,8 +3579,8 @@ void help() {
         << "  " << cli << " check [--lint] [--doc-check] [--test] [--deny-warnings]\n"
         << "  " << cli << " lint [--deny-warnings] [--test]\n"
         << "  " << cli
-        << " fix [--dry-run] [--migrate <ID|all> [--apply]] [--manifest-path PATH] "
-           "[--profile NAME] [--features A,B] [--release]\n"
+        << " fix [--dry-run] [--code CODE[,...]] [--test] [--migrate <ID|all> [--apply]] "
+           "[--manifest-path PATH] [--profile NAME] [--features A,B] [--release]\n"
         << "  " << cli << " clean [--manifest-path PATH] [--build-dir PATH]\n"
         << "  " << cli
         << " build|run [--release] [-o PATH] [--timings PATH.json] [-j N]  (codegen "
@@ -3935,6 +3978,7 @@ int run_project(int argc, char** argv) {
              check_tests = false, deny_warnings = false, dry_run = false, apply_flag = false,
              has_migrate = false, quiet = false, verbose = false;
         std::string migrate_target;
+        std::set<std::string> fix_codes;
         fs::path diagnostics_json_path;
         std::string color_flag, diagnostic_style_flag;
         std::optional<crux::DiagnosticVersion> diagnostics;
@@ -4303,6 +4347,31 @@ int run_project(int argc, char** argv) {
             } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
                 has_migrate = true;
                 migrate_target = arg == "--migrate" ? value() : arg.substr(10);
+            } else if (arg == "--code" || arg.starts_with("--code=")) {
+                const std::string raw = arg == "--code" ? value() : arg.substr(7);
+                if (raw.empty()) {
+                    throw cp::Error("PKG0001", "--code takes one or more diagnostic codes");
+                }
+                size_t pos = 0;
+                while (true) {
+                    const size_t comma = raw.find(',', pos);
+                    const std::string_view part =
+                        comma == std::string::npos ? std::string_view(raw).substr(pos)
+                                                   : std::string_view(raw).substr(pos, comma - pos);
+                    if (part.empty()) {
+                        throw cp::Error("PKG0001", "empty diagnostic code in --code");
+                    }
+                    const auto explained = crux::explain_diagnostic(part);
+                    if (!explained) {
+                        throw cp::Error("PKG0001", "unknown diagnostic code '" + std::string(part) +
+                                                       "' in --code");
+                    }
+                    fix_codes.insert(std::string(explained->code));
+                    if (comma == std::string::npos) {
+                        break;
+                    }
+                    pos = comma + 1;
+                }
             } else if (arg == "--diagnostics-json" || arg.starts_with("--diagnostics-json=")) {
                 diagnostics_json_path = arg == "--diagnostics-json" ? value() : arg.substr(19);
             } else if (arg == "-q" || arg == "--quiet") {
@@ -4444,7 +4513,10 @@ int run_project(int argc, char** argv) {
             ((!deny_panic_from.empty() || !panic_allowlist.empty()) && !executable_command &&
              !check_or_lint) ||
             (!panic_allowlist.empty() && deny_panic_from.empty()) ||
-            ((lint_check || doc_check || check_tests || deny_warnings) && !check_or_lint) ||
+            ((lint_check || doc_check || deny_warnings) && !check_or_lint) ||
+            (check_tests && !check_or_lint && report.command != "fix") ||
+            (check_tests && has_migrate) ||
+            (!fix_codes.empty() && (report.command != "fix" || has_migrate)) ||
             (check_conventions && report.command != "doc" && !check_or_lint) ||
             (dry_run && report.command != "fix" && report.command != "migrate" &&
              report.command != "publish") ||
@@ -5004,7 +5076,8 @@ int run_project(int argc, char** argv) {
         // G0.3 Phase 2A: prepare `[c-interop]` headers + source-scanned `import c` / `@import_c`
         // across check (unless --locked), build, run, test, bench, fuzz, and vendor.
         std::vector<fs::path> interop_test_files;
-        if (report.command == "test" || (check_or_lint && (check_tests || lint_check))) {
+        if (report.command == "test" || (check_or_lint && (check_tests || lint_check)) ||
+            (report.command == "fix" && check_tests)) {
             const fs::path tests_dir = root / "tests";
             if (fs::is_directory(tests_dir)) {
                 for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
@@ -6497,10 +6570,28 @@ int run_project(int argc, char** argv) {
                     borrow_scale, priority_flag, migrate_target, !apply_flag, diagnostics_json_path,
                     diag_environment, report);
             }
+            std::vector<cp::Graph> fix_test_graphs;
+            cp::FeatureSets fix_test_feature_sets = feature_sets;
+            if (check_tests) {
+                const auto test_files = collect_tests_cx();
+                if (!test_files.empty()) {
+                    const auto [import_alias, valid_import_alias] =
+                        package_test_alias(*report.graph);
+                    const auto& own = report.graph->packages.at(report.graph->entry);
+                    if (const auto found = feature_sets.find(own.id); found != feature_sets.end()) {
+                        fix_test_feature_sets[own.id + "_tests"] = found->second;
+                    }
+                    for (const auto& file : test_files) {
+                        fix_test_graphs.push_back(make_test_program_graph(
+                            *report.graph, file, import_alias, valid_import_alias));
+                    }
+                }
+            }
             return run_fix_command(root, *report.graph, feature_sets, profile_chain,
                                    custom_cache_root, custom_cache, *selected, release, fix_cpu,
                                    fix_target_features, error_limit, borrow_scale, priority_flag,
-                                   dry_run, diag_environment, report);
+                                   dry_run, fix_codes, check_tests, fix_test_graphs,
+                                   fix_test_feature_sets, diag_environment, report);
         }
         int code = compile(*report.graph, output);
         std::string check_fail_diag, check_fail_msg;

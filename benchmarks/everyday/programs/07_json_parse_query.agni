@@ -1,0 +1,33 @@
+module everyday_07_json_parse_query;
+
+import std::io;
+import std::json;
+import std::string::StringView;
+
+fn sum_scores(src: StringView): i64 fails json::Error {
+    let doc = try json::parse(src);
+    let root = doc.root();
+    var total: i64 = 0;
+    let items = root.get("items");
+    var it = items.items();
+    while let v = it.next() {
+        let s = v.get("score");
+        if let n = s.as_i64() {
+            total += n;
+        }
+    }
+    return ok(total);
+}
+
+fn main(): i32 {
+    let payload = "{\"items\":[{\"name\":\"a\",\"score\":12},{\"name\":\"b\",\"score\":30},{\"name\":\"c\",\"score\":8}]}";
+    match sum_scores(payload) {
+        ok(total) => {
+            discard io::println($"json_sum={total}");
+            return 0;
+        },
+        err(_e) => {
+            return 1;
+        },
+    }
+}

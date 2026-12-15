@@ -1,6 +1,6 @@
 # Agni language review: final report
 
-> Status — historical. Reviewed at `89336185a`.
+> Status — historical. Reviewed at `89336185a`. *(Note: `L-OWN.6` default-borrowable generics listed as a proposal below was subsequently **deferred / not adopted** — explicit `<ref T>` remains required; see [agni-simplification-review.md](agni-simplification-review.md).)*
 
 Review of cairn `16a3fbaf5`, 2026-12-11, updated after user decisions on 2026-12-12.
 Digest of [language-simplicity-audit.md](language-simplicity-audit.md) and its
@@ -39,7 +39,7 @@ migration (LD-041). All twelve choices have a direction. Other recommendations b
 | 2 | Effect log + replay instead of per-unit taint, then instance verdict cache | incremental builds work on generic code (vortex: 1,500/1,512 likely tainted in the generated workload) | A6 §1 | L4.2, L4.3 |
 | 3 | `&mut T → &T` coercion at known non-generic expected types | 774 `&*` candidates in vortex | A8 C1 | L-DX.1 |
 | 4 | Allow implicit moves of returned owned bindings and fields, including built-in `ok` and `err` payloads | 3,110 direct return candidates (audit §3) | A8 C2 | L-DX.2 |
-| 5 | Prototype generic parameters that admit borrows and require `Owned` at escapes | deletes ~590 `<ref T>`, twin std types; unlocks `ArrayList<StringView>` | A1 §1–§2 | L-OWN.5, L-OWN.6 |
+| 5 | Prototype generic parameters that admit borrows and require `Owned` at escapes *(proposal only; `<ref T>` remains explicit)* | deletes ~590 `<ref T>`, twin std types; unlocks `ArrayList<StringView>` | A1 §1–§2 | L-OWN.5, L-OWN.6 |
 | 6 | One spelling family for capability facts + memoized derivation | five spellings → one; 2^n marker check → linear | A7 §2.2, A3 C9, probe capabilities/p06 | LC1, LC3, LC5 |
 | 7 | Structured diagnostics: notes, fix-its, registry, LSP on structure | every friction fix above can ship a mechanical fix-it | A7 §3 | L1.3, L3.3, L3.7 |
 | 8 | Contextual closure typing + move-capture inference | 504 of 681 package literals write a return type. Test which can use context | A2 §1.2 | L7.3, L7.8 |
@@ -65,7 +65,7 @@ restarts it.
 |---|---|---|
 | Five spellings for capability facts | A7 §2.2 | conformance statements + bounds (structural-capabilities.md) |
 | Std privilege by module name | 13 `is_memory_module` + 9 `is_atomic_module` sites | sealed lang items |
-| Opt-in borrowed generics `<ref T>` | ~590 in std | default admit, `Owned` bound |
+| Opt-in borrowed generics `<ref T>` *(retained; L-OWN.6 deferred)* | ~590 in std | default admit, `Owned` bound (proposal) |
 | `pub(std)` | 816 sites | package visibility |
 | Redundant `from` | 528 elidable | union default + lint |
 | ≥8 Copy implementations | A3 §2 | one Caps derivation |

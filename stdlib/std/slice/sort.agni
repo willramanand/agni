@@ -7,6 +7,3 @@ pub import std::slice::select_nth_order_unstable;
 pub import std::slice::try_sort_order_in;
 pub import std::slice::sort_key_unstable;
 pub import std::slice::try_sort_key_in;
-pub import std::slice::sort_unstable_by;
-pub import std::slice::select_nth_unstable_by;
-pub import std::slice::try_sort_by_in;

@@ -49,7 +49,7 @@ pub fn load_reader_in<ref R: io_stream::Read>(r: &mut R, options: &Options, allo
         if (n == 0) {
             break;
         }
-        match collection_array_list::try_extend_from_slice(&mut bytes, chunk[0..n]) {
+        match bytes.try_extend_from_slice(chunk[0..n]) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
                 return err(Error.from_kind(.out_of_memory));

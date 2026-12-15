@@ -117,7 +117,7 @@ pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
     var r = Reader<R>.new(move inner);
     r.options = options;
-    return ok(move r);
+    return ok(r);
 }
 
 /// Creates an XML `Reader` borrowing `src` with `Options.default()`.
@@ -294,7 +294,7 @@ fn push_buf_slice(
     if (bytes.len() > limit - cur) {
         return err(err_mod::make_err(limit_kind, line, col, offset));
     }
-    match collection_array_list::try_extend_from_slice(buf, bytes) {
+    match buf.try_extend_from_slice(bytes) {
         ok() => {
             return ok();
         },
@@ -343,7 +343,7 @@ fn Reader.skip_ws(self: &mut Self): bool fails Error {
         let b_opt = try self.peek_byte();
         if let b = b_opt {
             if (chars::is_xml_ws(b)) {
-                discard try self.consume_byte();
+                try self.consume_byte();
                 saw_ws = true;
                 continue;
             }
@@ -376,7 +376,7 @@ fn Reader.check_bom(self: &mut Self) fails Error {
 fn Reader.read_utf8_scalar_to(self: &mut Self, out: SliceMut<u8>): (u32, usize) fails Error {
     let b0 = try self.peek_or(.unexpected_end);
     if (b0 < 0x80) {
-        discard try self.consume_byte();
+        try self.consume_byte();
         out[0] = b0;
         return ok((b0 as u32, 1));
     }
@@ -417,7 +417,7 @@ fn Reader.read_name(self: &mut Self): (usize, usize) fails Error {
         if (!chars::is_ascii_name_start(first)) {
             return err(self.err_here(.invalid_name));
         }
-        discard try self.consume_byte();
+        try self.consume_byte();
         try self.push_tok_byte(first, start, max_name, .name_too_long);
     } else {
         var seq: u8[4] = [0; 4];
@@ -484,7 +484,7 @@ fn Reader.read_name(self: &mut Self): (usize, usize) fails Error {
             if (!chars::is_ascii_name_char(b)) {
                 break;
             }
-            discard try self.consume_byte();
+            try self.consume_byte();
             try self.push_tok_byte(b, start, max_name, .name_too_long);
         } else {
             var seq: u8[4] = [0; 4];
@@ -585,19 +585,19 @@ fn Reader.decode_entity_into(
     }
 
     let body = (&ent)[0..len];
-    if (slice::eq<u8>(body, "lt".bytes())) {
+    if (body.eq("lt".bytes())) {
         return self.push_tok_byte(b'<', start, limit, limit_kind);
     }
-    if (slice::eq<u8>(body, "gt".bytes())) {
+    if (body.eq("gt".bytes())) {
         return self.push_tok_byte(b'>', start, limit, limit_kind);
     }
-    if (slice::eq<u8>(body, "amp".bytes())) {
+    if (body.eq("amp".bytes())) {
         return self.push_tok_byte(b'&', start, limit, limit_kind);
     }
-    if (slice::eq<u8>(body, "apos".bytes())) {
+    if (body.eq("apos".bytes())) {
         return self.push_tok_byte(b'\'', start, limit, limit_kind);
     }
-    if (slice::eq<u8>(body, "quot".bytes())) {
+    if (body.eq("quot".bytes())) {
         return self.push_tok_byte(b'"', start, limit, limit_kind);
     }
     return err(self.err_here(.invalid_entity));
@@ -651,10 +651,7 @@ fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
         var i: usize = 0;
         while (i < n) {
             let existing = self.attr_spans[i];
-            if (slice::eq<u8>(
-                self.tok_buf.as_slice()[existing.name_start..existing.name_end],
-                new_name
-            )) {
+            if (self.tok_buf.as_slice()[existing.name_start..existing.name_end].eq(new_name)) {
                 return err(self.err_here(.duplicate_attribute));
             }
             i += 1;
@@ -698,10 +695,7 @@ fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
                 break;
             }
             let existing = self.attr_spans[(entry - 1) as usize];
-            if (slice::eq<u8>(
-                self.tok_buf.as_slice()[existing.name_start..existing.name_end],
-                new_name
-            )) {
+            if (self.tok_buf.as_slice()[existing.name_start..existing.name_end].eq(new_name)) {
                 return err(self.err_here(.duplicate_attribute));
             }
             slot = (slot + 1) & mask;
@@ -782,7 +776,7 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails Erro
         if (b == b'\r') {
             let nxt_opt = try self.peek_byte();
             if ((nxt_opt ?? 0) == b'\n') {
-                discard try self.consume_byte();
+                try self.consume_byte();
             } else {
                 self.cur_line += 1;
                 self.cur_col = 1;
@@ -822,7 +816,7 @@ fn push_stack_raw(
     if ((stack_ends.len() as u32) >= max_depth) {
         return err(err_mod::make_err(.too_deep, line, col, offset));
     }
-    match collection_array_list::try_extend_from_slice(stack_buf, name) {
+    match stack_buf.try_extend_from_slice(name) {
         ok() => {},
         err(_) => {
             return err(err_mod::make_err(.out_of_memory, line, col, offset));
@@ -852,7 +846,7 @@ fn pop_stack_raw(
     }
     let start: usize = if (depth == 1) { 0 } else { stack_ends[depth - 2] };
     let end = stack_ends[depth - 1];
-    if (!slice::eq<u8>(stack_buf.as_slice()[start..end], name)) {
+    if (!stack_buf.as_slice()[start..end].eq(name)) {
         return err(err_mod::make_err(.mismatched_tag, line, col, offset));
     }
     stack_ends.truncate(depth - 1);
@@ -871,11 +865,11 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
         let saw_ws = try self.skip_ws();
         let nxt = try self.peek_or(.unexpected_end);
         if (nxt == b'>') {
-            discard try self.consume_byte();
+            try self.consume_byte();
             break;
         }
         if (nxt == b'/') {
-            discard try self.consume_byte();
+            try self.consume_byte();
             try self.expect_byte(b'>', .unexpected_end, .unexpected_token);
             self_closing = true;
             break;
@@ -887,9 +881,9 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
             return err(self.err_here(.too_many_attributes));
         }
         let (ans, ane) = try self.read_name();
-        discard try self.skip_ws();
+        try self.skip_ws();
         try self.expect_byte(b'=', .unexpected_end, .unexpected_token);
-        discard try self.skip_ws();
+        try self.skip_ws();
         let q = try self.consume_or(.unexpected_end);
         if (q != b'"' && q != b'\'') {
             return err(self.err_here(.unexpected_token));
@@ -921,7 +915,7 @@ fn Reader.read_end_element(self: &mut Self): EventKind fails Error {
     let (ns, ne) = try self.read_name();
     self.name_start = ns;
     self.name_end = ne;
-    discard try self.skip_ws();
+    try self.skip_ws();
     try self.expect_byte(b'>', .unexpected_end, .unexpected_token);
 
     try pop_stack_raw(
@@ -1002,7 +996,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails Error {
             if (dash_run == 1) {
                 let nxt_opt = try self.peek_byte();
                 if ((nxt_opt ?? 0) == b'>') {
-                    discard try self.consume_byte();
+                    try self.consume_byte();
                     dash_run = 0;
                     break;
                 }
@@ -1018,7 +1012,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails Error {
         if (b == b'\r') {
             let nxt_opt = try self.peek_byte();
             if ((nxt_opt ?? 0) == b'\n') {
-                discard try self.consume_byte();
+                try self.consume_byte();
             } else {
                 self.cur_line += 1;
                 self.cur_col = 1;
@@ -1123,7 +1117,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
         if (b == b'\r') {
             let nxt_opt = try self.peek_byte();
             if ((nxt_opt ?? 0) == b'\n') {
-                discard try self.consume_byte();
+                try self.consume_byte();
             } else {
                 self.cur_line += 1;
                 self.cur_col = 1;
@@ -1178,12 +1172,12 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
 
     // Required: version="1.x"
     let (k1s, k1e) = try self.read_name();
-    if (!slice::eq<u8>(self.tok_buf.as_slice()[k1s..k1e], "version".bytes())) {
+    if (!self.tok_buf.as_slice()[k1s..k1e].eq("version".bytes())) {
         return err(self.err_here(.invalid_xml_decl));
     }
-    discard try self.skip_ws();
+    try self.skip_ws();
     try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
-    discard try self.skip_ws();
+    try self.skip_ws();
     let (vs, ve) = try self.read_decl_attr_quoted(32);
     /// SAFETY(pun): `self.tok_buf[vs..ve]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
     unsafe {
@@ -1209,10 +1203,10 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
         }
         let (k2s, k2e) = try self.read_name();
         let k2 = self.tok_buf.as_slice()[k2s..k2e];
-        if (slice::eq<u8>(k2, "encoding".bytes())) {
-            discard try self.skip_ws();
+        if (k2.eq("encoding".bytes())) {
+            try self.skip_ws();
             try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
-            discard try self.skip_ws();
+            try self.skip_ws();
             let (es, ee) = try self.read_decl_attr_quoted(128);
             /// SAFETY(pun): `self.tok_buf[es..ee]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
             unsafe {
@@ -1234,40 +1228,37 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
                     return err(self.err_here(.invalid_xml_decl));
                 }
                 let (k3s, k3e) = try self.read_name();
-                if (!slice::eq<u8>(
-                    self.tok_buf.as_slice()[k3s..k3e],
-                    "standalone".bytes()
-                )) {
+                if (!self.tok_buf.as_slice()[k3s..k3e].eq("standalone".bytes())) {
                     return err(self.err_here(.invalid_xml_decl));
                 }
-                discard try self.skip_ws();
+                try self.skip_ws();
                 try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
-                discard try self.skip_ws();
+                try self.skip_ws();
                 let (ss, se) = try self.read_decl_attr_quoted(16);
                 let s_val = self.tok_buf.as_slice()[ss..se];
-                if (slice::eq<u8>(s_val, "yes".bytes())) {
+                if (s_val.eq("yes".bytes())) {
                     standalone_opt = true;
-                } else if (slice::eq<u8>(s_val, "no".bytes())) {
+                } else if (s_val.eq("no".bytes())) {
                     standalone_opt = false;
                 } else {
                     return err(self.err_here(.invalid_xml_decl));
                 }
-                discard try self.skip_ws();
+                try self.skip_ws();
             }
-        } else if (slice::eq<u8>(k2, "standalone".bytes())) {
-            discard try self.skip_ws();
+        } else if (k2.eq("standalone".bytes())) {
+            try self.skip_ws();
             try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
-            discard try self.skip_ws();
+            try self.skip_ws();
             let (ss, se) = try self.read_decl_attr_quoted(16);
             let s_val = self.tok_buf.as_slice()[ss..se];
-            if (slice::eq<u8>(s_val, "yes".bytes())) {
+            if (s_val.eq("yes".bytes())) {
                 standalone_opt = true;
-            } else if (slice::eq<u8>(s_val, "no".bytes())) {
+            } else if (s_val.eq("no".bytes())) {
                 standalone_opt = false;
             } else {
                 return err(self.err_here(.invalid_xml_decl));
             }
-            discard try self.skip_ws();
+            try self.skip_ws();
         } else {
             return err(self.err_here(.invalid_xml_decl));
         }
@@ -1293,7 +1284,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
 
     let target = self.tok_buf.as_slice()[ts..te];
     if (chars::is_reserved_xml_target(target)) {
-        if (allow_xml_decl && slice::eq<u8>(target, "xml".bytes())) {
+        if (allow_xml_decl && target.eq("xml".bytes())) {
             return self.read_xml_decl_body();
         }
         return err(self.err_here(.invalid_pi));
@@ -1301,7 +1292,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
 
     let first = try self.peek_or(.unexpected_end);
     if (first == b'?') {
-        discard try self.consume_byte();
+        try self.consume_byte();
         try self.expect_byte(b'>', .unexpected_end, .invalid_pi);
         self.text_start = te;
         self.text_end = te;
@@ -1314,7 +1305,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
     if (!chars::is_xml_ws(first)) {
         return err(self.err_here(.invalid_pi));
     }
-    discard try self.skip_ws();
+    try self.skip_ws();
 
     let data_start = self.tok_buf.len();
     let max_tok = self.options.limits.max_string_bytes;
@@ -1338,7 +1329,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
         if (b == b'\r') {
             let nxt_opt = try self.peek_byte();
             if ((nxt_opt ?? 0) == b'\n') {
-                discard try self.consume_byte();
+                try self.consume_byte();
             } else {
                 self.cur_line += 1;
                 self.cur_col = 1;
@@ -1379,8 +1370,8 @@ fn Reader.skip_doctype(self: &mut Self) fails Error {
         return err(self.err_here(.dtd_forbidden));
     }
     self.reset_event_buf();
-    discard try self.read_name();
-    discard try self.skip_ws();
+    try self.read_name();
+    try self.skip_ws();
     let nxt = try self.consume_or(.unexpected_end);
     if (nxt != b'>') {
         return err(self.err_here(.dtd_forbidden));
@@ -1492,7 +1483,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
         if (b == b'<') {
             break;
         }
-        discard try self.consume_byte();
+        try self.consume_byte();
         if (b == b'&') {
             bracket_run = 0;
             try self.decode_entity_into(start, max_tok, .string_too_long);
@@ -1517,7 +1508,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
         if (b == b'\r') {
             let nxt_opt = try self.peek_byte();
             if ((nxt_opt ?? 0) == b'\n') {
-                discard try self.consume_byte();
+                try self.consume_byte();
             } else {
                 self.cur_line += 1;
                 self.cur_col = 1;
@@ -1590,24 +1581,24 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
             let b0 = try self.peek_or(.missing_root);
             if (chars::is_xml_ws(b0)) {
                 self.phase = PHASE_PROLOG;
-                discard try self.skip_ws();
+                try self.skip_ws();
                 continue;
             }
             if (b0 != b'<') {
                 if (b0 >= 0x80) {
                     var seq: u8[4] = [0; 4];
-                    discard try self.read_utf8_scalar_to(&mut seq);
+                    try self.read_utf8_scalar_to(&mut seq);
                 }
                 return err(self.err_here(.unexpected_token));
             }
-            discard try self.consume_byte();
+            try self.consume_byte();
             let b1 = try self.peek_or(.unexpected_end);
             if (b1 == b'?') {
-                discard try self.consume_byte();
+                try self.consume_byte();
                 return self.read_pi(true);
             }
             if (b1 == b'!') {
-                discard try self.consume_byte();
+                try self.consume_byte();
                 if let k = try self.handle_bang_markup() {
                     return ok(k);
                 }
@@ -1620,7 +1611,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
         }
 
         if (self.phase == PHASE_PROLOG || self.phase == PHASE_EPILOG) {
-            discard try self.skip_ws();
+            try self.skip_ws();
             var b0: u8 = 0;
             if let pb = try self.peek_byte() {
                 b0 = pb;
@@ -1636,21 +1627,21 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
             if (b0 != b'<') {
                 if (b0 >= 0x80) {
                     var seq: u8[4] = [0; 4];
-                    discard try self.read_utf8_scalar_to(&mut seq);
+                    try self.read_utf8_scalar_to(&mut seq);
                 }
                 if (self.phase == PHASE_EPILOG) {
                     return err(self.err_here(.multiple_roots));
                 }
                 return err(self.err_here(.unexpected_token));
             }
-            discard try self.consume_byte();
+            try self.consume_byte();
             let b1 = try self.peek_or(.unexpected_end);
             if (b1 == b'?') {
-                discard try self.consume_byte();
+                try self.consume_byte();
                 return self.read_pi(false);
             }
             if (b1 == b'!') {
-                discard try self.consume_byte();
+                try self.consume_byte();
                 if let k = try self.handle_bang_markup() {
                     return ok(k);
                 }
@@ -1673,18 +1664,18 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
             }
             continue;
         }
-        discard try self.consume_byte();
+        try self.consume_byte();
         let b1 = try self.peek_or(.unexpected_end);
         if (b1 == b'/') {
-            discard try self.consume_byte();
+            try self.consume_byte();
             return self.read_end_element();
         }
         if (b1 == b'?') {
-            discard try self.consume_byte();
+            try self.consume_byte();
             return self.read_pi(false);
         }
         if (b1 == b'!') {
-            discard try self.consume_byte();
+            try self.consume_byte();
             if let k = try self.handle_bang_markup() {
                 return ok(k);
             }
@@ -1715,7 +1706,7 @@ pub fn Reader.next_event(self: &mut Self): EventKind fails Error {
 
 fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): String fails Error {
     var buf = ArrayList<u8>.new();
-    match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
+    match buf.try_extend_from_slice(bytes) {
         ok() => {},
         err(_) => {
             return err(err_mod::make_err(.out_of_memory, line, col, offset));
@@ -1723,7 +1714,7 @@ fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): Strin
     }
     match String.from_utf8(move buf) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(err_mod::make_err(.invalid_utf8, line, col, offset));
@@ -1910,7 +1901,7 @@ pub fn Reader.attr(self: &Self, name: StringView): StringView? {
     var i: usize = 0;
     while (i < self.attr_spans.len()) {
         let sp = self.attr_spans[i];
-        if (slice::eq<u8>(tok[sp.name_start..sp.name_end], nb)) {
+        if (tok[sp.name_start..sp.name_end].eq(nb)) {
             /// SAFETY(pun): `sp.val_start..sp.val_end` brackets a validated UTF-8 attribute value in `tok`.
             unsafe {
                 return StringView.from_utf8_unchecked(tok[sp.val_start..sp.val_end]);
@@ -2016,7 +2007,7 @@ pub fn Reader.read_element_text(self: &mut Self): String fails Error {
             if (bytes.len() > max_len - out.len()) {
                 return err(self.err_here(.string_too_long));
             }
-            match collection_array_list::try_extend_from_slice(&mut out, bytes) {
+            match out.try_extend_from_slice(bytes) {
                 ok() => {},
                 err(_) => {
                     return err(self.err_here(.out_of_memory));
@@ -2030,7 +2021,7 @@ pub fn Reader.read_element_text(self: &mut Self): String fails Error {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(self.err_here(.invalid_utf8));
