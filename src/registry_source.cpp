@@ -1736,7 +1736,7 @@ bool valid_registry_package_name(std::string_view name) {
             return false;
         }
     }
-    static const std::set<std::string_view> reserved = {"std",  "core",  "c",   "main",
+    static const std::set<std::string_view> reserved = {"std",  "core", "c",   "main",
                                                         "test", "agni", "crux"};
     return !reserved.contains(name);
 }

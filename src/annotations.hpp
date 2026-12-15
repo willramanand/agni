@@ -53,7 +53,7 @@ enum class Argument {
     FeatureList,        // `@codegen::target_feature("avx2", "fma")`: 1+ texts (H7.4, E0802)
     TargetList,         // `@meta::annotation("field", "struct")`: 1+ texts from `choices` (UA.1)
     TagList,            // `@test::tag("slow", "gpu")`: 1+ tag texts
-    Deprecated,         // `@deprecated`, `@deprecated("...")`, `@deprecated(since = "...", note = "...")`
+    Deprecated, // `@deprecated`, `@deprecated("...")`, `@deprecated(since = "...", note = "...")`
 };
 
 struct Entry {

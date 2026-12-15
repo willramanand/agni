@@ -991,8 +991,8 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
                 evaluate_probe({InputProbe::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
                 evaluate_probe({InputProbe::Equivalent, bytes(directory / "a.agni"),
                                 bytes(directory / "dir/../a.agni"), ""}) == "1" &&
-                evaluate_probe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "", ""}) ==
-                    bytes(fs::canonical(directory / "a.agni")) &&
+                evaluate_probe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "",
+                                ""}) == bytes(fs::canonical(directory / "a.agni")) &&
                 evaluate_probe({InputProbe::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
             "probe replay");
     fs::remove_all(directory);
@@ -3252,12 +3252,10 @@ int daemon_tests(const fs::path& scratch) {
         require(k0 != k1 && k0 != k2 && k0 != k3 && k1 != k2 && k1 != k3 && k2 != k3,
                 "daemon-p6b: pool slots 0..3 must have distinct endpoint keys");
 
-        const auto req_merged =
-            build_daemon_compile_req({"cruxc", "build", "main.agni", "--daemon", "-o", "app.exe"},
-                                     {{"CRUX_INTERNAL_NOOP_CHECKED", "miss"},
-                                      {"AGNI_COLOR", "never"},
-                                      {"AGNI_DAEMON", "1"}},
-                                     true);
+        const auto req_merged = build_daemon_compile_req(
+            {"cruxc", "build", "main.agni", "--daemon", "-o", "app.exe"},
+            {{"CRUX_INTERNAL_NOOP_CHECKED", "miss"}, {"AGNI_COLOR", "never"}, {"AGNI_DAEMON", "1"}},
+            true);
         require(!req_merged.stdin_tty && !req_merged.stdout_tty && !req_merged.stderr_tty,
                 "daemon-p6b: capture_stdio must clear tty flags");
         require(std::find(req_merged.argv.begin(), req_merged.argv.end(), "--daemon") ==

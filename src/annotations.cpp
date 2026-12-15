@@ -41,9 +41,9 @@ constexpr std::array<std::string_view, 5> hook_kinds = {"args", "ignore_sigpipe"
 // (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
 constexpr std::array<std::string_view, 2> scope_roles = {"entry", "spawn"};
 constexpr unsigned record = Struct | CStruct | CUnion;
-constexpr unsigned deprecated_targets = Function | CFunction | Struct | CStruct | CUnion | Distinct |
-                                      Enum | Variant | Interface | TypeAlias | Constant | Static |
-                                      Field | GpuField | CField;
+constexpr unsigned deprecated_targets = Function | CFunction | Struct | CStruct | CUnion |
+                                        Distinct | Enum | Variant | Interface | TypeAlias |
+                                        Constant | Static | Field | GpuField | CField;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align is effective on
 // struct since H3.1b, field + c struct since H3.1b2 (c union H3.1b3, static H4.3, D696), packed

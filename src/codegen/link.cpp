@@ -527,7 +527,8 @@ std::vector<std::string> expand_link_line(const char* const* captured,
                 const fs::path lto_cache_dir = cache_slot / "thinlto-cache";
                 std::error_code ec;
                 fs::create_directories(lto_cache_dir, ec);
-                const auto cache_args = thinlto_cache_arguments(host_link_os(), lto_cache_dir, true);
+                const auto cache_args =
+                    thinlto_cache_arguments(host_link_os(), lto_cache_dir, true);
                 arguments.insert(arguments.end(), cache_args.begin(), cache_args.end());
             }
         }

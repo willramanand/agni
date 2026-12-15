@@ -1850,8 +1850,7 @@ struct Report {
         if (upgrade_result) {
             std::cout << ",\"upgrade\":{\"current_version\":"
                       << crux::json_string(upgrade_result->current_version)
-                      << ",\"target_version\":"
-                      << crux::json_string(upgrade_result->target_version)
+                      << ",\"target_version\":" << crux::json_string(upgrade_result->target_version)
                       << ",\"tag_name\":" << crux::json_string(upgrade_result->tag_name)
                       << ",\"repo\":" << crux::json_string(upgrade_result->repo)
                       << ",\"asset\":" << crux::json_string(upgrade_result->asset_name)
@@ -3908,8 +3907,7 @@ int run_project(int argc, char** argv) {
     }
     const bool is_lint_command = report.command == "lint";
     const bool check_or_lint = report.command == "check" || is_lint_command;
-    const bool is_upgrade_command =
-        report.command == "upgrade" || report.command == "self-update";
+    const bool is_upgrade_command = report.command == "upgrade" || report.command == "self-update";
     try {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
         std::vector<std::string> positional, fuzz_arguments;
@@ -4792,8 +4790,7 @@ int run_project(int argc, char** argv) {
                     if (res.update_available) {
                         std::cout << "Update available: " << res.current_version << " -> "
                                   << res.target_version << " (" << res.asset_name << ")\n";
-                    } else if (!opts.version.empty() &&
-                               res.target_version != res.current_version) {
+                    } else if (!opts.version.empty() && res.target_version != res.current_version) {
                         std::cout << "Release " << res.target_version
                                   << " is available (current: " << res.current_version
                                   << ", asset: " << res.asset_name << ")\n";
@@ -5005,7 +5002,7 @@ int run_project(int argc, char** argv) {
             if (fs::is_directory(tests_dir)) {
                 for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
                     if (entry_it.is_regular_file() && (entry_it.path().extension() == ".agni" ||
-                                                        entry_it.path().extension() == ".cx")) {
+                                                       entry_it.path().extension() == ".cx")) {
                         interop_test_files.push_back(entry_it.path());
                     }
                 }
@@ -5195,8 +5192,7 @@ int run_project(int argc, char** argv) {
                 // Default (and test) products under state dir: refuse a planted link there before
                 // compiler creates, locks or replaces anything through it.
                 const auto inside = destination.lexically_relative(root);
-                if (!inside.empty() &&
-                    (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
+                if (!inside.empty() && (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
                     crux::require_no_links(root, inside.parent_path(), "build output directory");
                 }
                 guard_metadata(destination, "output");
@@ -5998,7 +5994,7 @@ int run_project(int argc, char** argv) {
             if (fs::is_directory(root / "tests")) {
                 for (const auto& entry_file : fs::directory_iterator(root / "tests")) {
                     if (entry_file.is_regular_file() && (entry_file.path().extension() == ".agni" ||
-                                                          entry_file.path().extension() == ".cx")) {
+                                                         entry_file.path().extension() == ".cx")) {
                         found.push_back(entry_file.path());
                     }
                 }

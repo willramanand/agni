@@ -95,7 +95,8 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
         (void)id;
         entry->stamps.push_back(stamp(package.root / "agni.toml"));
         entry->stamps.push_back(stamp(package.root / "crux.toml"));
-        for (const auto* candidate : {"src/main.agni", "src/lib.agni", "src/main.cx", "src/lib.cx"}) {
+        for (const auto* candidate :
+             {"src/main.agni", "src/lib.agni", "src/main.cx", "src/lib.cx"}) {
             entry->stamps.push_back(stamp(package.root / candidate, true));
         }
         entry->stamps.push_back(stamp(package.entry, true));
@@ -1199,8 +1200,8 @@ void Server::did_change_configuration(const Json& params) {
     }
     const auto* selected = name->empty() ? &host_target() : find_target(*name);
     if (!selected) {
-        show_message(1, "unknown Agni target profile '" + *name + "'; keeping '" + target->name +
-                            "'");
+        show_message(1,
+                     "unknown Agni target profile '" + *name + "'; keeping '" + target->name + "'");
         return;
     }
     if (selected != target) {
@@ -1267,8 +1268,9 @@ void Server::register_watchers() {
         return;
     }
     auto watchers = Json::array();
-    for (const auto* pattern : {"**/*.agni", "**/*.cx", "**/agni.toml", "**/agni.lock",
-                                "**/crux.toml", "**/crux.lock", "**/docs/manual/13-diagnostics.md"}) {
+    for (const auto* pattern :
+         {"**/*.agni", "**/*.cx", "**/agni.toml", "**/agni.lock", "**/crux.toml", "**/crux.lock",
+          "**/docs/manual/13-diagnostics.md"}) {
         watchers.push(Json::object().set("globPattern", Json::string(pattern)));
     }
     auto registration =

@@ -1345,8 +1345,9 @@ class Parser {
                             }
                             if (peek().kind != Token::Text) {
                                 s.fail("E0802",
-                                       "@deprecated '" + key.text + "' value must be a string "
-                                       "literal",
+                                       "@deprecated '" + key.text +
+                                           "' value must be a string "
+                                           "literal",
                                        peek().span);
                             }
                             auto val = decode_text(s, take());
@@ -1768,9 +1769,9 @@ class Parser {
                  ts[at_token + 1].text == "enum" || ts[at_token + 1].text == "opaque");
             const bool unsafe_iface = word == "unsafe" && at_token + 1 < ts.size() &&
                                       ts[at_token + 1].text == "interface";
-            return word == "const" || word == "type" || word == "distinct" ||
-                   word == "interface" || word == "static" || word == "thread_local" ||
-                   word == "let" || word == "var" || c_decl || unsafe_iface;
+            return word == "const" || word == "type" || word == "distinct" || word == "interface" ||
+                   word == "static" || word == "thread_local" || word == "let" || word == "var" ||
+                   c_decl || unsafe_iface;
         }
         if (std::ranges::any_of(builtins, [](const auto& a) {
                 return a.space == "task" || a.space == "codegen";

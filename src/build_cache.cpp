@@ -700,11 +700,11 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
             body = f.body->span;
         }
         const bool valid_span = body.start < body.end && body.end <= text.size();
-        const bool maskable_plain =
-            !f.closure && f.generics.empty() && f.owner_generics == 0 && !f.const_fn &&
-            !f.async_function && !f.generator && !f.instance && !inline_projection(f) &&
-            f.inline_hint != "inline" && f.inline_hint != "always" &&
-            !(f.body && contains_const_for(*f.body));
+        const bool maskable_plain = !f.closure && f.generics.empty() && f.owner_generics == 0 &&
+                                    !f.const_fn && !f.async_function && !f.generator &&
+                                    !f.instance && !inline_projection(f) &&
+                                    f.inline_hint != "inline" && f.inline_hint != "always" &&
+                                    !(f.body && contains_const_for(*f.body));
         const bool maskable_generic = !f.closure && !f.const_fn && !f.instance &&
                                       (!f.generics.empty() || f.owner_generics != 0);
         if (valid_span && maskable_plain) {

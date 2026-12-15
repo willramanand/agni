@@ -604,8 +604,9 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
     }
 
     // 2. Reject symlinks / hardlinks / special files before extracting.
-    const auto vlist_res = capture_process({tar_exe, verbose_flag, archive_path.string()},
-                                           size_t{16} * 1024 * 1024, false, upgrade_http_timeout_ms);
+    const auto vlist_res =
+        capture_process({tar_exe, verbose_flag, archive_path.string()}, size_t{16} * 1024 * 1024,
+                        false, upgrade_http_timeout_ms);
     if (vlist_res.exit_code != 0) {
         fail("PKG0007", "cannot inspect release archive metadata: " + shown(vlist_res.err));
     }
@@ -636,8 +637,8 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
     }
 
     // 4. Verify no symlinks landed in extract_dir.
-    for (fs::recursive_directory_iterator it(extract_dir,
-                                             fs::directory_options::skip_permission_denied, ec),
+    for (fs::recursive_directory_iterator
+             it(extract_dir, fs::directory_options::skip_permission_denied, ec),
          end;
          it != end; it.increment(ec)) {
         if (ec) {
@@ -746,7 +747,8 @@ void replace_file_atomic(const fs::path& staged_src, const fs::path& dst, const 
         }
         if (!try_rename(dst, old_path, ec)) {
             fs::remove(tmp, rm_ec);
-            fail("PKG0003", "cannot move existing binary " + dst.string() + " aside: " + ec.message());
+            fail("PKG0003",
+                 "cannot move existing binary " + dst.string() + " aside: " + ec.message());
         }
         if (!try_rename(tmp, dst, ec)) {
             // Roll back the old binary if placing the new binary failed.
@@ -756,7 +758,8 @@ void replace_file_atomic(const fs::path& staged_src, const fs::path& dst, const 
             fail("PKG0003", "cannot install new binary " + dst.string() + ": " + ec.message());
         }
         if (!is_self) {
-            // Best-effort immediate cleanup for non-running files; running exe .old is cleaned on next startup.
+            // Best-effort immediate cleanup for non-running files; running exe .old is cleaned on
+            // next startup.
             fs::remove(old_path, rm_ec);
         }
         return;
@@ -849,7 +852,8 @@ void replace_dir_atomic(const fs::path& src_dir, const fs::path& dst_dir) {
 #endif
         if (ec) {
             cleanup_staged();
-            fail("PKG0003", "cannot move existing directory " + dst_dir.string() + ": " + ec.message());
+            fail("PKG0003",
+                 "cannot move existing directory " + dst_dir.string() + ": " + ec.message());
         }
     }
 
@@ -879,8 +883,7 @@ void remove_stale_old_files_in(const fs::path& dir) noexcept {
             break;
         }
         const std::string name = entry.path().filename().string();
-        const bool is_old_file =
-            name.ends_with(".old") || name.find(".old.") != std::string::npos;
+        const bool is_old_file = name.ends_with(".old") || name.find(".old.") != std::string::npos;
         if (!is_old_file) {
             continue;
         }
@@ -903,15 +906,15 @@ void cleanup_stale_upgrade_files() noexcept {
 UpgradeResult run_upgrade(const UpgradeOptions& options) {
     cleanup_stale_upgrade_files();
 
-    const std::string repo = options.repo.empty() ? std::string(default_upgrade_repo) : options.repo;
+    const std::string repo =
+        options.repo.empty() ? std::string(default_upgrade_repo) : options.repo;
     if (!valid_repo_slug(repo)) {
         fail("PKG0001", "invalid --repo value '" + shown(repo) + "' (expected owner/repo)");
     }
 
     std::string raw_api_url = options.api_url;
     if (raw_api_url.empty()) {
-        if (const auto env_api = crux::agni_env("UPGRADE_API_URL");
-            env_api && !env_api->empty()) {
+        if (const auto env_api = crux::agni_env("UPGRADE_API_URL"); env_api && !env_api->empty()) {
             raw_api_url = *env_api;
         } else {
             raw_api_url = std::string(default_github_api_url);
@@ -934,8 +937,8 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     if (!options.version.empty()) {
         requested_version = strip_leading_v(options.version);
         if (!parse_semver(requested_version)) {
-            fail("PKG0001",
-                 "invalid --version '" + shown(options.version) + "' (expected e.g. 0.5.0 or v0.5.0)");
+            fail("PKG0001", "invalid --version '" + shown(options.version) +
+                                "' (expected e.g. 0.5.0 or v0.5.0)");
         }
     }
 
@@ -964,11 +967,12 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
                                     allow_loopback_http);
         if (rel_resp.status != 200) {
             fail("PKG0002", "failed to fetch latest release for " + repo + " (HTTP " +
-                                std::to_string(rel_resp.status) + "): " +
-                                body_error_hint(json_path));
+                                std::to_string(rel_resp.status) +
+                                "): " + body_error_hint(json_path));
         }
     } else {
-        const std::string url_v = api_url + "/repos/" + repo + "/releases/tags/v" + requested_version;
+        const std::string url_v =
+            api_url + "/repos/" + repo + "/releases/tags/v" + requested_version;
         if (options.verbose && !options.quiet && !options.json) {
             std::cerr << "[upgrade] querying " << url_v << "\n";
         }
@@ -985,8 +989,8 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
         }
         if (rel_resp.status != 200) {
             fail("PKG0002", "release " + requested_version + " not found for " + repo + " (HTTP " +
-                                std::to_string(rel_resp.status) + "): " +
-                                body_error_hint(json_path));
+                                std::to_string(rel_resp.status) +
+                                "): " + body_error_hint(json_path));
         }
     }
 
@@ -1032,8 +1036,8 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
         return result;
     }
 
-    const bool same_or_older = requested_version.empty() ? (*target_sv <= *current_sv)
-                                                         : (*target_sv == *current_sv);
+    const bool same_or_older =
+        requested_version.empty() ? (*target_sv <= *current_sv) : (*target_sv == *current_sv);
     if (same_or_older && !options.force) {
         return result;
     }
@@ -1086,8 +1090,8 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     const auto sums_resp = http_get_to_file(sums_url, sums_path, hdr_path, dl_headers,
                                             max_checksum_file_bytes, allow_loopback_http);
     if (sums_resp.status != 200) {
-        fail("PKG0002", "failed to download SHA256SUMS.txt (HTTP " +
-                            std::to_string(sums_resp.status) + ")");
+        fail("PKG0002",
+             "failed to download SHA256SUMS.txt (HTTP " + std::to_string(sums_resp.status) + ")");
     }
     const std::string sums_text = read_file_bounded(sums_path, max_checksum_file_bytes);
     const auto want_sha256 = find_sha256_in_sums(sums_text, expected_asset);
@@ -1142,7 +1146,8 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
         }
     }
 
-    // Atomically replace binaries in bin_dir (renaming running agni.exe -> agni.exe.old on Windows).
+    // Atomically replace binaries in bin_dir (renaming running agni.exe -> agni.exe.old on
+    // Windows).
     for (const auto& src_bin : bin_files) {
         const fs::path dst_bin = bin_dir / src_bin.filename();
         replace_file_atomic(src_bin, dst_bin, self_exe, true);

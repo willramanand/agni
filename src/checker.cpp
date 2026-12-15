@@ -7788,7 +7788,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             }
         }
         const DeprecatedSuppressGuard dep_guard(true);
-    active_alias_level(program) = std::max(active_alias_level(program), alias.level);
+        active_alias_level(program) = std::max(active_alias_level(program), alias.level);
         if (active_type_nesting(program) + alias.depth > type_nesting_limit()) {
             active_unit_source(unit).fail("E0002", type_nesting_message(), span);
         }
@@ -10518,8 +10518,7 @@ class Checker {
     std::unordered_map<int, const Constant*> constant_decls_by_symbol;
 
     void warn_variant_deprecated(const Enumeration& enumeration, size_t variant_idx, Span span) {
-        const Enumeration& base =
-            enumeration.instance_of ? *enumeration.instance_of : enumeration;
+        const Enumeration& base = enumeration.instance_of ? *enumeration.instance_of : enumeration;
         if (variant_idx >= base.variants.size()) {
             return;
         }
@@ -11597,8 +11596,7 @@ class Checker {
             }
             const Structure& structure = *found->second;
             if (pat.struct_type) {
-                const Structure& base =
-                    structure.instance_of ? *structure.instance_of : structure;
+                const Structure& base = structure.instance_of ? *structure.instance_of : structure;
                 if (const auto info = find_deprecation(base.annotations)) {
                     emit_deprecation_warning(program, unit, s, pat.span, base.name, *info, &base);
                 }
@@ -25418,9 +25416,8 @@ class Checker {
             e->type = variant->first->type;
             e->symbol = static_cast<int>(variant->second);
             {
-                const Enumeration& base = variant->first->instance_of
-                                              ? *variant->first->instance_of
-                                              : *variant->first;
+                const Enumeration& base =
+                    variant->first->instance_of ? *variant->first->instance_of : *variant->first;
                 if (!e->text.starts_with('.')) {
                     if (const auto info = find_deprecation(base.annotations)) {
                         emit_deprecation_warning(program, unit, s, e->span, base.name, *info,
@@ -26010,8 +26007,7 @@ class Checker {
                        e->span);
             }
             if (e->text.empty() || (!e->type_args && structure.instance_of)) {
-                const Structure& base =
-                    structure.instance_of ? *structure.instance_of : structure;
+                const Structure& base = structure.instance_of ? *structure.instance_of : structure;
                 if (const auto info = find_deprecation(base.annotations)) {
                     emit_deprecation_warning(program, unit, s, e->span, base.name, *info, &base);
                 }
@@ -26547,8 +26543,7 @@ class Checker {
                         use_span = m;
                     }
                 } else if (!instance && f.method_type && e->type_args && e->type_args_on_type) {
-                    const Span m =
-                        on_type_member(e->span, f.name.substr(f.name.rfind('.') + 1));
+                    const Span m = on_type_member(e->span, f.name.substr(f.name.rfind('.') + 1));
                     if (m.end > m.start) {
                         use_span = m;
                     }
@@ -30020,8 +30015,7 @@ class Checker {
                        init->args[i]->span);
             }
             if (given[at]) {
-                s.fail("E0101",
-                       "duplicate field '" + name + "' in '" + own.name + "' initializer",
+                s.fail("E0101", "duplicate field '" + name + "' in '" + own.name + "' initializer",
                        init->args[i]->span);
             }
             if (check_privacy &&
@@ -35248,10 +35242,9 @@ class Phases {
                     for (auto& variant : enumeration.variants) {
                         annotations::DeprecationInfo var_dep_info;
                         const bool var_dep =
-                            unit->source &&
-                            annotations::parse_leading_deprecation(
-                                unit->source->text, variant.span.start, variant.span.end,
-                                var_dep_info);
+                            unit->source && annotations::parse_leading_deprecation(
+                                                unit->source->text, variant.span.start,
+                                                variant.span.end, var_dep_info);
                         const DeprecatedSuppressGuard var_dep_guard(var_dep);
                         if (!names.insert(variant.name).second) {
                             unit->source->fail("E0101",
@@ -35459,11 +35452,10 @@ class Phases {
                     const DeprecatedSuppressGuard fn_dep(
                         find_deprecation(f.annotations).has_value());
                     const void* sig_owner = nullptr;
-                    if (const auto dot = f.conformance_statement ? f.name.rfind('.')
-                                                                 : f.name.find('.');
+                    if (const auto dot =
+                            f.conformance_statement ? f.name.rfind('.') : f.name.find('.');
                         dot != std::string::npos && !f.default_body_template) {
-                        const std::string key =
-                            unit->module.name + '.' + f.name.substr(0, dot);
+                        const std::string key = unit->module.name + '.' + f.name.substr(0, dot);
                         if (auto st = program.structures->find(key);
                             st != program.structures->end()) {
                             sig_owner = st->second;

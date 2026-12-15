@@ -38,12 +38,14 @@ int run() {
 #ifdef _WIN32
     expect("win separators", remap_path("C:\\repos\\p\\a.agni", Remap{{"C:/repos", "R"}}),
            "R\\p\\a.agni");
-    expect("win case", remap_path("c:\\Repos\\p\\a.agni", Remap{{"C:\\repos", "R"}}), "R\\p\\a.agni");
+    expect("win case", remap_path("c:\\Repos\\p\\a.agni", Remap{{"C:\\repos", "R"}}),
+           "R\\p\\a.agni");
     expect("win boundary", remap_path("C:\\repos2\\a.agni", Remap{{"C:\\repos", "R"}}),
            "C:\\repos2\\a.agni");
 #else
     expect("posix case-sensitive", remap_path("/Src/a.agni", Remap{{"/src", "R"}}), "/Src/a.agni");
-    expect("posix backslash literal", remap_path("/src\\a.agni", Remap{{"/src", "R"}}), "/src\\a.agni");
+    expect("posix backslash literal", remap_path("/src\\a.agni", Remap{{"/src", "R"}}),
+           "/src\\a.agni");
 #endif
     return failures == 0 ? 0 : 1;
 }

@@ -159,14 +159,15 @@ template <class Put> void write_input_seeds(const Put& put) {
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + ' ' +
-                               std::to_string(crux::object_size_limit + 1) + " 7:main.agni\nend\n"));
+                               std::to_string(crux::object_size_limit + 1) +
+                               " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
         sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 01 7:main.agni\nend\n"));
     put("refuse-input-probe-kind", sign_input(secret, head + file + "probe z 1:a 0: 1:0\nend\n"));
     put("refuse-input-probe-first",
         sign_input(secret, head + "probe e 1:a 0: 1:0\n" + file + "end\n"));
-    put("refuse-input-crlf",
-        sign_input(secret, head + "file " + crux::to_hex(make_key(63)) + " 1 7:main.agni\r\nend\n"));
+    put("refuse-input-crlf", sign_input(secret, head + "file " + crux::to_hex(make_key(63)) +
+                                                    " 1 7:main.agni\r\nend\n"));
     put("refuse-input-trailing-bytes", sign_input(secret, head + file + "end\nx"));
     put("refuse-input-cgu-count",
         sign_input(secret, "context " + crux::to_hex(make_key(60)) + "\noutput 0:\ncgus " +

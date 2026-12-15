@@ -201,7 +201,8 @@ void help() {
               << "  " << cc
               << " doc FILE.agni --format html --out DIR [--check-conventions] [--std-root DIR]\n"
               << "  " << cc << " build FILE.agni [-o PATH] [--release] [--format json]\n"
-              << "  " << cc << " check|build FILE.agni --format json --diagnostics-version 1.1|1.2\n"
+              << "  " << cc
+              << " check|build FILE.agni --format json --diagnostics-version 1.1|1.2\n"
               << "  " << cc << " run FILE.agni [--release]\n"
               << "  " << cc
               << " build|run FILE.agni [--opt-level=0|1|2|3] (default 0, 2 with --release; "

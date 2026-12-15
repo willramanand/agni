@@ -2913,9 +2913,8 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
             facade_names.insert(u->module.name);
         }
     }
-    const bool std_safety_lint =
-        agni_env("STD_SAFETY_LINT") == std::optional<std::string>("1") ||
-        agni_env("STD_SAFETY_LINT") == std::optional<std::string>("error");
+    const bool std_safety_lint = agni_env("STD_SAFETY_LINT") == std::optional<std::string>("1") ||
+                                 agni_env("STD_SAFETY_LINT") == std::optional<std::string>("error");
     for (const auto& unit : program.units) {
         if (unit->package_id != package || (only && unit->source != only) ||
             (unit->shipped_std && !program.units[0]->shipped_std)) {
