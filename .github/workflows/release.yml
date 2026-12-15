@@ -71,14 +71,21 @@ jobs:
         shell: pwsh
         run: |
           $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
-          if (!(Test-Path -LiteralPath $clang)) {
+          $have23 = $false
+          if (Test-Path -LiteralPath $clang) {
+            $verLine = (& $clang --version | Select-Object -First 1)
+            if ($verLine -match '23\.1\.1') { $have23 = $true }
+          }
+          if (!$have23) {
             $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/LLVM-23.1.1-win64.exe'
             $installer = Join-Path $env:RUNNER_TEMP 'LLVM-23.1.1-win64.exe'
             Invoke-WebRequest -Uri $url -OutFile $installer
             $proc = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "LLVM installer failed with exit $($proc.ExitCode)" }
           }
-          if (!(Test-Path -LiteralPath $clang)) { throw "clang++ missing at $clang" }
+          $finalVer = (& $clang --version | Select-Object -First 1)
+          Write-Host "Using $clang ($finalVer)"
+          if ($finalVer -notmatch '23\.1\.1') { throw "Expected Clang 23.1.1, got: $finalVer" }
 
       - name: Build, stage, and package (Windows x64)
         if: runner.os == 'Windows'
