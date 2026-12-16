@@ -3563,10 +3563,10 @@ class BorrowChecker {
     }
     // DF.3c slice 3 (K16a): `loan` was taken by `from` calls directly on `held` itself (each
     // link a call result whose one input loan is the previous link, ending at `held`, e.g.
-    // `split_first_mut(move self.rest).rest` on the moved-out view): a subplace of what the
+    // `(move self.rest).split_first_mut().rest` on the moved-out view): a subplace of what the
     // field already holds, so the caller's view of the referent's loans does not grow. Not a
     // fresh-loan origin (an exclusive place of its own), not a call on a reborrow of the field
-    // (`split_at_mut(self.rest[0..n], 1)`: its input is the reborrow's loan, not `held`).
+    // (`self.rest[0..n].split_at_mut(1)`: its input is the reborrow's loan, not `held`).
     bool returned_below(int loan, int held) const {
         const auto& base = loans.at(static_cast<size_t>(held)).path;
         for (size_t step = 0; step < loans.size(); ++step) {
@@ -4066,9 +4066,10 @@ class BorrowChecker {
     // DF.3c slice 4 (K16b / K16d, D124): a `from p.field` result through a reference on an
     // exclusive-kind loan the field carries is a split item at every caller (disjoint per call,
     // see split_origin), so it must be unreachable from `*p` after the return: the carried
-    // loan itself (the view moved out) or a call result chained on it (`split_first_mut(move
-    // self.rest).first`, returned_below). A borrow of the field (`&mut self.rest[0]`, a shared
-    // `&self.rest[0]` from `&ItemsMut`, a split of a reborrow) stays reachable: E0204.
+    // loan itself (the view moved out) or a call result chained on it, such as
+    // `(move self.rest).split_first_mut().first` (see returned_below). A borrow of the
+    // field (`&mut self.rest[0]`, a shared `&self.rest[0]` from `&ItemsMut`, or a split
+    // of a reborrow) stays reachable: E0204.
     void verify_split_return(const Value& value, const Parameter& parameter,
                              const std::string& name, Span span) const {
         const auto found = carried_parameters.find(parameter.symbol);
@@ -4095,7 +4096,7 @@ class BorrowChecker {
                 message += name;
                 message += "' reaches an exclusive loan the field still holds, so the next call "
                            "could return it again; move the view out and split it "
-                           "(`slice::split_first_mut(move self.rest)`), restore the rest, and "
+                           "(`(move self.rest).split_first_mut()`), restore the rest, and "
                            "return the split part";
                 diagnostic_rules::fail(source, diagnostic_rules::borrow_split_result, span, message,
                                        "return",
@@ -7198,7 +7199,7 @@ class BorrowChecker {
                     source.fail("E0206",
                                 "cannot move out of an array or view element; borrow it "
                                 "(`&a[i]`) or take it with `memory::replace(&mut a[i], v)` "
-                                "(`slice::swap(view, i, j)` exchanges two elements)",
+                                "(`view.swap(i, j)` exchanges two elements)",
                                 e.span);
                 }
                 if (e.args[0]->kind == Expr::Name && !e.args[0]->link_name.empty()) {

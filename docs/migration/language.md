@@ -1349,7 +1349,7 @@ fn Countdown.next(self: &mut Self): u32? {
 
 ## AS-06 — Unified `std::sql` vocabulary and `SliceMut` / `ArrayList` methods
 
-`std::sql` removed all `*_sv` methods (`exec_sv`, `query_rows_sv`, `scalar_sv`, `cursor_sv`) and `<ref S: Text>` SQL generics in favor of `StringView` + `Slice<SqlParam>` on `exec`, `query_rows`, `query`, `query_one`, `scalar`, `scalar_opt`, `cursor`, and `prepare`. `params`-based `*_args` (`exec_args`, `query_rows_args`, `query_args`, etc.) remain supported.
+`std::sql` removed all `*_sv` methods (`exec_sv`, `query_rows_sv`, `scalar_sv`, `cursor_sv`) and `<ref S: Text>` SQL generics in favor of `StringView` + `Slice<SqlParam>` on `exec`, `query_rows`, `query`, `query_one`, `scalar`, `scalar_opt`, and `cursor`. On `Connection`, `prepare(sql)` takes only the SQL text. Pass the parameter slice when executing the statement. For a parameterless async call, use `exec_args(sql)` or `scalar_args<T>(sql)`. Keep an existing synchronous `Slice<SqlParam>` as the second argument to `exec` or `query_rows`. `params`-based `*_args` (`exec_args`, `query_rows_args`, `query_args`, etc.) remain supported.
 
 `std::slice` and `std::collection` removed 19 duplicate free-function wrappers (`slice::eq`, `slice::starts_with`, `slice::ends_with`, `slice::eq_ignore_ascii_case`, `slice::contains_ignore_ascii_case`, `slice::find`, `slice::swap`, `slice::split_first_mut`, `slice::split_last_mut`, `slice::split_at_mut`, `slice::get_two_mut`, `slice::checked_get_two_mut`, `slice::copy_from`, `slice::fill`, `slice::sort_unstable_by`, `slice::select_nth_unstable_by`, `slice::try_sort_by_in`, `collection::extend_from_slice`, `collection::try_extend_from_slice`); call the `Slice`, `SliceMut`, and `ArrayList` methods directly (`slice::split_first`, `slice::split_at`, `slice::copy_within`, and `slice::empty` remain free functions).
 
@@ -1365,7 +1365,7 @@ Before:
 import std::collection;
 import std::slice;
 
-let rows = try db.query_rows_sv("SELECT id FROM items");
+let rows = try db.query_rows_sv("SELECT id FROM items", &bindings);
 var xs = ArrayList<i32>.new();
 collection::extend_from_slice(&mut xs, &arr);
 slice::swap<i32>(&mut arr, 0, 1);
@@ -1378,14 +1378,14 @@ After:
 import std::collection::ArrayList;
 import std::slice;
 
-let rows = try db.query_rows("SELECT id FROM items", slice::empty());
+let rows = try db.query_rows("SELECT id FROM items", &bindings);
 var xs = ArrayList<i32>.new();
 xs.extend_from_slice(&arr);
 (&mut arr[..]).swap(0, 1);
 let halves = (&mut arr[..]).split_at_mut(1);
 ~~~
 
-Diagnostics: removed `*_sv` methods fail with `E0102` and removed free functions fail with `E0100`.
+Removed SQL methods and free functions can produce `E0100` (unknown function) or `E0102` (unknown method or wrong argument count).
 
 ## AS-07 — Replace empty zero-length array slices with `std::slice::empty<T>()`
 

@@ -11,19 +11,21 @@ import std::context::CancelSource;
 import std::env;
 import std::fmt::Buffer;
 import std::fs;
-import std::http::App;
-import std::http::RequestContext;
+import weft::router::App;
+import weft::router::RequestContext;
 import std::http::Response;
 import std::http::ServerLimits;
-import std::http::h3;
+import http3;
+import weft::h3;
 import std::io;
 import std::json as json;
+// Weft 0.2.0 uses the saturating_add extension when probing HTTP/2 request bodies.
+import std::math;
 import std::memory::AllocRef;
 import std::net::addr as net;
-import std::net::quic;
+import quic;
 import std::net::tcp::TcpListener;
 import std::net::tls;
-import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::sync::AtomicShared;
@@ -122,13 +124,13 @@ fn main(): i32 {
         return 2;
     }
     let proto = args[1].as_bytes();
-    let cert_pem = match fs::read_file(&args[2], AllocRef.heap()) {
+    let cert_pem = match fs::read_file_in(&args[2], AllocRef.heap()) {
         ok(b) => move b,
         err(_) => {
             return 3;
         },
     };
-    let key_pem = match fs::read_file(&args[3], AllocRef.heap()) {
+    let key_pem = match fs::read_file_in(&args[3], AllocRef.heap()) {
         ok(b) => move b,
         err(_) => {
             return 4;
@@ -145,7 +147,7 @@ fn main(): i32 {
     let srv_ctx = src.context();
     let any_addr = net::SocketAddr.v4(127, 0, 0, 1, 0);
 
-    if (slice::eq<u8>(proto, "h1".bytes())) {
+    if (proto.eq("h1".bytes())) {
         let listener = match TcpListener.bind(any_addr) {
             ok(l) => move l,
             err(_) => {
@@ -162,7 +164,7 @@ fn main(): i32 {
         App.serve(&app, &listener, &srv_ctx);
         return 0;
     }
-    if (slice::eq<u8>(proto, "h2".bytes())) {
+    if (proto.eq("h2".bytes())) {
         let id = match tls::Identity.from_pem(cert_pem.as_slice(), key_pem.as_slice()) {
             ok(i) => move i,
             err(_) => {
@@ -199,14 +201,14 @@ fn main(): i32 {
         App.serve_tls(&app, &listener, &shared_ctx, &srv_ctx);
         return 0;
     }
-    if (slice::eq<u8>(proto, "h3".bytes())) {
+    if (proto.eq("h3".bytes())) {
         let id = match quic::Identity.from_pem(cert_pem.as_slice(), key_pem.as_slice()) {
             ok(i) => move i,
             err(_) => {
                 return 30;
             },
         };
-        var scfg = match h3::server_config(move id) {
+        var scfg = match http3::server_config(move id) {
             ok(c) => move c,
             err(_) => {
                 return 31;

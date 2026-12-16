@@ -7,8 +7,7 @@ module r4_paper::iterators;
 // `.slice(a, b)`), `& &u32` (`&&` lexes as one token, DF.7a), `Items<u32>.over(&array)` (T is not
 // inferred through the array-to-view coercion, friction log R4d d5).
 // P1b (IterMut, DF.3c slice 3): `next` moves the view out of `self.rest` through `&mut self`
-// (K16a), splits it and restores the rest before the exit. Spelling: `slice::split_first_mut<T>(
-// move self.rest)` (the paper's `(move self.rest).split_first()`), `return move s.first` (a field
+// (K16a), splits it and restores the rest before the exit. Spelling: `(move self.rest).split_first_mut()` (the paper's `(move self.rest).split_first()`), `return move s.first` (a field
 // of a noncopyable local moves). `bump_pair` (DF.3c slice 4): two live items on one exclusive
 // loan (D124; spelling `if let x = move a`, an optional `&mut` binding moves).
 

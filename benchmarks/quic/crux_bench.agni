@@ -6,9 +6,8 @@ import std::env;
 import std::fmt::Buffer;
 import std::io;
 import std::net::addr as net;
-import std::net::quic;
+import quic;
 import std::process;
-import std::slice;
 import std::string::StringView;
 import std::task::reactor::OsReactor;
 import std::thread;
@@ -105,7 +104,7 @@ fn sort_u64(arr: &mut ArrayList<u64>) {
     }
 }
 
-fn run_bulk_server(expected_mib: u64): i32 fails quic::Error {
+fn run_bulk_server(expected_mib: u64): i32 fails quic::QuicError {
     let names: StringView[2] = ["127.0.0.1", "localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -121,7 +120,7 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::Error {
 
     var rx = match OsReactor.new() {
         ok(r) => move r,
-        err(e) => { return err(quic::Error.from_io(e)); },
+        err(e) => { return err(quic::QuicError.from_io(e)); },
     };
     var rbuf = ArrayList<u8>.new();
     rbuf.resize_zeroed(65536);
@@ -140,7 +139,7 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::Error {
     while (!done) {
         let out = match rx.block_on(srv.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -189,7 +188,7 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::Error {
     return ok(0);
 }
 
-fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Error {
+fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::QuicError {
     let alpns: StringView[1] = ["qbench-bulk"];
     var ccfg = try quic::ClientConfig.new(quic::Trust.pinned_one(pin), &alpns[..]);
     ccfg.limits.max_idle_timeout = Duration.from_secs(30);
@@ -200,14 +199,14 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Erro
 
     var rx = match OsReactor.new() {
         ok(r) => move r,
-        err(e) => { return err(quic::Error.from_io(e)); },
+        err(e) => { return err(quic::QuicError.from_io(e)); },
     };
     let cid = try cli.engine().connect(Instant.now(), srv_addr, "127.0.0.1");
     var connected = false;
     while (!connected) {
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -231,7 +230,9 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Erro
         p_i += 1;
     }
 
-    let total_chunks = total_mib / 8;
+    // A final partial chunk still needs a FIN and must count toward the reported total.
+    let tail = ((total_mib % 8) * 1048576) as usize;
+    let total_chunks = total_mib / 8 + if (tail == 0) { 0 as u64 } else { 1 as u64 };
     var sent_chunks: u64 = 0;
     var acks_seen: u64 = 0;
     var inflight_chunks: u64 = 0;
@@ -243,14 +244,15 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Erro
     while (!got_done) {
         while (inflight_chunks < 2 && sent_chunks < total_chunks) {
             let is_last = (sent_chunks + 1) == total_chunks;
-            discard try cli.engine().write(cid, sid, payload.as_slice(), is_last);
+            let n = if (is_last && tail != 0) { tail } else { chunk_size };
+            discard try cli.engine().write(cid, sid, payload.as_slice()[0..n], is_last);
             sent_chunks += 1;
             inflight_chunks += 1;
             if (is_last) { fin_sent = true; }
         }
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -287,7 +289,7 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Erro
     return ok(0);
 }
 
-fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::Error {
+fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::QuicError {
     let names: StringView[2] = ["127.0.0.1", "localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -305,7 +307,7 @@ fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::Error {
 
     var rx = match OsReactor.new() {
         ok(r) => move r,
-        err(e) => { return err(quic::Error.from_io(e)); },
+        err(e) => { return err(quic::QuicError.from_io(e)); },
     };
     var rbuf = ArrayList<u8>.new();
     rbuf.resize_zeroed(65536);
@@ -325,7 +327,7 @@ fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::Error {
     while (closed_count < clients) {
         let out = match rx.block_on(srv.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -582,14 +584,14 @@ fn main(): i32 {
     let args = env::args();
     if (args.len() < 2) { return 2; }
     let mode = args[1].as_bytes();
-    if (slice::eq<u8>(mode, "bulk-server".bytes())) {
+    if (mode.eq("bulk-server".bytes())) {
         var mib: u64 = 1024;
         if (args.len() >= 3) {
             mib = parse_u64_bytes(args[2].as_bytes()) ?? 1024;
         }
         return match run_bulk_server(mib) { ok(c) => c, err(_) => 91, };
     }
-    if (slice::eq<u8>(mode, "bulk-client".bytes())) {
+    if (mode.eq("bulk-client".bytes())) {
         if (args.len() < 5) { return 3; }
         let port = (parse_u64_bytes(args[2].as_bytes()) ?? 0) as u16;
         if let pin = parse_hex32(args[3].as_bytes()) {
@@ -598,12 +600,12 @@ fn main(): i32 {
         }
         return 4;
     }
-    if (slice::eq<u8>(mode, "mixed-server".bytes())) {
+    if (mode.eq("mixed-server".bytes())) {
         let clients = (parse_u64_bytes(args[2].as_bytes()) ?? 32) as usize;
         let cmib = parse_u64_bytes(args[3].as_bytes()) ?? 16;
         return match run_mixed_server(clients, cmib) { ok(c) => c, err(_) => 93, };
     }
-    if (slice::eq<u8>(mode, "mixed-client".bytes())) {
+    if (mode.eq("mixed-client".bytes())) {
         if (args.len() < 7) { return 5; }
         let port = (parse_u64_bytes(args[2].as_bytes()) ?? 0) as u16;
         if let pin = parse_hex32(args[3].as_bytes()) {

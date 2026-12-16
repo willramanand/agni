@@ -127,6 +127,9 @@ def port_open(port, timeout=0.5):
 def localdb_conn_str():
     """ODBC connection string for the SQL Server LocalDB default instance, or None (no Windows, no
     LocalDB, or no "ODBC Driver 18/17 for SQL Server"). Starts the instance once (no install)."""
+    # CI builds the embedded programs without starting or modifying a shared instance.
+    if os.environ.get("AGNI_TEST_NO_LOCALDB") == "1":
+        return None
     if _LOCALDB:
         return _LOCALDB[0]
     found = None

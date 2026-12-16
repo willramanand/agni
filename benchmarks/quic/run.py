@@ -16,9 +16,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tests"))
+from package_plan import benchmark_plan  # noqa: E402
 
 
 def find_cruxc() -> Path:
+    if os.environ.get("CRUXC"):
+        return Path(os.environ["CRUXC"]).resolve()
     exe = "cruxc.exe" if os.name == "nt" else "cruxc"
     for cand in (ROOT / "build" / exe, ROOT / "build" / "Release" / exe, ROOT / "build" / "Debug" / exe):
         if cand.is_file():
@@ -95,8 +99,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="crux_quic_bench_", ignore_cleanup_errors=True) as tmp:
         ext = ".exe" if os.name == "nt" else ""
         crux_exe = Path(tmp) / f"crux_bench{ext}"
+        src = BENCH_DIR / "crux_bench.agni"
         b = subprocess.run(
-            [str(cruxc), "build", str(BENCH_DIR / "crux_bench.agni"), "--release", "-o", str(crux_exe)],
+            [str(cruxc), "build", str(src), "--release", "-o", str(crux_exe),
+             "--source-plan", str(benchmark_plan(src, crux_exe))],
             cwd=str(ROOT),
             capture_output=True,
             text=True,

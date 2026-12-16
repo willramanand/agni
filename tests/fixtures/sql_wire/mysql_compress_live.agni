@@ -6,6 +6,7 @@ module t::sql_wire_mysql_compress_live;
 import std::collection::ArrayList;
 import std::env;
 import std::io::stdio;
+import sql_wire::mysql::conn::as_mysql;
 import std::sql;
 import std::sql::error::SqlErrorKind;
 import std::sql::mysql::compress;
@@ -93,7 +94,7 @@ fn verify_conn(
     want_mode: MySqlCompressMode,
     label: StringView
 ) {
-    if let my = conn.as_mysql() {
+    if let my = as_mysql(conn) {
         t.ok(my.compression_mode() == want_mode, label);
     } else {
         t.ok(false, label);

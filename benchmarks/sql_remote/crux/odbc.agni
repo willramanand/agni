@@ -4,12 +4,12 @@
 //   $SQL_BENCH_DIALECT = mssql (default) | postgres | mysql
 module sql_remote_odbc;
 
+import sql_odbc;
 import std::collection::ArrayList;
 import std::env;
 import std::ffi::OsString;
 import std::fmt::Buffer;
 import std::io;
-import std::slice;
 import std::sql;
 import std::string::String;
 import std::string::StringView;
@@ -196,9 +196,9 @@ fn dialect(): sql::Dialect {
         ok(v) => {
             if let s = &v {
                 let b = s.as_bytes();
-                if (slice::eq<u8>(b, "postgres".bytes())) {
+                if (b.eq("postgres".bytes())) {
                     d = .postgres;
-                } else if (slice::eq<u8>(b, "mysql".bytes())) {
+                } else if (b.eq("mysql".bytes())) {
                     d = .mysql;
                 }
             }
@@ -209,7 +209,7 @@ fn dialect(): sql::Dialect {
 }
 
 fn connect(cs: StringView): sql::Connection fails sql::SqlError {
-    return sql::Connection.connect_odbc(cs, dialect());
+    return sql_odbc::connect(cs, dialect());
 }
 
 fn reset_table(db: &mut sql::Connection, rows: u64) fails sql::SqlError {
@@ -537,8 +537,18 @@ fn pool_worker_run(pool: &sql::Pool, tid: u64, ops: u64, rows: u64): u64 fails s
     return ok(check);
 }
 
-fn pool_worker(pool: sql::Pool, tid: u64, ops: u64, rows: u64): Result<u64, sql::SqlError> {
-    return pool_worker_run(&pool, tid, ops, rows);
+// JoinHandle can be detached. Consume the fallible result on the worker
+// and carry either the checksum or the original error to the joining thread.
+enum WorkerOutcome {
+    success { checksum: u64 },
+    failure { error: sql::SqlError },
+}
+
+fn pool_worker(pool: sql::Pool, tid: u64, ops: u64, rows: u64): WorkerOutcome {
+    return match pool_worker_run(&pool, tid, ops, rows) {
+        ok(c) => WorkerOutcome.success { checksum: c },
+        err(e) => WorkerOutcome.failure { error: move e },
+    };
 }
 
 fn w_pool_read(cs: StringView, n: u64, rows: u64, threads: u64) fails sql::SqlError {
@@ -548,7 +558,7 @@ fn w_pool_read(cs: StringView, n: u64, rows: u64, threads: u64) fails sql::SqlEr
     }
     var cfg = sql::PoolConfig.default();
     cfg.max_size = threads as usize;
-    let pool = try sql::Pool.odbc(cs, dialect(), cfg);
+    let pool = try sql_odbc::open_pool(cs, dialect(), cfg);
     {
         var held = ArrayList<sql::PooledConn>.new();
         var w: u64 = 0;
@@ -559,12 +569,12 @@ fn w_pool_read(cs: StringView, n: u64, rows: u64, threads: u64) fails sql::SqlEr
     }
     let per = n / threads;
     let t0 = Instant.now();
-    var handles: ArrayList<thread::JoinHandle<Result<u64, sql::SqlError>>> = ArrayList.new();
+    var handles: ArrayList<thread::JoinHandle<WorkerOutcome>> = ArrayList.new();
     var t: u64 = 0;
     while (t < threads) {
         let p = pool.clone();
         let h = thread::start(
-            fn [move p, move t, move per, move rows](): Result<u64, sql::SqlError> {
+            fn [move p, move t, move per, move rows](): WorkerOutcome {
                 return pool_worker(move p, t, per, rows);
             }
         );
@@ -576,12 +586,12 @@ fn w_pool_read(cs: StringView, n: u64, rows: u64, threads: u64) fails sql::SqlEr
     while (handles.len() > 0) {
         if let h = handles.pop() {
             match (move h).join() {
-                ok(c) => {
-                    check = check +% c;
+                .success { checksum } => {
+                    check = check +% checksum;
                 },
-                err(e) => {
+                .failure { error } => {
                     if (first_err == null) {
-                        first_err = move e;
+                        first_err = move error;
                     }
                 },
             }
@@ -603,21 +613,21 @@ fn run(args: &ArrayList<OsString>, cs: StringView): i32 fails sql::SqlError {
     let n = parse_u64(args[2].as_bytes());
     let rows = parse_u64(args[3].as_bytes());
     let threads = parse_u64(args[4].as_bytes());
-    if (slice::eq<u8>(w, "insert_bulk".bytes())) {
+    if (w.eq("insert_bulk".bytes())) {
         try w_insert_bulk(cs, n);
-    } else if (slice::eq<u8>(w, "insert_batch".bytes())) {
+    } else if (w.eq("insert_batch".bytes())) {
         try w_insert_batch(cs, n);
-    } else if (slice::eq<u8>(w, "bulk".bytes())) {
+    } else if (w.eq("bulk".bytes())) {
         try w_bulk(cs, n);
-    } else if (slice::eq<u8>(w, "batch".bytes())) {
+    } else if (w.eq("batch".bytes())) {
         try w_batch(cs, n);
-    } else if (slice::eq<u8>(w, "select_pk".bytes())) {
+    } else if (w.eq("select_pk".bytes())) {
         try w_select_pk(cs, n, rows);
-    } else if (slice::eq<u8>(w, "scan".bytes())) {
+    } else if (w.eq("scan".bytes())) {
         try w_scan(cs, rows);
-    } else if (slice::eq<u8>(w, "scan_rich".bytes())) {
+    } else if (w.eq("scan_rich".bytes())) {
         try w_scan_rich(cs, rows);
-    } else if (slice::eq<u8>(w, "pool_read".bytes())) {
+    } else if (w.eq("pool_read".bytes())) {
         if (threads == 0) {
             return ok(2);
         }

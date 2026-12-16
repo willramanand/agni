@@ -20,7 +20,7 @@ def _default_compiler() -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_compiler()
+COMPILER = Path(os.environ["AGNI_COMPILER"]).resolve() if "AGNI_COMPILER" in os.environ else _default_compiler()
 
 
 class L1011RuntimeTests(unittest.TestCase):

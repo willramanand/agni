@@ -12,6 +12,7 @@ import std::fmt;
 import std::fs;
 import std::io::stdio;
 import std::memory::AllocRef;
+import sql_wire::tds::conn::as_tds;
 import std::sql;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
@@ -344,6 +345,7 @@ fn run_checks(t: &mut T) fails SqlError {
         },
     }
     discard (move cancel_th).join();
+    conn.clear_context();
     t.ok(live_cancelled, "live CancelHandle ATTENTION -> SqlCause.cancelled & healthy");
     if let tc = conn.as_tds() {
         try tc.ping();
@@ -454,7 +456,7 @@ fn run_checks(t: &mut T) fails SqlError {
             t.ok(b_sess == 0, "reset: SESSION_CONTEXT cleared");
             let b_db = try bc.scalar<String>("SELECT DB_NAME()", &empty);
             var b_mirror = String.new();
-            if let tc = bc.as_tds() {
+            if let tc = as_tds(bc) {
                 b_mirror = String.from(tc.current_database());
             }
             t.ok(b_db.view() == "tempdb" && b_mirror.view() == "tempdb", "reset: database back to login db (server + client)");

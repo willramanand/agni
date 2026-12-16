@@ -1,13 +1,16 @@
 // T2.4: Live SQL Server 2022 async TDS 7.4/8.0 test (`CRUX_TDS_PORT`, `CRUX_TDS_CA`).
 // Exercises:
-// - AsyncConnection.connect("sqlserver://...") with SHA-256 pin mismatch -> peer SHA-256 -> pin match (encrypt_option=TRUE)
-// - AsyncConnection.connect_tds(&TdsConfig) with CA PEM, parameterized queries, LRU stmt cache, timeout + recovery
+// - async_url::connect("sqlserver://...") with SHA-256 pin mismatch -> peer SHA-256 -> pin match (encrypt_option=TRUE)
+// - async_tds::connect(&TdsConfig) with CA PEM, parameterized queries, LRU stmt cache, timeout + recovery
 // - Transactions: READ COMMITTED (+ AsyncSavepoint) and SNAPSHOT isolation in a temp DB
 // - 1,000 concurrent async queries running on 1 OS thread (LocalExecutor + OsReactor + Pool.acquire_async)
 //   returning exact deterministic checksum (1505500).
 // Exit code 0 = pass; non-zero identifies the failing check.
 module t::sql_wire_async_tds_live;
 
+import sql_wire;
+import sql_wire::async_sql::tds as async_tds;
+import async_url;
 import std::collection::ArrayList;
 import std::env;
 import std::fmt;
@@ -22,11 +25,11 @@ import std::sql::AsyncPooledConn;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
 import std::sql::IsolationLevel;
-import std::sql::tds::login::TdsConfig;
-import std::sql::tds::login::TdsEncrypt;
+import sql_wire::tds::login::TdsConfig;
+import sql_wire::tds::login::TdsEncrypt;
 import std::sql::TxOptions;
 import std::sql::value::SqlParam;
-import std::sql::wire::secret::Secret;
+import sql_wire::wire::secret::Secret;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
@@ -270,7 +273,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     );
     let bad_url = String.from_utf8_lossy(bad_fb.as_bytes());
     var discovered_pin: String? = null;
-    match wait_op(rx, AsyncConnection.connect(bad_url.view())) {
+    match wait_op(rx, async_url::connect(bad_url.view())) {
         ok(_) => t.ok(false, "expected async SHA-256 pin mismatch"),
         err(e) => {
             discovered_pin = extract_sha256_64hex(e.detail.view());
@@ -286,7 +289,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
             $"sqlserver://{user}:{pw}@{host}:{port_s}/tempdb?encrypt=mandatory&trust-cert-sha256={pin_hex}"
         );
         pin_url_saved = String.from_utf8_lossy(pin_fb.as_bytes());
-        match wait_op(rx, AsyncConnection.connect(pin_url_saved.view())) {
+        match wait_op(rx, async_url::connect(pin_url_saved.view())) {
             ok(c_val) => {
                 var c_pin = move c_val;
                 t.ok(c_pin.is_tls(), "c_pin.is_tls() == true");
@@ -307,7 +310,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
         }
     }
 
-    // 2. AsyncConnection.connect_tds(&cfg) + CA PEM + transactions (READ COMMITTED + savepoint + SNAPSHOT)
+    // 2. async_tds::connect(&cfg) + CA PEM + transactions (READ COMMITTED + savepoint + SNAPSHOT)
     var cfg = TdsConfig.default();
     cfg.host = String.from(host);
     cfg.port = parse_port_u16(port_s.view(), 51433);
@@ -323,7 +326,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
             err(_) => {},
         }
     }
-    var conn = match wait_op(rx, AsyncConnection.connect_tds(&cfg)) {
+    var conn = match wait_op(rx, async_tds::connect(&cfg)) {
         ok(c) => move c,
         err(e) => {
             t.ok(false, e.detail.view());
@@ -512,7 +515,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     if (!pin_url_saved.is_empty()) {
         var ucfg = sql::PoolConfig.default();
         ucfg.max_size = 2;
-        match wait_op(rx, sql::Pool.connect_async(pin_url_saved.view(), ucfg)) {
+        match wait_op(rx, async_url::open_pool(pin_url_saved.view(), ucfg)) {
             ok(p_val) => {
                 var p = move p_val;
                 match wait_op(rx, p.acquire_async()) {
@@ -540,7 +543,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     {
         var rcfg = sql::PoolConfig.default();
         rcfg.max_size = 1;
-        match wait_op(rx, sql::Pool.connect_tds_async(&cfg, rcfg)) {
+        match wait_op(rx, async_tds::open_pool(&cfg, rcfg)) {
             ok(p_val) => {
                 var p = move p_val;
                 var spid_a: i64 = -1;
@@ -600,7 +603,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     pcfg.max_size = 24;
     pcfg.min_idle = 4;
     pcfg.acquire_timeout = Duration.from_secs(30);
-    var pool = match wait_op(rx, sql::Pool.connect_tds_async(&cfg, pcfg)) {
+    var pool = match wait_op(rx, async_tds::open_pool(&cfg, pcfg)) {
         ok(p) => move p,
         err(e) => {
             t.ok(false, e.detail.view());
@@ -621,7 +624,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     while (i < n_tasks) {
         unsafe {
             if (!ex.spawn_slot(&mut qtasks[i])) {
-                t.ok(false, "spawn_in 1000 async TDS tasks");
+                t.ok(false, "spawn_slot 1000 async TDS tasks");
                 pool.close();
                 return;
             }
@@ -631,14 +634,20 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
 
     match rx.run_local(&mut ex) {
         ok() => {},
-        err(_) => t.ok(false, "run_local failed"),
+        err(_) => {
+            t.ok(false, "run_local failed");
+            return;
+        },
     }
 
     var passed: usize = 0;
     var checksum: i64 = 0;
     i = 0;
     while (i < n_tasks) {
-        if let res = qtasks[i].take() {
+        var taken: QueryChecksumOut? = null;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe { taken = qtasks[i].take_slot(); }
+        if let res = taken {
             if (res.ok) {
                 passed += 1;
                 checksum += res.value;

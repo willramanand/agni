@@ -1,8 +1,10 @@
 # Agni Coordinated Simplification Roadmap
 
-> Status — implemented. Reviewed at `02e3c7267`.
+> Status — accepted. Reviewed at `7e6c7ffe9`.
 
-> Executed & reconciled for Agni `0.5.0` RC (2026-12-16); approved decisions applied: **KEEP `params`** (`AS-11`), keep explicit `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
+> **Hold for verification.** The local candidate follows Agni `7e6c7ffe9` and packages `fa639cab`. Earlier counts and timing tables describe their named revisions. See the final section for the current decision.
+
+> Historical decisions for Agni `0.5.0` RC (2026-12-16); approved decisions applied: **KEEP `params`** (`AS-11`), keep explicit `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
 > Evidence, findings table & Phase 4 outcomes: [agni-simplification-review.md](agni-simplification-review.md).
 > Builds on: [language-simplification-roadmap.md](language-simplification-roadmap.md) (105/109 rows landed).
 
@@ -203,10 +205,10 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 - **Tests / Rollback:** Full matrix from `test_l7_8_l7_11_ldx4.py:147-306` under `--sanitize=address` and `--trace-resources`.
 
 #### `AS-11` — Preserve `params` Variadic Keyword, Documentation & Regression Coverage
-- **Stage:** Preservation, Documentation & Testing. **Status:** **Retained by decision & verified** (all 55 `std::sql` declarations preserved; documented in `docs/manual/11-arrays-views.md`; `tests/test_as11_params_regression.py` 4/4 pass including zero heap alloc in emitted LLVM IR, `E0124`, async retention, `agni fmt --check`). **Approval:** User Decision (retirement reversed).
+- **Stage:** Preservation, Documentation & Testing. **Status:** **Retained by decision & verified** (55 baseline declarations, 64 at the RC and in the local candidate; documented in `docs/manual/11-arrays-views.md`; `tests/test_as11_params_regression.py` 4/4 pass including zero heap alloc in emitted LLVM IR, `E0124`, async retention, `agni fmt --check`). **Approval:** User Decision (retirement reversed).
 - **Paths:** `stdlib/std/sql/{conn,async_sql,pool}.agni`, `src/{checker.cpp,formatter.cpp,lsp.cpp}`, `docs/manual/11-arrays-views.md`, `tests/`.
 - **Dependencies:** `AS-01`.
-- **Change:** Retain `params` permanently across all **55** `std::sql` declarations (25 `conn.agni`, 24 `async_sql.agni`, 6 `pool.agni`; 56th match was a doc comment at `conn.agni:259`) and `*_args` methods. Document `params` clearly in `docs/manual/11-arrays-views.md` (including heterogeneous `Slice<&SqlEncode>`, empty untyped calls, LIFO cleanup, async retention, zero heap allocation). Audit and fill regression test coverage for `params_arguments` / `params_pack`, incremental signature fingerprints, diagnostics (`E0124`), formatter, and LSP signature help.
+- **Change:** Retain `params` permanently across all **55 baseline** `std::sql` declarations (25 `conn.agni`, 24 `async_sql.agni`, 6 `pool.agni`; 56th match was a doc comment at `conn.agni:259`) and `*_args` methods. Document `params` clearly in `docs/manual/11-arrays-views.md` (including heterogeneous `Slice<&SqlEncode>`, empty untyped calls, LIFO cleanup, async retention, zero heap allocation). Audit and fill regression test coverage for `params_arguments` / `params_pack`, incremental signature fingerprints, diagnostics (`E0124`), formatter, and LSP signature help.
 - **Tests / Perf / Rollback:** 0/1/multi args, heterogeneous SQL `&SqlEncode`, prebuilt `Slice<T>`, `&arr`, untyped empty call error, non-`Copy` LIFO cleanup, illegal escape (`E0204`), async retention across `await`, and zero heap allocation for the stack pack.
 
 #### `AS-12` — Experimental Private `ref` Aggregate Inference
@@ -263,6 +265,8 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 ## 3. Package-by-Package Impact Table (All 25 Packages + Vortex)
 
+The table captures the original migration workload. In the local Windows x64 follow-up all 25 roots and 18 nested projects passed check, lint and test commands. Eleven nested projects had no tests. The roots ran 217 units and 124 programs. Nested projects ran 7 units and 9 programs. The lock policy covers 42 tracked locks and intentionally excludes `seam/examples/notes_app`. See the [review](agni-simplification-review.md) for residual diagnostics, SQL coverage and platform limits. Vortex remains separate.
+
 | Package | Orig State (`AS-01`) | Prep Warns (`AS-05`) | `W0930` (`AS-05`) | `AS-06` SQL / Slice | `AS-08` `StringView` | `AS-07`/`AS-11`/`AS-18` | Work Required |
 |---|---|---:|---:|---|---|---|---|
 | `cord` | Stale lockfile | 59 | 0 | Minor | Med (33 `Text`) | None | Refresh lockfile, lint sweep, `StringView` |
@@ -310,7 +314,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 ---
 
-## 5. Release Candidate Status Matrix & Recommendation (2026-12-16)
+## 5. Historical RC report (2026-12-16)
 
 Commit pairs: `cairn` `92656fe4305f9be433d6fb9178cf82942622f32f` → `02e3c7267edaf57a511a6e7f9106d928346ecf3c` + RC working tree; `clynx-packages` `1ddbcbfe9b8a35734648805dc3492ed06f7ef9c6` + RC working tree; `vortex-crux` `902e52f9424b0d59de75c4823760e78db64365d8` (untouched).
 
@@ -326,10 +330,38 @@ Commit pairs: `cairn` `92656fe4305f9be433d6fb9178cf82942622f32f` → `02e3c7267e
 | `AS-07` | **Verified** | `@runtime::lang_item("slice_empty")` + `StaticEmptySlice` (`SharedReference && slice()`); `as07-empty-slice` passes. |
 | `AS-08` | **Verified** | 36 stdlib + ~348 package fns → `StringView`; `06_unicode_text` `-3` instances (`-512 B` `O0`, `-1,536 B` `O2`). |
 | `AS-10`, `AS-17` | **Verified** | `std_snapshot` active; `AS-17` host-contention reproduced (`windows-debug-link.md` affinity cap preserved). |
-| `AS-11` | **Retained by decision** & **Verified** | 55 `std::sql` `params` decls kept, documented in `11-arrays-views.md`, `as11-params-regression` passes (zero heap alloc in IR). |
+| `AS-11` | **Retained by decision** & **Verified** | 55 baseline `std::sql` `params` declarations, 64 at RC, documented in `11-arrays-views.md`, `as11-params-regression` passes (zero heap alloc in IR). |
 | `AS-18` | **Verified** (mock) / **Blocked** (live DB) | `sql-wire` `8/8` unit (`FakePgStream` + `fake_wait_hook` traces) + `2/2` program pass; no live PG/MySQL/MSSQL server. |
 | `AS-19` | **Retained by decision** & **Verified** | `max_deref_steps = 8` retained; instrumented `02e3c7267` `try_deref_step` measured **0** resolved hops across `stdlib` & 25 packages. |
 | `AS-20` | **Verified** / **Inconclusive** (3-way everyday wall loop) | 25/25 `rc_final` verify-only (`sum_build=10,560.5ms`, `median_bin=312,832 B`), `--verify-incremental` 10/10 (`O0`/`O2`); 3-way everyday wall loop cancelled per user directive. |
 | `AS-21` | **Verified** | 6-point F1–F8 checklist active in `docs/Crux_Language_Spec.md` §1 and `CLAUDE.md`. |
 
-**Release Recommendation:** Ready for Agni `0.5.0` RC commit/tag across `cairn` and `clynx-packages`, subject to the three documented scope caveats (`AS-01`/`AS-20` full 3-way everyday wall-time loop cancelled per user directive, `AS-18` mock-only without live DB servers, `AS-05` `seam` `W0930` retention due to `macos-arm64` `E0110`).
+The original recommendation to tag the RC is superseded by the following assessment.
+
+## 6. Local candidate and release decision
+
+**Hold both releases.** The design decisions stand. The verification work remains open. The historical matrix above records the original claims, including the AS-06 result that missed active consumers.
+
+| Work | Disposition | Basis |
+|---|---|---|
+| AS-01, AS-10, AS-17, AS-20 | Open | Release builds and focused incremental comparisons exist. 25/25 everyday outputs matched. F4 parity, borrow-heavy cost and representative runtime measurements remain unverified. The cancelled common-source loop remains excluded. |
+| AS-02 | Partial | Corrected SQL migration and compile-checked example. Manual and index checks must remain part of release verification. |
+| AS-03a, AS-03b, AS-04, AS-07 | Targeted checks passed | Dead-surface, lint/fix and empty-slice tests ran. No new removals. |
+| AS-03c, AS-03d, AS-09, AS-12, AS-13, AS-16 | Decision retained | Keep match guards, reflection for bindings, receiver ownership and existing type, capability and field-move rules. |
+| AS-05 | Open | Nine Seam assertions removed with isolated proofs. Nested Rhift and stdlib diagnostics remain. Full macOS graphs still fail. |
+| AS-06 | Windows consumers verified | Migrated 147 calls. Built six benchmarks, 13 fixture programs and four embedded LocalDB programs. Remote and SQLite results are recorded in the review. Cross-platform coverage remains open. |
+| AS-08 | Migration retained | Preserve the historical Unicode measurements. Current runtime parity remains unverified. |
+| AS-11, UQ-01, UQ-02, UQ-03 | Decisions complete | Keep typed `params`, explicit generic `ref`, `discard` and allocation syntax. AS-11 regression test passed. |
+| AS-14, AS-15 | Deferred | Preserve the six-month reopening conditions in section 4. |
+| AS-18 | Traces and live cases passed | Release connection layout reduced by 48 bytes. No release trace callbacks. Runtime cost beyond layout remains open. |
+| AS-19 | Decision retained | Earlier instrumentation remains historical. No change to the dereference limit. |
+| AS-21 | Active | Continue the F1–F8 review for every proposed feature. |
+
+### Stopping criteria
+
+1. **Open.** Output checks pass, but the zero-warning condition fails for stdlib and nested projects.
+2. **Open.** The matched performance, ABI, sanitizer and multi-platform gates lack a complete passing run. A focused timing result cannot establish full F4 compliance.
+3. **Satisfied by the existing design review.** The retained features and deferrals still have the documented safety, interoperability or usability reasons.
+4. **Satisfied for governance.** The spec and contributor checklist retain the F1–F8 gate.
+
+The [independent review](agni-simplification-review.md) records the evidence and supersedes the earlier release approval.

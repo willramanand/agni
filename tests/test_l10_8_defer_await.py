@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _default_bin(name: str) -> Path:
     exe = f"{name}.exe" if os.name == "nt" else name
+    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+        return (Path(build_dir) / exe).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():

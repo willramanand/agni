@@ -1060,11 +1060,11 @@ def compile_probe(work: Path) -> Path:
     ninja_text = (BUILD_DIR / "build.ninja").read_text(encoding="utf-8", errors="replace")
     cache_text = (BUILD_DIR / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
 
-    cxx_m = re.search(r"^CMAKE_CXX_COMPILER:STRING=(.+)$", cache_text, re.MULTILINE)
+    cxx_m = re.search(r"^CMAKE_CXX_COMPILER:(?:STRING|FILEPATH|UNINITIALIZED)=(.+)$", cache_text, re.MULTILINE)
     cxx = cxx_m.group(1).strip() if cxx_m else ("clang++" if os.name != "nt" else "clang++.exe")
 
     m_obj = re.search(
-        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.obj:[^\n]*\n((?:  [^\n]*\n)+)",
+        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.o(?:bj)?:[^\n]*\n((?:  [^\n]*\n)+)",
         ninja_text,
     )
     assert m_obj, "could not locate crux-hash-tests compile flags in build.ninja"
@@ -1359,7 +1359,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(c5["pkg_snapshot_hits"], 0, c5)
 
             # 6. Full `agni build` reuses hydrated snapshots cleanly and produces working binary.
-            exe_out = ws / f"app{EXE}"
+            exe_out = ws / f"app_bin{EXE}"
             build_tim = ws / "timings_build.json"
             build_res = subprocess.run(
                 [

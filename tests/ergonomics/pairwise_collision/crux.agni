@@ -2,7 +2,7 @@ module ergonomics::pairwise_collision;
 
 import std::slice;
 
-// Pairwise collision using checked `slice::get_two_mut` (GE.1): both `&mut Body` handles live
+// Pairwise collision using checked `SliceMut.get_two_mut` (GE.1): both `&mut Body` handles live
 // simultaneously without copy-out/write-back workarounds.
 const COUNT: usize = 3;
 

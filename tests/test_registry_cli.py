@@ -25,6 +25,8 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def find_bin(name: str) -> Path:
+    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+        return (Path(build_dir) / f"{name}{EXE}").resolve()
     for d in ("build-release", "build", "build-debug"):
         cand = REPO / d / f"{name}{EXE}"
         if cand.is_file():

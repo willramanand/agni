@@ -1885,7 +1885,14 @@ async fn finish_tx_run<O: task::Operation + Transfer, F: FnOnce(AsyncTx): O>(
         if (tx_owner.had_error()) {
             discard await tx_state_rollback(move tx_state);
         } else {
-            try await tx_state_commit(move tx_state);
+            match await tx_state_commit(move tx_state) {
+                ok() => {},
+                err(e) => {
+                    // The commit error supersedes the callback output, which may itself be a Result.
+                    discard move out;
+                    return err(move e);
+                },
+            }
         }
     }
     return ok(out);

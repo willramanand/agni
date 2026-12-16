@@ -4,12 +4,12 @@
 //   $SQL_BENCH_DIALECT = postgres | mysql | mssql
 module sql_remote_async;
 
+import async_url;
 import std::collection::ArrayList;
 import std::env;
 import std::ffi::OsString;
 import std::fmt::Buffer;
 import std::io;
-import std::slice;
 import std::sql;
 import std::sql::async_sql::AsyncOp;
 import std::sql::async_sql::AsyncResultOp;
@@ -138,9 +138,9 @@ fn dialect(): sql::Dialect {
         ok(v) => {
             if let s = &v {
                 let b = s.as_bytes();
-                if (slice::eq<u8>(b, "mysql".bytes())) {
+                if (b.eq("mysql".bytes())) {
                     d = .mysql;
-                } else if (slice::eq<u8>(b, "mssql".bytes())) {
+                } else if (b.eq("mssql".bytes())) {
                     d = .mssql;
                 }
             }
@@ -168,23 +168,23 @@ fn reset_table_async(rx: &mut OsReactor, db: &mut AsyncConnection, rows: u64) fa
         .mssql => (MSSQL_DROP, MSSQL_CREATE, MSSQL_SETUP_HEAD, MSSQL_SETUP_TAIL),
         _ => (PG_DROP, PG_CREATE, PG_SETUP_HEAD, PG_SETUP_TAIL),
     };
-    discard try (try block_io(rx, db.exec_sv(drop_sql)));
-    discard try (try block_io(rx, db.exec_sv(create_sql)));
+    discard try (try block_io(rx, db.exec_args(drop_sql)));
+    discard try (try block_io(rx, db.exec_args(create_sql)));
     if (rows > 0) {
         if (d == .mysql) {
-            discard try (try block_io(rx, db.exec_sv(MYSQL_SETUP_PRE)));
+            discard try (try block_io(rx, db.exec_args(MYSQL_SETUP_PRE)));
         }
         var sql = String.from(head);
         sql.push_str(u64_text(rows).view());
         sql.push_str(tail);
-        discard try (try block_io(rx, db.exec_sv(sql.view())));
+        discard try (try block_io(rx, db.exec_args(sql.view())));
     }
     return ok();
 }
 
 fn w_insert_bulk(rx: &mut OsReactor, url: StringView, n: u64) fails sql::SqlError {
     let data = make_data();
-    var db = try (try block_io(rx, AsyncConnection.connect(url)));
+    var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, 0);
     let t0 = Instant.now();
     {
@@ -213,14 +213,14 @@ fn w_insert_bulk(rx: &mut OsReactor, url: StringView, n: u64) fails sql::SqlErro
     let ns = now_ns(&t0);
     let cnt = try (try block_io(
         rx,
-        db.scalar_sv<i64>("SELECT COUNT(*) FROM crux_remote_bench")
+        db.scalar_args<i64>("SELECT COUNT(*) FROM crux_remote_bench")
     ));
     report("insert_bulk", n, ns, cnt as u64);
     return ok();
 }
 
 fn w_select_pk(rx: &mut OsReactor, url: StringView, n: u64, rows: u64) fails sql::SqlError {
-    var db = try (try block_io(rx, AsyncConnection.connect(url)));
+    var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, rows);
     var check: u64 = 0;
     let t0 = Instant.now();
@@ -244,7 +244,7 @@ fn w_select_pk(rx: &mut OsReactor, url: StringView, n: u64, rows: u64) fails sql
 }
 
 fn w_scan(rx: &mut OsReactor, url: StringView, rows: u64) fails sql::SqlError {
-    var db = try (try block_io(rx, AsyncConnection.connect(url)));
+    var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, rows);
     var out = ArrayList<Rec>.with_capacity(rows as usize);
     let t0 = Instant.now();
@@ -304,7 +304,7 @@ struct AsyncPoolWorkerOp impl task::Operation, unsafe Transfer {
 
 type AsyncPoolWorkerOp.Output = u64?;
 
-fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u64?> {
+fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> {
     while (true) {
         if (self.op_idx >= self.ops) {
             if (self.failed) {
@@ -446,13 +446,13 @@ fn warm_async_pool(rx: &mut OsReactor, pool: &sql::Pool, count: usize) fails sql
 
 fn w_pool_read(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, threads: u64) fails sql::SqlError {
     {
-        var db = try (try block_io(rx, AsyncConnection.connect(url)));
+        var db = try (try block_io(rx, async_url::connect(url)));
         try reset_table_async(rx, &mut db, rows);
     }
     var cfg = sql::PoolConfig.default();
     cfg.max_size = threads as usize;
     cfg.acquire_timeout = Duration.from_secs(60);
-    var pool = try (try block_io(rx, sql::Pool.connect_async(url, cfg)));
+    var pool = try (try block_io(rx, async_url::open_pool(url, cfg)));
     try warm_async_pool(rx, &pool, threads as usize);
 
     let per = n / threads;
@@ -500,7 +500,7 @@ fn w_pool_read(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, threads: 
 
 fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurrency: u64) fails sql::SqlError {
     {
-        var db = try (try block_io(rx, AsyncConnection.connect(url)));
+        var db = try (try block_io(rx, async_url::connect(url)));
         try reset_table_async(rx, &mut db, rows);
     }
     var pool_size = concurrency as usize;
@@ -513,7 +513,7 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
     var cfg = sql::PoolConfig.default();
     cfg.max_size = pool_size;
     cfg.acquire_timeout = Duration.from_secs(60);
-    var pool = try (try block_io(rx, sql::Pool.connect_async(url, cfg)));
+    var pool = try (try block_io(rx, async_url::open_pool(url, cfg)));
     try warm_async_pool(rx, &pool, pool_size);
 
     var per = n / concurrency;
@@ -532,10 +532,10 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
     i = 0;
     while (i < n_tasks) {
         unsafe {
-            if (!ex.spawn_in(&mut qtasks[i])) {
+            if (!ex.spawn_slot(&mut qtasks[i])) {
                 pool.close();
                 return err(
-                    sql::SqlError.with_detail(.io_error, 0, "LocalExecutor.spawn_in failed")
+                    sql::SqlError.with_detail(.io_error, 0, "LocalExecutor.spawn_slot failed")
                 );
             }
         }
@@ -557,14 +557,17 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
     var failed = false;
     i = 0;
     while (i < n_tasks) {
-        if let res = qtasks[i].take() {
-            if let v = res {
-                check = check +% v;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe {
+            if let res = qtasks[i].take_slot() {
+                if let v = res {
+                    check = check +% v;
+                } else {
+                    failed = true;
+                }
             } else {
                 failed = true;
             }
-        } else {
-            failed = true;
         }
         i += 1;
     }
@@ -584,18 +587,18 @@ fn run(rx: &mut OsReactor, args: &ArrayList<OsString>, url: StringView): i32 fai
     let n = parse_u64(args[2].as_bytes());
     let rows = parse_u64(args[3].as_bytes());
     let threads = parse_u64(args[4].as_bytes());
-    if (slice::eq<u8>(w, "insert_bulk".bytes())) {
+    if (w.eq("insert_bulk".bytes())) {
         try w_insert_bulk(rx, url, n);
-    } else if (slice::eq<u8>(w, "select_pk".bytes())) {
+    } else if (w.eq("select_pk".bytes())) {
         try w_select_pk(rx, url, n, rows);
-    } else if (slice::eq<u8>(w, "scan".bytes())) {
+    } else if (w.eq("scan".bytes())) {
         try w_scan(rx, url, rows);
-    } else if (slice::eq<u8>(w, "pool_read".bytes())) {
+    } else if (w.eq("pool_read".bytes())) {
         if (threads == 0) {
             return ok(2);
         }
         try w_pool_read(rx, url, n, rows, threads);
-    } else if (slice::eq<u8>(w, "concurrent".bytes())) {
+    } else if (w.eq("concurrent".bytes())) {
         if (threads == 0) {
             return ok(2);
         }

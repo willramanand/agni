@@ -9,12 +9,12 @@
 // i = k * 7, s = TEXTS[k % 16], r = k * 0.5, b = 32 bytes with byte j = (k % 16) * 16 + j.
 module sql_bench;
 
+import sql_sqlite;
 import std::collection::ArrayList;
 import std::env;
 import std::ffi::OsString;
 import std::fmt::Buffer;
 import std::io;
-import std::slice;
 import std::sql;
 import std::string::String;
 import std::string::StringView;
@@ -95,9 +95,9 @@ fn col<T: sql::SqlDecode>(row: &sql::Row, idx: usize): T fails sql::SqlError {
 
 fn open_db(path: StringView): sql::Connection fails sql::SqlError {
     var db = if (path == ":memory:") {
-        try sql::Connection.open_sqlite_memory()
+        try sql_sqlite::open_memory()
     } else {
-        try sql::Connection.open_sqlite(path)
+        try sql_sqlite::open(path)
     };
     let empty: sql::SqlParam[0] = [];
     discard try db.exec("PRAGMA journal_mode=WAL", &empty);
@@ -345,7 +345,7 @@ fn w_pool_read(path: StringView, n: u64, rows: u64, threads: u64) fails sql::Sql
     }
     var cfg = sql::PoolConfig.default();
     cfg.max_size = threads as usize;
-    let pool = try sql::Pool.sqlite(path, cfg);
+    let pool = try sql_sqlite::open_pool(path, cfg);
     let per = n / threads;
     let t0 = Instant.now();
     var handles: ArrayList<thread::JoinHandle<u64>> = ArrayList.new();
@@ -380,7 +380,7 @@ fn w_pool_read(path: StringView, n: u64, rows: u64, threads: u64) fails sql::Sql
 }
 
 fn w_version() fails sql::SqlError {
-    var db = try sql::Connection.open_sqlite_memory();
+    var db = try sql_sqlite::open_memory();
     let empty: sql::SqlParam[0] = [];
     let rows = try db.query_rows("PRAGMA compile_options", &empty);
     var opts = String.new();
@@ -393,7 +393,7 @@ fn w_version() fails sql::SqlError {
         opts.push_str(o.view());
         k += 1;
     }
-    let v = sql::sqlite_version();
+    let v = sql_sqlite::sqlite_version();
     var line: u8[8192] = [0; 8192];
     var buf = Buffer.over(&mut line);
     discard buf.try_write(
@@ -437,7 +437,7 @@ fn w_scan_ref(path: StringView, rows: u64) fails sql::SqlError {
 
 fn run(args: &ArrayList<OsString>): i32 fails sql::SqlError {
     let w = args[1].as_bytes();
-    if (slice::eq<u8>(w, "version".bytes())) {
+    if (w.eq("version".bytes())) {
         try w_version();
         return ok(0);
     }
@@ -453,29 +453,29 @@ fn run(args: &ArrayList<OsString>): i32 fails sql::SqlError {
     let n = parse_u64(args[3].as_bytes());
     let rows = parse_u64(args[4].as_bytes());
     let threads = parse_u64(args[5].as_bytes());
-    if (slice::eq<u8>(w, "insert_bulk".bytes())) {
+    if (w.eq("insert_bulk".bytes())) {
         try w_insert_bulk("insert_bulk", path, n);
-    } else if (slice::eq<u8>(w, "mem_insert_bulk".bytes())) {
+    } else if (w.eq("mem_insert_bulk".bytes())) {
         try w_insert_bulk("mem_insert_bulk", ":memory:", n);
-    } else if (slice::eq<u8>(w, "insert_autocommit".bytes())) {
+    } else if (w.eq("insert_autocommit".bytes())) {
         try w_insert_autocommit(path, n);
-    } else if (slice::eq<u8>(w, "select_pk".bytes())) {
+    } else if (w.eq("select_pk".bytes())) {
         try w_select_pk("select_pk", path, n, rows, false);
-    } else if (slice::eq<u8>(w, "mem_select_pk".bytes())) {
+    } else if (w.eq("mem_select_pk".bytes())) {
         try w_select_pk("mem_select_pk", ":memory:", n, rows, false);
-    } else if (slice::eq<u8>(w, "select_pk_row".bytes())) {
+    } else if (w.eq("select_pk_row".bytes())) {
         try w_select_pk("select_pk_row", path, n, rows, true);
-    } else if (slice::eq<u8>(w, "scan_raw".bytes())) {
+    } else if (w.eq("scan_raw".bytes())) {
         try w_scan("scan_raw", path, rows, 0);
-    } else if (slice::eq<u8>(w, "scan_decode".bytes())) {
+    } else if (w.eq("scan_decode".bytes())) {
         try w_scan("scan_decode", path, rows, 1);
-    } else if (slice::eq<u8>(w, "scan_row".bytes())) {
+    } else if (w.eq("scan_row".bytes())) {
         try w_scan("scan_row", path, rows, 2);
-    } else if (slice::eq<u8>(w, "scan_ref".bytes())) {
+    } else if (w.eq("scan_ref".bytes())) {
         try w_scan_ref(path, rows);
-    } else if (slice::eq<u8>(w, "aggregate".bytes())) {
+    } else if (w.eq("aggregate".bytes())) {
         try w_aggregate(path, n, rows);
-    } else if (slice::eq<u8>(w, "pool_read".bytes())) {
+    } else if (w.eq("pool_read".bytes())) {
         if (threads == 0) {
             return ok(2);
         }

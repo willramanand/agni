@@ -3,6 +3,7 @@ name: Linux x64
 on:
   push:
     branches: ['**']
+  pull_request:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.event.deleted == false
+    if: github.event_name == 'pull_request' || github.event.deleted == false
     name: Release and Fast / Clang ${{ matrix.clang }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -27,5 +28,16 @@ jobs:
           # editor-manifests compares the Zed grammar against a historical commit.
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out pinned Agni packages for the AS-06 consumers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: willramanand/agni-packages
+          ref: fa639cab78ffa3be564b30c784610527bc043439
+          path: agni-packages
+          persist-credentials: false
+      - name: Isolate package sources from repository scans
+        run: |
+          mv agni-packages "$RUNNER_TEMP/agni-packages"
+          echo "AGNI_PACKAGES_DIR=$RUNNER_TEMP/agni-packages/packages" >> "$GITHUB_ENV"
       - name: Build, stage and run Fast shard
         run: bash scripts/ci-linux.sh "${{ matrix.clang }}"

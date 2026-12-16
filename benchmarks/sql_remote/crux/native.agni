@@ -5,15 +5,16 @@
 //   $SQL_BENCH_MYSQL_COMPRESS = off (default) | zlib | zstd
 module sql_remote_native;
 
+import sql_wire;
+import sql_wire::mysql::conn as mysql_conn;
 import std::collection::ArrayList;
 import std::env;
 import std::ffi::OsString;
 import std::fmt::Buffer;
 import std::io;
-import std::slice;
 import std::sql;
-import std::sql::mysql::compress;
-import std::sql::mysql::conn::MySqlConfig;
+import sql_wire::mysql::compress;
+import sql_wire::mysql::conn::MySqlConfig;
 import std::string::String;
 import std::string::StringView;
 import std::thread;
@@ -199,9 +200,9 @@ fn dialect(): sql::Dialect {
         ok(v) => {
             if let s = &v {
                 let b = s.as_bytes();
-                if (slice::eq<u8>(b, "mysql".bytes())) {
+                if (b.eq("mysql".bytes())) {
                     d = .mysql;
-                } else if (slice::eq<u8>(b, "mssql".bytes())) {
+                } else if (b.eq("mssql".bytes())) {
                     d = .mssql;
                 }
             }
@@ -215,12 +216,12 @@ fn mysql_compress_mode(args: &ArrayList<OsString>): u8 {
     var i: usize = 5;
     while (i < args.len()) {
         let b = args[i].as_bytes();
-        if (slice::eq<u8>(b, "--mysql-compress".bytes()) && i + 1 < args.len()) {
+        if (b.eq("--mysql-compress".bytes()) && i + 1 < args.len()) {
             let v = args[i + 1].as_bytes();
-            if (slice::eq<u8>(v, "zlib".bytes())) {
+            if (v.eq("zlib".bytes())) {
                 return 1;
             }
-            if (slice::eq<u8>(v, "zstd".bytes())) {
+            if (v.eq("zstd".bytes())) {
                 return 2;
             }
             return 0;
@@ -231,10 +232,10 @@ fn mysql_compress_mode(args: &ArrayList<OsString>): u8 {
         ok(v) => {
             if let s = &v {
                 let b = s.as_bytes();
-                if (slice::eq<u8>(b, "zlib".bytes())) {
+                if (b.eq("zlib".bytes())) {
                     return 1;
                 }
-                if (slice::eq<u8>(b, "zstd".bytes())) {
+                if (b.eq("zstd".bytes())) {
                     return 2;
                 }
             }
@@ -257,9 +258,9 @@ fn mysql_cfg_for(url: StringView, comp_mode: u8): MySqlConfig fails sql::SqlErro
 fn connect_with_compress(url: StringView, comp_mode: u8): sql::Connection fails sql::SqlError {
     if (dialect() == .mysql && comp_mode != 0) {
         let cfg = try mysql_cfg_for(url, comp_mode);
-        return sql::Connection.connect_mysql(&cfg);
+        return mysql_conn::connect_conn(&cfg);
     }
-    return sql::Connection.connect(url);
+    return sql_wire::connect(url);
 }
 
 fn connect(url: StringView): sql::Connection fails sql::SqlError {
@@ -592,8 +593,18 @@ fn pool_worker_run(pool: &sql::Pool, tid: u64, ops: u64, rows: u64): u64 fails s
     return ok(check);
 }
 
-fn pool_worker(pool: sql::Pool, tid: u64, ops: u64, rows: u64): Result<u64, sql::SqlError> {
-    return pool_worker_run(&pool, tid, ops, rows);
+// JoinHandle can be detached. Consume the fallible result on the worker
+// and carry either the checksum or the original error to the joining thread.
+enum WorkerOutcome {
+    success { checksum: u64 },
+    failure { error: sql::SqlError },
+}
+
+fn pool_worker(pool: sql::Pool, tid: u64, ops: u64, rows: u64): WorkerOutcome {
+    return match pool_worker_run(&pool, tid, ops, rows) {
+        ok(c) => WorkerOutcome.success { checksum: c },
+        err(e) => WorkerOutcome.failure { error: move e },
+    };
 }
 
 fn w_pool_read(url: StringView, n: u64, rows: u64, threads: u64, comp_mode: u8) fails sql::SqlError {
@@ -605,9 +616,9 @@ fn w_pool_read(url: StringView, n: u64, rows: u64, threads: u64, comp_mode: u8) 
     cfg.max_size = threads as usize;
     let pool = if (dialect() == .mysql && comp_mode != 0) {
         let mcfg = try mysql_cfg_for(url, comp_mode);
-        try sql::Pool.connect_mysql(&mcfg, cfg)
+        try mysql_conn::open_pool(&mcfg, cfg)
     } else {
-        try sql::Pool.connect(url, cfg)
+        try sql_wire::open_pool(url, cfg)
     };
     {
         var held = ArrayList<sql::PooledConn>.new();
@@ -619,12 +630,12 @@ fn w_pool_read(url: StringView, n: u64, rows: u64, threads: u64, comp_mode: u8) 
     }
     let per = n / threads;
     let t0 = Instant.now();
-    var handles: ArrayList<thread::JoinHandle<Result<u64, sql::SqlError>>> = ArrayList.new();
+    var handles: ArrayList<thread::JoinHandle<WorkerOutcome>> = ArrayList.new();
     var t: u64 = 0;
     while (t < threads) {
         let p = pool.clone();
         let h = thread::start(
-            fn [move p, move t, move per, move rows](): Result<u64, sql::SqlError> {
+            fn [move p, move t, move per, move rows](): WorkerOutcome {
                 return pool_worker(move p, t, per, rows);
             }
         );
@@ -636,12 +647,12 @@ fn w_pool_read(url: StringView, n: u64, rows: u64, threads: u64, comp_mode: u8) 
     while (handles.len() > 0) {
         if let h = handles.pop() {
             match (move h).join() {
-                ok(c) => {
-                    check = check +% c;
+                .success { checksum } => {
+                    check = check +% checksum;
                 },
-                err(e) => {
+                .failure { error } => {
                     if (first_err == null) {
-                        first_err = move e;
+                        first_err = move error;
                     }
                 },
             }
@@ -664,21 +675,21 @@ fn run(args: &ArrayList<OsString>, url: StringView): i32 fails sql::SqlError {
     let rows = parse_u64(args[3].as_bytes());
     let threads = parse_u64(args[4].as_bytes());
     let comp_mode = mysql_compress_mode(args);
-    if (slice::eq<u8>(w, "insert_bulk".bytes())) {
+    if (w.eq("insert_bulk".bytes())) {
         try w_insert_bulk(url, n, comp_mode);
-    } else if (slice::eq<u8>(w, "insert_batch".bytes())) {
+    } else if (w.eq("insert_batch".bytes())) {
         try w_insert_batch(url, n, comp_mode);
-    } else if (slice::eq<u8>(w, "bulk".bytes())) {
+    } else if (w.eq("bulk".bytes())) {
         try w_bulk(url, n, comp_mode);
-    } else if (slice::eq<u8>(w, "batch".bytes())) {
+    } else if (w.eq("batch".bytes())) {
         try w_batch(url, n, comp_mode);
-    } else if (slice::eq<u8>(w, "select_pk".bytes())) {
+    } else if (w.eq("select_pk".bytes())) {
         try w_select_pk(url, n, rows, comp_mode);
-    } else if (slice::eq<u8>(w, "scan".bytes())) {
+    } else if (w.eq("scan".bytes())) {
         try w_scan(url, rows, comp_mode);
-    } else if (slice::eq<u8>(w, "scan_rich".bytes())) {
+    } else if (w.eq("scan_rich".bytes())) {
         try w_scan_rich(url, rows, comp_mode);
-    } else if (slice::eq<u8>(w, "pool_read".bytes())) {
+    } else if (w.eq("pool_read".bytes())) {
         if (threads == 0) {
             return ok(2);
         }

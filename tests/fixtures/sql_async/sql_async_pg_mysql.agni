@@ -12,6 +12,11 @@
 // 7. 75 simultaneous live async MySQL connections (>63 Windows WFMO cap) executing concurrent queries on 1 thread.
 module t::sql_async_pg_mysql;
 
+import sql_wire;
+import sql_wire::mysql::conn as mysql_conn;
+import sql_wire::async_sql::pg as async_pg;
+import sql_wire::async_sql::mysql as async_mysql;
+import async_url;
 import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Canceller;
@@ -170,11 +175,11 @@ fn test_auth_and_tls(
     my_ca: StringView
 ) {
     let pg_plain = pg_url_for("crux", pg_port, "sslmode=disable");
-    match wait_op(rx, AsyncConnection.connect(pg_plain.view())) {
+    match wait_op(rx, async_url::connect(pg_plain.view())) {
         ok(c_val) => {
             var c = move c_val;
             ck.check(!c.is_tls(), "PG", "sslmode=disable must not use TLS");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 41")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 41")) {
                 ok(v) => ck.check(v == 41, "PG", "plain scalar SELECT 41"),
                 err(e) => ck.check(false, "PG", e.detail.view()),
             }
@@ -183,11 +188,11 @@ fn test_auth_and_tls(
     }
 
     let pg_req = pg_url_for("crux", pg_port, "sslmode=require");
-    match wait_op(rx, AsyncConnection.connect(pg_req.view())) {
+    match wait_op(rx, async_url::connect(pg_req.view())) {
         ok(c_val) => {
             var c = move c_val;
             ck.check(c.is_tls(), "PG", "sslmode=require must use TLS");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 42")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 42")) {
                 ok(v) => ck.check(v == 42, "PG", "TLS scalar SELECT 42"),
                 err(e) => ck.check(false, "PG", e.detail.view()),
             }
@@ -201,20 +206,20 @@ fn test_auth_and_tls(
         pg_port,
         "sslmode=require&channel_binding=require&require_auth=scram-sha-256-plus"
     );
-    match wait_op(rx, AsyncConnection.connect(pg_plus.view())) {
+    match wait_op(rx, async_url::connect(pg_plus.view())) {
         ok(c_val) => {
             var c = move c_val;
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 77")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 77")) {
                 ok(v) => ck.check(v == 77, "PG", "SCRAM-SHA-256-PLUS SELECT 77"),
                 err(e) => ck.check(false, "PG", e.detail.view()),
             }
             var q_vca = String.from("sslmode=verify-ca&sslrootcert=");
             q_vca.push_str(pg_ca);
             let pg_vca = pg_url_for("crux_scram", pg_port, q_vca.view());
-            match wait_op(rx, AsyncConnection.connect(pg_vca.view())) {
+            match wait_op(rx, async_url::connect(pg_vca.view())) {
                 ok(v_val) => {
                     var vc = move v_val;
-                    match wait_op(rx, vc.scalar_sv<i64>("SELECT 88")) {
+                    match wait_op(rx, vc.scalar_args<i64>("SELECT 88")) {
                         ok(v) => ck.check(v == 88, "PG", "verify-ca SELECT 88"),
                         err(_) => ck.check(false, "PG", "verify-ca scalar failed"),
                     }
@@ -226,10 +231,10 @@ fn test_auth_and_tls(
                 pg_port,
                 "sslmode=require&sslnegotiation=direct&channel_binding=require"
             );
-            match wait_op(rx, AsyncConnection.connect(pg_direct.view())) {
+            match wait_op(rx, async_url::connect(pg_direct.view())) {
                 ok(d_val) => {
                     var dc = move d_val;
-                    match wait_op(rx, dc.scalar_sv<i64>("SELECT 99")) {
+                    match wait_op(rx, dc.scalar_args<i64>("SELECT 99")) {
                         ok(v) => ck.check(v == 99, "PG", "direct ALPN SELECT 99"),
                         err(_) => ck.check(false, "PG", "direct ALPN scalar failed"),
                     }
@@ -242,18 +247,18 @@ fn test_auth_and_tls(
 
     // PG cleartext refused over plaintext
     let pg_clear_bad = pg_url_for("crux_pw", pg_port, "sslmode=disable");
-    match wait_op(rx, AsyncConnection.connect(pg_clear_bad.view())) {
+    match wait_op(rx, async_url::connect(pg_clear_bad.view())) {
         ok(_) => ck.check(false, "PG", "cleartext password over plaintext must be rejected"),
         err(_) => ck.check(true, "PG", "cleartext password rejected on plaintext"),
     }
 
     // MySQL plain + native + caching_sha2_password + TLS modes
     let my_plain = mysql_url_for("crux", mysql_port, "ssl-mode=DISABLED");
-    match wait_op(rx, AsyncConnection.connect(my_plain.view())) {
+    match wait_op(rx, async_url::connect(my_plain.view())) {
         ok(c_val) => {
             var c = move c_val;
             ck.check(!c.is_tls(), "MySQL", "ssl-mode=DISABLED must not use TLS");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 55")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 55")) {
                 ok(v) => ck.check(v == 55, "MySQL", "plain scalar SELECT 55"),
                 err(e) => ck.check(false, "MySQL", e.detail.view()),
             }
@@ -262,11 +267,11 @@ fn test_auth_and_tls(
     }
 
     let my_native_tls = mysql_url_for("crux_native", mysql_port, "ssl-mode=REQUIRED");
-    match wait_op(rx, AsyncConnection.connect(my_native_tls.view())) {
+    match wait_op(rx, async_url::connect(my_native_tls.view())) {
         ok(c_val) => {
             var c = move c_val;
             ck.check(c.is_tls(), "MySQL", "ssl-mode=REQUIRED must use TLS");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 56")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 56")) {
                 ok(v) => ck.check(v == 56, "MySQL", "mysql_native_password TLS SELECT 56"),
                 err(e) => ck.check(false, "MySQL", e.detail.view()),
             }
@@ -279,10 +284,10 @@ fn test_auth_and_tls(
         mysql_port,
         "ssl-mode=DISABLED&allowPublicKeyRetrieval=true"
     );
-    match wait_op(rx, AsyncConnection.connect(my_sha2_pk.view())) {
+    match wait_op(rx, async_url::connect(my_sha2_pk.view())) {
         ok(c_val) => {
             var c = move c_val;
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 57")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 57")) {
                 ok(v) => ck.check(v == 57, "MySQL", "caching_sha2_password RSA SELECT 57"),
                 err(e) => ck.check(false, "MySQL", e.detail.view()),
             }
@@ -293,10 +298,10 @@ fn test_auth_and_tls(
     var my_q_vi = String.from("ssl-mode=VERIFY_IDENTITY&ssl-ca=");
     my_q_vi.push_str(my_ca);
     let my_tls_vi = mysql_url_for("crux_tls", mysql_port, my_q_vi.view());
-    match wait_op(rx, AsyncConnection.connect(my_tls_vi.view())) {
+    match wait_op(rx, async_url::connect(my_tls_vi.view())) {
         ok(c_val) => {
             var c = move c_val;
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 58")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 58")) {
                 ok(v) => ck.check(v == 58, "MySQL", "VERIFY_IDENTITY SELECT 58"),
                 err(e) => ck.check(false, "MySQL", e.detail.view()),
             }
@@ -311,14 +316,14 @@ fn test_auth_and_tls(
 
 fn open_conn_cache2(rx: &mut OsReactor, url: StringView, is_pg: bool): AsyncConnection? {
     if (is_pg) {
-        var pc = match sql::PgConfig.from_url(url) {
+        var pc = match sql_wire::PgConfig.from_url(url) {
             ok(p) => move p,
             err(_) => {
                 return null;
             },
         };
         pc.stmt_cache_capacity = 2;
-        match wait_op(rx, AsyncConnection.connect_pg(&pc)) {
+        match wait_op(rx, async_pg::connect(&pc)) {
             ok(c) => {
                 return move c;
             },
@@ -327,14 +332,14 @@ fn open_conn_cache2(rx: &mut OsReactor, url: StringView, is_pg: bool): AsyncConn
             },
         }
     }
-    var mc = match sql::MySqlConfig.from_url(url) {
+    var mc = match sql_wire::MySqlConfig.from_url(url) {
         ok(m) => move m,
         err(_) => {
             return null;
         },
     };
     mc.stmt_cache_capacity = 2;
-    match wait_op(rx, AsyncConnection.connect_mysql(&mc)) {
+    match wait_op(rx, async_mysql::connect(&mc)) {
         ok(c) => {
             return move c;
         },
@@ -382,7 +387,7 @@ fn test_queries_statements_cursors(
     } else {
         "CREATE TEMPORARY TABLE crux_async_items (id BIGINT PRIMARY KEY, label VARCHAR(64) NOT NULL, active BOOLEAN NOT NULL)"
     };
-    match wait_op(rx, conn.exec_sv(create_sql)) {
+    match wait_op(rx, conn.exec_args(create_sql)) {
         ok(_) => ck.check(true, tag, "create temp table"),
         err(e) => {
             ck.check(false, tag, e.detail.view());
@@ -497,7 +502,7 @@ fn test_queries_statements_cursors(
                     err(_) => ck.check(false, tag, "rr1 get failed"),
                 }
                 // Live AsyncRows must make concurrent queries on the same connection fail with busy.
-                match wait_op(rx, conn.scalar_sv<i64>("SELECT 1")) {
+                match wait_op(rx, conn.scalar_args<i64>("SELECT 1")) {
                     ok(_) => ck.check(
                         false,
                         tag,
@@ -559,7 +564,7 @@ fn test_queries_statements_cursors(
         } else {
             "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 10) SELECT n FROM seq"
         };
-        match wait_op(rx, conn.cursor_sv(ten_rows_sql)) {
+        match wait_op(rx, conn.cursor_args(ten_rows_sql)) {
             ok(r_val) => {
                 var r = move r_val;
                 match wait_op(rx, r.next()) {
@@ -584,36 +589,36 @@ fn test_queries_statements_cursors(
             err(e) => ck.check(false, tag, e.detail.view()),
         }
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 999")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 999")) {
         ok(v) => ck.check(v == 999, tag, "query after early AsyncRows drop cleanly drained"),
         err(e) => ck.check(false, tag, e.detail.view()),
     }
 
     // LRU statement cache eviction with capacity = 2
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 101")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 101")) {
         ok(v) => ck.check(v == 101, tag, "cache q1"),
         err(_) => ck.check(false, tag, "cache q1 err"),
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 102")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 102")) {
         ok(v) => ck.check(v == 102, tag, "cache q2"),
         err(_) => ck.check(false, tag, "cache q2 err"),
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 103")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 103")) {
         ok(v) => ck.check(v == 103, tag, "cache q3"),
         err(_) => ck.check(false, tag, "cache q3 err"),
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 104")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 104")) {
         ok(v) => ck.check(v == 104, tag, "cache q4"),
         err(_) => ck.check(false, tag, "cache q4 err"),
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 101")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 101")) {
         ok(v) => ck.check(v == 101, tag, "cache q1 re-prepare"),
         err(_) => ck.check(false, tag, "cache q1 re-prepare err"),
     }
     ck.check(conn.stmt_cache_len() == 2, tag, "stmt_cache_len == 2 after LRU eviction");
 
     if (!is_pg) {
-        var mc_bad = match sql::MySqlConfig.from_url(url) {
+        var mc_bad = match sql_wire::MySqlConfig.from_url(url) {
             ok(m) => move m,
             err(_) => {
                 ck.check(false, tag, "MySqlConfig.from_url failed");
@@ -621,7 +626,7 @@ fn test_queries_statements_cursors(
             },
         };
         mc_bad.max_packet = 0;
-        match wait_op(rx, AsyncConnection.connect_mysql(&mc_bad)) {
+        match wait_op(rx, async_mysql::connect(&mc_bad)) {
             ok(_) => ck.check(false, tag, "max_packet=0 must fail"),
             err(e) => ck.check(
                 e.kind == SqlErrorKind.invalid_argument,
@@ -630,7 +635,7 @@ fn test_queries_statements_cursors(
             ),
         }
 
-        var mc0 = match sql::MySqlConfig.from_url(url) {
+        var mc0 = match sql_wire::MySqlConfig.from_url(url) {
             ok(m) => move m,
             err(_) => {
                 ck.check(false, tag, "MySqlConfig.from_url mc0 failed");
@@ -638,13 +643,13 @@ fn test_queries_statements_cursors(
             },
         };
         mc0.stmt_cache_capacity = 0;
-        match wait_op(rx, AsyncConnection.connect_mysql(&mc0)) {
+        match wait_op(rx, async_mysql::connect(&mc0)) {
             ok(c0_val) => {
                 var c0 = move c0_val;
                 var before_cnt: i64 = -1;
                 match wait_op(
                     rx,
-                    c0.query_rows_sv("SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'")
+                    c0.query_rows_args("SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'")
                 ) {
                     ok(rset) => {
                         if (rset.len() == 1 && rset[0].len() >= 2) {
@@ -686,11 +691,11 @@ fn test_queries_statements_cursors(
                     ki += 1;
                 }
                 // Run a follow-up query so deferred COM_STMT_CLOSE flushes cleanly.
-                discard wait_op(rx, c0.scalar_sv<i64>("SELECT 1"));
+                discard wait_op(rx, c0.scalar_args<i64>("SELECT 1"));
                 var after_cnt: i64 = -1;
                 match wait_op(
                     rx,
-                    c0.query_rows_sv("SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'")
+                    c0.query_rows_args("SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'")
                 ) {
                     ok(rset2) => {
                         if (rset2.len() == 1 && rset2[0].len() >= 2) {
@@ -749,7 +754,7 @@ fn TxExecAndFailOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u
 
 fn make_tx_exec_and_fail(tx: sql::AsyncTx, sql: StringView): TxExecAndFailOp {
     var t = move tx;
-    let op = t.exec_sv(sql);
+    let op = t.exec_args(sql);
     return TxExecAndFailOp { tx: move t, op: move op, done: false };
 }
 
@@ -778,7 +783,7 @@ fn test_transactions(
     var pcfg = sql::PoolConfig.default();
     pcfg.max_size = 1;
     pcfg.acquire_timeout = Duration.from_secs(5);
-    var pool = match wait_op(rx, sql::Pool.connect_async(url, pcfg)) {
+    var pool = match wait_op(rx, async_url::open_pool(url, pcfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, tag, e.detail.view());
@@ -794,8 +799,8 @@ fn test_transactions(
             return;
         },
     };
-    discard wait_op(rx, lease.exec_sv(drop_sql.view()));
-    match wait_op(rx, lease.exec_sv(create_sql.view())) {
+    discard wait_op(rx, lease.exec_args(drop_sql.view()));
+    match wait_op(rx, lease.exec_args(create_sql.view())) {
         ok(_) => {},
         err(e) => {
             ck.check(false, tag, e.detail.view());
@@ -807,7 +812,7 @@ fn test_transactions(
     match wait_op(rx, lease.begin()) {
         ok(tx_val) => {
             var tx = move tx_val;
-            match wait_op(rx, tx.exec_sv(ins1_sql.view())) {
+            match wait_op(rx, tx.exec_args(ins1_sql.view())) {
                 ok(n) => ck.check(n == 1, tag, "tx insert 1"),
                 err(e) => ck.check(false, tag, e.detail.view()),
             }
@@ -822,7 +827,7 @@ fn test_transactions(
             match wait_op(rx, tx.savepoint("sp1")) {
                 ok(sp_val) => {
                     var sp = move sp_val;
-                    discard wait_op(rx, tx.exec_sv(ins2_sql.view()));
+                    discard wait_op(rx, tx.exec_args(ins2_sql.view()));
                     match wait_op(rx, sp.rollback()) {
                         ok(_) => ck.check(true, tag, "sp1 rollback ok"),
                         err(e) => ck.check(false, tag, e.detail.view()),
@@ -837,7 +842,7 @@ fn test_transactions(
             match wait_op(rx, tx.savepoint("sp2")) {
                 ok(sp_val2) => {
                     var sp2 = move sp_val2;
-                    discard wait_op(rx, tx.exec_sv(ins3_sql.view()));
+                    discard wait_op(rx, tx.exec_args(ins3_sql.view()));
                     match wait_op(rx, sp2.release()) {
                         ok(_) => ck.check(true, tag, "sp2 release ok"),
                         err(e) => ck.check(false, tag, e.detail.view()),
@@ -853,7 +858,7 @@ fn test_transactions(
         err(e) => ck.check(false, tag, e.detail.view()),
     }
 
-    match wait_op(rx, lease.scalar_sv<i64>(cnt_sql.view())) {
+    match wait_op(rx, lease.scalar_args<i64>(cnt_sql.view())) {
         ok(cnt) => ck.check(cnt == 2, tag, "tx committed count == 2"),
         err(e) => ck.check(false, tag, e.detail.view()),
     }
@@ -861,7 +866,7 @@ fn test_transactions(
     match wait_op(rx, lease.begin()) {
         ok(tx_val) => {
             var tx = move tx_val;
-            discard wait_op(rx, tx.exec_sv(ins99_sql.view()));
+            discard wait_op(rx, tx.exec_args(ins99_sql.view()));
             match wait_op(rx, tx.rollback()) {
                 ok(_) => ck.check(true, tag, "tx rollback ok"),
                 err(e) => ck.check(false, tag, e.detail.view()),
@@ -869,7 +874,7 @@ fn test_transactions(
         },
         err(e) => ck.check(false, tag, e.detail.view()),
     }
-    match wait_op(rx, lease.scalar_sv<i64>(cnt_sql.view())) {
+    match wait_op(rx, lease.scalar_args<i64>(cnt_sql.view())) {
         ok(cnt) => ck.check(cnt == 2, tag, "count stays 2 after rollback"),
         err(e) => ck.check(false, tag, e.detail.view()),
     }
@@ -888,7 +893,7 @@ fn test_transactions(
         lease.transaction(
             fn [move s55](tx: sql::AsyncTx): AsyncResultOp<u64> {
                 var t = move tx;
-                return t.exec_sv(s55.view());
+                return t.exec_args(s55.view());
             }
         )
     ) {
@@ -909,7 +914,7 @@ fn test_transactions(
             &tw_opts,
             fn [move s56](tx: sql::AsyncTx): AsyncResultOp<u64> {
                 var t = move tx;
-                return t.exec_sv(s56.view());
+                return t.exec_args(s56.view());
             }
         )
     ) {
@@ -941,18 +946,18 @@ fn test_transactions(
     }
 
     // Verify committed rows persisted & rolled-back row absent on a fresh connection
-    match wait_op(rx, AsyncConnection.connect(url)) {
+    match wait_op(rx, async_url::connect(url)) {
         ok(fc_val) => {
             var fc = move fc_val;
-            match wait_op(rx, fc.scalar_sv<i64>(chk55_sql.view())) {
+            match wait_op(rx, fc.scalar_args<i64>(chk55_sql.view())) {
                 ok(v) => ck.check(v == 550, tag, "transaction() persisted on fresh conn"),
                 err(e) => ck.check(false, tag, e.detail.view()),
             }
-            match wait_op(rx, fc.scalar_sv<i64>(chk56_sql.view())) {
+            match wait_op(rx, fc.scalar_args<i64>(chk56_sql.view())) {
                 ok(v) => ck.check(v == 560, tag, "transaction_with() persisted on fresh conn"),
                 err(e) => ck.check(false, tag, e.detail.view()),
             }
-            match wait_op(rx, fc.scalar_sv<i64>(chk57_sql.view())) {
+            match wait_op(rx, fc.scalar_args<i64>(chk57_sql.view())) {
                 ok(c) => ck.check(c == 0, tag, "transaction_with() mark_failed rolled back"),
                 err(e) => ck.check(false, tag, e.detail.view()),
             }
@@ -985,23 +990,23 @@ fn test_transactions(
 
     // Clean up transaction() test rows so remaining count check stays == 2
     let del_tx_sql = make_tbl_sql("DELETE FROM ", tbl, " WHERE id IN (55, 56)");
-    discard wait_op(rx, lease.exec_sv(del_tx_sql.view()));
+    discard wait_op(rx, lease.exec_args(del_tx_sql.view()));
 
     // Uncommitted AsyncTx drop on raw AsyncConnection must poison connection
-    match wait_op(rx, AsyncConnection.connect(url)) {
+    match wait_op(rx, async_url::connect(url)) {
         ok(rc_val) => {
             var rc = move rc_val;
             {
                 match wait_op(rx, rc.begin()) {
                     ok(u_tx) => {
                         var tx = move u_tx;
-                        discard wait_op(rx, tx.exec_sv(ins888_sql.view()));
+                        discard wait_op(rx, tx.exec_args(ins888_sql.view()));
                     },
                     err(e) => ck.check(false, tag, e.detail.view()),
                 }
             }
             ck.check(rc.is_broken(), tag, "raw conn poisoned after uncommitted AsyncTx drop");
-            match wait_op(rx, rc.scalar_sv<i64>("SELECT 1")) {
+            match wait_op(rx, rc.scalar_args<i64>("SELECT 1")) {
                 ok(_) => ck.check(false, tag, "poisoned conn must reject queries"),
                 err(_) => ck.check(true, tag, "poisoned conn rejected query"),
             }
@@ -1014,7 +1019,7 @@ fn test_transactions(
         match wait_op(rx, lease.begin()) {
             ok(p_tx) => {
                 var tx = move p_tx;
-                discard wait_op(rx, tx.exec_sv(ins777_sql.view()));
+                discard wait_op(rx, tx.exec_args(ins777_sql.view()));
             },
             err(e) => ck.check(false, tag, e.detail.view()),
         }
@@ -1030,7 +1035,7 @@ fn test_transactions(
                 tag,
                 "replacement conn has no open tx"
             );
-            match wait_op(rx, l2.scalar_sv<i64>(cnt_sql.view())) {
+            match wait_op(rx, l2.scalar_args<i64>(cnt_sql.view())) {
                 ok(cnt) => ck.check(
                     cnt == 2,
                     tag,
@@ -1038,7 +1043,7 @@ fn test_transactions(
                 ),
                 err(e) => ck.check(false, tag, e.detail.view()),
             }
-            discard wait_op(rx, l2.exec_sv(drop_sql.view()));
+            discard wait_op(rx, l2.exec_args(drop_sql.view()));
             discard wait_op(rx, l2.release());
         },
         err(e) => ck.check(false, tag, e.detail.view()),
@@ -1131,7 +1136,7 @@ fn test_timeout_and_cancel(
     is_pg: bool,
     tag: StringView
 ) {
-    var conn = match wait_op(rx, AsyncConnection.connect(url)) {
+    var conn = match wait_op(rx, async_url::connect(url)) {
         ok(c) => move c,
         err(e) => {
             ck.check(false, tag, e.detail.view());
@@ -1145,7 +1150,7 @@ fn test_timeout_and_cancel(
     }
     let sleep_sql = if (is_pg) { "SELECT pg_sleep(5)" } else { "SELECT SLEEP(5)" };
     let t0 = Instant.now();
-    match wait_op(rx, conn.exec_sv(sleep_sql)) {
+    match wait_op(rx, conn.exec_args(sleep_sql)) {
         ok(_) => ck.check(false, tag, "query timeout must fail"),
         err(e) => {
             let elapsed = t0.elapsed();
@@ -1154,7 +1159,7 @@ fn test_timeout_and_cancel(
         },
     }
     discard conn.set_query_timeout(null);
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 123")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 123")) {
         ok(v) => ck.check(v == 123, tag, "connection usable after query timeout"),
         err(e) => ck.check(false, tag, e.detail.view()),
     }
@@ -1163,7 +1168,7 @@ fn test_timeout_and_cancel(
     conn.set_context(&cancel_src.context());
     let ch = cancel_src.canceller();
     var ex = LocalExecutor.new(8);
-    var t_query = Task.new(ExpectCancelOp { op: conn.exec_sv(sleep_sql) });
+    var t_query = Task.new(ExpectCancelOp { op: conn.exec_args(sleep_sql) });
     var t_canceller = Task.new(
         DelayedCancelOp {
             h: move ch,
@@ -1188,7 +1193,7 @@ fn test_timeout_and_cancel(
     } else {
         ck.check(false, tag, "query task missing output");
     }
-    match wait_op(rx, conn.scalar_sv<i64>("SELECT 124")) {
+    match wait_op(rx, conn.scalar_args<i64>("SELECT 124")) {
         ok(v) => ck.check(v == 124, tag, "connection usable after SqlCancel"),
         err(e) => ck.check(false, tag, e.detail.view()),
     }
@@ -1268,7 +1273,7 @@ fn PoolHoldTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             if (self.query_op == null) {
                 if let l = &mut self.lease {
                     let q = make_select_i64(self.expect_val);
-                    self.query_op = l.scalar_sv<i64>(q.view());
+                    self.query_op = l.scalar_args<i64>(q.view());
                 } else {
                     return task::Poll<bool>.ready { value: false };
                 }
@@ -1365,7 +1370,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var cfg = sql::PoolConfig.default();
     cfg.max_size = 2;
     cfg.acquire_timeout = Duration.from_secs(10);
-    var pool = match wait_op(rx, sql::Pool.connect_async(pg_url, cfg)) {
+    var pool = match wait_op(rx, async_url::open_pool(pg_url, cfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolAsync", e.detail.view());
@@ -1389,11 +1394,17 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     }
     match rx.run_local(&mut ex) {
         ok() => {},
-        err(_) => ck.check(false, "PoolAsync", "run_local failed"),
+        err(_) => {
+            ck.check(false, "PoolAsync", "run_local failed");
+            return;
+        },
     }
     i = 0;
     while (i < 12) {
-        if let res = qtasks[i].take() {
+        var taken: bool? = null;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe { taken = qtasks[i].take_slot(); }
+        if let res = taken {
             ck.check(res, "PoolAsync", "12-waiter task succeeded");
         } else {
             ck.check(false, "PoolAsync", "12-waiter task missing output");
@@ -1408,7 +1419,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var cfg_to = sql::PoolConfig.default();
     cfg_to.max_size = 2;
     cfg_to.acquire_timeout = Duration.from_millis(200);
-    var pool_to = match wait_op(rx, sql::Pool.connect_async(pg_url, cfg_to)) {
+    var pool_to = match wait_op(rx, async_url::open_pool(pg_url, cfg_to)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolTimeout", e.detail.view());
@@ -1475,7 +1486,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     match wait_op(rx, pool_to.acquire_async()) {
         ok(l3_val) => {
             var l3 = move l3_val;
-            match wait_op(rx, l3.scalar_sv<i64>("SELECT 654")) {
+            match wait_op(rx, l3.scalar_args<i64>("SELECT 654")) {
                 ok(v) => ck.check(v == 654, "PoolMixed", "async acquire after sync release"),
                 err(_) => ck.check(false, "PoolMixed", "async scalar after sync release failed"),
             }
@@ -1489,7 +1500,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var rcfg = sql::PoolConfig.default();
     rcfg.max_size = 1;
     rcfg.acquire_timeout = Duration.from_secs(3);
-    var pool_rel = match wait_op(rx, sql::Pool.connect_async(pg_url, rcfg)) {
+    var pool_rel = match wait_op(rx, async_url::open_pool(pg_url, rcfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolRelCancel", e.detail.view());
@@ -1515,7 +1526,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
         ok(lr2_val) => {
             var lr2 = move lr2_val;
             {
-                match wait_op(rx, lr2.cursor_sv("SELECT generate_series(1, 20)")) {
+                match wait_op(rx, lr2.cursor_args("SELECT generate_series(1, 20)")) {
                     ok(cur_val) => {
                         var cur = move cur_val;
                         discard wait_op(rx, cur.next());
@@ -1537,7 +1548,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
             match wait_op(rx, pool_rel.acquire_async()) {
                 ok(lr3_val) => {
                     var lr3 = move lr3_val;
-                    match wait_op(rx, lr3.scalar_sv<i64>("SELECT 81")) {
+                    match wait_op(rx, lr3.scalar_args<i64>("SELECT 81")) {
                         ok(v) => ck.check(
                             v == 81,
                             "PoolRelCancel",
@@ -1558,7 +1569,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var mcfg = sql::PoolConfig.default();
     mcfg.max_size = 1;
     mcfg.acquire_timeout = Duration.from_millis(150);
-    var pool_mw = match wait_op(rx, sql::Pool.connect_async(pg_url, mcfg)) {
+    var pool_mw = match wait_op(rx, async_url::open_pool(pg_url, mcfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolMultiTimeout", e.detail.view());
@@ -1596,13 +1607,19 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     let mw_t0 = Instant.now();
     match rx.run_local(&mut ex_mw) {
         ok() => {},
-        err(_) => ck.check(false, "PoolMultiTimeout", "run_local failed"),
+        err(_) => {
+            ck.check(false, "PoolMultiTimeout", "run_local failed");
+            return;
+        },
     }
     let mw_ms = mw_t0.elapsed().as_millis();
     var mw_ok: usize = 0;
     wi = 0;
     while (wi < 4) {
-        if let res = mw_tasks[wi].take() {
+        var taken: bool? = null;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe { taken = mw_tasks[wi].take_slot(); }
+        if let res = taken {
             if (res) {
                 mw_ok += 1;
             }
@@ -1618,7 +1635,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var scfg = sql::PoolConfig.default();
     scfg.max_size = 1;
     scfg.acquire_timeout = Duration.from_secs(5);
-    var pool_sw = match wait_op(rx, sql::Pool.connect_async(pg_url, scfg)) {
+    var pool_sw = match wait_op(rx, async_url::open_pool(pg_url, scfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolSyncWake", e.detail.view());
@@ -1664,7 +1681,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     var dcfg = sql::PoolConfig.default();
     dcfg.max_size = 1;
     dcfg.acquire_timeout = Duration.from_secs(3);
-    var pool_dirty = match wait_op(rx, sql::Pool.connect_async(pg_url, dcfg)) {
+    var pool_dirty = match wait_op(rx, async_url::open_pool(pg_url, dcfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolDirtyRelease", e.detail.view());
@@ -1675,7 +1692,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
         ok(dl_val) => {
             var dl = move dl_val;
             var cur_hold: sql::AsyncRows? = null;
-            match wait_op(rx, dl.cursor_sv("SELECT generate_series(1, 5)")) {
+            match wait_op(rx, dl.cursor_args("SELECT generate_series(1, 5)")) {
                 ok(cur) => {
                     cur_hold = move cur;
                 },
@@ -1697,7 +1714,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
             match wait_op(rx, pool_dirty.acquire_async()) {
                 ok(dl2_val) => {
                     var dl2 = move dl2_val;
-                    match wait_op(rx, dl2.scalar_sv<i64>("SELECT 99")) {
+                    match wait_op(rx, dl2.scalar_args<i64>("SELECT 99")) {
                         ok(v) => ck.check(v == 99, "PoolDirtyRelease", "replacement conn clean"),
                         err(e) => ck.check(false, "PoolDirtyRelease", e.detail.view()),
                     }
@@ -1722,7 +1739,7 @@ fn test_wave5_regressions(
     let tags: StringView[2] = ["MidFetchPG", "MidFetchMySQL"];
     var ui: usize = 0;
     while (ui < 2) {
-        var c = match wait_op(rx, AsyncConnection.connect(mut_urls[ui])) {
+        var c = match wait_op(rx, async_url::connect(mut_urls[ui])) {
             ok(v) => move v,
             err(e) => {
                 ck.check(false, tags[ui], e.detail.view());
@@ -1733,16 +1750,16 @@ fn test_wave5_regressions(
         // before pg_sleep(5) stalls row 2, ensuring row 1 arrives and row 2 exercises lazy mid-fetch timeout.
         var cur_sql: StringView = "SELECT 1 AS n, repeat('a', 65536) AS pad UNION ALL SELECT (pg_sleep(5)::text IS NULL)::int AS n, '' AS pad";
         if (ui == 1) {
-            discard wait_op(rx, c.exec_sv("DROP TEMPORARY TABLE IF EXISTS mf_t"));
+            discard wait_op(rx, c.exec_args("DROP TEMPORARY TABLE IF EXISTS mf_t"));
             discard wait_op(
                 rx,
-                c.exec_sv("CREATE TEMPORARY TABLE mf_t (id INT PRIMARY KEY)")
+                c.exec_args("CREATE TEMPORARY TABLE mf_t (id INT PRIMARY KEY)")
             );
-            discard wait_op(rx, c.exec_sv("INSERT INTO mf_t VALUES (1), (2)"));
+            discard wait_op(rx, c.exec_args("INSERT INTO mf_t VALUES (1), (2)"));
             cur_sql = "SELECT id, IF(id = 1, REPEAT('a', 65536), CAST(SLEEP(5) AS CHAR)) FROM mf_t ORDER BY id";
         }
         discard c.set_query_timeout(Duration.from_millis(180));
-        match wait_op(rx, c.cursor_sv(cur_sql)) {
+        match wait_op(rx, c.cursor_args(cur_sql)) {
             ok(cur_v) => {
                 var cur = move cur_v;
                 match wait_op(rx, cur.next()) {
@@ -1789,7 +1806,7 @@ fn test_wave5_regressions(
             err(e) => ck.check(false, tags[ui], e.detail.view()),
         }
         discard c.set_query_timeout(null);
-        match wait_op(rx, c.scalar_sv<i64>("SELECT 125")) {
+        match wait_op(rx, c.scalar_args<i64>("SELECT 125")) {
             ok(v) => ck.check(v == 125, tags[ui], "conn healthy after mid-fetch timeout"),
             err(e) => ck.check(false, tags[ui], e.detail.view()),
         }
@@ -1800,7 +1817,7 @@ fn test_wave5_regressions(
     var pcfg = sql::PoolConfig.default();
     pcfg.max_size = 1;
     pcfg.acquire_timeout = Duration.from_secs(3);
-    var pool_ctl = match wait_op(rx, sql::Pool.connect_async(pg_url, pcfg)) {
+    var pool_ctl = match wait_op(rx, async_url::open_pool(pg_url, pcfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolCtlReset", e.detail.view());
@@ -1811,7 +1828,7 @@ fn test_wave5_regressions(
         ok(lv) => {
             var l1 = move lv;
             discard l1.set_query_timeout(Duration.from_millis(120));
-            discard wait_op(rx, l1.scalar_sv<i64>("SELECT 1"));
+            discard wait_op(rx, l1.scalar_args<i64>("SELECT 1"));
             let rel = wait_op(rx, l1.release());
             ck.check(rel, "PoolCtlReset", "clean fast-path release returns true");
         },
@@ -1822,7 +1839,7 @@ fn test_wave5_regressions(
             var l2 = move lv2;
             match wait_op(
                 rx,
-                l2.scalar_sv<i64>("SELECT CASE WHEN pg_sleep(0.3) IS NULL THEN 1 ELSE 2 END")
+                l2.scalar_args<i64>("SELECT CASE WHEN pg_sleep(0.3) IS NULL THEN 1 ELSE 2 END")
             ) {
                 ok(v) => ck.check(
                     v == 1 || v == 2,
@@ -1839,7 +1856,7 @@ fn test_wave5_regressions(
         ok(lv3) => {
             var l3 = move lv3;
             discard l3.set_query_timeout(Duration.from_millis(120));
-            discard wait_op(rx, l3.scalar_sv<i64>("SELECT 2"));
+            discard wait_op(rx, l3.scalar_args<i64>("SELECT 2"));
             // Intentionally drop l3 without .release()
             discard move l3;
         },
@@ -1850,7 +1867,7 @@ fn test_wave5_regressions(
             var l4 = move lv4;
             match wait_op(
                 rx,
-                l4.scalar_sv<i64>("SELECT CASE WHEN pg_sleep(0.3) IS NULL THEN 1 ELSE 3 END")
+                l4.scalar_args<i64>("SELECT CASE WHEN pg_sleep(0.3) IS NULL THEN 1 ELSE 3 END")
             ) {
                 ok(v) => ck.check(
                     v == 1 || v == 3,
@@ -1866,7 +1883,7 @@ fn test_wave5_regressions(
     pool_ctl.close();
 
     // 3. QueryOneOp .not_found error keeps conn healthy & mid-flight drop marks conn broken
-    var qc = match wait_op(rx, AsyncConnection.connect(pg_url)) {
+    var qc = match wait_op(rx, async_url::connect(pg_url)) {
         ok(v) => move v,
         err(e) => {
             ck.check(false, "QueryOneDrop", e.detail.view());
@@ -1888,7 +1905,7 @@ fn test_wave5_regressions(
             "query_one empty result returns .not_found"
         ),
     }
-    match wait_op(rx, qc.scalar_sv<i64>("SELECT 77")) {
+    match wait_op(rx, qc.scalar_args<i64>("SELECT 77")) {
         ok(v) => ck.check(v == 77, "QueryOneDrop", "conn healthy after .not_found"),
         err(e) => ck.check(false, "QueryOneDrop", e.detail.view()),
     }
@@ -1912,7 +1929,7 @@ fn test_wave5_regressions(
     ck.check(qc.is_broken(), "QueryOneDrop", "dropping polled QueryOneOp marks conn broken");
 
     // 4. Pool.connect_mysql + Pool.connect_mysql_async helper coverage
-    var mc = match sql::MySqlConfig.from_url(my_url) {
+    var mc = match sql_wire::MySqlConfig.from_url(my_url) {
         ok(m) => move m,
         err(e) => {
             ck.check(false, "PoolConnectMySQL", e.detail.view());
@@ -1921,7 +1938,7 @@ fn test_wave5_regressions(
     };
     var mcfg = sql::PoolConfig.default();
     mcfg.max_size = 2;
-    var mpool_sync = match sql::Pool.connect_mysql(&mc, mcfg) {
+    var mpool_sync = match mysql_conn::open_pool(&mc, mcfg) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolConnectMySQL", e.detail.view());
@@ -1942,7 +1959,7 @@ fn test_wave5_regressions(
 
     var mcfg2 = sql::PoolConfig.default();
     mcfg2.max_size = 2;
-    var mpool = match wait_op(rx, sql::Pool.connect_mysql_async(&mc, mcfg2)) {
+    var mpool = match wait_op(rx, async_mysql::open_pool(&mc, mcfg2)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, "PoolConnectMySQL", e.detail.view());
@@ -1952,7 +1969,7 @@ fn test_wave5_regressions(
     match wait_op(rx, mpool.acquire_async()) {
         ok(mlv) => {
             var ml = move mlv;
-            match wait_op(rx, ml.scalar_sv<i64>("SELECT 89")) {
+            match wait_op(rx, ml.scalar_args<i64>("SELECT 89")) {
                 ok(v) => ck.check(
                     v == 89,
                     "PoolConnectMySQL",
@@ -1980,7 +1997,7 @@ fn test_1000_concurrent_async_queries(
     var cfg = sql::PoolConfig.default();
     cfg.max_size = 40;
     cfg.acquire_timeout = Duration.from_secs(30);
-    var pool = match wait_op(rx, sql::Pool.connect_async(db_url, cfg)) {
+    var pool = match wait_op(rx, async_url::open_pool(db_url, cfg)) {
         ok(p) => move p,
         err(e) => {
             ck.check(false, tag, e.detail.view());
@@ -2011,13 +2028,19 @@ fn test_1000_concurrent_async_queries(
 
     match rx.run_local(&mut ex) {
         ok() => {},
-        err(_) => ck.check(false, tag, "run_local failed"),
+        err(_) => {
+            ck.check(false, tag, "run_local failed");
+            return;
+        },
     }
 
     var passed: usize = 0;
     i = 0;
     while (i < n_tasks) {
-        if let ok_v = qtasks[i].take() {
+        var taken: bool? = null;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe { taken = qtasks[i].take_slot(); }
+        if let ok_v = taken {
             if (ok_v) {
                 passed += 1;
             }
@@ -2046,7 +2069,7 @@ fn test_75_simultaneous_sockets(
     var conns = ArrayList<AsyncConnection>.with_capacity(count);
     var i: usize = 0;
     while (i < count) {
-        match wait_op(rx, AsyncConnection.connect(url.view())) {
+        match wait_op(rx, async_url::connect(url.view())) {
             ok(c) => conns.push(move c),
             err(e) => {
                 ck.check(false, "75-Sockets", e.detail.view());
@@ -2063,7 +2086,7 @@ fn test_75_simultaneous_sockets(
         let expect_v = (2000 + i) as i64;
         let q = make_select_i64(expect_v);
         qtasks.push(
-            Task.new(ExpectScalarOp { op: conns[i].scalar_sv<i64>(q.view()) })
+            Task.new(ExpectScalarOp { op: conns[i].scalar_args<i64>(q.view()) })
         );
         i += 1;
     }
@@ -2083,16 +2106,22 @@ fn test_75_simultaneous_sockets(
 
     match rx.run_local(&mut ex) {
         ok() => {},
-        err(_) => ck.check(false, "75-Sockets", "run_local failed"),
+        err(_) => {
+            ck.check(false, "75-Sockets", "run_local failed");
+            return;
+        },
     }
 
     var ok_cnt: usize = 0;
     i = 0;
     while (i < count) {
-        if let res = qtasks[i].take() {
-            if let v = res {
-                if (v == (2000 + i) as i64) {
-                    ok_cnt += 1;
+        /// SAFETY(confined): run_local finished and this loop exclusively reads each stable spawn_slot once.
+        unsafe {
+            if let res = qtasks[i].take_slot() {
+                if let v = res {
+                    if (v == (2000 + i) as i64) {
+                        ok_cnt += 1;
+                    }
                 }
             }
         }
@@ -2117,9 +2146,9 @@ async fn async_fn_syntax_inner(url: String): bool fails SqlError {
     var cfg = sql::PoolConfig.default();
     cfg.max_size = 2;
     cfg.acquire_timeout = Duration.from_secs(5);
-    var pool = try await sql::Pool.connect_async(url.view(), cfg);
+    var pool = try await async_url::open_pool(url.view(), cfg);
     var lease = try await pool.acquire_async();
-    let v1 = try await lease.scalar_sv<i64>("SELECT 42");
+    let v1 = try await lease.scalar_args<i64>("SELECT 42");
     var st = try await lease.prepare("SELECT $1 + 1");
     let seven: i64 = 7;
     let v2 = try await st.scalar_args<i64>(&seven);

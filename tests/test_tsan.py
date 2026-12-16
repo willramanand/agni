@@ -11,7 +11,7 @@ Where `capabilities` lists `thread` (Linux hosts with the TSan runtime archive, 
   - std::sync (R8.4) Mutex / Condvar / Once / Barrier guarding plain data run clean;
   - R8.5: println from 4 threads, `stdout().lock()`, a static Mutex and a thread_local Cell
     run clean;
-  - R8.7: std::jobs scopes (a private pool, nested scopes on the shared pool) run clean;
+  - R8.7: jobs scopes (a private pool, nested scopes on the shared pool) run clean;
   - R8.6: 4 producers send AtomicShared clones through a bounded channel (clone / upgrade /
     drop on every thread) and run clean;
   - `--emit-llvm` keeps IR whose Crux functions carry `sanitize_thread`;
@@ -56,7 +56,7 @@ fn main(): i32 {
 
 CLEAN = """module demo::clean;
 import std::thread;
-import std::jobs;
+import jobs;
 import std::atomic::Atomic;
 import std::sync::Barrier;
 import std::sync::Condvar;
@@ -287,7 +287,17 @@ def main() -> int:
     env = {k: v for k, v in os.environ.items() if not k.startswith("TSAN_")}
     env["TSAN_OPTIONS"] = "exitcode=66 halt_on_error=0"
 
+    # Jobs moved out of std. Use the same real package graph as conformance.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from package_plan import find_packages_root, write_plan
+    packages = find_packages_root()
+    if packages is None:
+        raise SystemExit("sanitize-thread requires AGNI_PACKAGES_DIR for jobs")
+    plan = write_plan(packages, work, clean_source.name, {"jobs"}, work / "clean.plan.toml")
+
     def build(source: Path, name: str, *flags: str) -> Path:
+        if source == clean_source:
+            flags = (*flags, "--source-plan", str(plan))
         program = work / name
         result = cruxc_run(cruxc, "build", str(source), "-o", str(program), "--cache-root", str(cache),
                            "--format", "json", "--sanitize=thread", *flags)
@@ -306,6 +316,8 @@ def main() -> int:
             f"race: want a data race report naming the closure, exit 66: exit {race.returncode}: "
             f"{tail(race.stderr)}")
     clean_program = build(clean_source, "clean")
+    if not clean_program.is_file():
+        return 1
     clean = run(clean_program)
     f.check(clean.returncode == 42 and "ThreadSanitizer" not in clean.stderr,
             f"clean: want exit 42, no report: exit {clean.returncode}: {tail(clean.stderr)}")

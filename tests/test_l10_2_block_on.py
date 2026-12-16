@@ -1,6 +1,7 @@
 """L10.2 tests: parking task::block_on, block_on_spin, block_on_with, unsupported leaves, freestanding linkage."""
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -404,7 +405,10 @@ fn main(): i32 {
         watch_dir = self.root / "watch"
         watch_dir.mkdir()
         watch_dir_lit = str(watch_dir).replace("\\", "\\\\")
-        exe_lit = str(COMPILER).replace("\\", "\\\\")
+        # Command.new takes a literal path and does not search PATH on POSIX.
+        sleep = shutil.which("sleep") if os.name != "nt" else ""
+        self.assertIsNotNone(sleep, "the POSIX process test requires sleep")
+        sleep_lit = sleep.replace("\\", "\\\\").replace('"', '\"')
         self.build_and_run(
             f"""module main;
 import std::fs::Watcher;
@@ -496,7 +500,7 @@ fn main(): i32 {{
         }}
     }}
     @target::family("posix") {{
-        match Command.new("sleep").arg("5").start() {{
+        match Command.new("{sleep_lit}").arg("5").start() {{
             ok(proc) => {{
                 var ch = move proc;
                 match task::block_on(ch.exited()) {{

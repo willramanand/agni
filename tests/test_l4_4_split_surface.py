@@ -291,7 +291,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
     def test_corrupted_summary_falls_back_cleanly(self) -> None:
         proj = self.root / "tamper"
         cache_dir = proj / ".agni"
-        exe = self.root / f"tamper{EXE}"
+        exe = self.root / f"tamper_bin{EXE}"
         write_tree(proj, self._files())
         run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
         summaries = list(cache_dir.rglob("summaries"))
@@ -309,7 +309,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
     def test_pub_import_facade_rebind_and_const_count_invalidation(self) -> None:
         proj = self.root / "facade"
         cache_dir = proj / ".agni"
-        exe = self.root / f"facade{EXE}"
+        exe = self.root / f"facade_bin{EXE}"
 
         def write_facade(*, use_right: bool, count_val: int, leaf_bias: int = 0) -> None:
             target = "right::val" if use_right else "left::val"

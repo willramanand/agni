@@ -143,8 +143,8 @@ PENDING_ONCE = (
 
 
 class L76CleanupAndHoversTests(unittest.TestCase):
-    cruxc = Path(os.environ.get("CRUXC", str(DEFAULT_CRUXC)))
-    crux = Path(os.environ.get("CRUX", str(DEFAULT_CRUX)))
+    cruxc = Path(os.environ.get("AGNI_COMPILER") or os.environ.get("CRUXC", str(DEFAULT_CRUXC)))
+    crux = Path(os.environ.get("AGNI_CLI") or os.environ.get("CRUX", str(DEFAULT_CRUX)))
     tmp = None
 
     @classmethod

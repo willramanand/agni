@@ -24,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tests"))
+from package_plan import benchmark_plan  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
 
 IMPLS = ("crux", "rust", "go")
@@ -122,7 +124,7 @@ def build_crux(cruxc: Path | None, out_dir: Path, timeout: int, name: str = "cru
     exe = out_dir / f"{name}_sql{EXE}"
     cache = out_dir / f"{name}-cache"
     src = BENCH_DIR / "crux" / "main.agni"
-    base = [str(cruxc), "build", str(src), "--release", "-o", str(exe), "--cache-root", str(cache)]
+    base = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(cache)]
     t0 = time.perf_counter()
     b = run_cmd(base + ["--no-incremental"], timeout, cwd=ROOT)
     clean = time.perf_counter() - t0

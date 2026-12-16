@@ -38,6 +38,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tests"))
+from package_plan import benchmark_plan  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
 IS_WIN = os.name == "nt"
 
@@ -276,7 +278,7 @@ def build_all(args, work: Path) -> tuple[dict[str, Path], dict[str, dict], dict[
         else:
             exe = out / f"{name}_server{EXE}"
             src = BENCH_DIR / "crux" / "server.agni"
-            cmd = [str(cruxc), "build", str(src), "--release", "-o", str(exe)]
+            cmd = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe)]
             cold, p = timed(cmd, ROOT)
             if p.returncode != 0:
                 skipped[name] = f"cruxc build failed: {tail(p.stdout + p.stderr)}"

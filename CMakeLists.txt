@@ -1396,14 +1396,17 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:agnic>")
   set_tests_properties(l-own-7-union-default PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-5-async-borrow-defer COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_5_async_borrow_defer.py")
-  set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-4-pin-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pin_parser.py")
-  set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-4-pinning-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pinning_matrix.py")
   set_tests_properties(l10-4-pinning-matrix PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-8-defer-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_defer_await.py")
-  set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME lc5-sealed-contracts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc5_sealed_contracts.py"
     "$<TARGET_FILE:agnic>")
   set_tests_properties(lc5-sealed-contracts PROPERTIES LABELS fast TIMEOUT 300)
@@ -1420,9 +1423,11 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:agnic>")
   set_tests_properties(l-dx-3-derived-ops PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l-dx-6-own-interface-any COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_6_own_interface_any.py")
-  set_tests_properties(l-dx-6-own-interface-any PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l-dx-6-own-interface-any PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-6b-async-let COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6b_async_let.py")
-  set_tests_properties(l10-6b-async-let PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l10-6b-async-let PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l7-9-ffi-callback COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_9_ffi_callback.py"
     "$<TARGET_FILE:agnic>")
   set_tests_properties(l7-9-ffi-callback PROPERTIES LABELS fast TIMEOUT 300)
@@ -1439,7 +1444,8 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-10-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_parser.py")
-  set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME l10-10-async-ergonomics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_async_ergonomics.py"
     "$<TARGET_FILE:agnic>")
   set_tests_properties(l10-10-async-ergonomics PROPERTIES LABELS fast TIMEOUT 300)
@@ -1483,7 +1489,8 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>")
   set_tests_properties(g0-3-vendor-bindings PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME registry-cli COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_cli.py")
-  set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300)
+  set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:agnic>")
   add_test(NAME agni-upgrade COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_upgrade.py" "$<TARGET_FILE:agni>")
   set_tests_properties(agni-upgrade PROPERTIES LABELS fast TIMEOUT 120)
   add_test(NAME p1-deferred-static-assert COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p1_deferred_static_assert.py"
@@ -1513,6 +1520,16 @@ if(BUILD_TESTING)
   add_test(NAME as04-lint-and-fix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as04_lint_and_fix.py"
     "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as04-work")
   set_tests_properties(as04-lint-and-fix PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME as06-package-consumers COMMAND "${CMAKE_COMMAND}" -E env AGNI_TEST_NO_LOCALDB=1
+    "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler.py"
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as06-work"
+    CompilerTests.test_package_benchmark_builds CompilerTests.test_sql_live_fixture_builds
+    CompilerTests.test_std_sql_prepared_cursor_pool_savepoint CompilerTests.test_std_sql_tx_failure_semantics
+    CompilerTests.test_std_sql_exec_args CompilerTests.test_std_sql_connection_not_share
+    CompilerTests.test_std_sql_pool_lifecycle_and_recovery CompilerTests.test_std_sql_query_args_and_transaction_closure
+    CompilerTests.test_std_sql_odbc_localdb_tx CompilerTests.test_std_sql_odbc_localdb_unicode_cache
+    CompilerTests.test_std_sql_odbc_localdb_error_model CompilerTests.test_std_sql_odbc_localdb_row_ref)
+  set_tests_properties(as06-package-consumers PROPERTIES LABELS fast TIMEOUT 1200)
   add_test(NAME as07-empty-slice COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as07_empty_slice.py"
     "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as07-work")
   set_tests_properties(as07-empty-slice PROPERTIES LABELS fast TIMEOUT 300)

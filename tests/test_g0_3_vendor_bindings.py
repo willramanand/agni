@@ -48,25 +48,17 @@ AGNI_BIN, AGNIC_BIN = pop_tool_args()
 
 
 def find_vendor_cache() -> Path:
-    for cand in (
-        REPO / "build-release" / "vendor-cache",
-        Path("C:/repos/cairn/build-release/vendor-cache"),
-    ):
-        if cand.is_dir():
-            return cand
-    raise RuntimeError("vendor-cache directory not found")
+    cache = Path(os.environ.get("CRUX_VENDOR_CACHE", AGNIC_BIN.parent / "vendor-cache"))
+    if not cache.is_dir():
+        raise RuntimeError(f"vendor-cache directory not found at {cache}")
+    return cache
 
 
 def find_existing_stage() -> Path | None:
     cands: list[Path] = []
     if env_root := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT"):
         cands.append(Path(env_root))
-    cands.extend(
-        (
-            REPO / "build-release" / "vendor-stage",
-            Path("C:/repos/cairn/build-release/vendor-stage"),
-        )
-    )
+    cands.append(AGNIC_BIN.parent / "vendor-stage")
     for cand in cands:
         if cand.is_dir() and all((cand / lib / "ARCHIVES").is_file() for lib in STD_VENDOR_LIBS):
             return cand
@@ -144,12 +136,7 @@ def find_built_root(work: Path) -> Path:
         cands.append(p)
         if p.name == "vendor-stage":
             cands.append(p.parent / "vendor-built")
-    cands.extend(
-        (
-            REPO / "build-release" / "vendor-built",
-            Path("C:/repos/cairn/build-release/vendor-built"),
-        )
-    )
+    cands.append(AGNIC_BIN.parent / "vendor-built")
     for cand in cands:
         if cand.is_dir() and all((cand / lib / "include").is_dir() for lib in STD_VENDOR_LIBS):
             return cand

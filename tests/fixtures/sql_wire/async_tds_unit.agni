@@ -1997,7 +1997,7 @@ fn check_close_cursor_and_midstream_drop(t: &mut T, rx: &mut OsReactor) {
                 build_select_int_response(66).as_slice()
             );
 
-            // Conn 2: client polls exec_sv mid-stream then drops future -> server sees EOF / client is_broken() == true
+            // Conn 2: client polls exec_args mid-stream then drops future -> server sees EOF / client is_broken() == true
             var ts2 = if let s = accept_tds7(&listener, &srv) {
                 move s
             } else {

@@ -1,0 +1,73 @@
+// URL dispatch shared by the live fixtures and the async benchmark. Parse eagerly
+// so no borrowed URL needs to survive a suspension. Preserve a synchronous connector
+// for mixed acquire()/acquire_async() on the same pool.
+module async_url;
+
+import sql_wire::async_sql::mysql;
+import sql_wire::async_sql::pg;
+import sql_wire::async_sql::tds;
+import sql_wire::mysql::conn::MySqlConfig;
+import sql_wire::pg::conn::PgConfig;
+import sql_wire::tds::conn as sync_tds;
+import sql_wire::tds::login::TdsConfig;
+import std::sql::AsyncConnection;
+import std::sql::Pool;
+import std::sql::PoolConfig;
+import std::sql::async_sql::AsyncResultOp;
+import std::sql::async_sql::erase_op;
+import std::sql::async_sql::into_result_op;
+import std::sql::error::SqlError;
+import std::sql::wire::driver::WireConfig;
+import std::string::StringView;
+
+async fn failed<T: Transfer>(e: SqlError): T fails SqlError {
+    return err(move e);
+}
+
+fn invalid<T: Transfer>(e: SqlError): AsyncResultOp<T> {
+    return into_result_op(erase_op(failed<T>(move e)));
+}
+
+pub fn connect(url: StringView): AsyncResultOp<AsyncConnection> {
+    if (url.starts_with_ignore_ascii_case("postgres://") || url.starts_with_ignore_ascii_case("postgresql://")) {
+        return match PgConfig.from_url(url) {
+            ok(c) => pg::connect(&c),
+            err(e) => invalid<AsyncConnection>(move e),
+        };
+    }
+    if (url.starts_with_ignore_ascii_case("mysql://")) {
+        return match MySqlConfig.from_url(url) {
+            ok(c) => mysql::connect(&c),
+            err(e) => invalid<AsyncConnection>(move e),
+        };
+    }
+    if (url.starts_with_ignore_ascii_case("sqlserver://")) {
+        return match TdsConfig.from_url(url) {
+            ok(c) => tds::connect(&c),
+            err(e) => invalid<AsyncConnection>(move e),
+        };
+    }
+    return invalid<AsyncConnection>(SqlError.of(.invalid_argument));
+}
+
+pub fn open_pool(url: StringView, cfg: PoolConfig): AsyncResultOp<Pool> {
+    if (url.starts_with_ignore_ascii_case("postgres://") || url.starts_with_ignore_ascii_case("postgresql://")) {
+        return match PgConfig.from_url(url) {
+            ok(c) => Pool.from_async_connector(pg::connector(&c), c.into_wire_connector(), cfg),
+            err(e) => invalid<Pool>(move e),
+        };
+    }
+    if (url.starts_with_ignore_ascii_case("mysql://")) {
+        return match MySqlConfig.from_url(url) {
+            ok(c) => Pool.from_async_connector(mysql::connector(&c), c.into_wire_connector(), cfg),
+            err(e) => invalid<Pool>(move e),
+        };
+    }
+    if (url.starts_with_ignore_ascii_case("sqlserver://")) {
+        return match TdsConfig.from_url(url) {
+            ok(c) => Pool.from_async_connector(tds::connector(&c), sync_tds::connector(&c), cfg),
+            err(e) => invalid<Pool>(move e),
+        };
+    }
+    return invalid<Pool>(SqlError.of(.invalid_argument));
+}

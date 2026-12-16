@@ -41,6 +41,7 @@ def _load(name: str, path: Path):
 sqlb = _load("sqlite_bench_run", ROOT / "benchmarks" / "sql" / "run.py")
 sys.path.insert(0, str(ROOT / "tests"))
 import sql_backends  # noqa: E402
+from package_plan import benchmark_plan  # noqa: E402
 
 def resolve_ca_cert() -> Path | None:
     cands = [ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"]
@@ -230,7 +231,7 @@ def build_crux_target(cruxc: Path | None, src_name: str, out_dir: Path, timeout:
     exe = out_dir / f"{name}{EXE}"
     src = BENCH_DIR / "crux" / f"{src_name}.agni"
     env = crux_env(cruxc)
-    base = [str(cruxc), "build", str(src), "--release", "-o", str(exe), "--cache-root", str(out_dir / f"{name}-cache")]
+    base = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(out_dir / f"{name}-cache")]
     t0 = time.perf_counter()
     b = sqlb.run_cmd(base + ["--no-incremental"], timeout, cwd=ROOT, env=env)
     clean = time.perf_counter() - t0

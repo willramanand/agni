@@ -1334,8 +1334,17 @@ Value Backend::expression_value(const Expr& e) {
             return {}; // a generic R = void local (statements.cpp Binding stores nothing)
         }
         return fn.load(address(e));
-    case Expr::Member:
+    case Expr::Member: {
+        // An integer read cannot retain a borrow of its temporary base. Read the producer's
+        // slot directly so expression() can recycle scratch after the load. view() still
+        // keeps an owned result alive through statement cleanup. Address-taking uses address().
+        const auto& base = *e.args[0];
+        if (e.type.integer() && base.kind == Expr::Temporary && !async_frame &&
+            !base.args[0]->is_place && memory(base.type)) {
+            return fn.load(fn.field(view(*base.args[0]), e.field_indices[0]));
+        }
         return fn.load(e.is_place ? address(e) : field(e));
+    }
     case Expr::Call:
         return call_value(e, {});
     case Expr::Cast:

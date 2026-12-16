@@ -1,8 +1,10 @@
 # Agni Independent Simplification Review
 
-> Status — implemented. Reviewed at `02e3c7267`.
+> Status — accepted. Reviewed at `7e6c7ffe9`.
 
-> Executed & reconciled for Agni `0.5.0` RC (2026-12-16); approved decisions applied: keep `params` (`AS-11`), keep `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
+> **Hold for verification.** The local candidate follows Agni `7e6c7ffe9` and packages `fa639cab`. Earlier counts and timing tables describe their named revisions. See the final section for the current decision.
+
+> Historical decisions for Agni `0.5.0` RC (2026-12-16); approved decisions applied: keep `params` (`AS-11`), keep `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
 > Companion roadmap: [agni-simplification-roadmap.md](agni-simplification-roadmap.md).
 > Prior review context: [language-simplicity-audit.md](language-simplicity-audit.md), [language-decision-ledger.md](language-decision-ledger.md), [language-simplification-roadmap.md](language-simplification-roadmap.md).
 
@@ -308,7 +310,7 @@ Every proposal is evaluated against 4 alternatives (Keep / Existing rules / Libr
 | Median binary size | 312,832 B | **312,832 B** | **0 B** regression |
 | Median build wall / sum run wall* | 728.4 ms / 2.62 s | 388.6 ms / 2.22 s | *Host-load caveat: Phase 0 ran concurrently with sibling builds; use deterministic counters & binary size for matched comparisons.* |
 
-### 7.4 Release Candidate Reconciliation & Verification (`matched_ab_rc.json`, 2026-12-16)
+### 7.4 Historical release candidate report (`matched_ab_rc.json`, 2026-12-16)
 - **Commit pairs:**
   - `cairn`: pre-roadmap `92656fe4305f9be433d6fb9178cf82942622f32f` (`92656fe43`) → roadmap `02e3c7267edaf57a511a6e7f9106d928346ecf3c` (`02e3c7267`) → RC working tree (`build-release\agnic.exe` `0.5.0-prototype`, `19,928,064 B`).
   - `clynx-packages`: `1ddbcbfe9b8a35734648805dc3492ed06f7ef9c6` (`1ddbcbfe9`) + RC working tree (41 modified + `scripts/{check_pins_and_locks,test_check_pins_and_locks}.py`).
@@ -321,4 +323,54 @@ Every proposal is evaluated against 4 alternatives (Keep / Existing rules / Libr
 - **Final RC verification gates:**
   - **Compiler & stdlib (`cairn`):** `as03-dead-surface`, `as04-lint-and-fix`, `as07-empty-slice`, `as11-params-regression`, `llvm-sink`, `lowering-escapes`, `diagnostic-index`, `diagnostic-index-links`, `lang-item-inventory`, `7/7` `conformance-smoke`, `manual-doctest-{0,1,2,3,selftest}` (`5/5`), `manual-site` (`9/9`), `doc-examples-std` (`1/1`), `lc4-safety-lint` (`1/1`), `l10-7-cancellation` (`1/1`), `gen_features.py --check`, `gen_diagnostic_index.py --check`, `gen_std_index.py --check`, `check_doc_links.py`, and migration snippets (`AS-03a`/`04`/`05`/`06`/`07`/`08`) all **PASS**. (`l5-7-driver-decoupling` is env-blocked when standalone `agni-packages` path env is unset.)
   - **Packages (`clynx-packages`):** `43/43` manifests (25 root + 17 locked nested `--locked --offline` + `seam/examples/notes_app`) pass `agni check`, `agni check --lint`, and `agni test` (`221` unit + `133` program tests, `0` fail, `0` skip); `check_pins_and_locks.py` (`43` manifests / `42` locks) and `test_check_pins_and_locks.py` (`5/5`) pass; `AS-18` `sql-wire` passes `8/8` unit (7 PG `FakePgStream`+`fake_wait_hook` traces + 1 TDS) + `2/2` program tests (**mock/unit coverage only — live PG/MySQL/MSSQL DB servers unavailable**); `AS-05` `seam` retains 9 `W0930` assertions (**Blocked** on `macos-arm64` `E0110`).
-- **Release recommendation:** **Approve Agni `0.5.0` RC** for coordinated commit across `cairn` and `clynx-packages`, recording three explicit release caveats: (1) full 3-way `everyday_common_source` wall-time loop marked **Inconclusive** (cancelled per user directive; 3-way `incremental` + `paired_idiomatic` + `--verify-incremental` + 25/25 `rc_final` verify-only all passed), (2) `sql-wire` `AS-18` verified via deterministic mock/unit/program tests only (no live DB server), and (3) `seam` retains 9 `W0930` assertions (`macos-arm64` `E0110` block).
+
+The earlier approval is withdrawn. It preceded confirmation of the stale API consumers and the completed Linux run.
+
+## 8. Local RC follow-up
+
+**Hold Agni 0.5.0 and agni-packages 0.2.0.** The candidates are uncommitted descendants of `7e6c7ffe95545073114dcb1d32744cc09d5adb11` and `fa639cab78ffa3be564b30c784610527bc043439`. Both GitHub default branches matched those bases at inspection. [Linux run 49710006245](https://github.com/willramanand/agni/actions/runs/49710006245) tested the Agni base. Clang 23.1.7 failed 14 of 132 tests and 23.1.6 failed 12 of 132. No hosted result covers the local changes.
+
+### Consumers and package integrity
+
+The initial 133 calls plus 14 embedded ArrayList calls were migrated. Six synchronous SQL tests failed before the changes and the async test skipped before compiling. All seven methods passed explicitly against the updated sources. A separate offline build now covers 13 fixtures and six benchmarks using local package source plans. Four additional embedded LocalDB programs compiled with live startup disabled. A retired call injected into the PG/MySQL fixture failed with E0100. The guide now distinguishes `Connection.prepare(sql)`, existing parameter slices and typed trailing arguments.
+
+Excluding comments, SQL `params` declarations grew from 55 at `92656fe43` (25 connection, 24 async, 6 pool) to 64 at `7e6c7ffe9` and in the local candidate (29, 28, 7). This remains a retained design.
+
+Deleting Rhift's lock was accepted by both original validators. Both now reject it. The 43 manifests include 42 locked projects, 47 local dependencies, 123 path rows and 90 edges. Two locked offline resolver runs preserved all 42 files. Nine static tests and 19 tests with the pinned resolver passed. The missing-binary control failed. The package workflow checks both modes before publication. Local packaging covered 27 archives, 19 path rewrites and a fresh consumer twice. No publishing job ran.
+
+### Safety and driver results
+
+| Input | W0930 | W0933 | W0938 |
+|---|---:|---:|---:|
+| stdlib, Windows x64 | 0 | 2 | 417 |
+| stdlib, Linux x64 | 0 | 2 | 333 |
+| stdlib, macOS arm64 | 0 | 2 | 334 |
+| 25 Windows package roots | 0 | 0 | 0 |
+| 18 Windows nested projects | 1 | 0 | 86 |
+
+The stdlib counts cover 282 entry files per target, deduplicated by file, location and code. The union is 0/2/446. Seam storage and tasks passed 24 focused trait checks across three targets and four configurations. The negative control rejected a pointer with E0863. Full desktop macOS checks still encounter E0110 in the platform, clock and Vulkan dependencies. Keep Rhift's conditional `CapiRegistry` assertion pending equivalent target evidence. These target checks provide no native macOS execution.
+
+The release `PgConn` stores a native socket without trace hooks. The test build uses owned state in the same driver paths. Seven deterministic traces passed. A matched Windows x64 layout probe measured 1,736 B before and 1,688 B after. Live PostgreSQL, MySQL and SQL Server passed 17 cases each via native and ODBC drivers, including immediate reuse after cancellation and timeout. SQLite passed 15 cases and skipped two inapplicable cases. Total 117 passed and 2 skipped. ODBC session commands and savepoints now preserve session scope. SQL benchmarks agreed across 39 remote and 12 SQLite workloads. These are functional checks. Throughput, tail latency, allocation, copy and async frame costs remain unverified.
+
+### Focused public signature edits
+
+The original two-sample report remains in section 7.4. A new two-module workload in [incremental.py](../../benchmarks/everyday/incremental.py) calls a private helper, changes a public parameter and its caller together, then introduces a second generic type. Each case executes the binary and checks the returned value. The new source differs from the earlier workload, so only the within-run comparisons are controlled. The harness rotates order, uses isolated cache and daemon identities, and runs with one worker. Clean checks have their own cache. No stdlib imports are involved.
+
+Windows x64, Clang 23.1.1 Release tools, one warm-up and ten measured repetitions per mode. Times are medians in ms. The paired difference is the median of candidate minus first implementation within each repetition. The interval uses 2,000 paired bootstrap resamples.
+
+| Mode | Pre-roadmap | First | Reviewed RC | Candidate | Paired difference | 95% interval | Candidate max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| O2 direct | 85.92 | 81.56 | 83.07 | 84.65 | +3.17 | +1.35 to +9.55 | 100.52 |
+| O2 daemon | 87.01 | 85.06 | 87.24 | 91.78 | +2.76 | −4.54 to +11.56 | 105.59 |
+| O0 direct | 85.04 | 80.74 | 79.72 | 79.94 | −0.84 | −4.94 to +7.79 | 94.99 |
+| O0 daemon | 96.44 | 95.55 | 90.21 | 91.18 | −2.95 | −24.84 to +11.63 | 135.79 |
+
+A separate 30-pair O2 direct run produced 82.10, 82.92 and 82.68 ms for first, RC and candidate. Candidate IQR was 5.07 ms and the worst sample was 116.22 ms. The paired candidate delta was +0.58 ms (95% interval −1.20 to +2.02). The earlier large shift did not repeat consistently. The upper bound still exceeds 1%, so F4 is inconclusive. The three builds each checked four bodies, ran four borrow checks, created one instance and recomputed three partition keys. Median first-to-candidate stages were 10.02 → 9.95 ms for metadata, 31.85 → 31.79 ms for linking and 11.60 → 11.66 ms for code generation. No extra dependency work was identified. The earlier WorkScope attribution correction is separate.
+
+Direct incremental verification matched clean builds in ten cases. Ten daemon-built executions agreed with clean direct executions. Both daemon profiles recorded resident program hits for all ten private edits and new instances and none for public edits. This comparison checks executable behavior. No binary-equivalence claim is made for daemon mode. The cancelled exhaustive timing sweep was excluded.
+
+### Integrated verification limits
+
+Windows Fast initially discovered 262 cases, with 254 passes, seven failures and one missing editor dependency. The seven failures subsequently passed in targeted reruns. After installing the editor dependencies, the grammar check failed on the same 80 named Tree-sitter inputs as the RC. The candidate gated 1,052 sources and the RC gated 1,053. Both TextMate runs reported 19 problems. This existing gate remains open. Fixes included using the configured toolchain, resolving both compiler cache layouts, snapshotting values before lazy defer, correcting the module suffix used by reserved-root tests, and reusing storage during immediate integer field reads. The aggregate stress test still requires all 15 deferred calls to share the same result slot. The two targeted Windows runs passed 17/17 and 15/15, including AS-03, AS-04, AS-06, AS-07, AS-11 and manual checks. These overlap with Fast. All 25 everyday outputs matched on the final toolchain.
+
+A native WSL Linux x64 subset on an intermediate build passed 11/16 initially. Fixing the jobs source plan and resolving the literal path to the sleep executable restored the thread sanitizer and block-on checks. The race positive control reported exit 66 and nine clean stress runs passed. The Linux contract-card assertion for mutex blocking, migration timeout and incremental LSP timeout remain open. A complete final Linux run, the full Windows suite, broader sanitizer and ABI coverage, native macOS and Vortex verification remain outstanding. These are release blockers, independent of the retained design decisions.

@@ -31,6 +31,7 @@ from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n: ctest sh
 from host_timing import SCALE  # hang guards x shared-host load (D337)
 from schema_check import validate
 import sql_backends
+import package_plan
 from legacy_syntax import canonical_source
 from work_dir import work_dir
 
@@ -131,6 +132,8 @@ REPORT_WORK = WORK
 RUN = Path(tempfile.mkdtemp(prefix="run-",dir=WORK))
 # Keep cache inspection local to this suite; previous runs must not affect its cost or observations.
 WORK = RUN
+# Standalone cache selection follows the invoked binary, including CTest's legacy alias.
+COMPILER_CACHE = WORK / (".crux" if COMPILER.stem.lower() == "cruxc" else ".agni") / "compiler/cache"
 sys.argv[1:] = sys.argv[3:]
 
 def adapt_legacy_source(text):
@@ -322,34 +325,6 @@ def normal_backend_and_daemon(test):
     return mock.patch.dict(os.environ, {"CRUX_INTERNAL_SINK_CHECK": ""})(test)
 
 
-_L57_PACKAGES = {
-    "jobs": ("jobs", ()),
-    "validate": ("validate", ()),
-    "smtp": ("smtp", ()),
-    "quic": ("quic", ()),
-    "http3": ("http3", ("quic",)),
-    "http_conditional": ("http-conditional", ()),
-    "sql_sqlite": ("sql-sqlite", ()),
-    "sql_odbc": ("sql-odbc", ()),
-    "sql_table": ("sql-table", ()),
-    "sql_wire": ("sql-wire", ()),
-}
-
-
-def _find_packages_root():
-    cands = []
-    for key in ("AGNI_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
-        raw = os.environ.get(key, "").strip()
-        if raw:
-            cands.append(Path(raw).expanduser().resolve())
-    cands.append(ROOT.parent / "agni-packages" / "packages")
-    cands.append(ROOT.parents[1] / "agni-packages" / "packages")
-    for cand in cands:
-        if (cand / "sql-sqlite" / "agni.toml").is_file() and (cand / "http3" / "agni.toml").is_file():
-            return cand
-    return None
-
-
 def _find_vendor_stage():
     for cand in (
         COMPILER.parent / "vendor-stage",
@@ -469,51 +444,10 @@ class CompilerTests(unittest.TestCase):
         return source
 
     def _write_pkg_plan(self, app_root, entry_rel, needed):
-        pkgs_root = _find_packages_root()
+        pkgs_root = package_plan.find_packages_root()
         if pkgs_root is None:
             self.skipTest("agni-packages sibling not present")
-        ordered = []
-        seen = set()
-        def add_pkg(pid):
-            if pid in seen:
-                return
-            seen.add(pid)
-            _, deps = _L57_PACKAGES[pid]
-            for d in deps:
-                add_pkg(d)
-            ordered.append(pid)
-        for pid in sorted(needed):
-            add_pkg(pid)
-        lines = [
-            "schema_version=2",
-            'entry_package="app"',
-            "[[packages]]",
-            'id="app"',
-            f"root={json.dumps(app_root.resolve().as_posix())}",
-            'source_root="."',
-            f"entry={json.dumps(entry_rel)}",
-        ]
-        if ordered:
-            lines.append("[packages.dependencies]")
-            for pid in ordered:
-                lines.append(f'{pid}="{pid}"')
-        for pid in ordered:
-            dir_name, deps = _L57_PACKAGES[pid]
-            lines.extend([
-                "",
-                "[[packages]]",
-                f'id="{pid}"',
-                f"root={json.dumps((pkgs_root / dir_name).resolve().as_posix())}",
-                'source_root="src"',
-                'entry="src/lib.agni"',
-            ])
-            if deps:
-                lines.append("[packages.dependencies]")
-                for d in deps:
-                    lines.append(f'{d}="{d}"')
-        plan = app_root / "plan.toml"
-        plan.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return plan
+        return package_plan.write_plan(pkgs_root, app_root, entry_rel, needed, app_root / "plan.toml")
 
     def pkg_fixture(self, text, name=None, deps=()):
         adapted, needed = _adapt_l57_source(text)
@@ -538,6 +472,8 @@ class CompilerTests(unittest.TestCase):
                 continue
             seen.add(mod)
             sib = p.parent / f"{mod}.agni"
+            if mod == "async_url":
+                sib = ROOT / "benchmarks/sql_remote/crux/async_url.agni"
             if sib.is_file():
                 s_raw = sib.read_text(encoding="utf-8")
                 s_ad, s_need = _adapt_l57_source(s_raw)
@@ -1232,7 +1168,7 @@ class CompilerTests(unittest.TestCase):
 
     def test_views_of_noncopy_elements(self):
         # DF.1b: Slice<T> / SliceMut<T> of destructor elements; a generic iterator walks an
-        # ArrayList<D> view, memory::replace takes element 0 out, slice::swap exchanges 1 / 2,
+        # ArrayList<D> view, memory::replace takes element 0 out, SliceMut.swap exchanges 1 / 2,
         # a store through a SliceMut drops the old element once. Frees = M ids; no double drop.
         prefix = ("import std::collection::ArrayList; import std::memory; import std::slice; "
                   "struct M{id:i32;} struct D{m:own M;} drop fn D(self:&mut D){} "
@@ -1398,7 +1334,7 @@ class CompilerTests(unittest.TestCase):
             # trace mode is part of the key but not recorded in metadata.json), so take the
             # newest entry: the build that just ran. Glob order is filesystem order.
             matches=[(path.stat().st_mtime_ns,json.loads(path.read_text()))
-                     for path in (WORK/".crux/compiler/cache").glob("*/metadata.json")]
+                     for path in COMPILER_CACHE.glob("*/metadata.json")]
             matches=[(mtime,data) for mtime,data in matches if data["output"]==str(executable)]
             if not matches: self.fail("missing module metadata")
             data=max(matches,key=lambda match:match[0])[1]
@@ -1548,7 +1484,7 @@ class CompilerTests(unittest.TestCase):
             result=self.invoke("build",source,"-o",executable,"--format","json")
             self.assertEqual(result.returncode,0,self.envelope(result))
             self.assertEqual(subprocess.run([str(executable)]).returncode,42)
-            for path in (WORK/".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data=json.loads(path.read_text())
                 if data["output"]==str(executable):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"]=="data")
@@ -1686,7 +1622,7 @@ class CompilerTests(unittest.TestCase):
             result = self.invoke(*args)
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-            records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                        if json.loads(path.read_text())["output"] == str(executable)]
             self.assertTrue(records, "the lowering assertion must inspect a generated artifact")
             for path in records:
@@ -1836,7 +1772,7 @@ class CompilerTests(unittest.TestCase):
             result = self.invoke("build", source, "-o", output, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(output)]).returncode, 42)
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(output):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
@@ -2541,7 +2477,7 @@ fn read(): i32 fails i32 { return ok(42); }
             result=self.invoke("build",source,"-o",executable,"--format","json")
             self.assertEqual(result.returncode,0,self.envelope(result))
             self.assertEqual(subprocess.run([str(executable)]).returncode,42)
-            for path in (WORK/".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data=json.loads(path.read_text())
                 if data["output"]==str(executable):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"]=="data")
@@ -3294,7 +3230,7 @@ fn main(): i32 {
             run=self.invoke("build",source,"-o",output,"--format","json")
             self.assertEqual(run.returncode,0,self.envelope(run))
             self.assertEqual(subprocess.run([str(output)]).returncode,42)
-            metadata=next(json.loads(p.read_text()) for p in (WORK/".crux/compiler/cache").glob("*/metadata.json") if json.loads(p.read_text())["output"]==str(output))
+            metadata=next(json.loads(p.read_text()) for p in COMPILER_CACHE.glob("*/metadata.json") if json.loads(p.read_text())["output"]==str(output))
             return next(m["public_interface_fingerprint"] for m in metadata["modules"] if m["name"]=="data")
         original=build()
         dependency=source.parent/"data.agni"
@@ -3694,7 +3630,7 @@ fn main(): i32 {
         executable = WORK / ("params_ir" + (".exe" if os.name == "nt" else ""))
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_params_core$main")
@@ -4314,7 +4250,7 @@ fn main(): i32 {
             result=self.invoke("build",source,"-o",executable,"--timings",timing,"--format","json")
             self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(subprocess.run([str(executable)]).returncode,42)
-            metadata=next(json.loads(p.read_text()) for p in (WORK/".crux/compiler/cache").glob("*/metadata.json") if json.loads(p.read_text())["output"]==str(executable))
+            metadata=next(json.loads(p.read_text()) for p in COMPILER_CACHE.glob("*/metadata.json") if json.loads(p.read_text())["output"]==str(executable))
             interface=next(m["public_interface_fingerprint"] for m in metadata["modules"] if m["name"]=="data")
             return json.loads(timing.read_text())["cache_hit"],interface
         hit,original=build(); self.assertFalse(hit); self.assertEqual(build(),(True,original))
@@ -4540,7 +4476,7 @@ fn main(): i32 {
         def fingerprint():
             result=self.invoke("build",source,"-o",executable,"--format","json")
             self.envelope(result);self.assertEqual(result.returncode,0,result.stderr)
-            return next(json.loads(path.read_text())["public_interface_fingerprint"] for path in (WORK/".crux/compiler/cache").glob("*/metadata.json") if json.loads(path.read_text())["output"]==str(executable))
+            return next(json.loads(path.read_text())["public_interface_fingerprint"] for path in COMPILER_CACHE.glob("*/metadata.json") if json.loads(path.read_text())["output"]==str(executable))
         receiver=fingerprint()
         source.write_text(source.read_text().replace("self:&Value","value:&Value").replace("self.n","value.n"))
         self.assertNotEqual(fingerprint(),receiver,"receiver role is part of the published method interface")
@@ -7267,7 +7203,7 @@ fn main():i32{
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 8)
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -8269,7 +8205,7 @@ fn main():i32{
                              "--format", "json")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(subprocess.run([str(executable)]).returncode, 63)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         self.assertEqual(len(slots), 1)
         emitted = source.parent / "view_for.ll"
@@ -8879,7 +8815,7 @@ fn main():i32{
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 9)
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
@@ -9403,7 +9339,7 @@ fn main():i32{
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 5)
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -9966,7 +9902,7 @@ fn main(): i32 {
                                  "json", *flags)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertEqual(subprocess.run([str(executable)]).returncode, 9)
-            slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                      if json.loads(path.read_text())["output"] == str(executable)]
             return "".join(slot_ir(slot) for slot in slots)
         debug = build_ir()
@@ -11416,7 +11352,7 @@ fn main() {
         result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         ir = "".join(slot_ir(slot) for slot in slots)
         thunks = re.findall(r"^define [^\n]*@\"?(crux_fnthunk[^\"(]*)\"?\(([^\n]*)\)", ir, re.M)
@@ -15140,7 +15076,7 @@ fn Ticket.finish(self: Ticket) {}
         run = subprocess.run([str(executable)], capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)  # look(8): P0006 out of bounds, not a stray read
         self.assertIn("P0006", run.stderr)
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -18136,7 +18072,7 @@ fn main(): i32 {
             result = self.invoke("build", source, "-o", output, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(output)]).returncode, 7)
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(output):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
@@ -18157,7 +18093,7 @@ fn main(): i32 {
         })
         output = source.parent / ("bounded-hash.exe" if os.name == "nt" else "bounded-hash")
         def fingerprint():
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(output):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
@@ -18189,7 +18125,7 @@ fn main(): i32 {
             # an unconstrained importer to observe that producer's new fingerprint.
             result = self.invoke("build", source.parent / "probe.agni", "-o", probe, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(probe):
                     return next(m["public_interface_fingerprint"] for m in data["modules"]
@@ -18225,7 +18161,7 @@ fn main(): i32 {
         executable = WORK / ("projection_ir" + (".exe" if os.name == "nt" else ""))
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_main$main")
@@ -18313,7 +18249,7 @@ fn main(): i32 {
         executable = WORK / ("projection_scratch" + (".exe" if os.name == "nt" else ""))
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_main$main")
@@ -18336,7 +18272,7 @@ fn main(): i32 {
         })
         output = source.parent / ("marker-hash.exe" if os.name == "nt" else "marker-hash")
         def fingerprint():
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(output):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
@@ -19116,7 +19052,7 @@ fn main(): i32 {
         executable = source.parent / "ir.exe"
         ir = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(ir.returncode, 0, ir.stderr)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         text_ir = "".join(p.read_text() for slot in slots for p in (slot / "ir").glob("*.ll"))
         definitions = re.findall(r"define (.*) i32 @\"?crux_fn_tests\.inst\$id\$g[0-9a-f]{32}\"?\(", text_ir)
@@ -19395,7 +19331,7 @@ fn main(): i32 {
         other.write_text(other.read_text().replace("return dep::pick(3, 4);",
                                                    "if (dep::pick(true, false)) { return 5; } return 0;"))
         self.assertEqual(build(), (2, 2, 2, 1, 6))
-        metadata = [json.loads(p.read_text()) for p in (WORK / ".crux/compiler/cache").glob("*/metadata.json")]
+        metadata = [json.loads(p.read_text()) for p in COMPILER_CACHE.glob("*/metadata.json")]
         names = [c["name"] for m in metadata if m["output"] == str(executable) for c in m["cgus"]]
         self.assertEqual(names.count("<instances>"), 1, names)
 
@@ -19426,7 +19362,7 @@ fn main(): i32 {
                 self.assertEqual((counters["instances"], counters["instances_placed"]), (1, placed))
                 self.assertEqual(subprocess.run([str(executable)]).returncode, 4)
                 metadata = [json.loads(p.read_text())
-                            for p in (WORK / ".crux/compiler/cache").glob("*/metadata.json")]
+                            for p in COMPILER_CACHE.glob("*/metadata.json")]
                 names = [c["name"] for m in metadata if m["output"] == str(executable)
                          for c in m["cgus"]]
                 self.assertTrue(names, metadata)
@@ -20208,7 +20144,7 @@ fn main(): i32 {
         executable = source.parent / "ir.exe"
         ir = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(ir.returncode, 0, ir.stderr)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         text_ir = "".join(p.read_text() for slot in slots for p in (slot / "ir").glob("*.ll"))
         # H2.6b: an instance name holds `<`, `>`, `,` and a space, so text IR quotes it.
@@ -21316,7 +21252,7 @@ fn main(): i32 {
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         body = function_body(slot_ir(records[0].parent), "crux_fn_main$same")
@@ -21377,7 +21313,7 @@ fn main(): i32 {
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -21448,7 +21384,7 @@ fn main(): i32 {
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         body = function_body(slot_ir(records[0].parent), "crux_fn_main$bump")
@@ -21538,7 +21474,7 @@ fn main(): i32 {
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -21667,7 +21603,7 @@ fn main(): i32 {
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         ir = slot_ir(records[0].parent)
         self.assertRegex(function_body(ir, "crux_fn_main$we"), r"inttoptr i64 %v\d+ to ptr")
@@ -22563,7 +22499,7 @@ fn main(): i32 {
             result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format",
                                  "json", *flags)
             self.assertEqual(result.returncode, 0, result.stdout)
-            slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                      if json.loads(path.read_text())["output"] == str(executable)]
             return "".join(slot_ir(slot) for slot in slots)
         self.assertNotIn("P0008", build_ir("--release"))
@@ -22619,7 +22555,7 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(result.returncode, 0, result.stdout)
         ir = "".join(slot_ir(path.parent) for path in
-                     (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+                     COMPILER_CACHE.glob("*/metadata.json")
                      if json.loads(path.read_text())["output"] == str(executable))
         body = re.search(r"define internal i32 @crux_fn_main\$main\(.*?\n}\n", ir, re.S)
         self.assertIsNotNone(body, ir[:2000])
@@ -22743,7 +22679,7 @@ fn main(): i32 {
                 result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format",
                                      "json", *flags)
                 self.assertEqual(result.returncode, 0, result.stdout)
-                slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+                slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                          if json.loads(path.read_text())["output"] == str(executable)]
                 text = "".join(slot_ir(slot) for slot in slots)
                 wrap = function_body(text, "crux_fn_main$w")
@@ -22895,7 +22831,7 @@ fn main(): i32 {
 
     def test_std_swap(self):
         # GE.1a (spec section 6 split-borrow ops, D-C123): memory::swap<T> on two places (any T,
-        # drop types moved bitwise, nothing dropped early) and slice::swap<T: Copy>(view, i, j)
+        # drop types moved bitwise, nothing dropped early) and view.swap(i, j)
         # on arrays + subviews; O0 + O2. Old: E0102 (no such std function).
         prelude = ("module main; import std::memory; import std::slice;"
                    "struct Holder<T> { value: T; }"
@@ -22920,7 +22856,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        # Out of bounds: the checked index inside slice::swap panics (P0006), O0 and O2.
+        # Out of bounds: the checked index inside SliceMut.swap panics (P0006), O0 and O2.
         source = self.fixture("module main; import std::slice; fn main(): i32 {"
                               " var arr: i32[2] = [1, 2]; (&mut arr[..]).swap(0, 2);"
                               " return 0; }")
@@ -22933,7 +22869,7 @@ fn main(): i32 {
                                      timeout=10 * SCALE)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("P0006: index out of bounds", run.stderr)
-        # Aliasing stays rejected: one place twice, two indexes of one array (use slice::swap).
+        # Aliasing stays rejected: one place twice, two indexes of one array (use SliceMut.swap).
         for body in ("var a: i32 = 1; memory::swap(&mut a, &mut a);",
                      "var arr: i32[2] = [1, 2]; memory::swap(&mut arr[0], &mut arr[1]);",
                      "var arr: i32[2] = [1, 2]; let v: SliceMut<i32> = &mut arr;"
@@ -23000,7 +22936,7 @@ fn main(): i32 {
                 self.reject(head + body, code, env=recheck)
 
     def test_std_slice_split_mut(self):
-        # DF.3c slice 2 (D772): slice::split_first_mut / split_at_mut on the unsafe split anchor
+        # DF.3c slice 2 (D772): SliceMut.split_first_mut / split_at_mut on the unsafe split anchor
         # `SliceMut.from_raw_parts_split`; Rust `[T]::split_first_mut` / `split_at_mut` parity
         # values (both parts written while both live, one-element rest empty, mid 0 / len give
         # an empty half, a part split again). Old: E0102 (no such fn).
@@ -23338,7 +23274,7 @@ fn main(): i32 {
         self.reject(reassigned, "E0206", env=recheck)
 
     def test_std_slice_text_ascii(self):
-        # S1.9b (D-C284): slice::eq / starts_with / ends_with / find (T: Eq), StringView methods
+        # S1.9b (D-C284): Slice.eq / starts_with / ends_with / find (T: Eq), StringView methods
         # `text.starts_with` / `ends_with` / `find` (D778), ascii:: byte classes + case maps; Rust `[T]` / `str` /
         # `u8::is_ascii_*` parity values (vertical tab is not whitespace, 0x80.. in no class).
         # Old: E0102 (no such std function).
@@ -23432,7 +23368,7 @@ fn main(): i32 {
                 self.reject(head + body, code, env=recheck)
 
     def test_std_slice_copy(self):
-        # R5.3c (D827, user ask: safe memcpy): slice::copy_from / fill / copy_within. Runs O0 +
+        # R5.3c (D827, user ask: safe memcpy): SliceMut.copy_from / fill / slice::copy_within. Runs O0 +
         # O2 incl. the GPU-upload shape (bytes_of(&verts) into a SliceMut<u8>); the O2 bodies
         # hold exactly one llvm.memcpy / memset / memmove. Old: E0102 (no such std function).
         program = (
@@ -23461,7 +23397,7 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", executable, "--release", "--format", "json",
                              "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
@@ -23981,7 +23917,7 @@ fn main(): i32 {
                 result=self.invoke("build",source,"-o",executable,"--format","json","--emit-llvm",*flags)
                 self.assertEqual(result.returncode,0,self.envelope(result))
                 self.assertEqual(subprocess.run([str(executable)]).returncode,50)
-        records=[path for path in (WORK/".crux/compiler/cache").glob("*/metadata.json")
+        records=[path for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"]==str(executable)]
         ir="".join(slot_ir(path.parent) for path in records)
         # No InteriorMut inside -> read-only (`constant`), else writable; all-zero -> zeroinitializer.
@@ -24245,7 +24181,7 @@ fn main(): i32 {
         executable = source.parent / ("tls.exe" if os.name == "nt" else "tls")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         ir = "".join(slot_ir(path.parent) for path in records)
         # Windows: the general model (its `_tls_index` read links the CRT TLS directory).
@@ -24418,7 +24354,7 @@ fn main(): i32 {
         executable = source.parent / ("atomic-ir.exe" if os.name == "nt" else "atomic-ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         ir = slot_ir(records[0].parent)
         expected = {
@@ -24561,7 +24497,7 @@ fn main(): i32 {
         executable = source.parent / ("atomic-a64.exe" if os.name == "nt" else "atomic-a64")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         atomic_cgu = next(path for path in (records[0].parent / "ir").glob("*.ll")
                           if "crux_fn_main$ld(" in path.read_text())
@@ -24857,7 +24793,7 @@ fn main(): i32 {
         executable = source.parent / ("mathir" + (".exe" if os.name == "nt" else ""))
         result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
@@ -25071,7 +25007,7 @@ fn main(): i32 {
         executable = source.parent / ("fence-ir.exe" if os.name == "nt" else "fence-ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertRegex(function_body(slot_ir(records[0].parent), "crux_fn_main$main"),
                          r"fence seq_cst\n\s*fence syncscope\(\"singlethread\"\) acquire")
@@ -28652,7 +28588,7 @@ pub fn run<T, F: FnOnce(): T>(f: F) { let v = Handle<T> { val: f() }; }
             result = self.invoke("build", source, "-o", exe, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(exe)]).returncode, 42)
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(exe):
                     return {m["name"]: m["public_interface_fingerprint"] for m in data["modules"]}
@@ -30300,7 +30236,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         executable = source.parent / ("ir.exe" if os.name == "nt" else "ir")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
@@ -30658,7 +30594,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         def build_metadata():
             result = self.invoke("build", source, "-o", executable, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data = json.loads(path.read_text())
                 if data["output"] == str(executable):
                     return next(m["public_interface_fingerprint"] for m in data["modules"] if m["name"] == "api")
@@ -30868,7 +30804,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # and rewrites it, and the next build hits again.
         source.write_text(source.read_text().replace("return 2;","return 3;"))
         self.assertFalse(build()["cache_hit"])
-        metadata_path=next(p for p in (WORK/".crux/compiler/cache").glob("*/metadata.json")
+        metadata_path=next(p for p in COMPILER_CACHE.glob("*/metadata.json")
                            if json.loads(p.read_text())["output"]==str(output))
         metadata=json.loads(metadata_path.read_text())
         slot=metadata_path.parent
@@ -31794,7 +31730,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         output=source.parent/"metadata.exe"
         def interface():
             self.envelope(self.invoke("build",source,"-o",output,"--format","json"))
-            matches=[json.loads(p.read_text()) for p in (WORK/".crux/compiler/cache").glob("*/metadata.json")]
+            matches=[json.loads(p.read_text()) for p in COMPILER_CACHE.glob("*/metadata.json")]
             return next(m["public_interface_fingerprint"] for m in matches if m["output"]==str(output))
         original=interface()
         source.write_text(source.read_text().replace("return 0;","return 1;"))
@@ -31843,7 +31779,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         output=source.parent/"metadata.exe"
         def build():
             self.envelope(self.invoke("build",source,"-o",output,"--format","json"))
-            for path in (WORK/".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 data=json.loads(path.read_text())
                 if data["output"]==str(output): return data
             self.fail("missing build metadata")
@@ -31942,7 +31878,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         body = ('pub fn f(): i32 { var b: u8[1] = [65];'
                 ' unsafe { let v = StringView.from_utf8_unchecked(b[0..1]); } return 0; }')
         for module in ('std/string/utf8.agni', 'std.agni'):
-            logical = module[:-3].replace('/', '::')
+            logical = module.removesuffix('.agni').replace('/', '::')
             for name, code in ((logical, 'E0116'), ('consumer', 'E0110')):
                 with self.subTest(module=module, name=name):
                     source = self.module_fixture({'main.agni': 'module app; fn main() {}',
@@ -32009,7 +31945,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
     def test_std_root_reserved(self):
         # D554 (D549 lead override): a local module under `std` never shadows the shipped std.
         for module in ('std/option.agni', 'std/string/utf8.agni'):
-            logical = module[:-3].replace('/', '::')
+            logical = module.removesuffix('.agni').replace('/', '::')
             source=self.module_fixture({'main.agni':'module app; import '+logical+'; fn main(){}',
                 module:'module '+logical+'; pub fn one():i32{return 1;}'})
             data=self.envelope(self.invoke('check',source,'--format','json'))
@@ -37582,7 +37518,7 @@ fn main(): i32 {
             "struct Trickle impl Write { got: ArrayList<u8>; cap: usize; }\n"
             "fn Trickle.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {\n"
             "    var n = bytes.len(); if (n > self.cap) { n = self.cap; }\n"
-            "    collection::extend_from_slice(&mut self.got, bytes[0..n]); return ok(n); }\n"
+            "    self.got.extend_from_slice(bytes[0..n]); return ok(n); }\n"
             "struct Drip impl Read { left: usize; }\n"
             "fn Drip.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {\n"
             "    if (self.left == 0 || buf.len() == 0) { return ok(0); }\n"
@@ -38356,7 +38292,7 @@ fn main(): i32 {
         // components (kind letter + bytes, joined by '|'), parent, file_name, extension, file_stem
         // ('-' = null), is_absolute, has_root, normalize, join.
         fn put(out: &mut ArrayList<u8>, bytes: Slice<u8>) {
-            collection::extend_from_slice(out, bytes);
+            out.extend_from_slice(bytes);
         }
 
         fn opt(out: &mut ArrayList<u8>, v: PathView?) {
@@ -39368,7 +39304,7 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)], cwd=source.parent).returncode, 4)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         self.assertEqual(len(slots), 1)
         ir = slot_ir(slots[0])
@@ -39504,12 +39440,12 @@ fn main(): i32 {
                 let base = try fs::canonical(p("odd".bytes()));
                 for (var k: usize = 0; k < 2; k += 1) {
                     var raw = ArrayList<u8>.new();
-                    collection::extend_from_slice(&mut raw, "\\\\?\\".bytes());
-                    collection::extend_from_slice(&mut raw, base.as_bytes());
+                    raw.extend_from_slice("\\\\?\\".bytes());
+                    raw.extend_from_slice(base.as_bytes());
                     if (k == 0) {
-                        collection::extend_from_slice(&mut raw, "\\con".bytes());
+                        raw.extend_from_slice("\\con".bytes());
                     } else {
-                        collection::extend_from_slice(&mut raw, "\\dot.".bytes());
+                        raw.extend_from_slice("\\dot.".bytes());
                     }
                     let c = try fs::canonical(PathView.from_bytes(raw.as_slice()));
                     try say(&mut out, "canon_odd", c.as_bytes());
@@ -41544,7 +41480,7 @@ fn main(): i32 {
                 result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
                 self.assertEqual(result.returncode, 0, self.envelope(result))
                 self.assertEqual(subprocess.run([str(executable)], timeout=10 * SCALE).returncode, 0)
-                records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+                records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                            if json.loads(path.read_text())["output"] == str(executable)]
                 self.assertTrue(records)
                 ir = "".join(slot_ir(path.parent) for path in records)
@@ -42872,7 +42808,7 @@ fn main(): i32 {
 
     def test_std_arraylist_ops(self):
         # R5.4b (D835): insert / remove / swap_remove / truncate / clear / shrink_to_fit,
-        # collection::extend_from_slice (T: Copy) and list == (T: ops::Eq, D-C294). Removed
+        # ArrayList.extend_from_slice (T: Copy) and list == (T: ops::Eq, D-C294). Removed
         # owned elements move out (dropped by the caller), truncated ones drop once, first to
         # last; Failing sweep on try_insert / try_extend_from_slice: list unchanged, the
         # rejected value drops once, nothing leaks.
@@ -42884,7 +42820,7 @@ fn main(): i32 {
             " || xs[4] != 4) { return 1; }\n"
             "    if (xs.remove(1) != 1 || xs.len() != 4 || xs[1] != 2) { return 2; }\n"
             "    if (xs.swap_remove(0) != 0 || xs[0] != 4 || xs.len() != 3) { return 3; }\n"
-            "    let more: i64[3] = [7, 8, 9]; collection::extend_from_slice(&mut xs, &more);\n"
+            "    let more: i64[3] = [7, 8, 9]; xs.extend_from_slice(&more);\n"
             "    if (xs.len() != 6 || xs[5] != 9) { return 4; }\n"
             "    xs.truncate(9); xs.truncate(2); if (xs.len() != 2 || xs.capacity() < 6) { return 5; }\n"
             "    xs.shrink_to_fit(); if (xs.capacity() != 2 || xs[1] != 2) { return 6; }\n"
@@ -42924,7 +42860,7 @@ fn main(): i32 {
             "        { var vs = ArrayList<i64>.using(AllocRef.shared(g.clone()));\n"
             "          let chunk: i64[5] = [1, 2, 3, 4, 5]; var n: usize = 0; var failed = false;\n"
             "          while (n < 400 && !failed) {\n"
-            "              failed = match collection::try_extend_from_slice(&mut vs, &chunk) {"
+            "              failed = match vs.try_extend_from_slice(&chunk) {"
             " ok() => false, err(e) => true, };\n"
             "              if (!failed) { n = n + 5; } }\n"
             "          if (!failed || vs.len() != n) { return 19; } }\n"
@@ -43017,7 +42953,7 @@ fn main(): i32 {
             " fold(&mut h, xs.swap_remove((a % n) as usize) as u64); }\n"
             "            else if (op == 6) { xs.truncate((a % (n + 2)) as usize); }\n"
             "            else if (op == 7) { let more: i64[3] = [v, v + 1, v + 2];"
-            " collection::extend_from_slice(&mut xs, &more); }\n"
+            " xs.extend_from_slice(&more); }\n"
             "            else if (op == 8) { xs.shrink_to_fit();"
             " fold(&mut h, xs.capacity() as u64); }\n"
             "            if (xs.capacity() < xs.len()) { return 2; }\n"
@@ -43317,7 +43253,7 @@ fn main(): i32 {
         result = self.invoke('build', source, '-o', executable, '--format', 'json', '--emit-llvm')
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-        records = [path for path in (WORK / '.crux/compiler/cache').glob('*/metadata.json')
+        records = [path for path in COMPILER_CACHE.glob('*/metadata.json')
                    if json.loads(path.read_text())['output'] == str(executable)]
         self.assertTrue(records)
         ir = ''.join(slot_ir(path.parent) for path in records)
@@ -44866,7 +44802,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             result=self.invoke('build',source,'-o',executable,'--format','json')
             self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(subprocess.run([str(executable)]).returncode,expected)
-            metadata=next(json.loads(p.read_text()) for p in (WORK/'.crux/compiler/cache').glob('*/metadata.json') if json.loads(p.read_text())['output']==str(executable))
+            metadata=next(json.loads(p.read_text()) for p in COMPILER_CACHE.glob('*/metadata.json') if json.loads(p.read_text())['output']==str(executable))
             return next(m['public_interface_fingerprint'] for m in metadata['modules'] if m['name']=='data')
         original=build(34)
         dependency.write_text(dependency.read_text().replace('Id: u32','Id: u64'))
@@ -44889,7 +44825,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             result=self.invoke('build',source,'-o',executable,'--timings',timing,'--format','json')
             self.envelope(result); self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(subprocess.run([str(executable)]).returncode,expected)
-            metadata=next(json.loads(p.read_text()) for p in (WORK/'.crux/compiler/cache').glob('*/metadata.json') if json.loads(p.read_text())['output']==str(executable))
+            metadata=next(json.loads(p.read_text()) for p in COMPILER_CACHE.glob('*/metadata.json') if json.loads(p.read_text())['output']==str(executable))
             interface=next(m['public_interface_fingerprint'] for m in metadata['modules'] if m['name']=='data')
             return json.loads(timing.read_text())['cache_hit'],interface
         hit,original=build(32); self.assertFalse(hit)
@@ -45540,6 +45476,7 @@ fn main(): i32 { var a: u8[2] = [1, 2]; var i: usize = 2; a[i] = 0; return 0; }
         self.native("module main; fn main(): i32 { let a: u8[70000] = [" + values +
                     "]; return (a[69999] as i32) + 41; }", 42)
 
+    # defer reads arguments at block exit. Copy the aggregate before mutating its source.
     AGGREGATE_COPIES = """module main;
 struct Inner { v: u8[3]; w: i32; }
 struct S { x: i32; d: u8[3]; inner: Inner; }
@@ -45547,7 +45484,7 @@ struct P { a: S; b: S; }
 fn make(x: i32): S { return S { x: x, d: [1, 2, 3], inner: Inner { v: [4, 5, 6], w: x } }; }
 fn alias(s: S, m: &mut S): i32 { m.x = 100; m.d[0] = 50; return s.x + s.d[0] as i32; }
 fn record(out: &mut i32, s: S) { *out = s.x * 10 + s.d[1] as i32; }
-fn captured(out: &mut i32) { var x = make(3); defer record(out, x); x.x = 9; x.d[1] = 9; }
+fn captured(out: &mut i32) { var x = make(3); let snapshot = x; defer record(out, snapshot); x.x = 9; x.d[1] = 9; }
 fn main(): i32 {
     var a = make(1);
     var b = a;
@@ -45609,7 +45546,7 @@ fn main(): i32 {
         executable = source.parent / ("program.exe" if os.name == "nt" else "program")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
         self.assertEqual(result.returncode, 0, self.envelope(result))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records, "the lowering assertion must inspect a generated artifact")
         return [slot_ir(path.parent) for path in records]
@@ -45740,7 +45677,7 @@ fn opt(on: bool): Big? { if (on) { return Big { x: 5, y: 6, z: 7, w: 0, v: 0 }; 
 fn small(on: bool): Pair? { if (on) { return Pair { a: 3, b: 4 }; } return null; }
 fn pick(o: Holder?, i: usize): u8 { if let h = o { return h.d[i]; } return 0; }
 fn record(out: &mut i64, b: Big) { *out = b.x * 10 + b.z; }
-fn deferred(out: &mut i64) { var b = Big { x: 1, y: 2, z: 3, w: 0, v: 0 }; defer record(out, b); b.x = 9; }
+fn deferred(out: &mut i64) { var b = Big { x: 1, y: 2, z: 3, w: 0, v: 0 }; let snapshot = b; defer record(out, snapshot); b.x = 9; }
 fn ignored(out: &mut i64) { defer grow(Big { x: 1, y: 1, z: 1, w: 0, v: 0 }, 1); *out = 5; }
 fn step(var b: Big): Big { b.x = b.x + 1; b.v = b.x * 2; return b; }
 fn idv(b: Big): Big { return b; }
@@ -46388,7 +46325,14 @@ fn main(): i32 {
                     self.assertEqual(len(large), len(set(large)), large)
             body = function_body(ir, "crux_fn_main$dereferenced")
             self.assertNotRegex(body, r"alloca %crux_user_main\.Big\b")
-            self.assertRegex(ir, r"%defer0\.result = alloca %crux_user_main\.Big\b")
+            # Lazy defer lowers the body at each exit. Verify the actual sret destination
+            # on all paths, independent of the scratch slot's generated name.
+            deferred = function_body(ir, "crux_fn_main$deferred")
+            slot, = re.findall(r"(%[\w.$]+) = alloca %crux_user_main\.Big\b", deferred)
+            destinations = re.findall(
+                r"call void @crux_fn_main\$make\(ptr [^,]*sret\(%crux_user_main\.Big\)[^,]* "
+                r"(%[\w.$]+), i64 1\)", deferred)
+            self.assertEqual(destinations, [slot] * (len(sites) + 1))
 
     # Statement slots are reused only once their statement ends: two references into two receiver
     # temporaries stay distinct within one call (freeing them at scalar end would alias them), and
@@ -47207,7 +47151,7 @@ fn main(): i32 {
             result = self.invoke("build", source, "-o", executable, "--format", "json")
             self.assertEqual(result.returncode, 0, self.envelope(result))
             self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+            for path in COMPILER_CACHE.glob("*/metadata.json"):
                 metadata = json.loads(path.read_text())
                 if metadata["output"] == str(executable):
                     return next(m["public_interface_fingerprint"] for m in metadata["modules"]
@@ -48363,7 +48307,7 @@ fn main(): i32 {
         self.assertEqual(bb_res.returncode, 0, bb_res.stdout)
         slots = [
             path.parent
-            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(bb_exe)
         ]
         ir_text = "".join(slot_ir(slot) for slot in slots)
@@ -49674,7 +49618,7 @@ fn main(): i32 {
         res = self.invoke("build", src_civil, "-o", exe_civil, "--release", "--format", "json", "--emit-llvm")
         self.assertEqual(res.returncode, 0, self.envelope(res))
         records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text()).get("output") == str(exe_civil)
         ]
         self.assertTrue(records)
@@ -50415,7 +50359,7 @@ fn main(): i32 {
                 "\n"
                 "fn make_os(b: Slice<u8>): OsString {\n"
                 "    var v = ArrayList<u8>.new();\n"
-                "    collection::extend_from_slice(&mut v, b);\n"
+                "    v.extend_from_slice(b);\n"
                 "    return OsString.from_bytes(move v);\n"
                 "}\n"
                 "\n"
@@ -58124,7 +58068,7 @@ fn main(): i32 {
             r = self.invoke('build', source, '-o', output, '--format', 'json')
             self.assertEqual(r.returncode, 0, self.envelope(r))
             self.assertEqual(subprocess.run([str(output)]).returncode, 0)
-            for path in (WORK / '.crux/compiler/cache').glob('*/metadata.json'):
+            for path in COMPILER_CACHE.glob('*/metadata.json'):
                 d = json.loads(path.read_text())
                 if d['output'] == str(output):
                     return d
@@ -58396,7 +58340,7 @@ fn main(): i32 {
         self.assertEqual(ir_res.returncode, 0, self.envelope(ir_res))
         self.assertEqual(subprocess.run([str(ll_exe)]).returncode, 0)
         ll_text = ''
-        for path in (WORK / '.crux/compiler/cache').glob('*/metadata.json'):
+        for path in COMPILER_CACHE.glob('*/metadata.json'):
             d = json.loads(path.read_text())
             if d['output'] == str(ll_exe):
                 ll_text = slot_ir(path.parent)
@@ -61121,7 +61065,7 @@ fn main(): i32 {
                              env=checked_env)
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-        slots = [path.parent for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         self.assertEqual(len(slots), 1)
         ir = slot_ir(slots[0])
@@ -61808,7 +61752,7 @@ fn main(): i32 {
         ir_res = self.invoke("build", ir_src, "--emit-llvm", "-o", exe_out, "--format", "json", timeout=60)
         ir_data = self.envelope(ir_res)
         self.assertEqual(ir_res.returncode, 0, ir_data)
-        records = [p for p in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [p for p in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(p.read_text())["output"] == str(exe_out)]
         self.assertTrue(records, "expected metadata record for --emit-llvm output")
         ir_text = slot_ir(records[0].parent)
@@ -63174,13 +63118,13 @@ fn main(): i32 {
                 "fn FailMidWriter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {\n"
                 "    self.step += 1;\n"
                 "    if (self.step == 1 && bytes.len() > 3) {\n"
-                "        collection::extend_from_slice(&mut self.data, bytes[0..3]);\n"
+                "        self.data.extend_from_slice(bytes[0..3]);\n"
                 "        return ok(3);\n"
                 "    }\n"
                 "    if (self.step == 2) {\n"
                 "        return err(io::IoError { kind: .would_block, code: 0 });\n"
                 "    }\n"
-                "    collection::extend_from_slice(&mut self.data, bytes);\n"
+                "    self.data.extend_from_slice(bytes);\n"
                 "    return ok(bytes.len());\n"
                 "}\n"
                 "\n"
@@ -63265,8 +63209,8 @@ fn main(): i32 {
                 "    var tail_bw = ByteWriter.new();\n"
                 "    let copied = try io::copy(&mut sr2, &mut tail_bw);\n"
                 "    var rebuilt = ArrayList<u8>.new();\n"
-                "    collection::extend_from_slice(&mut rebuilt, &prefix);\n"
-                "    collection::extend_from_slice(&mut rebuilt, tail_bw.as_bytes());\n"
+                "    rebuilt.extend_from_slice(&prefix);\n"
+                "    rebuilt.extend_from_slice(tail_bw.as_bytes());\n"
                 "    if (copied + 4 != exp_b.len() as u64 || !rebuilt.as_slice().eq(exp_b)) {\n"
                 "        return ok(18);\n"
                 "    }\n"
@@ -64781,9 +64725,9 @@ fn main(): i32 {
             "    let mem_pool = try sql::Pool.sqlite_memory(mem_cfg);\n"
             "    {\n"
             "        var mc1 = try mem_pool.acquire();\n"
-            "        discard try mc1.exec_sv(\"CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL)\", &empty);\n"
+            "        discard try mc1.exec(\"CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL)\", &empty);\n"
             "        let kv_p: sql::SqlParam[2] = [sql::SqlParam.of_text(\"hits\"), sql::SqlParam.of_i64(7)];\n"
-            "        discard try mc1.exec_sv(\"INSERT INTO kv (k, v) VALUES (?, ?)\", &kv_p);\n"
+            "        discard try mc1.exec(\"INSERT INTO kv (k, v) VALUES (?, ?)\", &kv_p);\n"
             "    }\n"
             "    {\n"
             "        var mc2 = try mem_pool.acquire();\n"
@@ -64812,7 +64756,7 @@ fn main(): i32 {
             f"    let fpool = try sql::Pool.sqlite(\"{pool_str}\", p_cfg);\n"
             "    {\n"
             "        var init_c = try fpool.acquire();\n"
-            "        discard try init_c.exec_sv(\"CREATE TABLE work (id INTEGER PRIMARY KEY AUTOINCREMENT, worker INTEGER NOT NULL)\", &empty);\n"
+            "        discard try init_c.exec(\"CREATE TABLE work (id INTEGER PRIMARY KEY AUTOINCREMENT, worker INTEGER NOT NULL)\", &empty);\n"
             "    }\n"
             "    let wp1 = fpool.clone();\n"
             "    let wp2 = fpool.clone();\n"
@@ -64823,7 +64767,7 @@ fn main(): i32 {
             "                ok(c) => {\n"
             "                    var mc = move c;\n"
             "                    let wp: sql::SqlParam[1] = [sql::SqlParam.of_i64(1)];\n"
-            "                    match mc.exec_sv(\"INSERT INTO work (worker) VALUES (?)\", &wp) {\n"
+            "                    match mc.exec(\"INSERT INTO work (worker) VALUES (?)\", &wp) {\n"
             "                        ok(_) => {}, err(_) => { return 1; }\n"
             "                    }\n"
             "                },\n"
@@ -64840,7 +64784,7 @@ fn main(): i32 {
             "                ok(c) => {\n"
             "                    var mc = move c;\n"
             "                    let wp: sql::SqlParam[1] = [sql::SqlParam.of_i64(2)];\n"
-            "                    match mc.exec_sv(\"INSERT INTO work (worker) VALUES (?)\", &wp) {\n"
+            "                    match mc.exec(\"INSERT INTO work (worker) VALUES (?)\", &wp) {\n"
             "                        ok(_) => {}, err(_) => { return 1; }\n"
             "                    }\n"
             "                },\n"
@@ -64862,7 +64806,7 @@ fn main(): i32 {
             f"    let hpool = try sql::Pool.sqlite(\"{http_str}\", p_cfg);\n"
             "    {\n"
             "        var hc = try hpool.acquire();\n"
-            "        discard try hc.exec_sv(\"CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)\", &empty);\n"
+            "        discard try hc.exec(\"CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)\", &empty);\n"
             "    }\n"
             "    let route_pool = hpool.clone();\n"
             "    var srv = http::Server.new(fn [move route_pool](ex: &mut http::Exchange): http::Response {\n"
@@ -65007,8 +64951,8 @@ fn main(): i32 {
             "    let pool = try sql::Pool.sqlite(path, cfg);\n"
             "    {\n"
             "        var pc = try pool.acquire();\n"
-            "        discard try pc.exec_sv(\"BEGIN\", &empty);\n"
-            "        discard try pc.exec_sv(\"INSERT INTO t (v) VALUES (3)\", &empty);\n"
+            "        discard try pc.exec(\"BEGIN\", &empty);\n"
+            "        discard try pc.exec(\"INSERT INTO t (v) VALUES (3)\", &empty);\n"
             "        if (!pc.conn().in_transaction()) { return ok(10); }\n"
             "    }\n"
             "    {\n"
@@ -65050,8 +64994,8 @@ fn main(): i32 {
         # a rollback that fails (session killed server-side) marks the connection broken instead of
         # re-enabling autocommit (which would commit), and a pool discards the broken connection.
         conn_str = localdb_odbc_conn_str()
-        if conn_str is None:
-            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
+        available = conn_str is not None
+        conn_str = conn_str or ""  # Compile the same program even when execution is unavailable.
         EXE = ".exe" if os.name == "nt" else ""
         cs = conn_str.replace("\\", "\\\\").replace('"', '\\"')
         code = (
@@ -65158,6 +65102,8 @@ fn main(): i32 {
         exe = RUN / f"sql_localdb_tx{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
+        if not available:
+            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
@@ -66082,8 +66028,8 @@ fn main(): i32 {
         # column names and chunked reads (a surrogate pair split across the 4095-unit read
         # chunk); NVARCHAR equality binds as NVARCHAR; prepared handles are cached and reused.
         conn_str = localdb_odbc_conn_str()
-        if conn_str is None:
-            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
+        available = conn_str is not None
+        conn_str = conn_str or ""  # Compile the same program even when execution is unavailable.
         EXE = ".exe" if os.name == "nt" else ""
         cs = conn_str.replace("\\", "\\\\").replace('"', '\\"')
         code = (
@@ -66249,6 +66195,8 @@ fn main(): i32 {
         exe = RUN / f"sql_localdb_unicode{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
+        if not available:
+            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
@@ -66415,8 +66363,8 @@ fn main(): i32 {
         # R4 (sql-design-review M4): live LocalDB. SQLSTATE recorded, SQL Server native numbers
         # classified, a killed session reports connection_lost.
         conn_str = localdb_odbc_conn_str()
-        if conn_str is None:
-            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
+        available = conn_str is not None
+        conn_str = conn_str or ""  # Compile the same program even when execution is unavailable.
         EXE = ".exe" if os.name == "nt" else ""
         # Driver 17+ idle connection resiliency (ConnectRetryCount default 1) can silently
         # reconnect a killed idle session; turn it off so the kill is observable.
@@ -66510,6 +66458,8 @@ fn main(): i32 {
         exe = RUN / f"sql_localdb_errmodel{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
+        if not available:
+            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
@@ -67442,7 +67392,7 @@ fn main(): i32 {
             '    var pool = try sql::Pool.sqlite_memory(sql::PoolConfig.default());\n'
             '    {\n'
             '        var pc = try pool.acquire();\n'
-            '        discard try pc.exec_sv("CREATE TABLE q (a INTEGER)", &empty);\n'
+            '        discard try pc.exec("CREATE TABLE q (a INTEGER)", &empty);\n'
             '        let a: i64 = 5;\n'
             '        discard try pc.exec_args("INSERT INTO q VALUES (?)", &a);\n'
             '        if (try pc.conn().scalar<i64>("SELECT a FROM q", &empty) != 5) { return ok(15); }\n'
@@ -67997,7 +67947,7 @@ fn main(): i32 {
             '        discard try pc.conn().exec("CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY AUTOINCREMENT, v INTEGER)", &empty);\n'
             "        let p: sql::SqlParam[1] = [sql::SqlParam.of_i64(tid * 1000 + op)];\n"
             '        discard try pc.conn().exec("INSERT INTO t (v) VALUES (?)", &p);\n'
-            '        let rows = try pc.query_rows_sv("SELECT count(*) FROM t WHERE v = ?", &p);\n'
+            '        let rows = try pc.query_rows("SELECT count(*) FROM t WHERE v = ?", &p);\n'
             "        match rows[0].get_at(0) {\n"
             "            .i64_val { v } => { sum += *v; },\n"
             "            _ => { return ok(-1); },\n"
@@ -68239,7 +68189,7 @@ fn main(): i32 {
             "            var l = try p.acquire();\n"
             "            if (p.metrics().total_evicted < 1) { return ok(16); }\n"
             "            let empty: sql::SqlParam[0] = [];\n"
-            '            match l.query_rows_sv("SELECT dead", &empty) {\n'
+            '            match l.query_rows("SELECT dead", &empty) {\n'
             "                ok(_) => { return ok(17); },\n"
             "                err(e) => {\n"
             "                    if (!e.is_connection_lost()) { return ok(18); }\n"
@@ -68435,7 +68385,7 @@ fn main(): i32 {
             "    {\n"
             "        let pool = try sql::Pool.sqlite_memory(sql::PoolConfig.default());\n"
             "        var lease = try pool.acquire();\n"
-            '        discard try lease.exec_sv("CREATE TABLE p (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)", &empty);\n'
+            '        discard try lease.exec("CREATE TABLE p (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)", &empty);\n'
             '        let p1 = "p1";\n'
             "        let p_two: i64 = 2;\n"
             "        let p_three: i64 = 3;\n"
@@ -68501,8 +68451,8 @@ fn main(): i32 {
         # Rows.next_ref() refills one row buffer per cursor. Each row must still see its own
         # values, names and NULLs; owned rows from query_rows keep per-column names.
         conn_str = localdb_odbc_conn_str()
-        if conn_str is None:
-            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
+        available = conn_str is not None
+        conn_str = conn_str or ""  # Compile the same program even when execution is unavailable.
         EXE = ".exe" if os.name == "nt" else ""
         cs = conn_str.replace("\\", "\\\\").replace('"', '\\"')
         code = (
@@ -68600,6 +68550,8 @@ fn main(): i32 {
         exe = RUN / f"sql_odbc_rowref{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
+        if not available:
+            self.skipTest("needs Windows + SQL Server LocalDB + an ODBC Driver 17/18 for SQL Server")
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
@@ -69663,6 +69615,37 @@ struct Op { pending: Result<i32, i32>; }
 fn abandon<T>(p: T*) { unsafe { let gone = p.read(); } }
 fn main() { let release: fn(Op*) = abandon<Op>; }
 """, "E0301")
+
+    def test_sql_live_fixture_builds(self):
+        # Independent of backend availability. Use the same package adapters and
+        # local module graph as the live tests, including the mixed-driver fixtures.
+        fixtures = {
+            "sql_async/sql_async_pg_mysql": ("sql_wire",),
+            "sql_conformance/conformance": ("sql_sqlite", "sql_odbc", "sql_wire"),
+            "sql_conformance/diff": ("sql_odbc", "sql_wire"),
+            "sql_wire/batch_live": ("sql_sqlite", "sql_wire"),
+            "sql_wire/bulk_notify_live": ("sql_sqlite", "sql_wire"),
+        }
+        for name in ("async_tds_live", "tds_live", "t3_mysql_batch_live", "mysql_live_auth",
+                     "mysql_compress_live", "pg_auth_tls_live", "pg_driver_live", "t3_pg_arrays_ranges"):
+            fixtures[f"sql_wire/{name}"] = ("sql_wire",)
+        for name, deps in fixtures.items():
+            with self.subTest(fixture=name):
+                source = self.pkg_file_fixture(ROOT / "tests/fixtures" / f"{name}.agni", deps=deps)
+                exe = source.parent / ("fixture.exe" if os.name == "nt" else "fixture")
+                r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
+                self.assertEqual(r.returncode, 0, self.envelope(r))
+
+    def test_package_benchmark_builds(self):
+        if package_plan.find_packages_root() is None:
+            self.skipTest("agni-packages sibling not present")
+        for name in package_plan.BENCHMARKS:
+            with self.subTest(benchmark=name):
+                source = ROOT / "benchmarks" / name
+                exe = RUN / (source.stem + (".exe" if os.name == "nt" else ""))
+                plan = package_plan.benchmark_plan(source, exe)
+                r = self.invoke("build", source, "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
+                self.assertEqual(r.returncode, 0, self.envelope(r))
 
     def test_std_sql_async_pg_mysql(self):
         # Milestones A3 + M2.3: Async PostgreSQL + Async MySQL drivers, TLS/auth, prepared/LRU/cursors,
@@ -71381,21 +71364,21 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                     self.assertIn(expected_code, [d["code"] for d in data["diagnostics"]], (body, data))
 
     def test_module_fn_eq_is_no_backed_enum_static_eq(self):
-        # A module function named eq (`slice::eq(a, b)`, args no hint types) stays an ordinary
-        # call; only `Type.eq(&a, &b)` on a backed enum (local or imported) is the built-in
-        # static eq. Old: E0100 unknown type 'slice' (the alias resolved as a type).
-        program = (
-            "module main;\n"
-            "import std::slice;\n"
-            "enum Op: u8 { a = 1, b = 2 }\n"
-            "fn main(): i32 {\n"
-            "    if (b\"ab\".eq(b\"ac\") || !b\"ab\".eq(b\"ab\")) { return 1; }\n"
-            "    if (!Op.eq(&Op.a, &Op.a) || Op.eq(&Op.a, &Op.b)) { return 2; }\n"
-            "    return 42;\n"
-            "}\n"
-        )
-        self.accept(program)
-        self.native(program, 42)
+        # A module function named eq stays an ordinary call. Only Type.eq on
+        # a backed enum is the built-in static equality operator.
+        self.import_program({
+            "values.agni": "module values; pub fn eq(a: i32, b: i32): bool { return a == b; }",
+            "main.agni": """
+                module main;
+                import values;
+                enum Op: u8 { a = 1, b = 2 }
+                fn main(): i32 {
+                    if (values::eq(1, 2) || !values::eq(1, 1)) { return 1; }
+                    if (!Op.eq(&Op.a, &Op.a) || Op.eq(&Op.a, &Op.b)) { return 2; }
+                    return 42;
+                }
+            """,
+        })
 
     def test_meta_methods_reflection(self):
         helper_src = (
@@ -72869,7 +72852,7 @@ fn main(): i32 {
         exe = RUN / ("http_no_ws" + (".exe" if os.name == "nt" else ""))
         r = self.invoke("build", src, "-o", exe, "--format", "json", "--emit-llvm", timeout=90)
         self.assertEqual(r.returncode, 0, self.envelope(r))
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(exe)]
         self.assertTrue(records, "expected cache metadata for emitted LLVM IR")
         ir = "".join(slot_ir(path.parent) for path in records)
@@ -85539,7 +85522,7 @@ fn main(): i32 {
         res_ir = self.invoke("build", pure_style, "-o", pure_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_ir.returncode, 0, self.envelope(res_ir))
         records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(pure_exe)
         ]
         self.assertTrue(records, "expected emitted LLVM IR slot for pure_term_style")
@@ -86395,7 +86378,7 @@ fn main(): i32 {
         self.assertEqual(res.returncode, 0, self.envelope(res))
         notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
         self.assertFalse(notices.exists(), f"std::math::big must not link vendor libs: {notices}")
-        records = [path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(exe)]
         self.assertTrue(records)
         ir_text = "".join(slot_ir(path.parent) for path in records)
@@ -87258,7 +87241,7 @@ fn main(): i32 {
         res_ir = self.invoke("build", pure_metric, "-o", pure_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_ir.returncode, 0, self.envelope(res_ir))
         records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(pure_exe)
         ]
         self.assertTrue(records, "expected emitted LLVM IR slot for pure_diag_metric")
@@ -87936,7 +87919,7 @@ fn main(): i32 {
         res_plain = self.invoke("build", plain_prog, "-o", plain_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_plain.returncode, 0, self.envelope(res_plain))
         plain_records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(plain_exe)
         ]
         self.assertTrue(plain_records, "expected emitted LLVM IR slot for plain_no_x509")
@@ -87962,7 +87945,7 @@ fn main(): i32 {
         res_crypto = self.invoke("build", crypto_prog, "-o", crypto_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_crypto.returncode, 0, self.envelope(res_crypto))
         crypto_records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(crypto_exe)
         ]
         self.assertTrue(crypto_records, "expected emitted LLVM IR slot for crypto_no_x509")
@@ -88901,7 +88884,7 @@ fn main(): i32 {
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".agni/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_dns")
@@ -90029,7 +90012,7 @@ fn main(): i32 {
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json", timeout=60)
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".agni/compiler/cache").glob("*/metadata.json")
+            path for path in COMPILER_CACHE.glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_smtp")
@@ -90083,7 +90066,7 @@ fn main(): i32 {
                 ]
                 self.assertEqual(smtp_diags, [], smtp_diags)
 
-        pkgs_root = _find_packages_root()
+        pkgs_root = package_plan.find_packages_root()
         if pkgs_root is None:
             self.skipTest("agni-packages sibling not present")
         smtp_pkg = pkgs_root / "smtp"
