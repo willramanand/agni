@@ -496,24 +496,6 @@ fn start_prepare_prefixed_sync(bx: &AsyncConnBox, prefix: StringView, suffix: St
     return start_prepare_sync(bx, sql.view());
 }
 
-async fn prepare_id_raw(conn: AtomicShared<AsyncConnBox>, sql: StringView): u32 fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_prepare_sync(conn.get(), sql);
-    return await (ConnPrepareOp { conn: move conn, done: false });
-}
-
-async fn exec_prefixed_sv_wire(
-    conn: AtomicShared<AsyncConnBox>,
-    prefix: StringView,
-    suffix: StringView
-): u64 fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_prepare_prefixed_sync(conn.get(), prefix, suffix);
-    let stmt_id = try await (ConnPrepareOp { conn: conn.clone(), done: false });
-    let res = await exec_stmt_id_sv(conn.clone(), stmt_id);
-    return finish_exec_stmt_sql(move conn, stmt_id, move res);
-}
-
 async fn exec_prefixed_owned(
     conn: AtomicShared<AsyncConnBox>,
     prefix: String,
@@ -549,35 +531,10 @@ fn start_exec_stmt_params(bx: &AsyncConnBox, stmt_id: u32, params: Slice<SqlPara
     return start_exec_stmt_with(bx, stmt_id, &wa);
 }
 
-fn start_exec_stmt_encode(bx: &AsyncConnBox, stmt_id: u32, args: Slice<&SqlEncode>) fails SqlError {
-    let wa = WireArgs.args { a: args };
-    return start_exec_stmt_with(bx, stmt_id, &wa);
-}
-
 fn start_exec_stmt_sv(bx: &AsyncConnBox, stmt_id: u32) fails SqlError {
     let empty: SqlParam[0] = [];
     let wa = WireArgs.params { p: empty[..] };
     return start_exec_stmt_with(bx, stmt_id, &wa);
-}
-
-async fn exec_stmt_id_params(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_exec_stmt_params(conn.get(), stmt_id, params);
-    return await (ConnExecOp { conn: move conn, done: false });
-}
-
-async fn exec_stmt_id_encode(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    args: Slice<&SqlEncode>
-): u64 fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_exec_stmt_encode(conn.get(), stmt_id, args);
-    return await (ConnExecOp { conn: move conn, done: false });
 }
 
 async fn exec_stmt_id_sv(conn: AtomicShared<AsyncConnBox>, stmt_id: u32): u64 fails SqlError {
@@ -623,22 +580,6 @@ fn start_open_cursor_params(
     params: Slice<SqlParam>
 ) fails SqlError {
     let wa = WireArgs.params { p: params };
-    return start_open_cursor_with(bx, stmt_id, owns_stmt, &wa);
-}
-
-fn start_open_cursor_encode(
-    bx: &AsyncConnBox,
-    stmt_id: u32,
-    owns_stmt: bool,
-    args: Slice<&SqlEncode>
-) fails SqlError {
-    let wa = WireArgs.args { a: args };
-    return start_open_cursor_with(bx, stmt_id, owns_stmt, &wa);
-}
-
-fn start_open_cursor_sv(bx: &AsyncConnBox, stmt_id: u32, owns_stmt: bool) fails SqlError {
-    let empty: SqlParam[0] = [];
-    let wa = WireArgs.params { p: empty[..] };
     return start_open_cursor_with(bx, stmt_id, owns_stmt, &wa);
 }
 
@@ -694,38 +635,6 @@ async fn finish_open_cursor(
     );
 }
 
-async fn open_cursor_params_raw(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    owns_stmt: bool,
-    params: Slice<SqlParam>
-): AsyncRows fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_open_cursor_params(conn.get(), stmt_id, owns_stmt, params);
-    return await finish_open_cursor(move conn, stmt_id, owns_stmt);
-}
-
-async fn open_cursor_encode_raw(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    owns_stmt: bool,
-    args: Slice<&SqlEncode>
-): AsyncRows fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_open_cursor_encode(conn.get(), stmt_id, owns_stmt, args);
-    return await finish_open_cursor(move conn, stmt_id, owns_stmt);
-}
-
-async fn open_cursor_sv_raw(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    owns_stmt: bool
-): AsyncRows fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    try start_open_cursor_sv(conn.get(), stmt_id, owns_stmt);
-    return await finish_open_cursor(move conn, stmt_id, owns_stmt);
-}
-
 fn finish_exec_stmt_sql(
     conn: AtomicShared<AsyncConnBox>,
     stmt_id: u32,
@@ -743,66 +652,6 @@ fn close_stmt_on_open_err(conn: &AtomicShared<AsyncConnBox>, stmt_id: u32) {
     let bx = conn.get();
     var g = bx.inner.lock();
     g.get_mut().wire.driver().close_stmt(stmt_id);
-}
-
-async fn exec_sql_params(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    let res = await exec_stmt_id_params(conn.clone(), stmt_id, params);
-    return finish_exec_stmt_sql(move conn, stmt_id, move res);
-}
-
-async fn exec_sql_encode(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    args: Slice<&SqlEncode>
-): u64 fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    let res = await exec_stmt_id_encode(conn.clone(), stmt_id, args);
-    return finish_exec_stmt_sql(move conn, stmt_id, move res);
-}
-
-async fn open_cursor_sql_params(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): AsyncRows fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    match await open_cursor_params_raw(conn.clone(), stmt_id, true, params) {
-        ok(r) => {
-            return ok(r);
-        },
-        err(e) => {
-            close_stmt_on_open_err(&conn, stmt_id);
-            return err(e);
-        },
-    }
-}
-
-async fn open_cursor_sql_encode(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    args: Slice<&SqlEncode>
-): AsyncRows fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    match await open_cursor_encode_raw(conn.clone(), stmt_id, true, args) {
-        ok(r) => {
-            return ok(r);
-        },
-        err(e) => {
-            close_stmt_on_open_err(&conn, stmt_id);
-            return err(e);
-        },
-    }
-}
-
-async fn exec_sv_wire(conn: AtomicShared<AsyncConnBox>, sql: StringView): u64 fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    let res = await exec_stmt_id_sv(conn.clone(), stmt_id);
-    return finish_exec_stmt_sql(move conn, stmt_id, move res);
 }
 
 async fn collect_rows_and_close(var rows: AsyncRows): ArrayList<Row> fails SqlError {
@@ -848,30 +697,6 @@ async fn collect_rows_and_close(var rows: AsyncRows): ArrayList<Row> fails SqlEr
     return ok(out);
 }
 
-@task::no_share
-async fn query_rows_sv_wire(conn: AtomicShared<AsyncConnBox>, sql: StringView): ArrayList<Row> fails SqlError {
-    let stmt_id = try await prepare_id_raw(conn.clone(), sql);
-    var rows_opt: AsyncRows? = null;
-    var open_err: SqlError? = null;
-    match await open_cursor_sv_raw(conn.clone(), stmt_id, true) {
-        ok(r) => {
-            rows_opt = move r;
-        },
-        err(e) => {
-            open_err = move e;
-        },
-    }
-    if let e = move open_err {
-        close_stmt_on_open_err(&conn, stmt_id);
-        return err(e);
-    }
-    if let rows = move rows_opt {
-        return await collect_rows_and_close(move rows);
-    }
-    assert(false, "query_rows_sv_wire unreachable");
-    while (true) {}
-}
-
 fn materialize_reader_row(rd: &ColReader, header: &RowHeader): Row fails SqlError {
     var row = Row.with_header(header);
     let n = header.len();
@@ -883,70 +708,6 @@ fn materialize_reader_row(rd: &ColReader, header: &RowHeader): Row fails SqlErro
         i += 1;
     }
     return ok(row);
-}
-
-@task::no_share
-async fn query_rows_params(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): ArrayList<Row> fails SqlError {
-    let rows = try await open_cursor_sql_params(move conn, sql, params);
-    return await collect_rows_and_close(move rows);
-}
-
-async fn query_typed_params<T: meta::Record + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): ArrayList<T> fails SqlError {
-    let rows = try await open_cursor_sql_params(move conn, sql, params);
-    return await collect_typed_and_close<T>(move rows);
-}
-
-async fn query_typed_encode<T: meta::Record + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    args: Slice<&SqlEncode>
-): ArrayList<T> fails SqlError {
-    let rows = try await open_cursor_sql_encode(move conn, sql, args);
-    return await collect_typed_and_close<T>(move rows);
-}
-
-async fn query_one_typed_params<T: meta::Record + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): T fails SqlError {
-    let rows = try await open_cursor_sql_params(move conn, sql, params);
-    return await single_typed_and_close<T>(move rows);
-}
-
-async fn query_one_typed_encode<T: meta::Record + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    args: Slice<&SqlEncode>
-): T fails SqlError {
-    let rows = try await open_cursor_sql_encode(move conn, sql, args);
-    return await single_typed_and_close<T>(move rows);
-}
-
-async fn scalar_opt_params<T: SqlDecode + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    params: Slice<SqlParam>
-): T? fails SqlError {
-    let rows = try await open_cursor_sql_params(move conn, sql, params);
-    return await scalar_opt_and_close<T>(move rows);
-}
-
-async fn scalar_opt_encode<T: SqlDecode + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: StringView,
-    args: Slice<&SqlEncode>
-): T? fails SqlError {
-    let rows = try await open_cursor_sql_encode(move conn, sql, args);
-    return await scalar_opt_and_close<T>(move rows);
 }
 
 async fn unit_begin_default_async(conn: AtomicShared<AsyncConnBox>) fails SqlError {
@@ -1275,43 +1036,6 @@ async fn prepare_owned_id(conn: AtomicShared<AsyncConnBox>, sql: String): u32 fa
     try await ensure_ready_async(conn.clone());
     try start_prepare_sync(conn.get(), sql.view());
     return await (ConnPrepareOp { conn: move conn, done: false });
-}
-
-async fn open_cursor_sv_sql_owned(conn: AtomicShared<AsyncConnBox>, sql: String): AsyncRows fails SqlError {
-    let stmt_id = try await prepare_owned_id(conn.clone(), move sql);
-    match await open_cursor_sv_raw(conn.clone(), stmt_id, true) {
-        ok(r) => {
-            return ok(r);
-        },
-        err(e) => {
-            close_stmt_on_open_err(&conn, stmt_id);
-            return err(e);
-        },
-    }
-}
-
-async fn exec_sv_owned(conn: AtomicShared<AsyncConnBox>, sql: String): u64 fails SqlError {
-    let stmt_id = try await prepare_owned_id(conn.clone(), move sql);
-    let res = await exec_stmt_id_sv(conn.clone(), stmt_id);
-    return finish_exec_stmt_sql(move conn, stmt_id, move res);
-}
-
-@task::no_share
-async fn query_rows_sv_owned(conn: AtomicShared<AsyncConnBox>, sql: String): ArrayList<Row> fails SqlError {
-    let rows = try await open_cursor_sv_sql_owned(move conn, move sql);
-    return await collect_rows_and_close(move rows);
-}
-
-@task::no_share
-async fn scalar_sv_owned<T: SqlDecode + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    sql: String
-): T fails SqlError {
-    let rows = try await open_cursor_sv_sql_owned(move conn, move sql);
-    if let v = try await scalar_opt_and_close<T>(move rows) {
-        return ok(v);
-    }
-    return err(SqlError.of(.not_found));
 }
 
 async fn prepare_owned(conn: AtomicShared<AsyncConnBox>, sql: String): AsyncStatement fails SqlError {
@@ -2249,19 +1973,6 @@ async fn stmt_query_rows_owned(
         false,
         move params_res
     );
-    return await collect_rows_and_close(move rows);
-}
-
-@task::no_share
-async fn stmt_query_rows_sv_owned(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    is_open: bool
-): ArrayList<Row> fails SqlError {
-    if (!is_open || stmt_id == 0) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
-    }
-    let rows = try await open_cursor_sv_raw(move conn, stmt_id, false);
     return await collect_rows_and_close(move rows);
 }
 
@@ -3461,19 +3172,6 @@ async fn tx_query_rows_owned(
     let plist = try move params_res;
     let conn = try tx_active_conn(&tx);
     let r = await query_rows_owned_params(move conn, move sql, ok(move plist));
-    return tx_record_err<ArrayList<Row>>(&tx, move r);
-}
-
-@task::no_share
-async fn tx_query_rows_sv_owned(tx: AtomicShared<Mutex<AsyncTxState>>, sql: String): ArrayList<Row> fails SqlError {
-    let conn = try tx_active_conn(&tx);
-    let rows = match await open_cursor_sv_sql_owned(move conn, move sql) {
-        ok(c) => move c,
-        err(e) => {
-            return tx_record_err<ArrayList<Row>>(&tx, err(move e));
-        },
-    };
-    let r = await collect_rows_and_close(move rows);
     return tx_record_err<ArrayList<Row>>(&tx, move r);
 }
 

@@ -385,7 +385,7 @@ fn main(): i32 {
         let s_any = Any.new(String.from("agni-any"));
         let s_got = (move s_any).downcast<String>();
         if let s = move s_got {
-            if (s.len() != 9) {
+            if (s.len() != 8) {
                 return 24;
             }
         } else {

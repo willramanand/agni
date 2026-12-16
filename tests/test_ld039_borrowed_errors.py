@@ -378,9 +378,8 @@ fn main(): i32 { return 0; }
             ("E0901",),
         )
 
-        # 2. `gen fn` (`Iterator.next` takes `&mut self`) holding frame-local `Result<i32, RefErr>`
-        # across `yield` keeps frame-loan rejection (`E0209`), whereas L10.5 lifts `E0209` for
-        # pinned `@task::local async fn` frames (covered in positive controls below).
+        # 2. Retired `gen fn` frame check fails cleanly with E0901, while L10.5 keeps
+        # pinned `@task::local async fn` frames working (covered in positive controls below).
         self.check_reject(
             "gen_frame_borrowed_result_across_yield",
             COMMON_HEADER
@@ -400,7 +399,7 @@ gen fn bad(): i32 {
 }
 fn main(): i32 { return 0; }
 """,
-            ("E0209",),
+            ("E0901",),
         )
 
         # 3. Default Send/Share `async fn` holding `!Transfer`/`!Share` borrowed error (`&Cell<i32>`) across `await` -> E0865 / E0209.

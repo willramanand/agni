@@ -45,8 +45,8 @@ Four rules make this mental model click:
   self-referential futures force callers to wrap pointers in `Pin<Box<F>>` / `pin!` and use macros
   (`pin-project`) to access fields. In Crux, pinning is a *compile-time flow fact* tracked by the
   borrow checker: `Operation.poll(pin self: &mut Self, ...)` and `LocalExecutor.spawn_in(pin slot)`
-  pin the caller's place in situ with zero wrapper types and zero `unsafe`, while `gen fn`
-  (`Iterator.next(&mut self)`) stays unpinned (`E0209`) so iterators can always move freely.
+  pin the caller's place in situ with zero wrapper types and zero `unsafe`, while `std::iter::Iterator`
+  (`Iterator.next(&mut self)`) stays unpinned so iterators can always move freely.
 - **No hidden heap allocation.** C#, Kotlin, and JavaScript allocate every async frame on the heap;
   Go allocates dynamic goroutine stacks. Crux keeps every `async fn` inline by default so game
   engines and network servers can run frame loops with flat zero-allocation counts (`LocalExecutor` +
@@ -66,7 +66,7 @@ Four rules make this mental model click:
 |---|---|---|---|---|
 | Frame allocation | heap by default (HALO opt) | inline `Future` (user boxes) | growable heap stack | inline `Operation` (`erased::boxed` opt-in) |
 | Self-referential borrows | manual frame lifetime | `Pin<&mut Self>` + `Unpin` | safe (stack copies/GCs) | flow-based `pin self` (`E0211`, no `Pin` type) |
-| Generators vs async | `co_yield` / `co_await` | unstable `gen` / `Future` | channels / iterators | `gen fn` (`&mut self`, `E0209`) vs `async fn` (`pin self`) |
+| Streaming / iterators | `co_yield` / `co_await` | unstable `gen` / `Future` | channels / iterators | `std::iter::Iterator` (`&mut self`) vs `async fn` (`pin self`) |
 | Cancellation | destroy `coroutine_handle` | drop `Future` (sync `Drop`) | `context.Context` (manual) | drop `Operation` (linear rollback `E0208`) + `defer await` + `CancelScope` / `Context` |
 | Lock across suspend | UB / deadlock | `Send` error on `MutexGuard` | allowed (blocks M:N thread) | compile error `@task::not_across_await` (`E0923`) |
 | Thread safety check | none | `Send` + `Sync` across `.await` | runtime race detector | `Transfer` + `Share` across `await` (`E0865`) |
@@ -128,7 +128,7 @@ Cancellation is an error exit for [linear values](07-cleanup.md#linear-types-cle
 An unpolled operation already owns its by-value arguments. At each suspension it
 also owns any initialized locals and its pending child. Every live linear value
 needs a synchronous rollback destructor (E0208). This rule also applies to local
-operations and to generators before the first `next` and after each `yield`.
+operations.
 
 For example, `take(move ticket, await one())` suspends before `take` receives
 the ticket. If rollback is impossible, finish the ticket in a separate statement
@@ -137,7 +137,7 @@ takes the ticket by value also requires rollback because the caller can drop
 the operation immediately.
 
 An operation can acquire a linear value inside its body even when the caller
-passes no arguments. Every generated operation and generator therefore reserves
+passes no arguments. Every generated operation therefore reserves
 its cleanup, including one with a trivial body. You can move it into a container
 that drops its contents. You cannot pass it or that container to
 `memory::forget` (E0102) or safely write it to `Uninit` (E0830).
@@ -518,18 +518,6 @@ fn main(): i32 { return task::block_on(answer(true)); }
 
 ### Function signatures and recursion
 
-**Not yet (E0901)** A `gen fn` cannot declare a type parameter.
-
-```crux expect-error=E0901
-module manual::generator_param;
-
-import std::task;
-
-gen fn values<T>(x: T): u32 { yield 1; }
-
-fn main() {}
-```
-
 **Supported since L10.10:** `async fn main()` may be the entry point (returning `void`, `i32`, `u8`, `() fails E`, or `i32 fails E` without an explicit `import std::task;`).
 
 ```crux
@@ -785,32 +773,38 @@ fn main(): i32 {
 }
 ```
 
-## Generators: `gen fn` and `yield`
+## Streaming values: `std::iter::Iterator`
 
-A `gen fn` is the same state machine without a waker: calling it returns a
-`std::iter::Iterator` whose `next()` runs the body to the next `yield v;` and returns `v`.
-When the body ends, `next()` returns `null`, and keeps returning `null` if asked again, so a
-`for` loop takes a generator directly. Locals live in the generator between yields; dropping a
-half-consumed generator drops the ones still live.
+For synchronous lazy sequences, implement `std::iter::Iterator` (`next(self: &mut Self): Self.Item?`)
+directly on a struct (experimental `gen fn` / `yield` syntax was removed as `E0901`). State lives
+in explicit struct fields, `next()` takes `&mut self` (so iterators stay unpinned and movable),
+and `for (n in iter)` loops until `next()` returns `null`:
 
-```crux
-module manual::generators;
+```crux run expect-exit=0
+module manual::iterators;
 import std::iter;
 
-gen fn countdown(from: u32): u32 {
-    var n = from;
-    while (n > 0) {
-        yield n;
-        n = n - 1;
+struct Countdown impl iter::Iterator {
+    n: u32;
+}
+
+type Countdown.Item = u32;
+
+fn Countdown.next(self: &mut Self): u32? {
+    if (self.n == 0) {
+        return null;
     }
+    let current = self.n;
+    self.n -= 1;
+    return current;
 }
 
 fn main(): i32 {
     var total: u32 = 0;
-    for (n in countdown(4)) {
-        total = total + n;
+    for (n in Countdown { n: 4 }) {
+        total += n;
     }
-    var steps = countdown(2);
+    var steps = Countdown { n: 2 };
     discard steps.next();
     if (total != 10) {
         return 1;
@@ -819,24 +813,10 @@ fn main(): i32 {
 }
 ```
 
-A `gen fn` names the type it yields (`gen fn f(): T`) and ends with a plain `return;` or by
-falling off its body. `yield` is a statement only inside a `gen fn`; elsewhere it is an ordinary
-name. Because `Iterator.next` takes `&mut self` rather than `pin self`, a generator's own frame
-may move between `yield`s, so holding a borrow into a `gen fn`'s own frame across `yield` remains `E0209`. A `gen fn` cannot `await` (E0920): async generators come later.
-
-```crux expect-error=E0209
-module manual::gen_frame_borrow;
-import std::iter;
-
-gen fn bad(): i32 {
-    var x = 1;
-    let r = &x;
-    yield 1;
-    yield *r;
-}
-
-fn main() {}
-```
+Unlike an `async fn` operation (whose `Operation.poll` takes `pin self`), an `Iterator` can be
+moved freely between `next()` calls because `next` takes an ordinary unpinned `&mut self`.
+Therefore an `Iterator` holds values or external borrows (`ref struct`) rather than borrows into
+its own struct fields.
 
 ## Counter-intuitive behavior and watch-outs
 
@@ -870,11 +850,10 @@ fn main() {}
    its frame state is finished and locals have been moved or dropped. Never poll an `Operation`
    again after `Poll.ready` (`LocalExecutor` and `task::join`/`select` fuse this automatically).
 
-3. **Why `gen fn` still rejects frame borrows (`E0209`) while `async fn` allows them.**
-   `Operation.poll` takes `pin self`, locking the async frame's address after the first poll, whereas
-   `Iterator.next` takes an unpinned `&mut self`, so a `gen fn` iterator can be moved between
-   `yield` calls. Thus `var x = 1; let r = &x; yield 1;` in a `gen fn` is `E0209`, while the exact
-   same borrow across `await` in an `async fn` compiles and runs safely.
+3. **Why `Iterator.next` uses `&mut self` while `Operation.poll` uses `pin self`.**
+   `Operation.poll` takes `pin self`, locking an `async fn` frame's address after the first poll so
+   self-references (like a local buffer sliced across `await`) stay valid. `Iterator.next` takes an
+   unpinned `&mut self`, so an iterator can always move between `next()` calls.
 
 4. **Only `defer await expr;` (and `defer discard await expr;`) may suspend in `defer` (`E0901`).**
    Writing `defer log(await one());` or a multi-statement `defer { await one(); }` fails with

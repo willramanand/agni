@@ -166,7 +166,7 @@ class Smoke(unittest.TestCase):
 
     def test_generated_10k_case_opens_mid_dag_module_without_errors(self):
         result = self.run_bench("10k", samples=2, edits=2)
-        self.assertRegex(result["active"], r"^unit\d+\.agni$")
+        self.assertRegex(result["active"], r"^unit\d+\.(?:agni|cx)$")
         self.assertGreater(result["active_lines"], 100)
 
     def test_lease_is_renewed_before_each_later_case_and_yields_when_refused(self):

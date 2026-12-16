@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (`std::sys::vendor::nghttp2`).
 module = "std::sys::vendor::nghttp2"
-out = "stdlib/std/sys/vendor/nghttp2.cx"
+out = "stdlib/std/sys/vendor/nghttp2.agni"
 defines = [
   "NGHTTP2_STATICLIB",
   "NGHTTP2_NO_SSIZE_T",

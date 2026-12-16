@@ -2751,7 +2751,7 @@ class Generator {
                    table, "    };\n    // SAFETY: ", iface,
                    "'s vtable, every slot this object's thunk.\n    unsafe {\n        return "
                    "com::new_object<",
-                   iface, ", ", vtbl, ", T>(move value, vtbl);\n    }\n}\n");
+                   iface, ", ", vtbl, ", T>(move value, move vtbl);\n    }\n}\n");
         return out;
     }
 

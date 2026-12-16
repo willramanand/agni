@@ -59,7 +59,7 @@ Every dynamic collection in `std::collection` is built around three explicit con
 | make room | `reserve(n)`, `try_reserve(n)`, `shrink_to_fit()` |
 | take out | `pop(): T?`, `remove(i): T`, `swap_remove(i): T`, `truncate(n)`, `clear()` |
 | read / write | `list[i]`, `list[i] = v`, `&mut list[i]` (bounds-checked, `P0006`) |
-| views, bulk | `&list` / `list.as_slice()`, `&mut list` / `list.as_mut_slice()` (any `T`), `extend_from_slice(&mut list, view)` (`T: Copy`) |
+| views, bulk | `&list` / `list.as_slice()`, `&mut list` / `list.as_mut_slice()` (any `T`), `list.extend_from_slice(view)` (`T: Copy`) |
 | compare | `a == b`, `a != b` (`T: ops::Eq`) |
 
 The operations that grow the block come in pairs: the plain form stops the program when the allocator
@@ -129,7 +129,7 @@ fn main(): i32 {
   past the end stops the program (`P0009`).
 - `truncate(n)` drops every element from `n` on, first to last; `clear()` drops them all. Both keep
   the capacity; `shrink_to_fit()` then gives the unused part back (an empty list frees its block).
-- For `Copy` elements, `collection::extend_from_slice(&mut list, view)` appends a copy of a whole
+- For `Copy` elements, `list.extend_from_slice(view)` appends a copy of a whole
   view with one copy (`try_extend_from_slice` too). `a == b` compares two lists element by element
   when the element type is `ops::Eq` (a list of such lists too).
 - Sort through a mutable view. Use [iterators](11-arrays-views.md#loops-over-ranges-and-views)
@@ -138,13 +138,12 @@ fn main(): i32 {
 ```crux run expect-exit=42
 module arrays::edits;
 
-import std::collection;
 import std::collection::ArrayList;
 
 fn main(): i32 {
     var xs = ArrayList<i32>.new();
     let start: i32[4] = [1, 2, 4, 5];
-    collection::extend_from_slice(&mut xs, &start);
+    xs.extend_from_slice(&start);
     xs.insert(2, 3);
     let first = xs.remove(0);
     let moved = xs.swap_remove(0);
@@ -268,10 +267,9 @@ fn main(): i32 {
 }
 ```
 
-## Views, equality and the free functions
+## Views, equality and conditional bounds
 
-`list.as_slice()` / `list.as_mut_slice()` are methods for any `T`. `extend_from_slice` is a function
-in `std::collection`, not a method, because it needs more of `T` than the list itself does (`T: Copy`).
+`list.as_slice()`, `list.as_mut_slice()`, and `list.extend_from_slice(view)` (`T: Copy`) are methods on `ArrayList<T>`. Conditional bounds restrict `extend_from_slice` and equality to element types that satisfy the required bound (`Copy` or `ops::Eq`):
 Equality is a conditional conformance instead: `ArrayList<T: ops::Eq> impl ops::Eq;` says a list is
 `ops::Eq` exactly when its element is, so `a == b` works on `ArrayList<i32>` and on a list of lists,
 and an `ArrayList<P>` whose `P` has no `eq` is `E0414` where it is compared. Your own generic type

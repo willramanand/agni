@@ -661,12 +661,11 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
             return false;
         }
         if (f.public_symbol || f.closure || !f.generics.empty() || f.owner_generics != 0 ||
-            f.const_fn || f.async_function || f.generator || f.instance ||
-            inline_projection(f) != nullptr || f.inline_hint == "inline" ||
-            f.inline_hint == "always" || !f.destructor_target.empty() ||
-            f.conformance_statement.has_value() || !f.also_implements.empty() ||
-            f.conformance_qualifier.has_value() || f.panic_hook || f.test || f.bench ||
-            f.c_abi != Function::CAbi::None || !f.annotations.empty() ||
+            f.const_fn || f.async_function || f.instance || inline_projection(f) != nullptr ||
+            f.inline_hint == "inline" || f.inline_hint == "always" ||
+            !f.destructor_target.empty() || f.conformance_statement.has_value() ||
+            !f.also_implements.empty() || f.conformance_qualifier.has_value() || f.panic_hook ||
+            f.test || f.bench || f.c_abi != Function::CAbi::None || !f.annotations.empty() ||
             (f.body && contains_const_for(*f.body))) {
             return false;
         }
@@ -702,9 +701,9 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
         }
         const bool valid_span = body.start < body.end && body.end <= text.size();
         const bool maskable_plain = !f.closure && f.generics.empty() && f.owner_generics == 0 &&
-                                    !f.const_fn && !f.async_function && !f.generator &&
-                                    !f.instance && !inline_projection(f) &&
-                                    f.inline_hint != "inline" && f.inline_hint != "always" &&
+                                    !f.const_fn && !f.async_function && !f.instance &&
+                                    !inline_projection(f) && f.inline_hint != "inline" &&
+                                    f.inline_hint != "always" &&
                                     !(f.body && contains_const_for(*f.body));
         const bool maskable_generic = !f.closure && !f.const_fn && !f.instance &&
                                       (!f.generics.empty() || f.owner_generics != 0);

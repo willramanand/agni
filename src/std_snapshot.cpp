@@ -1288,9 +1288,6 @@ struct AstWriter {
         if (e.mutable_place) {
             flags |= (1u << 9);
         }
-        if (e.yield_value) {
-            flags |= (1u << 10);
-        }
         if (e.redundant_cast) {
             flags |= (1u << 11);
         }
@@ -1619,13 +1616,11 @@ struct AstWriter {
     // `as_poll`: `f` is the synthesized poll / next of the async fn being written (its
     // `async_body` is that fn, implied by where it is written).
     void write_function(const Function& f, bool as_poll = false) {
-        // G5.0: an `async fn` / `gen fn` carries its operation type (by name: it lives in
+        // G5.0: an `async fn` carries its operation type (by name: it lives in
         // `closure_environments`) and its poll inline; any other async wiring is unencodable.
         const bool wired = f.async_function && f.async_op && f.async_poll && !f.async_body;
         if (as_poll ? (!f.async_body || f.async_function || f.async_op || f.async_poll)
-                    : (f.async_function
-                           ? !wired
-                           : (f.generator || f.async_op || f.async_poll || f.async_body))) {
+                    : (f.async_function ? !wired : (f.async_op || f.async_poll || f.async_body))) {
             ok = false;
             return;
         }
@@ -1716,7 +1711,6 @@ struct AstWriter {
         set_bit(38, f.bench);
         set_bit(39, f.panic_hook);
         set_bit(40, f.async_function);
-        set_bit(41, f.generator);
         set_bit(42, f.infer_closure_result);
         w.varu(flags);
         w.u8(static_cast<uint8_t>(f.c_abi));
@@ -3429,7 +3423,6 @@ struct AstReader {
         e.borrow_carried = (flags & (1u << 7)) != 0;
         e.is_place = (flags & (1u << 8)) != 0;
         e.mutable_place = (flags & (1u << 9)) != 0;
-        e.yield_value = (flags & (1u << 10)) != 0;
         e.redundant_cast = (flags & (1u << 11)) != 0;
         e.union_member = (flags & (1u << 12)) != 0;
         e.terminates = (flags & (1u << 13)) != 0;
@@ -3937,10 +3930,9 @@ struct AstReader {
         f.bench = get_bit(38);
         f.panic_hook = get_bit(39);
         f.async_function = get_bit(40);
-        f.generator = get_bit(41);
         f.infer_closure_result = get_bit(42);
-        if ((f.generator && !f.async_function) || (as_poll && f.async_function)) {
-            r.fail(); // a `gen fn` is an async fn; a poll is not (no nested polls)
+        if ((as_poll && f.async_function) || get_bit(41)) {
+            r.fail(); // a poll is not an async fn; bit 41 (retired generator flag) is never emitted
             return;
         }
         const uint8_t cabi = r.u8();
@@ -4195,8 +4187,8 @@ struct AstReader {
             if (r.failed) {
                 return;
             }
-            // Lowering reads poll(self, cx) / a generator's next(self) by position.
-            if (poll->parameters.size() < (f.generator ? 1u : 2u)) {
+            // Lowering reads poll(self, cx) by position.
+            if (poll->parameters.size() < 2u) {
                 r.fail();
                 return;
             }
@@ -7054,8 +7046,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             if (f.summary_skipped || f.lazy_body.end != 0) {
                 return fail_snap("lazy_or_skipped_fn");
             }
-            if (f.async_body || (f.async_function != (f.async_op && f.async_poll)) ||
-                (f.generator && !f.async_function)) {
+            if (f.async_body || (f.async_function != (f.async_op && f.async_poll))) {
                 return refuse_async(f, "async fn with incomplete wiring");
             }
         }
@@ -7063,7 +7054,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             if (fp && (fp->summary_skipped || fp->lazy_body.end != 0)) {
                 return fail_snap("lazy_synth");
             }
-            if (fp && (fp->async_function || fp->generator)) {
+            if (fp && fp->async_function) {
                 return refuse_async(*fp, "synthesized async method");
             }
         }
@@ -7816,30 +7807,13 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 continue;
             }
             const std::string name = s->type.name.str();
-            const bool gen = s->async_fn->generator;
-            const std::string_view iface = gen ? "Iterator" : "Operation";
-            const std::string_view assoc = gen ? "Item" : "Output";
-            std::string conformance_key = name;
-            conformance_key += '|';
-            conformance_key += iface;
-            std::string assoc_key = conformance_key;
-            assoc_key += '.';
-            assoc_key += assoc;
+            const std::string conformance_key = name + "|Operation";
+            const std::string assoc_key = conformance_key + ".Output";
             if (!op_tables_written.contains(conformance_key)) {
-                std::string gap = name;
-                gap += " (conformance ";
-                gap += iface;
-                gap += ')';
-                gaps.push_back(std::move(gap));
+                gaps.push_back(name + " (conformance Operation)");
             }
             if (!op_tables_written.contains(assoc_key)) {
-                std::string gap = name;
-                gap += " (associated type ";
-                gap += iface;
-                gap += '.';
-                gap += assoc;
-                gap += ')';
-                gaps.push_back(std::move(gap));
+                gaps.push_back(name + " (associated type Operation.Output)");
             }
         }
         if (!gaps.empty()) {
@@ -8805,7 +8779,6 @@ void write_fn_decl_signature(BinWriter& w, AstWriter& aw, const Function& f) {
     set_bit(5, f.const_ready);
     set_bit(6, f.never_result);
     set_bit(7, f.async_function);
-    set_bit(8, f.generator);
     set_bit(9, f.default_body_template);
     set_bit(10, f.has_default_body);
     w.u8(static_cast<uint8_t>(f.c_abi));

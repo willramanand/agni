@@ -4,7 +4,7 @@
 
 > **Shipped (G5.1 + G3.5 + G3.6):** Async-native `std::http::server` over per-core `OsReactor` + `LocalExecutor` shards (`AsyncHandler`, `AsyncWebSocket`, `std::http::client::AsyncClient`), cancel-safe async reads preserving the write half for graceful WebSocket `Close(1001)` (G3.5), and transport-derived per-request `Request.scheme` / `Request.is_secure` (G3.6) are implemented.
 
-Owner: G5.1 (`agni-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6, G5.1). Builds directly on L10 / G5.A ([`async.md`](async.md), calls D1126-D1147) and supersedes the temporary hybrid compromises in [`http-perf.md`](http-perf.md) while keeping its zero-copy, coalesced-write, and sharded QUIC wins. Downstream consumer: `packages/weft` D14 (currently the sole framework consumer).
+Owner: G5.1 (`agni-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6, G5.1). Builds directly on L10 / G5.A ([`async.md`](async.md), calls D1126-D1147) and supersedes the temporary hybrid compromises in [`http-perf.md`](http-perf.md) while keeping its zero-copy, coalesced-write, and sharded QUIC wins. Downstream consumer: `packages/weft` D-14 (currently the sole framework consumer).
 
 ## 1. Non-negotiable invariants
 
@@ -281,7 +281,7 @@ Both clients drive the exact same sans-IO `std::http::core::{h1, h2, ws}` + `htt
 | Streaming body | `ClientResponse` `Read` | `ClientResponse` implementing `AsyncRead` (`await resp.bytes()` / `await resp.json<T>()`) |
 | Execution | `client.send(&ctx, req)` | `try await client.send(req)` (ambient `Cx`) |
 
-## 10. Migration impact on `packages/weft` (D14) & `packages/http3`
+## 10. Migration impact on `packages/weft` (D-14) & `packages/http3`
 
 `packages/weft` is the only consumer; breaking legacy server glue cleanly removes existing workarounds:
 
@@ -298,7 +298,7 @@ Both clients drive the exact same sans-IO `std::http::core::{h1, h2, ws}` + `htt
 2. **P2 — Shard loop + `AsyncHandler` + H1 plain/TLS**: Build `ShardCore` (`OsReactor` + `LocalExecutor` + `RequestOpSlab` + `blocking::Pool` + handoff monitor), async `Exchange` / `AsyncBodyReader` / `AsyncBodyWriter`, `Server`, and H1/TLS connection tasks. Run G3.5 `AsyncReadOp` cancel-safety tests.
 3. **P3 — H2 + WebSocket (`RFC 6455` + `RFC 8441`)**: Wire `H2Core` onto shard-local stream slots (delete `H2DuplexChannel` + `H2_MAX_WS_WORKERS`), ship `AsyncWebSocket` + `ex.upgrade_ws`, delete sync server transport & `RawReadAdapter`/`RawWriteAdapter`.
 4. **P4 — `AsyncClient` + HTTP/3 convergence**: Add `std::http::client::AsyncClient` sharing `core::{h1, h2, ws}`. Migrate `packages/http3` `serve_*` onto `std::http::server::AsyncHandler` + shard `LocalExecutor`/`OsReactor` (retiring custom `pump_once`).
-5. **P5 — `weft` D14 port & full test verification**: Port `weft`, flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`, port full `cairn` + `weft` suites on Linux & Windows.
+5. **P5 — `weft` D-14 port & full test verification**: Port `weft`, flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true`, port full `cairn` + `weft` suites on Linux & Windows.
 6. **P6 — Quiet-window benchmark gate**: Measure vs pre-G5.1 baseline (`benchmarks/http/run.py`) and sign off.
 
 ### Security review checkpoints (high-effort audit)

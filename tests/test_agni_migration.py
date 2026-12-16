@@ -91,7 +91,7 @@ class AgniMigrationTests(unittest.TestCase):
              "E0202", "analysis limit", "shared loan taken here", "End the loan on every incoming path"),
             ("ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}",
              "E0902", "analysis limit", "this initializer", "top-level local"),
-            ("async gen fn f():i32{yield 1;return 0;}", "E0901", "unsupported feature", "async generators combine", "synchronous generators"),
+            ("async gen fn f():i32{yield 1;return 0;}", "E0901", "unsupported feature", "async generator syntax", "std::iter::Iterator"),
         ]:
             source.write_text("module main; " + body + " fn main(){}")
             for style in ("plain", "rich"):
@@ -121,8 +121,8 @@ class AgniMigrationTests(unittest.TestCase):
                 direct = run_cmd(AGNIC_EXE, *cmd, env={**env, "AGNI_DAEMON":"off"}, expected=1)
                 self.assertEqual(text, direct.stderr)
                 self.assertEqual(text.count("shared loan taken here"), 1)
-                self.assertEqual("whole receiver" in text, style != "short")
-                self.assertEqual("world.agni:8:19" in text, style != "short")
+                self.assertEqual("Finish using" in text, style != "short")
+                self.assertIn("array_list.agni:", text)
                 self.assertEqual("-->" in text, style == "rich")
             status = run_cmd(AGNIC_EXE, "--daemon-status", "--format", "json", env=env)
             self.assertGreaterEqual(json.loads(status.stdout)["requests_served"], 4)
@@ -138,7 +138,7 @@ class AgniMigrationTests(unittest.TestCase):
                 self.assertIn(tool.stem + " explain", proc.stderr)
         for code, rule, context in [
             ("E0202", "borrow.exclusive-while-shared", "fn f(){var x=1;"),
-            ("E0901", "async.task-group", "import std::task; async fn work():i32{return 1;} async fn f(){"),
+            ("E0901", "async.async-generator", "import std::task; async fn work():i32{return 1;} async fn f(){"),
             ("E0902", "borrow.nested-binding", "ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};"),
         ]:
             out = run_cmd(AGNI_EXE, "explain", code, "--color=never", env=env).stdout

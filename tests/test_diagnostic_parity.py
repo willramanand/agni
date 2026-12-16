@@ -24,11 +24,12 @@ ROOT = TESTS.parent
 SCHEMAS = {"1.2": a7.SCHEMA,
            "1.1": json.loads((ROOT / "docs/diagnostics.schema.json").read_text(encoding="utf-8"))}
 ORIGINAL = json.loads((a7.CASES / "expected.json").read_text(encoding="utf-8"))
-TABLE = {"E0202", "E0203", "E0204", "E0205", "E0207", "E0208", "E0209", "E0302", "E0863", "E0902"}
-SPLITS = {"E0100", "E0213", "E0901"}  # E0212 retired in L-OWN.7 union inference.
+TABLE = {"E0202", "E0203", "E0204", "E0205", "E0207", "E0208", "E0302", "E0863", "E0902"}
+SPLITS = {"E0100", "E0213", "E0901"}  # E0212 retired in L-OWN.7; E0209 retired in AS-03.
 EARLIER_REJECTIONS = {
     "borrow.exclusive-from-shared", "storage.borrowed-layout", "borrow.move-restore", "borrow.place-origin",
     "async.task-group",           # tasks keyword unreserved in L7.12 (0 emitters in src).
+    "borrow.frame-suspension",    # gen fn/E0209 retired in AS-03 (0 emitters in src).
     "borrow.deferred-temporary",  # L7.7 lazy defer (registering_defer is permanently null).
     "borrow.deferred-loan",       # L7.7 lazy defer.
     "borrow.deferred-result",     # L7.7 lazy defer.
@@ -63,8 +64,6 @@ EXTRA = {
                   "E0208", "proven", "linear.indirect-overwrite"),
     "pending": ("linear struct Ticket{id:u32;} fn lose(t:Ticket?){} fn main(){}",
                 "E0208", "conservative", "linear.possible-pending"),
-    "generator": ("import std::iter; gen fn f():i32{let n=2;let r=&n;yield 1;let q=*r;yield q;} fn main(){}",
-                  "E0209", "conservative", "borrow.frame-suspension"),
     "rollback": ("import std::task; linear struct Ticket{id:u32;} fn Ticket.finish(self:Ticket){} "
                  "async fn f(t:Ticket){(move t).finish();} fn main(){}",
                  "E0208", "conservative", "linear.rollback"),
@@ -332,8 +331,6 @@ class Runner:
         else:
             d, = diagnostics
             assert (d["code"], d.get("kind"), d.get("rule")) == EXTRA[name][1:], d
-        if name == "generator":
-            assert diagnostics[0]["attempted"]["operation"] == "yield", report
         if name == "syntax":
             assert report["checks"]["syntax"] == "failed", report
         if name == "p06":

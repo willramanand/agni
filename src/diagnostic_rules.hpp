@@ -92,7 +92,6 @@ inline constexpr Rule linear_unused{"E0208", "proven", "linear.unused"};
 inline constexpr Rule linear_projection{"E0208", "proven", "linear.projection"};
 inline constexpr Rule linear_indirect{"E0208", "proven", "linear.indirect-overwrite"};
 inline constexpr Rule linear_storage{"E0208", "proven", "linear.storage"};
-inline constexpr Rule frame_loan{"E0209", "conservative", "borrow.frame-suspension"};
 inline constexpr Rule ignored_result{"E0301", "proven", "result.unhandled-statement"};
 inline constexpr Rule ignored_match{"E0301", "proven", "result.unhandled-match"};
 inline constexpr Rule missing_unsafe{"E0830", "proven", "unsafe.missing-block"};
@@ -183,16 +182,6 @@ inline std::string_view display_message(const Diagnostic& diagnostic, bool struc
         if (diagnostic.facts->rule == path_field_move.name) {
             return "cannot establish that the field is available on every incoming path";
         }
-        if (diagnostic.facts->rule == frame_loan.name) {
-            if (diagnostic.facts->operation == "yield") {
-                return "cannot rule out a borrow of this generator's own frame across a `yield`; "
-                       "the generator may move once suspended. End the borrow before the yield "
-                       "or borrow from a parameter outside the frame";
-            }
-            return "cannot rule out a borrow of this operation's own frame across an `await`; "
-                   "the operation may move once suspended. End the borrow before the await "
-                   "or borrow from a parameter outside the frame";
-        }
     }
     return diagnostic.message;
 }
@@ -220,11 +209,6 @@ template <typename Emit> void for_each_help(const Diagnostic& diagnostic, Emit e
         return;
     }
     const auto& facts = *diagnostic.facts;
-    // The suspension summary already gives the complete advice for this
-    // particular await or yield.
-    if (facts.rule == frame_loan.name) {
-        return;
-    }
     for (const auto& note : facts.notes) {
         if (!note.empty()) {
             emit(user_text(note));
@@ -504,8 +488,8 @@ inline const MigrationGuide* migration_guide_for(std::string_view rule, std::str
     if (code == "E0863" || code == "E0865") {
         return migration_guide_at(MigrationKey::L10_0);
     }
-    if (code == "E0204" || code == "E0207" || code == "E0209" || code == "E0212" ||
-        code == "E0213" || code == "E0902") {
+    if (code == "E0204" || code == "E0207" || code == "E0212" || code == "E0213" ||
+        code == "E0902") {
         return migration_guide_at(MigrationKey::L3_3);
     }
     if (code == "E0102" || code == "E0127" || code == "E0301" || code == "E0302") {

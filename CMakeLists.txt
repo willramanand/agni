@@ -1507,6 +1507,18 @@ if(BUILD_TESTING)
   add_test(NAME fable-lang-ergonomics-3 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fable_lang_ergonomics_3.py"
     "$<TARGET_FILE:agnic>")
   set_tests_properties(fable-lang-ergonomics-3 PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME as03-dead-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as03_dead_surface.py"
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as03-work")
+  set_tests_properties(as03-dead-surface PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME as04-lint-and-fix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as04_lint_and_fix.py"
+    "$<TARGET_FILE:agni>" "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as04-work")
+  set_tests_properties(as04-lint-and-fix PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME as07-empty-slice COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as07_empty_slice.py"
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as07-work")
+  set_tests_properties(as07-empty-slice PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME as11-params-regression COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as11_params_regression.py"
+    "$<TARGET_FILE:agnic>" "${CMAKE_CURRENT_BINARY_DIR}/test-as11-work")
+  set_tests_properties(as11-params-regression PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

@@ -124,7 +124,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 self.assertIn("E0901", codes, payload)
                 self.assertNotIn("E0003", codes, payload)
                 self.assertTrue(
-                    any("not yet" in d["message"].lower() for d in payload["diagnostics"] if d["code"] == "E0901"),
+                    any("removed" in d["message"].lower() for d in payload["diagnostics"] if d["code"] == "E0901"),
                     payload,
                 )
                 self.assertIn("E0901", stderr)
@@ -179,7 +179,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 self.assertIn("E0901", codes, payload)
                 self.assertNotIn("E0003", codes, payload)
                 self.assertTrue(
-                    any("not yet" in d["message"].lower() for d in payload["diagnostics"] if d["code"] == "E0901"),
+                    any("removed" in d["message"].lower() for d in payload["diagnostics"] if d["code"] == "E0901"),
                     payload,
                 )
                 self.assertIn("E0901", stderr)
@@ -201,7 +201,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
         codes = [d["code"] for d in payload["diagnostics"]]
         self.assertIn("E0901", codes, payload)
         self.assertNotIn("E0003", codes, payload)
-        self.assertIn("async generators", payload["diagnostics"][0]["message"])
+        self.assertIn("removed", payload["diagnostics"][0]["message"].lower())
         self.assertIn("E0901", stderr)
 
     def test_async_recursion_hint_names_manual_state_machine(self):

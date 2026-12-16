@@ -540,7 +540,7 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
     if (failing_main_count == 1) {
         const auto& fn = *failing_main_fn;
         if (fn.result.form != crux::Type::Result || !fn.result.element || !fn.parameters.empty() ||
-            !fn.generics.empty() || fn.async_function || fn.generator || fn.unsafe_function ||
+            !fn.generics.empty() || fn.async_function || fn.unsafe_function ||
             fn.c_abi != crux::Function::CAbi::None || fn.never_result) {
             return std::nullopt;
         }
@@ -555,7 +555,7 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
         is_failing = true;
     } else if (failing_main_count == 0 && plain_main_count == 1) {
         const auto& fn = *plain_main_fn;
-        if (!fn.parameters.empty() || !fn.generics.empty() || fn.async_function || fn.generator ||
+        if (!fn.parameters.empty() || !fn.generics.empty() || fn.async_function ||
             fn.unsafe_function || fn.c_abi != crux::Function::CAbi::None || fn.never_result) {
             return std::nullopt;
         }
@@ -2825,9 +2825,28 @@ crux::ProcessOutput invoke_fix_compiler_check(
     }
     return crux::capture_process(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &diag_environment);
 }
+std::vector<fs::path> dependency_roots(const cp::Graph& graph, const fs::path& norm_root) {
+    std::vector<fs::path> roots;
+    for (const auto& [id, pkg] : graph.packages) {
+        if (id == graph.entry || pkg.root.empty()) {
+            continue;
+        }
+        std::error_code ec;
+        const auto canon = fs::weakly_canonical(pkg.root, ec);
+        if (ec || canon == norm_root) {
+            continue;
+        }
+        const auto rel = canon.lexically_relative(norm_root);
+        if (!rel.empty() && *rel.begin() != "..") {
+            roots.push_back(canon);
+        }
+    }
+    return roots;
+}
 std::optional<std::pair<fs::path, std::string>>
 resolve_fix_target_path(const fs::path& root, const fs::path& norm_root_raw,
-                        const fs::path& norm_root, const std::string& raw_file) {
+                        const fs::path& norm_root, const std::vector<fs::path>& excluded_roots,
+                        const std::string& raw_file) {
     const fs::path input_path(raw_file);
     const fs::path raw_abs = fs::absolute(input_path).lexically_normal();
     const fs::path raw_rel_raw = raw_abs.lexically_relative(norm_root_raw);
@@ -2845,6 +2864,12 @@ resolve_fix_target_path(const fs::path& root, const fs::path& norm_root_raw,
     const auto rel = abs_file.lexically_relative(norm_root);
     if (rel.empty() || *rel.begin() == "..") {
         return std::nullopt;
+    }
+    for (const auto& dep_root : excluded_roots) {
+        const auto dep_rel = abs_file.lexically_relative(dep_root);
+        if (!dep_rel.empty() && *dep_rel.begin() != "..") {
+            return std::nullopt;
+        }
     }
     crux::require_no_links(root, rel, "fix target source");
     return std::pair<fs::path, std::string>{abs_file, rel.generic_string()};
@@ -3055,11 +3080,11 @@ struct ParsedMigrationDiagnostics {
     std::vector<DeferredMigrationItem> deferred;
     size_t machine_fix_groups = 0;
 };
-ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& diagnostics,
-                                                         const fs::path& root,
-                                                         const fs::path& norm_root,
-                                                         const fs::path& norm_root_raw,
-                                                         std::string_view migrate_target) {
+ParsedMigrationDiagnostics
+collect_migration_diagnostics(const crux::lsp::Json& diagnostics, const fs::path& root,
+                              const fs::path& norm_root, const fs::path& norm_root_raw,
+                              const std::vector<fs::path>& excluded_roots,
+                              std::string_view migrate_target) {
     ParsedMigrationDiagnostics out;
     size_t next_fix_id = 1;
     std::set<std::tuple<std::string, size_t, size_t, std::string, std::string>> seen_deferred;
@@ -3129,8 +3154,8 @@ ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& 
                     if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
                         throw cp::Error("PKG0011", "malformed diagnostic edit payload for " + code);
                     }
-                    const auto resolved =
-                        resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
+                    const auto resolved = resolve_fix_target_path(root, norm_root_raw, norm_root,
+                                                                  excluded_roots, *file);
                     if (!resolved) {
                         skipped_external = true;
                         continue;
@@ -3221,8 +3246,9 @@ int run_migrate_fix_command(
 
     const auto norm_root = fs::weakly_canonical(root);
     const auto norm_root_raw = fs::absolute(root).lexically_normal();
-    auto plan =
-        collect_migration_diagnostics(*diagnostics, root, norm_root, norm_root_raw, migrate_target);
+    const auto excluded_roots = dependency_roots(graph, norm_root);
+    auto plan = collect_migration_diagnostics(*diagnostics, root, norm_root, norm_root_raw,
+                                              excluded_roots, migrate_target);
 
     struct PlannedFile {
         fs::path file_path;
@@ -3313,7 +3339,7 @@ int run_migrate_fix_command(
                                     "post-apply verification failed: invalid compiler report");
                 }
                 const auto second_plan = collect_migration_diagnostics(
-                    *recheck_diags, root, norm_root, norm_root_raw, migrate_target);
+                    *recheck_diags, root, norm_root, norm_root_raw, excluded_roots, migrate_target);
                 if (!second_plan.by_file.empty()) {
                     throw cp::Error("PKG0011", "post-apply verification failed: " +
                                                    std::to_string(second_plan.machine_fix_groups) +
@@ -3377,6 +3403,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                     Report& report) {
     const auto norm_root = fs::weakly_canonical(root);
     const auto norm_root_raw = fs::absolute(root).lexically_normal();
+    const auto excluded_roots = dependency_roots(graph, norm_root);
     std::map<fs::path, std::vector<FixEdit>> by_file;
     auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
         report.compiler = checked;
@@ -3441,8 +3468,8 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                     if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
                         continue;
                     }
-                    const auto resolved =
-                        resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
+                    const auto resolved = resolve_fix_target_path(root, norm_root_raw, norm_root,
+                                                                  excluded_roots, *file);
                     if (!resolved) {
                         continue;
                     }
@@ -3510,7 +3537,10 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
             if (!e.original_sha256.empty() && e.original_sha256 != file_sha) {
                 continue;
             }
-            if (e.end > text.size() || e.start < last_end) {
+            const bool same_insert = !kept.empty() && e.start == e.end &&
+                                     kept.back().start == kept.back().end &&
+                                     e.start == kept.back().start;
+            if (e.end > text.size() || e.start < last_end || same_insert) {
                 continue;
             }
             kept.push_back(e);

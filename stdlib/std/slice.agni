@@ -140,6 +140,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
 ///     }
 ///     return 0;
 /// }
+@runtime::lang_item("slice_empty")
 pub fn empty<ref T>(): Slice<T> {
     /// SAFETY(parts): Zero-length slice with an aligned non-null dangling pointer never dereferences memory.
     unsafe {

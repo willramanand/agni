@@ -4376,7 +4376,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
                 op_fn = &f;
             } else if (!other_fn && f.async_function) {
                 other_fn = &f;
-            } else if (!plain_fn && !f.async_function && !f.generator && !f.async_body) {
+            } else if (!plain_fn && !f.async_function && !f.async_body) {
                 plain_fn = &f;
             }
         }
@@ -4452,7 +4452,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         expect_rejected("unit structure names an async fn", false);
         unit_struct.async_fn = nullptr;
     }
-    // Flag bits the writer never emits (poll marked async; `gen` without `async`): build the
+    // Flag bits the writer never emits (poll marked async; retired generator bit 41): build the
     // blob with `panic_hook` (bit 39) set on the target, find its flags varint by diffing with
     // the clean blob, then move the bit to 40 / 41 in place (same varint length).
     const auto expect_flag_rejected = [&](Function& target, uint8_t bit_mask, const char* what) {
@@ -4490,7 +4490,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         require(!decodes(*msnap), std::string("std-snapshot-async: decoded ") + what);
     };
     expect_flag_rejected(*op_fn->async_poll, 0x20u, "poll with the async bit");
-    expect_flag_rejected(*plain_fn, 0x40u, "gen without the async bit");
+    expect_flag_rejected(*plain_fn, 0x40u, "retired generator bit");
     // A second entry for an already-linked fn (or one not async / without a poll) is refused.
     {
         Function fn;

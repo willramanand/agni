@@ -48,7 +48,7 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 15: TypeTraits marker/plain/zero_valid bits and per-declaration CapFormulas
 // 16: Capability opt-out flags/spans and public Copy/Plain promise metadata
 // 18: L5.2 bounded export index routes
-inline constexpr uint32_t std_snapshot_version = 20;
+inline constexpr uint32_t std_snapshot_version = 21;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;
@@ -318,7 +318,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
 
 // L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
 inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};
-inline constexpr uint32_t pkg_snapshot_version = 4;
+inline constexpr uint32_t pkg_snapshot_version = 5;
 inline constexpr size_t pkg_snapshot_max_deps = 4096;
 
 // NOLINTNEXTLINE(bugprone-exception-escape): map move allocates on MSVC

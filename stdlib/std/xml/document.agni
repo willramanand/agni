@@ -88,7 +88,9 @@ pub ref struct Node impl Copy {
 
 /// Borrowed `(name, value)` view of an attribute on a DOM `Element`.
 pub ref struct AttrView impl Copy {
+    /// Attribute name.
     pub name: StringView;
+    /// Attribute value.
     pub value: StringView;
 }
 

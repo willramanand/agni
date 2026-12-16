@@ -116,8 +116,7 @@ bool Backend::is_async_defer(const Stmt& st) {
         return false;
     }
     const Stmt* inner = st.body.get();
-    return inner->kind != Stmt::Block && inner->expr && inner->expr->kind == Expr::Await &&
-           !inner->expr->yield_value;
+    return inner->kind != Stmt::Block && inner->expr && inner->expr->kind == Expr::Await;
 }
 void Backend::lower_async_constructor(const Function& f) {
     // L10.10: `async fn main` and async closures reuse this constructor path uniformly
@@ -164,9 +163,7 @@ void Backend::lower_async_poll(const Function& p) {
     frame.passing = returning(p.result);
     frame.done = false;
     const auto self = fn.load(locals.at(p.parameters[0].symbol).slot);
-    if (!f.generator) {
-        frame.cx = fn.load(locals.at(p.parameters[1].symbol).slot);
-    }
+    frame.cx = fn.load(locals.at(p.parameters[1].symbol).slot);
     const auto base = Addr::assume(self, ir(op.type));
     // Every frame address is computed here, in the entry block, so it dominates each resume.
     std::vector<const Stmt*> defers;
@@ -220,12 +217,11 @@ void Backend::lower_async_poll(const Function& p) {
         frame.slots.emplace(slot.symbol, local);
     }
     frame.poll_slot = result_slot ? result_slot : fn.stack_slot("%pollslot", ir(p.result));
-    const bool empty = f.generator || (f.result.form == Type::Named && f.result.name == "void");
+    const bool empty = f.result.form == Type::Named && f.result.name == "void";
     frame.poll_payload = empty ? Addr{} : fn.field(frame.poll_slot, 1, 0);
     result_slot = (!empty && frame.result_buf.ptr) ? frame.result_buf : frame.poll_payload;
     result_indirect = false;
     const auto start = label(), invalid = label();
-    const auto finished = f.generator ? label() : std::string();
     frame.resumes.reserve(op.async_states);
     std::vector<std::pair<Value, std::string>> cases;
     cases.reserve(op.async_states + 1);
@@ -234,19 +230,8 @@ void Backend::lower_async_poll(const Function& p) {
         frame.resumes.push_back(label());
         cases.emplace_back(fn.integer(types.i32(), std::to_string(k)), frame.resumes.back());
     }
-    if (f.generator) {
-        // D652: a finished generator keeps answering null (a fused iterator, like a for loop
-        // that asks once more), not P0012.
-        cases.emplace_back(fn.integer(types.i32(), std::to_string(Structure::async_done)),
-                           finished);
-    }
     frame.begun.assign(op.async_states, false);
     fn.switch_(fn.load(frame.state), invalid, cases);
-    if (f.generator) {
-        begin(finished);
-        optional_none(frame.poll_slot, p.result);
-        async_return();
-    }
     // A poll after `ready` (or of a corrupted frame) is a contract violation (D1084).
     begin(invalid);
     guard(fn.boolean(true), "P0012", f.span);
@@ -320,11 +305,7 @@ void Backend::async_complete() {
             fn.store(fn.boolean(false), frame.result_live);
         }
     }
-    if (frame.body->generator) {
-        optional_none(frame.poll_slot, Type::compose(Type::Optional, frame.body->result));
-    } else {
-        fn.store(fn.integer(types.i32(), "0"), fn.field(frame.poll_slot, 0));
-    }
+    fn.store(fn.integer(types.i32(), "0"), fn.field(frame.poll_slot, 0));
     fn.store(fn.integer(types.i32(), std::to_string(Structure::async_done)), frame.state);
     async_return();
 }
@@ -440,14 +421,6 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     const auto& awaited = *st.expr;
     const auto& operand = *awaited.args[0];
     local_slot(st.symbol, st.type);
-    if (awaited.yield_value) {
-        const size_t k = ++frame.next_state;
-        if (k > frame.resumes.size()) {
-            throw std::logic_error("internal error: more await states than the transform counted");
-        }
-        yield_binding(k, operand);
-        return;
-    }
     int async_let_sym = -1;
     if (operand.kind == Expr::Move && !operand.args.empty() &&
         operand.args[0]->kind == Expr::Name && frame.async_lets.contains(operand.args[0]->symbol)) {
@@ -538,7 +511,7 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     Addr cx_scope, cx_shield, saved_scope;
     Value prev_shield;
     if (use_shield) {
-        const Addr cx_addr = Addr::assume(frame.cx, ir(cx_struct->type));
+        const Addr cx_addr = frame_cx_addr(*cx_struct);
         cx_scope = fn.field(cx_addr, scope_idx);
         cx_shield = fn.field(cx_addr, shield_idx);
         saved_scope = scratch(scope_type);
@@ -605,6 +578,9 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
         scopes.back().push_back(local_resource(st.symbol, st.type));
     }
     flush_temporaries();
+}
+Addr Backend::frame_cx_addr(const Structure& cx_struct) {
+    return Addr::assume(async_frame->cx, ir(cx_struct.type));
 }
 void Backend::emit_async_defers() {
     auto& frame = *async_frame;
@@ -709,7 +685,7 @@ void Backend::emit_async_lets() {
         const bool use_cancel_scope = cx_struct && scope_idx != SIZE_MAX;
         Addr cx_scope, saved_scope;
         if (use_cancel_scope) {
-            const Addr cx_addr = Addr::assume(frame.cx, ir(cx_struct->type));
+            const Addr cx_addr = frame_cx_addr(*cx_struct);
             cx_scope = fn.field(cx_addr, scope_idx);
             saved_scope = scratch(scope_type);
             copy(saved_scope, cx_scope);
@@ -764,31 +740,6 @@ void Backend::emit_async_lets() {
         fn.unreachable();
     }
     fn.set_ended(true);
-}
-// R9 step 8 (D652): `yield v;` (the transform made it `let $awaitN = yield v;`): `next` returns
-// Some(v) with the frame at resume state k, and the next call continues after the yield.
-void Backend::yield_binding(size_t k, const Expr& operand) {
-    auto& frame = *async_frame;
-    const auto item = Type::compose(Type::Optional, frame.body->result);
-    if (!item.null_niche()) {
-        fn.store(fn.boolean(true), fn.field(frame.poll_slot, 0));
-    }
-    into(operand, optional_payload(frame.poll_slot, item));
-    consume(operand);
-    flush_temporaries();
-    fn.store(fn.integer(types.i32(), std::to_string(k)), frame.state);
-    async_return();
-    const auto& resume = frame.resumes[k - 1];
-    frame.begun[k - 1] = true;
-    begin(resume);
-    if (options.debug == LoweringOptions::Debug::Full) {
-        const auto replay = frame.declared; // H1 rule: debuggable after a resume
-        for (const auto& variable : replay) {
-            const auto [line, column] = source->position(variable.at);
-            sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
-                                variable.storage, 0);
-        }
-    }
 }
 void Backend::drop_async_frame(const Structure& op, const Addr& object) {
     std::vector<const Stmt*> defers;

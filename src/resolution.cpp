@@ -213,7 +213,7 @@ std::string diagnostic_name(const Program& program, const Type& type) {
             }
             if (root.async_fn) {
                 const auto& f = *root.async_fn;
-                return std::string(f.generator ? "generator from " : "operation from ") +
+                return std::string("operation from ") +
                        display_name(root.module_name + "." + f.name);
             }
             if (st.instance_of) {

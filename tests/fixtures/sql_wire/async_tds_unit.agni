@@ -739,8 +739,8 @@ fn check_tds7_tls_pinning_and_tds8_alpn(t: &mut T, rx: &mut OsReactor) {
         ok(c_val) => {
             var c = move c_val;
             t.ok(c.is_tls(), "tds7 is_tls() == true");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 42")) {
-                ok(v) => t.ok(v == 42, "tds7 scalar_sv == 42"),
+            match wait_op(rx, c.scalar_args<i64>("SELECT 42")) {
+                ok(v) => t.ok(v == 42, "tds7 scalar_args == 42"),
                 err(e) => t.ok(false, e.detail.view()),
             }
         },
@@ -837,8 +837,8 @@ fn check_tds7_tls_pinning_and_tds8_alpn(t: &mut T, rx: &mut OsReactor) {
         ok(c_val) => {
             var c = move c_val;
             t.ok(c.is_tls(), "tds8 strict is_tls()");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 88")) {
-                ok(v) => t.ok(v == 88, "tds8 scalar_sv == 88"),
+            match wait_op(rx, c.scalar_args<i64>("SELECT 88")) {
+                ok(v) => t.ok(v == 88, "tds8 scalar_args == 88"),
                 err(e) => t.ok(false, e.detail.view()),
             }
         },
@@ -1093,7 +1093,7 @@ fn check_routing_hop_limit(t: &mut T, rx: &mut OsReactor) {
         ok(c_val) => {
             var c = move c_val;
             t.ok(c.is_tls(), "routed conn preserves TLS");
-            match wait_op(rx, c.scalar_sv<i64>("SELECT 99")) {
+            match wait_op(rx, c.scalar_args<i64>("SELECT 99")) {
                 ok(v) => t.ok(v == 99, "routed query == 99"),
                 err(e) => t.ok(false, e.detail.view()),
             }
@@ -1486,11 +1486,11 @@ fn check_batch_lru_reprepare_null_and_errors(t: &mut T, rx: &mut OsReactor) {
             return;
         },
     };
-    let n1 = match wait_op(rx, conn.exec_sv("INSERT INTO t VALUES (1)")) {
+    let n1 = match wait_op(rx, conn.exec_args("INSERT INTO t VALUES (1)")) {
         ok(v) => v,
         err(_) => 999,
     };
-    t.ok(n1 == 1, "SQLBatch exec_sv == 1");
+    t.ok(n1 == 1, "SQLBatch exec_args == 1");
 
     let p10: SqlParam[1] = [SqlParam.i64_val { v: 1 }];
     let r_exec1 = wait_op(rx, conn.exec("UPDATE t SET v = ?", &p10));
@@ -1583,7 +1583,7 @@ fn check_batch_lru_reprepare_null_and_errors(t: &mut T, rx: &mut OsReactor) {
         ok(tx_val) => {
             var tx = move tx_val;
             t.ok(conn.in_transaction(), "in_transaction true after begin");
-            match wait_op(rx, tx.exec_sv("UPDATE t SET v=2")) {
+            match wait_op(rx, tx.exec_args("UPDATE t SET v=2")) {
                 ok(_) => t.ok(false, "1205 must fail"),
                 err(e) => t.ok(e.cause == SqlCause.deadlock, "deadlock cause"),
             }
@@ -1594,7 +1594,7 @@ fn check_batch_lru_reprepare_null_and_errors(t: &mut T, rx: &mut OsReactor) {
     }
 
     // Class 20 fatal error -> is_broken()
-    match wait_op(rx, conn.exec_sv("SELECT 1")) {
+    match wait_op(rx, conn.exec_args("SELECT 1")) {
         ok(_) => t.ok(false, "class 20 must fail"),
         err(e) => t.ok(
             e.cause == SqlCause.connection_lost && conn.is_broken(),
@@ -1842,7 +1842,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     let cancel_src = CancelSource.new();
     conn.set_context(&cancel_src.context());
     let cancel_h = cancel_src.canceller();
-    var t_q = Task.new(QueryUnitTaskOp { op: conn.exec_sv("SELECT v FROM split") });
+    var t_q = Task.new(QueryUnitTaskOp { op: conn.exec_args("SELECT v FROM split") });
     var t_c = Task.new(
         DelayedCancelOp { cancel_h: move cancel_h, delay_ms: 80, sleep: null, done: false }
     );
@@ -1856,7 +1856,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     let cancelled = if let r = t_q.take() { r.cancelled } else { false };
     var mid_ok = false;
     if (cancelled && !conn.is_broken()) {
-        match wait_op(rx, conn.scalar_sv<i64>("SELECT 55")) {
+        match wait_op(rx, conn.scalar_args<i64>("SELECT 55")) {
             ok(v) => {
                 mid_ok = v == 55;
             },
@@ -1868,7 +1868,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     // Per-query timeout -> PKT_ATTENTION -> timeout error + healthy conn
     discard conn.set_query_timeout(Duration.from_millis(80));
     var to_ok = false;
-    match wait_op(rx, conn.exec_sv("WAITFOR DELAY '00:00:05'")) {
+    match wait_op(rx, conn.exec_args("WAITFOR DELAY '00:00:05'")) {
         ok(_) => {},
         err(e) => {
             to_ok = e.cause == SqlCause.timeout && !conn.is_broken();
@@ -1879,7 +1879,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     // Wave 5 regression: mid-fetch lazy timeout after row 1 buffered in Packet 1
     var mf_row1_ok = false;
     var mf_to_ok = false;
-    match wait_op(rx, conn.cursor_sv("SELECT 11 AS v; -- mid-fetch stall")) {
+    match wait_op(rx, conn.cursor_args("SELECT 11 AS v; -- mid-fetch stall")) {
         ok(cur_val) => {
             var cur = move cur_val;
             match wait_op(rx, cur.next()) {
@@ -1909,7 +1909,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     discard conn.set_query_timeout(null);
 
     // Unknown token -> fail-closed protocol_error + broken
-    match wait_op(rx, conn.exec_sv("SELECT bad_token")) {
+    match wait_op(rx, conn.exec_args("SELECT bad_token")) {
         ok(_) => t.ok(false, "unknown token must fail"),
         err(e) => t.ok(
             e.kind == SqlErrorKind.protocol_error && conn.is_broken(),
@@ -2022,7 +2022,7 @@ fn check_close_cursor_and_midstream_drop(t: &mut T, rx: &mut OsReactor) {
             return;
         },
     };
-    match wait_op(rx, conn1.cursor_sv("SELECT v FROM big_rows")) {
+    match wait_op(rx, conn1.cursor_args("SELECT v FROM big_rows")) {
         ok(cur_val) => {
             var cur = move cur_val;
             let got_first = match wait_op(rx, cur.next()) {
@@ -2033,7 +2033,7 @@ fn check_close_cursor_and_midstream_drop(t: &mut T, rx: &mut OsReactor) {
             discard wait_op(rx, cur.close());
             t.ok(!conn1.is_broken(), "close_cursor via ATTENTION keeps conn healthy");
             t.ok(
-                match wait_op(rx, conn1.scalar_sv<i64>("SELECT 66")) {
+                match wait_op(rx, conn1.scalar_args<i64>("SELECT 66")) {
                     ok(v) => v == 66,
                     err(_) => false,
                 },
@@ -2052,7 +2052,7 @@ fn check_close_cursor_and_midstream_drop(t: &mut T, rx: &mut OsReactor) {
         },
     };
     {
-        var op = conn2.exec_sv("SELECT mid_drop");
+        var op = conn2.exec_args("SELECT mid_drop");
         let w = task::Waker.noop();
         var cx = task::Cx.with_reactor(&w, &mut *rx);
         discard op.poll(&mut cx);
@@ -2425,7 +2425,7 @@ fn check_reset_connection_on_reuse(t: &mut T, rx: &mut OsReactor) {
     match wait_op(rx, pool.acquire_async()) {
         ok(l_val) => {
             var l = move l_val;
-            t.ok(match wait_op(rx, l.exec_sv("SELECT 1")) { ok(_) => true, err(_) => false, }, "reset: fresh batch");
+            t.ok(match wait_op(rx, l.exec_args("SELECT 1")) { ok(_) => true, err(_) => false, }, "reset: fresh batch");
             t.ok(match wait_op(rx, l.exec("SELECT ?", &p1)) { ok(_) => true, err(_) => false, }, "reset: fresh rpc");
             t.ok(l.stmt_cache_len() == 1, "reset: handle cached");
             t.ok(wait_op(rx, l.release()), "reset: release returns conn");
@@ -2443,8 +2443,8 @@ fn check_reset_connection_on_reuse(t: &mut T, rx: &mut OsReactor) {
         ok(l_val) => {
             var l = move l_val;
             t.ok(l.stmt_cache_len() == 0, "reset: cache dropped on return");
-            t.ok(match wait_op(rx, l.exec_sv(big.view())) { ok(_) => true, err(_) => false, }, "reset: multi-packet batch after reuse");
-            t.ok(match wait_op(rx, l.exec_sv("SELECT 2")) { ok(_) => true, err(_) => false, }, "reset: same owner batch");
+            t.ok(match wait_op(rx, l.exec_args(big.view())) { ok(_) => true, err(_) => false, }, "reset: multi-packet batch after reuse");
+            t.ok(match wait_op(rx, l.exec_args("SELECT 2")) { ok(_) => true, err(_) => false, }, "reset: same owner batch");
             discard move l;
         },
         err(e) => t.ok(false, e.detail.view()),
@@ -2453,7 +2453,7 @@ fn check_reset_connection_on_reuse(t: &mut T, rx: &mut OsReactor) {
         ok(l_val) => {
             var l = move l_val;
             t.ok(match wait_op(rx, l.exec("SELECT ?", &p1)) { ok(_) => true, err(_) => false, }, "reset: rpc after drop");
-            t.ok(match wait_op(rx, l.exec_sv("BEGIN TRANSACTION")) { ok(_) => true, err(_) => false, }, "reset: raw BEGIN same owner");
+            t.ok(match wait_op(rx, l.exec_args("BEGIN TRANSACTION")) { ok(_) => true, err(_) => false, }, "reset: raw BEGIN same owner");
             t.ok(wait_op(rx, l.release()), "reset: release inside tx rolls back");
         },
         err(e) => t.ok(false, e.detail.view()),
@@ -2762,7 +2762,7 @@ fn check_reset_collation_in_rpc_on_reuse(t: &mut T, rx: &mut OsReactor) {
     match wait_op(rx, pool.acquire_async()) {
         ok(l_val) => {
             var l = move l_val;
-            t.ok(match wait_op(rx, l.exec_sv("USE other_db")) { ok(_) => true, err(_) => false, }, "coll: USE other_db");
+            t.ok(match wait_op(rx, l.exec_args("USE other_db")) { ok(_) => true, err(_) => false, }, "coll: USE other_db");
             t.ok(match wait_op(rx, l.exec("SELECT ?", &p_text)) { ok(_) => true, err(_) => false, }, "coll: same-owner rpc");
             t.ok(wait_op(rx, l.release()), "coll: release 1");
         },

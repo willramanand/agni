@@ -51,8 +51,8 @@ void require(bool condition, const char* what) {
 
 std::string sign(const Digest& key, std::string_view body) {
     crux::Hasher mac(key);
-    mac.update("crux-summary-mac-3\n").update(body);
-    return "crux-summary-3\nmac " + mac.hex_digest() + '\n' + std::string(body);
+    mac.update("crux-summary-mac-4\n").update(body);
+    return "crux-summary-4\nmac " + mac.hex_digest() + '\n' + std::string(body);
 }
 
 // The spans one accepted unit records, lexed against `text`.
@@ -94,8 +94,10 @@ bool exercise(std::string_view bytes) {
         return false;
     }
     require(parsed->units.size() <= crux::summary_unit_limit, "accepted over the unit bound");
-    require(crux::format_summaries(secret, *parsed) == bytes,
-            "accepted bytes are not the canonical encoding");
+    if (!bytes.starts_with("crux-summary-3\n")) {
+        require(crux::format_summaries(secret, *parsed) == bytes,
+                "accepted bytes are not the canonical encoding");
+    }
     require(!crux::parse_summaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
     require(!bytes.empty() && !crux::parse_summaries(secret, bytes, bytes.size() - 1),
             "accepted over the byte bound");

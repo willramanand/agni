@@ -26,7 +26,7 @@
      "cgus_built": 21,
      "cgus_reused": 0,
      "processes_spawned": 1,
-     "bytes_hashed": 1098686,
+     "bytes_hashed": 1098562,
      "borrow_work": 384429,
      "instances": 0,
      "modules_checked": 21,
@@ -54,8 +54,8 @@
      "pkg_snapshot_hits": 0,
      "pkg_snapshot_misses": 0,
      "pkg_snapshot_hydrated_modules": 0,
-     "bodies_checked": 1,
-     "user_bodies_checked": 1,
+     "bodies_checked": 361,
+     "user_bodies_checked": 361,
      "std_bodies_checked": 0,
      "borrow_runs": 361,
      "user_borrow_runs": 361,
@@ -126,7 +126,7 @@
      "cgus_built": 1,
      "cgus_reused": 20,
      "processes_spawned": 1,
-     "bytes_hashed": 1098698,
+     "bytes_hashed": 1098574,
      "borrow_work": 19223,
      "instances": 0,
      "modules_checked": 21,
@@ -154,8 +154,8 @@
      "pkg_snapshot_hits": 0,
      "pkg_snapshot_misses": 0,
      "pkg_snapshot_hydrated_modules": 0,
-     "bodies_checked": 0,
-     "user_bodies_checked": 0,
+     "bodies_checked": 18,
+     "user_bodies_checked": 18,
      "std_bodies_checked": 0,
      "borrow_runs": 18,
      "user_borrow_runs": 18,
@@ -176,7 +176,7 @@
      "cgus_built": 2,
      "cgus_reused": 19,
      "processes_spawned": 1,
-     "bytes_hashed": 1098907,
+     "bytes_hashed": 1098783,
      "borrow_work": 57976,
      "instances": 0,
      "modules_checked": 21,
@@ -204,8 +204,8 @@
      "pkg_snapshot_hits": 0,
      "pkg_snapshot_misses": 0,
      "pkg_snapshot_hydrated_modules": 0,
-     "bodies_checked": 0,
-     "user_bodies_checked": 0,
+     "bodies_checked": 54,
+     "user_bodies_checked": 54,
      "std_bodies_checked": 0,
      "borrow_runs": 54,
      "user_borrow_runs": 54,
@@ -221,9 +221,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-13T19:03:27+00:00",
-   "reason": "F25 (L6.4): ignore host-core-dependent parallel_body_workers in counter comparison and refresh baseline at HEAD",
-   "crux_version": "agni 0.4.1-prototype"
+   "recorded_utc": "2026-12-16T03:18:18+00:00",
+   "reason": "Fix WorkScope counter attribution in run_speculative_worker and remove dead std::sql helpers (AS-06)",
+   "crux_version": "agni 0.5.0-prototype"
   }
  },
  "history": [
@@ -606,6 +606,11 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-13T19:03:27+00:00",
    "reason": "F25 (L6.4): ignore host-core-dependent parallel_body_workers in counter comparison and refresh baseline at HEAD"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-16T03:18:18+00:00",
+   "reason": "Fix WorkScope counter attribution in run_speculative_worker and remove dead std::sql helpers (AS-06)"
   }
  ]
 }

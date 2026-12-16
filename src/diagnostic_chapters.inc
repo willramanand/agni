@@ -131,7 +131,7 @@ static constexpr DiagnosticChapter links_E0208[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Mental model: state machines, polling, pinning, and cancellation", "mental-model-state-machines-polling-pinning-and-cancellation"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0209[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
+    {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0210[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "Destructors: `drop fn`", "destructors-drop-fn"},

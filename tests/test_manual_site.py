@@ -30,9 +30,11 @@ class SiteTests(unittest.TestCase):
                 for href in re.findall(r'href="([^"#]+\.html)(?:#[^"]*)?"', text):
                     self.assertTrue((out / href).is_file(), f"{page}: dangling link {href}")
                 self.assertNotIn("http://", text.replace("http://www.w3.org", ""))
-                self.assertNotRegex(text, r"<(script|link)\b|src=|@import")
-                # an unconverted `[label](target)` shows up as literal `](` outside code
+                self.assertNotRegex(text, r"<(script|link)\b|src=")
+                # an unconverted `[label](target)` shows up as literal `](` outside code, and
+                # CSS `@import` is only disallowed outside `<pre>` / `<code>` (C interop code may show `@import`).
                 prose = re.sub(r"<pre>.*?</pre>|<code[^>]*>.*?</code>", "", text, flags=re.S)
+                self.assertNotRegex(prose, r"@import")
                 self.assertNotIn("](", prose, f"{page}: unconverted markdown link")
             lang, compiler = build_manual.versions()
             index = (out / "index.html").read_text(encoding="utf-8")
@@ -46,6 +48,15 @@ class SiteTests(unittest.TestCase):
             (docs / "01-one.md").write_text(text, encoding="utf-8", newline="\n")
             return build_manual.build(docs, Path(raw) / "out")
 
+    def build_one_html(self, text: str) -> str:
+        with tempfile.TemporaryDirectory() as raw:
+            docs = Path(raw) / "docs"
+            docs.mkdir()
+            (docs / "README.md").write_text("# Index\n\n[one](01-one.md)\n", encoding="utf-8", newline="\n")
+            (docs / "01-one.md").write_text(text, encoding="utf-8", newline="\n")
+            build_manual.build(docs, Path(raw) / "out")
+            return (Path(raw) / "out" / "01-one.html").read_text(encoding="utf-8")
+
     def test_dangling_chapter_link_is_an_error(self):
         with self.assertRaisesRegex(build_manual.BuildError, "01-one.md:3: dangling chapter link"):
             self.build_one("# One\n\nsee [two](02-two.md)\n")
@@ -55,6 +66,20 @@ class SiteTests(unittest.TestCase):
             self.build_one("# One\n\ntext <div>x</div>\n")
         with self.assertRaisesRegex(build_manual.BuildError, "images"):
             self.build_one("# One\n\n![a](b.png)\n")
+
+    def test_c_interop_at_import_in_code_vs_resource_import(self):
+        # Positive fixture: `@import` inside a fenced or inline code block is allowed.
+        one_html = self.build_one_html(
+            "# One\n\nUse `@import` in code:\n\n```c\n@import Foundation;\n```\n"
+        )
+        self.assertIn("@import Foundation;", one_html)
+        prose = re.sub(r"<pre>.*?</pre>|<code[^>]*>.*?</code>", "", one_html, flags=re.S)
+        self.assertNotRegex(prose, r"@import")
+
+        # Negative fixture: `@import` outside code blocks (e.g. CSS import in prose/style) is caught.
+        bad_html = self.build_one_html("# One\n\n@import url(\"evil.css\");\n")
+        bad_prose = re.sub(r"<pre>.*?</pre>|<code[^>]*>.*?</code>", "", bad_html, flags=re.S)
+        self.assertRegex(bad_prose, r"@import")
 
     def test_link_label_with_inline_code(self):
         with tempfile.TemporaryDirectory() as raw:

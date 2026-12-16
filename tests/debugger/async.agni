@@ -1,12 +1,11 @@
 module async_frames;
-import std::iter;
 import std::task;
 
 struct Later impl task::Operation { value: u32; polls: u32; }
 type Later.Output = u32;
 fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     self.polls = self.polls + 1;
-    if (self.polls < 2) { return task::Poll<u32>.pending; }
+    if (self.polls < 2) { cx.waker().wake(); return task::Poll<u32>.pending; }
     return task::Poll<u32>.ready { value: self.value };
 }
 
@@ -17,17 +16,14 @@ async fn work(base: u32): u32 {
     return after;
 }
 
-gen fn countdown(from: u32): u32 {
+async fn countdown(from: u32): u32 {
     let start: u32 = from * 2;
-    yield start;
-    let later: u32 = start + 1;
-    yield later;
+    let first: u32 = await Later { value: start, polls: 0 };
+    let later: u32 = first / 2 + start - from + 1;
+    return later;
 }
 
 fn main(): i32 {
-    var sum: u32 = 0;
-    for (v in countdown(5)) {
-        sum = sum + v;
-    }
+    let sum: u32 = task::block_on(countdown(5));
     return (task::block_on(work(11)) + sum) as i32;
 }

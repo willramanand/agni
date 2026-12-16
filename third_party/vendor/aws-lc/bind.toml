@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.3).
 module = "std::sys::vendor::awslc"
-out = "stdlib/std/sys/vendor/awslc.cx"
+out = "stdlib/std/sys/vendor/awslc.agni"
 headers = [
   "openssl/crypto.h",
   "openssl/mem.h",

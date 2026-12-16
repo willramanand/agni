@@ -547,13 +547,12 @@ pub fn Connection.insert_returning_id_args(
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {
-    let empty: SqlParam[0] = [];
     match self.dialect() {
         .sqlite => {
             if ((try self.exec_args(sql, args)) == 0) {
                 return err(no_row_inserted());
             }
-            return self.scalar<i64>("SELECT last_insert_rowid()", &empty);
+            return self.scalar<i64>("SELECT last_insert_rowid()", slice::empty());
         },
         .mysql => {
             if ((try self.exec_args(sql, args)) == 0) {
@@ -565,7 +564,7 @@ pub fn Connection.insert_returning_id_args(
                 }
                 return err(SqlError.of(.narrowing_overflow));
             }
-            return self.scalar<i64>("SELECT CAST(LAST_INSERT_ID() AS SIGNED)", &empty);
+            return self.scalar<i64>("SELECT CAST(LAST_INSERT_ID() AS SIGNED)", slice::empty());
         },
         .postgres => {
             var q = trim_statement_end(sql);

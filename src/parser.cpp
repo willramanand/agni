@@ -532,7 +532,6 @@ class Parser {
     bool inclusive_range_used = false;
     bool text_literals = false;     // D780: a StringView text literal was parsed
     bool c_text_literals = false;   // SA.5: a `c"..."` / `w"..."` literal was parsed
-    bool generator_used = false;    // L7.12: `gen fn` needs `std::iter::Iterator`
     bool layout_query_used = false; // L7.12: `size_of`/`align_of`/`offset_of` without import
     // Parsing the type after `as`: a `*` there is multiplication, not a pointer suffix (D591).
     bool in_cast_type = false;
@@ -631,6 +630,23 @@ class Parser {
                 {range_value_used, inclusive_range_used, text_literals, c_text_literals,
                  layout_query_used}};
     }
+    void restore_body_mark(const BodyMark& mark) {
+        pos = mark.pos;
+        closures.resize(mark.closures);
+        closure_count = mark.closure_count;
+        hidden_loops = mark.hidden_loops;
+        hidden_destructures = mark.hidden_destructures;
+        embeds.resize(mark.embeds);
+        condition_blocks.resize(mark.conditions);
+        resyncs = mark.resyncs;
+        s.diagnostics.resize(mark.diagnostics);
+        s.warnings.resize(mark.warnings);
+        range_value_used = mark.flags[0];
+        inclusive_range_used = mark.flags[1];
+        text_literals = mark.flags[2];
+        c_text_literals = mark.flags[3];
+        layout_query_used = mark.flags[4];
+    }
     bool body_unchanged(const BodyMark& mark) const {
         const BodyMark now = body_mark();
         if (now.closures != mark.closures || now.closure_count != mark.closure_count ||
@@ -659,7 +675,7 @@ class Parser {
         return f.name.find('.') == std::string::npos && f.name != "main" &&
                f.destructor_target.empty() && !f.conformance_statement && !f.receiver &&
                !f.method_type && f.generics.empty() && f.owner_generics == 0 && !f.const_fn &&
-               !f.async_function && !f.generator && !f.closure && !f.test && !f.bench &&
+               !f.async_function && !f.closure && !f.test && !f.bench &&
                f.c_abi == Function::CAbi::None && !f.builtin;
     }
     bool at_lazy_body() const {
@@ -671,7 +687,7 @@ class Parser {
     bool decl_only_skippable(const Function& f) const {
         return decl_only_bodies && type_parameter_names.empty() && f.generics.empty() &&
                f.owner_generics == 0 && f.owner_bounds.empty() && !f.const_fn &&
-               !f.async_function && !f.generator && !f.closure && !f.test && !f.bench &&
+               !f.async_function && !f.closure && !f.test && !f.bench &&
                f.c_abi == Function::CAbi::None && !f.builtin && f.destructor_target.empty() &&
                !f.conformance_statement && !f.method_type && f.name != "main";
     }
@@ -2362,8 +2378,6 @@ class Parser {
         }
         return verdicts[pos] == 1;
     }
-    // R9 step 8: parsing a `gen fn` body (`yield e;` statements).
-    bool generator_body = false;
     // Verdicts per `<` token index: 0 unknown, 1 type arguments, 2 less-than.
     mutable std::vector<int8_t> verdicts;
     // Tokens the scans visited (CRUX_INTERNAL_TYPE_SCAN test hook in parse()).
@@ -4728,15 +4742,49 @@ class Parser {
         } else if (eat("defer")) {
             st->kind = Stmt::Defer;
             st->body = stmt();
-        } else if (at("yield") && pos + 1 < ts.size() &&
-                   (ts[pos + 1].kind == Token::Word || ts[pos + 1].kind == Token::Number ||
-                    ts[pos + 1].kind == Token::FloatNumber || ts[pos + 1].kind == Token::Text ||
-                    ts[pos + 1].kind == Token::Char || ts[pos + 1].text == "&" ||
-                    ts[pos + 1].text == "*" || ts[pos + 1].text == "!" || ts[pos + 1].text == "-" ||
-                    ts[pos + 1].text == "[" || ts[pos + 1].text == "{")) {
-            const Span word_span = take().span;
-            fail_note("E0901", "`yield` has been removed with `gen fn`", word_span,
-                      "implement `std::iter::Iterator` with `type Item = ...;` instead");
+        } else if (at("yield")) {
+            const auto mark = body_mark();
+            std::vector<std::pair<size_t, SyntaxLayout::Role>> saved_roles;
+            size_t saved_type_paths = 0;
+            if (layout) {
+                saved_roles = layout->roles;
+                saved_type_paths = layout->type_paths.size();
+            }
+            const auto saved_locals = local_names.size();
+            try {
+                return simple();
+            } catch (const Stop&) {
+                const bool post_yield_syntax_error =
+                    mark.pos + 1 < ts.size() &&
+                    (ts[mark.pos + 1].text == ";" || ts[mark.pos + 1].text == "." ||
+                     ts[mark.pos + 1].text == "::" || ts[mark.pos + 1].text == "(" ||
+                     ts[mark.pos + 1].text == "=" ||
+                     (ts[mark.pos + 1].text.size() >= 2 && ts[mark.pos + 1].text.back() == '=' &&
+                      ts[mark.pos + 1].text != "=="));
+                const bool reached_assign = [&] {
+                    for (size_t k = mark.pos + 1; k < pos && k < ts.size(); ++k) {
+                        const auto& t = ts[k].text;
+                        if (t == "=" || t == "+=" || t == "-=" || t == "*=" || t == "/=" ||
+                            t == "%=" || t == "&=" || t == "|=" || t == "^=" || t == "<<=" ||
+                            t == ">>=" || t == "+%=" || t == "-%=" || t == "*%=") {
+                            return true;
+                        }
+                    }
+                    return false;
+                }();
+                if (mark.pos + 1 >= ts.size() || post_yield_syntax_error || reached_assign) {
+                    throw;
+                }
+                const Span word_span = ts[mark.pos].span;
+                restore_body_mark(mark);
+                if (layout) {
+                    layout->roles = std::move(saved_roles);
+                    layout->type_paths.resize(saved_type_paths);
+                }
+                local_names.resize(saved_locals);
+                fail_note("E0901", "`yield` has been removed with `gen fn`", word_span,
+                          "implement `std::iter::Iterator` with `type Item = ...;` instead");
+            }
         } else if (eat("return")) {
             st->kind = Stmt::Return;
             if (!at(";")) {
@@ -4793,7 +4841,6 @@ class Parser {
             local_names.push_back(p.name);
         }
         type_parameter_names.clear();
-        generator_body = false;
         // The file parse recorded this body as portable when it left each flag alone or found it
         // already set by an earlier fn; this parser starts with every flag false, so seed them.
         range_value_used = inclusive_range_used = text_literals = c_text_literals =
@@ -5456,14 +5503,18 @@ class Parser {
                             }
                             Function requirement;
                             requirement.span = peek().span;
-                            std::optional<Span> async_req_span;
                             bool req_async = false;
-                            bool req_gen = false;
                             if (at("async") && pos + 1 < ts.size() &&
                                 (ts[pos + 1].text == "fn" || ts[pos + 1].text == "unsafe" ||
                                  (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
                                   ts[pos + 2].text == "fn"))) {
-                                async_req_span = take().span;
+                                const Span async_span = take().span;
+                                if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
+                                    Span gen_span = async_span;
+                                    gen_span.end = take().span.end;
+                                    fail_async_generator(gen_span,
+                                                         "`async gen fn` has been removed");
+                                }
                                 req_async = true;
                             }
                             requirement.unsafe_function = eat("unsafe");
@@ -5471,17 +5522,20 @@ class Parser {
                                 (ts[pos + 1].text == "fn" ||
                                  (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
                                   ts[pos + 2].text == "fn"))) {
-                                async_req_span = take().span;
+                                const Span async_span = take().span;
+                                if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
+                                    Span gen_span = async_span;
+                                    gen_span.end = take().span.end;
+                                    fail_async_generator(gen_span,
+                                                         "`async gen fn` has been removed");
+                                }
                                 req_async = true;
                             }
                             if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-                                const Span gspan = take().span;
-                                if (!async_req_span) {
-                                    async_req_span = gspan;
-                                } else {
-                                    async_req_span->end = gspan.end;
-                                }
-                                req_gen = true;
+                                const Span gen_span = take().span;
+                                fail_note("E0901", "`gen fn` has been removed", gen_span,
+                                          "implement `std::iter::Iterator` with `type Item = ...;` "
+                                          "instead");
                             }
                             need("fn");
                             auto name = identifier();
@@ -5499,22 +5553,13 @@ class Parser {
                                        requirement.receiver_view_span);
                             }
                             if (at("{")) {
-                                const bool saved_gen = generator_body;
-                                generator_body = req_gen;
-                                try {
-                                    requirement.body = block();
-                                } catch (...) {
-                                    generator_body = saved_gen;
-                                    throw;
-                                }
-                                generator_body = saved_gen;
+                                requirement.body = block();
                                 requirement.has_default_body = true;
                                 requirement.span.end = requirement.body->span.end;
                             } else {
                                 requirement.span.end = need(";").span.end;
                             }
-                            requirement.async_function = req_async || req_gen;
-                            requirement.generator = req_gen;
+                            requirement.async_function = req_async;
                             // A requirement's `<T>` scopes its own signature/body, keeping
                             // interface generics.
                             type_parameter_names.clear();
@@ -5522,13 +5567,6 @@ class Parser {
                                 type_parameter_names.push_back(g.name);
                             }
                             interface.requirements.push_back(std::move(requirement));
-                            if (req_gen) {
-                                s.fail("E0901",
-                                       req_async && req_gen
-                                           ? "`async gen fn` in an interface is not yet supported"
-                                           : "`gen fn` in an interface is not yet supported",
-                                       *async_req_span);
-                            }
                         } catch (const Stop&) {
                             // c2 slice 4: a failed member resyncs to the next one; the
                             // interface stays poisoned so impls and uses of it stay quiet.
@@ -5716,20 +5754,16 @@ class Parser {
                     f.unsafe_function = true;
                     written_unsafe = true;
                 }
-                bool async_generator = false;
-                Span async_gen_span{};
                 if (at("async") && pos + 1 < ts.size() &&
                     (ts[pos + 1].text == "fn" ||
                      (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
                       ts[pos + 2].text == "fn"))) {
-                    async_gen_span = take().span;
-                    f.async_function = true;
+                    Span async_gen_span = take().span;
                     if (eat("gen")) {
                         async_gen_span.end = ts[pos - 1].span.end;
-                        f.generator = true;
-                        generator_used = true;
-                        async_generator = true;
+                        fail_async_generator(async_gen_span, "`async gen fn` has been removed");
                     }
+                    f.async_function = true;
                 } else if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
                     const Span gen_span = take().span;
                     fail_note("E0901", "`gen fn` has been removed", gen_span,
@@ -5768,7 +5802,7 @@ class Parser {
                     bool task_policy = false;
                     for (const auto& a : f.annotations) {
                         if (a.space == "task") {
-                            if (!f.async_function || f.generator) {
+                            if (!f.async_function) {
                                 s.fail("E0801", directive_name(a) + " attaches to an async fn",
                                        a.span);
                             }
@@ -5880,7 +5914,6 @@ class Parser {
                     continue;
                 }
                 const size_t resyncs_before = resyncs;
-                generator_body = f.generator;
                 try {
                     if (at_lazy_body() && portable_signature(f)) {
                         // P2 b4 slice 2: a body the lexer skipped (lex_skipping).
@@ -5901,27 +5934,16 @@ class Parser {
                         f.body_portable = portable_signature(f) && body_unchanged(mark);
                     }
                 } catch (const Stop&) {
-                    generator_body = false;
                     type_parameter_names.clear();
                     if (f.destructor_target.empty()) {
                         partial = std::move(f);
                     }
                     throw;
                 }
-                generator_body = false;
                 type_parameter_names.clear();
                 f.partial_body = resyncs != resyncs_before;
                 f.span.end = f.body->span.end;
                 m.functions.push_back(std::move(f));
-                if (async_generator) {
-                    diagnostic_rules::fail(
-                        s, diagnostic_rules::async_generator, async_gen_span,
-                        "`async gen fn` (async generators) is not yet supported", "async-generator",
-                        "Use `gen fn` for synchronous generators or `async fn` to await "
-                        "operations.",
-                        "async gen",
-                        {{"syntax", async_gen_span, "async generators combine await and yield"}});
-                }
             } catch (const Stop&) {
                 recover(origin, true);
                 keep_failed(m);
@@ -5946,10 +5968,6 @@ class Parser {
                                  {},
                                  {},
                                  false});
-        }
-        if (generator_used && m.name != "std.iter") {
-            m.imports.push_back(
-                {lang_item_spec(LangItem::Iterator).path, "$Iterator", {}, {}, false});
         }
         if (layout_query_used && m.name != "std.memory.core") {
             m.imports.push_back({"std.memory.core.size_of", "$size_of", {}, {}, false});
@@ -6075,33 +6093,22 @@ class Parser {
         }
         return pos + 2 < ts.size() && ts[pos + 1].text == "gen" && ts[pos + 2].text == "fn";
     }
-    E parse_async_closure(const Token& async_tok) {
-        Span err_span = async_tok.span;
-        const bool is_gen = eat("gen");
-        if (is_gen) {
-            err_span.end = ts[pos - 1].span.end;
-        }
-        const bool saved_gen = generator_body;
-        const size_t saved_closures = closures.size();
-        generator_body = is_gen;
-        const auto fn_kw = take();
-        E result;
-        try {
-            result = closure_literal(fn_kw, /*async_closure=*/true, /*is_gen=*/is_gen,
-                                     /*span_start=*/async_tok.span.start);
-        } catch (...) {
-            generator_body = saved_gen;
-            throw;
-        }
-        generator_body = saved_gen;
-        if (is_gen) {
-            closures.resize(saved_closures);
-            s.fail("E0901", "async generator closures are not yet supported", err_span);
-        }
-        return result;
+    [[noreturn]] void fail_async_generator(Span span, const char* message) {
+        diagnostic_rules::fail(
+            s, diagnostic_rules::async_generator, span, message, "async-generator",
+            "Use `async fn` or implement `std::iter::Iterator` with `type Item = ...;`.",
+            "async gen", {{"syntax", span, "async generator syntax"}});
     }
-    E closure_literal(const Token& t, bool async_closure = false, bool is_gen = false,
-                      size_t span_start = SIZE_MAX) {
+    E parse_async_closure(const Token& async_tok) {
+        if (eat("gen")) {
+            Span err_span = async_tok.span;
+            err_span.end = ts[pos - 1].span.end;
+            fail_async_generator(err_span, "`async gen fn` closures have been removed");
+        }
+        const auto fn_kw = take();
+        return closure_literal(fn_kw, /*async_closure=*/true, /*span_start=*/async_tok.span.start);
+    }
+    E closure_literal(const Token& t, bool async_closure = false, size_t span_start = SIZE_MAX) {
         // R4d d4 (D751): `fn [move a, move b](..)` moves (copies, when copyable) each named
         // enclosing binding into the closure's env; only `move` entries exist (spec 11).
         std::vector<std::string> moves;
@@ -6141,8 +6148,7 @@ class Parser {
             f.span.start = span_start;
         }
         f.closure = true;
-        f.async_function = async_closure || is_gen;
-        f.generator = is_gen;
+        f.async_function = async_closure;
         f.closure_outer = local_names;
         auto saved_types = type_parameter_names;
         const auto saved_locals = local_names;
@@ -6849,8 +6855,7 @@ namespace {
 void failing_main(Module& m, bool& text_literals) {
     auto user = std::ranges::find_if(m.functions, [](const Function& f) {
         return f.name == "main" && f.result.form == Type::Result && f.parameters.empty() &&
-               f.generics.empty() && !f.receiver && !f.generator && !f.poisoned &&
-               f.result.element &&
+               f.generics.empty() && !f.receiver && !f.poisoned && f.result.element &&
                (f.result.element->name == "void" ||
                 (f.result.element->form == Type::Named && f.result.element->integer()));
     });
@@ -6939,8 +6944,8 @@ void failing_main(Module& m, bool& text_literals) {
 // `Poll<i32>` runtime hook contract.
 void async_main_wrapper(Module& m) {
     auto user = std::ranges::find_if(m.functions, [](const Function& f) {
-        return f.name == "main" && f.async_function && !f.generator && f.parameters.empty() &&
-               f.generics.empty() && !f.receiver && !f.poisoned &&
+        return f.name == "main" && f.async_function && f.parameters.empty() && f.generics.empty() &&
+               !f.receiver && !f.poisoned &&
                (f.result.name == "void" || (f.result.form == Type::Named && f.result.integer()));
     });
     if (user == m.functions.end()) {

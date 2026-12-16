@@ -1195,7 +1195,7 @@ fn main(): i32 { return 0; }
         self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
         report = json.loads(res.stdout)
         codes = [d["code"] for d in report["diagnostics"] if d["severity"] == "error"]
-        self.assertIn("E0209", codes, report)
+        self.assertIn("E0901", codes, report)
 
     def test_case29_async_frame_self_ref_spawn_in_and_drop_move_rejected(self):
         accept_src = """module c29_ok;

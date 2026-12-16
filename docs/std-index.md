@@ -1920,51 +1920,51 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `bool.decode_csv_field` | fn | `pub fn bool.decode_csv_field(cell: StringView): bool fails Error` | Parses `"true"` or `"false"`. |
 | `bool.encode_csv_field` | fn | `pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Writes `"true"` or `"false"`. |
 | `i8.default_csv` | fn | `pub fn i8.default_csv(): i8` | Returns `0`. |
-| `i8.is_numeric_csv` | fn | `pub fn i8.is_numeric_csv(): bool` |  |
+| `i8.is_numeric_csv` | fn | `pub fn i8.is_numeric_csv(): bool` | Returns `true`. |
 | `i8.decode_csv_field` | fn | `pub fn i8.decode_csv_field(cell: StringView): i8 fails Error` | Parses an `i8` decimal integer. |
 | `i8.encode_csv_field` | fn | `pub fn i8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i8` as decimal text. |
 | `i16.default_csv` | fn | `pub fn i16.default_csv(): i16` | Returns `0`. |
-| `i16.is_numeric_csv` | fn | `pub fn i16.is_numeric_csv(): bool` |  |
+| `i16.is_numeric_csv` | fn | `pub fn i16.is_numeric_csv(): bool` | Returns `true`. |
 | `i16.decode_csv_field` | fn | `pub fn i16.decode_csv_field(cell: StringView): i16 fails Error` | Parses an `i16` decimal integer. |
 | `i16.encode_csv_field` | fn | `pub fn i16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i16` as decimal text. |
 | `i32.default_csv` | fn | `pub fn i32.default_csv(): i32` | Returns `0`. |
-| `i32.is_numeric_csv` | fn | `pub fn i32.is_numeric_csv(): bool` |  |
+| `i32.is_numeric_csv` | fn | `pub fn i32.is_numeric_csv(): bool` | Returns `true`. |
 | `i32.decode_csv_field` | fn | `pub fn i32.decode_csv_field(cell: StringView): i32 fails Error` | Parses an `i32` decimal integer. |
 | `i32.encode_csv_field` | fn | `pub fn i32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i32` as decimal text. |
 | `i64.default_csv` | fn | `pub fn i64.default_csv(): i64` | Returns `0`. |
-| `i64.is_numeric_csv` | fn | `pub fn i64.is_numeric_csv(): bool` |  |
+| `i64.is_numeric_csv` | fn | `pub fn i64.is_numeric_csv(): bool` | Returns `true`. |
 | `i64.decode_csv_field` | fn | `pub fn i64.decode_csv_field(cell: StringView): i64 fails Error` | Parses an `i64` decimal integer. |
 | `i64.encode_csv_field` | fn | `pub fn i64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `i64` as decimal text. |
 | `isize.default_csv` | fn | `pub fn isize.default_csv(): isize` | Returns `0`. |
-| `isize.is_numeric_csv` | fn | `pub fn isize.is_numeric_csv(): bool` |  |
+| `isize.is_numeric_csv` | fn | `pub fn isize.is_numeric_csv(): bool` | Returns `true`. |
 | `isize.decode_csv_field` | fn | `pub fn isize.decode_csv_field(cell: StringView): isize fails Error` | Parses an `isize` decimal integer. |
 | `isize.encode_csv_field` | fn | `pub fn isize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats an `isize` as decimal text. |
 | `u8.default_csv` | fn | `pub fn u8.default_csv(): u8` | Returns `0`. |
-| `u8.is_numeric_csv` | fn | `pub fn u8.is_numeric_csv(): bool` |  |
+| `u8.is_numeric_csv` | fn | `pub fn u8.is_numeric_csv(): bool` | Returns `true`. |
 | `u8.decode_csv_field` | fn | `pub fn u8.decode_csv_field(cell: StringView): u8 fails Error` | Parses a `u8` decimal integer. |
 | `u8.encode_csv_field` | fn | `pub fn u8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u8` as decimal text. |
 | `u16.default_csv` | fn | `pub fn u16.default_csv(): u16` | Returns `0`. |
-| `u16.is_numeric_csv` | fn | `pub fn u16.is_numeric_csv(): bool` |  |
+| `u16.is_numeric_csv` | fn | `pub fn u16.is_numeric_csv(): bool` | Returns `true`. |
 | `u16.decode_csv_field` | fn | `pub fn u16.decode_csv_field(cell: StringView): u16 fails Error` | Parses a `u16` decimal integer. |
 | `u16.encode_csv_field` | fn | `pub fn u16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u16` as decimal text. |
 | `u32.default_csv` | fn | `pub fn u32.default_csv(): u32` | Returns `0`. |
-| `u32.is_numeric_csv` | fn | `pub fn u32.is_numeric_csv(): bool` |  |
+| `u32.is_numeric_csv` | fn | `pub fn u32.is_numeric_csv(): bool` | Returns `true`. |
 | `u32.decode_csv_field` | fn | `pub fn u32.decode_csv_field(cell: StringView): u32 fails Error` | Parses a `u32` decimal integer. |
 | `u32.encode_csv_field` | fn | `pub fn u32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u32` as decimal text. |
 | `u64.default_csv` | fn | `pub fn u64.default_csv(): u64` | Returns `0`. |
-| `u64.is_numeric_csv` | fn | `pub fn u64.is_numeric_csv(): bool` |  |
+| `u64.is_numeric_csv` | fn | `pub fn u64.is_numeric_csv(): bool` | Returns `true`. |
 | `u64.decode_csv_field` | fn | `pub fn u64.decode_csv_field(cell: StringView): u64 fails Error` | Parses a `u64` decimal integer. |
 | `u64.encode_csv_field` | fn | `pub fn u64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `u64` as decimal text. |
 | `usize.default_csv` | fn | `pub fn usize.default_csv(): usize` | Returns `0`. |
-| `usize.is_numeric_csv` | fn | `pub fn usize.is_numeric_csv(): bool` |  |
+| `usize.is_numeric_csv` | fn | `pub fn usize.is_numeric_csv(): bool` | Returns `true`. |
 | `usize.decode_csv_field` | fn | `pub fn usize.decode_csv_field(cell: StringView): usize fails Error` | Parses a `usize` decimal integer. |
 | `usize.encode_csv_field` | fn | `pub fn usize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a `usize` as decimal text. |
 | `f32.default_csv` | fn | `pub fn f32.default_csv(): f32` | Returns `0.0`. |
-| `f32.is_numeric_csv` | fn | `pub fn f32.is_numeric_csv(): bool` |  |
+| `f32.is_numeric_csv` | fn | `pub fn f32.is_numeric_csv(): bool` | Returns `true`. |
 | `f32.decode_csv_field` | fn | `pub fn f32.decode_csv_field(cell: StringView): f32 fails Error` | Parses an `f32` decimal floating-point number. |
 | `f32.encode_csv_field` | fn | `pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a finite `f32` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf. |
 | `f64.default_csv` | fn | `pub fn f64.default_csv(): f64` | Returns `0.0`. |
-| `f64.is_numeric_csv` | fn | `pub fn f64.is_numeric_csv(): bool` |  |
+| `f64.is_numeric_csv` | fn | `pub fn f64.is_numeric_csv(): bool` | Returns `true`. |
 | `f64.decode_csv_field` | fn | `pub fn f64.decode_csv_field(cell: StringView): f64 fails Error` | Parses an `f64` decimal floating-point number. |
 | `f64.encode_csv_field` | fn | `pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats a finite `f64` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf. |
 | `std::string::String.default_csv` | fn | `pub fn std::string::String.default_csv(): String` | Returns an empty `String`. |
@@ -2537,7 +2537,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Buffer.write_bytes` | fn | `pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflow` | Appends `bytes` whole, or fails and writes nothing. |
 | `Buffer.fmt_begin` | fn | `pub fn Buffer.fmt_begin(self: &mut Self): bool` | Starts one `try_write`. |
 | `Buffer.fmt_finish` | fn | `pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow` | Ends one `try_write` after its `steps` (one per segment / hole, all already run): on overflow the buffer goes back to where the call started. |
-| `lead_spaces` | fn | `pub fn lead_spaces(align: i64, width: u64): u64` |  |
+| `lead_spaces` | fn | `pub fn lead_spaces(align: i64, width: u64): u64` | Spaces before a value of `width` scalars for alignment `align` (+n right, -n left). |
 | `trail_spaces` | fn | `pub fn trail_spaces(align: i64, width: u64): u64` | Trailing spaces after a value of `width` scalars for alignment `align` (+n right, -n left). |
 | `write_uint_digits` | fn | `pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize` | Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`) and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits). |
 | `Buffer.fmt_literal` | fn | `pub fn Buffer.fmt_literal(self: &mut Self, text: StringView): bool` | A literal segment (no alignment). |
@@ -2882,7 +2882,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `encode_response_head` | fn | `pub fn encode_response_head(dst: &mut ArrayList<u8>, status: Status, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool ) fails HttpError` | Encodes an HTTP/1.1 response status line and headers into `dst`. |
 | `encode_chunk_frame` | fn | `pub fn encode_chunk_frame(dst: &mut ArrayList<u8>, data: Slice<u8>)` | Encodes one non-empty HTTP/1.1 chunked transfer-encoding data frame (`<hex-len>\r\n<data>\r\n`) into `dst`. |
 | `encode_chunk_end` | fn | `pub fn encode_chunk_end(dst: &mut ArrayList<u8>)` | Encodes the terminating HTTP/1.1 zero-length chunk (`0\r\n\r\n`) into `dst`. |
-| `encode_request_head` | fn | `pub fn encode_request_head(dst: &mut ArrayList<u8>, method: Method, target: StringView, host: StringView, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool ) fails HttpError` |  |
+| `encode_request_head` | fn | `pub fn encode_request_head(dst: &mut ArrayList<u8>, method: Method, target: StringView, host: StringView, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool ) fails HttpError` | Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`. |
 | `H1ServerCore` | struct | `pub struct H1ServerCore` | Sans-IO HTTP/1.1 server parser wrapping `HttpReader` (`llhttp`) with zero socket I/O. |
 | `H1ServerCore.new` | fn | `pub fn H1ServerCore.new(limits: ServerLimits): Self` | Creates a sans-IO `H1ServerCore` enforcing `limits`. |
 | `H1ServerCore.feed` | fn | `pub fn H1ServerCore.feed(self: &mut Self, bytes: Slice<u8>)` | Appends received wire bytes into the server parser buffer without performing I/O. |
@@ -9547,131 +9547,131 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `has_invalid_xml_names` | fn | `pub fn has_invalid_xml_names<T: meta::Record>(): bool` | Returns `true` when `T` declares any invalid XML 1.0 `Name` in `@xml::Root`, wire field names, or `@xml::Wrapper`. |
 | `Decode` | interface | `pub interface Decode` | Typed XML decoder. |
 | `Encode` | interface | `pub interface Encode` | Typed XML encoder. |
-| `bool.is_decode_scalar_xml` | fn | `pub fn bool.is_decode_scalar_xml(): bool` |  |
-| `bool.default_xml` | fn | `pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error` |  |
-| `bool.decode_xml_text` | fn | `pub fn bool.decode_xml_text(text: StringView): bool fails Error` |  |
-| `bool.decode_xml_element` | fn | `pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error` |  |
-| `bool.is_encode_scalar_xml` | fn | `pub fn bool.is_encode_scalar_xml(self: &Self): bool` |  |
-| `bool.encode_xml_scalar` | fn | `pub fn bool.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `bool.encode_xml_element` | fn | `pub fn bool.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `i8.is_decode_scalar_xml` | fn | `pub fn i8.is_decode_scalar_xml(): bool` |  |
-| `i8.is_numeric_xml` | fn | `pub fn i8.is_numeric_xml(): bool` |  |
-| `i8.default_xml` | fn | `pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error` |  |
-| `i8.decode_xml_text` | fn | `pub fn i8.decode_xml_text(text: StringView): i8 fails Error` |  |
-| `i8.decode_xml_element` | fn | `pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error` |  |
-| `i8.is_encode_scalar_xml` | fn | `pub fn i8.is_encode_scalar_xml(self: &Self): bool` |  |
-| `i8.encode_xml_scalar` | fn | `pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `i8.encode_xml_element` | fn | `pub fn i8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `i16.is_decode_scalar_xml` | fn | `pub fn i16.is_decode_scalar_xml(): bool` |  |
-| `i16.is_numeric_xml` | fn | `pub fn i16.is_numeric_xml(): bool` |  |
-| `i16.default_xml` | fn | `pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error` |  |
-| `i16.decode_xml_text` | fn | `pub fn i16.decode_xml_text(text: StringView): i16 fails Error` |  |
-| `i16.decode_xml_element` | fn | `pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error` |  |
-| `i16.is_encode_scalar_xml` | fn | `pub fn i16.is_encode_scalar_xml(self: &Self): bool` |  |
-| `i16.encode_xml_scalar` | fn | `pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `i16.encode_xml_element` | fn | `pub fn i16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `i32.is_decode_scalar_xml` | fn | `pub fn i32.is_decode_scalar_xml(): bool` |  |
-| `i32.is_numeric_xml` | fn | `pub fn i32.is_numeric_xml(): bool` |  |
-| `i32.default_xml` | fn | `pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error` |  |
-| `i32.decode_xml_text` | fn | `pub fn i32.decode_xml_text(text: StringView): i32 fails Error` |  |
-| `i32.decode_xml_element` | fn | `pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error` |  |
-| `i32.is_encode_scalar_xml` | fn | `pub fn i32.is_encode_scalar_xml(self: &Self): bool` |  |
-| `i32.encode_xml_scalar` | fn | `pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `i32.encode_xml_element` | fn | `pub fn i32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `i64.is_decode_scalar_xml` | fn | `pub fn i64.is_decode_scalar_xml(): bool` |  |
-| `i64.is_numeric_xml` | fn | `pub fn i64.is_numeric_xml(): bool` |  |
-| `i64.default_xml` | fn | `pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error` |  |
-| `i64.decode_xml_text` | fn | `pub fn i64.decode_xml_text(text: StringView): i64 fails Error` |  |
-| `i64.decode_xml_element` | fn | `pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error` |  |
-| `i64.is_encode_scalar_xml` | fn | `pub fn i64.is_encode_scalar_xml(self: &Self): bool` |  |
-| `i64.encode_xml_scalar` | fn | `pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `i64.encode_xml_element` | fn | `pub fn i64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `isize.is_decode_scalar_xml` | fn | `pub fn isize.is_decode_scalar_xml(): bool` |  |
-| `isize.is_numeric_xml` | fn | `pub fn isize.is_numeric_xml(): bool` |  |
-| `isize.default_xml` | fn | `pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error` |  |
-| `isize.decode_xml_text` | fn | `pub fn isize.decode_xml_text(text: StringView): isize fails Error` |  |
-| `isize.decode_xml_element` | fn | `pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error` |  |
-| `isize.is_encode_scalar_xml` | fn | `pub fn isize.is_encode_scalar_xml(self: &Self): bool` |  |
-| `isize.encode_xml_scalar` | fn | `pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `isize.encode_xml_element` | fn | `pub fn isize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `u8.is_decode_scalar_xml` | fn | `pub fn u8.is_decode_scalar_xml(): bool` |  |
-| `u8.is_numeric_xml` | fn | `pub fn u8.is_numeric_xml(): bool` |  |
-| `u8.default_xml` | fn | `pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error` |  |
-| `u8.decode_xml_text` | fn | `pub fn u8.decode_xml_text(text: StringView): u8 fails Error` |  |
-| `u8.decode_xml_element` | fn | `pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error` |  |
-| `u8.is_encode_scalar_xml` | fn | `pub fn u8.is_encode_scalar_xml(self: &Self): bool` |  |
-| `u8.encode_xml_scalar` | fn | `pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `u8.encode_xml_element` | fn | `pub fn u8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `u16.is_decode_scalar_xml` | fn | `pub fn u16.is_decode_scalar_xml(): bool` |  |
-| `u16.is_numeric_xml` | fn | `pub fn u16.is_numeric_xml(): bool` |  |
-| `u16.default_xml` | fn | `pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error` |  |
-| `u16.decode_xml_text` | fn | `pub fn u16.decode_xml_text(text: StringView): u16 fails Error` |  |
-| `u16.decode_xml_element` | fn | `pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error` |  |
-| `u16.is_encode_scalar_xml` | fn | `pub fn u16.is_encode_scalar_xml(self: &Self): bool` |  |
-| `u16.encode_xml_scalar` | fn | `pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `u16.encode_xml_element` | fn | `pub fn u16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `u32.is_decode_scalar_xml` | fn | `pub fn u32.is_decode_scalar_xml(): bool` |  |
-| `u32.is_numeric_xml` | fn | `pub fn u32.is_numeric_xml(): bool` |  |
-| `u32.default_xml` | fn | `pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error` |  |
-| `u32.decode_xml_text` | fn | `pub fn u32.decode_xml_text(text: StringView): u32 fails Error` |  |
-| `u32.decode_xml_element` | fn | `pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error` |  |
-| `u32.is_encode_scalar_xml` | fn | `pub fn u32.is_encode_scalar_xml(self: &Self): bool` |  |
-| `u32.encode_xml_scalar` | fn | `pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `u32.encode_xml_element` | fn | `pub fn u32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `u64.is_decode_scalar_xml` | fn | `pub fn u64.is_decode_scalar_xml(): bool` |  |
-| `u64.is_numeric_xml` | fn | `pub fn u64.is_numeric_xml(): bool` |  |
-| `u64.default_xml` | fn | `pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error` |  |
-| `u64.decode_xml_text` | fn | `pub fn u64.decode_xml_text(text: StringView): u64 fails Error` |  |
-| `u64.decode_xml_element` | fn | `pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error` |  |
-| `u64.is_encode_scalar_xml` | fn | `pub fn u64.is_encode_scalar_xml(self: &Self): bool` |  |
-| `u64.encode_xml_scalar` | fn | `pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `u64.encode_xml_element` | fn | `pub fn u64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `usize.is_decode_scalar_xml` | fn | `pub fn usize.is_decode_scalar_xml(): bool` |  |
-| `usize.is_numeric_xml` | fn | `pub fn usize.is_numeric_xml(): bool` |  |
-| `usize.default_xml` | fn | `pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error` |  |
-| `usize.decode_xml_text` | fn | `pub fn usize.decode_xml_text(text: StringView): usize fails Error` |  |
-| `usize.decode_xml_element` | fn | `pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error` |  |
-| `usize.is_encode_scalar_xml` | fn | `pub fn usize.is_encode_scalar_xml(self: &Self): bool` |  |
-| `usize.encode_xml_scalar` | fn | `pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `usize.encode_xml_element` | fn | `pub fn usize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `f32.is_decode_scalar_xml` | fn | `pub fn f32.is_decode_scalar_xml(): bool` |  |
-| `f32.is_numeric_xml` | fn | `pub fn f32.is_numeric_xml(): bool` |  |
-| `f32.default_xml` | fn | `pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error` |  |
-| `f32.decode_xml_text` | fn | `pub fn f32.decode_xml_text(text: StringView): f32 fails Error` |  |
-| `f32.decode_xml_element` | fn | `pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error` |  |
-| `f32.is_encode_scalar_xml` | fn | `pub fn f32.is_encode_scalar_xml(self: &Self): bool` |  |
-| `f32.encode_xml_scalar` | fn | `pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `f32.encode_xml_element` | fn | `pub fn f32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `f64.is_decode_scalar_xml` | fn | `pub fn f64.is_decode_scalar_xml(): bool` |  |
-| `f64.is_numeric_xml` | fn | `pub fn f64.is_numeric_xml(): bool` |  |
-| `f64.default_xml` | fn | `pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error` |  |
-| `f64.decode_xml_text` | fn | `pub fn f64.decode_xml_text(text: StringView): f64 fails Error` |  |
-| `f64.decode_xml_element` | fn | `pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error` |  |
-| `f64.is_encode_scalar_xml` | fn | `pub fn f64.is_encode_scalar_xml(self: &Self): bool` |  |
-| `f64.encode_xml_scalar` | fn | `pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `f64.encode_xml_element` | fn | `pub fn f64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `std::string::String.is_decode_scalar_xml` | fn | `pub fn std::string::String.is_decode_scalar_xml(): bool` |  |
-| `std::string::String.default_xml` | fn | `pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error` |  |
-| `std::string::String.decode_xml_text` | fn | `pub fn std::string::String.decode_xml_text(text: StringView): String fails Error` |  |
-| `std::string::String.decode_xml_element` | fn | `pub fn std::string::String.decode_xml_element(r: &mut Reader<SliceReader>): String fails Error` |  |
-| `std::string::String.is_encode_scalar_xml` | fn | `pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool` |  |
-| `std::string::String.encode_xml_scalar` | fn | `pub fn std::string::String.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `std::string::String.encode_xml_element` | fn | `pub fn std::string::String.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `Option.is_optional_xml` | fn | `pub fn Option<T: Decode>.is_optional_xml(): bool` |  |
-| `Option.is_decode_scalar_xml` | fn | `pub fn Option<T: Decode>.is_decode_scalar_xml(): bool` |  |
-| `Option.is_numeric_xml` | fn | `pub fn Option<T: Decode>.is_numeric_xml(): bool` |  |
-| `Option.default_xml` | fn | `pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` |  |
-| `Option.decode_xml_text` | fn | `pub fn Option<T: Decode>.decode_xml_text(text: StringView): Self fails Error` |  |
-| `Option.decode_xml_element` | fn | `pub fn Option<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` |  |
-| `Option.is_null_xml` | fn | `pub fn Option<T: Encode>.is_null_xml(self: &Self): bool` |  |
-| `Option.is_encode_scalar_xml` | fn | `pub fn Option<T: Encode>.is_encode_scalar_xml(self: &Self): bool` |  |
-| `Option.encode_xml_scalar` | fn | `pub fn Option<T: Encode>.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` |  |
-| `Option.encode_xml_element` | fn | `pub fn Option<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
-| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool` |  |
-| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` |  |
-| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error` |  |
-| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` |  |
-| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` |  |
+| `bool.is_decode_scalar_xml` | fn | `pub fn bool.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `bool.default_xml` | fn | `pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error` | Returns `false`. |
+| `bool.decode_xml_text` | fn | `pub fn bool.decode_xml_text(text: StringView): bool fails Error` | Parses `"true"`/`"1"` or `"false"`/`"0"`. |
+| `bool.decode_xml_element` | fn | `pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error` | Decodes a `bool` element. |
+| `bool.is_encode_scalar_xml` | fn | `pub fn bool.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `bool.encode_xml_scalar` | fn | `pub fn bool.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as `"true"` or `"false"`. |
+| `bool.encode_xml_element` | fn | `pub fn bool.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `i8.is_decode_scalar_xml` | fn | `pub fn i8.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `i8.is_numeric_xml` | fn | `pub fn i8.is_numeric_xml(): bool` | Returns `true`. |
+| `i8.default_xml` | fn | `pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error` | Returns `0`. |
+| `i8.decode_xml_text` | fn | `pub fn i8.decode_xml_text(text: StringView): i8 fails Error` | Parses an `i8` decimal integer. |
+| `i8.decode_xml_element` | fn | `pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error` | Decodes an `i8` element. |
+| `i8.is_encode_scalar_xml` | fn | `pub fn i8.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `i8.encode_xml_scalar` | fn | `pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `i8.encode_xml_element` | fn | `pub fn i8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `i16.is_decode_scalar_xml` | fn | `pub fn i16.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `i16.is_numeric_xml` | fn | `pub fn i16.is_numeric_xml(): bool` | Returns `true`. |
+| `i16.default_xml` | fn | `pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error` | Returns `0`. |
+| `i16.decode_xml_text` | fn | `pub fn i16.decode_xml_text(text: StringView): i16 fails Error` | Parses an `i16` decimal integer. |
+| `i16.decode_xml_element` | fn | `pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error` | Decodes an `i16` element. |
+| `i16.is_encode_scalar_xml` | fn | `pub fn i16.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `i16.encode_xml_scalar` | fn | `pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `i16.encode_xml_element` | fn | `pub fn i16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `i32.is_decode_scalar_xml` | fn | `pub fn i32.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `i32.is_numeric_xml` | fn | `pub fn i32.is_numeric_xml(): bool` | Returns `true`. |
+| `i32.default_xml` | fn | `pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error` | Returns `0`. |
+| `i32.decode_xml_text` | fn | `pub fn i32.decode_xml_text(text: StringView): i32 fails Error` | Parses an `i32` decimal integer. |
+| `i32.decode_xml_element` | fn | `pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error` | Decodes an `i32` element. |
+| `i32.is_encode_scalar_xml` | fn | `pub fn i32.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `i32.encode_xml_scalar` | fn | `pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `i32.encode_xml_element` | fn | `pub fn i32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `i64.is_decode_scalar_xml` | fn | `pub fn i64.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `i64.is_numeric_xml` | fn | `pub fn i64.is_numeric_xml(): bool` | Returns `true`. |
+| `i64.default_xml` | fn | `pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error` | Returns `0`. |
+| `i64.decode_xml_text` | fn | `pub fn i64.decode_xml_text(text: StringView): i64 fails Error` | Parses an `i64` decimal integer. |
+| `i64.decode_xml_element` | fn | `pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error` | Decodes an `i64` element. |
+| `i64.is_encode_scalar_xml` | fn | `pub fn i64.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `i64.encode_xml_scalar` | fn | `pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `i64.encode_xml_element` | fn | `pub fn i64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `isize.is_decode_scalar_xml` | fn | `pub fn isize.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `isize.is_numeric_xml` | fn | `pub fn isize.is_numeric_xml(): bool` | Returns `true`. |
+| `isize.default_xml` | fn | `pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error` | Returns `0`. |
+| `isize.decode_xml_text` | fn | `pub fn isize.decode_xml_text(text: StringView): isize fails Error` | Parses an `isize` decimal integer. |
+| `isize.decode_xml_element` | fn | `pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error` | Decodes an `isize` element. |
+| `isize.is_encode_scalar_xml` | fn | `pub fn isize.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `isize.encode_xml_scalar` | fn | `pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `isize.encode_xml_element` | fn | `pub fn isize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `u8.is_decode_scalar_xml` | fn | `pub fn u8.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `u8.is_numeric_xml` | fn | `pub fn u8.is_numeric_xml(): bool` | Returns `true`. |
+| `u8.default_xml` | fn | `pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error` | Returns `0`. |
+| `u8.decode_xml_text` | fn | `pub fn u8.decode_xml_text(text: StringView): u8 fails Error` | Parses a `u8` decimal integer. |
+| `u8.decode_xml_element` | fn | `pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error` | Decodes a `u8` element. |
+| `u8.is_encode_scalar_xml` | fn | `pub fn u8.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `u8.encode_xml_scalar` | fn | `pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `u8.encode_xml_element` | fn | `pub fn u8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `u16.is_decode_scalar_xml` | fn | `pub fn u16.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `u16.is_numeric_xml` | fn | `pub fn u16.is_numeric_xml(): bool` | Returns `true`. |
+| `u16.default_xml` | fn | `pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error` | Returns `0`. |
+| `u16.decode_xml_text` | fn | `pub fn u16.decode_xml_text(text: StringView): u16 fails Error` | Parses a `u16` decimal integer. |
+| `u16.decode_xml_element` | fn | `pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error` | Decodes a `u16` element. |
+| `u16.is_encode_scalar_xml` | fn | `pub fn u16.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `u16.encode_xml_scalar` | fn | `pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `u16.encode_xml_element` | fn | `pub fn u16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `u32.is_decode_scalar_xml` | fn | `pub fn u32.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `u32.is_numeric_xml` | fn | `pub fn u32.is_numeric_xml(): bool` | Returns `true`. |
+| `u32.default_xml` | fn | `pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error` | Returns `0`. |
+| `u32.decode_xml_text` | fn | `pub fn u32.decode_xml_text(text: StringView): u32 fails Error` | Parses a `u32` decimal integer. |
+| `u32.decode_xml_element` | fn | `pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error` | Decodes a `u32` element. |
+| `u32.is_encode_scalar_xml` | fn | `pub fn u32.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `u32.encode_xml_scalar` | fn | `pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `u32.encode_xml_element` | fn | `pub fn u32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `u64.is_decode_scalar_xml` | fn | `pub fn u64.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `u64.is_numeric_xml` | fn | `pub fn u64.is_numeric_xml(): bool` | Returns `true`. |
+| `u64.default_xml` | fn | `pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error` | Returns `0`. |
+| `u64.decode_xml_text` | fn | `pub fn u64.decode_xml_text(text: StringView): u64 fails Error` | Parses a `u64` decimal integer. |
+| `u64.decode_xml_element` | fn | `pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error` | Decodes a `u64` element. |
+| `u64.is_encode_scalar_xml` | fn | `pub fn u64.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `u64.encode_xml_scalar` | fn | `pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `u64.encode_xml_element` | fn | `pub fn u64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `usize.is_decode_scalar_xml` | fn | `pub fn usize.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `usize.is_numeric_xml` | fn | `pub fn usize.is_numeric_xml(): bool` | Returns `true`. |
+| `usize.default_xml` | fn | `pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error` | Returns `0`. |
+| `usize.decode_xml_text` | fn | `pub fn usize.decode_xml_text(text: StringView): usize fails Error` | Parses a `usize` decimal integer. |
+| `usize.decode_xml_element` | fn | `pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error` | Decodes a `usize` element. |
+| `usize.is_encode_scalar_xml` | fn | `pub fn usize.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `usize.encode_xml_scalar` | fn | `pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text. |
+| `usize.encode_xml_element` | fn | `pub fn usize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `f32.is_decode_scalar_xml` | fn | `pub fn f32.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `f32.is_numeric_xml` | fn | `pub fn f32.is_numeric_xml(): bool` | Returns `true`. |
+| `f32.default_xml` | fn | `pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error` | Returns `0.0`. |
+| `f32.decode_xml_text` | fn | `pub fn f32.decode_xml_text(text: StringView): f32 fails Error` | Parses an `f32` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`). |
+| `f32.decode_xml_element` | fn | `pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error` | Decodes an `f32` element. |
+| `f32.is_encode_scalar_xml` | fn | `pub fn f32.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `f32.encode_xml_scalar` | fn | `pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text (or `INF`, `-INF`, `NaN`). |
+| `f32.encode_xml_element` | fn | `pub fn f32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `f64.is_decode_scalar_xml` | fn | `pub fn f64.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `f64.is_numeric_xml` | fn | `pub fn f64.is_numeric_xml(): bool` | Returns `true`. |
+| `f64.default_xml` | fn | `pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error` | Returns `0.0`. |
+| `f64.decode_xml_text` | fn | `pub fn f64.decode_xml_text(text: StringView): f64 fails Error` | Parses an `f64` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`). |
+| `f64.decode_xml_element` | fn | `pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error` | Decodes an `f64` element. |
+| `f64.is_encode_scalar_xml` | fn | `pub fn f64.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `f64.encode_xml_scalar` | fn | `pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Formats `self` as decimal text (or `INF`, `-INF`, `NaN`). |
+| `f64.encode_xml_element` | fn | `pub fn f64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `std::string::String.is_decode_scalar_xml` | fn | `pub fn std::string::String.is_decode_scalar_xml(): bool` | Returns `true`. |
+| `std::string::String.default_xml` | fn | `pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error` | Returns an empty `String`. |
+| `std::string::String.decode_xml_text` | fn | `pub fn std::string::String.decode_xml_text(text: StringView): String fails Error` | Copies `text` into an owned `String`. |
+| `std::string::String.decode_xml_element` | fn | `pub fn std::string::String.decode_xml_element(r: &mut Reader<SliceReader>): String fails Error` | Decodes an element's text into an owned `String`. |
+| `std::string::String.is_encode_scalar_xml` | fn | `pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool` | Returns `true`. |
+| `std::string::String.encode_xml_scalar` | fn | `pub fn std::string::String.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Appends `self`'s UTF-8 bytes into `out`. |
+| `std::string::String.encode_xml_element` | fn | `pub fn std::string::String.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes `self` as `<elem_name>...</elem_name>`. |
+| `Option.is_optional_xml` | fn | `pub fn Option<T: Decode>.is_optional_xml(): bool` | Returns `true`. |
+| `Option.is_decode_scalar_xml` | fn | `pub fn Option<T: Decode>.is_decode_scalar_xml(): bool` | Delegates scalar-ness to `T`. |
+| `Option.is_numeric_xml` | fn | `pub fn Option<T: Decode>.is_numeric_xml(): bool` | Delegates numeric-ness to `T`. |
+| `Option.default_xml` | fn | `pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` | Returns `null`. |
+| `Option.decode_xml_text` | fn | `pub fn Option<T: Decode>.decode_xml_text(text: StringView): Self fails Error` | Decodes `text` as `T` wrapped in `Option`. |
+| `Option.decode_xml_element` | fn | `pub fn Option<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` | Decodes an element as `T` wrapped in `Option`. |
+| `Option.is_null_xml` | fn | `pub fn Option<T: Encode>.is_null_xml(self: &Self): bool` | Returns `true` when `self` is `null`. |
+| `Option.is_encode_scalar_xml` | fn | `pub fn Option<T: Encode>.is_encode_scalar_xml(self: &Self): bool` | Delegates scalar-ness to the inner value if present. |
+| `Option.encode_xml_scalar` | fn | `pub fn Option<T: Encode>.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error` | Encodes the inner value if present; fails `.type_mismatch` on `null`. |
+| `Option.encode_xml_element` | fn | `pub fn Option<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes the inner value if present, or writes nothing for `null`. |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool` | Returns `true`. |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error` | Returns an empty `ArrayList<T>`. |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error` | Decodes one repeated child element and appends it to `self`. |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error` | Rejects single-element decoding on a repeated `ArrayList<T>`. |
+| `collection_array_list::ArrayList` | fn | `pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Encodes each element of `self` as a repeated `<elem_name>` element. |
 | `encode_enum` | fn | `pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error` | Serializes an enum value using `meta::variants<E>()`: unit variants become text content `<elem>variant</elem>`, and payload variants become `<elem><variant>...</variant></elem>`, honoring `@serial:... |
 | `decode_element` | fn | `pub fn decode_element<T: Decode>(r: &mut Reader<SliceReader>): T fails Error` | Decodes `T` from an active streaming `Reader<SliceReader>` already positioned on its `start_element`. |
 | `decode_bytes` | fn | `pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error` | Parses UTF-8 XML `bytes` with `options` and decodes the root element into `T`, validating root name. |

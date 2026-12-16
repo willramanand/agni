@@ -1945,17 +1945,12 @@ struct Expr {
     // trailing arguments: the literal types itself from the view's element and the result is
     // always the `Slice<T>` view of a caller temp array.
     bool params_pack = false;
-    // L7.8: move synthetic node created for an inferred body-move closure capture.
-    bool inferred_capture = false;
-    // L-OWN.8: implicit method receiver borrow (`&`/`&mut`) inserted by checker::receiver().
-    bool autoref = false;
     size_t tree_depth = 1;
     size_t module_segments = 0;
     // `size_of<T>()`, `ArrayList<u8>.create()`: explicit type arguments on a Name (spec section
     // 11 expression rule, D560); refused by the checker (E0901) until generics are checked.
     std::shared_ptr<const TypeArguments> type_args;
     std::shared_ptr<const InstanceCall> instance_call; // R4c c4: set on a generic fn's call
-    InternedString link_name;
     // IS1 A6 slice 2: a bound call's interface (Function::bound_interface), else nullptr.
     const Interface* bound_interface = nullptr;
     // R4d d1: a dynamic call through `&I` / `&mut I` (args[0] = the fat receiver): the
@@ -1983,14 +1978,19 @@ struct Expr {
     // SA.12 (D-C314): the callee's store plan (Function::store_into) and its `T from d` result
     // (Function::store_result).
     StorePlan store_into;
+    std::vector<std::string> field_names;
+    std::vector<size_t> field_indices;
     // R4b b3 (spec 8): a `try` whose error becomes this variant (`cause`) of the enclosing
     // function's error enum; -1 = the error passes through unchanged.
     int wrap = -1;
+    InternedString link_name;
     // Packed boolean flags (contiguous to eliminate padding holes).
+    // L7.8: move synthetic node created for an inferred body-move closure capture.
+    bool inferred_capture = false;
+    // L-OWN.8: implicit method receiver borrow (`&`/`&mut`) inserted by checker::receiver().
+    bool autoref = false;
     bool borrow_carried = false; // DF.3b slice 8 (D770): Function::borrow_carried
     bool is_place = false, mutable_place = false;
-    // R9 step 8 (D652): an Await that is a `yield e;` statement of a `gen fn` (args[0] = e).
-    bool yield_value = false;
     // SO.2 slice 2: a written `x as T` at a call argument / `return` that expects T where x
     // already is T or widens to it (D935); `cruxc check --lint` reports it (W0921).
     bool redundant_cast = false;
@@ -2026,10 +2026,52 @@ struct Expr {
     // L4 (history.md#core-ergonomics section 4): a `@build::embed` / `@build::embed_text` literal
     // whose file the loader has not read yet; `text` holds the written path until then.
     bool embed_pending = false;
-    std::vector<std::string> field_names;
-    std::vector<size_t> field_indices;
 };
 using E = AstPtr<Expr>;
+
+inline bool is_owned_interface_type(const Type& t) {
+    return t.form == Type::Owner && t.element && t.element->form == Type::Interface;
+}
+
+inline bool return_move_place(const Expr& e) {
+    const Expr* root = &e;
+    while (root->kind == Expr::Member) {
+        if (root->args.empty() || !root->args[0]) {
+            return false;
+        }
+        root = root->args[0].get();
+        if (root->type.reference() || root->type.form == Type::Owner) {
+            return false;
+        }
+    }
+    return root->kind == Expr::Name && root->symbol >= 0 && root->link_name.empty();
+}
+
+template <typename ExprPtr, typename Fn>
+inline void visit_return_move_targets(ExprPtr& e, Fn&& fn) {
+    if (!e) {
+        return;
+    }
+    if (e->kind == Expr::Match) {
+        for (auto& arm : e->arms) {
+            if (arm && arm->expr) {
+                visit_return_move_targets(arm->expr, fn);
+            }
+        }
+        return;
+    }
+    const bool interface_cast = e->kind == Expr::Cast &&
+                                (e->type.interface_reference() || is_owned_interface_type(e->type));
+    if (e->kind == Expr::Present || interface_cast ||
+        (e->kind == Expr::Variant && e->result_constructor) ||
+        (e->kind == Expr::Try && e->text == "$return")) {
+        if (!e->args.empty()) {
+            visit_return_move_targets(e->args[0], fn);
+        }
+        return;
+    }
+    fn(e);
+}
 struct Stmt {
     enum Kind : uint8_t {
         Block,
@@ -2353,9 +2395,6 @@ struct Function {
     bool instance = false;
     // R9 step 3: `async fn`: a call returns an operation (Structure::async_fn), `await` inside.
     bool async_function = false;
-    // R9 step 8 (D652): `gen fn f(): T`: also `async_function` (same frame transform), but a
-    // call returns an iterator (`next(): T?`, std::iter::Iterator) and the body `yield`s.
-    bool generator = false;
     std::vector<GenericParam> generics; // R4c c1: parsed only, E0901 in the checker
     // R5c.1 (D-R5c.11): a bounded member `fn Owner<T: B>.m` re-spells the owner's params (all,
     // in order, same names) to add bounds; adopt_owner_generics merges them (else E0419).
@@ -2812,8 +2851,8 @@ struct Interface {
     Span doc = {};
     std::vector<BuiltinAnnotation> annotations = {};
     bool has_async_requirement() const {
-        return std::ranges::any_of(
-            requirements, [](const Function& r) { return r.async_function && !r.generator; });
+        return std::ranges::any_of(requirements,
+                                   [](const Function& r) { return r.async_function; });
     }
 };
 // A module-level `static_assert(cond, "msg");` item: expr = the Call; span = annotations through

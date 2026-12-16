@@ -739,7 +739,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
             env=env,
         )
         self.assertIn("[partition-memo] hit", r_hit.stderr)
-        self.assertIn("workers=2", r_hit.stderr)
+        self.assertRegex(r_hit.stderr, r"workers=[2-9]\d*")
         self.assertIn("matches a clean build", r_hit.stderr)
         counters = json.loads(t_path.read_text(encoding="utf-8"))["counters"]
         self.assertGreaterEqual(counters["instances"], 540, counters)

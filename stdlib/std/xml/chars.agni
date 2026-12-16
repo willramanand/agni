@@ -9,6 +9,7 @@ import std::string::StringView;
 import std::string::ascii;
 import std::string::utf8;
 
+/// Returns `true` when `name` is a valid XML 1.0 `Name`.
 pub(pkg) fn is_valid_xml_name_view(name: StringView): bool {
     return match validate_xml_name(name.bytes()) {
         ok() => true,

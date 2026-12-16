@@ -140,6 +140,7 @@ pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceR
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }
 
+/// Constructs an XML `Error` at the reader's current cursor position.
 pub(pkg) fn Reader.err_here(self: &Self, kind: ErrorKind): Error {
     return err_mod::make_err(kind, self.cur_line, self.cur_col, self.cur_offset);
 }

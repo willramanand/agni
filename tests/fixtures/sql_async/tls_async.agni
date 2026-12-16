@@ -127,7 +127,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                             return task::Poll<i32>.ready { value: 6 };
                         }
                         if let pder = s.peer_cert_der() {
-                            if (!slice::eq<u8>(pder, self.expected_der.as_slice())) {
+                            if (!pder.eq(self.expected_der.as_slice())) {
                                 return task::Poll<i32>.ready { value: 7 };
                             }
                         } else {
@@ -135,10 +135,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         }
                         match s.tls_server_end_point() {
                             ok(ep) => {
-                                if (!slice::eq<u8>(
-                                    ep.as_slice(),
-                                    self.expected_ep.as_slice()
-                                )) {
+                                if (!ep.as_slice().eq(self.expected_ep.as_slice())) {
                                     return task::Poll<i32>.ready { value: 9 };
                                 }
                             },
@@ -160,7 +157,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             // Interleave writing LARGE_BYTES and reading echoed LARGE_BYTES so neither side deadlocks
             // on socket/TLS buffers.
             if (self.tx_pos >= LARGE_BYTES && self.rx_pos >= LARGE_BYTES) {
-                if (!slice::eq<u8>(self.rx.as_slice(), self.tx.as_slice())) {
+                if (!self.rx.as_slice().eq(self.tx.as_slice())) {
                     return task::Poll<i32>.ready { value: 12 };
                 }
                 self.phase = 3;
@@ -1277,10 +1274,10 @@ fn test_fragmented_tls_pipe(): i32 {
     } else {
         return 54;
     }
-    if (!slice::eq<u8>(rx_out.as_slice(), tx_cmp.as_slice())) {
+    if (!rx_out.as_slice().eq(tx_cmp.as_slice())) {
         return 55;
     }
-    if (!slice::eq<u8>(tail_out.as_slice(), "tail-after-client-close".bytes())) {
+    if (!tail_out.as_slice().eq("tail-after-client-close".bytes())) {
         return 56;
     }
     return 0;
@@ -1824,7 +1821,7 @@ async fn async_tls_client_recv_and_close(
             },
         }
     }
-    if (!slice::eq<u8>(buf[0..got], expected)) {
+    if (!buf[0..got].eq(expected)) {
         return 5;
     }
     match await s.shutdown() {

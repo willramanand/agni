@@ -212,9 +212,11 @@ def main():
     args = parser.parse_args()
     compiler = args.compiler.resolve()
     expected = json.loads((CASES / "expected.json").read_text(encoding="utf-8"))
-    ids = [f"p{i:02}" for i in (*range(1, 15), 18)]
+    # p09 (`gen fn` E0209) and p17 (`E0212`) were retired in AS-03 and L-OWN.7.
+    ids = [f"p{i:02}" for i in (*range(1, 9), *range(10, 15), 18)]
     assert sorted(expected) == ids
     scores = reviewed_scores()
+    scores.pop(("p09", "E0209"), None)
     missing = 0
     with tempfile.TemporaryDirectory(prefix="diagnostics-a7-") as directory:
         root = Path(directory).resolve()

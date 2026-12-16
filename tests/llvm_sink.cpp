@@ -310,7 +310,7 @@ void control() {
     equivalent("control", [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn) {
         auto message = m.global("@.panic.P0001", "private unnamed_addr constant",
                                 t.array(5, t.i8()), Init::bytes("boom"));
-        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(7, t.i8()),
+        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(9, t.i8()),
                                Init::bytes("a.agni\\n"));
         m.declare({"control", t.i32(), {t.i32()}, {}, {}});
         fn.define("internal", m.callee("control"), {{{}, "%arg0"}}, {});
@@ -602,7 +602,7 @@ void r10_attributes_and_weights() {
         m.define_type(pair, t.literal({t.i64(), t.i64()}, true));
         auto msg = m.global("@.panic.P0001", "private unnamed_addr constant", t.array(5, t.i8()),
                             Init::bytes("boom"));
-        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(5, t.i8()),
+        auto source = m.global("@.source.0", "private unnamed_addr constant", t.array(7, t.i8()),
                                Init::bytes("a.agni"));
 
         Attributes ref_mut{{Attribute::NoAlias, Attribute::NonNull, Attribute::NoUndef}};

@@ -1252,8 +1252,8 @@ uint8_t annotation_target_mask(const std::string& text, size_t start, size_t end
             async = async || word == "async";
             if (word == "pub" || word == "c" || word == "ref" || word == "reflect" ||
                 word == "linear" || word == "unsafe" || word == "const" || word == "async" ||
-                word == "gen" || word == "inline" || word == "noinline" || word == "extern" ||
-                word == "export" || word == "C") {
+                word == "inline" || word == "noinline" || word == "extern" || word == "export" ||
+                word == "C") {
                 continue;
             }
             break;

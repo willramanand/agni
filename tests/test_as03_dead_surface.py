@@ -64,33 +64,26 @@ def main(argv=None):
         assert any(d["code"] == "E0801" and "cb_element" in d["message"] for d in d_cb), d_cb
         print("ok   1. AS-03b: @layout::cb_element removed with clear E0801 diagnostic")
 
-        # 2. AS-03a: gen fn and yield rejected with E0901 suggesting Iterator.
-        gen_src = work / "removed_gen.agni"
-        gen_src.write_text(
-            "module main;\n"
-            "gen fn seq(): u32 { yield 1; }\n"
-            "fn main(): i32 { return 0; }\n",
-            encoding="utf-8",
-        )
-        r_gen = run_agnic(agnic, ["check", str(gen_src), "--format", "json"])
-        assert r_gen.returncode != 0, "expected gen fn to fail"
-        d_gen = json.loads(r_gen.stdout)["diagnostics"]
-        assert any(d["code"] == "E0901" and "gen fn" in d["message"] for d in d_gen), d_gen
+        # 2. AS-03a: gen fn, async gen fn, and legacy yield forms rejected with E0901.
+        for name, code, needle in (
+            ("removed_gen", "module main;\ngen fn seq(): u32 { yield 1; }\nfn main(): i32 { return 0; }\n", "gen fn"),
+            ("removed_async_gen", "module main;\nasync gen fn seq(): u32 { yield 1; }\nfn main(): i32 { return 0; }\n", "gen fn"),
+            ("removed_async_gen_closure", "module main;\nfn main(): i32 { let f = async gen fn(): u32 { yield 1; }; discard f; return 0; }\n", "gen fn"),
+            ("removed_iface_gen", "module main;\ninterface I { gen fn next(): u32; }\nfn main(): i32 { return 0; }\n", "gen fn"),
+            ("removed_yield_lit", "module main;\nfn f() { yield 1; }\nfn main(): i32 { return 0; }\n", "yield"),
+            ("removed_yield_var", "module main;\nfn f() { let x = 1; yield x; }\nfn main(): i32 { return 0; }\n", "yield"),
+            ("removed_yield_array", "module main;\nfn f() { yield [1, 2]; }\nfn main(): i32 { return 0; }\n", "yield"),
+        ):
+            neg_src = work / f"{name}.agni"
+            neg_src.write_text(code, encoding="utf-8")
+            r_neg = run_agnic(agnic, ["check", str(neg_src), "--format", "json"])
+            assert r_neg.returncode != 0, f"expected {name} to fail"
+            d_neg = json.loads(r_neg.stdout)["diagnostics"]
+            assert any(d["code"] == "E0901" and needle in d["message"] for d in d_neg), (name, d_neg)
+        print("ok   2. AS-03a: gen fn, async gen fn, and legacy yield rejected with clear E0901 diagnostics")
 
-        yield_src = work / "removed_yield.agni"
-        yield_src.write_text(
-            "module main;\n"
-            "fn f() { yield 1; }\n"
-            "fn main(): i32 { return 0; }\n",
-            encoding="utf-8",
-        )
-        r_yield = run_agnic(agnic, ["check", str(yield_src), "--format", "json"])
-        assert r_yield.returncode != 0, "expected yield to fail"
-        d_yield = json.loads(r_yield.stdout)["diagnostics"]
-        assert any(d["code"] == "E0901" and "yield" in d["message"] for d in d_yield), d_yield
-        print("ok   2. AS-03a: gen fn and yield rejected with clear E0901 diagnostics")
-
-        # 3. AS-03a: Compiled Iterator replacement (`type Item = ...;`) + `yield` as identifier + `async fn`/`await`.
+        # 3. AS-03a: Compiled Iterator replacement (`type Item = ...;`) + `yield` as identifier
+        #    (array indexing, scalar assign, struct field, calls, ops) + `async fn`/`await`.
         iter_src = work / "iterator_and_async.agni"
         iter_src.write_text(
             "module main;\n"
@@ -109,7 +102,32 @@ def main(argv=None):
             "    return v;\n"
             "}\n"
             "\n"
+            "struct Holder { v: i32; }\n"
+            "\n"
             "fn yield(x: u32): u32 { return x + 1; }\n"
+            "\n"
+            "fn yield_array_index(): i32 {\n"
+            "    var yield: i32[2] = [1, 2];\n"
+            "    yield[0] = 4;\n"
+            "    return yield[0] - 4;\n"
+            "}\n"
+            "\n"
+            "fn yield_ident_forms(): i32 {\n"
+            "    var yield: i32 = 10;\n"
+            "    yield = 6;\n"
+            "    yield += 2;\n"
+            "    let ops = (yield - 4) + (yield * 2) - (yield + 8);\n"
+            "    if (ops != 4) { return 10; }\n"
+            "    var h = Holder { v: 1 };\n"
+            "    if (h.v != 1) { return 11; }\n"
+            "    return yield_field_and_call() - 9;\n"
+            "}\n"
+            "\n"
+            "fn yield_field_and_call(): i32 {\n"
+            "    var yield = Holder { v: 3 };\n"
+            "    yield.v = 9;\n"
+            "    return yield.v;\n"
+            "}\n"
             "\n"
             "async fn compute(v: u32): u32 {\n"
             "    return yield(v);\n"
@@ -126,8 +144,10 @@ def main(argv=None):
             "        sum += v;\n"
             "    }\n"
             "    let a = task::block_on(run_async());\n"
-            "    if (sum == 10 && a == 11) { return 0; }\n"
-            "    return 1;\n"
+            "    if (sum != 10 || a != 11) { return 1; }\n"
+            "    if (yield_array_index() != 0) { return 2; }\n"
+            "    if (yield_ident_forms() != 0) { return 3; }\n"
+            "    return 0;\n"
             "}\n",
             encoding="utf-8",
         )

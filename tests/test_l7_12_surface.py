@@ -192,21 +192,30 @@ class L712SurfaceTests(unittest.TestCase):
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
     def test_import_free_gen_fn_and_layout_queries_with_shadowing(self):
-        # gen fn works with NO `import std::iter;`
-        gen_src = (
+        # Legacy gen fn syntax is retired with E0901; Iterator trait loop and layout queries work.
+        rc_g, data_g, _ = self.invoke_check("module main;\ngen fn seq(): i32 { yield 1; }\nfn main() {}\n")
+        self.assertEqual(rc_g, 1, data_g)
+        self.assertEqual(data_g["diagnostics"][0]["code"], "E0901", data_g)
+
+        iter_src = (
             "module main;\n"
-            "gen fn seq(): i32 {\n"
-            "    yield 10;\n"
-            "    yield 20;\n"
-            "    yield 12;\n"
+            "import std::iter::Iterator;\n"
+            "struct Seq impl Iterator { cur: i32; }\n"
+            "type Seq.Iterator.Item = i32;\n"
+            "fn Seq.Iterator.next(self: &mut Seq): i32? {\n"
+            "    if (self.cur >= 3) { return null; }\n"
+            "    let v = if (self.cur == 0) { 10 } else if (self.cur == 1) { 20 } else { 12 };\n"
+            "    self.cur += 1;\n"
+            "    return v;\n"
             "}\n"
             "fn main(): i32 {\n"
             "    var sum: i32 = 0;\n"
-            "    for (v in seq()) { sum += v; }\n"
+            "    var s = Seq { cur: 0 };\n"
+            "    for (v in move s) { sum += v; }\n"
             "    return sum - 42;\n"
             "}\n"
         )
-        self.run_native(gen_src, 0)
+        self.run_native(iter_src, 0)
 
         # size_of / align_of / offset_of work runtime & compile-time with NO `import std::memory;`
         layout_src = (

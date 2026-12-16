@@ -380,7 +380,7 @@ pub fn ICounter.implement<T: ICounterImpl + Share + Transfer>(value: T): com::Co
     };
     // SAFETY: ICounter's vtable, every slot this object's thunk.
     unsafe {
-        return com::new_object<ICounter, ICounterVtbl, T>(move value, vtbl);
+        return com::new_object<ICounter, ICounterVtbl, T>(move value, move vtbl);
     }
 }
 

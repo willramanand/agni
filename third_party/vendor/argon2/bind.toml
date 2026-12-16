@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.4).
 module = "std::sys::vendor::argon2"
-out = "stdlib/std/sys/vendor/argon2.cx"
+out = "stdlib/std/sys/vendor/argon2.agni"
 headers = ["argon2.h"]
 
 types = [

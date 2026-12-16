@@ -455,7 +455,7 @@ struct NonCopyNoDrop {
 }
 NonCopyNoDrop impl not Copy;
 
-fn accept_owned<ref T: Owned>(_v: T) {}
+fn accept_owned<T: Owned>(_v: T) {}
 
 fn main(): i32 {
     let owned_v = NonCopyNoDrop { val: 1 };
@@ -504,7 +504,7 @@ fn main() {
         self.check_reject(
             "owned_rejects_borrow",
             """module main;
-fn take_owned<ref T: Owned>(_x: T) {}
+fn take_owned<T: Owned>(_x: T) {}
 fn main() {
     let x: i32 = 1;
     take_owned(&x);
@@ -520,12 +520,23 @@ fn main() {
         self.check_reject(
             "same_shape_non_lang_rejected",
             """module main;
+import std::cell::Cell;
+import std::memory::AllocError;
+import std::memory::Layout;
 import std::memory::Region;
-pub fn fake_create<R: Region, ref T: NoDrop>(_r: &R, _v: T): &mut T {
-    var x = 0;
-    return &mut x;
+struct Pool impl unsafe Region { used: Cell<usize>; }
+pub unsafe fn Pool.alloc_raw(self: &Self, _layout: Layout): u8* fails AllocError {
+    return err(AllocError.out_of_memory);
 }
-fn main() {}
+pub fn fake_create<R: Region, ref T: NoDrop>(_r: &R, _v: T): &mut T {
+    var v = move _v;
+    return &mut v;
+}
+fn main() {
+    let pool = Pool { used: Cell.new(0) };
+    let n: i32 = 1;
+    discard fake_create(&pool, &n);
+}
 """,
             ["E0902"],
         )

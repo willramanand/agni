@@ -67,6 +67,6 @@ pub fn Atomic.into_inner(self: Self): T {
     unsafe {
         let value = (&raw self.value).read().into_inner();
         memory::forget(move self);
-        return move value;
+        return value;
     }
 }

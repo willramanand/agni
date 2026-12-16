@@ -1237,7 +1237,7 @@ void emit_deprecation_warning(const Program& program, const Unit& unit, Source& 
 // R4d d1: the interface a written `&X` / `&mut X` referent names (`I`, `m::I`, an imported
 // `I`), else null. Privacy and generic interfaces are refused here (E0111 / E0901).
 static bool is_owned_interface(const Type& t) {
-    return t.form == Type::Owner && t.element && t.element->form == Type::Interface;
+    return is_owned_interface_type(t);
 }
 
 const Interface* reference_interface(Program& program, Unit& unit, const Type& written, Span span) {
@@ -1564,8 +1564,7 @@ static void bind_function_lang_item(Program& program, const Unit& unit, Function
                 });
             if (!reflect_home || !owner || f.name != spec.name || !f.public_symbol ||
                 f.package_only || unit.module.is_std_only(f.name) || f.builtin ||
-                f.async_function || f.generator ||
-                f.generics.size() != f.owner_generics + spec.arity ||
+                f.async_function || f.generics.size() != f.owner_generics + spec.arity ||
                 f.parameters.size() != spec.parameters || self != method ||
                 (method && f.parameters.front().type.form != Type::SharedReference)) {
                 unit.source->fail("E0801",
@@ -1596,7 +1595,7 @@ static void bind_function_lang_item(Program& program, const Unit& unit, Function
         const bool method = dot != std::string_view::npos;
         const bool self = !f.parameters.empty() && f.parameters.front().name == "self";
         if (!home || f.name != spec.name || !f.public_symbol || f.package_only ||
-            unit.module.is_std_only(f.name) || f.builtin || f.async_function || f.generator ||
+            unit.module.is_std_only(f.name) || f.builtin || f.async_function ||
             f.generics.size() != f.owner_generics + spec.arity ||
             f.parameters.size() != spec.parameters || self != method) {
             std::string module_display(spec.module);
@@ -2881,8 +2880,7 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
             }
             const auto& s = *found->second;
             const auto* root = s.instance_of ? s.instance_of : &s;
-            if (const auto* fn = root->async_fn;
-                fn && !fn->generator && kind != MarkerKind::ReloadSafe) {
+            if (const auto* fn = root->async_fn; fn && kind != MarkerKind::ReloadSafe) {
                 // Async callers see a stable contract, even after the transform replaces the
                 // placeholder fields with a frame. A generic instance starts with substituted
                 // parameter fields. In a laid-out frame the same parameters occupy the first
@@ -6053,7 +6051,7 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
             !lit.parameters[0].type.contains_borrow()) {
             return false;
         }
-        if (lit.async_function && !lit.generator && !lit.closure_captures.empty()) {
+        if (lit.async_function && !lit.closure_captures.empty()) {
             return true;
         }
         if (lit.borrow_source == 0) {
@@ -7698,7 +7696,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 if (!declared && name.ends_with(".Op")) {
                     const auto method = std::string_view(name).substr(0, name.size() - 3);
                     for (const auto& r : interface->requirements) {
-                        if (r.name == method && r.async_function && !r.generator) {
+                        if (r.name == method && r.async_function) {
                             declared = true;
                             borrows =
                                 borrows || async_requirement_borrows(program, owner, *interface, r);
@@ -8146,7 +8144,7 @@ void append_async_op_projections(Program& program, GenericParam& owner_param, co
         }
     }
     for (const auto& req : interface.requirements) {
-        if (!req.async_function || req.generator) {
+        if (!req.async_function) {
             continue;
         }
         GenericParam q;
@@ -8412,7 +8410,7 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
                             const std::vector<Type>* written =
                                 j < base.interface_args.size() ? &base.interface_args[j] : nullptr;
                             for (const auto& r : interface->requirements) {
-                                if (r.name != method || !r.async_function || r.generator) {
+                                if (r.name != method || !r.async_function) {
                                     continue;
                                 }
                                 auto map_assoc = [&](const auto& self, const Type& t) -> Type {
@@ -9671,21 +9669,9 @@ static bool is_deferred_param_ref_result(const Function& f) {
 static void validate_instantiated_borrow_result(const Program& program, Source& s, Span span,
                                                 const Function& f, const Type& made) {
     const auto role = program.contract_role(f);
-    const bool sealed_empty_slice = [&]() {
-        if (!made.slice() || !f.parameters.empty() || f.name != "empty") {
-            return false;
-        }
-        for (const auto& u : program.units) {
-            if (u && u->shipped_std && u->module.name == "std.slice") {
-                for (const auto& fn : u->module.functions) {
-                    if (&fn == &f) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }();
+    const bool sealed_empty_slice = role == ContractRole::StaticEmptySlice &&
+                                    made.form == Type::SharedReference && made.slice() &&
+                                    made.element && !made.element->contains_mutable_borrow();
     const bool sealed =
         role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
         sealed_empty_slice ||
@@ -14101,7 +14087,7 @@ class Checker {
             if (name.ends_with(".Op") && bound) {
                 const auto method = std::string_view(name).substr(0, name.size() - 3);
                 for (const auto& r : bound->requirements) {
-                    if (r.name == method && r.async_function && !r.generator) {
+                    if (r.name == method && r.async_function) {
                         return projection_type(
                             self, name, async_requirement_borrows(program, &owner, *bound, r));
                     }
@@ -14374,7 +14360,7 @@ class Checker {
                 copy.type = defaults(p.type);
                 f->parameters.push_back(std::move(copy));
             }
-            if (requirement->async_function && !requirement->generator) {
+            if (requirement->async_function) {
                 const bool op_borrows =
                     bound && async_requirement_borrows(program, owner, *bound, *requirement);
                 f->result = projection_type(param->type, requirement->name + ".Op", op_borrows);
@@ -14405,10 +14391,8 @@ class Checker {
     // receiver, no generics of its own, no other `Self` in the signature.
     static std::string dyn_refusal(const Function& r) {
         if (r.async_function) {
-            return r.generator
-                       ? "is `async gen` (returns a stream whose type varies per implementor)"
-                       : "is `async fn` (returns an unboxed operation type per implementor; "
-                         "use a generic bound or `std::task::erased::ErasedOp`)";
+            return "is `async fn` (returns an unboxed operation type per implementor; "
+                   "use a generic bound or `std::task::erased::ErasedOp`)";
         }
         if (r.parameters.empty() || r.parameters[0].name != "self") {
             return "has no `self` receiver (call it on a type: `T.Iface." + r.name + "(..)`)";
@@ -15552,7 +15536,7 @@ class Checker {
                     message += kind;
                     message += display_type(callback->signature).substr(2);
                     if (callback->literal->borrow_from == "self" ||
-                        (callback->literal->async_function && !callback->literal->generator &&
+                        (callback->literal->async_function &&
                          !callback->literal->closure_captures.empty())) {
                         message += " from self";
                     }
@@ -16162,18 +16146,15 @@ class Checker {
         if (type.form == Type::Parameter) {
             return bound_method(type, name, span, nullptr, fail_missing);
         }
-        if (type.form == Type::Named && (name == "poll" || name == "next")) {
-            // R9 step 4: an async fn's operation polls by hand too (an executor, a test); step
-            // 8: a gen fn's iterator answers `next`.
+        if (type.form == Type::Named && name == "poll") {
+            // R9 step 4: an async fn's operation polls by hand too (an executor, a test).
             if (auto found = program.structures->find(type.name.str());
                 found != program.structures->end()) {
-                if (found->second->async_fn && found->second->async_fn->async_poll &&
-                    found->second->async_fn->generator == (name == "next")) {
+                if (found->second->async_fn && found->second->async_fn->async_poll) {
                     return found->second->async_fn->async_poll;
                 }
                 if (found->second->instance_of && found->second->instance_of->async_fn &&
-                    found->second->instance_of->async_fn->async_poll && name == "poll" &&
-                    !found->second->instance_of->async_fn->generator) {
+                    found->second->instance_of->async_fn->async_poll) {
                     return found->second->instance_of->async_fn
                         ->async_poll; // R9 s5 (owner generics)
                 }
@@ -22655,69 +22636,29 @@ class Checker {
         move.floating_constant = value.floating_constant;
         record_partial_move(value);
     }
-    static bool return_move_place(const Expr& e) {
-        const Expr* root = &e;
-        while (root->kind == Expr::Member) {
-            root = root->args[0].get();
-            if (root->type.reference() || root->type.form == Type::Owner) {
-                return false;
-            }
-        }
-        return root->kind == Expr::Name && root->symbol >= 0 && root->link_name.empty();
-    }
     // L-DX.2: only the value delivered to the caller moves. Check first, so a call named
     // ok or err stays a call and a copyable projection of an owner stays a copy.
     void move_return_value(E& e) {
-        if (e->kind == Expr::Match) {
-            for (auto& arm : e->arms) {
-                if (arm->expr) {
-                    move_return_value(arm->expr);
-                }
+        visit_return_move_targets(e, [&](E& leaf) {
+            if (!leaf->is_place || leaf->type.copyable() || !return_move_place(*leaf)) {
+                return;
             }
-            return;
-        }
-        // Forming a fat interface handle changes the representation. Its data
-        // still comes from the returned handle, including an exclusive reference.
-        const bool interface_cast =
-            e->kind == Expr::Cast && (e->type.interface_reference() || is_owned_interface(e->type));
-        if (e->kind == Expr::Present || interface_cast ||
-            (e->kind == Expr::Variant && e->result_constructor)) {
-            if (!e->args.empty()) {
-                move_return_value(e->args[0]);
-            }
-            return;
-        }
-        if (!e->is_place || e->type.copyable() || !return_move_place(*e)) {
-            return;
-        }
-        auto move = make_expr();
-        move->kind = Expr::Move;
-        move->text = "move";
-        move->span = e->span;
-        move->args.push_back(std::move(e));
-        check_move(*move);
-        e = std::move(move);
+            auto move = make_expr();
+            move->kind = Expr::Move;
+            move->text = "move";
+            move->span = leaf->span;
+            move->args.push_back(std::move(leaf));
+            check_move(*move);
+            leaf = std::move(move);
+        });
     }
     // R9 step 3 (docs/history.md#async 2.1): what an `async fn` may declare before the
     // transform handles it; its body checks like a sync body with `result` = the declared one.
     void async_signature(const Function& f) {
-        const std::string form = f.generator ? "`gen fn`" : "`async fn`";
-        if (f.name == "main" && f.generator) {
-            s.fail("E0901", "`main` cannot be a `gen fn`", f.span);
-        }
-        if (!f.generics.empty() && f.generator) {
-            s.fail("E0901", "a generic " + form + " is not implemented yet", f.span);
-        }
         if (f.result.contains_borrow()) {
             s.fail("E0901",
-                   f.generator ? std::string("a `gen fn` yielding a borrow is not implemented "
-                                             "yet; yield owned values")
-                               : std::string("an `async fn` returning a borrow is not "
-                                             "implemented yet; return an owned value"),
+                   "an `async fn` returning a borrow is not implemented yet; return an owned value",
                    f.span);
-        }
-        if (f.generator && f.result.name == "void") {
-            s.fail("E0102", "a `gen fn` names the type it yields (`gen fn f(): T`)", f.span);
         }
         async_operation(f); // the transform lays out every async fn's frame, called or not
     }
@@ -22734,8 +22675,7 @@ class Checker {
             home = f.link_name.substr(prefix.size(),
                                       f.link_name.size() - prefix.size() - f.name.size() - 1);
         }
-        const std::string suffix = f.generator ? "$gen" : "$op";
-        const std::string name = home + "." + f.name + suffix;
+        const std::string name = home + "." + f.name + "$op";
         if (auto found = program.structures->find(name); found != program.structures->end()) {
             if (f.generics.empty() && program.nominal_layouts &&
                 !program.nominal_layouts->contains(name)) {
@@ -22749,7 +22689,7 @@ class Checker {
         }
         auto made = std::make_unique<Structure>();
         auto& op = *made;
-        op.name = f.name + suffix;
+        op.name = f.name + "$op";
         op.module_name = home;
         op.span = f.span;
         op.async_fn = &f;
@@ -22820,10 +22760,6 @@ class Checker {
     // std::task::Operation conformance with `Output = R`, so an executor (`block_on`) drives it
     // like a hand-written leaf.
     void async_poll_method(Function& f, Structure& op) {
-        if (f.generator) {
-            generator_next_method(f, op);
-            return;
-        }
         const auto* operation = program.lang_interface(LangItem::Operation);
         const auto* poll = program.lang_enum(LangItem::Poll);
         const auto* context = program.lang_struct(LangItem::Context);
@@ -22875,38 +22811,6 @@ class Checker {
         program.conformances.insert({operation, op.type.name.str()});
         program.associated_types[{operation, op.type.name.str()}]["Output"] = f.result;
     }
-    // R9 step 8 (D652): `fn <f>$gen.next(self: &mut Self): T?`, lowered from f's body like a
-    // poll (Function::async_body), and the std::iter::Iterator conformance with `Item = T`, so
-    // `for (x in f())` and every iterator consumer drive it.
-    void generator_next_method(Function& f, Structure& op) {
-        const Interface* iterator = program.lang_interface(LangItem::Iterator);
-        if (!iterator) {
-            s.fail("E0901",
-                   "a `gen fn` needs std::iter in the program (`import std::iter;`): its "
-                   "iterator implements std::iter::Iterator",
-                   f.span);
-        }
-        auto made = std::make_unique<Function>();
-        auto& p = *made;
-        p.name = f.name + "$next";
-        p.link_name = "crux_fn_" + op.module_name + '$' + op.name + ".next";
-        p.span = f.span;
-        p.public_symbol = f.public_symbol;
-        p.receiver = true;
-        p.method_type = op.type;
-        p.async_body = &f;
-        Parameter self;
-        self.name = "self";
-        self.type = Type::compose(Type::MutableReference, op.type);
-        self.span = f.span;
-        self.mutable_binding = false;
-        p.parameters.push_back(std::move(self));
-        p.result = Type::compose(Type::Optional, f.result);
-        f.async_poll = &p;
-        program.async_polls.push_back(std::move(made));
-        program.conformances.insert({iterator, op.type.name.str()});
-        program.associated_types[{iterator, op.type.name.str()}]["Item"] = f.result;
-    }
     // L10.6b: resolve an Operation type (`async fn` frame, generic instance, or
     // `std::task::Operation` impl) into its Output type, poll link_name, and optional InstanceCall.
     void resolve_operation(const Type& op, Span expr_span, Span err_span, const char* construct,
@@ -22914,8 +22818,7 @@ class Checker {
                            std::shared_ptr<const InstanceCall>& out_call) {
         if (op.form == Type::Named) {
             if (auto found = program.structures->find(op.name);
-                found != program.structures->end() && found->second->async_fn &&
-                !found->second->async_fn->generator) {
+                found != program.structures->end() && found->second->async_fn) {
                 out_type = found->second->async_fn->result;
                 // R9 step 4: the poll the state machine calls (lowering await_binding).
                 if (const auto* poll = found->second->async_fn->async_poll) {
@@ -22925,8 +22828,7 @@ class Checker {
             }
             if (auto found = program.structures->find(op.name);
                 found != program.structures->end() && found->second->instance_of &&
-                found->second->instance_of->async_fn &&
-                !found->second->instance_of->async_fn->generator) {
+                found->second->instance_of->async_fn) {
                 // R9 s5: an instance of a generic async fn's operation (`await run<B>(t)`):
                 // its result with the instance's args bound, polled by the template's poll
                 // instantiated with them (the instantiator lays that frame out per instance).
@@ -23093,18 +22995,6 @@ class Checker {
     // value whose type implements std::task::Operation (E0921); the result is the operation's
     // (`R fails E` stays a result: `try await`).
     void await_expression(E& e) {
-        if (e->yield_value) {
-            // R9 step 8 (D652): `yield v;` (only parsed in a `gen fn` body) hands out one item.
-            site_expression(e->args[0], current_function->result);
-            e->type = Type{"void"};
-            return;
-        }
-        if (current_function && current_function->generator) {
-            s.fail("E0920",
-                   "`await` is allowed only in an `async fn`; a `gen fn` yields its items "
-                   "synchronously",
-                   e->span);
-        }
         if (!current_function || !current_function->async_function) {
             s.fail("E0920",
                    "`await` is allowed only in an `async fn`; a sync caller runs the operation "
@@ -27318,10 +27208,6 @@ class Checker {
         if (structure == program.structures->end()) {
             return false;
         }
-        if (const auto* body = structure->second->async_fn;
-            body && body->async_poll && body->generator && name == "next") {
-            return true; // R9 step 8: a gen fn's iterator (checker-made `next`)
-        }
         const auto* named =
             structure->second->instance_of ? structure->second->instance_of : structure->second;
         const auto qualified = named->name + '.' + name;
@@ -27661,7 +27547,7 @@ class Checker {
         // Only written statements accept prefixes. Do not discard a Linear payload
         // or turn a synthetic match, yield or expression body into a statement.
         if (current_function && !current_function->expression_body && !st.if_let_pattern &&
-            !st.expr->yield_value && span.start < span.end && span.end <= s.text.size() &&
+            span.start < span.end && span.end <= s.text.size() &&
             (match || s.text[span.end - 1] == ';')) {
             const auto hash =
                 program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text);
@@ -27926,12 +27812,6 @@ class Checker {
         }
         case Stmt::Binding:
             if (st.async_let) {
-                if (current_function && current_function->generator) {
-                    s.fail("E0920",
-                           "`async let` is allowed only in an `async fn`; a `gen fn` yields "
-                           "synchronously",
-                           st.span);
-                }
                 if (!current_function || !current_function->async_function) {
                     s.fail("E0920", "`async let` is allowed only in an `async fn`", st.span);
                 }
@@ -28041,10 +27921,8 @@ class Checker {
         case Stmt::Discard:
             expression(st.expr);
             if (st.consume_self) {
-                if (current_function &&
-                    (current_function->async_function || current_function->generator)) {
-                    s.fail("E0901",
-                           "'consume self;' is not supported inside an async or generator function",
+                if (current_function && current_function->async_function) {
+                    s.fail("E0901", "'consume self;' is not supported inside an async function",
                            st.span);
                 }
                 if (!current_function || !current_function->receiver ||
@@ -28192,12 +28070,6 @@ class Checker {
             }
             if (inferred_return.site && !inferred_return.void_return) {
                 inferred_return.void_return = st.span;
-            }
-            if (current_function && current_function->generator && st.expr) {
-                s.fail("E0102",
-                       "a `gen fn` ends with a plain `return;`; it hands out values with "
-                       "`yield v;`",
-                       st.span);
             }
             if (wrap_return(st)) {
                 return statement(st);
@@ -31157,7 +31029,6 @@ class Checker {
         out->never_result = f.never_result;
         out->instance = f.instance;
         out->async_function = f.async_function;
-        out->generator = f.generator;
         out->generics = f.generics;
         out->owner_bounds = f.owner_bounds;
         out->owner_bounds_span = f.owner_bounds_span;
@@ -31273,10 +31144,7 @@ class Checker {
         } ctx_guard(&ctx);
 
         BuildWork local_work;
-        std::optional<WorkScope> work_scope;
-        if (active_work) {
-            work_scope.emplace(&local_work);
-        }
+        const WorkScope work_scope(&local_work);
 
         try {
             if (orig.builtin && !parent.unit.shipped_std) {
@@ -31886,7 +31754,7 @@ class Checker {
         const TypeParameters generic_scope(program, f);
         scope_floor = scopes.size();
         scopes.emplace_back();
-        result = f.generator ? Type{"void"} : f.result; // a `gen fn` yields its result type
+        result = f.result;
         current_function = &f;
         struct SelfEqGuard {
             std::unordered_set<std::string>& set;
@@ -31931,7 +31799,7 @@ class Checker {
                    "a `never` function or a literal while (true) without break",
                    f.span);
         }
-        if (f.result.name != "void" && !f.generator && !returns) {
+        if (f.result.name != "void" && !returns) {
             s.fail("E0108",
                    "non-void function must return on every path (only a literal while "
                    "(true) without break never completes)",
@@ -35405,7 +35273,6 @@ class Phases {
                     tmpl->public_symbol = interface.public_symbol;
                     tmpl->unsafe_function = r.unsafe_function;
                     tmpl->async_function = r.async_function;
-                    tmpl->generator = r.generator;
                     tmpl->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
                     tmpl->default_body_template = true;
                     tmpl->target_conditions = interface.target_conditions;
@@ -35545,10 +35412,13 @@ class Phases {
                     // LC5 (D1032 / D1034): sealed FreshLoan / CarriedView results carry the
                     // referent's loans without needing a named-module special case.
                     const auto contract = program.contract_role(f);
-                    const bool sealed_carrier = contract == ContractRole::FreshLoan ||
-                                                contract == ContractRole::CarriedView ||
-                                                (program.builtin_family(f) == BuiltinFamily::Meta &&
-                                                 f.name.starts_with("Field."));
+                    const bool sealed_carrier =
+                        contract == ContractRole::FreshLoan ||
+                        contract == ContractRole::CarriedView ||
+                        (contract == ContractRole::StaticEmptySlice &&
+                         f.result.form == Type::SharedReference && f.result.slice()) ||
+                        (program.builtin_family(f) == BuiltinFamily::Meta &&
+                         f.name.starts_with("Field."));
                     bool has_borrowed_input = false;
                     for (const auto& parameter : f.parameters) {
                         if (parameter.type.contains_borrow()) {
@@ -36120,8 +35990,8 @@ class Phases {
                         }
                         if (!f.borrow_source &&
                             (static_text_result(f.result) ||
-                             (unit->shipped_std && f.result.slice() && f.parameters.empty() &&
-                              f.name == "empty") ||
+                             (contract == ContractRole::StaticEmptySlice &&
+                              f.result.form == Type::SharedReference && f.result.slice()) ||
                              (program.builtin_family(f) == BuiltinFamily::Meta &&
                               f.name == "Field.default"))) {
                             // D776: no borrowed input -> only static text (or Field.default
@@ -36873,7 +36743,7 @@ class Phases {
             if (name.ends_with(".Op")) {
                 const auto method = std::string_view(name).substr(0, name.size() - 3);
                 for (const auto& req : interface.requirements) {
-                    if (req.name == method && req.async_function && !req.generator) {
+                    if (req.name == method && req.async_function) {
                         return;
                     }
                 }
@@ -37496,7 +37366,7 @@ class Phases {
                     f.generics.size() - std::min(f.owner_generics, f.generics.size()) ==
                         r.generics.size() &&
                     r.unsafe_function == f.unsafe_function &&
-                    r.async_function == f.async_function && r.generator == f.generator &&
+                    r.async_function == f.async_function &&
                     requirement_matches(r.result, f.result, c, r.span);
         for (size_t i = 0; same && i < f.parameters.size(); ++i) {
             same = requirement_matches(r.parameters[i].type, f.parameters[i].type, c,
@@ -38739,7 +38609,7 @@ class Phases {
                     // (a qualified member has no `T.m` link name).
                     program.conformance_methods[{interface, key, arguments_text, method}] = {
                         &f, &module};
-                    if (r->async_function && !r->generator) {
+                    if (r->async_function) {
                         record_async_op_associated_type(unit, f, r->name, c.types);
                     }
                 }
@@ -38757,7 +38627,7 @@ class Phases {
                                 lists.back(), c.types, index);
                             program.conformance_methods[{interface, key, arguments_text, r.name}] =
                                 {fn, &module};
-                            if (r.async_function && !r.generator) {
+                            if (r.async_function) {
                                 record_async_op_associated_type(unit, *fn, r.name, c.types);
                             }
                             if (auto st_it = program.structures->find(key);
@@ -38964,7 +38834,6 @@ class Phases {
         made->public_symbol = exposed;
         made->unsafe_function = r.unsafe_function;
         made->async_function = r.async_function;
-        made->generator = r.generator;
         made->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
         made->method_type = target;
         made->conformance_statement = conformance_statement;
@@ -39066,7 +38935,7 @@ class Phases {
             }
         }
         E body_expr = std::move(call);
-        if (r.async_function && !r.generator) {
+        if (r.async_function) {
             auto awaited = make_expr();
             awaited->kind = Expr::Await;
             awaited->span = conformance_span;
@@ -39474,7 +39343,7 @@ class Phases {
                         }
                         program.conformance_methods[{&interface, entry.key, entry.arguments,
                                                      r.name}] = {f, &module};
-                        if (r.async_function && !r.generator) {
+                        if (r.async_function) {
                             record_async_op_associated_type(unit, *f, r.name, entry.c.types);
                         }
                         continue;
@@ -39535,7 +39404,7 @@ class Phases {
                     }
                     program.conformance_methods[{&interface, entry.key, entry.arguments, r.name}] =
                         {f, &module};
-                    if (r.async_function && !r.generator) {
+                    if (r.async_function) {
                         record_async_op_associated_type(unit, *f, r.name, entry.c.types);
                     }
                 }
@@ -41010,16 +40879,14 @@ class Phases {
                             std::make_move_iterator(unit.source->diagnostics.begin() +
                                                     static_cast<std::ptrdiff_t>(diag_start)),
                             std::make_move_iterator(unit.source->diagnostics.end()));
-                        unit.source->diagnostics.erase(unit.source->diagnostics.begin() +
-                                                       static_cast<std::ptrdiff_t>(diag_start));
+                        unit.source->diagnostics.resize(diag_start);
                     }
                     if (unit.source->warnings.size() > warn_start) {
                         prefix_captures[index].warns.assign(
                             std::make_move_iterator(unit.source->warnings.begin() +
                                                     static_cast<std::ptrdiff_t>(warn_start)),
                             std::make_move_iterator(unit.source->warnings.end()));
-                        unit.source->warnings.erase(unit.source->warnings.begin() +
-                                                    static_cast<std::ptrdiff_t>(warn_start));
+                        unit.source->warnings.resize(warn_start);
                     }
                     if (any_prefix_stopped) {
                         break;
@@ -41559,7 +41426,6 @@ class Phases {
                 out->borrow_carried = src.borrow_carried;
                 out->is_place = src.is_place;
                 out->mutable_place = src.mutable_place;
-                out->yield_value = src.yield_value;
                 out->redundant_cast = src.redundant_cast;
                 out->union_member = src.union_member;
                 out->terminates = src.terminates;
@@ -43249,9 +43115,9 @@ bool is_unit_body_only_compatible(const Unit& old_unit, const Source& new_source
     for (size_t i = 0; i < old_mod.functions.size(); ++i) {
         const auto& of = old_mod.functions[i];
         const auto& nf = new_mod.functions[i];
-        if (of.async_function || nf.async_function || of.generator || nf.generator || of.closure ||
-            nf.closure || of.placeholder || nf.placeholder || of.partial_body || nf.partial_body ||
-            of.instance || nf.instance || of.poisoned) {
+        if (of.async_function || nf.async_function || of.closure || nf.closure || of.placeholder ||
+            nf.placeholder || of.partial_body || nf.partial_body || of.instance || nf.instance ||
+            of.poisoned) {
             return false;
         }
         if (of.name != nf.name || of.parameters.size() != nf.parameters.size() ||
@@ -44524,7 +44390,7 @@ void resolve_receiver_view(Source& source, const Program& program, Function& f) 
         return;
     }
     if (f.c_abi == Function::CAbi::Extern || !f.destructor_target.empty() || f.async_function ||
-        f.generator || f.closure) {
+        f.closure) {
         source.fail("E0102", "this function kind cannot declare a field-scoped receiver view",
                     f.receiver_view_span);
     }
@@ -45023,7 +44889,6 @@ static SplitInterfaceText split_interface_text(const Program& program, size_t un
             append_bool(parts.decl, r.never_result);
             parts.decl += " async=";
             append_bool(parts.decl, r.async_function);
-            append_bool(parts.decl, r.generator);
             parts.decl += r.has_default_body ? "=default;" : ";";
         }
         parts.decl += "}\n";
@@ -45193,7 +45058,6 @@ static SplitInterfaceText split_interface_text(const Program& program, size_t un
             append_bool(parts.decl, f.never_result);
             parts.decl += " async=";
             append_bool(parts.decl, f.async_function);
-            append_bool(parts.decl, f.generator);
             if (f.async_function && !task_policy(f).empty()) {
                 parts.decl += " task=";
                 parts.decl += task_policy(f);
@@ -45628,7 +45492,6 @@ std::string interface_text(const Module& module) {
             append_bool(out, r.never_result);
             out += " async=";
             append_bool(out, r.async_function);
-            append_bool(out, r.generator);
             out += r.has_default_body ? "=default;" : ";";
         }
         out += "}\n";
@@ -45823,7 +45686,6 @@ std::string interface_text(const Module& module) {
             append_bool(out, f.never_result);
             out += " async=";
             append_bool(out, f.async_function);
-            append_bool(out, f.generator);
             if (f.async_function && !task_policy(f).empty()) {
                 out += " task=";
                 out += task_policy(f);

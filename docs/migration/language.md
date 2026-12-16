@@ -1301,3 +1301,164 @@ To migrate:
 Diagnostics: keeping `std::task::Context` fails resolution with `E0100` (or `E0413` on mismatched `Operation.poll` signatures).
 
 Verify with `ctest -R l10-3-task-cx` (`tests/test_l10_3_task_cx.py`).
+
+## AS-03a — Replace `gen fn` and `yield` with `std::iter::Iterator`
+
+Experimental `gen fn` and `yield` syntax has been retired (`E0901`). Express lazy sequences by implementing `std::iter::Iterator` on a plain struct (state in fields, unpinned `&mut self` in `next()`).
+
+Search for generator definitions:
+
+~~~sh
+rg -n -g '*.agni' '\bgen\s+fn\b|\byield\b'
+~~~
+
+Before:
+
+~~~agni
+import std::iter;
+
+gen fn countdown(from: u32): u32 {
+    var n = from;
+    while (n > 0) {
+        yield n;
+        n -= 1;
+    }
+}
+~~~
+
+After:
+
+~~~agni
+import std::iter;
+
+struct Countdown impl iter::Iterator {
+    n: u32;
+}
+
+type Countdown.Item = u32;
+
+fn Countdown.next(self: &mut Self): u32? {
+    if (self.n == 0) {
+        return null;
+    }
+    let cur = self.n;
+    self.n -= 1;
+    return cur;
+}
+~~~
+
+## AS-06 — Unified `std::sql` vocabulary and `SliceMut` / `ArrayList` methods
+
+`std::sql` removed all `*_sv` methods (`exec_sv`, `query_rows_sv`, `scalar_sv`, `cursor_sv`) and `<ref S: Text>` SQL generics in favor of `StringView` + `Slice<SqlParam>` on `exec`, `query_rows`, `query`, `query_one`, `scalar`, `scalar_opt`, `cursor`, and `prepare`. `params`-based `*_args` (`exec_args`, `query_rows_args`, `query_args`, etc.) remain supported.
+
+`std::slice` and `std::collection` removed 19 duplicate free-function wrappers (`slice::eq`, `slice::starts_with`, `slice::ends_with`, `slice::eq_ignore_ascii_case`, `slice::contains_ignore_ascii_case`, `slice::find`, `slice::swap`, `slice::split_first_mut`, `slice::split_last_mut`, `slice::split_at_mut`, `slice::get_two_mut`, `slice::checked_get_two_mut`, `slice::copy_from`, `slice::fill`, `slice::sort_unstable_by`, `slice::select_nth_unstable_by`, `slice::try_sort_by_in`, `collection::extend_from_slice`, `collection::try_extend_from_slice`); call the `Slice`, `SliceMut`, and `ArrayList` methods directly (`slice::split_first`, `slice::split_at`, `slice::copy_within`, and `slice::empty` remain free functions).
+
+Search affected callers:
+
+~~~sh
+rg -n -g '*.agni' '\.(exec|query_rows|scalar|cursor)_sv\b|\b(slice::(eq|starts_with|ends_with|eq_ignore_ascii_case|contains_ignore_ascii_case|find|swap|split_first_mut|split_last_mut|split_at_mut|get_two_mut|checked_get_two_mut|copy_from|fill|sort_unstable_by|select_nth_unstable_by|try_sort_by_in)|collection::(try_)?extend_from_slice)\b'
+~~~
+
+Before:
+
+~~~agni
+import std::collection;
+import std::slice;
+
+let rows = try db.query_rows_sv("SELECT id FROM items");
+var xs = ArrayList<i32>.new();
+collection::extend_from_slice(&mut xs, &arr);
+slice::swap<i32>(&mut arr, 0, 1);
+let halves = slice::split_at_mut<i32>(&mut arr, 1);
+~~~
+
+After:
+
+~~~agni
+import std::collection::ArrayList;
+import std::slice;
+
+let rows = try db.query_rows("SELECT id FROM items", slice::empty());
+var xs = ArrayList<i32>.new();
+xs.extend_from_slice(&arr);
+(&mut arr[..]).swap(0, 1);
+let halves = (&mut arr[..]).split_at_mut(1);
+~~~
+
+Diagnostics: removed `*_sv` methods fail with `E0102` and removed free functions fail with `E0100`.
+
+## AS-07 — Replace empty zero-length array slices with `std::slice::empty<T>()`
+
+Use `std::slice::empty<T>()` (aligned non-null dangling pointer, zero length, zero heap allocation, valid for both owned `T` and borrowed `ref T` elements like `StringView`) instead of declaring dummy `T[0] = []` arrays.
+
+Before:
+
+~~~agni
+let empty_params: SqlParam[0] = [];
+let rows = try db.query_rows("SELECT 1", &empty_params);
+~~~
+
+After:
+
+~~~agni
+import std::slice;
+
+let rows = try db.query_rows("SELECT 1", slice::empty());
+let empty_sv = slice::empty<StringView>();
+~~~
+
+## AS-08 — Use `StringView` for read-only text parameters
+
+Read-only stdlib text APIs (`std::string::unicode`, `std::encoding::{base32, escape}`, `std::crypto::saslprep`) now take `StringView` instead of `<ref S: Text>`. Contextual `&String` and `&mut String` to `StringView` coercions apply automatically at call sites.
+
+Before:
+
+~~~agni
+let owned = String.from("hello");
+let ok_nfc = unicode::is_nfc(owned.view());
+let escaped = escape::escape_text(owned.view());
+~~~
+
+After:
+
+~~~agni
+let owned = String.from("hello");
+let ok_nfc = unicode::is_nfc(&owned);
+let escaped = escape::escape_text(&owned);
+~~~
+
+## AS-04 / AS-05 — Separate `W0928` / `W0938` / `W0939` lints and selective `agni fix`
+
+`W0928` now reports only **discarded error payloads** (`err(_)` or unused `_`-prefixed error bindings without an intentionality comment; no auto-fix). Needless `discard` on non-result, non-linear, non-move-drop, non-borrow expressions moved to **`W0938`** (`machine_applicable` fix removes `discard`). Redundant `move` in return position (`return move x;` where `return x;` already moves) is **`W0939`** (`machine_applicable` fix removes `move`).
+
+Apply safe mechanical fixes across source and tests selectively:
+
+~~~sh
+agni fix --code W0938,W0939 --test
+~~~
+
+Before (`W0938` + `W0939` + unannotated `W0928`):
+
+~~~agni
+fn build(x: String): String {
+    discard (1 + 2);          // W0938
+    return move x;            // W0939
+}
+let n = match may_fail() {
+    ok(v) => v,
+    err(_) => 0,              // W0928
+};
+~~~
+
+After:
+
+~~~agni
+fn build(x: String): String {
+    let _sum = 1 + 2; // intentional or remove unused statement
+    return x;
+}
+let n = match may_fail() {
+    ok(v) => v,
+    err(_) => 0, // intentional: fallback to 0 on error
+};
+~~~

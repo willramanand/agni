@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (`std::sys::vendor::llhttp`).
 module = "std::sys::vendor::llhttp"
-out = "stdlib/std/sys/vendor/llhttp.cx"
+out = "stdlib/std/sys/vendor/llhttp.agni"
 headers = ["llhttp.h"]
 
 types = [

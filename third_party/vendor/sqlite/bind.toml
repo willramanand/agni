@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (`std::sql::sqlite` backend).
 module = "std::sys::vendor::sqlite"
-out = "stdlib/std/sys/vendor/sqlite.cx"
+out = "stdlib/std/sys/vendor/sqlite.agni"
 headers = ["sqlite3.h"]
 
 constants = [

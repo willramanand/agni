@@ -304,9 +304,9 @@ bool space_between(const Item* previous, const Item& current) {
             if (previous->kind != Token::Word) {
                 return true;
             }
-            static constexpr std::array<std::string_view, 18> spaced_words{
-                "let", "var",   "return", "match", "in", "yield", "discard", "defer", "move",
-                "try", "await", "spawn",  "else",  "as", "if",    "while",   "for",   "fails"};
+            static constexpr std::array<std::string_view, 17> spaced_words{
+                "let",   "var",   "return", "match", "in", "discard", "defer", "move", "try",
+                "await", "spawn", "else",   "as",    "if", "while",   "for",   "fails"};
             return std::find(spaced_words.begin(), spaced_words.end(), left) != spaced_words.end();
         }
         return true;

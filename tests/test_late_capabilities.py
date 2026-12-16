@@ -297,7 +297,7 @@ fn need_plain<T: Plain>(v: T) {}
 }""", None),
             ("fail-plain-nested-padded", shared + "fn main() { let o = OuterPad<u64> { inner: InnerPad<u64> { tag: 1, val: 2 } }; need_plain(o); }", "E0832"),
             ("fail-share-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_share(&c); }", "E0863"),
-            ("fail-transfer-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_transfer(move c); }", "E0863"),
+            ("fail-transfer-cell", shared + "fn main() { var v: u8 = 0; let c = cell::Cell<u8*>.new(&raw mut v); need_transfer(move c); }", "E0863"),
             ("fail-transfer-ptr-list", shared + """fn main() {
     var list = array_list::ArrayList<u8*>.new();
     need_transfer(move list);
@@ -313,13 +313,16 @@ fn need_plain<T: Plain>(v: T) {}
                 src.write_text(text, encoding="utf-8")
                 t_clean = self.root / f"{label}.clean.json"
                 t_warm = self.root / f"{label}.warm.json"
+                # `build` (full stdlib) populates `std.cxmod` under L5.3 and verifies snapshot hits;
+                # `check` also verifies parity across clean and cached runs.
                 clean = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
                                     "--timings", t_clean, "-j", "2", AGNI_STD_SNAPSHOT="off")
-                # First run writes std snapshot if needed; run twice for warm hit.
-                self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
-                            "-j", "2", AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
-                warm = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
-                                   "--timings", t_warm, "-j", "2",
+                pop_exe = self.root / f"{label}.warm{'.exe' if os.name == 'nt' else ''}"
+                self.invoke("build", src, "-o", pop_exe, "--format", "json", "--diagnostics-version", "1.2",
+                            "--cache-root", self.root / f"c-pop-{label}", "-j", "2",
+                            AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
+                warm = self.invoke("build", src, "-o", pop_exe, "--format", "json", "--diagnostics-version", "1.2",
+                                   "--cache-root", self.root / f"c-warm-{label}", "--timings", t_warm, "-j", "2",
                                    AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
                 self.assertEqual(clean.returncode, int(expected is not None), clean.stdout + clean.stderr)
                 self.assertEqual(warm.returncode, clean.returncode, warm.stdout + warm.stderr)
@@ -343,8 +346,9 @@ fn need_plain<T: Plain>(v: T) {}
             raw[-17] ^= 0xFF
             snap.write_bytes(bytes(raw))
         t_corrupt = self.root / "corrupt.json"
-        rebuilt = self.invoke("check", self.root / "ok.agni", "--format", "json",
-                              "--diagnostics-version", "1.2", "--timings", t_corrupt, "-j", "2",
+        rebuilt = self.invoke("build", self.root / "ok.agni", "-o", self.root / ("ok.corrupt" + (".exe" if os.name == "nt" else "")),
+                              "--cache-root", self.root / "c-corrupt",
+                              "--format", "json", "--diagnostics-version", "1.2", "--timings", t_corrupt, "-j", "2",
                               AGNI_STD_CACHE=str(std_cache), AGNI_STD_SNAPSHOT="on")
         self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
         corrupt_counters = json.loads(t_corrupt.read_text(encoding="utf-8"))["counters"]

@@ -276,7 +276,7 @@ fn run_client_checks(
             return false;
         },
     }
-    if (!slice::eq<u8>(dec_z.as_slice(), html_bytes)) {
+    if (!dec_z.as_slice().eq(html_bytes)) {
         return false;
     }
 
@@ -311,7 +311,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (!slice::eq<u8>(dec_js.as_slice(), js_bytes)) {
+    if (!dec_js.as_slice().eq(js_bytes)) {
         return false;
     }
 
@@ -349,7 +349,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (!slice::eq<u8>(dec_css.as_slice(), css_bytes)) {
+    if (!dec_css.as_slice().eq(css_bytes)) {
         return false;
     }
 
@@ -368,10 +368,8 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_png.status.code != 200 || resp_png.headers.get("content-encoding") != null || !slice::eq<u8>(
-        resp_png.body.as_slice(),
-        png_bytes
-    )) {
+    if (resp_png.status.code != 200 || resp_png.headers.get("content-encoding") != null ||
+        !resp_png.body.as_slice().eq(png_bytes)) {
         return false;
     }
     return true;

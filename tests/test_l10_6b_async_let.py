@@ -593,7 +593,7 @@ gen fn bad(): i32 {
     yield 1;
 }
 """,
-            "E0920",
+            "E0901",
         )
         self.check_reject(
             "e0921_non_op",

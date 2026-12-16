@@ -1882,12 +1882,10 @@ pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_
     let prev_shield = cx.mark_shielded(false);
     self.polled = true;
     var ready_val: O.Output? = null;
-    var was_ready = false;
     if let op = &mut self.inner {
         match op.poll(cx) {
             .ready { value } => {
                 ready_val = move value;
-                was_ready = true;
             },
             .pending => {},
         }
@@ -1896,12 +1894,10 @@ pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_
     let child_shielded = cx.is_shielded_active();
     self.in_shield = child_shielded;
     discard cx.mark_shielded(prev_shield || child_shielded);
-    if (was_ready) {
+    if let out = move ready_val {
         self.done = true;
         self.inner = null;
-        if let out = move ready_val {
-            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
-        }
+        return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
     }
     if (!expired) {
         if let dl = self.deadline {

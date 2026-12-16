@@ -16,7 +16,7 @@ static_assert(alignof(Expr) >= 8, "Expr alignment must leave AstPtr tag bit 0 cl
 static_assert(alignof(Stmt) >= 8, "Stmt alignment must leave AstPtr tag bit 0 clear");
 static_assert(alignof(MatchArm) >= 8, "MatchArm alignment must leave AstPtr tag bit 0 clear");
 #if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-static_assert(sizeof(Expr) == 640,
+static_assert(sizeof(Expr) == 624,
               "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
 static_assert(sizeof(Stmt) == 312,
               "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
@@ -279,7 +279,6 @@ E clone_expr_heap(const Expr& src, size_t depth, size_t max_depth) {
     out->borrow_carried = src.borrow_carried;
     out->is_place = src.is_place;
     out->mutable_place = src.mutable_place;
-    out->yield_value = src.yield_value;
     out->redundant_cast = src.redundant_cast;
     out->union_member = src.union_member;
     out->terminates = src.terminates;

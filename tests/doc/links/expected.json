@@ -28,6 +28,12 @@
           "targets": [],
           "file": "app.agni",
           "line": 11,
+          "contract": {
+            "alloc": "no",
+            "panics": "no",
+            "blocks": "no",
+            "thread": "any"
+          },
           "summary": "Starts the app with a {@link Point} from {@link geo::shift}.",
           "doc": "Starts the app with a {@link Point} from {@link geo::shift}.",
           "tags": [
@@ -140,6 +146,12 @@
           "targets": [],
           "file": "geo.agni",
           "line": 22,
+          "contract": {
+            "alloc": "no",
+            "panics": "no",
+            "blocks": "no",
+            "thread": "any"
+          },
           "summary": "Moves a point; see {@link Point.x} and {@link Side.left the left side}.",
           "doc": "Moves a point; see {@link Point.x} and {@link Side.left the left side}.\n\n```crux\n{@link not_a_link_in_a_fence}\n```",
           "tags": [

@@ -2036,6 +2036,7 @@ i8 impl DecodeField, EncodeField;
 pub fn i8.default_csv(): i8 {
     return 0;
 }
+/// Returns `true`.
 pub fn i8.is_numeric_csv(): bool { return true; }
 /// Parses an `i8` decimal integer.
 pub fn i8.decode_csv_field(cell: StringView): i8 fails Error {
@@ -2058,6 +2059,7 @@ i16 impl DecodeField, EncodeField;
 pub fn i16.default_csv(): i16 {
     return 0;
 }
+/// Returns `true`.
 pub fn i16.is_numeric_csv(): bool { return true; }
 /// Parses an `i16` decimal integer.
 pub fn i16.decode_csv_field(cell: StringView): i16 fails Error {
@@ -2080,6 +2082,7 @@ i32 impl DecodeField, EncodeField;
 pub fn i32.default_csv(): i32 {
     return 0;
 }
+/// Returns `true`.
 pub fn i32.is_numeric_csv(): bool { return true; }
 /// Parses an `i32` decimal integer.
 pub fn i32.decode_csv_field(cell: StringView): i32 fails Error {
@@ -2102,6 +2105,7 @@ i64 impl DecodeField, EncodeField;
 pub fn i64.default_csv(): i64 {
     return 0;
 }
+/// Returns `true`.
 pub fn i64.is_numeric_csv(): bool { return true; }
 /// Parses an `i64` decimal integer.
 pub fn i64.decode_csv_field(cell: StringView): i64 fails Error {
@@ -2124,6 +2128,7 @@ isize impl DecodeField, EncodeField;
 pub fn isize.default_csv(): isize {
     return 0;
 }
+/// Returns `true`.
 pub fn isize.is_numeric_csv(): bool { return true; }
 /// Parses an `isize` decimal integer.
 pub fn isize.decode_csv_field(cell: StringView): isize fails Error {
@@ -2146,6 +2151,7 @@ u8 impl DecodeField, EncodeField;
 pub fn u8.default_csv(): u8 {
     return 0;
 }
+/// Returns `true`.
 pub fn u8.is_numeric_csv(): bool { return true; }
 /// Parses a `u8` decimal integer.
 pub fn u8.decode_csv_field(cell: StringView): u8 fails Error {
@@ -2168,6 +2174,7 @@ u16 impl DecodeField, EncodeField;
 pub fn u16.default_csv(): u16 {
     return 0;
 }
+/// Returns `true`.
 pub fn u16.is_numeric_csv(): bool { return true; }
 /// Parses a `u16` decimal integer.
 pub fn u16.decode_csv_field(cell: StringView): u16 fails Error {
@@ -2190,6 +2197,7 @@ u32 impl DecodeField, EncodeField;
 pub fn u32.default_csv(): u32 {
     return 0;
 }
+/// Returns `true`.
 pub fn u32.is_numeric_csv(): bool { return true; }
 /// Parses a `u32` decimal integer.
 pub fn u32.decode_csv_field(cell: StringView): u32 fails Error {
@@ -2212,6 +2220,7 @@ u64 impl DecodeField, EncodeField;
 pub fn u64.default_csv(): u64 {
     return 0;
 }
+/// Returns `true`.
 pub fn u64.is_numeric_csv(): bool { return true; }
 /// Parses a `u64` decimal integer.
 pub fn u64.decode_csv_field(cell: StringView): u64 fails Error {
@@ -2234,6 +2243,7 @@ usize impl DecodeField, EncodeField;
 pub fn usize.default_csv(): usize {
     return 0;
 }
+/// Returns `true`.
 pub fn usize.is_numeric_csv(): bool { return true; }
 /// Parses a `usize` decimal integer.
 pub fn usize.decode_csv_field(cell: StringView): usize fails Error {
@@ -2256,6 +2266,7 @@ f32 impl DecodeField, EncodeField;
 pub fn f32.default_csv(): f32 {
     return 0.0;
 }
+/// Returns `true`.
 pub fn f32.is_numeric_csv(): bool { return true; }
 /// Parses an `f32` decimal floating-point number.
 pub fn f32.decode_csv_field(cell: StringView): f32 fails Error {
@@ -2291,6 +2302,7 @@ f64 impl DecodeField, EncodeField;
 pub fn f64.default_csv(): f64 {
     return 0.0;
 }
+/// Returns `true`.
 pub fn f64.is_numeric_csv(): bool { return true; }
 /// Parses an `f64` decimal floating-point number.
 pub fn f64.decode_csv_field(cell: StringView): f64 fails Error {

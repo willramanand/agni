@@ -67,6 +67,19 @@ class ProjectTests(unittest.TestCase):
     def new(self,name,library=False):
         path=self.root/name
         self.invoke('new',path,*(['--lib'] if library else []))
+        old_entry = path / ('src/lib.cx' if library else 'src/main.cx')
+        new_entry = path / ('src/lib.agni' if library else 'src/main.agni')
+        if old_entry.is_file() and not new_entry.exists():
+            old_entry.rename(new_entry)
+        manifest = path / 'crux.toml'
+        if manifest.is_file():
+            text = manifest.read_text(encoding='utf-8')
+            old_rel = 'src/lib.cx' if library else 'src/main.cx'
+            new_rel = 'src/lib.agni' if library else 'src/main.agni'
+            if old_rel in text:
+                manifest.write_text(text.replace(old_rel, new_rel), encoding='utf-8')
+                if (path / 'crux.lock').is_file():
+                    self.invoke('fetch', '--manifest-path', manifest, '--offline')
         return path
 
     def snapshot(self,root):
@@ -6744,7 +6757,7 @@ fn main(): i32 {
         worker_pids = []
         try:
             res = self.invoke('test', '--manifest-path', manifest, '--offline', '--daemon',
-                              '--test-jobs', '4', env=env)
+                              '--separate-test-bins', '--test-jobs', '4', env=env)
             self.assertEqual(res['status'], 'success', res)
             self.assertEqual([t['path'] for t in res['tests']],
                              [f'tests/t0{i}.agni' for i in range(n_files)], res)

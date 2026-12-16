@@ -57,24 +57,34 @@ fn main(): i32 {
             return 4;
         },
     }
-    // R6a.4e slice 2: a BufWriter flush (explicit, then on drop) loops the same way.
+    // R6a.4e slice 2: a BufWriter flush (explicit, then on finish) loops the same way.
     var buffered = io::BufWriter.new(io::stdout());
     match io::write_str(&mut buffered, "buffered ") {
         ok() => {},
         err(e) => {
+            discard (move buffered).abort();
             return 5;
         },
     }
     match buffered.flush() {
         ok() => {},
         err(e) => {
+            discard (move buffered).abort();
             return 6;
         },
     }
     match buffered.write_str("dropped tail\\n") {
         ok() => {},
         err(e) => {
+            discard (move buffered).abort();
             return 7;
+        },
+    }
+    match (move buffered).finish() {
+        ok(_) => {},
+        err(e) => {
+            discard (move e).abort();
+            return 8;
         },
     }
     var calls: c_int = 0;

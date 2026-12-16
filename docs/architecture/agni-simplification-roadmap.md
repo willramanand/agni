@@ -1,6 +1,8 @@
 # Agni Coordinated Simplification Roadmap
 
-> Status — **Executed & verified (Phases 0–4 complete, 2026-12-15)**; approved decisions applied: **KEEP `params`** (`AS-11`), keep explicit `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 verification.
+> Status — implemented. Reviewed at `02e3c7267`.
+
+> Executed & reconciled for Agni `0.5.0` RC (2026-12-16); approved decisions applied: **KEEP `params`** (`AS-11`), keep explicit `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
 > Evidence, findings table & Phase 4 outcomes: [agni-simplification-review.md](agni-simplification-review.md).
 > Builds on: [language-simplification-roadmap.md](language-simplification-roadmap.md) (105/109 rows landed).
 
@@ -62,7 +64,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-01` — Rebuild Matching `HEAD` Toolchain, Prepare Lockfiles & Capture Baselines
 - **Stage:** Implementation (tooling/measurement). **Status:** **Implemented and verified** (`HEAD` `92656fe43`, LLVM `23.1.1`; 8 stale + 2 new lockfiles refreshed; 25/25 `agni check` + `agni test` exit 0). **Approval:** Independent.
-- **Paths:** `cairn/build-release/`, `clynx-packages/packages/*/agni.lock`, `cairn/docs/architecture/vortex-edit-baselines.md`.
+- **Paths:** `build-release/`, `clynx-packages/packages/*/agni.lock`, `docs/architecture/vortex-edit-baselines.md`.
 - **Dependencies:** None.
 - **Change:** Rebuild `agni`/`agnic` from `cairn` `HEAD` (`79ca0f8c7` or current); run `agni fetch` on the 8 stale (`cord`, `http3`, `knot`, `loom`, `rhift`, `veyl`, `warp`, `weft`) and 2 absent-lockfile (`seam`, `spool`) packages; capture matched 5-rep quiet-host baselines (`daemon` & `--no-daemon`, `O0` & `O2`).
 - **Compat / Migration:** Non-breaking lockfile updates.
@@ -70,28 +72,28 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-02` — Sync Spec/Manual/Summary Contradictions & Tier Documentation
 - **Stage:** Implementation (docs). **Status:** **Implemented and verified** (all 8 drifts resolved; Intro vs Advanced Reference split in `docs/manual/README.md`; `params` documented in `11-arrays-views.md`; `gen_features.py --check` & `gen_diagnostic_index.py --check` exit 0). **Approval:** Independent.
-- **Paths:** `cairn/docs/Crux_Language_Spec.md`, `cairn/docs/manual/{README,06-borrowing,13-diagnostics}.md`, `cairn/docs/architecture/language-review-summary.md`.
+- **Paths:** `docs/Crux_Language_Spec.md`, `docs/manual/{README,06-borrowing,13-diagnostics}.md`, `docs/architecture/language-review-summary.md`.
 - **Dependencies:** None.
 - **Change:** Fix all 8 verified drifts (receiver-view scope, removed `inline fn`, `Crux`/`Agni` naming, stale future-tense, `E0212` table, `L-OWN.6` summary, dead `cb_element` mention); split Manual TOC into Core Language vs Advanced Reference (`linear`, `pin`, `@meta`/`const for`, C ABI/GPU layout, `asm`, `unsafe`).
 - **Tests / Rollback:** `agnic doc --check-conventions` & manual suite pass 100%; `git revert`.
 
 #### `AS-10` — Investigate Redundant Standard-Library Checking & Snapshot Reuse During Incremental Compilation
 - **Stage:** Investigation. **Status:** **Investigated — verified working on HEAD** (`std_snapshot_hit = 1`, 50–59 stdlib units hydrated in ~15 ms, `resolve_and_typecheck` 375 ms → 49 ms; residual `load_modules` 422–556 ms & `pkg_snapshot_hits = 0` documented for future work). **Approval:** Independent.
-- **Paths:** `cairn/src/{main.cpp,std_snapshot.cpp,stdlib_cache.cpp,modules.cpp,analysis_session.cpp}`.
+- **Paths:** `src/{main.cpp,std_snapshot.cpp,stdlib_cache.cpp,modules.cpp,analysis_session.cpp}`.
 - **Dependencies:** `AS-01`.
 - **Change:** Trace eligibility, cache lookup, `std_snap_ctx_digest`, hydration (`std_hydrated_units > 0`), and all-or-nothing fallback on a matching `HEAD` build (`--no-daemon` vs `--daemon`) to determine why `dev_priv_edit` checked 99 stdlib bodies with `std_snapshot_hit = 0`. Implement fix only after root cause is confirmed.
 - **Tests / Perf / Rollback:** Matched A/B per Shared Protocol; separate `--verify-incremental` bit-identity test + stdlib edit invalidation test. Revert if `--verify-incremental` diverges.
 
 #### `AS-17` — Profile Incremental Linking Latency & Unexplained Build Time
 - **Stage:** Investigation. **Status:** **Investigated — no change needed** (historical `970 ms` reproduced as host contention: busy `2,082 ms` vs quiet `39.3 ms`; PDB + `capture_linker` `39.3 ms` beats `--debug=none` `52.2 ms`; `windows-debug-link.md` affinity cap kept intact; `--verify-incremental` passed). **Approval:** Independent.
-- **Paths:** `cairn/src/{main.cpp,codegen/link.cpp}`, `cairn/docs/architecture/windows-debug-link.md`.
+- **Paths:** `src/{main.cpp,codegen/link.cpp}`, `docs/architecture/windows-debug-link.md`.
 - **Dependencies:** `AS-01`.
 - **Change:** Reproduce `dev_priv_edit` (`970 ms` link vs `4.7 ms` codegen) on matching `HEAD`; separate `lld-link` startup, affinity-capped thread count (`capture_linker`), object input volume, PDB/debug emission, project-tool overhead, and validation. Distinguish wall time from summed parallel worker CPU time.
 - **Tests / Perf / Rollback:** Matched A/B on `bench_app` and large multi-CGU builds (Win64 PDB + Linux `lld`); preserve cross-`-j` PDB determinism. Revert any linker flag causing non-determinism or debug-info regression.
 
 #### `AS-20` — Build Repeatable 25 Everyday-Program Simplicity Benchmark Suite & Frozen Phase 0 Baseline
 - **Stage:** Implementation & Verification (Phase 0 & Phase 4). **Status:** **Implemented and verified** (`benchmarks/everyday/`: 25/25 verified in `baseline_phase0.json` and `baseline_phase4.json`; `discard` 30 → 26 [-13.3%], `06_unicode_text` instances 244 → 241 & std bodies 86 → 73, `09_slice_ops` uses `slice::empty<i32>()`, median binary size 312,832 B unchanged). **Approval:** Independent.
-- **Paths:** `cairn/benchmarks/everyday/` (`run_suite.py`, 25 `.agni` programs, `baseline_phase0.json`, `baseline_phase4.json`).
+- **Paths:** `benchmarks/everyday/` (`run_suite.py`, 25 `.agni` programs, `baseline_phase0.json`, `baseline_phase4.json`).
 - **Dependencies:** `AS-01` (must capture frozen Phase 0 baseline BEFORE Phase 1 edits).
 - **Change:** Build and run 25 real everyday tasks across ordinary functions, files/IO, text/strings, JSON, slices, errors/`try`/`wraps`, callbacks/`Fn*`, generics/interfaces, SQL (including `params` `exec_args`), HTTP, async/await, threads/atomics, linear resources, and descriptor structs (`..`). Track: LOC, explicit `move`/`discard`/`from`/`unsafe`/`@` counts, compiler work counters via `--timings`, wall time (5 reps, raw/median/IQR), peak RSS, and binary size. Re-run under matched-revision A/B rules after Phases 1, 2, and 4. Compare against C, Rust, or Go **only** where safety guarantees and workloads align.
 
@@ -101,7 +103,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-04` — Split Overloaded `W0928`, Add `W0939` (`return move`) & Per-Code `agni fix --code`
 - **Stage:** Implementation. **Status:** **Implemented and verified** (`W0928` discarded-error only, `W0938` needless `discard`, `W0939` redundant return `move`, `agni fix --code` & `--test`; `test_as04_lint_and_fix.py` 2/2, `migrate-fixit`, `l8-2-discard-lint` passed). **Approval:** Independent.
-- **Paths:** `cairn/src/{lint.cpp,diagnostic_rules.hpp,diagnostic_index.inc,project_main.cpp}`, `cairn/tests/`.
+- **Paths:** `src/{lint.cpp,diagnostic_rules.hpp,diagnostic_index.inc,project_main.cpp}`, `tests/`.
 - **Dependencies:** `AS-01`.
 - **Change:**
   1. Keep `W0928` strictly for discarded error payloads (no fix, matching `diagnostic_index.inc:142`); move `check_needless_discard` (`lint.cpp:1206-1264`) to free code **`W0938`** (machine-applicable fix; preserves `Result`, `linear`, `discard move x`, `discard r`). Update docs/editor/formatter/LSP tables.
@@ -112,7 +114,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-05` — Ecosystem Lint & Compiler-Verified `W0930` `impl unsafe` Cleanup Sweep
 - **Stage:** Implementation. **Status:** **Implemented and verified** (499 mechanical fixes across 45 stdlib files; ~3.9k mechanical fixes across all 25 packages via `agni fix --code ... --test`; **184/193 `W0930` removed** across `weft` 174, `syn` 4, `tally` 4, `s3` 2 after 3-target verification; **`seam`'s 9 `W0930` retained** due to pre-existing Linux/macOS compile errors blocking cross-target proof; `W0928`/`W0925`/`W0927`/`W0920`/`W0932` untouched; 25/25 `agni check` + `agni test` exit 0). **Approval:** Independent.
-- **Paths:** `cairn/stdlib/`, 20 non-clean packages in `clynx-packages/packages/*`.
+- **Paths:** `stdlib/`, 20 non-clean packages in `clynx-packages/packages/*`.
 - **Dependencies:** `AS-01`, `AS-04`.
 - **Change:** Separate cleanup into two tracks:
   1. *Mechanical (`agni fix --code ...` + `--test`):* Apply `W0938` (1,941 per-inv needless `discard`), `W0920` (947), `W0933` (392 redundant `from`, preserving meaningful field provenance), `W0921` (212), `W0922` (126), `W0939` (up to 2,933 return-move token edits in `stdlib` + packages), `W0934`/`W0935`.
@@ -135,23 +137,23 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-06` — Unify Non-Overloaded `std::sql` Vocabulary & Remove 18+1 Free-Fn/Method Pairs
 - **Stage:** Implementation (coordinated, no shims). **Status:** **Implemented and verified** (19 duplicate free fns removed from `std::slice`/`ArrayList` with 225 stdlib, 45 package, and 148+ repo test sites updated; unified `std::sql` across all 9 sync/async types, removed all `*_sv` methods, preserved all `params` `*_args` methods; 282/282 stdlib + 25/25 packages + 7/7 CTests pass). **Approval:** Coordinated Release.
-- **Paths:** `cairn/stdlib/std/{sql/conn.agni,sql/async_sql.agni,sql/pool.agni,slice.agni,collection/array_list.agni}`, `warp`, `sql-wire`, `sql-sqlite`, `sql-odbc`, `spool`, `sql-table`.
+- **Paths:** `stdlib/std/{sql/conn.agni,sql/async_sql.agni,sql/pool.agni,slice.agni,collection/array_list.agni}`, `warp`, `sql-wire`, `sql-sqlite`, `sql-odbc`, `spool`, `sql-table`.
 - **Dependencies:** `AS-01`, `AS-05`.
 - **Change:**
-  1. **SQL vocabulary (respecting no method overloading, `Spec:166`):** Standardize `exec(sql: StringView, params: Slice<SqlParam>)`, `query_rows(sql: StringView, params: Slice<SqlParam>)`, `query<T>`, `query_one<T>`, `scalar<T>`, `prepare(sql: StringView)`, `exec_stmt(&SqlStatement)`, `exec_args` across `SqlExecutor`, `Connection`, `Tx`, `Savepoint`, `PooledConn`, `AsyncConnection`, `AsyncTx`, `AsyncPooledConn` (and `Statement`/`AsyncStatement` taking `params: Slice<SqlParam>`). Keep old `exec_sv`/`query_rows_sv` (and parameterless async `_sv`) as `@lint::deprecated` shims until downstream migrates.
-  2. **19 stdlib pairs:** Deprecate the **18 equivalent** free functions (`ArrayList` 2 + `std::slice` 16) in favor of methods, and deprecate `std::slice::find(view, value: T)` as **adaptable** with explicit migration `slice::find(v, x)` → `v.find(&x)` (verify function-pointer callers).
-- **Tests / Perf / Rollback:** Full `std::sql`, `warp`, `sql-*`, `spool` test suites; matched A/B compile/runtime check on `sql-wire` & `warp`. Retain `@lint::deprecated` shims if downstream migration stalls.
+  1. **SQL vocabulary (respecting no method overloading, `Spec:166`):** Standardize `exec(sql: StringView, params: Slice<SqlParam>)`, `query_rows(sql: StringView, params: Slice<SqlParam>)`, `query<T>`, `query_one<T>`, `scalar<T>`, `cursor`, `prepare(sql: StringView)`, `exec_stmt(&SqlStatement)`, `exec_args` across `SqlExecutor`, `Connection`, `Tx`, `Savepoint`, `PooledConn`, `AsyncConnection`, `AsyncTx`, `AsyncPooledConn` (and `Statement`/`AsyncStatement` taking `params: Slice<SqlParam>`), removing all `*_sv` methods in a coordinated cutover (0 shims).
+  2. **19 stdlib pairs:** Remove the **18 equivalent** free functions (`ArrayList` 2 + `std::slice` 16) in favor of methods, and remove `std::slice::find(view, value: T)` (`slice::find(v, x)` → `v.find(&x)`).
+- **Tests / Perf / Rollback:** Full `std::sql`, `warp`, `sql-*`, `spool` test suites across `cairn` and `clynx-packages`; `git revert` across coordinated release commits.
 
 #### `AS-07` — Standardize Canonical Empty-Slice Helper (`std::slice::empty<ref T>()`)
-- **Stage:** Implementation. **Status:** **Implemented and verified** (`pub fn empty<ref T>(): Slice<T>` in `stdlib/std/slice.agni` — not `Slice.empty()` due to `checker.cpp:35701` sealed-method rule — plus `checker.cpp:36105-36110` & `:9674` exemptions for borrowing element types; 86 `[0]`-array workarounds replaced in packages). **Approval:** Independent.
-- **Paths:** `cairn/stdlib/std/slice.agni`, `clynx-packages/packages/{warp,rhift,...}`.
+- **Stage:** Implementation. **Status:** **Implemented and verified** (`@runtime::lang_item("slice_empty")` on `pub fn empty<ref T>(): Slice<T>` in `stdlib/std/slice.agni` — not `Slice.empty()` due to `checker.cpp:35701` sealed-method rule — plus `StaticEmptySlice` origin tracking requiring `SharedReference && slice()` in `checker.cpp:9673,35420,35994`; `test_as07_empty_slice.py` passes; 86 `[0]`-array workarounds replaced in packages). **Approval:** Independent.
+- **Paths:** `stdlib/std/slice.agni`, `clynx-packages/packages/{warp,rhift,...}`.
 - **Dependencies:** `AS-01`.
 - **Change:** Provide `pub fn empty<T>(): Slice<T>` in `std::slice` (`ptr = dangling<T>()`, `len = 0`, aligned, non-null, zero heap allocation, static lifetime) as the single canonical empty-slice helper (`Slice.empty()` is rejected by `checker.cpp:35701` because sealed `Slice` methods require `self: Self`). Replace `let empty: T[0] = []; &empty[..]` workarounds across packages.
 - **Tests / Perf / Rollback:** Prove valid non-null aligned representation & static lifetime; verify zero allocation and clean package tests.
 
 #### `AS-08` — Standardize `StringView` Over `<ref T: Text>` in High-Fanout APIs
 - **Stage:** Implementation (coordinated). **Status:** **Implemented and verified** (36 stdlib fns + ~348 package fns across 14 packages converted to `StringView` using existing `&String` → `StringView` coercion; `06_unicode_text` instances 244 → 241 & std bodies 86 → 73; 25/25 packages pass). **Approval:** Coordinated Release.
-- **Paths:** `packages/{s3,redis,spool,warp,loom,cord,skein,tally,smtp,sql-table}`, `cairn/stdlib/std/string/unicode.agni`.
+- **Paths:** `packages/{s3,redis,spool,warp,loom,cord,skein,tally,smtp,sql-table}`, `stdlib/std/string/unicode.agni`.
 - **Dependencies:** `AS-01`, `AS-05`.
 - **Change:** Convert read-only `<ref T: Text>` parameters to `StringView` (starting with `s3/src/config.agni` where 8/8 `S3Config.custom` calls already pass `StringView`/literals, and `redis` — **60** generic text fns package-wide, **44** in `client.agni`, **39** directly on `RedisClient`), leveraging existing contextual `&String` / `&mut String` → `StringView` coercions (`src/checker.cpp:18969-19005`). Preserve owned `String` parameters where inputs are stored without copying. Do not force `@codegen::inline` without measured evidence.
 - **Tests / Perf / Rollback:** Count added `.view()` edits per package; matched A/B measuring `instances_created`, `ir_instructions`, binary size, check/codegen wall time, and runtime allocations. Retain thin forwarding wrapper on any method with unacceptable caller churn.
@@ -167,80 +169,80 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-03a` — Retire Experimental `gen fn` and `yield`
 - **Stage:** Implementation. **Status:** **Implemented and verified** (reopened `LD-030`; retired at parse time with clear `E0901` suggesting `Iterator` + `type Item = ...;`; `yield` identifier & shared `async` coroutine machinery preserved; `features.toml` `status = "removed"`; `test_as03_dead_surface.py` 3/3 + `features-inventory` CTest pass). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{parser.cpp,checker.cpp,async_transform.cpp,lowering/async.cpp}`, `cairn/features.toml`, `cairn/docs/`.
+- **Paths:** `src/{parser.cpp,checker.cpp,async_transform.cpp,lowering/async.cpp}`, `features.toml`, `docs/`.
 - **Dependencies:** `AS-01`, Decision Checkpoint.
 - **Change:** Remove `gen fn`/`yield` parsing, checking, `E0209` `frame_loans()` generator fork (`async_transform.cpp:1267`), and `f.generator`/`yield_binding` lowering while keeping all shared `async` coroutine machinery intact. Document `Iterator` (`type Item = ...;` + `next`) replacement.
 - **Compat / Tests / Rollback:** Breaks experimental feature only (0/0 real uses). Negative parse tests for `gen fn`/`yield`; full `async` & `Iterator` suites; F4 check. Single atomic commit for clean revert.
 
 #### `AS-03b` — Remove Unsupported `@layout::cb_element`
 - **Stage:** Implementation. **Status:** **Implemented and verified** (removed from `src/annotations.cpp` capabilities; `src/parser.cpp` emits clear `E0801`; `test_compiler.py` & `features-inventory` pass). **Approval:** Independent.
-- **Paths:** `cairn/src/{annotations.cpp,parser.cpp}`, `cairn/docs/architecture/lang-review/07-concept-inventory-docs-diagnostics.md`, `cairn/tests/`.
+- **Paths:** `src/{annotations.cpp,parser.cpp}`, `docs/architecture/lang-review/07-concept-inventory-docs-diagnostics.md`, `tests/`.
 - **Dependencies:** `AS-01`.
 - **Change:** Remove dead `@layout::cb_element` entry (`annotations.cpp:110`, effective mask `0`) from `agnic capabilities` JSON while preserving a clear diagnostic if written; verify `gen_features.py` and editor/LSP tables.
 - **Compat / Tests / Rollback:** Zero impact (already rejected `E0901`, 0/0 uses). Negative diagnostic test + `features-inventory` CTest.
 
 #### `AS-03c` — Prototype `match` Arm Guard Removal
 - **Stage:** Audit → Decision. **Status:** **Retained after audit** (3 `E0313` guard safety sites; ordered fallthrough & single scrutinee eval justify retention; no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{parser.cpp,checker.cpp,lowering/expressions.cpp}`, `cairn/tests/`.
+- **Paths:** `src/{parser.cpp,checker.cpp,lowering/expressions.cpp}`, `tests/`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Prototype removing `pattern if cond =>` **only** if an equally clear idiom exists for ordered overlapping arms with shared bindings, single scrutinee evaluation, `E0313` no-move safety, and non-exhaustiveness. **Retain guards if the replacement is substantially worse.**
 - **Tests / Perf / Rollback:** Test ordered overlapping guards, or-pattern shared bindings, fallthrough cleanup flags, exhaustiveness. Discard prototype if expressiveness regresses.
 
 #### `AS-03d` — Investigate Runtime `reflect c struct` / `bind-c` Alternatives
 - **Stage:** Audit → Decision. **Status:** **Retained after audit** (actively used by `std::dylib` table loading; no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{parser.cpp,checker.cpp,bind_c/bind_c.cpp}`, `cairn/stdlib/std/dylib.agni`, `cairn/tests/`.
+- **Paths:** `src/{parser.cpp,checker.cpp,bind_c/bind_c.cpp}`, `stdlib/std/dylib.agni`, `tests/`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Compare (a) retaining `reflect c struct`, (b) dedicated `@meta::reflect` annotation, and (c) explicit library descriptors for `Library.load_table<T>`/`resolve_table<T>` (`E0872`). Keep `@meta::fields("all")` private-field visibility strictly independent. Account for `bind-c --dylib-table` regeneration and runtime descriptor compatibility.
 - **Tests / Rollback:** `bind-c` `--dylib-table` + `std::dylib` hot-reload tests; keep `reflect c struct` if migration cost exceeds small parser savings.
 
 #### `AS-09` — Investigate `consume self` vs Safe Whole-Value Destructuring
 - **Stage:** Audit → Decision. **Status:** **Retained after audit** (3 stdlib sites; blanket `forget`/`Uninit` rejected; no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/stdlib/std/any.agni`, `cairn/tests/test_l7_8_l7_11_ldx4.py`, `cairn/src/{parser.cpp,checker.cpp,borrowing.cpp}`.
+- **Paths:** `stdlib/std/any.agni`, `tests/test_l7_8_l7_11_ldx4.py`, `src/{parser.cpp,checker.cpp,borrowing.cpp}`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Test whether safe struct destructuring `let Self { .. } = move self;` (`Spec:609`) covers every safe `consume self` contract: outer `drop fn` skipped, remaining owned fields dropped exactly once in reverse order, linear field consumption enforced (`E0208`), live loans rejected (`E0202`), defining-module restriction, success and early-error paths, partial field moves before consumption, and **zero new `unsafe`** for safe callers. **Keep `consume self` if any semantic mismatch exists** (even with identical codegen).
 - **Tests / Rollback:** Full matrix from `test_l7_8_l7_11_ldx4.py:147-306` under `--sanitize=address` and `--trace-resources`.
 
 #### `AS-11` — Preserve `params` Variadic Keyword, Documentation & Regression Coverage
 - **Stage:** Preservation, Documentation & Testing. **Status:** **Retained by decision & verified** (all 55 `std::sql` declarations preserved; documented in `docs/manual/11-arrays-views.md`; `tests/test_as11_params_regression.py` 4/4 pass including zero heap alloc in emitted LLVM IR, `E0124`, async retention, `agni fmt --check`). **Approval:** User Decision (retirement reversed).
-- **Paths:** `cairn/stdlib/std/sql/{conn,async_sql,pool}.agni`, `cairn/src/{checker.cpp,formatter.cpp,lsp.cpp}`, `cairn/docs/manual/11-arrays-views.md`, `cairn/tests/`.
+- **Paths:** `stdlib/std/sql/{conn,async_sql,pool}.agni`, `src/{checker.cpp,formatter.cpp,lsp.cpp}`, `docs/manual/11-arrays-views.md`, `tests/`.
 - **Dependencies:** `AS-01`.
 - **Change:** Retain `params` permanently across all **55** `std::sql` declarations (25 `conn.agni`, 24 `async_sql.agni`, 6 `pool.agni`; 56th match was a doc comment at `conn.agni:259`) and `*_args` methods. Document `params` clearly in `docs/manual/11-arrays-views.md` (including heterogeneous `Slice<&SqlEncode>`, empty untyped calls, LIFO cleanup, async retention, zero heap allocation). Audit and fill regression test coverage for `params_arguments` / `params_pack`, incremental signature fingerprints, diagnostics (`E0124`), formatter, and LSP signature help.
 - **Tests / Perf / Rollback:** 0/1/multi args, heterogeneous SQL `&SqlEncode`, prebuilt `Slice<T>`, `&arr`, untyped empty call error, non-`Copy` LIFO cleanup, illegal escape (`E0204`), async retention across `await`, and zero heap allocation for the stack pack.
 
 #### `AS-12` — Experimental Private `ref` Aggregate Inference
 - **Stage:** Audit. **Status:** **Retained explicit / deferred** (no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{checker.cpp,borrowing.cpp}`.
+- **Paths:** `src/{checker.cpp,borrowing.cpp}`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Prototype omitting `ref` on non-`pub` `struct`/`enum` while keeping `pub ref struct`/`pub ref enum` strictly explicit (IPR preserved).
 - **Tests / Perf / Rollback:** F4 `<=1%` edit / `<=5%` borrow budget; public-boundary `E0207`, illegal escape `E0204`, clean-vs-incremental agreement. Discard if `pub` promotion diagnostics confuse users.
 
 #### `AS-13` — Evaluate Folding `@task::not_across_await` & `@task::fixed` Into Sealed Capabilities
 - **Stage:** Audit. **Status:** **Retained / deferred** (5 stdlib sites total; no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{annotations.cpp,async_transform.cpp,pinning.cpp,capability_graph.cpp}`, `cairn/stdlib/std/{sync,task}/`.
+- **Paths:** `src/{annotations.cpp,async_transform.cpp,pinning.cpp,capability_graph.cpp}`, `stdlib/std/{sync,task}/`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Proceed only if expressing `not_across_await` and `fixed` via sealed capability contracts demonstrably simplifies compiler code without slowing SCC derivation (`capabilities/p06` diamond test). Keep `@task::local`/`@task::no_share` on `async fn`.
 
 #### `AS-14` — Evaluate `defer await` Against Async Cancellation Requirements
 - **Stage:** Audit. **Status:** **Retained / deferred** (no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{async_transform.cpp,lowering/statements.cpp,lowering/async.cpp}`, `cairn/docs/Crux_Language_Spec.md`.
+- **Paths:** `src/{async_transform.cpp,lowering/statements.cpp,lowering/async.cpp}`, `docs/Crux_Language_Spec.md`.
 - **Dependencies:** Decision Checkpoint, async adoption in `weft`/`sql-wire`/`spool`.
 - **Change:** Test real async cleanup/cancellation scenarios (grace periods, abrupt frame drop fallback, rollback) in `weft`/`sql-wire`/`spool`. Remove `defer await` only if explicit async guards/scopes handle cancellation cleanly without hidden complexity; keep sync `defer` unconditionally.
 
 #### `AS-15` — Evaluate Written Receiver Views `.{...}` Against Two-Package Disjoint Borrows
 - **Stage:** Audit. **Status:** **Retained / deferred** (no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{parser.cpp,borrowing.cpp,lint.cpp,summary.cpp}`.
+- **Paths:** `src/{parser.cpp,borrowing.cpp,lint.cpp,summary.cpp}`.
 - **Dependencies:** Decision Checkpoint, `vortex-crux` `L11.4` migration (helpful evidence, not sole criterion).
 - **Change:** Evaluate real two-package disjoint-borrow scenarios (e.g., ECS/world types crossing package boundaries). Keep `L-OWN.8` package-scoped inference regardless; remove written `.{...}` only if struct splitting / field-ref APIs cleanly cover cross-package disjoint borrows.
 
 #### `AS-16` — Prototype Field-Move Shorthand (`Foo { move a, move b }`)
 - **Stage:** Audit. **Status:** **Deferred** (no compiler edits). **Approval:** Design Decision.
-- **Paths:** `cairn/src/{parser.cpp,formatter.cpp}`.
+- **Paths:** `src/{parser.cpp,formatter.cpp}`.
 - **Dependencies:** Decision Checkpoint.
 - **Change:** Prototype additive shorthand `Foo { move a }` → `Foo { a: move a }` (keeping `move` 100% explicit) only if post-cleanup `vortex`/package code still shows substantial `field: move field` friction. Reject if it complicates parser/formatter for marginal gain.
 
 #### `AS-19` — Audit Implicit Behavior & Instrument Resolved `Deref` Hops
-- **Stage:** Investigation. **Status:** **Audited & verified — `max_deref_steps = 8` retained** (full source-cited compile-time vs runtime matrix completed; 0 `Deref`/`DerefMut` impls in 25 packages & `vortex-crux`, 7 in `stdlib`; no breaking cap change). **Approval:** Design Decision (if changing `Deref` cap).
-- **Paths:** `cairn/src/{checker.cpp,lowering/}`, `cairn/docs/architecture/implicit-behavior-audit.md`.
+- **Stage:** Investigation. **Status:** **Retained by decision & Verified** (full source-cited compile-time vs runtime matrix completed; 0 `Deref`/`DerefMut` impls in 25 packages & `vortex-crux`, 7 in `stdlib`; isolated `wt_02e3c7267` `try_deref_step` instrumentation after synthetic `main::Box1` positive control measured **0** resolved `Deref` hops across `stdlib` Windows-target build and 25/25 `clynx-packages` `agni check` runs; `max_deref_steps = 8` retained). **Approval:** Design Decision (if changing `Deref` cap).
+- **Paths:** `src/{checker.cpp,lowering/}`.
 - **Dependencies:** `AS-01`, Decision Checkpoint.
 - **Change:** Catalog every implicit mechanism (`Deref`/`DerefMut` 8-step cap, unbounded built-in ref deref, reborrows, view coercions `&String`→`StringView`/`&ArrayList`→`Slice`, `ops::*` calls, lazy `IndexMut`/`DerefMut`, fat-pointer interface coercions, 1-hop `wraps`, `move_return_value`, closure capture inference, generic inference, `..` default field evaluation), separating compile-time-only inference from runtime code execution/allocation/locking/dispatch/failure. Instrument compiler to measure actual resolved `Deref` hop counts across `stdlib` + 25 packages before deciding whether to cap user `Deref` at 1 hop (breaking change requiring shadowing, guard, capture, callable, and mutable-field tests).
 
@@ -253,7 +255,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-21` — Formalize Lightweight F1–F8 Complexity Review Gate
 - **Stage:** Process/Docs. **Status:** **Implemented and verified** (6-point F1–F8 checklist integrated into `docs/Crux_Language_Spec.md` §1 and `CLAUDE.md`). **Approval:** Independent.
-- **Paths:** `cairn/docs/Crux_Language_Spec.md` (cross-reference existing §1 F1–F8), `cairn/CLAUDE.md`.
+- **Paths:** `docs/Crux_Language_Spec.md` (cross-reference existing §1 F1–F8), `CLAUDE.md`.
 - **Dependencies:** `AS-02`.
 - **Change:** Standardize a 1-page PR/RFC checklist built directly on existing F1–F8 (no second competing governance process): demand evidence, simpler alternatives rejected, interactions with existing rules, observable runtime cost, compiler/incremental work, diagnostics/fix-its, migration plan, and what existing complexity can be removed in exchange.
 
@@ -305,3 +307,29 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 **Conditions that reopen deferred items:**
 - `AS-14` (`defer await`) / `AS-15` (written `.{...}`): Reopen if 6 months post-migration usage remains 0 AND concrete cancellation / two-package disjoint-borrow audits confirm library/struct alternatives are sufficient.
+
+---
+
+## 5. Release Candidate Status Matrix & Recommendation (2026-12-16)
+
+Commit pairs: `cairn` `92656fe4305f9be433d6fb9178cf82942622f32f` → `02e3c7267edaf57a511a6e7f9106d928346ecf3c` + RC working tree; `clynx-packages` `1ddbcbfe9b8a35734648805dc3492ed06f7ef9c6` + RC working tree; `vortex-crux` `902e52f9424b0d59de75c4823760e78db64365d8` (untouched).
+
+| ID | Final RC Outcome | Evidence / Notes |
+|---|---|---|
+| `AS-01` | **Verified** / **Inconclusive** (3-way everyday wall loop) | 3-way `incremental` + `paired_idiomatic` + 25/25 `rc_final_everyday_verify` in [matched_ab_rc.json](../../benchmarks/everyday/matched_ab_rc.json); 43/43 manifests pass; full 3-way `everyday_common_source` timing loop cancelled per user directive. |
+| `AS-02` | **Verified** | Spec/manual/migration synced; `gen_{features,diagnostic_index,std_index}.py --check`, `check_doc_links.py`, `manual-site` (9/9), `manual-doctest-*` (5/5), `doc-examples-std` (1/1), migration snippets (4/4) pass. |
+| `AS-03a`, `AS-03b` | **Verified** | Retired `gen fn`/`yield` (`E0901` → `Iterator`) and `@layout::cb_element` (`E0801`); `as03-dead-surface` & `features-inventory` pass. |
+| `AS-03c`, `AS-03d`, `AS-09`, `AS-12`–`AS-16` | **Retained by decision** | Audited and retained/deferred with zero breaking compiler removals. |
+| `AS-04` | **Verified** | `W0928`/`W0938`/`W0939` (`$` capture root excluded) + `agni fix --code`/`--test`; `as04-lint-and-fix` & `lc4-safety-lint` pass. |
+| `AS-05` | **Verified** (`seam` `W0930`: **Blocked**) | `stdlib/std/atomic.agni:70` fixed; 184/193 `W0930` removed; `seam` 9 `W0930` retained (`macos-arm64` `E0110` blocks cross-target proof). |
+| `AS-06` | **Verified** | 19 free fns & `std::sql` `*_sv` removed (no shims); 29 dead private helpers removed from `async_sql.agni`; 43/43 package manifests pass. |
+| `AS-07` | **Verified** | `@runtime::lang_item("slice_empty")` + `StaticEmptySlice` (`SharedReference && slice()`); `as07-empty-slice` passes. |
+| `AS-08` | **Verified** | 36 stdlib + ~348 package fns → `StringView`; `06_unicode_text` `-3` instances (`-512 B` `O0`, `-1,536 B` `O2`). |
+| `AS-10`, `AS-17` | **Verified** | `std_snapshot` active; `AS-17` host-contention reproduced (`windows-debug-link.md` affinity cap preserved). |
+| `AS-11` | **Retained by decision** & **Verified** | 55 `std::sql` `params` decls kept, documented in `11-arrays-views.md`, `as11-params-regression` passes (zero heap alloc in IR). |
+| `AS-18` | **Verified** (mock) / **Blocked** (live DB) | `sql-wire` `8/8` unit (`FakePgStream` + `fake_wait_hook` traces) + `2/2` program pass; no live PG/MySQL/MSSQL server. |
+| `AS-19` | **Retained by decision** & **Verified** | `max_deref_steps = 8` retained; instrumented `02e3c7267` `try_deref_step` measured **0** resolved hops across `stdlib` & 25 packages. |
+| `AS-20` | **Verified** / **Inconclusive** (3-way everyday wall loop) | 25/25 `rc_final` verify-only (`sum_build=10,560.5ms`, `median_bin=312,832 B`), `--verify-incremental` 10/10 (`O0`/`O2`); 3-way everyday wall loop cancelled per user directive. |
+| `AS-21` | **Verified** | 6-point F1–F8 checklist active in `docs/Crux_Language_Spec.md` §1 and `CLAUDE.md`. |
+
+**Release Recommendation:** Ready for Agni `0.5.0` RC commit/tag across `cairn` and `clynx-packages`, subject to the three documented scope caveats (`AS-01`/`AS-20` full 3-way everyday wall-time loop cancelled per user directive, `AS-18` mock-only without live DB servers, `AS-05` `seam` `W0930` retention due to `macos-arm64` `E0110`).

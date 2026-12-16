@@ -124,37 +124,37 @@ def aggregate_sources(kind, count):
         extra["c_x64"] += "__attribute__((noinline)) static struct State step(struct State s){s.x=mix((uint32_t)s.x);s.count+=1;return s;}\n"
         extra["c_x64"] += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){struct State s={0x12345678,0,1,2};for(uint32_t i=0;i<n;i=advance(i)){s=step(s);}return (uint32_t)s.x;}\n"
         crn += "struct State { x: u32; count: u64; a: u64; b: u64; }\n"
-        crn += "noinline fn step(s: State): State { var t: State = s; t.x ^= t.x << 13; t.x ^= t.x >> 17; t.x ^= t.x << 5; t.count += 1; return t; }\n"
-        crn += f"noinline fn kernel(n: u32): u32 {{ var s: State = {{ x: 0x12345678, count: 0, a: 1, b: 2 }}; {loop} {{ s = step(s); }} return s.x; }}\n"
+        crn += "@codegen::noinline fn step(s: State): State { var t: State = s; t.x ^= t.x << 13; t.x ^= t.x >> 17; t.x ^= t.x << 5; t.count += 1; return t; }\n"
+        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var s: State = {{ x: 0x12345678, count: 0, a: 1, b: 2 }}; {loop} {{ s = step(s); }} return s.x; }}\n"
         c += "struct State{uint32_t x;uint64_t count,a,b;};\n"
         c += "__attribute__((noinline)) static struct State step(struct State s){s.x=mix(s.x);s.count+=1;return s;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){struct State s={0x12345678,0,1,2};for(uint32_t i=0;i<n;i=advance(i)){s=step(s);}return s.x;}\n"
     elif kind == "result_try":
         crn += "enum StepError { zero, }\n"
-        crn += f"noinline fn step(x: u32): u32 fails StepError {{ if (x == 0) {{ return err(.zero); }} var y: u32 = x; {CRUX_MIX} return ok(y); }}\n"
-        crn += f"noinline fn kernel(n: u32): u32 fails StepError {{ var x: u32 = 0x12345678; {loop} {{ x = try step(x); }} return ok(x); }}\n"
+        crn += f"@codegen::noinline fn step(x: u32): u32 fails StepError {{ if (x == 0) {{ return err(.zero); }} var y: u32 = x; {CRUX_MIX} return ok(y); }}\n"
+        crn += f"@codegen::noinline fn kernel(n: u32): u32 fails StepError {{ var x: u32 = 0x12345678; {loop} {{ x = try step(x); }} return ok(x); }}\n"
         check = f"let r: u32 = match kernel({count}) {{ ok(v) => v, err(_) => 0, }}; if (r == {expected}) {{ return 0; }} return 1;"
         c += "struct StepResult{int32_t tag;uint32_t value;};\n"
         c += "__attribute__((noinline)) static struct StepResult step(uint32_t x){struct StepResult r={0,0};if(x==0){r.tag=1;return r;}r.value=mix(x);return r;}\n"
         c += "__attribute__((noinline)) static struct StepResult kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct StepResult r=step(x);if(r.tag){return r;}x=r.value;}struct StepResult done={0,x};return done;}\n"
         c_main = f"int main(void){{struct StepResult r=kernel({count}u);return r.tag==0&&r.value=={expected}u ? 0 : 1;}}\n"
     elif kind == "optional":
-        crn += f"noinline fn step(x: u32): u32? {{ if (x == 0) {{ return null; }} var y: u32 = x; {CRUX_MIX} return y; }}\n"
-        crn += f"noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = step(x) ?? 1; }} return x; }}\n"
+        crn += f"@codegen::noinline fn step(x: u32): u32? {{ if (x == 0) {{ return null; }} var y: u32 = x; {CRUX_MIX} return y; }}\n"
+        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = step(x) ?? 1; }} return x; }}\n"
         c += "struct Opt{bool present;uint32_t value;};\n"
         c += "__attribute__((noinline)) static struct Opt step(uint32_t x){struct Opt o={false,0};if(x==0){return o;}o.present=true;o.value=mix(x);return o;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct Opt o=step(x);x=o.present?o.value:1u;}return x;}\n"
     elif kind == "enum_match":
         crn += "enum Parity { even { v: u32 }, odd { v: u32 }, }\n"
-        crn += f"noinline fn step(x: u32): Parity {{ var y: u32 = x; {CRUX_MIX} if ((y & 1) == 0) {{ return Parity.even {{ v: y }}; }} return Parity.odd {{ v: y }}; }}\n"
-        crn += f"noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = match step(x) {{ .even {{ v }} => v, .odd {{ v }} => v, }}; }} return x; }}\n"
+        crn += f"@codegen::noinline fn step(x: u32): Parity {{ var y: u32 = x; {CRUX_MIX} if ((y & 1) == 0) {{ return Parity.even {{ v: y }}; }} return Parity.odd {{ v: y }}; }}\n"
+        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = match step(x) {{ .even {{ v }} => v, .odd {{ v }} => v, }}; }} return x; }}\n"
         c += "struct Parity{int32_t tag;uint32_t v;};\n"
         c += "__attribute__((noinline)) static struct Parity step(uint32_t x){uint32_t y=mix(x);struct Parity p={(int32_t)(y&1u),y};return p;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct Parity p=step(x);switch(p.tag){case 0:x=p.v;break;case 1:x=p.v;break;default:__builtin_unreachable();}}return x;}\n"
     else:
         table = ", ".join(str(k) for k in range(64))
-        crn += f"noinline fn step(table: u8[64], x: u32): u32 {{ var y: u32 = x; {CRUX_MIX} return y ^ (table[(x & 63) as usize] as u32); }}\n"
-        crn += f"noinline fn kernel(n: u32): u32 {{ let table: u8[64] = [{table}]; var x: u32 = 0x12345678; {loop} {{ x = step(table, x); }} return x; }}\n"
+        crn += f"@codegen::noinline fn step(table: u8[64], x: u32): u32 {{ var y: u32 = x; {CRUX_MIX} return y ^ (table[(x & 63) as usize] as u32); }}\n"
+        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ let table: u8[64] = [{table}]; var x: u32 = 0x12345678; {loop} {{ x = step(table, x); }} return x; }}\n"
         c += "struct Table{uint8_t t[64];};\n"
         c += "__attribute__((noinline)) static uint32_t step(struct Table table,uint32_t x){return mix(x)^table.t[x&63u];}\n"
         c += f"__attribute__((noinline)) static uint32_t kernel(uint32_t n){{struct Table table={{{{{table}}}}};uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){{x=step(table,x);}}return x;}}\n"
@@ -253,7 +253,7 @@ def simd_crux(kind, count, expected):
     crn = "module runtime_bench;\nimport std::arch::x86_64;\nimport std::memory;\n"
     rot = "h = ((h << 5) | (h >> 27)) ^ "
     if kind in ("simd_dot", "simd_saxpy"):
-        crn += ("noinline fn kernel(n: u32): u32 {\nvar x: f32[4096] = [0.0; 4096];\n"
+        crn += ("@codegen::noinline fn kernel(n: u32): u32 {\nvar x: f32[4096] = [0.0; 4096];\n"
                 "var y: f32[4096] = [0.0; 4096];\n" + CRUX_FILL + "var h: u32 = 0;\n"
                 "for (var r: u32 = 0; r < n; r += 1) {\n")
         if kind == "simd_dot":
@@ -274,7 +274,7 @@ def simd_crux(kind, count, expected):
         fail = "{ ok = false; break; }"
         crn += ("import std::arch::x86_64::M128i;\n"
                 "fn cont(b: u8): bool { return (b & 0xC0) == 0x80; }\n"
-                "noinline fn kernel(n: u32): u32 {\nvar buf: u8[65536] = [0; 65536];\n"
+                "@codegen::noinline fn kernel(n: u32): u32 {\nvar buf: u8[65536] = [0; 65536];\n"
                 "for (var i: usize = 0; i < 65536; i += 1) { buf[i] = (0x61 + i % 26) as u8; }\n"
                 "for (var l: usize = 0; l < 65536; l += 256) {\n"
                 "buf[l + 100] = 0xC3; buf[l + 101] = 0xA9; buf[l + 200] = 0xE2; buf[l + 201] = 0x82;\n"
@@ -299,7 +299,7 @@ def simd_crux(kind, count, expected):
                 "else " + fail + "\n}\nif (ok) { h += 1; }\n}\nreturn h;\n}\n")
     else:
         crn += ("import std::arch::x86_64::M128;\n"
-                "noinline fn kernel(n: u32): u32 {\nvar a: f32[16] = [0.0; 16];\nvar c: f32[16] = [0.0; 16];\n"
+                "@codegen::noinline fn kernel(n: u32): u32 {\nvar a: f32[16] = [0.0; 16];\nvar c: f32[16] = [0.0; 16];\n"
                 "let b: f32[16] = [" + ", ".join(
                     x.strip() if "." in x else x.strip() + ".0" for x in MATMUL_B.split(",")) + "];\n"
                 "var s: u32 = 0x12345678;\n"
@@ -339,12 +339,12 @@ def sources(kind, count):
     c += "static uint32_t advance(uint32_t i){\n#ifdef CHECKED\nuint32_t next;if(__builtin_add_overflow(i,1u,&next))abort();return next;\n#else\nreturn i+1u;\n#endif\n}\n"
     rust = "fn advance(i:u32)->u32 { if cfg!(checked) { i.checked_add(1).unwrap() } else { i.wrapping_add(1) } }\n"
     if kind == "hash":
-        crn += "noinline fn kernel(n:u32):u32{var x:u32=0x12345678;for(var i:u32=0;i<n;i+=1){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
+        crn += "@codegen::noinline fn kernel(n:u32):u32{var x:u32=0x12345678;for(var i:u32=0;i<n;i+=1){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
         rust += "#[inline(never)] fn kernel(n:u32)->u32 { let mut x:u32=0x12345678;let mut i=0;while i<n{x^=x<<13;x^=x>>17;x^=x<<5;i=advance(i);}x}\n"
         literal = str(expected)
     else:
-        crn += "struct Particle{x:f64;y:f64;vx:f64;vy:f64;}\nnoinline fn kernel(n:u32):f64{var p:Particle={x:0.25,y:-0.5,vx:0.125,vy:-0.0625};for(var i:u32=0;i<n;i+=1){p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
+        crn += "struct Particle{x:f64;y:f64;vx:f64;vy:f64;}\n@codegen::noinline fn kernel(n:u32):f64{var p:Particle={x:0.25,y:-0.5,vx:0.125,vy:-0.0625};for(var i:u32=0;i<n;i+=1){p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
         c += "struct Particle{double x,y,vx,vy;};\n__attribute__((noinline)) static double kernel(uint32_t n){struct Particle p={.25,-.5,.125,-.0625};for(uint32_t i=0;i<n;i=advance(i)){p.vx=(p.vx+.00001)*.999999;p.vy=(p.vy-.00002)*.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
         rust += "#[repr(C)] struct Particle{x:f64,y:f64,vx:f64,vy:f64}\n#[inline(never)] fn kernel(n:u32)->f64{let mut p=Particle{x:0.25,y:-0.5,vx:0.125,vy:-0.0625};let mut i=0;while i<n{p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;i=advance(i);}p.x+p.y+p.vx+p.vy}\n"
         literal = repr(expected)

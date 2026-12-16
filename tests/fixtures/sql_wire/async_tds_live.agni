@@ -292,7 +292,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 t.ok(c_pin.is_tls(), "c_pin.is_tls() == true");
                 match wait_op(
                     rx,
-                    c_pin.scalar_sv<String>(
+                    c_pin.scalar_args<String>(
                         "SELECT CAST(encrypt_option AS NVARCHAR(16)) FROM sys.dm_exec_connections WHERE session_id = @@SPID"
                     )
                 ) {
@@ -333,10 +333,10 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     t.ok(conn.is_tls(), "connect_tds is_tls()");
 
     // Create tempdb table for READ COMMITTED + AsyncSavepoint test
-    discard wait_op(rx, conn.exec_sv("DROP TABLE IF EXISTS dbo.crux_async_tds_tx"));
+    discard wait_op(rx, conn.exec_args("DROP TABLE IF EXISTS dbo.crux_async_tds_tx"));
     discard wait_op(
         rx,
-        conn.exec_sv("CREATE TABLE dbo.crux_async_tds_tx (id INT PRIMARY KEY, v INT NOT NULL)")
+        conn.exec_args("CREATE TABLE dbo.crux_async_tds_tx (id INT PRIMARY KEY, v INT NOT NULL)")
     );
     {
         var opts_rc = TxOptions.default();
@@ -348,7 +348,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 return;
             },
         };
-        discard wait_op(rx, tx.exec_sv("INSERT INTO dbo.crux_async_tds_tx VALUES (1, 100)"));
+        discard wait_op(rx, tx.exec_args("INSERT INTO dbo.crux_async_tds_tx VALUES (1, 100)"));
         var sp = match wait_op(rx, tx.savepoint("sp1")) {
             ok(v) => move v,
             err(e) => {
@@ -357,7 +357,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 return;
             },
         };
-        discard wait_op(rx, tx.exec_sv("INSERT INTO dbo.crux_async_tds_tx VALUES (2, 200)"));
+        discard wait_op(rx, tx.exec_args("INSERT INTO dbo.crux_async_tds_tx VALUES (2, 200)"));
         t.ok(
             match wait_op(rx, sp.rollback()) {
                 ok(b) => b,
@@ -374,32 +374,32 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
         );
     }
     t.ok(
-        match wait_op(rx, conn.scalar_sv<i64>("SELECT SUM(v) FROM dbo.crux_async_tds_tx")) {
+        match wait_op(rx, conn.scalar_args<i64>("SELECT SUM(v) FROM dbo.crux_async_tds_tx")) {
             ok(s) => s == 100,
             err(_) => false,
         },
         "READ COMMITTED + savepoint rollback SUM == 100"
     );
-    discard wait_op(rx, conn.exec_sv("DROP TABLE IF EXISTS dbo.crux_async_tds_tx"));
+    discard wait_op(rx, conn.exec_args("DROP TABLE IF EXISTS dbo.crux_async_tds_tx"));
 
     // SNAPSHOT isolation transaction in dedicated temp DB
     discard wait_op(
         rx,
-        conn.exec_sv(
+        conn.exec_args(
             "IF DB_ID('crux_async_tds_snap_db') IS NULL CREATE DATABASE crux_async_tds_snap_db"
         )
     );
     discard wait_op(
         rx,
-        conn.exec_sv("ALTER DATABASE crux_async_tds_snap_db SET ALLOW_SNAPSHOT_ISOLATION ON")
+        conn.exec_args("ALTER DATABASE crux_async_tds_snap_db SET ALLOW_SNAPSHOT_ISOLATION ON")
     );
-    discard wait_op(rx, conn.exec_sv("USE crux_async_tds_snap_db"));
-    discard wait_op(rx, conn.exec_sv("DROP TABLE IF EXISTS dbo.crux_snap_t"));
+    discard wait_op(rx, conn.exec_args("USE crux_async_tds_snap_db"));
+    discard wait_op(rx, conn.exec_args("DROP TABLE IF EXISTS dbo.crux_snap_t"));
     discard wait_op(
         rx,
-        conn.exec_sv("CREATE TABLE dbo.crux_snap_t (id INT PRIMARY KEY, v INT NOT NULL)")
+        conn.exec_args("CREATE TABLE dbo.crux_snap_t (id INT PRIMARY KEY, v INT NOT NULL)")
     );
-    discard wait_op(rx, conn.exec_sv("INSERT INTO dbo.crux_snap_t VALUES (1, 321)"));
+    discard wait_op(rx, conn.exec_args("INSERT INTO dbo.crux_snap_t VALUES (1, 321)"));
     {
         var opts_sn = TxOptions.default();
         opts_sn.isolation = IsolationLevel.snapshot;
@@ -429,19 +429,19 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
             "SNAPSHOT commit"
         );
     }
-    discard wait_op(rx, conn.exec_sv("USE tempdb"));
+    discard wait_op(rx, conn.exec_args("USE tempdb"));
     discard wait_op(
         rx,
-        conn.exec_sv(
+        conn.exec_args(
             "ALTER DATABASE crux_async_tds_snap_db SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
         )
     );
-    discard wait_op(rx, conn.exec_sv("DROP DATABASE IF EXISTS crux_async_tds_snap_db"));
+    discard wait_op(rx, conn.exec_args("DROP DATABASE IF EXISTS crux_async_tds_snap_db"));
 
     // Timeout recovery check
     discard conn.set_query_timeout(Duration.from_millis(80));
     var timed_out = false;
-    match wait_op(rx, conn.exec_sv("WAITFOR DELAY '00:00:05'")) {
+    match wait_op(rx, conn.exec_args("WAITFOR DELAY '00:00:05'")) {
         ok(_) => {},
         err(e) => {
             timed_out = e.cause == SqlCause.timeout && !conn.is_broken();
@@ -450,7 +450,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     t.ok(timed_out, "live async query timeout");
     discard conn.set_query_timeout(null);
     t.ok(
-        match wait_op(rx, conn.scalar_sv<i64>("SELECT 777")) {
+        match wait_op(rx, conn.scalar_args<i64>("SELECT 777")) {
             ok(v) => v == 777,
             err(_) => false,
         },
@@ -465,7 +465,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     var live_mf_to = false;
     match wait_op(
         rx,
-        conn.cursor_sv(
+        conn.cursor_args(
             "SELECT CAST(11 AS BIGINT) AS v, REPLICATE(CAST(N'x' AS NVARCHAR(MAX)), 4096) AS pad; RAISERROR('', 0, 1) WITH NOWAIT; WAITFOR DELAY '00:00:05'; SELECT CAST(33 AS BIGINT) AS v, CAST(N'' AS NVARCHAR(MAX)) AS pad;"
         )
     ) {
@@ -500,7 +500,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     t.ok(live_mf_to, "live TDS mid-fetch cursor timeout returns .timeout and recovers");
     discard conn.set_query_timeout(null);
     t.ok(
-        match wait_op(rx, conn.scalar_sv<i64>("SELECT 778")) {
+        match wait_op(rx, conn.scalar_args<i64>("SELECT 778")) {
             ok(v) => v == 778,
             err(_) => false,
         },
@@ -519,7 +519,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                     ok(l_val) => {
                         var l = move l_val;
                         t.ok(
-                            match wait_op(rx, l.scalar_sv<i64>("SELECT 1234")) {
+                            match wait_op(rx, l.scalar_args<i64>("SELECT 1234")) {
                                 ok(v) => v == 1234,
                                 err(_) => false,
                             },
@@ -548,14 +548,14 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 match wait_op(rx, p.acquire_async()) {
                     ok(l_val) => {
                         var l = move l_val;
-                        spid_a = match wait_op(rx, l.scalar_sv<i64>("SELECT CAST(@@SPID AS BIGINT)")) {
+                        spid_a = match wait_op(rx, l.scalar_args<i64>("SELECT CAST(@@SPID AS BIGINT)")) {
                             ok(v) => v,
                             err(_) => -2,
                         };
-                        discard wait_op(rx, l.exec_sv("SET LOCK_TIMEOUT 1234; CREATE TABLE #crux_reset_t (x INT)"));
+                        discard wait_op(rx, l.exec_args("SET LOCK_TIMEOUT 1234; CREATE TABLE #crux_reset_t (x INT)"));
                         a_set = match wait_op(
                             rx,
-                            l.scalar_sv<i64>(
+                            l.scalar_args<i64>(
                                 "SELECT CASE WHEN @@LOCK_TIMEOUT = 1234 AND OBJECT_ID('tempdb..#crux_reset_t') IS NOT NULL THEN 1 ELSE 0 END"
                             )
                         ) {
@@ -570,14 +570,14 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 match wait_op(rx, p.acquire_async()) {
                     ok(l_val) => {
                         var l = move l_val;
-                        let spid_b = match wait_op(rx, l.scalar_sv<i64>("SELECT CAST(@@SPID AS BIGINT)")) {
+                        let spid_b = match wait_op(rx, l.scalar_args<i64>("SELECT CAST(@@SPID AS BIGINT)")) {
                             ok(v) => v,
                             err(_) => -3,
                         };
                         t.ok(spid_b == spid_a, "async reset: borrower B on the same session");
                         let clean = match wait_op(
                             rx,
-                            l.scalar_sv<i64>(
+                            l.scalar_args<i64>(
                                 "SELECT CASE WHEN @@LOCK_TIMEOUT = -1 AND OBJECT_ID('tempdb..#crux_reset_t') IS NULL THEN 1 ELSE 0 END"
                             )
                         ) {

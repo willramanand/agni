@@ -145,7 +145,7 @@ class LiveTests(unittest.TestCase):
         texts, _ = bench.aggregate_sources("struct_step", 1000)
         evidence = bench.call_site_evidence(self.assembly("real", texts["crux"]), 1000)
         self.assertEqual(evidence["step_calls_per_iteration"], 1)
-        mutant = texts["crux"].replace("noinline fn step", "fn step")
+        mutant = texts["crux"].replace("@codegen::noinline fn step", "fn step")
         self.assertNotEqual(mutant, texts["crux"])
         with self.assertRaisesRegex(RuntimeError, "kernel shifts"):
             bench.call_site_evidence(self.assembly("inlined", mutant), 1000)

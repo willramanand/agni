@@ -600,7 +600,7 @@ FnLookup build_fn_lookup(const Program& program) {
         if (!fp->link_name.empty()) {
             out.by_link.try_emplace(fp->link_name, fp.get());
         }
-        if (fp->async_body && !fp->async_body->generator) {
+        if (fp->async_body) {
             out.op_poll_fns.insert(fp.get());
         }
     }
@@ -1219,7 +1219,7 @@ class FunctionPinChecker {
             return {};
         }
         case Expr::Await: {
-            if (!e.yield_value && !e.args.empty() && e.args[0]) {
+            if (!e.args.empty() && e.args[0]) {
                 const Expr& op = *e.args[0];
                 // P1: Only place operands (`op.is_place`) must resolve to tracked storage;
                 // rvalues (`await f()`, `await move x`, `await try g()`) live in frame slots.
@@ -1846,7 +1846,7 @@ FixedIndex compute_fixed_types(const Program& program) {
         all_structs.push_back(st);
         const Function* async_src =
             st->async_fn ? st->async_fn : (st->instance_of ? st->instance_of->async_fn : nullptr);
-        if ((async_src && !async_src->generator) || has_task_fixed_ann(st->annotations) ||
+        if (async_src || has_task_fixed_ann(st->annotations) ||
             (st->instance_of && has_task_fixed_ann(st->instance_of->annotations))) {
             index.fixed_structs.insert(st);
         }

@@ -77,8 +77,6 @@ pub struct Layout {
     /// `<..>` list, whose names also project (`fn Core.get(..): &B.Device`); empty = none.
     pub owner_start: usize;
     pub owner_end: usize;
-    /// Inside a `gen fn` body, where `yield e;` is a statement (C++ `generator_body`, D652).
-    pub generator_body: bool;
     /// The last signature ended in a `params` parameter (closures refuse it: C++ E0124).
     pub variadic: bool;
     /// Built-in directive rows (bit n = registry row n) of the `@` stack being parsed.
@@ -127,7 +125,6 @@ pub fn empty(): Layout {
         params_end: 0,
         owner_start: 0,
         owner_end: 0,
-        generator_body: false,
         variadic: false,
         directives: 0,
         targeted: false,
@@ -739,9 +736,16 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         return;
     }
     if (at_fn_interface(src, p)) {
-        // R4d d3: `Fn(A): R` / `own FnMut(&E)` interface types.
+        // R4d d3: `Fn(A): R` / `own FnMut(&E)` interface types (+ Transfer).
         take(src, p);
         fn_interface_tail(src, p, outer_result);
+        if (eat(src, p, "+")) {
+            let marker = p.tok;
+            path(src, p);
+            if (is(src, marker, "Transfer") == false || p.last_end != marker.end) {
+                fail(p);
+            }
+        }
         return;
     }
     let self_type = at(src, p, "Self");
@@ -1326,7 +1330,7 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
 
 // The inventory test compares this table with src/lang_items.hpp.
 fn lang_item(src: StringView, arg: lex::Token): bool {
-    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Cx MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Deref DerefMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique Region StableList Handler Describe ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas region_create region_try_create arena_create arena_try_create stable_list_push stable_list_get scope_entry scoped_spawn foreign_symbol foreign_table resolve_table".bytes();
+    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Cx MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Deref DerefMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique Region StableList Handler Describe ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas region_create region_try_create arena_create arena_try_create stable_list_push stable_list_get scope_entry scoped_spawn foreign_symbol foreign_table resolve_table slice_empty".bytes();
     var start: usize = 0;
     var end: usize = 0;
     while (end <= names.len()) {
@@ -1493,7 +1497,7 @@ fn user_annotation_attachable(src: StringView, p: &mut Layout): bool {
     if (spells(src, ft, "const")) {
         ft = lex::next(src, ft.end);
     }
-    if (spells(src, ft, "async") || spells(src, ft, "gen")) {
+    if (spells(src, ft, "async")) {
         ft = lex::next(src, ft.end);
     }
     if (spells(src, ft, "unsafe")) {
@@ -2531,13 +2535,9 @@ fn declaration(src: StringView, p: &mut Layout) {
     }
     let destructor = eat(src, p, "drop");
     eat(src, p, "unsafe");
-    // R9 (C++ parser): `[unsafe] async fn` / `gen fn` (D652) before `fn`.
-    var generator = false;
-    if (spells(src, p.tok, "async") || spells(src, p.tok, "gen")) {
-        if (spells(src, lex::next(src, p.tok.end), "fn")) {
-            generator = spells(src, p.tok, "gen");
-            take(src, p);
-        }
+    // R9 (C++ parser): `[unsafe] async fn` before `fn`.
+    if (spells(src, p.tok, "async") && spells(src, lex::next(src, p.tok.end), "fn")) {
+        take(src, p);
     }
     need(src, p, "fn");
     let owner = p.tok;
@@ -2578,9 +2578,7 @@ fn declaration(src: StringView, p: &mut Layout) {
         expression(src, p, 1, true, false);
         need(src, p, ";");
     } else {
-        p.generator_body = generator;
         block_stmt(src, p);
-        p.generator_body = false;
     }
     p.params_end = 0;
     p.owner_start = 0;
@@ -4519,13 +4517,22 @@ fn statement_body(src: StringView, p: &mut Layout) {
         need(src, p, ";");
         return;
     }
+    if (at(src, p, "consume")) {
+        let next = following(src, p);
+        let after = lex::next(src, next.end);
+        if (lex::code(next.kind) == 0 && (is(src, next, "self") || is(src, after, ";"))) {
+            take(src, p);
+            let target = p.tok;
+            identifier(src, p);
+            if (is(src, target, "self") == false) {
+                fail(p);
+            }
+            need(src, p, ";");
+            return;
+        }
+    }
     if (eat(src, p, "defer")) {
         statement_body(src, p);
-        return;
-    }
-    if (p.generator_body && eat(src, p, "yield")) {
-        value_expression(src, p); // R9 step 8: `yield e;` (C++ Parser::statement)
-        need(src, p, ";");
         return;
     }
     if (eat(src, p, "return")) {

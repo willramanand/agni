@@ -5577,7 +5577,6 @@ fn main(): i32 {
     def test_structured_cancellation_and_frame_loans(self):
         for body, operation in [
             ("async fn f(t:Ticket){(move t).finish();}", "cancel-before-poll"),
-            ("gen fn f():u32{let t=Ticket{id:1};yield 1;(move t).finish();}", "yield"),
             ("async fn f(){let t=Ticket{id:1};discard await one();(move t).finish();}", "await"),
         ]:
             with self.subTest(operation=operation):
@@ -5592,40 +5591,31 @@ fn main(): i32 {
         head = ("module main; import std::task; async fn step(v:&mut u32):u32{*v=*v+1;return *v;} "
                 "async fn one():u32{return 1;} ")
         setup = "var x:u32=0;let r=&mut x;"
-        for body, place in [
-            ("let a=await step(r);let b=await step(r);return a+b;", None),
-            ("let a=await one();*r=a;return x;", "r"),
-            ("while(*r<3){*r=*r+1;discard await one();}return x;", "r"),
+        for body in [
+            "let a=await step(r);let b=await step(r);return a+b;",
+            "let a=await one();*r=a;return x;",
+            "while(*r<3){*r=*r+1;discard await one();}return x;",
         ]:
             with self.subTest(body=body):
-                text = head + "async fn f():u32{" + setup + body + "} fn main(){}"
-                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
-                self.assertEqual((d["code"], d["kind"], d["rule"]),
-                                 ("E0209", "conservative", "borrow.frame-suspension"))
-                self.assertEqual((d["attempted"]["operation"], d["attempted"].get("place")),
-                                 ("await", place))
-                self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
-                                 [("declaration", text.index("let r=")), ("suspension", text.index("await"))])
-                self.assertIn("outside the frame", d["notes"][0])
-                self.assertEqual(d["fixes"], [])
+                self.accept(head + "async fn f():u32{" + setup + body + "} fn main(){}")
         self.accept(head + "async fn f(r:&mut u32):u32{let a=await step(r);let b=await step(r);"
                     "return a+b;} fn main():u32{var x:u32=0;return task::block_on(f(&mut x));}")
 
     def test_structured_generator_frame(self):
-        text = ("module main; import std::iter; gen fn f():i32{let n=2;let r=&n;"
-                "yield 1;let q=*r;yield q;} fn main(){}")
+        text = "module main; gen fn f():i32{yield 1;} fn main(){}"
         source = self.fixture(text)
         old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
-        self.assertIn("await", old["message"])
-        d, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual(old["code"], "E0901")
+        self.assertIn("gen fn", old["message"])
+        async_gen_text = "module main; async gen fn f():i32{yield 1;} fn main(){}"
+        async_source = self.fixture(async_gen_text)
+        d, = self.structured_report("check", async_source)["diagnostics"]
         self.assertEqual((d["code"], d["kind"], d["rule"]),
-                         ("E0209", "conservative", "borrow.frame-suspension"))
-        self.assertEqual(d["attempted"], {"operation": "yield", "place": "r"})
-        self.assertIn("yield", d["message"])
-        self.assertNotIn("await", " ".join([d["message"], *d["notes"],
-                                            *(item["message"] for item in d["related"])]))
+                         ("E0901", "unsupported", "async.async-generator"))
+        self.assertEqual(d["attempted"], {"operation": "async-generator", "place": "async gen"})
+        self.assertIn("gen fn", d["message"])
         self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
-                         [("declaration", text.index("let r=")), ("suspension", text.index("yield 1"))])
+                         [("syntax", async_gen_text.index("async gen"))])
 
     def test_structured_try_contract(self):
         head = ("module main; enum ParseError{bad} enum IoError{closed} "
@@ -6106,7 +6096,7 @@ fn main(): i32 {
         view = "ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}"
         for body, code, rule, kind, operation, place, token, note in [
             (task, "E0901", "async.async-generator", "unsupported", "async-generator",
-             "async gen", "async gen", "gen fn"),
+             "async gen", "async gen", "Iterator"),
             (view, "E0902", "borrow.nested-binding", "conservative", "bind",
              "arr", "[&v]", "inner loans"),
             ("pub import lib;", "E0901", "import.module-reexport", "unsupported", "reexport-module",
@@ -24219,8 +24209,7 @@ DECLARATION
 fn require<T: Copy>(x: T) {}
 fn main() { require(work()); }
 """
-        for declaration, label in (("async fn work(): i32 { return 1; }", "operation"),
-                                   ("gen fn work(): i32 { yield 1; }", "generator")):
+        for declaration, label in (("async fn work(): i32 { return 1; }", "operation"),):
             with self.subTest(declaration=declaration):
                 data = self.reject(source.replace("DECLARATION", declaration), "E0102")
                 message = data["diagnostics"][0]["message"]
@@ -26777,7 +26766,7 @@ fn main(): i32 { let op = total(); return 0; }'''
              "needs an operation"),
             ("fn main() { let x: u32 = one(); }", "E0102", ""),
             ("async fn main() {}", "E0901", "async entry point"),
-            ("gen fn g<T>(x: T): u32 { yield 1; }\nfn main() {}", "E0901", "generic `gen fn`"),
+            ("gen fn g<T>(x: T): u32 { yield 1; }\nfn main() {}", "E0901", "gen fn"),
             ("async fn r(x: &u32): &u32 { return x; }\nfn main() {}", "E0901",
              "returning a borrow"),
             ("async fn t(): u32 { let v = try await one(); return v; }\nfn main() {}", "E0302",
@@ -26858,8 +26847,6 @@ async fn one(): u32 { return 1; }
             ("enum Slot { full { t: Ticket }, empty }"
              " async fn f() { let s = Slot.full { t: Ticket { id: 1 } }; discard await one();"
              " match move s { .full { t } => { (move t).finish(); }, .empty => {} } }", "await one"),
-            ("gen fn f(t: Ticket): u32 { (move t).finish(); yield 1; }", "t: Ticket"),
-            ("gen fn f(): u32 { let t = Ticket { id: 1 }; yield 1; (move t).finish(); }", "yield 1"),
         ]
         for body, where in cases:
             with self.subTest(body=body):
@@ -26912,15 +26899,6 @@ async fn looped() {
         i += await one();
     }
 }
-gen fn items(): u32 {
-    let t = Ticket { id: 1 };
-    (move t).finish();
-    yield 1;
-}
-gen fn transferred(): Ticket {
-    let t = Ticket { id: 1 };
-    yield move t;
-}
 fn main() {}""")
 
     def test_async_cancellation_generic_instance(self):
@@ -26949,16 +26927,14 @@ fn main() { let op = id(Ticket { id: 1 });
         # Validating the T* field should not ask for a missing frame layout.
         source = """module main;
 import std::task;
-import std::iter;
 import std::collection::ArrayList;
 import std::io;
 struct Resource { id: u32; }
 drop fn Resource(self: &mut Resource) {
     if (self.id == 1) { discard io::println("op"); }
-    else { discard io::println("gen"); }
+    else { discard io::println("op2"); }
 }
 async fn work(r: Resource): u32 { return r.id; }
-gen fn stream(r: Resource): u32 { yield r.id; }
 fn pack<T>(x: T): ArrayList<T> {
     var xs = ArrayList<T>.new();
     xs.push(move x);
@@ -26966,10 +26942,10 @@ fn pack<T>(x: T): ArrayList<T> {
 }
 fn main() {
     { let xs = pack(work(Resource { id: 1 })); }
-    { let xs = pack(stream(Resource { id: 2 })); }
+    { let xs = pack(work(Resource { id: 2 })); }
 }"""
         self.accept(source)
-        self.assertEqual(self.native(source, 0).stdout.splitlines(), ["op", "gen"])
+        self.assertEqual(self.native(source, 0).stdout.splitlines(), ["op", "op2"])
 
     def test_async_final_frame_layouts(self):
         head = """module main;
@@ -27183,17 +27159,11 @@ async fn held() {
 fn erase<T>(x: T): own FnOnce(): void {
     return new fn [move x]() { let kept = move x; };
 }
-gen fn tickets(): u32 {
-    let t = Ticket { id: 1 };
-    yield t.id;
-    (move t).finish();
-}
 fn main() {
     let waker = task::Waker.noop();
     var cx = task::Cx.from_waker(&waker);
 """
         for setup in ["var op = held(); discard op.poll(&mut cx);",
-                      "var op = tickets(); discard op.next();",
                       "let op = wrap(wrap(one()));",
                       "var x = held(); discard x.poll(&mut cx);"
                       " let op: own FnOnce(): void = new fn [move x]() { task::block_on(move x); };",
@@ -27264,7 +27234,6 @@ async fn inner(t: Txn): u32 {
     return a + b;
 }
 async fn outer(t: Txn): u32 { return await inner(move t); }
-gen fn numbers(t: Txn): u32 { yield t.id; commit(move t); }
 fn main(): i32 {
     let waker = task::Waker.noop();
     var cx = task::Cx.from_waker(&waker);
@@ -27294,15 +27263,11 @@ fn main(): i32 {
         discard op.poll(&mut cx);
         if (!op.poll(&mut cx).is_ready()) { return 4; }
     }
-    discard io::println("iterator");
-    { let it = numbers(Txn { id: 1 }); }
-    { var it = numbers(Txn { id: 2 }); discard it.next(); }
     return 0;
 }
 """
         expected = ["unpolled", "rollback 1", "first", "rollback 1", "boxed", "rollback 1", "second",
-                    "rollback 2", "rollback 1", "complete", "commit", "commit",
-                    "iterator", "rollback 1", "rollback 2"]
+                    "rollback 2", "rollback 1", "complete", "commit", "commit"]
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.assertEqual(self.native(source, 0, mode=mode).stdout.splitlines(), expected)
@@ -27997,7 +27962,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             ("fn main(): i32 { var s = Swapchain { frames: 0 }; let op = twice(&mut s);"
              " s.frames = 5; return task::block_on(move op) as i32; }", "E0202", ""),
             ("gen fn g(): u32 { var x: u32 = 1; let r = &mut x; yield *r; *r = 2; }\n"
-             "fn main() {}", "E0209", "'r' holds a borrow"),
+             "fn main() {}", "E0901", "gen fn"),
         ]:
             with self.subTest(body=body):
                 built = self.envelope(self.invoke("build", self.fixture(head + body + "\n"),
@@ -28252,20 +28217,33 @@ fn main() { var t = Task.new(); discard t.take(); }
                 self.native(src, 0, mode=mode)
 
     def test_gen_fn(self):
-        # R9 step 8 (docs/history.md#async, D652 / D1090): `gen fn f(): T` returns a
-        # std::iter::Iterator whose `next()` runs to the next `yield v;` (Some(v)) and answers null
-        # once the body ends, also when asked again (fused). Locals live across yields, a
-        # noncopyable item moves out, and a generator dropped half-way drops its live locals.
-        src = ("module main;\nimport std::iter;\n"
+        # AS-03a: `gen fn` / `yield` was retired; explicit `Iterator` impls (`type Item = ...;`)
+        # replace generators and `yield` is an ordinary identifier everywhere.
+        src = ("module main;\nimport std::iter::Iterator;\n"
                "struct Note { value: u32; }\ndrop fn Note(self: &mut Note) {}\n"
                "ref struct Guard { drops: &mut u32; }\n"
                "drop fn Guard(self: &mut Guard) { *self.drops = *self.drops + 1; }\n"
-               "gen fn numbers(n: u32): u32 {\n    var i: u32 = 0;\n"
-               "    while (i < n) { yield i * 10; i = i + 1; }\n    yield 7;\n}\n"
-               "gen fn notes(): Note {\n    let a = Note { value: 1 };\n"
-               "    yield Note { value: 2 };\n    yield move a;\n}\n"
-               "gen fn guarded(drops: &mut u32): u32 {\n"
-               "    let g = Guard { drops: &mut *drops };\n    yield 5;\n    yield 6;\n}\n"
+               "struct Numbers impl Iterator { i: u32; n: u32; phase: u32; }\n"
+               "type Numbers.Iterator.Item = u32;\n"
+               "fn Numbers.Iterator.next(self: &mut Numbers): u32? {\n"
+               "    if (self.i < self.n) { let v = self.i * 10; self.i = self.i + 1; return v; }\n"
+               "    if (self.phase == 0) { self.phase = 1; return 7; }\n"
+               "    return null;\n}\n"
+               "struct Notes impl Iterator { step: u32; a: Note?; }\n"
+               "type Notes.Iterator.Item = Note;\n"
+               "fn Notes.Iterator.next(self: &mut Notes): Note? {\n"
+               "    if (self.step == 0) { self.step = 1; return Note { value: 2 }; }\n"
+               "    if (self.step == 1) { self.step = 2; return move self.a; }\n"
+               "    return null;\n}\n"
+               "ref struct Guarded impl Iterator { step: u32; g: Guard; }\n"
+               "type Guarded.Iterator.Item = u32;\n"
+               "fn Guarded.Iterator.next(self: &mut Guarded): u32? {\n"
+               "    if (self.step == 0) { self.step = 1; return 5; }\n"
+               "    if (self.step == 1) { self.step = 2; return 6; }\n"
+               "    return null;\n}\n"
+               "fn numbers(n: u32): Numbers { return Numbers { i: 0, n: n, phase: 0 }; }\n"
+               "fn notes(): Notes { return Notes { step: 0, a: Note { value: 1 } }; }\n"
+               "fn guarded(drops: &mut u32): Guarded { return Guarded { step: 0, g: Guard { drops: drops } }; }\n"
                "fn main(): i32 {\n    var it = numbers(3);\n    var total: u32 = 0;\n"
                "    while (true) { if let v = it.next() { total = total + v; } else { break; } }\n"
                "    if (total != 37) { return 1; }\n"
@@ -28283,33 +28261,28 @@ fn main() { var t = Task.new(); discard t.take(); }
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(src, 0, mode=mode)
-        # A noncopyable iterator returned by a call (not only a gen fn's) feeds a `for`.
+        # A noncopyable iterator returned by a call feeds a `for`.
         self.native("module main;\nstruct It { n: u32; }\ndrop fn It(self: &mut It) {}\n"
                     "fn It.next(self: &mut Self): u32? { if (self.n == 0) { return null; }"
                     " self.n = self.n - 1; return self.n; }\n"
                     "fn make(): It { return It { n: 3 }; }\n"
                     "fn main(): i32 { var sum: u32 = 0; for (v in make()) { sum = sum + v; }"
                     " return sum as i32; }\n", 3)
-        # `yield` is a statement keyword only inside a gen fn body.
+        # `yield` is an ordinary identifier everywhere.
         self.native("module main;\nfn f(): u32 { var yield: u32 = 4; return yield; }\n"
                     "fn main(): i32 { return f() as i32; }\n", 4)
-        head = ("module main;\nimport std::iter;\nimport std::task;\n"
-                "async fn one(): u32 { return 1; }\n")
-        for body, code, needle in [
-            ("gen fn g(): u32 { let v = await one(); yield v; }", "E0920", "`gen fn` yields"),
-            ("gen fn g(): u32 { yield 1; return 2; }", "E0102", "plain `return;`"),
-            ("gen fn g() { }", "E0102", "names the type it yields"),
-            ("gen fn g(): u32 { yield true; }", "E0102", "expected u32, found bool"),
-            ("async fn a(): u32 { return await g(); }\ngen fn g(): u32 { yield 1; }", "E0921",
-             "needs an operation"),
+        for body, needle in [
+            ("gen fn g(): u32 { yield 1; }", "gen fn"),
+            ("async gen fn g(): u32 { yield 1; }", "gen fn"),
+            ("fn g(): u32 { yield 1; return 0; }", "yield"),
         ]:
             with self.subTest(body=body):
-                built = self.envelope(self.invoke("build", self.fixture(head + body + "\nfn main() {}\n"),
+                built = self.envelope(self.invoke("build", self.fixture("module main;\n" + body + "\nfn main() {}\n"),
                                                   "-o", WORK / "gen_reject.exe", "--format",
                                                   "json"))
                 diagnostics = built["diagnostics"]
                 self.assertTrue(diagnostics, built)
-                self.assertEqual(diagnostics[0]["code"], code, built)
+                self.assertEqual(diagnostics[0]["code"], "E0901", built)
                 self.assertIn(needle, diagnostics[0]["message"])
 
     def test_generic_void_result_and_once_recheck(self):
@@ -30855,9 +30828,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(data["schema_version"],"0.2")
             self.assertCountEqual(data["counters"],work + ["daemon_program_hit","bodies_unparsed","borrow_work","bytes_hashed","cgus_built",
                                                        "cgus_reused","fast_cgus","fns_tainted","functions_lowered","instances","instances_placed",
-                                                       "ir_instructions","link_input_bytes","llvm_cgus","modules_checked",
-                                                       "object_bytes_reused","object_bytes_streamed","object_digest_hits",
-                                                       "processes_spawned","std_snapshot_hit",
+                                                       "instance_verdict_hits","instance_verdict_misses","ir_instructions","link_input_bytes",
+                                                       "llvm_cgus","modules_checked","object_bytes_reused","object_bytes_streamed",
+                                                       "object_digest_hits","parallel_body_fallbacks","parallel_body_tasks",
+                                                       "parallel_body_workers","pkg_snapshot_hits","pkg_snapshot_hydrated_modules",
+                                                       "pkg_snapshot_misses","processes_spawned","split_surface_cutoffs",
+                                                       "split_surface_invalidations","std_snapshot_hit","summary_view_edges",
                                                        "units_summarized","units_tainted"])
         self.assertEqual(second["summary"], {})
         built,reused=first["counters"],second["counters"]

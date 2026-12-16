@@ -189,7 +189,8 @@ enum class ContractRole : uint8_t {
     ScopeEntry,
     ScopedSpawn,
     ForeignSymbol,
-    ForeignTable
+    ForeignTable,
+    StaticEmptySlice
 };
 
 struct ContractItemSpec {
@@ -213,6 +214,7 @@ inline constexpr auto contract_items = std::to_array<ContractItemSpec>({
     {"foreign_symbol", "std.dylib", "Library.symbol", 1, 2, ContractRole::ForeignSymbol},
     {"foreign_table", "std.dylib", "Library.load_table", 1, 1, ContractRole::ForeignTable},
     {"resolve_table", "std.dylib", "resolve_table", 1, 1, ContractRole::ForeignTable},
+    {"slice_empty", "std.slice", "empty", 1, 0, ContractRole::StaticEmptySlice},
 });
 static_assert(contract_items.size() <= UINT8_MAX);
 

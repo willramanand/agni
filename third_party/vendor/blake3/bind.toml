@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.3).
 module = "std::sys::vendor::blake3"
-out = "stdlib/std/sys/vendor/blake3.cx"
+out = "stdlib/std/sys/vendor/blake3.agni"
 headers = ["blake3.h"]
 
 constants = [

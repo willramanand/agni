@@ -704,7 +704,7 @@ template <typename Item> bool async_marker_satisfied(const Item& item, CapProp p
     if constexpr (requires { item.async_fn; }) {
         const auto* root = root_decl(item);
         const auto* fn = root->async_fn;
-        if (!fn || fn->generator) {
+        if (!fn) {
             return true;
         }
         const auto policy = task_policy_of(*fn);
@@ -821,7 +821,7 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     if (root->not_share || traits.interior_root) {
         share = false;
     } else if constexpr (requires { item.async_fn; }) {
-        if (root->async_fn && !root->async_fn->generator) {
+        if (root->async_fn) {
             share = async_marker_satisfied(item, CapProp::Share);
         } else if (root->unsafe_share) {
             share = override_satisfied(*root, root->share_needs, item.instance_args);
@@ -833,7 +833,7 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     if (root->not_transfer) {
         transfer = false;
     } else if constexpr (requires { item.async_fn; }) {
-        if (root->async_fn && !root->async_fn->generator) {
+        if (root->async_fn) {
             transfer = async_marker_satisfied(item, CapProp::Transfer);
         } else if (root->unsafe_transfer) {
             transfer = override_satisfied(*root, root->transfer_needs, item.instance_args);
@@ -1203,7 +1203,7 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
         if (root->not_share || traits.interior_root || interior) {
             next = false;
         } else if constexpr (requires { item.async_fn; }) {
-            if (root->async_fn && !root->async_fn->generator) {
+            if (root->async_fn) {
                 next = async_marker_satisfied(item, CapProp::Share);
             } else if (root->unsafe_share) {
                 next = override_satisfied(*root, root->share_needs, item.instance_args);
@@ -1222,7 +1222,7 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
         if (root->not_transfer) {
             next = false;
         } else if constexpr (requires { item.async_fn; }) {
-            if (root->async_fn && !root->async_fn->generator) {
+            if (root->async_fn) {
                 next = async_marker_satisfied(item, CapProp::Transfer);
             } else if (root->unsafe_transfer) {
                 next = override_satisfied(*root, root->transfer_needs, item.instance_args);
@@ -1471,7 +1471,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
             [&](auto* item) {
                 each_field(*item, [&](const Type& f) { collect_type_tmpls(f, ti); });
                 if constexpr (requires { item->async_fn; }) {
-                    if (item->async_fn && !item->async_fn->generator) {
+                    if (item->async_fn) {
                         for (const auto& p : item->async_fn->parameters) {
                             collect_type_tmpls(p.type, ti);
                         }
@@ -2084,7 +2084,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return CapFormulaGraph::kFalse;
             }
             if constexpr (requires { item.async_fn; }) {
-                if (item.async_fn && !item.async_fn->generator) {
+                if (item.async_fn) {
                     const auto policy = task_policy_of(*item.async_fn);
                     if (policy == "local" || policy == "no_share") {
                         return CapFormulaGraph::kFalse;
@@ -2108,7 +2108,7 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                 return CapFormulaGraph::kFalse;
             }
             if constexpr (requires { item.async_fn; }) {
-                if (item.async_fn && !item.async_fn->generator) {
+                if (item.async_fn) {
                     const auto policy = task_policy_of(*item.async_fn);
                     if (policy == "local") {
                         return CapFormulaGraph::kFalse;
@@ -2412,7 +2412,7 @@ template <typename Item> bool marker_override_is_redundant_impl(const Item& item
         return false;
     }
     if constexpr (requires { item.async_fn; }) {
-        if (item.async_fn && !item.async_fn->generator) {
+        if (item.async_fn) {
             return false;
         }
         if (prop == CapProp::ReloadSafe &&
@@ -2637,7 +2637,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 }
 
                 if constexpr (requires { item->async_fn; }) {
-                    if (root->async_fn && !root->async_fn->generator) {
+                    if (root->async_fn) {
                         for (size_t i = 0; i < root->async_fn->parameters.size(); ++i) {
                             const Type* pt = &root->async_fn->parameters[i].type;
                             if (item->instance_of) {

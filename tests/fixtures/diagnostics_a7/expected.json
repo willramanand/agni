@@ -176,7 +176,7 @@
         [
           "contract",
           "stdlib/std/collection/array_list.agni",
-          841,
+          836,
           "self"
         ]
       ]
@@ -221,7 +221,7 @@
         [
           "contract",
           "stdlib/std/thread.agni",
-          327,
+          391,
           "F"
         ],
         [
@@ -235,35 +235,6 @@
           "stdlib/std/cell.agni",
           13,
           "inner"
-        ]
-      ]
-    }
-  ],
-  "p09": [
-    {
-      "code": "E0209",
-      "kind": "conservative",
-      "line": 12,
-      "terms": [
-        "frame",
-        "yield",
-        "borrow",
-        "parameter"
-      ],
-      "rule": "borrow.frame-suspension",
-      "operation": "yield",
-      "origin": [
-        [
-          "declaration",
-          "p09_async_frame.agni",
-          12,
-          "let r"
-        ],
-        [
-          "suspension",
-          "p09_async_frame.agni",
-          13,
-          "yield step(r)"
         ]
       ]
     }
@@ -328,7 +299,7 @@
       "line": 11,
       "terms": [
         "async gen",
-        "not yet",
+        "removed",
         "gen fn"
       ],
       "rule": "async.async-generator",

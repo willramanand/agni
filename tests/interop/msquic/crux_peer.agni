@@ -151,7 +151,7 @@ fn drain_echo_step(
             while (j < nr) { got.push(tmp[j]); j += 1; }
         }
         if (got.len() == expected.len() && try cli.engine().stream_finished(cid, stream)) {
-            if (!slice::eq<u8>(got.as_slice(), expected)) { return ok(22); }
+            if (!got.as_slice().eq(expected)) { return ok(22); }
             return ok(0);
         }
         let out = match rx.block_on(cli.next()) {
@@ -315,10 +315,10 @@ fn main(): i32 {
     let args = env::args();
     if (args.len() < 2) { return 2; }
     let mode = args[1].as_bytes();
-    if (slice::eq<u8>(mode, "dgram-loopback".bytes())) {
+    if (mode.eq("dgram-loopback".bytes())) {
         return match run_dgram_20hz_loopback() { ok(c) => c, err(_) => 91, };
     }
-    if (slice::eq<u8>(mode, "server".bytes())) {
+    if (mode.eq("server".bytes())) {
         if (args.len() < 5) { return 3; }
         var alpn = "";
         unsafe { alpn = StringView.from_utf8_unchecked(args[2].as_bytes()); }
@@ -326,7 +326,7 @@ fn main(): i32 {
         let exp_close = parse_u64_bytes(args[4].as_bytes()) ?? 0;
         return match run_server(alpn, n_streams as usize, exp_close) { ok(c) => c, err(_) => 92, };
     }
-    if (slice::eq<u8>(mode, "client".bytes())) {
+    if (mode.eq("client".bytes())) {
         if (args.len() < 7) { return 4; }
         let port = parse_u64_bytes(args[2].as_bytes()) ?? 0;
         var alpn = "";

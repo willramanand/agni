@@ -21,7 +21,8 @@ void expect_link(const char* code, const std::string& expected) {
 
 int main() {
     try {
-        expect_link("E0005", "02-toolchain.md");              // chapter without a section
+        expect_link("E0005", "02-toolchain.md#watch-outs");   // documented under Watch-outs
+        expect_link("E0212", "06-borrowing.md");              // chapter without a section
         expect_link("E0003", "13-diagnostics.md#code-index"); // the index chapter without a section
         expect_link("E0001", "13-diagnostics.md#code-index"); // no chapter
         expect_link("E0004", "03-types.md#bool-and-comparisons"); // a chapter section

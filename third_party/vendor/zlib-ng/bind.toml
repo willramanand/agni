@@ -1,6 +1,6 @@
 # Allow-list for `scripts/gen_vendor_bindings.py` (`std::sys::vendor::zlib`).
 module = "std::sys::vendor::zlib"
-out = "stdlib/std/sys/vendor/zlib.cx"
+out = "stdlib/std/sys/vendor/zlib.agni"
 headers = ["zlib-ng.h"]
 
 constants = [

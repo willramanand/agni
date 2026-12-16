@@ -127,10 +127,16 @@ def test_w0939_redundant_return_move(agnic, work):
         "    return move m;\n"
         "}\n"
         "\n"
-        "// Must NOT flag: closure capture (FnOnce)\n"
+        "// Must NOT flag: closure captures ($env roots), including inferred-move FnOnce closures\n"
         "fn ret_capture(): Owned {\n"
         "    let x = Owned { tag: 10 };\n"
         "    let f = fn [move x](): Owned { return move x; };\n"
+        "    return f();\n"
+        "}\n"
+        "\n"
+        "fn ret_inferred_capture(): Owned {\n"
+        "    let x = Owned { tag: 16 };\n"
+        "    let f = fn (): Owned { return move x; };\n"
         "    return f();\n"
         "}\n"
         "\n"
@@ -159,6 +165,18 @@ def test_w0939_redundant_return_move(agnic, work):
         "    return move x;\n"
         "}\n"
         "\n"
+        "// Must NOT flag: borrowed/owned projections and Copy places (excluded from return_move_place)\n"
+        "fn ret_ref_field_copy(): i32 {\n"
+        "    let x = Owned { tag: 14 };\n"
+        "    let r = &x;\n"
+        "    return move r.tag;\n"
+        "}\n"
+        "\n"
+        "fn ret_own_field_copy(): i32 {\n"
+        "    let p = new Owned { tag: 15 };\n"
+        "    return move p.tag;\n"
+        "}\n"
+        "\n"
         "fn main(): i32 {\n"
         "    let _a = ret_direct();\n"
         "    discard ret_ok();\n"
@@ -168,8 +186,10 @@ def test_w0939_redundant_return_move(agnic, work):
         "    let _o = ret_opt();\n"
         "    let _i = ret_iface();\n"
         "    let _c = ret_capture();\n"
+        "    let _ic = ret_inferred_capture();\n"
         "    let _s = ret_shadowed();\n"
         "    let _sup = ret_suppressed();\n"
+        "    if (ret_ref_field_copy() != 14 || ret_own_field_copy() != 15) { return 1; }\n"
         "    return early_drop_and_loan() - 2;\n"
         "}\n",
         encoding="utf-8",
@@ -204,20 +224,36 @@ def test_w0939_redundant_return_move(agnic, work):
 
 def test_agni_fix_code_and_test(agni, work):
     pkg = work / "fix_pkg"
+    dep = pkg / "deps" / "subpkg"
     (pkg / "src").mkdir(parents=True)
     (pkg / "tests").mkdir(parents=True)
+    (dep / "src").mkdir(parents=True)
+    (dep / "agni.toml").write_text(
+        '[package]\nname = "subpkg"\nversion = "0.1.0"\n',
+        encoding="utf-8",
+    )
+    dep_orig = (
+        "module subpkg;\n"
+        "pub fn dep_val(): i32 {\n"
+        "    discard 99;\n"
+        "    return 7;\n"
+        "}\n"
+    )
+    (dep / "src" / "lib.agni").write_text(dep_orig, encoding="utf-8")
     (pkg / "agni.toml").write_text(
-        '[package]\nname = "fix_pkg"\nversion = "0.1.0"\n',
+        '[package]\nname = "fix_pkg"\nversion = "0.1.0"\n\n'
+        '[dependencies]\nsubpkg = { path = "deps/subpkg" }\n',
         encoding="utf-8",
     )
     lib_src = (
         "module fix_pkg;\n"
+        "import subpkg;\n"
         "\n"
         "pub struct Boxed { pub v: i32; }\n"
         "drop fn Boxed(self: &mut Boxed) {}\n"
         "\n"
         "pub fn make_boxed(v: i32): Boxed {\n"
-        "    let b = Boxed { v: v };\n"
+        "    let b = Boxed { v: v + subpkg::dep_val() };\n"
         "    return move b;\n"
         "}\n"
         "\n"
@@ -247,6 +283,9 @@ def test_agni_fix_code_and_test(agni, work):
     )
     (pkg / "src" / "lib.agni").write_text(lib_src, encoding="utf-8")
     (pkg / "tests" / "integ.agni").write_text(test_src, encoding="utf-8")
+
+    r_fetch = run_agni(agni, ["fetch"], cwd=pkg)
+    assert r_fetch.returncode == 0, f"fetch failed:\n{r_fetch.stdout}\n{r_fetch.stderr}"
 
     # 2a. Unknown --code is rejected.
     bad = run_agni(agni, ["fix", "--code", "W9999"], cwd=pkg)
@@ -279,13 +318,86 @@ def test_agni_fix_code_and_test(agni, work):
     assert "return move b;" not in test_final, test_final
     assert "discard fix_pkg::helper();" not in test_final, test_final
 
-    # 2e. Idempotent second run makes 0 edits and passes `agni check --lint --test --deny-warnings`.
+    # 2e. Nested dependency under deps/subpkg/ MUST remain completely untouched.
+    assert (dep / "src" / "lib.agni").read_text(encoding="utf-8") == dep_orig, (
+        "nested dependency was modified by root `agni fix`"
+    )
+
+    # 2f. Idempotent second run makes 0 edits and passes `agni check --lint --test --deny-warnings`.
     r_idem = run_agni(agni, ["fix", "--test", "--code", "W0938,W0939"], cwd=pkg)
     assert r_idem.returncode == 0, f"second fix --test failed:\n{r_idem.stdout}\n{r_idem.stderr}"
     assert "No fixable issues found" in r_idem.stderr, r_idem.stderr
     r_chk = run_agni(agni, ["check", "--lint", "--test", "--deny-warnings"], cwd=pkg)
     assert r_chk.returncode == 0, f"final check --lint --test failed:\n{r_chk.stdout}\n{r_chk.stderr}"
-    print("ok   2. agni fix --code (repeatable/comma/validation) and --test (unit + integration + dry-run + idempotent)")
+
+    # 2g. Conflicting edits and stale file checks via --migrate --diagnostics-json -> PKG0011.
+    target_file = pkg / "src" / "lib.agni"
+    target_bytes = target_file.read_bytes()
+    import hashlib
+    good_sha = hashlib.sha256(target_bytes).hexdigest()
+    diag_stale = work / "stale.json"
+    diag_stale.write_text(
+        json.dumps({
+            "schema_version": "1.2",
+            "diagnostics": [{
+                "code": "W0938",
+                "severity": "warning",
+                "rule": "discard.needless",
+                "migration_id": "L7.12",
+                "message": "needless discard",
+                "primary_span": {"file": str(target_file), "start_byte": 0, "end_byte": 1, "start_line": 1, "start_column": 1, "end_line": 1, "end_column": 2},
+                "fixes": [{
+                    "title": "stale edit",
+                    "applicability": "machine_applicable",
+                    "edits": [{"file": str(target_file), "original_sha256": "0" * 64, "start_byte": 0, "end_byte": 0, "replacement": "// "}],
+                }],
+            }],
+        }),
+        encoding="utf-8",
+    )
+    r_stale = run_agni(agni, ["fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", str(diag_stale)], cwd=pkg)
+    assert r_stale.returncode != 0 and "PKG0011" in (r_stale.stdout + r_stale.stderr), (r_stale.stdout, r_stale.stderr)
+    assert target_file.read_bytes() == target_bytes
+
+    diag_conflict = work / "conflict.json"
+    diag_conflict.write_text(
+        json.dumps({
+            "schema_version": "1.2",
+            "diagnostics": [
+                {
+                    "code": "W0938",
+                    "severity": "warning",
+                    "rule": "discard.needless",
+                    "migration_id": "L7.12",
+                    "message": "insert a",
+                    "primary_span": {"file": str(target_file), "start_byte": 0, "end_byte": 1, "start_line": 1, "start_column": 1, "end_line": 1, "end_column": 2},
+                    "fixes": [{
+                        "title": "edit a",
+                        "applicability": "machine_applicable",
+                        "edits": [{"file": str(target_file), "original_sha256": good_sha, "start_byte": 0, "end_byte": 0, "replacement": "// a\n"}],
+                    }],
+                },
+                {
+                    "code": "W0938",
+                    "severity": "warning",
+                    "rule": "discard.needless",
+                    "migration_id": "L7.12",
+                    "message": "insert b",
+                    "primary_span": {"file": str(target_file), "start_byte": 0, "end_byte": 1, "start_line": 1, "start_column": 1, "end_line": 1, "end_column": 2},
+                    "fixes": [{
+                        "title": "edit b",
+                        "applicability": "machine_applicable",
+                        "edits": [{"file": str(target_file), "original_sha256": good_sha, "start_byte": 0, "end_byte": 0, "replacement": "// b\n"}],
+                    }],
+                },
+            ],
+        }),
+        encoding="utf-8",
+    )
+    r_conflict = run_agni(agni, ["fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", str(diag_conflict)], cwd=pkg)
+    assert r_conflict.returncode != 0 and "PKG0011" in (r_conflict.stdout + r_conflict.stderr), (r_conflict.stdout, r_conflict.stderr)
+    assert target_file.read_bytes() == target_bytes
+    print("ok   2. agni fix --code (repeatable/comma/unknown) and --test (dry-run, nested-dep isolation, stale/conflict, idempotent)")
 
 
 def main(argv=None):

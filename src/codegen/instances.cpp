@@ -43,7 +43,7 @@ namespace {
 // Phase 9: hybrid 8-byte TypeName, 4-byte CompactString/InternedString, link_name/Stmt::name
 // -> 4-byte InternedString, and E/S -> 8-byte AstPtr (Expr 672 -> 624, Stmt 368 -> 312, Function
 // 1512 -> 1496).
-static_assert(sizeof(Expr) == 640, "Expr changed: copy the new field in Instantiator::clone");
+static_assert(sizeof(Expr) == 624, "Expr changed: copy the new field in Instantiator::clone");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instantiator::clone");
 // H7.4 slice 2: inherited_target_features is checker-only (skipped). R9 s5: async_function /
 // async_op / async_poll are set per instance by async_instance (async_body on its poll).
@@ -809,7 +809,7 @@ class Instantiator {
                     continue;
                 }
                 for (const auto& r : interface->requirements) {
-                    if (!r.async_function || r.generator) {
+                    if (!r.async_function) {
                         continue;
                     }
                     const std::string op_member = r.name + ".Op";
@@ -1287,7 +1287,7 @@ class Instantiator {
             // R9 s5: a generic async fn's operation instance polls through its template's
             // poll (no declared `fn run$op.poll` to find), instantiated with the instance's args.
             if (const Function* body = s->instance_of->async_fn;
-                body && body->async_poll && !body->generator && e.text == "poll") {
+                body && body->async_poll && e.text == "poll") {
                 auto call = std::make_shared<InstanceCall>();
                 call->generic = body->async_poll;
                 call->args = s->instance_args;
@@ -2630,7 +2630,6 @@ class Instantiator {
         c->params_pack = e.params_pack;
         c->inferred_capture = e.inferred_capture;
         c->rest_defaults = e.rest_defaults;
-        c->yield_value = e.yield_value;
         c->redundant_cast = e.redundant_cast;
         c->union_member = e.union_member;
         c->prechecked = e.prechecked;
@@ -2771,7 +2770,7 @@ class Instantiator {
             if (const Structure* s =
                     op_type.form == Type::Named ? find_structure(op_type.name) : nullptr) {
                 if (s->instance_of && s->instance_of->async_fn &&
-                    s->instance_of->async_fn->async_poll && !s->instance_of->async_fn->generator) {
+                    s->instance_of->async_fn->async_poll) {
                     auto poll_call = std::make_shared<InstanceCall>();
                     poll_call->generic = s->instance_of->async_fn->async_poll;
                     poll_call->args = s->instance_args;
@@ -4219,7 +4218,6 @@ void hash_fn_contract(Hasher& h, const Function& f) {
     flags |= (f.scope_body ? 1ull : 0ull) << 9;
     flags |= (f.receiver ? 1ull : 0ull) << 10;
     flags |= (f.receiver_view_written ? 1ull : 0ull) << 11;
-    flags |= (f.generator ? 1ull : 0ull) << 12;
     verdict_u64(h, flags);
     verdict_field(h, f.inline_hint);
     verdict_u64(h, static_cast<uint64_t>(f.abi));

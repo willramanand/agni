@@ -5405,24 +5405,20 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_structured_generator_frame(self):
-        text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
-              'yield 1;let q=*r;yield q;} fn main(){}')
+        text='module main; async gen fn f():i32{yield 1;} fn main(){}'
         main=self.write('generator/main.agni',text)
         for supports in (False,True):
             capabilities={'textDocument':{'publishDiagnostics':{'relatedInformation':supports}}}
             client=self.client(extra={'capabilities':capabilities})
             client.open(main,text)
             d,=errors(client.diagnostics(main))
-            self.assertEqual(d['code'],'E0209')
-            self.assertIn('yield',d['message'])
-            self.assertNotIn('await',d['message'])
+            self.assertEqual(d['code'],'E0901')
+            self.assertIn('[unsupported feature]',d['message'])
+            self.assertIn('gen fn',d['message'])
             if supports:
-                declaration,suspension=d['relatedInformation']
-                self.assertEqual(declaration['location']['range']['start'],
-                                 position(text,text.index('let r='),False))
-                self.assertEqual(suspension['message'],'the generator can suspend at this yield')
-                self.assertEqual(suspension['location']['range']['start'],
-                                 position(text,text.index('yield 1'),False))
+                origin,=d['relatedInformation']
+                self.assertEqual(origin['location']['range']['start'],
+                                 position(text,text.index('async gen'),False))
             else:
                 self.assertNotIn('relatedInformation',d)
             self.assertEqual(client.stop(),0)
@@ -7204,7 +7200,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c3 slice 3 (D468): uses of a checked fn's type parameter (signature + body) hover like
         # the declaration and get typeParameter tokens; a member named like it does not.
         text=('module main;\n\nstruct S { T: i32; }\n// unused: only the uses of T matter\n'
-              'fn id<T>(x: T, s: &S): T { let y: T = move x; let _n = s.T; return move y; }\n'
+              'fn id<T>(x: T, s: &S): T { let y: T = move x; let _n = s.T; return y; }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()

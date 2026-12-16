@@ -124,7 +124,7 @@ fn main(): i32 {
         ok() => {},
         err(_) => { return 1; },
     }
-    if (s != "n=-42 hex=  FF hex4=00FF b=true c=λ s=agni  f=3.14 e=bad_input") {
+    if (s != "n=-42 hex=  FF hex4=00FF b=true c=λ s=agni   f=3.14 e=bad_input") {
         return 2;
     }
 

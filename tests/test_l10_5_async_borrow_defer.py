@@ -408,13 +408,13 @@ fn main(): i32 {
         self.build_and_run("defer_across_await", src, expected_exit=42)
 
     def test_preserved_rejections_gen_guards_pinning_and_defer_move(self):
-        # 1. gen fn still keeps E0209 across yield.
+        # 1. Retired gen fn reports E0901.
         self.check_reject(
-            "gen_keeps_e0209",
+            "gen_retired_e0901",
             "module t; import std::iter;\n"
             "gen fn bad(): i32 { var x = 1; let r = &x; yield 1; yield *r; }\n"
             "fn main() {}\n",
-            ["E0209"],
+            ["E0901"],
         )
         # 2. MutexGuard across await still keeps E0923.
         self.check_reject(

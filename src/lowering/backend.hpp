@@ -526,6 +526,7 @@ class Backend {
     void async_return_statement(const Stmt& st);
     void await_binding(const Stmt& st, bool shielded = false);
     void emit_async_defers();
+    Addr frame_cx_addr(const Structure& cx_struct);
     void call_into_slot(const std::string& link_name, const std::vector<Arg>& args,
                         const Addr& dest);
     void init_async_let(const Stmt& st);
@@ -533,7 +534,6 @@ class Backend {
     void poll_active_async_lets(int skip_symbol);
     void cleanup_async_let(int symbol);
     void emit_async_lets();
-    void yield_binding(size_t k, const Expr& operand);
     void drop_async_frame(const Structure& op, const Addr& object);
 
     // expressions.cpp: places, values, casts, arithmetic, match.

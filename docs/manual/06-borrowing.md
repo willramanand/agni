@@ -29,7 +29,7 @@ Think of borrowing as **checked temporary access** governed by four simple rules
 | Struct holding borrows | Any `struct` with pointers | Any `struct` with refs/pointers | `struct S<'a> { r: &'a T }` | `ref struct S { r: &T }` (one merged scope) |
 | Generic over borrows | Macro / `void*` | Templates (unchecked) | `<T>` admits `&'a U`; `'static` excludes | `<ref T>` admits borrows; plain `T` requires owned (`T: Owned` for bounds) |
 | Partial `self` borrow in methods | Pass member pointers manually | Pass member refs manually | Free fn or split struct fields | Inferred in-module; `self: &mut T.{f, &g}` on `pub fn` |
-| Arena / disjoint mutability | Manual arena + raw pointers | Manual | `split_at_mut` / `RefCell` / unsafe | `Arena.create`, `slice::split_*_mut`, `SliceMut.from_raw_parts_split` |
+| Arena / disjoint mutability | Manual arena + raw pointers | Manual | `split_at_mut` / `RefCell` / unsafe | `Arena.create`, `SliceMut.split_*_mut`, `SliceMut.from_raw_parts_split` |
 
 ## Shared and exclusive references
 
@@ -601,7 +601,7 @@ fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = slice::split_first_mut<u32>(move self.rest); // a hole in *self
+    let s = (move self.rest).split_first_mut(); // a hole in *self
     self.rest = move s.rest; // filled before the exit
     return move s.first;
 }
@@ -628,7 +628,7 @@ ref struct ItemsMut {
 }
 
 fn ItemsMut.next(self: &mut ItemsMut, stop: bool): &mut u32? from self.rest {
-    let s = slice::split_first_mut<u32>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     if (stop) {
         return null; // the hole is still open here
     }
@@ -697,7 +697,7 @@ fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
-    let s = slice::split_first_mut<u32>(move self.rest);
+    let s = (move self.rest).split_first_mut();
     self.rest = move s.rest;
     return move s.first;
 }

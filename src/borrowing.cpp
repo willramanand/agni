@@ -2892,10 +2892,7 @@ class BorrowChecker {
         bool suspension;
     };
     static constexpr CancellationPoint on_await{"at `await`", "await", true};
-    static constexpr CancellationPoint on_yield{"at `yield`", "yield", true};
     static constexpr CancellationPoint before_poll{"before the first poll", "cancel-before-poll",
-                                                   false};
-    static constexpr CancellationPoint before_next{"before the first `next`", "cancel-before-next",
                                                    false};
     // A path can name a particular linear root or summarize many possible
     // obligations in an unexamined payload. Visit each summarized type once,
@@ -6934,16 +6931,14 @@ class BorrowChecker {
             // (D1058, read here; step 5 makes it the loan holder across the suspension).
             auto value = expression(*e.args[0], state, e.args[0]->is_place);
             if (cancellation && state.reachable()) {
-                // The operand has been evaluated. A yielded value leaves the
-                // frame, but a child polled by value stays there until ready.
-                if (!e.yield_value && !e.args[0]->is_place) {
+                // The operand has been evaluated; a child polled by value stays there until ready.
+                if (!e.args[0]->is_place) {
                     check_rollback(e.args[0]->type, value.results, e.span, on_await, -1);
                 }
                 charge(1 + state.pending().size());
                 for (const int id : state.pending()) {
                     if (const auto* local = state.local(id)) {
-                        check_rollback(local->type, local->pending_results, e.span,
-                                       e.yield_value ? on_yield : on_await, id);
+                        check_rollback(local->type, local->pending_results, e.span, on_await, id);
                     }
                 }
             }
@@ -9961,8 +9956,8 @@ class BorrowChecker {
             parameter_roots[Root::parameter(parameter.symbol)] = index;
             auto value = unknown(parameter.type);
             if (cancellation) {
-                check_rollback(parameter.type, value.results, parameter.span,
-                               function.generator ? before_next : before_poll, parameter.symbol);
+                check_rollback(parameter.type, value.results, parameter.span, before_poll,
+                               parameter.symbol);
             }
             if (parameter.type.contains_borrow()) {
                 std::vector<std::pair<Projection, Type::Form>> paths;
@@ -10111,8 +10106,9 @@ bool small_dense(const Function& function) {
     static const bool hooks =
         environment_value("CRUX_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
         sparse_fault() != Fault::off;
-    return !hooks && !engine_override() && borrow_engine() == Engine::sparse &&
-           function.span.end - function.span.start <= small_body_bytes();
+    const uint64_t small_limit = small_body_bytes();
+    return !hooks && !engine_override() && borrow_engine() == Engine::sparse && small_limit > 0 &&
+           function.span.end - function.span.start <= small_limit;
 }
 uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -10357,8 +10353,8 @@ bool rv_eligible_method(const Program& program, const Function& f, const Structu
         f.partial_body || f.default_body_template || !f.receiver || f.parameters.empty() ||
         !f.parameters[0].type.reference() || !f.parameters[0].type.element ||
         f.c_abi != Function::CAbi::None || !f.destructor_target.empty() || f.closure ||
-        f.async_function || f.generator || f.fresh_loan || f.carried_view || f.foreign_symbol ||
-        f.foreign_table || f.store_into) {
+        f.async_function || f.fresh_loan || f.carried_view || f.foreign_symbol || f.foreign_table ||
+        f.store_into) {
         return false;
     }
     const Structure* st = rv_lookup_struct(program, *f.parameters[0].type.element);

@@ -283,7 +283,7 @@ elements have no rollback.
 |---|---|
 | Normal scope exit, successful return, loop exit | Consume it explicitly. |
 | Failed `try` or `return err(..)` | Run normal cleanup. |
-| Cancellation before starting, at `await` or after `yield` | Run rollback once. Reject the frame if the value lacks a destructor. |
+| Cancellation before starting or at `await` | Run rollback once. Reject the frame if the value lacks a destructor. |
 | Panic | The process terminates without unwinding. |
 
 ```crux run expect-exit=0
@@ -443,4 +443,4 @@ fn main(): i32 {
 - **`return sub();` is a success exit for `linear` values (`E0208`):** Only a failing `try` or a literal `return err(...)` counts as an error exit that triggers automatic cleanup of live `linear` locals. Writing `return sub();` triggers `E0208` even when `sub()` fails at runtime—write `let v = try sub(); return ok(v);` or consume the linear value before calling `sub()`.
 - **Indirect `*self = ...` inside `drop fn` (`E0210`):** A destructor cannot replace `*self` directly or by passing `self` to a helper function that reassigns its `&mut T` parameter (`E0210`).
 - **Generic linear containers (`ArrayList<linear T>`):** Calling `.destroy_empty()` is required to consume an `ArrayList` holding linear elements—and unlike compile-time `E0208`, forgetting to pop all elements beforehand traps at runtime (`P0009`).
-- **Async cancellation requires rollback `drop fn` (`E0208`):** Any `linear` value still live across `await` or `yield` must declare a `drop fn` so cancellation can roll it back (`E0208` otherwise).
+- **Async cancellation requires rollback `drop fn` (`E0208`):** Any `linear` value still live across `await` must declare a `drop fn` so cancellation can roll it back (`E0208` otherwise).

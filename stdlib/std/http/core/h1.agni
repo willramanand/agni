@@ -158,9 +158,6 @@ pub fn encode_chunk_end(dst: &mut ArrayList<u8>) {
     dst.extend_from_slice("0\r\n\r\n".bytes());
 }
 
-/// Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`.
-///
-/// @fails Returns `HttpError` if `host` or any header name/value is invalid.
 fn is_valid_token_ascii_bytes(s: StringView): bool {
     let bytes = s.bytes();
     var i: usize = 0;
@@ -174,6 +171,9 @@ fn is_valid_token_ascii_bytes(s: StringView): bool {
     return true;
 }
 
+/// Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`.
+///
+/// @fails Returns `HttpError` if `host` or any header name/value is invalid.
 pub fn encode_request_head(
     dst: &mut ArrayList<u8>,
     method: Method,

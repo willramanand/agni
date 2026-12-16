@@ -1043,7 +1043,6 @@ struct AstEncoder {
         set_bit(7, e.borrow_carried);
         set_bit(8, e.is_place);
         set_bit(9, e.mutable_place);
-        set_bit(10, e.yield_value);
         set_bit(11, e.redundant_cast);
         set_bit(12, e.union_member);
         set_bit(13, e.terminates);
@@ -1410,7 +1409,6 @@ struct AstEncoder {
         set_bit(38, f.bench);
         set_bit(39, f.panic_hook);
         set_bit(40, f.async_function);
-        set_bit(41, f.generator);
         set_bit(42, f.infer_closure_result);
         w.varu(flags);
         w.u8(static_cast<uint8_t>(f.c_abi));
@@ -2506,7 +2504,6 @@ struct AstDecoder {
         e.borrow_carried = get_bit(7);
         e.is_place = get_bit(8);
         e.mutable_place = get_bit(9);
-        e.yield_value = get_bit(10);
         e.redundant_cast = get_bit(11);
         e.union_member = get_bit(12);
         e.terminates = get_bit(13);
@@ -2910,7 +2907,6 @@ struct AstDecoder {
         f.bench = get_bit(38);
         f.panic_hook = get_bit(39);
         f.async_function = get_bit(40);
-        f.generator = get_bit(41);
         f.infer_closure_result = get_bit(42);
 
         const uint8_t cabi_raw = r.u8();
@@ -4030,11 +4026,10 @@ struct EquivChecker {
             x->type_args_on_type != y->type_args_on_type || x->self_spelled != y->self_spelled ||
             x->params_pack != y->params_pack || x->borrow_carried != y->borrow_carried ||
             x->is_place != y->is_place || x->mutable_place != y->mutable_place ||
-            x->yield_value != y->yield_value || x->redundant_cast != y->redundant_cast ||
-            x->union_member != y->union_member || x->terminates != y->terminates ||
-            x->statement_match != y->statement_match || x->operands_first != y->operands_first ||
-            x->fresh_loan != y->fresh_loan || x->carried_view != y->carried_view ||
-            x->store_result != y->store_result ||
+            x->redundant_cast != y->redundant_cast || x->union_member != y->union_member ||
+            x->terminates != y->terminates || x->statement_match != y->statement_match ||
+            x->operands_first != y->operands_first || x->fresh_loan != y->fresh_loan ||
+            x->carried_view != y->carried_view || x->store_result != y->store_result ||
             x->moves_opaque_inputs != y->moves_opaque_inputs ||
             x->scoped_spawn != y->scoped_spawn || x->interpolation != y->interpolation ||
             x->prechecked != y->prechecked || x->result_constructor != y->result_constructor ||
@@ -4170,9 +4165,8 @@ struct EquivChecker {
             a.receiver != b.receiver || a.unsafe_function != b.unsafe_function ||
             a.const_fn != b.const_fn || a.package_only != b.package_only ||
             a.never_result != b.never_result || a.async_function != b.async_function ||
-            a.generator != b.generator || a.c_abi != b.c_abi || a.c_variadic != b.c_variadic ||
-            a.builtin != b.builtin || a.has_default_body != b.has_default_body ||
-            a.expression_body != b.expression_body ||
+            a.c_abi != b.c_abi || a.c_variadic != b.c_variadic || a.builtin != b.builtin ||
+            a.has_default_body != b.has_default_body || a.expression_body != b.expression_body ||
             a.infer_closure_result != b.infer_closure_result || a.closure != b.closure ||
             a.closure_outer != b.closure_outer || a.closure_moves != b.closure_moves ||
             a.test != b.test || a.test_serial != b.test_serial || a.bench != b.bench ||

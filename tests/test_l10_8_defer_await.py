@@ -519,7 +519,7 @@ fn main(): i32 {
         self.check_reject(
             "gen_fn_defer_await",
             PRELUDE + "gen fn bad(log: AtomicShared<Atomic<u64>>): i32 { defer await log_step(1, move log); yield 1; }\nfn main(): i32 { return 0; }\n",
-            "E0920",
+            "E0901",
         )
         # 2. Disallowed await forms in defer -> E0901
         self.check_reject(

@@ -76,7 +76,12 @@ class LangItemInventory(unittest.TestCase):
                 text = re.sub(r'iface\.name != "(?:Eq|Order|Hash|Describe|Operation)"', '', text)
             if source == 'pinning.cpp':
                 # Checked alongside `lookup.op_iface` resolved via `LangItem::Operation`.
-                text = text.replace('f->conformance_qualifier && lookup.op_iface && f->conformance_qualifier->name == "Operation"', '')
+                text = re.sub(
+                    r'f->conformance_qualifier\s*&&\s*lookup\.op_iface\s*&&\s*'
+                    r'f->conformance_qualifier->name\s*==\s*"Operation"',
+                    '',
+                    text,
+                )
             if source == 'capability_graph.cpp':
                 # is_meta_descriptor() lacks Program context to query LangItem::Field..Method.
                 for meta_ty in ('Field', 'Variant', 'Type', 'Method'):
@@ -102,15 +107,21 @@ class LangItemInventory(unittest.TestCase):
         found = [(source, name) for source, text in sources() for name in module.findall(text)]
         self.assertCountEqual(found, [('builtin_roles.hpp', 'std.meta'),
                                       ('builtin_roles.hpp', 'std.reflect'),
-                                      ('builtin_roles.hpp', 'std.math.fast'),
-                                      ('parser.cpp', 'std.iter')])
+                                      ('builtin_roles.hpp', 'std.math.fast')])
 
     def test_remaining_module_checks(self):
         # Literal imports avoid importing their own unit. Simd is a primitive.
-        # Parser skips self-imports inside std.iter / std.memory.core; capability_graph classifies meta descriptors.
+        # Parser skips self-imports inside std.memory.core; capability_graph classifies meta descriptors.
         language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
-                    ('parser.cpp', 'std.iter'), ('parser.cpp', 'std.memory.core'),
+                    ('parser.cpp', 'std.memory.core'),
                     ('checker.cpp', 'std.simd.Simd'),
+                    ('checker.cpp', 'std.collection.array_list'),
+                    ('checker.cpp', 'std.string'),
+                    ('checker.cpp', 'std.string'),
+                    ('checker.cpp', 'std.string'),
+                    ('checker.cpp', 'std.string.String'),
+                    ('checker.cpp', 'std.string.String'),
+                    ('checker.cpp', 'std.string.String'),
                     ('capability_graph.cpp', 'std.meta.Field'),
                     ('capability_graph.cpp', 'std.meta.Variant'),
                     ('capability_graph.cpp', 'std.meta.Type'),
@@ -181,6 +192,9 @@ class LangItemInventory(unittest.TestCase):
                              r'"(std\.[\w.]+)"\s*(?:==|!=)\s*(?:\w+(?:\.|->))*module_name\b|'
                              r'\b(is_(?:memory|atomic)_module)\s*\(')
         for source, text in sources():
+            if source == 'checker.cpp':
+                # Fable Batch 3 ArrayList -> Slice coercion check (not a sealed role).
+                text = text.replace('root->module_name == "std.collection.array_list"', '')
             self.assertNotRegex(text, pattern, source)
 
 

@@ -359,7 +359,7 @@ fn values_match(
         .bytes_val { v: ob } => {
             match nat_val {
                 .bytes_val { v: nb } => {
-                    if (slice::eq<u8>(ob.as_slice(), nb.as_slice())) {
+                    if (ob.as_slice().eq(nb.as_slice())) {
                         return true;
                     }
                     *why = String.from("bytes payload mismatch");

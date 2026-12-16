@@ -25,7 +25,7 @@ Keep these three representations distinct:
 | Repeat initializer | `{0}` only (non-zero is manual) | `std::array::fill` | `[val; N]` | `[val; N]` (`val` evaluated once) |
 | Borrowed slice | `(const T*, size_t)` pair | `std::span<const T>` / `std::span<T>` | `&[T]` / `&mut [T]` | `Slice<T>` / `SliceMut<T>` |
 | Bounds check | None (UB) | Unchecked `[]` (`.at()` throws) | Panics on OOB | Compile error `E0501` (const array OOB) or panic `P0006` |
-| Split mutable borrow | Manual pointer math | `span::subspan` (unchecked aliasing) | `split_at_mut` / `split_first_mut` | `slice::split_at_mut` / `split_first_mut` / `get_two_mut` |
+| Split mutable borrow | Manual pointer math | `span::subspan` (unchecked aliasing) | `split_at_mut` / `split_first_mut` | `SliceMut.split_at_mut` / `split_first_mut` / `get_two_mut` |
 | Embed binary asset | `#embed` (C23) / `xxd` | Custom build step | `include_bytes!("...")` | `@build::embed("...")` / `@build::embed_text("...")` |
 
 ## Fixed arrays
@@ -94,7 +94,7 @@ fn main(): i32 {
 - `jobs[i] = v` builds `v` first, then drops the old element, then stores.
 - A noncopyable element is borrowed (`&jobs[i]`, `jobs[i].method()`) or replaced, never copied out
   (`let j = jobs[0];` is `E0205`) or moved out (`move jobs[0]` is `E0206`; take it with
-  `let old = memory::replace(&mut jobs[0], fresh);` instead, or exchange two with `slice::swap<Job>(&mut jobs, i, j)`).
+  `let old = memory::replace(&mut jobs[0], fresh);` instead, or exchange two with `(&mut jobs[..]).swap(i, j)`).
 - `[value; N]` needs a copyable `value`, or `null` for an optional element type.
 - An element holding a result (`Result<i32, E>[2]`) gives `E0301`. Handle each result where it is made.
 
@@ -423,9 +423,9 @@ The std swaps split the borrow for you:
   double-buffered state is two variables and a swap.
 - `memory::replace(&mut place, value)` stores `value` and returns the old value (like Rust `mem::replace`):
   the way to take a noncopyable element out of an array or view.
-- `slice::swap<T>(view, i, j)` exchanges two elements of an array (`&mut array`) or view, any element type
-  (moved bitwise, nothing dropped); an index past the end traps (`P0006`), `i == j` changes nothing. Write the
-  element type (`slice::swap<i32>(..)`) when passing an array until generic calls infer it from one.
+- `view.swap(i, j)` on a `SliceMut<T>` exchanges two elements of a mutable view (or `(&mut array[..]).swap(i, j)`
+  on an array), any element type (moved bitwise, nothing dropped); an index past the end traps (`P0006`),
+  `i == j` changes nothing.
 
 ```crux run expect-exit=42
 module arrays::swaps;
@@ -437,7 +437,7 @@ fn main(): i32 {
     var front: i32[2] = [1, 2];
     var back: i32[2] = [40, 2];
     memory::swap(&mut front, &mut back);
-    slice::swap<i32>(&mut back, 0, 1);
+    (&mut back[..]).swap(0, 1);
     return front[0] + back[1] + 1;
 }
 ```
@@ -450,8 +450,8 @@ parts borrow the view's elements, so the array stays read-only while either live
 (`split_first`) or `mid > len` (`split_at`) traps (`P0006`), like indexing: check `len()` first where
 Rust would match on `None`.
 
-The exclusive forms take a `SliceMut`: `slice::split_first_mut<T>(view)` gives `{ first: &mut T, rest:
-SliceMut<T> }` and `slice::split_at_mut<T>(view, mid)` gives two `SliceMut` halves. Both parts can be
+The exclusive forms are methods on `SliceMut`: `view.split_first_mut()` gives `{ first: &mut T, rest:
+SliceMut<T> }` and `view.split_at_mut(mid)` gives two `SliceMut` halves. Both parts can be
 written while both live (they never overlap); the array itself is blocked until neither is used
 (`E0202`). To keep one mutable part, bind the result and move the field out of that binding.
 
@@ -462,7 +462,7 @@ import std::slice;
 
 fn main(): u32 {
     var xs: u32[4] = [1, 2, 3, 4];
-    let s = slice::split_at_mut<u32>(&mut xs, 2);
+    let s = (&mut xs[..]).split_at_mut(2);
     s.left[0] = s.right[1] * 10;
     s.right[0] = 0;
     return xs[0] + xs[1] + xs[2];
@@ -493,7 +493,7 @@ import std::slice;
 fn main(): u32 {
     var xs: u32[2] = [40, 0];
     let first = *slice::split_first<u32>(&xs).first;
-    let halves = slice::split_at_mut<u32>(&mut xs, 1);
+    let halves = (&mut xs[..]).split_at_mut(1);
     let right = move halves.right;
     right[0] = 2;
     return first + xs[1];
@@ -509,13 +509,13 @@ import std::slice;
 
 fn main() {
     var xs: u32[2] = [1, 2];
-    let right = move slice::split_at_mut<u32>(&mut xs, 1).right;
+    let right = move (&mut xs[..]).split_at_mut(1).right;
     right[0] = 3;
 }
 ```
 
-Use `slice::get_two_mut` to borrow two distinct elements at once. Both
-indices must be in bounds and different. Use `slice::checked_get_two_mut`
+Use `view.get_two_mut(i, j)` on a `SliceMut` to borrow two distinct elements at once. Both
+indices must be in bounds and different. Use `view.checked_get_two_mut(i, j)`
 when the indices might be invalid.
 
 ```crux run expect-exit=42
@@ -525,7 +525,7 @@ import std::slice;
 
 fn main(): i32 {
     var xs: i32[2] = [1, 2];
-    let pair = slice::get_two_mut(&mut xs, 0, 1);
+    let pair = (&mut xs[..]).get_two_mut(0, 1);
     *pair.first = 40;
     *pair.second = 2;
     return xs[0] + xs[1];
@@ -534,13 +534,13 @@ fn main(): i32 {
 
 ## Copying and filling
 
-`std::slice` has the safe bulk copies (no `unsafe` at the call; each checks its lengths first, then does
+`SliceMut` and `std::slice` have the safe bulk copies (no `unsafe` at the call; each checks its lengths first, then does
 one raw copy). Elements must be `Copy`.
 
-- `slice::copy_from<T>(dest, source)` copies every element of `source` into `dest` (one `memcpy`). The
+- `dest.copy_from(source)` on a `SliceMut<T>` copies every element of `source` into `dest` (one `memcpy`). The
   lengths must match, else `P0009` "copy_from: length mismatch". The views cannot overlap: `dest` is an
-  exclusive borrow, so `copy_from(&mut a, &a)` is `E0202`.
-- `slice::fill<T>(dest, value)` stores `value` in every element (one `memset` for a one-byte `T`).
+  exclusive borrow, so `(&mut a[..]).copy_from(&a)` is `E0202`.
+- `dest.fill(value)` on a `SliceMut<T>` stores `value` in every element (one `memset` for a one-byte `T`).
 - `slice::copy_within<T>(view, start, end, dest)` copies elements `start..end` to `dest..` in the same
   view (one `memmove`, so the ranges may overlap). `P0009` unless `start <= end <= view.len()` and the
   destination range fits.
@@ -562,9 +562,9 @@ struct Vertex {
 fn main(): i32 {
     let verts: Vertex[2] = [Vertex { x: 1.0, y: 2.0 }, Vertex { x: 3.0, y: 4.0 }];
     var mapped: u8[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    slice::copy_from<u8>(&mut mapped, memory::bytes_of(&verts));
+    (&mut mapped[..]).copy_from(memory::bytes_of(&verts));
     var row: i32[5] = [1, 2, 3, 4, 5];
-    slice::fill<i32>(row[3..5], 0);
+    (&mut row[3..5]).fill(0);
     slice::copy_within<i32>(&mut row, 0, 3, 2);
     return row[2] + row[3] + row[4] + 36 + (mapped[3] as i32) - 63;
 }
@@ -656,7 +656,7 @@ fn main(): i32 {
 ```
 
 - **Writing into an array of borrows unions the loans:** When an array holds borrowed values (such as `StringView[4]`), assigning `arr[i] = new_view` adds `new_view`'s loan alongside existing elements' loans because the checker does not separate dynamic indices.
-- **Two `&mut arr[i]` borrows conflict (`E0202`):** Even if `i != j` at runtime, dynamic indices conservatively overlap; use `slice::get_two_mut` / `slice::split_at_mut` / `slice::swap` instead.
+- **Two `&mut arr[i]` borrows conflict (`E0202`):** Even if `i != j` at runtime, dynamic indices conservatively overlap; use `SliceMut.get_two_mut` / `SliceMut.split_at_mut` / `SliceMut.swap` instead.
 - **Moving out of a noncopyable array or view fails (`E0206`):** `move arr[0]` is rejected; use `memory::replace(&mut arr[0], replacement)` to extract an owned element while leaving the slot initialized.
 - **Copyable iterators loop over a copy:** Writing `for (x in it)` on a copyable `Iterator` (such as a `Range` or a small value iterator) leaves `it.n` unchanged afterwards; write `for (x in &mut it)` if you want to inspect the iterator's final state.
 - **Repeating noncopyable values in `[val; N]` is rejected:** `[val; N]` requires a copyable `val` (or `null` for an optional element type `((own T)?)[N]`, where each slot receives a fresh `null`).

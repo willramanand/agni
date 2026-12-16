@@ -1,6 +1,8 @@
 # Agni language review: final report
 
-> Status — historical. Reviewed at `89336185a`. *(Note: `L-OWN.6` default-borrowable generics listed as a proposal below was subsequently **deferred / not adopted** — explicit `<ref T>` remains required; see [agni-simplification-review.md](agni-simplification-review.md).)*
+> Status — historical. Reviewed at `89336185a`.
+
+*(Note: `L-OWN.6` default-borrowable generics listed as a proposal below was subsequently **deferred / not adopted** — explicit `<ref T>` remains required; see [agni-simplification-review.md](agni-simplification-review.md).)*
 
 Review of cairn `16a3fbaf5`, 2026-12-11, updated after user decisions on 2026-12-12.
 Digest of [language-simplicity-audit.md](language-simplicity-audit.md) and its

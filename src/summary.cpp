@@ -208,8 +208,8 @@ std::string_view summary_exclusion(const Function& f) {
     if (f.const_fn) {
         return "const";
     }
-    if (f.async_function || f.generator) {
-        return "async_or_generator";
+    if (f.async_function) {
+        return "async";
     }
     if (f.closure) {
         return "closure";
