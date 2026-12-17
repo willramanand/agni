@@ -761,6 +761,7 @@ type SliceIter.Item = &T;
 type SliceIter.BackItem = &T;
 
 /// The next element reference, or `null` at the end.
+@codegen::inline
 pub fn SliceIter.next(self: &mut Self): &T? from self.rest {
     let n = self.rest.len();
     if (n == 0) {

@@ -282,7 +282,7 @@ pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
     var out = self.clone();
     for (value in other.iter()) {
         if (!out.contains(value)) {
-            discard out.insert(value.clone());
+            out.insert(value.clone());
         }
     }
     return move out;
@@ -292,7 +292,7 @@ pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
 pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
     var out = Set<T>.using(self.allocator().clone());
     for (value in self.intersection(other)) {
-        discard out.insert(value.clone());
+        out.insert(value.clone());
     }
     return move out;
 }
@@ -301,7 +301,7 @@ pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
 pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
     var out = Set<T>.using(self.allocator().clone());
     for (value in self.difference(other)) {
-        discard out.insert(value.clone());
+        out.insert(value.clone());
     }
     return move out;
 }

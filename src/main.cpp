@@ -4232,7 +4232,8 @@ static int run_compiler(int argc, char** argv) {
                         if (!copying || !callees[cgu_idx]) {
                             return true;
                         }
-                        for (const auto& name : *callees[cgu_idx]) {
+                        for (const auto& entry : *callees[cgu_idx]) {
+                            const auto name = decode_cross_unit_callee(entry).name;
                             const auto fit = cgus.functions.find(name);
                             if (fit == cgus.functions.end()) {
                                 return false;

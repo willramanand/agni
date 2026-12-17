@@ -1058,6 +1058,7 @@ struct AstEncoder {
         set_bit(23, e.result_constructor);
         set_bit(24, e.layout_query);
         set_bit(25, e.embed_pending);
+        set_bit(26, e.autoref);
         w.u32(flags);
 
         uint16_t ext = 0;
@@ -2519,6 +2520,7 @@ struct AstDecoder {
         e.result_constructor = get_bit(23);
         e.layout_query = get_bit(24);
         e.embed_pending = get_bit(25);
+        e.autoref = get_bit(26);
 
         const uint16_t ext = r.u16();
         read_type(e.type);
@@ -4030,7 +4032,7 @@ struct EquivChecker {
             x->terminates != y->terminates || x->statement_match != y->statement_match ||
             x->operands_first != y->operands_first || x->fresh_loan != y->fresh_loan ||
             x->carried_view != y->carried_view || x->store_result != y->store_result ||
-            x->moves_opaque_inputs != y->moves_opaque_inputs ||
+            x->moves_opaque_inputs != y->moves_opaque_inputs || x->autoref != y->autoref ||
             x->scoped_spawn != y->scoped_spawn || x->interpolation != y->interpolation ||
             x->prechecked != y->prechecked || x->result_constructor != y->result_constructor ||
             x->layout_query != y->layout_query || x->embed_pending != y->embed_pending ||

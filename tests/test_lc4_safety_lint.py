@@ -97,6 +97,29 @@ fn main(): i32 {
         self.assertNotEqual(deny_res.returncode, 0, deny_data)
         self.assertTrue(any(d["code"] == "W0932" for d in deny_data.get("diagnostics", [])), deny_data)
 
+    def test_doc_check_recognizes_safety_comments_only_on_unsafe_blocks(self):
+        code = """module lc4_block_docs;
+fn main() {
+    var x: i32 = 0;
+    let p = &raw mut x;
+    /// SAFETY(raw-rw): p points at the live local x.
+    unsafe { *p = 1; }
+    /// An ordinary orphan comment.
+    unsafe { *p = 2; }
+    /// SAFETY(bad_class): still checked by the safety lint.
+    unsafe { *p = 3; }
+    /// SAFETY(raw-rw): this does not document an unsafe block.
+    discard x;
+}
+"""
+        _, res, data = self.check_source("block_docs", code, extra_args=("--doc-check",))
+        self.assertEqual(res.returncode, 0, data)
+        warnings = data["diagnostics"]
+        self.assertEqual([d["primary_span"]["start_line"] for d in warnings if d["code"] == "W0701"],
+                         [7, 11], data)
+        self.assertCountEqual([d["rule"] for d in warnings if d["code"] == "W0932"],
+                              ["safety.missing-tag", "safety.invalid-tag"], data)
+
     def test_non_doc_or_invalid_safety_class_rejected(self):
         # Plain // comment without /// is rejected.
         non_doc = """module lc4_non_doc;

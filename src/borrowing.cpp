@@ -12,6 +12,7 @@
 #include "hash.hpp"
 #include "progress.hpp"
 #include "summary.hpp"
+#include "typed_walk.hpp"
 #include "work_counts.hpp"
 
 #include <algorithm>
@@ -5402,8 +5403,10 @@ class BorrowChecker {
             access(place, mut, state, point.span, &point);
         }
         if (found == by_path.end()) {
-            by_path[std::move(key)] = id;
+            // The sparse addressed check can stop the oracle pass. Publish an id only
+            // after its loan exists, since the checking pass reuses this table.
             add_loan({place.path, mut, point.span, place.handle_read});
+            by_path[std::move(key)] = id;
             if (oracle_loans != SIZE_MAX) {
                 oracle_indexed.resize(loans.size() - oracle_loans, true);
             }
@@ -6204,6 +6207,22 @@ class BorrowChecker {
                         slot.push_back(inner);
                     }
                 }
+                // A shared borrow of an exclusive reference also prevents writes through
+                // the original handle until the shared borrow's last use.
+                if (!mut && referent_type.form == Type::MutableReference) {
+                    for (const auto& inner : *carried) {
+                        if (!inner.at.empty()) {
+                            continue;
+                        }
+                        const auto& parent = loans.at(static_cast<size_t>(inner.loan));
+                        Access target{referent_path(parent, inner.loan), inner.permits, false,
+                                      carried->size() == 1};
+                        add_parent(target, inner.loan);
+                        auto held = borrow(point, target, false, state);
+                        held.at.push_back(carried_loans);
+                        value.references.add(held);
+                    }
+                }
                 // D1031: a reborrow of a fresh arena place (`&mut *r`) carries the
                 // referent's loans itself, as `r` did: they stay live while it is.
                 if (recorded_carried(place.path.root, place.path.fields) ||
@@ -6218,6 +6237,24 @@ class BorrowChecker {
         }
         return value;
     }
+    // Only the base of a consumed subview may hand its loan back to the same
+    // local. Moving that local in a bound (or elsewhere in the RHS) still overlaps.
+    static bool narrows_local(const Expr& right, int id) {
+        const Expr* view = &right;
+        if (view->kind != Expr::Subslice || view->type.form != Type::MutableReference) {
+            return false;
+        }
+        do {
+            const auto& base = *view->args[0];
+            if (base.kind != Expr::Dereference) {
+                return false;
+            }
+            view = base.args[0].get();
+        } while (view->kind == Expr::Subslice);
+        return view->kind == Expr::Move && view->args[0]->kind == Expr::Name &&
+               view->args[0]->symbol == id;
+    }
+
     // `base.slice(start, end)`: the base is computed before start and end, so it must stay
     // unchanged while they run (shared reservation, as for Index). The result loan is taken
     // after the bounds, so `m.slice(1, m.len())` passes.
@@ -6863,6 +6900,24 @@ class BorrowChecker {
                 return false;
             }
             const auto* st = instruction.stmt;
+            // Lazy defers run in reverse order at exit. The liveness graph omits owner
+            // reads, so inspect the deferred body before offering a move at any earlier use.
+            if (st && st->kind == Stmt::Defer &&
+                instruction.kind == borrow_cfg::Instruction::Before) {
+                bool deferred = false;
+                typed_walk::walk_reach_stmt_impl(
+                    *st,
+                    [&](const Expr& x) {
+                        if (x.kind == Expr::Name && x.link_name.empty() &&
+                            x.symbol == root.symbol) {
+                            deferred = true;
+                        }
+                    },
+                    [](const Type&) {});
+                if (deferred) {
+                    return false;
+                }
+            }
             if (st && encloses(st->span) &&
                 (st->value_first || st->kind == Stmt::While || st->kind == Stmt::For ||
                  st->kind == Stmt::ConstFor ||
@@ -8715,8 +8770,10 @@ class BorrowChecker {
             // is evaluated, which already released the loans the old value held; keep them for
             // the drop's exclusive use (below), unless the right side moved the old value out.
             LoanSet overwritten;
+            bool target_ready = false;
             if (st.op == "=" && st.place->kind == Expr::Name && st.place->link_name.empty()) {
                 const auto* old = state.local(st.place->symbol);
+                target_ready = old && old->status == Local::Ready;
                 if (old && old->status != Local::Moved && old->type.drop_reads_loans()) {
                     overwritten = old->value.references.def();
                 }
@@ -8836,7 +8893,12 @@ class BorrowChecker {
                                     st.span, id, "overwrite");
                     }
                 }
-                if (value.moves.contains(id)) {
+                // A field of a statement temporary is a place. Reading it need not
+                // propagate moves from the initializer of its base into the result.
+                // Check the target's transition too, preserving refills of existing holes.
+                if (value.moves.contains(id) ||
+                    (target_ready && state.local_at(id).status != Local::Ready &&
+                     !narrows_local(right, id))) {
                     source.fail("E0205",
                                 "self-move and overlapping move/reassignment are forbidden",
                                 st.span);

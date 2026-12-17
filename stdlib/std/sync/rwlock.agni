@@ -243,7 +243,7 @@ fn RwLock.acquire_write_contended(self: &Self) {
             err(_cur) => {}, // fallback: proceed to queued writer registration
         }
     }
-    discard self.waiting_writers.fetch_add_wrapping_explicit(1, .acq_rel);
+    self.waiting_writers.fetch_add_wrapping_explicit(1, .acq_rel);
     while (true) {
         s = self.state.load_explicit(.relaxed);
         var spins: u32 = SPINS;
@@ -256,7 +256,7 @@ fn RwLock.acquire_write_contended(self: &Self) {
                     .relaxed
                 ) {
                     ok(_old) => {
-                        discard self.waiting_writers.fetch_sub_wrapping_explicit(1, .acq_rel);
+                        self.waiting_writers.fetch_sub_wrapping_explicit(1, .acq_rel);
                         return;
                     },
                     err(cur) => {
@@ -308,7 +308,7 @@ fn RwLock.write_unlock(self: &Self) {
     let state_word = key(&self.state);
     let notify_word = key(&self.writer_notify);
     if (self.waiting_writers.load_explicit(.acquire) != 0) {
-        discard self.state.fetch_and_explicit((~WRITER_BIT), .release);
+        self.state.fetch_and_explicit((~WRITER_BIT), .release);
         self.writer_notify.fetch_add_wrapping_explicit(1, .release);
         sys::futex_wake(notify_word);
         return;

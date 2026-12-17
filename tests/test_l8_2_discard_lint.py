@@ -185,6 +185,53 @@ def main(argv=None):
         assert any(d["code"] == "E0301" for d in d_wild["diagnostics"]), d_wild
         print("ok   2. E0301 preserved on unhandled Result statement and `let _res = fallible()`")
 
+        # 3. The type parameter (including a projection) may carry a Result at a
+        # caller. A phantom argument and a callback signature do not store it.
+        generic = work / "generic.agni"
+        source = """module main;
+interface Read { type Output; fn get(self: &Self): Self.Output; }
+struct Reader impl Read {}
+type Reader.Output = Result<i32, i32>;
+fn Reader.get(self: &Self): Result<i32, i32> { return ok(1); }
+struct Slot<T> { value: T; }
+struct Phantom<T> { tag: i32; }
+struct Callback<T> { invoke: fn(): T; }
+fn read(): Result<i32, i32> { return ok(1); }
+fn project<O: Read>(x: &O) { discard x.get(); }
+fn apply_cases<T>(f: fn(): T) {
+    discard f();
+    discard Slot<T>{value: f()};
+    discard Phantom<T>{tag: 1};
+    discard Callback<T>{invoke: f};
+    discard Slot<i32>{value: 1};
+}
+fn main() {
+    let x = Reader {};
+    project(&x);
+    apply_cases(read);
+}
+"""
+        generic.write_bytes(source.encode())
+        result = run_check(agnic, generic, ("--lint",))
+        assert result.returncode == 0, result.stdout
+        warnings = [d for d in parse_diagnostics(result)["diagnostics"] if d["code"] == "W0938"]
+        assert len(warnings) == 3, warnings
+        fixed = apply_byte_fixes(generic.read_bytes(), warnings)
+        expected = source
+        for name in ("Phantom<T>", "Callback<T>", "Slot<i32>"):
+            expected = expected.replace(f"discard {name}", name)
+        assert fixed == expected.encode(), fixed
+        generic.write_bytes(fixed)
+        checked = run_check(agnic, generic, ("--lint",))
+        assert checked.returncode == 0, checked.stdout
+        assert not any(d["code"] == "W0938" for d in parse_diagnostics(checked)["diagnostics"])
+        for expr in ("x.get()", "f()", "Slot<T>"):
+            generic.write_bytes(expected.replace(f"discard {expr}", expr).encode())
+            bad = run_check(agnic, generic, ("--lint",))
+            assert bad.returncode != 0, expr
+            assert any(d["code"] == "E0301" for d in parse_diagnostics(bad)["diagnostics"]), bad.stdout
+        print("ok   3. generic and projected Result duties survive W0938 fixes")
+
         print("test_l8_2_discard_lint: ok")
         return 0
     finally:

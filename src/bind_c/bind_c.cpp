@@ -2562,6 +2562,13 @@ class Generator {
         }
     }
 
+    // A public C record or enum need not promise Copy. Both wrappers and server
+    // thunks forward these by-value arguments exactly once.
+    bool move_com_value(CXType arg) {
+        const auto kind = clang_.clang_getCanonicalType(arg).kind;
+        return kind == CXType_Record || kind == CXType_Enum;
+    }
+
     // H9.3d (D-C73, D-C398): Crux-implemented `iface` objects. `ifaceImpl` = one method per slot
     // after IUnknown's with the slot's raw C parameters (callers are foreign code), one generic
     // `extern C` thunk per slot over `com::Object<ifaceVtbl, T>`, and `iface.implement(value)`
@@ -2686,6 +2693,7 @@ class Generator {
             // Parameter names: the C names where usable, else argN; `this_` for `this`.
             std::set<std::string> taken{"this_", "self", "T"};
             std::vector<std::string> names{"this_"};
+            std::string args;
             const bool member = count >= 2 && types[1] == result && !result.empty() &&
                                 result.ends_with('*') && count == slot.params.size() + 1;
             for (size_t i = 1; i < count; ++i) {
@@ -2702,14 +2710,15 @@ class Generator {
                     }
                 }
                 names.push_back(name);
+                // The member ABI inserts an extra result pointer before the C arguments.
+                const bool move =
+                    !(member && i == 1) &&
+                    move_com_value(clang_.clang_getArgType(slot.function, unsigned(c)));
+                args += cat(i > 1 ? ", " : "", move ? "move " : "", name);
             }
             std::string params;
-            std::string args;
             for (size_t i = 0; i < count; ++i) {
                 params += cat(i ? ", " : "", names[i], ": ", types[i]);
-                if (i) {
-                    args += cat(i > 1 ? ", " : "", names[i]);
-                }
             }
             const std::string returns = result.empty() ? "" : ": " + result;
             std::string body;
@@ -3342,6 +3351,9 @@ class Generator {
             }
             params += ", " + name + ": " + *mapped;
             std::string pass = form.pass.empty() ? "#" : form.pass;
+            if (pass == "#" && move_com_value(arg)) {
+                pass = "move #";
+            }
             pass.replace(pass.find('#'), 1, name);
             args += ", " + pass;
         }

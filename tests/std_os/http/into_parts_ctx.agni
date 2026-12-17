@@ -43,6 +43,15 @@ fn sv_contains(hay: StringView, needle: StringView): bool {
     return false;
 }
 
+// A public diagnostic poll creates a wake object only for cancellable contexts.
+// A failed poll fails the check even when a detached context is expected.
+fn check_cancellable(ctx: &Context, expected: bool): bool {
+    return match wait::diagnostic_wake_signalled(ctx) {
+        ok(_) => wait::diagnostic_has_wake(ctx) == expected,
+        err(_) => false,
+    };
+}
+
 // Bit 1: from_parts / into_parts round-trip the Context; cancelling the source is visible
 // through the Context returned by into_parts.
 fn check_round_trip(): i32 {
@@ -54,13 +63,13 @@ fn check_round_trip(): i32 {
         },
     };
     let ex = Exchange.from_parts(move req, BodySource.detached(1024), src.context());
-    if (!ex.context().is_cancellable()) {
+    if (!check_cancellable(ex.context(), true)) {
         return 1;
     }
     let (req2, body2, ctx) = (move ex).into_parts();
     discard move req2;
     discard move body2;
-    if (!ctx.is_cancellable() || ctx.is_done()) {
+    if (!check_cancellable(&ctx, true) || ctx.is_done()) {
         return 1;
     }
     src.cancel();
@@ -75,7 +84,7 @@ fn check_round_trip(): i32 {
         },
     };
     let (_r, _b, none_ctx) = Exchange.from_request(move req3, 1024).into_parts();
-    if (none_ctx.is_cancellable()) {
+    if (!check_cancellable(&none_ctx, false)) {
         return 1;
     }
     return 0;
@@ -91,7 +100,7 @@ fn SplitFramework.handle(self: &Self, ex: Exchange): http::Response {
     let (req, body, ctx) = (move ex).into_parts();
     discard move req;
     discard move body;
-    if (!ctx.is_cancellable() || ctx.is_done()) {
+    if (!check_cancellable(&ctx, true) || ctx.is_done()) {
         return http::Response.text(500, "bad-ctx");
     }
     let dummy = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {

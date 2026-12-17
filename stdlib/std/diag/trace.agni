@@ -444,12 +444,12 @@ pub fn SpanContext.format_traceparent(self: &Self): String {
     buf[0] = b'0';
     buf[1] = b'0';
     buf[2] = b'-';
-    discard write_hex_to_buf(&mut buf[3..35], self.trace_id.bytes[..]);
+    write_hex_to_buf(&mut buf[3..35], self.trace_id.bytes[..]);
     buf[35] = b'-';
-    discard write_hex_to_buf(&mut buf[36..52], self.span_id.bytes[..]);
+    write_hex_to_buf(&mut buf[36..52], self.span_id.bytes[..]);
     buf[52] = b'-';
     let flag_slice: u8[1] = [self.trace_flags];
-    discard write_hex_to_buf(&mut buf[53..55], flag_slice[..]);
+    write_hex_to_buf(&mut buf[53..55], flag_slice[..]);
     /// SAFETY(pun): All 55 formatted `traceparent` bytes are ASCII hex digits and `-`, hence valid UTF-8.
     unsafe {
         return String.from(StringView.from_utf8_unchecked(buf[0..55]));

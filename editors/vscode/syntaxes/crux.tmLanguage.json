@@ -94,7 +94,7 @@
         {
           "comment": "Char / byte literals `'x'`, `b'A'`, `'\\n'`, `'\\u{1F600}'` (scan_char_literal, R2 step 1).",
           "name": "constant.character.crux",
-          "match": "(?:\\b(b))?(')(?:[^'\\\\\\r\\n]|(\\\\u\\{[0-9A-Fa-f]{1,6}\\})|(\\\\[nrt0\\\\\"'])|(\\\\[^\\r\\n]?))(')",
+          "match": "(?:\\b(b))?(')(?:[^'\\\\\\r\\n]|(\\\\u\\{[0-9A-Fa-f]{1,6}\\})|(\\\\[nrt0\\\\\"']|(?<=b')\\\\x[0-9A-Fa-f]{2})|(\\\\[^\\r\\n]?))(')",
           "captures": {
             "1": { "name": "storage.type.string.crux" },
             "2": { "name": "punctuation.definition.char.begin.crux" },

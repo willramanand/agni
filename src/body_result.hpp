@@ -205,13 +205,12 @@ inline std::vector<BodyTaskKey> plan_body_tasks(const Program& program,
         throw std::invalid_argument(
             "plan_body_tasks: initial_base_symbol must be >= 0 and symbol_stride > 0");
     }
-    std::vector<size_t> ordered_units = unit_order;
-    if (ordered_units.empty()) {
-        ordered_units.reserve(program.units.size());
-        for (size_t i = 0; i < program.units.size(); ++i) {
-            ordered_units.push_back(i);
-        }
+    // A stopped serial prefix can leave the batch empty. Workers may only read
+    // checker state for units whose prefix actually completed.
+    if (unit_order.empty()) {
+        return {};
     }
+    std::vector<size_t> ordered_units = unit_order;
     std::sort(ordered_units.begin(), ordered_units.end());
     ordered_units.erase(std::unique(ordered_units.begin(), ordered_units.end()),
                         ordered_units.end());

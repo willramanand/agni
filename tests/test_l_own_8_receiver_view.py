@@ -88,7 +88,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
 
     def test_same_package_cross_module_inferred_view_and_transitive_chain(self) -> None:
         proj = self.root / "same_pkg"
-        exe = self.root / f"same_pkg{EXE}"
+        exe = self.root / f"same_pkg_bin{EXE}"
         tim = self.root / "tim.json"
         write_tree(
             proj,
@@ -160,7 +160,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         pkg_lib = ws / "pkg_lib"
         pkg_app = ws / "pkg_app"
         plan = ws / "source_plan.toml"
-        exe = self.root / f"xpkg{EXE}"
+        exe = self.root / f"xpkg_bin{EXE}"
 
         def write_lib(explicit_view: bool, extra_body: str = "return self.a;") -> None:
             sig = "self: &mut Self.{ a }" if explicit_view else "self: &mut Self"
@@ -273,7 +273,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
     def test_incremental_callee_view_edit_invalidates_same_pkg_caller(self) -> None:
         proj = self.root / "inc_view"
         cache_dir = proj / ".agni"
-        exe = self.root / f"inc_view{EXE}"
+        exe = self.root / f"inc_view_bin{EXE}"
 
         def write_proj(reads_b: bool) -> None:
             ret = "return self.a + self.b;" if reads_b else "return self.a;"
@@ -338,7 +338,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
 
     def test_autoref_two_phase_vs_explicit_mut_borrow(self) -> None:
         proj = self.root / "autoref"
-        exe = self.root / f"autoref{EXE}"
+        exe = self.root / f"autoref_bin{EXE}"
 
         # Implicit autoref (even with extra whitespace / parens) uses two-phase borrow and succeeds.
         write_tree(
@@ -446,7 +446,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         # Function reorder + insertion + widened view in `storage.agni` must still invalidate `main.agni`.
         proj = self.root / "reorder"
         cache_dir = proj / ".agni"
-        re_exe = self.root / f"reorder{EXE}"
+        re_exe = self.root / f"reorder_bin{EXE}"
 
         def write_reordered(widen_and_reorder: bool) -> None:
             if not widen_and_reorder:

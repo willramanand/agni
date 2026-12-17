@@ -804,7 +804,7 @@ fn BigUint.zero(): BigUint {
 
 fn BigUint.trim(self: &mut Self) {
     while (self.limbs.len() > 0 && self.limbs[self.limbs.len() - 1] == 0) {
-        discard self.limbs.pop();
+        self.limbs.pop();
     }
 }
 

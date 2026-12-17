@@ -454,7 +454,7 @@ pub unsafe fn Object.release<P>(this: P*): u32 {
         let refs = object_refs(o);
         let old = (*refs).fetch_sub_wrapping_explicit(1, .release);
         if (old == 0) {
-            discard (*refs).fetch_add_wrapping_explicit(1, .relaxed);
+            (*refs).fetch_add_wrapping_explicit(1, .relaxed);
             assert(false, "COM Release without a reference");
         }
         if (old != 1) {

@@ -1223,6 +1223,8 @@ inline Caps Caps::combine(const Type& type, const Caps* element_caps, const Caps
         const Caps elem = element_caps ? *element_caps : Caps::of(*type.element);
         const bool iface = type.element && type.element->form == Type::Interface;
         c.borrows = true;
+        // A shared handle is Copy, but its referent can still carry exclusive loans.
+        c.mutable_borrows = elem.mutable_borrows;
         c.share = !iface && elem.share;
         c.transfer = !iface && elem.share;
         c.reload_safe = false;
@@ -3089,6 +3091,9 @@ struct Unit {
         std::string path, bytes;
     };
     std::vector<EmbeddedFile> embedded;
+    // Snapshot accounting, written only by the serial checker and worker commit.
+    // Package snapshots include just the units they own, never their dependencies.
+    mutable size_t package_result_positions = 0;
 };
 // D1106: `pub(pkg)` scope. The shipped std is one package of its own, apart from the package
 // being built (single-file builds give both an empty id).

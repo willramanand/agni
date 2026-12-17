@@ -1,0 +1,199 @@
+================================================================================
+Contextual parameter names and callable types
+================================================================================
+
+fn f<ref, linear>(pin: i32, pin var slot: &mut i32) {}
+fn run<F: FnOnce(i32): i32 fails E>(job: F) {}
+type Callback = fn(i32): i32 fails E;
+fn Fn(x: Fn) {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (reference_type
+          (mutable_specifier)
+          (type_identifier))))
+    (block))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_bounds
+          (callable_type
+            (function_type_parameters
+              (type_identifier))
+            (type_identifier)
+            (fails_clause
+              (type_identifier))))))
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block))
+  (type_alias_declaration
+    (type_identifier)
+    (function_type
+      (function_type_parameters
+        (type_identifier))
+      (type_identifier)
+      (fails_clause
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block)))
+
+================================================================================
+Constrained owners and static storage
+================================================================================
+
+c opaque Handle;
+thread_local static COUNT: i32 = 0;
+extern C fn debug(msg: const u8*, ...);
+linear ref struct Frame<linear ref T> { value: T; }
+Option<T: ops::Order> impl Order;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (opaque_declaration
+    (type_identifier))
+  (static_declaration
+    (identifier)
+    (type_identifier)
+    (integer_literal))
+  (function_declaration
+    (function_modifiers
+      (linkage))
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (pointer_type
+          (const_pointee
+            (type_identifier))))))
+  (struct_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))))
+  (conformance_statement
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_bounds
+          (scoped_type_identifier
+            (identifier)
+            (type_identifier)))))
+    (conformance_list
+      (conformance_item
+        (type_identifier)))))
+
+================================================================================
+Generic function values and casts alongside comparisons
+================================================================================
+
+fn use_values(x: i32x4, y: i32) {
+    let f = same<i32>;
+    let wide = x as Simd<i64, 4>;
+    let before = y < 10;
+    @target::os("windows") { defer {} }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (let_declaration
+        (identifier)
+        (generic_expression
+          (identifier)
+          (type_arguments
+            (type_identifier))))
+      (let_declaration
+        (identifier)
+        (cast_expression
+          (identifier)
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier)
+              (const_argument
+                (integer_literal))))))
+      (let_declaration
+        (identifier)
+        (binary_expression
+          (identifier)
+          (integer_literal)))
+      (conditional_block
+        (annotations
+          (annotation
+            (annotation_path
+              (identifier)
+              (identifier))
+            (arguments
+              (string_literal
+                (string_content)))))
+        (block
+          (defer_statement
+            (block)))))))
+
+================================================================================
+Incomplete generic headers stay errors at module scope
+================================================================================
+
+module m; struct Holder<
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (module_path
+      (identifier)))
+  (ERROR
+    (type_identifier)))
+
+================================================================================
+A closure argument is not a declaration
+================================================================================
+
+module m; fn() {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (module_path
+      (identifier)))
+  (ERROR))

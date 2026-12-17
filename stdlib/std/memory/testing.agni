@@ -140,7 +140,7 @@ pub fn Counting.inner(self: &Self): &A {
 
 fn Counting.grow(self: &Self, size: usize) {
     let live = self.bytes.fetch_add_wrapping_explicit(size, .relaxed) + size;
-    discard self.peak.fetch_max_explicit(live, .relaxed);
+    self.peak.fetch_max_explicit(live, .relaxed);
 }
 
 /// Takes `size` live bytes off; panics (P0009) when fewer are live, as the old checked
@@ -153,8 +153,8 @@ fn Counting.shrink(self: &Self, size: usize) {
 /// `inner.alloc`; a success adds one live block of `layout.size()` bytes.
 pub fn Counting.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     let block = try self.wrapped.alloc(layout);
-    discard self.blocks.fetch_add_wrapping_explicit(1, .relaxed);
-    discard self.allocated.fetch_add_wrapping_explicit(1, .relaxed);
+    self.blocks.fetch_add_wrapping_explicit(1, .relaxed);
+    self.allocated.fetch_add_wrapping_explicit(1, .relaxed);
     self.grow(layout.size());
     return ok(block);
 }

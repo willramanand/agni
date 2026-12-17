@@ -398,7 +398,10 @@ bool is_explicit_panic_symbol(std::string_view name) {
 }
 
 bool is_blocking_extern_symbol(std::string_view name) {
-    return name == "Sleep" || name == "usleep" || name == "nanosleep" ||
+    // Linux waits through syscall, which also serves nonblocking operations. Mark the
+    // stdlib wait boundary so callers inherit the contract without flagging wakes.
+    return name == "std.sys.posix.futex_wait" || name == "std.sys.windows.futex_wait" ||
+           name == "Sleep" || name == "usleep" || name == "nanosleep" ||
            name == "clock_nanosleep" || name == "WaitForSingleObject" ||
            name == "WaitForMultipleObjects" || name == "WaitOnAddress" || name == "futex" ||
            name == "poll" || name == "epoll_wait" || name == "kevent" || name == "select" ||

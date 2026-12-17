@@ -831,29 +831,61 @@ def run_version_generation_isolation(crux, work, checker):
     (root / "lib.agni").write_text(LIB, encoding="utf-8")
     main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
-    session = Session(crux, root)
+    gate = root / "gate.agni"
+    session = Session(crux, root, env={"CRUX_INTERNAL_ANALYSIS_STALL": f"{gate.name}:{CANCEL_HOLD_MS}:1"})
     failures_before = checker.failures
     try:
+        # Use an explicit target pair so neither assertion depends on the host.
+        def set_target(target):
+            session._both("workspace/didChangeConfiguration", {"settings": {"agni": {"target": target}}})
+
+        set_target("linux-x64")
         session.open(main, MAIN)
         checker.check(session, main, "gen-isolation: open", root_only=False)
         gen_open = session.last_generation[main]
-        # Burst multiple changes before polling dumpAnalysis; superseded jobs must not corrupt final version/gen.
+        # The previous version can finish between the final stats reply and didChange.
+        # Hold the single worker on an unrelated foreground edit until all four changes
+        # have reached the server. Closing that document cancels the hold.
+        session.open(gate, "module gate; fn main(): i32 { return 1; }")
+        session.dump(gate)
+        started = session.stats()
+        session.change(gate, "module gate; fn main(): i32 { return 2; }")
+        if not wait_hold(session, started["analysis_holds"]):
+            checker.failures += 1
+            print("FAIL gen-isolation: worker never reached the hold")
+            return
         for n in range(1, 5):
             session.change(main, MAIN + f"\nfn burst(): u64 {{ return {n}; }}\n")
+        if session.stats()["units_rechecked"] != started["units_rechecked"]:
+            checker.failures += 1
+            print("FAIL gen-isolation: a recheck finished before the burst was queued")
+        session.close(gate)
         checker.check(session, main, "gen-isolation: after rapid burst", root_only=True)
+        if session.stats()["cancelled_analyses"] != started["cancelled_analyses"] + 1:
+            checker.failures += 1
+            print("FAIL gen-isolation: expected exactly one cancelled gate analysis")
         if session.last_generation[main] <= gen_open:
             checker.failures += 1
             print(f"FAIL gen-isolation burst generation: {gen_open} -> {session.last_generation[main]}")
         # Same-version invalidation via configuration change must bump generation without bumping version.
         gen_before_cfg = session.last_generation[main]
         ver_before_cfg = session.versions[main]
-        session._both("workspace/didChangeConfiguration", {"settings": {"agni": {"target": "linux-x64"}}})
+        set_target("linux-x64")
+        same = session.dump(main)
+        if not same or (same.get("document_version"), same.get("generation")) != (ver_before_cfg, gen_before_cfg):
+            checker.failures += 1
+            print(f"FAIL gen-isolation: unchanged target invalidated the document at v{ver_before_cfg}")
+        set_target("windows-x64")
         after_cfg = session.dump(main)
         if not after_cfg or after_cfg.get("document_version") != ver_before_cfg or after_cfg.get("generation", 0) <= gen_before_cfg:
             checker.failures += 1
             print(f"FAIL gen-isolation config invalidation: ver={ver_before_cfg}, prev_gen={gen_before_cfg}, got={after_cfg}")
         else:
             session.last_generation[main] = after_cfg["generation"]
+            full = session.dump(main, full=True)
+            if not full or full.get("document_version") != ver_before_cfg or after_cfg["state"] != full["state"]:
+                checker.failures += 1
+                print("FAIL gen-isolation: target change differs from full analysis")
         # Subsequent edit must also advance generation and preserve exact units_rechecked=1.
         session.change(main, MAIN + "\nfn after_cfg(): u64 { return 99; }\n")
         expect_recheck(session, checker, main, "gen-isolation: edit after config invalidation")

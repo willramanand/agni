@@ -1034,7 +1034,7 @@ fn unwatch(reactor: &mut ReactorCore, at: usize): task::Waker {
     @target::family("posix") {
         sys::epoll_remove(reactor.poller, raw);
     }
-    discard reactor.ids.remove(at);
+    reactor.ids.remove(at);
     return reactor.wakers.remove(at);
 }
 

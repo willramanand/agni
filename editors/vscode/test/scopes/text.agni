@@ -11,6 +11,9 @@ fn kind(c: char, s: StringView): i32 {
     let b = b'A';
 //          ^ storage.type.string.crux
 //           ^^^ constant.character.crux
+    let x = b'\xC3';
+//          ^ storage.type.string.crux
+//            ^^^^ constant.character.escape.crux
     let n = '\n';
 //           ^^ constant.character.escape.crux
     let e = '\u{1F600}';

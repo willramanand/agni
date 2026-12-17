@@ -181,6 +181,16 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
 // Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other CGUs may call it)
 // rather than `internal`.
 bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);
+// Lowering prefixes a cross-unit callee with '*' for a loop call. The marker
+// affects the copy decision, but is never part of the function's link name.
+struct CrossUnitCallee {
+    std::string_view name;
+    bool loop_hot;
+};
+inline CrossUnitCallee decode_cross_unit_callee(std::string_view entry) {
+    const bool loop_hot = entry.starts_with('*');
+    return {loop_hot ? entry.substr(1) : entry, loop_hot};
+}
 // P2 a3 / a4 (D-P2.30): with cross_unit_inline, the unit whose body a CGU calling `f` from
 // another unit lowers as its own copy (lowering/module.cpp import_body): an instance no own
 // function placed, a private function reached from a copy, or a small (<= 1 KB source or

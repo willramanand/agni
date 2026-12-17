@@ -265,7 +265,8 @@ pub fn Vec3.lerp(self: Vec3, rhs: Vec3, t: f32): Vec3 {
 
 /// Whether every component differs from `other`'s by at most `eps`.
 pub fn Vec3.abs_diff_eq(self: Vec3, other: Vec3, eps: f32): bool {
-    return (self.x - other.x).abs() <= eps && (self.y - other.y).abs() <= eps && (self.z - other.z).abs() <= eps;
+    return (self.x - other.x).abs() <= eps && (self.y - other.y).abs() <= eps &&
+        (self.z - other.z).abs() <= eps;
 }
 
 /// A 4D vector (`f32x4`; GPU `vec4`, C `__m128`).
@@ -673,7 +674,11 @@ pub fn Mat4.from_quat(q: Quat): Mat4 {
 }
 
 /// Scale, then rotate, then translate (glam `from_scale_rotation_translation`).
-pub fn Mat4.from_scale_rotation_translation(scale: Vec3, rotation: Quat, translation: Vec3): Mat4 {
+pub fn Mat4.from_scale_rotation_translation(
+    scale: Vec3,
+    rotation: Quat,
+    translation: Vec3
+): Mat4 {
     let r = Mat4.from_quat(rotation);
     return Mat4.from_cols(
         r.x_axis * scale.x,
@@ -750,7 +755,8 @@ pub fn Mat4.orthographic_rh(
 
 /// Exact element equality.
 pub fn Mat4.eq(self: &Mat4, other: &Mat4): bool {
-    return self.x_axis == other.x_axis && self.y_axis == other.y_axis && self.z_axis == other.z_axis && self.w_axis == other.w_axis;
+    return self.x_axis == other.x_axis && self.y_axis == other.y_axis &&
+        self.z_axis == other.z_axis && self.w_axis == other.w_axis;
 }
 
 /// `self * rhs`: columns `x * c0 + y * c1 + z * c2 + w * c3` (summed in that order).
@@ -833,13 +839,10 @@ pub fn Mat4.inverse(self: Mat4): Mat4? {
 
 /// Whether every element differs from `other`'s by at most `eps`.
 pub fn Mat4.abs_diff_eq(self: Mat4, other: Mat4, eps: f32): bool {
-    return self.x_axis.abs_diff_eq(other.x_axis, eps) && self.y_axis.abs_diff_eq(
-        other.y_axis,
-        eps
-    ) && self.z_axis.abs_diff_eq(other.z_axis, eps) && self.w_axis.abs_diff_eq(
-        other.w_axis,
-        eps
-    );
+    return self.x_axis.abs_diff_eq(other.x_axis, eps) &&
+        self.y_axis.abs_diff_eq(other.y_axis, eps) &&
+        self.z_axis.abs_diff_eq(other.z_axis, eps) &&
+        self.w_axis.abs_diff_eq(other.w_axis, eps);
 }
 
 /// A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused; glam `Vec3A`).
@@ -946,9 +949,9 @@ pub fn Vec3A.cross(self: Vec3A, rhs: Vec3A): Vec3A {
     let a = self.v;
     let b = rhs.v;
     return {
-        v: a.shuffle([1, 2, 0]) * b.shuffle([2, 0, 1]) - a.shuffle([2, 0, 1]) * b.shuffle(
+        v: a.shuffle(
             [1, 2, 0]
-        )
+        ) * b.shuffle([2, 0, 1]) - a.shuffle([2, 0, 1]) * b.shuffle([1, 2, 0])
     };
 }
 
@@ -1070,7 +1073,8 @@ pub fn Mat3.from_scale(s: Vec3): Mat3 {
 
 /// Whether every column equals `other`'s.
 pub fn Mat3.eq(self: &Mat3, other: &Mat3): bool {
-    return self.x_axis == other.x_axis && self.y_axis == other.y_axis && self.z_axis == other.z_axis;
+    return self.x_axis == other.x_axis && self.y_axis == other.y_axis &&
+        self.z_axis == other.z_axis;
 }
 
 /// `self * rhs`: columns `x * c0 + y * c1 + z * c2` (summed in that order).
@@ -1121,10 +1125,9 @@ pub fn Mat3.inverse(self: Mat3): Mat3? {
 
 /// Whether every element differs from `other`'s by at most `eps`.
 pub fn Mat3.abs_diff_eq(self: Mat3, other: Mat3, eps: f32): bool {
-    return self.x_axis.abs_diff_eq(other.x_axis, eps) && self.y_axis.abs_diff_eq(
-        other.y_axis,
-        eps
-    ) && self.z_axis.abs_diff_eq(other.z_axis, eps);
+    return self.x_axis.abs_diff_eq(other.x_axis, eps) &&
+        self.y_axis.abs_diff_eq(other.y_axis, eps) &&
+        self.z_axis.abs_diff_eq(other.z_axis, eps);
 }
 
 // The adjugate of column-major `m` (MESA gluInvertMatrix order): `inverse = adj / det`, and
@@ -1419,7 +1422,8 @@ pub fn DVec3.lerp(self: DVec3, rhs: DVec3, t: f64): DVec3 {
 
 /// Whether every component differs from `other`'s by at most `eps`.
 pub fn DVec3.abs_diff_eq(self: DVec3, other: DVec3, eps: f64): bool {
-    return (self.x - other.x).abs() <= eps && (self.y - other.y).abs() <= eps && (self.z - other.z).abs() <= eps;
+    return (self.x - other.x).abs() <= eps && (self.y - other.y).abs() <= eps &&
+        (self.z - other.z).abs() <= eps;
 }
 
 /// A 4D vector (`f64x4`; GPU `vec4`, C `__m128`).
@@ -1920,7 +1924,8 @@ pub fn DMat4.orthographic_rh(
 
 /// Exact element equality.
 pub fn DMat4.eq(self: &DMat4, other: &DMat4): bool {
-    return self.x_axis == other.x_axis && self.y_axis == other.y_axis && self.z_axis == other.z_axis && self.w_axis == other.w_axis;
+    return self.x_axis == other.x_axis && self.y_axis == other.y_axis &&
+        self.z_axis == other.z_axis && self.w_axis == other.w_axis;
 }
 
 /// `self * rhs`: columns `x * c0 + y * c1 + z * c2 + w * c3` (summed in that order).
@@ -2003,13 +2008,10 @@ pub fn DMat4.inverse(self: DMat4): DMat4? {
 
 /// Whether every element differs from `other`'s by at most `eps`.
 pub fn DMat4.abs_diff_eq(self: DMat4, other: DMat4, eps: f64): bool {
-    return self.x_axis.abs_diff_eq(other.x_axis, eps) && self.y_axis.abs_diff_eq(
-        other.y_axis,
-        eps
-    ) && self.z_axis.abs_diff_eq(other.z_axis, eps) && self.w_axis.abs_diff_eq(
-        other.w_axis,
-        eps
-    );
+    return self.x_axis.abs_diff_eq(other.x_axis, eps) &&
+        self.y_axis.abs_diff_eq(other.y_axis, eps) &&
+        self.z_axis.abs_diff_eq(other.z_axis, eps) &&
+        self.w_axis.abs_diff_eq(other.w_axis, eps);
 }
 
 // The adjugate of column-major `m` (MESA gluInvertMatrix order): `inverse = adj / det`, and

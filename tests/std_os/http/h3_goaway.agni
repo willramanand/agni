@@ -5,9 +5,9 @@ module test_h3_goaway;
 
 import std::context::{CancelSource, Context};
 import std::http;
-import std::http::h3;
+import http3 as h3;
 import std::net::addr as addr;
-import std::net::quic;
+import quic;
 import std::string::StringView;
 import std::sync;
 import std::thread;

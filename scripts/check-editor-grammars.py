@@ -91,7 +91,7 @@ def literal_text(node: ast.AST) -> str | None:
     return None
 
 
-def concat_constants(node: ast.AST) -> list[str]:
+def concat_constants(node: ast.AST, loops: dict[int, ast.For]) -> list[str]:
     """The constant runs of a `+` chain with runtime operands: `"a" + "b" + x + "c"` -> ["ab", "c"]."""
     leaves: list[ast.AST] = []
 
@@ -103,6 +103,17 @@ def concat_constants(node: ast.AST) -> list[str]:
             leaves.append(item)
 
     flatten(node)
+    # Reconstruct headers split around a literal loop variable (e.g. Holder< + bound + T>).
+    # Only expand a single substitution whose enclosing loop lists concrete string values.
+    dynamic = [item for item in leaves if literal_text(item) is None]
+    if len(dynamic) == 1 and isinstance(dynamic[0], ast.Name):
+        loop = loops.get(id(node))
+        if (loop and isinstance(loop.target, ast.Name) and loop.target.id == dynamic[0].id
+                and isinstance(loop.iter, (ast.Tuple, ast.List)) and loop.iter.elts):
+            values = [literal_text(item) for item in loop.iter.elts]
+            if None not in values:
+                return ["".join(value if item is dynamic[0] else literal_text(item)
+                                for item in leaves) for value in values]
     runs: list[str] = []
     current: str | None = None
     for leaf in leaves:
@@ -150,6 +161,26 @@ def balanced(text: str) -> bool:
     return not stack
 
 
+def source_context(test: str, text: str) -> str:
+    """Restore the syntax surrounding fragments that test helpers splice into programs."""
+    if re.match(r"\s*(?:\w+\s*\(\s*)?fn\s*\(", text):
+        # Callback-site assertions contain closure arguments and call expressions.
+        return "fn fixture_body() { let callback = " + text.rstrip().removesuffix(";") + "; }"
+    if re.match(r"\s*(?:let|var)\s", text):
+        return "fn fixture_body() {\n" + text + "\n}"
+    # Crypto tests generate vectors at runtime. Use representative values of the
+    # generated syntax, leaving unknown placeholders and unrelated strings alone.
+    if test in {"test_n01_crypto_legacy_rsa", "test_n04_tls_session", "test_n04_tls_stream_from_session"}:
+        text = text.replace("@@LEGACY@@", '    let md_0 = legacy::md5("".bytes());')
+        for name in ("PUB", "PRIV", "EC", "BADLABEL", "K512", "K16384", "K16385",
+                     "EC_CERT", "EC_KEY", "RSA384_CERT", "RSA384_KEY", "CERT", "KEY"):
+            text = text.replace(f"@@{name}@@", r'"fixture\n"')
+        for name in ("EC_EXP", "RSA384_EXP", "RSA1_EXP", "P384_EXP", "RSA1_DER",
+                     "P384_DER", "ED_DER", "P384_DER_TRAIL"):
+            text = text.replace(f"@@{name}@@", "u8[2] = [0, 255]")
+    return text
+
+
 def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Return (gate, report) lists of (label, source) from tests/test_compiler.py.
 
@@ -164,6 +195,8 @@ def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str
         calls = {node.func.attr for node in ast.walk(function)
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
         accepted = bool(calls & {"native", "resources"}) and "reject" not in calls
+        loops = {id(item): loop for loop in ast.walk(function) if isinstance(loop, ast.For)
+                 for item in ast.walk(loop) if isinstance(item, ast.BinOp)}
         seen: set[int] = set()
         index = 0
         for node in ast.walk(function):
@@ -176,13 +209,13 @@ def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str
                 # whole source joined to a runtime prefix / suffix and stays a fixture (D230).
                 for child in ast.walk(node):
                     seen.add(id(child))
-                for part in concat_constants(node):
+                for part in concat_constants(node, loops):
                     if not balanced(part) or not CRUX_LOOKING.search(part) or (
                             "{" not in part and ";" not in part):
                         continue
                     index += 1
                     label = f"tests/test_compiler.py::{function.name}#{index}"
-                    (gate if accepted else report).append((label, part))
+                    (gate if accepted else report).append((label, source_context(function.name, part)))
                 continue
             if isinstance(node, ast.JoinedStr):
                 # f-strings substitute runtime values; never treat their pieces as sources.
@@ -201,7 +234,7 @@ def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str
                 continue
             index += 1
             label = f"tests/test_compiler.py::{function.name}#{index}"
-            (gate if accepted else report).append((label, text))
+            (gate if accepted else report).append((label, source_context(function.name, text)))
     return gate, report
 
 

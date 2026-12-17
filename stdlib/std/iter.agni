@@ -288,6 +288,7 @@ pub ref struct Filter<ref I: Iterator, ref P: FnMut(&I.Item): bool> impl Iterato
 type Filter.Item = I.Item;
 
 /// Advances until `pred(&item)` returns `true`, or returns `null`.
+@codegen::inline
 pub fn Filter.next(self: &mut Self): I.Item? from self.inner {
     while let item = self.inner.next() {
         if ((self.pred)(&item)) {
@@ -769,6 +770,7 @@ pub fn from<ref I: Iterator>(inner: I): Iter<I> {
 }
 
 /// Delegates `next` to the wrapped iterator.
+@codegen::inline
 pub fn Iter.next(self: &mut Self): I.Item? from self.inner {
     return self.inner.next();
 }

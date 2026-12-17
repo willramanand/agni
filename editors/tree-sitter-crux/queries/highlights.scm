@@ -100,6 +100,14 @@
 (conformance_statement
   type: (type_identifier) @type)
 
+(opaque_declaration
+  name: (type_identifier) @type.definition)
+
+(static_declaration
+  name: (identifier) @variable)
+
+(callable_type ["Fn" "FnMut" "FnOnce"] @type.builtin)
+
 (struct_declaration
   name: (type_identifier) @type.definition)
 
@@ -208,6 +216,7 @@
 
 [
   "struct"
+  "opaque"
   "union"
   "enum"
   "interface"
@@ -218,6 +227,10 @@
 
 [
   "let"
+  "static"
+  "thread_local"
+  "linear"
+  "pin"
   "var"
   "const"
   "own"

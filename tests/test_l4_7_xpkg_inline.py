@@ -234,7 +234,7 @@ def test_a4_loop_hot_depth1_and_fair_pool(agni, nm, work):
     assert [s for s in undef_cold if s.endswith("$scan_mix")], f"non-loop >192B dep fn unexpectedly copied: {undef_cold}"
 
 
-def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work):
+def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work, newline):
     def pa_source(copied_val, uncopied_val, shrinkable_extra_lines=0):
         extra = "".join(f"    x = x ^ {k};\n" for k in range(shrinkable_extra_lines))
         return (
@@ -261,12 +261,26 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work):
         "    return use_copied() + pa::unrelated_big(1) - 10;\n"
         "}\n"
     )
-    proj, pa = make_pkg_project(work, "per_fn_keys", pa_source(5, 100, 120), main_code)
+    # The copy budget uses source bytes. Keep the large body over 2048 even with LF.
+    large_body_lines = 160
+    proj, pa = make_pkg_project(work, "per_fn_keys", pa_source(5, 100, large_body_lines), main_code)
     timings = work / "per_fn_timings.json"
     lib_cx = pa / "src" / "lib.agni"
 
+    def write_lib(path, copied_val, uncopied_val, shrink_lines):
+        source = "module lib;\n" + pa_source(copied_val, uncopied_val, shrink_lines)
+        path.write_bytes(source.replace("\n", newline).encode("utf-8"))
+        # function_source_bytes counts declaration_start through the closing brace.
+        data = path.read_bytes()
+        start = data.index(b"pub fn shrinkable")
+        size = data.index(b"}", start) + 1 - start
+        if shrink_lines == large_body_lines:
+            assert size > 2048, (newline, size)
+        else:
+            assert 192 < size <= 2048, (newline, size)
+
     def build(copied_val, uncopied_val, shrink_lines):
-        lib_cx.write_text("module lib;\n" + pa_source(copied_val, uncopied_val, shrink_lines), encoding="utf-8")
+        write_lib(lib_cx, copied_val, uncopied_val, shrink_lines)
         run_cmd(
             [
                 agni,
@@ -281,23 +295,23 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work):
             cwd=proj,
         )
         counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
-        exe = next((proj / ".agni" / "build" / "release").glob(f"*{EXE}"))
+        exe = proj / ".agni" / "build" / "release" / f"app{EXE}"
         rc = subprocess.run([str(exe)], cwd=proj, check=False, timeout=30).returncode
         return rc, counters["cgus_built"], counters["cgus_reused"]
 
     # 1. Cold build (shrinkable > 2048 B -> external call in main)
-    rc1, built1, _ = build(5, 100, 120)
+    rc1, built1, _ = build(5, 100, large_body_lines)
     assert built1 >= 2
     undef1 = undefined_in_defining_obj(nm, proj / ".agni" / "compiler" / "objects", "main$use_copied")
     assert [s for s in undef1 if s.endswith("$shrinkable")], f"huge shrinkable unexpectedly copied: {undef1}"
 
     # 2. Edit uncopied unrelated_big (same line count): ONLY pa CGU rebuilds; main CGU MUST be reused!
-    rc2, built2, reused2 = build(5, 107, 120)
+    rc2, built2, reused2 = build(5, 107, large_body_lines)
     assert built2 == 1, f"expected only pa CGU rebuild on unrelated_big edit, got built={built2}"
     assert reused2 >= 1 and rc2 == rc1 + 7
 
     # 3. Edit copied_small: both pa and main rebuild, and runtime matches clean output.
-    rc3, built3, _ = build(8, 107, 120)
+    rc3, built3, _ = build(8, 107, large_body_lines)
     assert built3 >= 2
     assert rc3 == rc2 + 3
 
@@ -321,9 +335,10 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work):
     )
 
     # Parity check vs clean build
-    clean_proj, _ = make_pkg_project(work, "per_fn_clean", pa_source(8, 107, 15), main_code)
+    clean_proj, clean_pa = make_pkg_project(work, "per_fn_clean", pa_source(8, 107, 15), main_code)
+    write_lib(clean_pa / "src" / "lib.agni", 8, 107, 15)
     run_cmd([agni, "build", "--manifest-path", clean_proj / "agni.toml", "--offline", "--release"], cwd=clean_proj)
-    clean_exe = next((clean_proj / ".agni" / "build" / "release").glob(f"*{EXE}"))
+    clean_exe = clean_proj / ".agni" / "build" / "release" / f"app{EXE}"
     clean_rc = subprocess.run([str(clean_exe)], cwd=clean_proj, check=False, timeout=30).returncode
     assert rc4 == clean_rc, f"incremental ({rc4}) != clean ({clean_rc})"
 
@@ -340,7 +355,8 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
 
     test_a4_loop_hot_depth1_and_fair_pool(agni, nm, work)
-    test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work)
+    for label, newline in (("lf", "\n"), ("crlf", "\r\n")):
+        test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work / label, newline)
     print("TESTS: OK (L4.7 xpkg inline A4/A5)")
 
 

@@ -198,18 +198,21 @@ RAW = {
             "fn main() { }\n", "E0202 (D763)"),
 }
 
-# R4-5c fix 1 (history.md#hardening-debt, HX2): a write through `**r` (`r: &mut &mut i32`) while a shared
-# reborrow `&*r` is live. Rust refuses (the `&&mut` view reads through `**s`); cruxc accepts, on
-# plain code (RR1, pre-existing) and through `arena.create(&mut x)` (RR2, reachable since 3a).
-# RR3 control: the shared view taken straight at the inner place (`&**r`) is E0202.
-RAW["RR1"] = ("module rr1;\nfn main() { var x: i32 = 1; var p = &mut x; let r = &mut p; "
-              "let s = &*r; **r = 4; let v = **s; }\n",
-              "reject: E0202 (Rust); accepted today (debt HX2)")
-RAW["RR2"] = ("module rr2;\nimport std::memory::arena::Arena;\nimport std::memory::AllocRef;\n"
-              "fn main() { let arena = Arena.new(AllocRef.heap()); var x: i32 = 1; let r = arena.create(&mut x); let s = &*r; **r = 4; let v = **s; }\n",
-              "reject: E0202 (Rust); accepted today (debt HX2)")
-RAW["RR3"] = ("module rr3;\nfn main() { var x: i32 = 1; var p = &mut x; let r = &mut p; "
-              "let s = &**r; **r = 4; let v = *s; }\n", "reject: E0202")
+# R4-5c (history.md#hardening-debt, HX2). A shared view of `*r` can read through
+# the inner `&mut` on both the stack and the arena. Writing `**r` conflicts
+# until the last read through that view. RR3/RR4 borrow the inner place directly.
+RR_STACK = "fn main() { var x: i32 = 1; var p = &mut x; let r = &mut p; "
+RR_ARENA = ("import std::memory::arena::Arena;\nimport std::memory::AllocRef;\n"
+            "fn main() { let arena = Arena.new(AllocRef.heap()); var x: i32 = 1; let r = arena.create(&mut x); ")
+RR_LIVE = "let s = &*r; **r = 4; let v = **s; }\n"
+RR_INNER = "let s = &**r; **r = 4; let v = *s; }\n"
+RR_AFTER = "let s = &*r; let v = **s; **r = 4; let now = **r; }\n"
+RAW["RR1"] = ("module rr1;\n" + RR_STACK + RR_LIVE, "reject: E0202")
+RAW["RR2"] = ("module rr2;\n" + RR_ARENA + RR_LIVE, "reject: E0202")
+RAW["RR3"] = ("module rr3;\n" + RR_STACK + RR_INNER, "reject: E0202")
+RAW["RR4"] = ("module rr4;\n" + RR_ARENA + RR_INNER, "reject: E0202")
+RAW["RR5"] = ("module rr5;\n" + RR_STACK + RR_AFTER, "accept")
+RAW["RR6"] = ("module rr6;\n" + RR_ARENA + RR_AFTER, "accept")
 
 # DF.3c slice 4 (K16, D124): items `from self.rest` of an exclusive `SliceMut` field. K16c: split
 # items (move-out + split) are disjoint, so two live items and an owner write after them; K16b /
@@ -523,8 +526,8 @@ RECORDED = {
     # R5.6a (D838): sealed fresh loans (`Arena.create`).
     "A1": "accept", "A2": "E0202", "A3": "E0202", "A4": "E0204", "A5": "accept", "A6": "accept",
     "A7": "E0202", "A8": "E0202", "A9": "E0204", "A10": "E0202", "A10b": "E0202", "A11": "accept", "FO1": "E0202",
-    # R4-5c fix 1: RR1 / RR2 accept = unsound-but-known (HX2 debt row); RR3 control refuses.
-    "RR1": "accept", "RR2": "accept", "RR3": "E0202",
+    # R4-5c (HX2). Live shared views forbid the write. RR5/RR6 write after the last read.
+    "RR1": "E0202", "RR2": "E0202", "RR3": "E0202", "RR4": "E0202", "RR5": "accept", "RR6": "accept",
     # R4-14 slice 2 (D-C246): `from p, q` union; every reject is the model's 'invalid-ref' / 'escape'.
     "U1": "E0202", "U2": "E0202", "U3": "accept", "U4": "E0202", "U5": "accept", "U6": "accept",
     "U7": "E0204", "U8": "E0202",

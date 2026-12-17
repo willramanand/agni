@@ -1,8 +1,8 @@
 # Agni Coordinated Simplification Roadmap
 
-> Status — accepted. Reviewed at `7e6c7ffe9`.
+> Status — accepted. Reviewed at `47315adec`.
 
-> **Hold for verification.** The local candidate follows Agni `7e6c7ffe9` and packages `fa639cab`. Earlier counts and timing tables describe their named revisions. See the final section for the current decision.
+> **Design accepted. Release on hold.** The last section evaluates v17 and pkg15, including the local changes on Agni `47315adec` and packages `942f1a165`. Earlier measurements and release decisions apply to the revisions identified there.
 
 > Historical decisions for Agni `0.5.0` RC (2026-12-16); approved decisions applied: **KEEP `params`** (`AS-11`), keep explicit `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
 > Evidence, findings table & Phase 4 outcomes: [agni-simplification-review.md](agni-simplification-review.md).
@@ -338,7 +338,7 @@ Commit pairs: `cairn` `92656fe4305f9be433d6fb9178cf82942622f32f` → `02e3c7267e
 
 The original recommendation to tag the RC is superseded by the following assessment.
 
-## 6. Local candidate and release decision
+## 6. Local candidate and release decision (historical)
 
 **Hold both releases.** The design decisions stand. The verification work remains open. The historical matrix above records the original claims, including the AS-06 result that missed active consumers.
 
@@ -365,3 +365,48 @@ The original recommendation to tag the RC is superseded by the following assessm
 4. **Satisfied for governance.** The spec and contributor checklist retain the F1–F8 gate.
 
 The [independent review](agni-simplification-review.md) records the evidence and supersedes the earlier release approval.
+
+## 7. Stabilization decision on 16 December 2026
+
+**Hold both releases.** The current review covers local changes on Agni `47315adec` and agni-packages `942f1a165`. Sections 5 and 6 preserve the earlier decisions and their evidence. [Section 10 of the independent review](agni-simplification-review.md) gives the v17 results with pkg15. Section 9 preserves the intermediate findings. Keep the accepted language design. The remaining work concerns verification, implementation defects and platform support.
+
+| Item | Decision and evidence |
+|---|---|
+| AS-01 | Release compilers and library inputs identified separately. Keep the cancelled common-source sweep excluded. The focused comparisons do not close F4. |
+| AS-02 | Use the [migration guide](../migration/language.md), current spec and generated std index. SQL examples distinguish slices from typed trailing arguments. |
+| AS-03a | Keep generator syntax retired. Retain the diagnostic and correct indexing of `yield`. |
+| AS-03b | Keep `@layout::cb_element` retired and require its dedicated diagnostic. |
+| AS-03c | Retain match guards. Expanding them into nested branches shifts fallthrough logic to callers. |
+| AS-03d | Retain reflection for C bindings. Preserve C layout and binding coverage. |
+| AS-04 | Keep per-code fixes, explicit test selection and the nested dependency boundary. A successful lint command can still report warnings. |
+| AS-05 | Open. Seam’s nine redundant assertions were removed after structural checks. The Rhift C API still lacks the macOS backend needed to prove its registry assertion redundant on all targets. The standard-library warning union is 0 / 2 / 386 for W0930 / W0933 / W0938. The incomplete package union is 1 / 0 / 192. Fifteen cross-target graphs remain unresolved. |
+| AS-06 | Keep the migration of 147 call sites and the database-independent build gate. Preserve intentional rejection tests. No compatibility layer. External Vortex consumers remain incompatible. |
+| AS-07 | Preserve the sealed canonical empty slice and its shared-reference contract. |
+| AS-08 | Keep the StringView migration. Use matched library experiments with a fixed compiler for runtime comparisons. |
+| AS-09 | Retain receiver ownership and existing safe whole-value destructuring. |
+| AS-10 | Corrected snapshot accounting, receiver metadata and concrete type recovery. V17 refreshes dependencies per candidate at lookup and clears stale states on a new graph. Preserve cold and warm check-to-build reuse and post-borrow verification. |
+| AS-11 | Retain typed `params`. SQL declarations total 55 before the roadmap and 64 from the first implementation through this candidate. Preserve evaluation, cleanup, cancellation and allocator controls. |
+| AS-12 | Keep explicit `ref` on aggregates. Private inference remains deferred. |
+| AS-13 | Keep task capabilities and annotations under the existing safety rules. |
+| AS-14 | Defer removal of `defer await`. Reopen only under section 4’s usage and cancellation criteria. |
+| AS-15 | Defer changing written receiver views. Reopen only under section 4’s usage and two-package borrowing criteria. |
+| AS-16 | Keep explicit field moves. No shorthand feature was added. |
+| AS-17 | Public edits still require a fresh check of dependent bodies. Review link time and contention separately from compiler work counts. |
+| AS-18 | Keep the corrected registration boundaries. All seven deterministic traces passed on both native test hosts. The separate driver suite passed 117 live cases with two SQLite skips. Production PgConn no longer stores test callbacks. |
+| AS-19 | Keep the eight-step dereference limit and preserve the historic instrumentation results. |
+| AS-20 | All 25 outputs agree. All 50 daemon comparisons matched clean builds. The one-body CPU ratio improved from 39.78× to 9.66× on Windows. Small edits, borrow-heavy checks and external consumers retain separate acceptance criteria. |
+| AS-21 | Keep F1–F8 active for every new proposal. |
+| UQ-01 | Retain explicit generic `ref` opt-in. |
+| UQ-02 | Retain explicit `discard`. |
+| UQ-03 | Retain `new T`, `try new T` and `new fn`. |
+
+The [API cleanup review](agni-api-cleanup-review.md) and [phased roadmap](agni-api-cleanup-roadmap.md) cover future API and CLI decisions. Settle API-01, API-08 and API-10 before rewriting signatures and constructors. CLI-01 and CLI-02 remain independent. These proposals do not alter the accepted language or the stabilization criteria.
+
+### Stopping criteria for this candidate
+
+1. **Open.** The zero-warning requirement fails on both the standard library and nested projects. Cross-target resolution also fails for some projects.
+2. **Open.** The evidence cannot certify every edit within 1% and every borrow workload within 5%. Linux still lacks an accepted counter baseline. The raw IR comparison and sanitizer checks remain open. Keep individual failures visible.
+3. **Satisfied for design.** Existing features protect explicit ownership, borrowing, cancellation and ABI contracts. Deferred proposals still have concrete reopening conditions.
+4. **Satisfied for governance.** The contributor checklist and language specification retain the complexity gate.
+
+The four conditions must hold together. The design decisions are complete for this pass. The roadmap’s exit criteria and release sign-off remain open.

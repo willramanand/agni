@@ -40,6 +40,12 @@ struct ITwin {
     const struct ITwinVtbl* lpVtbl;
 };
 
+typedef struct Point {
+    int x;
+    int y;
+} Point;
+typedef enum Axis { AXIS_X, AXIS_Y } Axis;
+
 typedef struct IDerived IDerived;
 typedef struct IDerivedVtbl {
     HRESULT(STDMETHODCALLTYPE* QueryInterface)(IDerived* This, REFIID riid, void** ppvObject);
@@ -47,6 +53,9 @@ typedef struct IDerivedVtbl {
     ULONG(STDMETHODCALLTYPE* Release)(IDerived* This);
     HRESULT(STDMETHODCALLTYPE* Get)(IDerived* This, int arg2, int);
     HRESULT(STDMETHODCALLTYPE* Put)(IDerived* This, int value);
+    HRESULT(STDMETHODCALLTYPE* SetPoint)(IDerived* This, Point origin, Axis axis);
+    Point(STDMETHODCALLTYPE* Shift)(IDerived* This, Point origin, Axis axis, int distance,
+                                    int* extra);
 } IDerivedVtbl;
 struct IDerived {
     const struct IDerivedVtbl* lpVtbl;

@@ -14,6 +14,12 @@
 (destructor_declaration
   type: (_) @name) @definition.method
 
+(opaque_declaration
+  name: (type_identifier) @name) @definition.type
+
+(static_declaration
+  name: (identifier) @name) @definition.variable
+
 (struct_declaration
   name: (type_identifier) @name) @definition.class
 

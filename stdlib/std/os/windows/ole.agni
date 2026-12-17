@@ -53,7 +53,7 @@ pub fn initialize(): Apartment fails HResult {
     unsafe {
         hr = CoInitializeEx(null, 0);
     }
-    discard try com::check(hr);
+    try com::check(hr);
     return ok(Apartment { live: true, thread_bound: [] });
 }
 

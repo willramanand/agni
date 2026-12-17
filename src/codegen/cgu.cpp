@@ -169,6 +169,24 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
 
     Partition result;
     init_base(result);
+    auto discard_memo = [&] {
+        // Concrete generic async frames live in Program, but their async_fn
+        // points into the partition. A failed replay can leave even a partially
+        // transformed frame behind. Restore the template-only state before
+        // normal reachability walks the operation types again.
+        if (program.partition_mutated_async) {
+            for (const auto& op : program.structure_instances) {
+                if (op->instance_of && op->instance_of->async_fn && op->async_fn) {
+                    op->async_fn = nullptr;
+                    op->async_slots.clear();
+                    op->async_states = 0;
+                    op->fields.clear();
+                }
+            }
+        }
+        result = Partition{};
+        init_base(result);
+    };
 
     const bool pruning = reachability_enabled(reach_opts);
     const bool use_memo = !whole_program && pruning && partition_memo_enabled() &&
@@ -236,15 +254,13 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
                             std::cerr << "[partition-memo] miss\n";
                         }
                     }
-                    result = Partition{};
-                    init_base(result);
+                    discard_memo();
                 }
             } catch (const std::exception&) {
                 if (trace_memo) {
                     std::cerr << "[partition-memo] invalid_or_tampered\n";
                 }
-                result = Partition{};
-                init_base(result);
+                discard_memo();
             }
         }
     }

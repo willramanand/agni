@@ -1,8 +1,8 @@
 # Agni Independent Simplification Review
 
-> Status — accepted. Reviewed at `7e6c7ffe9`.
+> Status — accepted. Reviewed at `47315adec`.
 
-> **Hold for verification.** The local candidate follows Agni `7e6c7ffe9` and packages `fa639cab`. Earlier counts and timing tables describe their named revisions. See the final section for the current decision.
+> **Design accepted. Release on hold.** The last section evaluates v17 and pkg15, including the local changes on Agni `47315adec` and packages `942f1a165`. Earlier measurements and release decisions apply to the revisions identified there.
 
 > Historical decisions for Agni `0.5.0` RC (2026-12-16); approved decisions applied: keep `params` (`AS-11`), keep `<ref T>` (`UQ-01`), keep `discard` (`UQ-02`), keep `new T`/`try new T`/`new fn` (`UQ-03`), Phase 0 `AS-20` frozen baseline + Phase 4 + RC matched verification.
 > Companion roadmap: [agni-simplification-roadmap.md](agni-simplification-roadmap.md).
@@ -326,7 +326,7 @@ Every proposal is evaluated against 4 alternatives (Keep / Existing rules / Libr
 
 The earlier approval is withdrawn. It preceded confirmation of the stale API consumers and the completed Linux run.
 
-## 8. Local RC follow-up
+## 8. Local RC follow-up (historical)
 
 **Hold Agni 0.5.0 and agni-packages 0.2.0.** The candidates are uncommitted descendants of `7e6c7ffe95545073114dcb1d32744cc09d5adb11` and `fa639cab78ffa3be564b30c784610527bc043439`. Both GitHub default branches matched those bases at inspection. [Linux run 49710006245](https://github.com/willramanand/agni/actions/runs/49710006245) tested the Agni base. Clang 23.1.7 failed 14 of 132 tests and 23.1.6 failed 12 of 132. No hosted result covers the local changes.
 
@@ -374,3 +374,303 @@ Direct incremental verification matched clean builds in ten cases. Ten daemon-bu
 Windows Fast initially discovered 262 cases, with 254 passes, seven failures and one missing editor dependency. The seven failures subsequently passed in targeted reruns. After installing the editor dependencies, the grammar check failed on the same 80 named Tree-sitter inputs as the RC. The candidate gated 1,052 sources and the RC gated 1,053. Both TextMate runs reported 19 problems. This existing gate remains open. Fixes included using the configured toolchain, resolving both compiler cache layouts, snapshotting values before lazy defer, correcting the module suffix used by reserved-root tests, and reusing storage during immediate integer field reads. The aggregate stress test still requires all 15 deferred calls to share the same result slot. The two targeted Windows runs passed 17/17 and 15/15, including AS-03, AS-04, AS-06, AS-07, AS-11 and manual checks. These overlap with Fast. All 25 everyday outputs matched on the final toolchain.
 
 A native WSL Linux x64 subset on an intermediate build passed 11/16 initially. Fixing the jobs source plan and resolving the literal path to the sleep executable restored the thread sanitizer and block-on checks. The race positive control reported exit 66 and nine clean stress runs passed. The Linux contract-card assertion for mutex blocking, migration timeout and incremental LSP timeout remain open. A complete final Linux run, the full Windows suite, broader sanitizer and ABI coverage, native macOS and Vortex verification remain outstanding. These are release blockers, independent of the retained design decisions.
+
+## 9. Stabilization results through v14 on 16 December 2026 (historical)
+
+**Hold both releases.** The prior follow-up reached Agni `47315adec4a7ac30334e1bf42b2418cfd21212d7` on main and packages `942f1a165358c6135e74501d0a9aa03a899809ab` on master. The local revisions below include further uncommitted changes. [Hosted Linux run 49717742287](https://github.com/willramanand/agni/actions/runs/49717742287) tested that Agni commit with packages `fa639cab7`. Clang 23.1.6 failed 2 of 133 and 23.1.7 failed 7 of 132. Local validation uses the updated package pin. No hosted result covers these local changes.
+
+### Consumer and driver decisions
+
+The 147 call sites and the signed-off decisions in section 8 remain the migration baseline. Use `Connection.prepare(sql)` for preparation, `exec(sql, params)` or `query_rows(sql, params)` for a synchronous slice, and `exec_args(sql)` or `scalar_args<T>(sql)` for supported zero-parameter async operations. Use the receiver’s slice equality method. Preserve ownership and evaluate each argument once. The [migration guide](../migration/language.md) includes checked examples.
+
+| SQL declarations | Connection | Async | Pool | Total |
+|---|---:|---:|---:|---:|
+| Pre-roadmap `92656fe43` | 25 | 24 | 6 | 55 |
+| First `02e3c7267` and reviewed `7e6c7ffe9` | 29 | 28 | 7 | 64 |
+| Pushed `47315adec` and local | 29 | 28 | 7 | 64 |
+
+The recount excludes comments, strings and ordinary parameters named `params`. Nineteen explicit SQL methods passed on Windows and WSL Linux x64 with disposable PostgreSQL, MySQL and SQL Server, most recently on v14 Windows and v13 Linux. This includes the seven requested consumer methods. The earlier ODBC, SQLite and seven scripted driver traces remain separate evidence. Integrated tests that skip an unavailable LocalDB instance get no live credit.
+
+### Source and platform review
+
+The v13 Windows cross-check used the current 282 standard-library entry files and the updated Veyl source. Diagnostic counts below deduplicate by code, source and location within a target. Failures can prevent later diagnostics. The 999 checks used distinct partition caches. The diagnostic sites and counts matched the earlier v10 run.
+
+| Scope | Target | Successful checks | W0930 | W0933 | W0938 |
+|---|---|---:|---:|---:|---:|
+| stdlib | Windows x64 | 282/282 | 0 | 2 | 417 |
+| stdlib | Linux x64 | 282/282 | 0 | 2 | 333 |
+| stdlib | macOS arm64 | 282/282 | 0 | 2 | 334 |
+| packages | Windows x64 | 43/43 | 1 | 0 | 86 |
+| packages | Linux x64 | 42/43 | 1 | 0 | 169 |
+| packages | macOS arm64 | 28/43 | 0 | 0 | 2 |
+
+The stdlib union is 0/2/446. The partial package union is 1/0/221. The Windows-only Veyl GPU benchmark has four unresolved imports on Linux. The macOS graphs have 27 distinct E0110 sites involving platform-specific APIs, including Rhift, Veyl, Seam and SQL Wire. The direct Seam proofs passed 24/24 across targets and configurations. Retain the Rhift C API registry assertion until all relevant platform layouts can be checked. No native macOS execution was available.
+
+A Veyl host test followed by renderer tests crashed on Windows at the same address in unloaded UI Automation code on both the pushed and intermediate compilers. Retaining one library reference for process lifetime lets each tree and its COM objects release normally. The repaired suite passed 154/154. The original 19-test sequence passed directly and in CDB. Removing the hold in a disposable control failed the new repeated-uninstall assertion. The change affects a Windows-only implementation.
+
+Syn’s Linux directory rotation test also failed on the pushed compiler. Two successive unlinks can exhaust the documented single retry. A one-rotation scheduling control passed and a two-rotation control returned 124 on both builds. The original contract and assertion stand. Treat this as an open intermittent failure.
+
+### Compiler and tooling evidence
+
+- Mutable borrowing now propagates through shared handles. The two previously accepted RR1/RR2 writes conflict with a live shared reborrow. Both report E0202 at the write. Controls still accept the write after the last read. The model passed 81 self-tests, 124 compiler seeds and 300 generated cases on Windows v11.
+- Mixed package and std cache reuse exposed cumulative charging of alias positions, lost method receiver metadata and missing generic destructors. The corrected package snapshot preserves concrete instances and charges each package for its own work. A broader intermediate tuple change caused spurious E0204 in HTTP. The narrower replacement passed all six snapshot methods on Windows and Linux, including the HTTP and compound tuple controls.
+- A failed partition replay left generic async frames pointing into a discarded partition. A cold build and two forced retries completed the 1,000-connection echo program after restoring the frame state. Windows also passed both warm replay tests.
+- In an intermediate sanitizer build the constant-array diagnostic path produced seven undefined-behavior reports and one leak report. The focused correction passed the two affected methods and 96 repeated error checks. This does not establish a clean full sanitizer run.
+- The CDB driver now handles several PDB addresses for a single source line within the test session. Both the pushed and v12 builds passed six stops and 19 local values. Three negative controls caught a mismatched line, a missing breakpoint and an incorrect value.
+- The frozen IR comparison covers 58 fixtures with and without tracing. In v14 all 80 emitted files passed LLVM validation. All 74 emitted by both revisions were byte-identical. The raw comparison still fails on 16 status changes, comprising three previous internal errors that now compile and five unsafe programs now rejected in each mode.
+
+### Final functional checks
+
+The package matrix used Windows and Linux x64 Release tools at v13. The v14 compiler adds one comparison to the root import check. The change affects resident edits and LSP rechecks. The matrix ran with the daemon off. These are local build labels, independent of the product version.
+
+| Native host | Projects | Check | Lint | Test command | Unit tests passed | Programs passed | Test skips | Empty suites |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Windows x64 | 43 | 43 | 43 | 43 | 225 | 133 | 0 | 11 |
+| Linux x64 in WSL | 43 | 42 | 42 | 42 | 204 | 133 | 0 | 10 |
+
+Empty projects contributed no test cases. The Veyl GPU benchmark failed all three Linux commands before running any test. Rhift on Windows fell back from a failed aggregate build (E0890) to building all 21 programs individually. The individual runs passed. In a disposable package index, removing Rhift’s lock failed static and both resolver-backed checks. The validator passed nine static tests and 19 tests apiece with the pinned and v13 tools. Two offline passes preserved all 42 required locks. No lock is required for the Seam notes example. Two sets of 27 archives matched byte for byte, with 19 manifest rewrites and successful fresh YAML and Veyl consumers.
+
+In a separate copy of Vortex `071a4d52b`, 41 of 120 commands succeeded. The remaining 79 exposed incompatible source imports, legacy locks and dependency versions. A dependency-only update let all 12 plans resolve but all 12 checks still failed. Examples include removed JSON names, missing Veyl and Rhift exports and two stale collection imports in Strata. The 28,566 staged inputs were unchanged after testing. Building the packages on their own cannot establish Vortex compatibility.
+
+Three cases illustrate the difference between failed checks and their causes.
+
+- A public module re-export must go back through the loader. The v13 daemon accepted an unsupported change from `import std::io;` to `pub import std::io;` on a warm route where the clean build reported E0901. v14 includes visibility in the invalidation check. A plain body edit still rechecks one module. The invalid edit now gives E0901 in both modes and the subsequent valid build recovers.
+- The LSP isolation test took statistics while a prior valid generation could still complete. The test now holds the worker on a different document during the burst and checks the cancellation count. Earlier failures occurred in 16 of 100 natural trials and four of four delayed trials. The synchronized version passed 175 of 175 trials. Three negative controls detected the extra recheck, stale version and missing generation change.
+- A randomized map could place seven entries in each group and leave no tombstone on deletion. This happened for 26 of 4,096 fixed seeds on both the pushed and v14 compilers. The fixture now uses distinct keys with a shared hash, checks the 28 insertions and preserves the overflow, capacity and drop assertions. All seeds passed on both compilers, as did 1,024 fresh processes. Only the test changed.
+
+The SQL batch mock also sometimes closed before the client had processed a complete reply. The original test failed twice in 20 attempts on both the pushed and v13 compilers. The synchronized mock passed 60 of 60 across three builds. This change leaves the production driver and its unregister boundaries intact.
+
+### Integrated test record
+
+CTest totals below count top-level tests. Selections overlap and should not be summed. The Linux CI selections used both original pinned LLVM distributions with locally rebuilt tools and the current sibling packages. They do not represent a new hosted CI result.
+
+| Run | Passed | Failed | Skipped | Disposition |
+|---|---:|---:|---:|---|
+| Windows v13 Release Fast | 262 | 1 | 0 | Formatter timed out. Isolated CTest passed. |
+| Windows v13 Release remainder | 42 | 5 | 1 | Two intrinsic-generator timeouts, map fixture, shutdown bound and full LSP timeout |
+| Linux v13a Release full | 302 | 2 | 1 | Earlier LSP burst race and missing performance baseline |
+| Linux v13b Release full | 301 | 3 | 1 | WebSocket cancellation, shutdown bound and missing performance baseline |
+| Linux v14 pinned 23.1.6 | 133 | 0 | 0 | Local Fast shard |
+| Linux v14 pinned 23.1.7 | 132 | 0 | 0 | Local Fast shard |
+| Linux v14 focused | 34 | 0 | 0 | Includes four previously affected conformance and IR shards |
+| Windows v14 focused Fast | 30 | 1 | 0 | One held LSP probe missed its cancellation. The shard passed in isolation. |
+
+Windows v13 ran 1,477 compiler methods with 1,461 passes, 15 skips and one error. The IR backend ran 1,477 with 1,459 passes, 15 skips, two failures and one error. Both Linux v13b backends ran 1,477 with 1,448 passes, 28 skips and one failure each. These counts use the worker summaries and individual failure records. Slow checks with separate CTest entries, unavailable drivers, optional dependencies and OS-specific cases account for method skips. The separate timed performance gate was skipped in both full runs.
+
+With the same Windows timeout and six Python generator workers the intrinsic test passed. The v14 full LSP check passed on both systems, as did CDB on Windows and GDB on Linux. AS-03, AS-04, AS-06, AS-07 and AS-11 ran on both systems. The Linux v14 selection executed 493 ordinary and 370 IR methods with four and seven skips respectively. It included the two Linux latency failures from v13b. The Linux performance gate still lacks a committed `linux-x86_64` counter baseline. The earlier Debug and sanitizer attempts were partial. Keep those limits separate from the Release selections.
+
+### Library cost at fixed compiler settings
+
+The Windows runtime comparison holds the Release toolchain from `47315adec`, standard library and harness constant. Only the imported SQL and Cord package snapshots change. The local Veyl edit does not enter this graph. All 60 distinct correctness cases passed. They include overwriting the original text with different bytes of the same length before polling, verifying the captured value, then executing a fresh call to observe the changed bytes.
+
+| Measurement in bytes | Pre-roadmap | First | Reviewed RC | Updated packages |
+|---|---:|---:|---:|---:|
+| SQL harness executable | 5,152,256 | 5,142,016 | 5,148,672 | 5,140,480 |
+| Cord harness executable | 215,552 | 219,648 | 219,648 | 219,648 |
+| Production PgConn | 1,680 | 1,680 | 1,736 | 1,688 |
+| Connection operation frame | 1,584 | 1,584 | 1,584 | 1,584 |
+| Prepared operation frame | 608 | 608 | 608 | 608 |
+
+All four package snapshots agreed on these steady-state measurements. Packing an empty list, two typed arguments or a prebuilt slice requested no heap storage. Borrowed encoding forwarded the original buffer to the instrumented sink with zero payload copies. Converting to an owned value allocated and copied one payload. Actual drivers can still copy wire buffers.
+
+| Operation | Requests | Requested bytes | Peak tracked live bytes | Payload buffers |
+|---|---:|---:|---:|---:|
+| SQLite prepared, empty or populated | 0 | 0 | 0 | 0 |
+| PostgreSQL synchronous scalar | 12 | 672 | 1,096 | 0 |
+| Prepared operation, empty | 1 | 608 | 608 | 0 |
+| Prepared operation, 64 bytes | 3 | 1,440 | 1,440 | 1 |
+| Prepared operation, 4,096 bytes | 3 | 5,472 | 5,472 | 1 |
+| Connection operation, empty | 2 | 1,601 | 1,601 | 0 |
+| Connection operation, 64 bytes | 4 | 2,450 | 2,450 | 1 |
+| Connection operation, 4,096 bytes | 4 | 6,482 | 6,482 | 1 |
+
+The operation rows measure construction before polling. Packed and prebuilt arguments agree at matched sizes. SQLite direct execution made one request per loop, 88 bytes for the literal and 23 bytes for the bound variant. The tracker excludes preexisting buffers, SQLite internals, stack and kernel allocations. Scheduling also affects polled PostgreSQL counts.
+
+### Runtime repetitions
+
+Use `benchmarks/sql_runtime/run.py` from the local package candidate with the same compiler and four separate package roots. Run the build, check and time stages for each suite, with `--samples 10 --warmups 2` on the time stage. The PostgreSQL cases require the disposable server. Keep the runtime probes separate from allocation instrumentation.
+
+All 720 process invocations succeeded. Of these, 600 were measured. The order reversed between rounds and the case order was shuffled. Each time is a median of loop averages in ns per operation, excluding setup. The last columns give the updated variant’s median absolute deviation, worst loop average, reciprocal throughput and median peak working set. A loop average cannot measure individual request tails. The percentage column gives the median paired change in elapsed cost against the reviewed RC and its 95% bootstrap interval from 5,000 resamples.
+
+| Case | Pre | First | RC | Updated | Change vs RC, % [95% CI] | MAD | Worst | Ops/s | Peak MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `empty` | 0.516 | 0.502 | 0.497 | 0.517 | +4.7 [-1.5, +23.5] | 0.030 | 0.676 | 1,935,021,962 | 5.22 |
+| `pack` | 0.962 | 1.108 | 1.196 | 1.049 | -3.3 [-19.8, -0.7] | 0.103 | 1.526 | 953,243,411 | 5.22 |
+| `prebuilt` | 0.508 | 0.498 | 0.499 | 0.517 | +2.4 [-2.0, +10.6] | 0.023 | 0.693 | 1,935,677,439 | 5.21 |
+| `borrow` | 0.735 | 0.599 | 0.606 | 0.733 | +20.9 [+4.4, +29.1] | 0.020 | 0.821 | 1,365,038,631 | 5.21 |
+| `sqlite_empty` | 1,660.2 | 1,401.6 | 1,505.3 | 1,514.7 | -4.1 [-12.4, +6.2] | 167.4 | 2,368.2 | 660,198 | 6.04 |
+| `sqlite_args` | 1,468.8 | 1,290.5 | 1,454.8 | 1,345.2 | -8.3 [-12.6, +3.9] | 33.3 | 1,922.2 | 743,410 | 6.03 |
+| `stmt_empty` | 1,230.3 | 982.6 | 1,138.6 | 1,093.1 | -3.5 [-9.1, +1.0] | 98.9 | 1,747.2 | 914,845 | 6.04 |
+| `stmt_args` | 1,252.4 | 1,089.9 | 1,237.8 | 1,105.1 | -8.4 [-22.8, -3.6] | 39.1 | 1,599.0 | 904,869 | 6.04 |
+| `async_empty` | 228.0 | 234.7 | 227.9 | 224.2 | +0.5 [-13.1, +5.1] | 12.5 | 361.0 | 4,460,792 | 7.66 |
+| `async_args` | 395.9 | 369.1 | 386.6 | 401.9 | +3.3 [-1.4, +6.7] | 33.3 | 547.0 | 2,488,256 | 7.66 |
+| `async_stmt_empty` | 129.0 | 131.4 | 128.3 | 136.6 | +1.4 [-3.7, +9.2] | 15.9 | 184.5 | 7,321,113 | 7.66 |
+| `async_stmt_args` | 276.5 | 273.7 | 270.1 | 288.7 | +2.5 [-0.1, +10.4] | 17.9 | 357.7 | 3,464,173 | 7.66 |
+| `pg` | 1,065,274.7 | 589,486.0 | 1,088,118.0 | 499,616.3 | -34.2 [-69.9, +82.2] | 201,958.3 | 2,997,722.0 | 2,002 | 7.49 |
+| `async_pg` | 1,074,355.3 | 1,134,639.3 | 1,064,863.3 | 1,375,602.0 | +21.1 [-8.6, +64.9] | 459,072.3 | 2,118,946.7 | 727 | 7.66 |
+| `flag` | 157.0 | 154.1 | 155.5 | 157.9 | +2.8 [-4.5, +12.8] | 5.488 | 170.9 | 6,334,992 | 3.86 |
+
+No competing compiler or build process appeared in 82 host checks. CPU use during the probes ranged from 5% to 33%. The same Cord executable bytes for first, RC and updated still produced different medians. The sub-nanosecond borrowed sink measured about 0.13 ns slower than the RC. Its direct forwarding and allocation checks agree, and this timing alone does not isolate a change in the encoding code. The prepared SQLite case with arguments improved against the RC. The PostgreSQL intervals include both large improvements and large regressions. There is no basis for a runtime parity claim.
+
+### Sanitizer follow-up
+
+The Linux Release ThreadSanitizer selection discovered 305 tests, with 294 passes, ten failures and one timed skip. The complete CTest transcript contained zero ThreadSanitizer warnings. All six conformance and eight IR shards passed with 1,449 passes and 28 skips per backend. The instrumented gate remains red.
+
+- Five timeouts affected the three project shards and the slow borrow differential and model tests.
+- A capability scaling bound, a host-load scaling assertion, the missing Linux performance baseline and a daemon memory-cache hit assertion failed.
+- The standalone frontend probe linked instrumented archives without the sanitizer runtime. It now reads the corresponding build settings. The corrected CTest passed separately in ThreadSanitizer, AddressSanitizer with UndefinedBehaviorSanitizer, and ordinary Linux Release builds.
+
+The focused address and undefined-behavior checks passed the four original regressions and 96 repeated error paths without a sanitizer report. The extra daemon test initially lost its PID or missed a warm hit. A cold compilation on the instrumented binary approached the 1,024 MiB guard on both v13 and v14. The test passed in a private runtime directory at one job with the original memory limit. This is a limited rerun. Full address sanitizer verification remains open.
+
+## 10. Release assessment and API evaluation, 16 December 2026
+
+**Hold both releases.** This section supersedes section 9 for sign-off. The local work starts at Agni `47315adec4a7ac30334e1bf42b2418cfd21212d7` and agni-packages `942f1a165358c6135e74501d0a9aa03a899809ab`. The labels v17 and pkg15 identify the tested source and test changes on these commits. Only the two simplification reports changed after the functional freeze. Earlier local build labels identify earlier inputs. Section 7 of the [roadmap](agni-simplification-roadmap.md) records the design decisions. See the separate [API review](agni-api-cleanup-review.md) and [API roadmap](agni-api-cleanup-roadmap.md) for future changes. API implementation follows the stabilization push as a separate phase. The recommendations carry their own acceptance checks.
+
+### Linux CI and editor checks
+
+The hosted [compiler run](https://github.com/willramanand/agni/actions/runs/49717742287) used the earlier package revision `fa639ca`. The [package run](https://github.com/willramanand/agni-packages/actions/runs/49716279013) used Agni `7e6c7ff`. Local Fast on an untouched compiler archive reproduced eight failures and the editor skip among 259 entries. The ninth failure depended on the scratch path. Repeating the two pinned shards locally on v17 gave 134 passes on 23.1.6 and 133 on 23.1.7, including all ten rows below. Four names occurred on both shards, giving 263 distinct passes. A local pass cannot certify the hosted workflow.
+
+| Hosted entry | Cause and retained check |
+|---|---|
+| `l4-2-effect-replay` | With an empty executable suffix the output shared a source directory name. Separate the paths and execute the replay assertions. |
+| `l4-3-instance-verdict-cache` | The same path collision stopped the cache test before the verdict checks. Give the executable its own path and verify reuse and invalidation. |
+| `l-own-8-receiver-view` | Package directories and executable paths overlapped. Run the receiver ownership cases with distinct outputs. |
+| `registry-cli` | The consumer output collided with the application tree. Run the resolved executable at the new path. Directory rejection remains a compiler check. |
+| `agni-migration` | The temporary directory supplied a legacy name in 13 matches. Choose a neutral scratch prefix. Keep all 11 cases and inspect unfiltered output. |
+| `lsp-incremental` | A Linux host already targeted Linux. Establish Linux explicitly, assert the same target leaves the generation alone, then switch to Windows at the same document version. Check full state and the next edit. |
+| `lsp-0` | The hold named a nonexistent workspace file. Use the actual `__crux_workspace__.cx`, wait for the hold and check cancellation and latest-version references. |
+| `l4-7-xpkg-inline` | The old 120-line source straddled 2,048 bytes under LF and CRLF. Measure the exact declaration through the closing brace in both encodings. Use 160 lines above the boundary. Keep the small case, symbols, return values and reuse checks. |
+| `l5-4-contract-cards` | Recognize the standard futex wait boundary. Blocking propagates to `lock_read`. Keep `lock_if_free`, unrelated syscalls and user methods as controls. Compare JSON, HTML and hover. |
+| `editor-grammars` | Install the pinned dependencies and run the grammar checks. On Windows, 64 of the 80 Tree-sitter failures required grammar fixes. The other 16 needed complete fixture contexts or template substitutions. The TextMate grammar missed byte escapes in 19 cases. |
+
+The four output-path cases accounted for 17 collisions. The editor fixture audit retained all 944 gated compiler labels. The isolated editor run passed 94 Tree-sitter corpus cases and checked 10 valid and 7 invalid examples against the compiler. The input counts vary as compiler fixtures change. Report-only examples include intentional errors. These checks do not include an interactive editor session.
+
+### Final code changes and independent controls
+
+The discard lint now uses the shared result-storage rule for generic values. Applying every suggestion to a disposable copy produced E0301. The reviewed subset removes 56 standard-library and 29 package prefixes. Four other W0938 diagnostics disappeared after correcting the predicate. Keep the explicit prior-count discard in `park_slot_clone`. Dropping it redistributed 18 functions across code generation units and increased the optimized copy count from 142 to 145 in the isolated comparison. The same checksums and linked file sizes had hidden the change.
+
+The v15b HTTP test exposed a possible late drain. A controlled experiment confirmed a contract violation independently of that test’s particular schedule. The acceptor started a new timer after signaling the shards and could accept a zero count after a late release. The v16 correction starts one clock under the slot mutex and timestamps the last release only during drain. The order test covers an empty server, an active handoff, a final release at the cutoff and one just before the cutoff. The original latency and CPU checks retain their limits. A passing order test alone gives no timing assurance.
+
+The v17 compiler makes two further corrections. A single-unit program still clears stale dependency masks and validates import indices. It skips the subsequent deep walk because no other unit could consume the result. A negative control caught an earlier placement that skipped import validation. During cached body analysis, the compiler now indexes unit identities once per graph and refreshes only the dependencies named by each candidate. The source and standard-library fallbacks can depend on different modules. Collection now builds its index once. The post-borrow check remains complete. Tests caught both the former processing of unrelated dependencies and the reuse of stale state when a dependency disappeared.
+
+### Scaling of a single-body edit
+
+The standard performance target increases source size tenfold and permits up to 11 times the CPU cost. The test uses three edits per size with compiler instrumentation. These timings are separate from the ordinary elapsed-time experiments.
+
+| System | Compiler | 100k CPU ms | 1M CPU ms | Ratio |
+|---|---|---:|---:|---:|
+| Windows | Pushed | 845 | 30,803 | 36.44× |
+| Windows | v16 | 771 | 30,688 | 39.78× |
+| Windows | v17 | 654 | 6,317 | 9.66× |
+| WSL Linux | v16 | 476 | 28,736 | 60.31× |
+| WSL Linux | v17 trial before formatting | 328 | 3,391 | 10.35× |
+
+On Linux, v16 rechecked only 17 bodies after the edit and reused 2,000 summaries. Recomputing every module's dependency state for each summary took most of the time. The refresh function appeared in 34 of 35 all-thread samples. The corrected runs meet this scaling target. The small-edit and borrow-heavy limits need their own evidence.
+
+### Final pair and functional results
+
+The v17 Windows compiler and CLI match the build identity recomputed from 575 inputs. The v16 standard library and pkg15 package sources stayed fixed during the compiler change. The API documents and this report do not change compiler behavior. The fresh paired build passed all 17 commands. The updated package validator met all 37 expected outcomes, including five intentional failures. Two offline passes preserved 42 required locks. The Seam notes consumer still has no tracked lock. The two sets of 27 local archives matched byte for byte with 19 path rewrites. Fresh YAML and Veyl consumers both ran twice. Publication remains separate.
+
+| Platform and input | Scope | Result |
+|---|---|---|
+| Windows v17 | 25 roots and 18 nested projects | All 129 check, lint and test commands passed. 227 unit tests and 134 program exits succeeded. One optional live ODBC branch skipped. Rhift ran its 21 programs individually after the aggregate build failed with E0890. |
+| Linux x64 v17 | Same 43 projects | All 25 roots and 17 nested projects passed each command. 206 unit tests and 134 program exits succeeded. The Windows-specific Veyl GPU benchmark failed all three commands with E0110. |
+| macOS arm64 v17 | Cross-check only | 22 roots and 7 nested projects passed. Fourteen graphs remain unresolved. No native macOS verdict. |
+
+The package work is distinct from the compiler suites. The 999-job compiler inventory passed 846 standard-library, 24 Seam and 114 of 129 package checks. Count each warning by code, source, line and column. Failed graphs can hide later diagnostics.
+
+| Target | Standard library W0930 / W0933 / W0938 | All packages W0930 / W0933 / W0938 |
+|---|---|---|
+| Windows x64 | 0 / 2 / 357 | 1 / 0 / 63 |
+| Linux x64 | 0 / 2 / 276 | 1 / 0 / 144 |
+| macOS arm64 | 0 / 2 / 277 | 0 / 0 / 2 |
+| Distinct union | 0 / 2 / 386 | 1 / 0 / 192 |
+
+The original standard-library union was 0 / 2 / 446. Windows roots remain clean. The 86 nested Windows W0938 sites fell to 63. Keep Rhift’s explicit registry assertion pending complete backend evidence. Preserve the 55 versus 64 SQL declaration distinction in section 9. No retired collection or SQL call has been restored.
+
+Twenty database methods passed on each of Windows and Linux. Independently, the package run passed 117 live cases with two inapplicable SQLite cases. Six live ODBC scenarios passed across development and release builds. No MariaDB ODBC driver was available. The deferred-COMMIT case required the commit error, exactly one drop and a usable connection. The immediate control distinguished failure before an output existed. All seven PostgreSQL cancellation traces passed on both systems. PgConn occupied 1,736 bytes in the reviewed Windows RC and 1,688 in the local pair. The pre-roadmap and first implementation used 1,680 bytes. Layout alone cannot establish throughput.
+
+### Compiler gates
+
+On Linux, v17 passed 305 of 307 Release entries. The timed performance gate skipped, and the untimed gate failed for a missing Linux record. GDB passed separately. Both compiler paths each ran 1,477 methods, with 1,450 passes and 27 skips per path. Manual checks passed 583 of 594 blocks with 11 ignored. The 175 project methods included four skips and one expected failure. All 42 formatter methods passed.
+
+The distribution LLVM 23.1.6 compiler matched an external counter record from the pre-edit Linux compiler built with the same tools. Both pinned LLVM releases and the fresh pair differed from the distribution record on the same three links. Their runtime object was 16 bytes larger and their builtins archive 1,120 bytes larger, accounting for the entire 1,136-byte difference. With the pre-edit compiler rebuilt using pinned LLVM 23.1.6, both pinned candidates and the fresh pair matched all 47 compared counters in each of four states. A wrong public compilation-unit count failed the control. Use an explicit reference toolchain or independently audited platform records before accepting a Linux baseline. No repository expectation was changed.
+
+All 25 everyday outputs matched. Of 116 snapshot attempts, 74 produced IR on both the pushed and local compilers. Those 74 matched byte for byte. Six formerly failing E9000 cases emitted IR. Ten previously accepted cases now report E0202 for the borrowing violations described in section 9. The raw comparison remains red. All 80 local IR files matched the previous corrected v14 set and passed LLVM assembly. The lowering escape checks passed.
+
+### Windows, Linux and sanitizer coverage
+
+On Windows, all 265 Fast entries passed. The 48 remaining entries yielded 47 passes and one timed skip. The scaling and debugger entries add two distinct passes. Three other focused cache checks overlap Fast. The union is **314 passes and one skip**, with no failed entries. The ordinary and IR backends each passed 1,463 of 1,477 methods and skipped 14. This includes the complete intrinsic generator check that had timed out on v16. The C import project, CDB, ordering and HTTP latency checks passed. C++ formatting and clang-tidy passed across 154 files.
+
+The corresponding Linux release and debugger union contains 306 passes, one failure and one skip. Both compiler paths passed the original shutdown and drain tests. These release results are independent of the sanitizer builds. V17 passed the relative alias CPU check on the loaded ASan and UBSan run, then failed the unchanged absolute five-second limit at 6.10 and 5.39 seconds on the two compiler paths. The earlier v16 result was a failure of the relative limit. The original ASan and UBSan suite had 292 passes, 14 failures and one timed skip. Five failed CTest entries passed in isolation. All three failed ordinary methods and nine failed IR methods across the other eight compiler shards passed separately, including the two absolute time checks. No sanitizer diagnostic appeared in the initial or isolated logs. The missing Linux counter record still fails. The isolated passes do not replace the full-suite result.
+
+The full Linux ThreadSanitizer run passed 296 of 307 CTest entries. Ten failed and the timed gate skipped. No ThreadSanitizer report appeared in the full log or focused retries. All six conformance shards passed. Seven of eight IR shards passed. The eighth measured 22.05 seconds for the alias CPU check against its 15-second limit. The same method passed in isolation.
+
+| Remaining ThreadSanitizer findings | Evidence |
+|---|---|
+| Project tooling | Three 600-second timeouts recurred with one shard at a time. Completing the missing 60 methods separately gave the same 175 outcomes as Release, with 170 passes, four skips and one expected failure. |
+| Lint and borrow checks | The lint timeout passed separately. Both slow borrow suites timed out. The two engines agreed on 55,404 comparable bodies before interruption. The nine bodies with a missing result all came from seed 6644. Replaying that program produced identical verdicts on both engines. The shorter differential suite passed. |
+| Late capabilities | All builds in the depth-24 probe succeeded. The best time was 1.020 seconds, then 1.023 seconds in isolation. Both exceed the fixed 0.300-second bound. |
+| Warm daemon | The snapshot test saw zero memory hits, then a stopped daemon on retry. A separate trace showed three hits before the final build. Sampled resident memory reached 1,088,736 KiB in another reproduction, above the 1,024 MiB limit. The daemon evicts cached state and can exit when still over that limit. This observation is consistent with eviction. The limit is unchanged. |
+| Counter baseline | The same missing checked-in Linux record prevented comparison. |
+
+### Incremental verification
+
+The compiler comparisons used five Windows Release builds. Pre-roadmap `92656fe43`, first `02e3c7267`, reviewed RC `7e6c7ffe9`, pushed `47315adec` and local v17 processed identical two-module inputs. The harness separates ordinary elapsed time, verification and instrumentation. For each compiler, both optimization levels and both daemon settings, it checks the program and builds clean, unchanged, private-body, public-signature and new-instance variants. The expected exits are 30, 30, 40, 45 and 52.
+
+All 20 checks and 50 direct builds with incremental verification passed. The 50 daemon builds matched independent clean builds in exit, executable bytes and stderr. The separate 360 instrumented rows include one warmup and two measured rounds for each step. All five compilers reported four checked bodies, four borrow runs, one generic instance and three rebuilt code generation units on the O2 direct public edit. V17 emitted a 114,688-byte executable and used 30,666,752 and 31,866,880 bytes of peak resident memory on that pair of instrumented builds. The O2 daemon private edit checked two bodies, ran four borrow checks and reused one of three code generation units. Matching counts cannot establish elapsed-time parity.
+
+### Ordinary Windows timings
+
+All five tools completed both samples. Each compiler rotation used a fresh root, the same source and one build worker. The quiet window included 155 O2 direct groups and 220 groups covering both optimization levels and daemon settings. Each group ran six steps. The 2,250 elapsed-time observations include warmups. No ordinary command requested timing output, counters or verification. The interval is the paired median change from pushed Agni to v17, using 10,000 whole-round bootstrap samples. Medians and paired changes answer different questions.
+
+| Workload | Pushed median, ms | v17 median, ms | Paired change and 95% interval | Rounds |
+|---|---:|---:|---:|---:|
+| O2 direct check | 17.24 | 19.06 | +5.30% [+0.38, +10.63] | 30 |
+| O2 direct clean | 96.09 | 97.03 | +0.87% [−1.29, +3.41] | 30 |
+| O2 direct warm | 14.23 | 14.19 | −2.82% [−14.18, +7.77] | 30 |
+| O2 direct private edit | 79.25 | 83.96 | +5.58% [+1.15, +7.64] | 30 |
+| O2 direct public edit | 84.47 | 84.04 | −0.74% [−4.56, +2.83] | 30 |
+| O2 direct new instance | 82.94 | 85.81 | +0.46% [−1.66, +4.87] | 30 |
+| O2 direct public edit, independent sample | 84.92 | 87.07 | +0.30% [−5.60, +5.74] | 10 |
+| O2 daemon public edit | 82.71 | 86.58 | +5.17% [−2.70, +11.39] | 10 |
+| O0 direct public edit | 69.22 | 71.21 | +3.09% [−10.85, +11.39] | 10 |
+| O0 daemon public edit | 88.05 | 91.60 | +2.31% [−5.10, +11.15] | 10 |
+| Startup, version only | 9.78 | 9.54 | +1.20% [−5.75, +4.22] | 32 |
+| Borrow-heavy check | 1,756.27 | 1,702.44 | −2.80% [−4.45, −1.33] | 24 |
+| Syn CLI clean | 4,100.53 | 3,810.43 | −6.78% [−7.94, −5.21] | 5 |
+| Syn CLI warm | 71.72 | 75.69 | +7.57% [−4.67, +8.84] | 5 |
+
+The direct public-edit median was 90.11 ms before the roadmap, 85.24 at first implementation, 84.76 at the reviewed RC and 84.04 on v17 in the 30-round sample. Against pre-roadmap, v17 changed by −4.81% [−9.44, −0.63]. Against the push, its paired difference was −0.63 ms. Its interquartile range was 6.12 ms and its worst observation 96.85 ms. The 1% edit bound remains unproven. The 2,048-function borrow workload met its 5% target against pre-roadmap (12,141.22 ms) and the push. This is one shape only.
+
+The quiet period ended during the sixth measured Syn round. Only the five complete rotations before that cutoff enter the table. They passed locked offline release builds with byte-identical warm outputs. Keep the warm result inconclusive. The remaining Syn observations, Weft Todo API and the separate generated Vortex-like comparison need a new quiet window for full coverage.
+
+The first 30-pair sample showed slower private edits in both compiler orders. The median increase was 5.35% when v17 ran first and 5.84% when it ran later. One pair alone cannot explain the signal. The independent ten-round estimate was +0.07% [−4.23, +3.96]. The fresh check showed +5.30% in the larger sample and −0.80% in the smaller one. The direct runs had identical non-memory work counters. In daemon mode the private edit moved +3.76% [+0.11, +5.94] against pre-roadmap at O2 with no loss of daemon hits. These are adverse signals. Preserve the individual results and investigate the private edit before accepting the budget.
+
+A fresh 30-pair process CPU comparison on the same inputs measured +1.88% [+0.29, +3.48] for check and +1.53% [−1.35, +2.83] for private edits. The public edit was −0.18% [−1.41, +0.62]. The two new private objects (406 and 791 bytes) and the reused 458-byte object matched across all five compilers in both modes. The evidence does not isolate a safe revert. Repeat the direct cases with controlled builds isolating the dependency and cache changes. Do not certify the edit target from these results.
+
+The separate 10k O0 CPU gate passed twice against the push with 15 pairs per case. The median no-op, private and cold ratios were 1.0014, 1.0131 and 1.0108, then 1.0074, 0.9727 and 1.0033. Its limit is 1.05. Both sets ran under contention. The gate checks process CPU and leaves the skipped CTest entries unchanged.
+
+### Package runtime and resource cost
+
+The Windows runtime study covered 15 cases and 12 labels with two warmups and ten measured rounds. All 180 correctness checks passed. The 2,160 process invocations included 1,800 measured loops and 360 warmups. There were no competing compiler processes in 277 host polls. The table keeps the v17 compiler and standard library fixed. It compares package commit `942f1a16` to pkg15. Times are batch means in nanoseconds per operation. The worst batch cannot establish an individual request percentile.
+
+| Operation | Pushed median | pkg15 median | pkg15 worst batch | pkg15 operations/s |
+|---|---:|---:|---:|---:|
+| Pack two arguments | 1.113 | 1.015 | 1.226 | 985,391,570 |
+| Encode borrowed text | 0.591 | 0.591 | 1.181 | 1,692,219,176 |
+| Prepared SQLite with arguments | 1,217.19 | 1,176.66 | 1,375.80 | 849,863 |
+| Asynchronous PostgreSQL | 1,858,611 | 2,581,487 | 3,063,835 | 387 |
+| Cord flag | 120.96 | 117.95 | 141.16 | 8,477,867 |
+
+The asynchronous PostgreSQL paired increase was 39.86% [+9.87, +140.22]. The two tested SQL executables were byte-identical. Repeating the exact same executable path under another label gave +26.60% [−5.54, +161.66]. The variation prevents a package attribution or a parity claim. Prepared SQLite with arguments changed by −3.60% [−6.69, +7.99]. Replaying the saved borrowed-text binaries versus the reviewed RC gave the opposite direction from a fresh build. Identical loop bytes started at different offsets. Treat alignment as a hypothesis.
+
+Against the first implementation, the current bound SQLite and prepared bound cases were slower by 12.50% [4.30, 18.53] and 13.90% [7.43, 19.73] respectively. All ten rounds had the same direction. The inspected caller and execution logic matched. The result warrants a controlled layout comparison. Five of 80 identical-image comparisons also excluded zero. Each interval uses 5,000 paired resamples without adjustment for multiple comparisons.
+
+In the separate allocation probes, empty, packed, prebuilt and borrowed SQL arguments added no per-call allocations. The borrowed case checked 64 bytes with zero copy callbacks. The async captures retained independent payloads. The measured SQL statement frame used 608 bytes and the connection operation frame 1,584. The 34-byte Cord flag path still allocated two strings and requested 68 bytes. These controls cover the measured fixtures only.
+
+### External consumer
+
+The archived Vortex compiler at `9c1c07ecd` identifies itself as `cruxc 0.4.1-prototype`. This candidate reports `agnic 0.5.0-prototype`. The disposable Vortex result in section 9 used standalone Rhift and Veyl 0.1.0 and a separate 0.2.0 substitution trial. The client did not reach a runnable build. The original checkout was left alone. A generated application can compare build work only.
+
+Keep the intermittent Syn rotation result from section 9 open even though the new Linux package matrix passed its project. The four stopping conditions remain in section 7 of the roadmap. Release sign-off requires an accepted counter record, a decision on the raw IR differences, repeatable timing evidence, the remaining lint and platform checks, full sanitizer verification and a hosted run on the selected pair.

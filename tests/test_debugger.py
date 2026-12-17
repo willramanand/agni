@@ -255,6 +255,14 @@ def lldb_environment() -> dict:
     return environment
 
 
+def cdb_source_breakpoint(location: str) -> str:
+    # A single statement can have several PDB line records (e.g. the checked multiply
+    # in twice). Let this debugger session bind the source line instead of aborting
+    # with "Ambiguous symbol". The stack at the actual stop must still match exactly.
+    return ("dx @$debuggerRootNamespace.Debugger.Settings.EngineInitialization.ResolveAmbiguousBreakpoints = true; "
+            f"bp `{location}`")
+
+
 def session(kind: str, debugger: str, exe: Path, breakpoint: str) -> list[str]:
     if kind == "lldb":
         return [debugger, "-b", "-o", f"b {breakpoint}", "-o", "run", "-o", "bt", "-o", "kill", str(exe)]
@@ -263,8 +271,9 @@ def session(kind: str, debugger: str, exe: Path, breakpoint: str) -> list[str]:
     # cdb: a source-line breakpoint is `bp `file:line``; a symbol one is `bp module!name`.
     # cdb names the module with `-` as `_` (lines-cdb.exe -> lines_cdb): `lines-cdb!x` only
     # resolved by chance, so the crux_panic case was flaky.
-    target = f"`{breakpoint}`" if ":" in breakpoint else f"{exe.stem.replace('-', '_')}!{breakpoint}"
-    return [debugger, "-lines", "-c", f"bp {target}; g; k; q", str(exe)]
+    command = (cdb_source_breakpoint(breakpoint) if ":" in breakpoint
+               else f"bp {exe.stem.replace('-', '_')}!{breakpoint}")
+    return [debugger, "-y", str(exe.parent), "-lines", "-c", f"{command}; g; k; q", str(exe)]
 
 
 def check_debugger(kind: str, debugger: str, cruxc: str, work: Path) -> int:
@@ -282,10 +291,13 @@ def check_debugger(kind: str, debugger: str, cruxc: str, work: Path) -> int:
         result = subprocess.run(session(kind, debugger, exe, breakpoint), capture_output=True, text=True,
                                 timeout=180, env=environment, stdin=subprocess.DEVNULL)
         output = result.stdout + result.stderr
+        required = expected
         if kind == "cdb":
-            # cdb prints `lines.agni @ 9` style frames.
+            # A process-exit stack can also contain the panic frames. Require the
+            # breakpoint itself and the closing bracket so line 4 cannot match 40.
             expected = [e.replace(".agni:", ".agni @ ") for e in expected]
-        missing = [e for e in expected if e not in output]
+            required = ["Breakpoint 0 hit"] + [e + "]" for e in expected]
+        missing = [e for e in required if e not in output]
         if missing:
             failures += fail(f"{kind} break {breakpoint}: missing {missing} in:\n{output[-3000:]}")
         else:
@@ -538,8 +550,10 @@ def formatter_cases(kind: str) -> list[tuple[Path, str, int, list[str], list[str
     # cdb: natvis from the PDB (`dx` applies visualizers).
     return [
         (ENUMS, "enums.agni", ENUMS_RETURN_LINE, ["shape", "round", "some", "none", "good", "bad"],
-         ["rect", "circle", "some(11)", "none", "ok(7)", "err(invalid)"]),
-        (ARRAYS, "arrays.agni", ARRAYS_TOTAL_LINE, ["view"], ["[len]", "[0]", "20", "[1]", "30"]),
+         ["shape            : rect", "round            : circle", "some             : some(11)",
+          "none             : none", "good             : ok(7)", "bad              : err(invalid)"]),
+        (ARRAYS, "arrays.agni", ARRAYS_TOTAL_LINE, ["view"],
+         ["[len]            : 0x2 [Type:", "[0]              : 20 [Type: int]", "[1]              : 30 [Type: int]"]),
         (LISTS, "lists.agni", LISTS_TOTAL_LINE, ["numbers", "empty", "text"],
          ["{ len=0x3 } [Type: std::collection::array_list::ArrayList<i32>]", "[capacity]       : 0x4",
           "[0]              : 10 [Type: int]", "[2]              : 30 [Type: int]", "{ len=0x0 }",
@@ -566,7 +580,8 @@ def formatter_session(kind: str, debugger: str, exe: Path, file: str, line: int,
             command += ["-ex", f"print {expression}"]
         return command + [str(exe)]
     shown = "; ".join(f"dx -r1 {expression}" for expression in expressions)
-    return [debugger, "-lines", "-c", f"bp `{file}:{line}`; g; {shown}; q", str(exe)]
+    command = cdb_source_breakpoint(f"{file}:{line}")
+    return [debugger, "-y", str(exe.parent), "-lines", "-c", f"{command}; g; k 1; {shown}; q", str(exe)]
 
 
 def check_formatters(kind: str, debugger: str, cruxc: str, work: Path) -> int:
@@ -582,7 +597,10 @@ def check_formatters(kind: str, debugger: str, cruxc: str, work: Path) -> int:
                                 capture_output=True, text=True, timeout=180, env=environment,
                                 stdin=subprocess.DEVNULL)
         output = (result.stdout + result.stderr).replace("\r\n", "\n")
-        missing = [e for e in expected if e not in output]
+        required = expected
+        if kind == "cdb":
+            required = ["Breakpoint 0 hit", f"{file} @ {line}]"] + expected
+        missing = [e for e in required if e not in output]
         if missing:
             failures += fail(f"{kind} formatters {file}:{line}: missing {missing} in:\n{output[-4000:]}")
         else:

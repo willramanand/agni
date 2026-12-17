@@ -4137,6 +4137,9 @@ void spend_result_positions(Program& program, const Source& source, size_t amoun
     }
     if (program.checking_unit && program.checking_unit->shipped_std) {
         program.std_result_positions = add(program.std_result_positions, amount);
+    } else if (amount && program.checking_unit && !program.navigating) {
+        auto& positions = program.checking_unit->package_result_positions;
+        positions = add(positions, amount);
     }
 }
 // Same type and the same alias spellings throughout (display only, so operator== ignores them).
@@ -5417,7 +5420,9 @@ std::string_view import_facade(std::string_view name, bool type) {
     if (type && string_import_name(name)) {
         return "std::string";
     }
-    return !type && memory_layout_query(name) ? "std::memory" : "";
+    // Layout queries work without imports. Only suggest a facade for a direct
+    // zeroed<T>() call; a builtin cannot be taken as a function value.
+    return !type && name == "zeroed" ? "std::memory" : "";
 }
 std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
                                          const std::string& name, std::string_view facade,
@@ -5445,7 +5450,7 @@ std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
                        program.check_index->edit_hash(source),
                        {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
-enum class MissingLookup { Type, GenericFunction, Function };
+enum class MissingLookup { Type, NullaryGenericCall, Function };
 [[noreturn]] void fail_lookup(Program& program, Unit& unit, const std::string& name, Span span,
                               MissingLookup lookup, const std::string& written = {}) {
     auto& source = active_unit_source(unit);
@@ -13569,7 +13574,10 @@ class Checker {
                 }
                 s.fail("E0100", "unknown member '" + e->text + "' for these type arguments", at);
             }
-            fail_lookup(program, unit, path, at, MissingLookup::GenericFunction);
+            const bool nullary =
+                e->kind == Expr::Call && e->args.empty() && e->type_args->size() == 1;
+            fail_lookup(program, unit, path, at,
+                        nullary ? MissingLookup::NullaryGenericCall : MissingLookup::Function);
         }
         if (e->kind != Expr::Name && e->kind != Expr::Call && e->kind != Expr::Initializer) {
             return;
@@ -21721,7 +21729,9 @@ class Checker {
         }
         if ((e.kind == Expr::Member || e.kind == Expr::Index) && !e.args.empty() && e.args[0]) {
             const Expr* base = e.args[0].get();
-            while ((base->kind == Expr::Member || base->kind == Expr::Index) &&
+            // Rvalue field and array access materialize the copied literal in a temporary.
+            while ((base->kind == Expr::Member || base->kind == Expr::Index ||
+                    base->kind == Expr::Temporary) &&
                    !base->args.empty() && base->args[0]) {
                 base = base->args[0].get();
             }
@@ -31358,6 +31368,9 @@ class Checker {
         add_sat(program.alias_result_positions, out.delta_alias_result_positions);
         add_sat(program.root_result_positions, out.delta_root_result_positions);
         add_sat(program.std_result_positions, out.delta_std_result_positions);
+        if (!unit.shipped_std) {
+            add_sat(unit.package_result_positions, out.delta_alias_result_positions);
+        }
         if (out.has_const_for) {
             program.has_const_for = true;
         }
@@ -32839,7 +32852,7 @@ void preview_capability_promises(Program& program) {
 
 static void check_const_for_req_target(Program& program, const Checker::ConstForReq& req,
                                        const Type& target, Source& source, Span span,
-                                       const std::string& context_prefix,
+                                       const auto& context_prefix,
                                        const std::string& site_mod_override = {}) {
     if (req.is_enum) {
         const auto found = program.enumerations->find(target.name);
@@ -32857,7 +32870,7 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
                                                  field.type)
                         : field.type;
                 if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-                    std::string msg = context_prefix;
+                    std::string msg = context_prefix();
                     msg += ": variant '";
                     msg += variant.name;
                     msg += "' field '";
@@ -32889,7 +32902,7 @@ static void check_const_for_req_target(Program& program, const Checker::ConstFor
                                          field.type)
                 : field.type;
         if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-            std::string msg = context_prefix;
+            std::string msg = context_prefix();
             msg += ": field '";
             msg += field.name;
             msg += "' of ";
@@ -33256,11 +33269,16 @@ static void check_concrete_calls_const_for(
                 ++program.instance_verdict_checker_misses;
             }
             recover(*call.unit->source, [&] {
-                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
-                    {call.fn, call.args}};
+                struct CallStep {
+                    const Function* fn;
+                    std::vector<Type> args;
+                    size_t parent;
+                };
+                std::vector<CallStep> worklist{{call.fn, call.args, 0}};
                 std::set<std::pair<const Function*, std::string>> visited;
                 for (size_t pos = 0; pos < worklist.size(); ++pos) {
-                    const auto [fn, cur_args] = worklist[pos];
+                    const auto* fn = worklist[pos].fn;
+                    const auto& cur_args = worklist[pos].args;
                     std::string args_key;
                     for (const auto& a : cur_args) {
                         args_key += display_type(a) + ',';
@@ -33280,9 +33298,24 @@ static void check_concrete_calls_const_for(
                             if (type_mentions_parameter(target)) {
                                 continue;
                             }
+                            // Reconstruct the first path to this instance only on a bound miss.
+                            const auto context = [&] {
+                                std::string prefix = "in call to '" + call.fn->name + "'";
+                                if (pos != 0) {
+                                    std::vector<const Function*> chain;
+                                    for (size_t i = pos; i != 0; i = worklist[i].parent) {
+                                        chain.push_back(worklist[i].fn);
+                                    }
+                                    prefix += " (instantiation chain: " + call.fn->name;
+                                    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+                                        prefix += " -> " + (*it)->name;
+                                    }
+                                    prefix += ')';
+                                }
+                                return prefix;
+                            };
                             check_const_for_req_target(program, req, target, *call.unit->source,
-                                                       call.call_span,
-                                                       "in call to '" + call.fn->name + "'");
+                                                       call.call_span, context);
                         }
                     }
                     if (const auto found_edges = edges_by_fn.find(fn);
@@ -33296,7 +33329,7 @@ static void check_concrete_calls_const_for(
                             for (const auto& a : edge.args) {
                                 next_args.push_back(substitute_generic(program, *fn, a, bound));
                             }
-                            worklist.emplace_back(edge.callee, std::move(next_args));
+                            worklist.push_back({edge.callee, std::move(next_args), pos});
                         }
                     }
                 }
@@ -42110,9 +42143,10 @@ class Phases {
                                             use.span);
                                     }
                                     check_const_for_req_target(
-                                        program, req, sub_target, *use.unit->source, use.span,
-                                        "in conformance " + display_type(use.target) + " impl " +
-                                            use.interface->name);
+                                        program, req, sub_target, *use.unit->source, use.span, [&] {
+                                            return "in conformance " + display_type(use.target) +
+                                                   " impl " + use.interface->name;
+                                        });
                                     continue;
                                 }
                                 if (!is_meta_record(program, sub_target)) {
@@ -42131,8 +42165,10 @@ class Phases {
                                         : req.site_module;
                                 check_const_for_req_target(
                                     program, req, sub_target, *use.unit->source, use.span,
-                                    "in conformance " + display_type(use.target) + " impl " +
-                                        use.interface->name,
+                                    [&] {
+                                        return "in conformance " + display_type(use.target) +
+                                               " impl " + use.interface->name;
+                                    },
                                     site_mod);
                             }
                         }
@@ -46049,6 +46085,10 @@ void collect_consumed_surfaces(const Program& program) {
         for (const size_t dep : deep_import_order(program, u)) {
             mark(dep, m_decl);
         }
+        // Only other units can contribute. Preserve the import index checks above.
+        if (n == 1) {
+            continue;
+        }
         for (const auto& [sym_name, sym] : program.units[u]->imported_symbols) {
             (void)sym_name;
             if (sym.unit < n && unit_inline_const_names[sym.unit].contains(sym.name)) {
@@ -46275,6 +46315,12 @@ void collect_consumed_surfaces(const Program& program) {
         for (const auto& c : mod.constants) {
             mark_type(c.type, !c.type.reference() && !c.type.pointer());
             if (c.expr) {
+                // Checker::constant replaces a const fn's composite result with a literal
+                // tree, erasing the callee link. Source literals and aliases take the late
+                // path instead, so they need no additional inline dependency here.
+                if (!c.late && composite_constant(c)) {
+                    saw_folded_const = true;
+                }
                 walk_expr(*c.expr);
             }
         }

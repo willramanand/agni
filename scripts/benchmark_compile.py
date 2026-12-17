@@ -48,8 +48,8 @@ def mix_program(size_bytes):
     count = max(2, size_bytes // 64)
     out = ["module main;", "struct P { a: u64; b: u64; }", "enum Box { empty, full { v: P }, }",
            "enum Err { bad, }",
-           "noinline fn pick(f: bool): P? { if (f) { return P { a: 1, b: 2 }; } return null; }",
-           "noinline fn wrap(q: P): Box { if (q.a > 0) { return Box.full { v: q }; } return Box.empty; }",
+           "@codegen::noinline fn pick(f: bool): P? { if (f) { return P { a: 1, b: 2 }; } return null; }",
+           "@codegen::noinline fn wrap(q: P): Box { if (q.a > 0) { return Box.full { v: q }; } return Box.empty; }",
            "fn step0(p: P, n: u64): P fails Err { return ok(P { a: p.a, b: p.b + n }); }"]
     for i in range(1, count):
         out.append(f"fn step{i}(p: P, n: u64): P fails Err {{ let q = pick(n > 0) ?? P {{ a: 0, b: 0 }}; "
@@ -88,13 +88,13 @@ def program(shape, size_bytes, element="u64"):
         return ", ".join(parts)
 
     out = ["module main;", f"struct Big {{ tag: u64; {fields} }}",
-           f"noinline fn make(t: u64): Big {{ return Big {{ tag: t, {literal([0] * n)} }}; }}"]
+           f"@codegen::noinline fn make(t: u64): Big {{ return Big {{ tag: t, {literal([0] * n)} }}; }}"]
     if shape == "zero_literal":
         out.append(f"fn main(): i32 {{ let v = make(7); return (v.tag + (v.{last} as u64)) as i32; }}")
         expected = 7
     elif shape == "const_literal":
         values = [(i % 7) + 1 for i in range(n)]
-        out.append(f"noinline fn filled(t: u64): Big {{ return Big {{ tag: t, {literal(values)} }}; }}")
+        out.append(f"@codegen::noinline fn filled(t: u64): Big {{ return Big {{ tag: t, {literal(values)} }}; }}")
         out.append(f"fn main(): i32 {{ let v = filled(7); return (v.tag + (v.{last} as u64)) as i32; }}")
         expected = 7 + values[-1]
     elif shape == "binding":
@@ -106,33 +106,33 @@ def program(shape, size_bytes, element="u64"):
                    "return c.tag as i32; }")
         expected = 3
     elif shape == "param":
-        out.append("noinline fn take(v: Big): u64 { return v.tag + (v.data[0] as u64); }")
+        out.append("@codegen::noinline fn take(v: Big): u64 { return v.tag + (v.data[0] as u64); }")
         out.append("fn main(): i32 { let a = make(3); "
                    "return (take(a) + take(a) + take(a) + take(a)) as i32; }")
         expected = 12
     elif shape == "return":
-        out.append("noinline fn r1(t: u64): Big { return make(t); }")
-        out.append("noinline fn r2(t: u64): Big { return r1(t + 1); }")
-        out.append("noinline fn r3(t: u64): Big { return r2(t + 1); }")
+        out.append("@codegen::noinline fn r1(t: u64): Big { return make(t); }")
+        out.append("@codegen::noinline fn r2(t: u64): Big { return r1(t + 1); }")
+        out.append("@codegen::noinline fn r3(t: u64): Big { return r2(t + 1); }")
         out.append("fn main(): i32 { let v = r3(1); return v.tag as i32; }")
         expected = 3
     elif shape == "optional":
-        out.append("noinline fn find(f: bool): Big? { if (f) { return make(3); } return null; }")
+        out.append("@codegen::noinline fn find(f: bool): Big? { if (f) { return make(3); } return null; }")
         out.append("fn main(): i32 { let a = find(true) ?? make(9); var s: u64 = a.tag; "
                    "if let b = find(true) { s += b.tag; } return s as i32; }")
         expected = 6
     elif shape == "enum_match":
         out.append("enum Box { empty, full { v: Big }, }")
-        out.append("noinline fn boxed(f: bool): Box { if (f) { return Box.full { v: make(3) }; } "
+        out.append("@codegen::noinline fn boxed(f: bool): Box { if (f) { return Box.full { v: make(3) }; } "
                    "return Box.empty; }")
         out.append("fn main(): i32 { let s: u64 = match boxed(true) { .empty => 0, .full { v } => v.tag, }; "
                    "return s as i32; }")
         expected = 3
     elif shape == "result_try":
         out.append("enum Err { bad, }")
-        out.append("noinline fn fallible(f: bool): Big fails Err { if (f) { return ok(make(3)); } "
+        out.append("@codegen::noinline fn fallible(f: bool): Big fails Err { if (f) { return ok(make(3)); } "
                    "return err(.bad); }")
-        out.append("noinline fn chain(): u64 fails Err { let v = try fallible(true); return ok(v.tag); }")
+        out.append("@codegen::noinline fn chain(): u64 fails Err { let v = try fallible(true); return ok(v.tag); }")
         out.append("fn main(): i32 { return match chain() { ok(x) => x as i32, err(_) => 100, }; }")
         expected = 3
     else:

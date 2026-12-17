@@ -4,7 +4,7 @@
 // the first body read, transport events reach `on_server_event`; plus in-memory
 // `Server.dispatch` reading `req.body_buf` through the exchange, and HTTP/3 through both the
 // closure API (`h3::serve_handler_endpoint_with_drain`) and the `Service` one (a `Server`), and
-// the `std::http::conditional` helpers through the facade; no interim `100 Continue` when the
+// the `http_conditional` package helpers; no interim `100 Continue` when the
 // handler never reads the body; 503 at `max_connections` saturation; TLS h1.
 // Exit = bitmask.
 module test_server_raw;
@@ -14,12 +14,14 @@ import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::http;
-import std::http::h3;
+import http3 as h3;
+import http_conditional as conditional;
 import std::io;
 import std::net::addr as addr;
-import std::net::quic;
+import quic;
 import std::net::tcp;
 import std::net::tls;
+import std::net::wait;
 import std::string::String;
 import std::string::StringView;
 import std::sync;
@@ -141,7 +143,14 @@ fn handle(ex: &mut http::Exchange): http::Response {
         if (ex.context().is_done()) {
             return http::Response.text(500, "ctx:done");
         }
-        if (ex.context().is_cancellable()) {
+        // Polling creates a wake object exactly when the context can be cancelled.
+        let cancellable = match wait::diagnostic_wake_signalled(ex.context()) {
+            ok(_) => wait::diagnostic_has_wake(ex.context()),
+            err(_) => {
+                return http::Response.text(500, "ctx:poll-failed");
+            },
+        };
+        if (cancellable) {
             return http::Response.text(200, "ctx:cancellable");
         }
         return http::Response.text(200, "ctx:none");
@@ -302,7 +311,7 @@ fn main(): i32 {
     bad = bad | h3_case(false);
     // Case 8: HTTP/3 serving a raw `Server` through the `Service` interface.
     bad = bad | h3_case(true);
-    // Case 9: `std::http::conditional` helpers reached through the facade.
+    // Case 9: `http_conditional` package helpers.
     bad = bad | conditional_case();
     // Case 11: raw `Server` at `max_connections = 1` answers a second connection with 503.
     bad = bad | saturation_case();
@@ -504,27 +513,27 @@ fn req_with(target: StringView, name: StringView, value: StringView): http::Requ
 
 // ETag / If-None-Match, Range span + 416, safe path parse + join + containment. 512 on failure.
 fn conditional_case(): i32 {
-    let tag = http::etag_from_bytes("abc".bytes());
+    let tag = conditional::etag_from_bytes("abc".bytes());
     var weak = String.from("W/");
     weak.push_str(tag.view());
     if let r = req_with("/", "If-None-Match", weak.view()) {
-        if (!http::if_none_match_matches(&r, tag.view())) {
+        if (!conditional::if_none_match_matches(&r, tag.view())) {
             return 512;
         }
     } else {
         return 512;
     }
     if let r = req_with("/", "If-None-Match", "\"zz\"") {
-        if (http::if_none_match_matches(&r, tag.view())) {
+        if (conditional::if_none_match_matches(&r, tag.view())) {
             return 512;
         }
     } else {
         return 512;
     }
     if let r = req_with("/", "Range", "bytes=2-") {
-        match http::parse_range_header(&r, 10) {
+        match conditional::parse_range_header(&r, 10) {
             .span { start, end } => {
-                let cr = http::content_range_span(start, end, 10);
+                let cr = conditional::content_range_span(start, end, 10);
                 if (start != 2 || end != 9 || cr.view() != "bytes 2-9/10") {
                     return 512;
                 }
@@ -537,7 +546,7 @@ fn conditional_case(): i32 {
         return 512;
     }
     if let r = req_with("/", "Range", "bytes=20-") {
-        match http::parse_range_header(&r, 10) {
+        match conditional::parse_range_header(&r, 10) {
             .unsatisfiable => {},
             _ => {
                 return 512;
@@ -546,23 +555,23 @@ fn conditional_case(): i32 {
     } else {
         return 512;
     }
-    if (http::range_not_satisfiable_response(10).status.code != 416) {
+    if (conditional::range_not_satisfiable_response(10).status.code != 416) {
         return 512;
     }
     if let r = req_with("/a/%2e%2e/b", "X", "y") {
-        if (http::parse_safe_path(&r) != null) {
+        if (conditional::parse_safe_path(&r) != null) {
             return 512;
         }
     } else {
         return 512;
     }
     if let r = req_with("/a/b/", "X", "y") {
-        if let p = http::parse_safe_path(&r) {
+        if let p = conditional::parse_safe_path(&r) {
             if (p.segments.len() != 2 || !p.trailing_slash || p.clean_url.view() != "/a/b/") {
                 return 512;
             }
-            let joined = http::safe_join("root", &p);
-            if (!http::is_strictly_inside(joined.as_bytes(), "root".bytes())) {
+            let joined = conditional::safe_join("root", &p);
+            if (!conditional::is_strictly_inside(joined.as_bytes(), "root".bytes())) {
                 return 512;
             }
         } else {
@@ -571,10 +580,10 @@ fn conditional_case(): i32 {
     } else {
         return 512;
     }
-    if (http::is_strictly_inside("/ra".bytes(), "/r".bytes())) {
+    if (conditional::is_strictly_inside("/ra".bytes(), "/r".bytes())) {
         return 512;
     }
-    if (http::validate_relative_name("../x") || !http::validate_relative_name("index.html")) {
+    if (conditional::validate_relative_name("../x") || !conditional::validate_relative_name("index.html")) {
         return 512;
     }
     return 0;

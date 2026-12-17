@@ -151,6 +151,10 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
     fix.program.units[0]->source->diagnostics.push_back(
         Diagnostic{"E0001", "preexisting", Span{0, 1}, std::nullopt, {}, 10});
 
+    // A diagnostic can stop the serial prefix before any unit is ready for workers.
+    require(plan_body_tasks(fix.program, {}, 1000, 64, true).empty(),
+            "an empty active batch must not schedule uninitialized units");
+
     // Reverse unit order deliberately passed in to verify plan_body_tasks normalizes it.
     std::vector<BodyTaskKey> keys = plan_body_tasks(fix.program, {3, 2, 1, 0}, 1000, 64, true);
 

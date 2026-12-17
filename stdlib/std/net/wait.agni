@@ -310,7 +310,7 @@ pub struct Interrupter {
 /// @fails Returns `io::IoError` if the wake object cannot be created.
 pub fn Waiter.new(): Waiter fails io_error::IoError {
     let src = CancelSource.new();
-    discard try src.context().wake_socket();
+    try src.context().wake_socket();
     return ok(Waiter { cur: AtomicShared.new(Mutex<CancelSource>.new(move src)) });
 }
 
@@ -354,7 +354,7 @@ pub fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Insta
     }
     let out = try wait(sock, interest, &ctx);
     if (out == WaitOutcome.cancelled) {
-        discard self.consume();
+        self.consume();
     }
     return ok(out);
 }

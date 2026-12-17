@@ -80,9 +80,9 @@ static WIN_BUSY: Atomic<u64> = Atomic<u64>.new(0);
 
 @target::os("windows")
 extern C fn win32_ctrl_handler(ctrl_type: u32): c_int {
-    discard WIN_BUSY.fetch_add_wrapping(1 as u64);
+    WIN_BUSY.fetch_add_wrapping(1 as u64);
     let taken = win32_ctrl_take(ctrl_type);
-    discard WIN_BUSY.fetch_sub_wrapping(1 as u64);
+    WIN_BUSY.fetch_sub_wrapping(1 as u64);
     return taken;
 }
 
@@ -104,7 +104,7 @@ fn win32_ctrl_take(ctrl_type: u32): c_int {
         return 1;
     }
     if ((ctrl_type == 2 || ctrl_type == 5 || ctrl_type == 6) && (enabled & BIT_TERMINATE) != 0) {
-        discard WIN_PENDING_MASK.fetch_or(2 as u64);
+        WIN_PENDING_MASK.fetch_or(2 as u64);
         let ev = WIN_EVENT.load();
         if (ev != 0) {
             /// SAFETY(ffi): `WIN_BUSY` guards event liveness during ctrl close notification.

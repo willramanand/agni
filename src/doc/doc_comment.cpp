@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -177,6 +178,19 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
     for (const auto& block : doc_blocks(source.text, trivia)) {
         auto item = block.target == std::string::npos ? items.end() : items.find(block.target);
         if (item == items.end()) {
+            // A SAFETY tag directly above an unsafe block documents the block itself.
+            // It has no item doc slot. W0932 still validates the tag and its class.
+            auto comment = std::string_view(source.text)
+                               .substr(block.span.start + 3, block.span.end - block.span.start - 3);
+            if (block.target != std::string::npos && trim_left(comment).starts_with("SAFETY(")) {
+                auto it =
+                    std::lower_bound(tokens.begin(), tokens.end(), block.target,
+                                     [](const Token& t, size_t at) { return t.span.start < at; });
+                if (it != tokens.end() && it->span.start == block.target && it->text == "unsafe" &&
+                    std::next(it) != tokens.end() && std::next(it)->text == "{") {
+                    continue;
+                }
+            }
             Diagnostic warning{
                 "W0701", "doc comment is not directly above an item", block.span, {}};
             warning.location = source.locate(block.span);

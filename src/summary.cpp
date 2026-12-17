@@ -967,6 +967,7 @@ void BodySummaries::begin(const Program& program) {
     taken.clear();
     std_taken.clear();
     unit_by_skey.clear();
+    current_surface_states.clear();
 }
 
 const Digest& BodySummaries::source_key(const Source& source) const {
@@ -1213,20 +1214,23 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         }
         return true;
     };
-    bool states_refreshed = false;
-    auto refresh_surface_states = [&] {
-        if (states_refreshed) {
-            return;
+    auto refresh_surface_states = [&](const UnitSummary& candidate) {
+        // Unit identities are stable during the body pass. Surface values can still
+        // change, so reread each candidate's dependencies before testing its masks.
+        if (unit_by_skey.empty()) {
+            unit_by_skey.reserve(program.units.size());
+            for (size_t u = 0; u < program.units.size(); ++u) {
+                unit_by_skey[digest_bytes(unit_surface_key(program, u))] = u;
+            }
         }
-        states_refreshed = true;
-        for (size_t u = 0; u < program.units.size(); ++u) {
-            if (u == index) {
-                const Digest self_key = unit_self_ctx_key(secret, *program.units[u]);
-                const Digest self_val = unit_self_inputs_val(program, u);
-                current_surface_states[digest_bytes(self_key)] = {
-                    SplitSurfaceHash{self_val, {}, {}, {}}, false};
-            } else {
-                refresh_unit_surface_state(*this, program, u);
+        const Digest self_key = unit_self_ctx_key(secret, *program.units[index]);
+        const Digest self_val = unit_self_inputs_val(program, index);
+        current_surface_states[digest_bytes(self_key)] = {SplitSurfaceHash{self_val, {}, {}, {}},
+                                                          false};
+        for (const auto& sd : candidate.surface_deps) {
+            const auto it = unit_by_skey.find(digest_bytes(sd.unit_key));
+            if (it != unit_by_skey.end() && it->second != index) {
+                refresh_unit_surface_state(*this, program, it->second);
             }
         }
     };
@@ -1248,7 +1252,7 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
     if (const auto found = by_predict.find(digest_bytes(predict[index]));
         found != by_predict.end()) {
         if (found->second && !found->second->surface_deps.empty()) {
-            refresh_surface_states();
+            refresh_surface_states(*found->second);
         }
         if (try_apply(found->second, taken, false)) {
             if (found->second && any_upstream_facet_changed(*found->second)) {
@@ -1261,7 +1265,7 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         if (const auto found =
                 by_source.find(digest_bytes(source_key(*program.units[index]->source)));
             found != by_source.end() && found->second && !found->second->surface_deps.empty()) {
-            refresh_surface_states();
+            refresh_surface_states(*found->second);
             if (try_apply(found->second, taken, false)) {
                 ++split_surface_cutoffs;
                 return;
@@ -1275,7 +1279,7 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         if (const auto found = std_by_predict.find(digest_bytes(std_predict[index]));
             found != std_by_predict.end()) {
             if (found->second && !found->second->surface_deps.empty()) {
-                refresh_surface_states();
+                refresh_surface_states(*found->second);
             }
             (void)try_apply(found->second, std_taken, true);
         }
@@ -1433,12 +1437,13 @@ SummaryCopies summary_copies(const Program& program, const Partition& cgus,
             continue;
         }
         const size_t unit = cgus.cgus[i].unit;
-        for (const auto& name : *callees[i]) {
+        for (const auto& entry : *callees[i]) {
+            const auto [name, loop_hot] = decode_cross_unit_callee(entry);
             const auto found = cgus.functions.find(name);
             if (found == cgus.functions.end()) {
                 continue;
             }
-            const auto from = copied_from(cgus, *found->second);
+            const auto from = copied_from(cgus, *found->second, loop_hot, 0);
             if (!from || *from == unit || *from >= copies.deps.size()) {
                 continue;
             }
@@ -1469,6 +1474,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
     if (!summaries || inputs.size() != program.units.size()) {
         return file;
     }
+    std::unordered_map<std::string, size_t> s_to_idx;
     std::unordered_map<std::string, bool> seen, seen_source;
     for (size_t index = 0; index < program.units.size(); ++index) {
         auto* observed = summaries->trace ? &summaries->observations[index] : nullptr;
@@ -1576,9 +1582,11 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                 unit.surface_deps = summaries->recorded_surface_deps[index];
                 // Refresh upstream split surfaces/replace_bits in case non-skipped upstream had
                 // non-invalidating edits (e.g. non-inline fn body edit).
-                std::unordered_map<std::string, size_t> s_to_idx;
-                for (size_t u = 0; u < program.units.size(); ++u) {
-                    s_to_idx.emplace(digest_bytes(unit_surface_key(program, u)), u);
+                if (s_to_idx.empty()) {
+                    s_to_idx.reserve(program.units.size());
+                    for (size_t u = 0; u < program.units.size(); ++u) {
+                        s_to_idx.emplace(digest_bytes(unit_surface_key(program, u)), u);
+                    }
                 }
                 const Digest self_key = unit_self_ctx_key(summaries->secret, *program.units[index]);
                 for (auto& sd : unit.surface_deps) {

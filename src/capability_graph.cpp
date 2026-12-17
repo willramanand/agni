@@ -554,6 +554,9 @@ void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnPa
     case CapLeafRule::Interface:
         return;
     case CapLeafRule::SharedRef:
+        if (type.element && prop == CapProp::MutableBorrows) {
+            walk_type_prop(*type.element, prop, on_nominal, on_param);
+        }
         if (type.element && type.element->form != Type::Interface &&
             (prop == CapProp::Share || prop == CapProp::Transfer)) {
             walk_type_prop(*type.element, CapProp::Share, on_nominal, on_param);
@@ -1654,6 +1657,9 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
         case CapLeafRule::Interface:
             return prop == CapProp::Copyable ? CapFormulaGraph::kTrue : CapFormulaGraph::kFalse;
         case CapLeafRule::SharedRef:
+            if (type.element && prop == CapProp::MutableBorrows) {
+                return self(self, enclosing_item, *type.element, prop, scc_overrides);
+            }
             if (prop == CapProp::Copyable || prop == CapProp::Borrows) {
                 return CapFormulaGraph::kTrue;
             }

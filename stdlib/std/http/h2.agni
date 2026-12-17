@@ -70,7 +70,7 @@ fn try_acquire_h2_ws_slot(): bool {
 }
 
 fn release_h2_ws_slot() {
-    discard H2_WS_ACTIVE.fetch_sub_wrapping_explicit(1, .acq_rel);
+    H2_WS_ACTIVE.fetch_sub_wrapping_explicit(1, .acq_rel);
 }
 
 struct H2DuplexInner {
@@ -2012,7 +2012,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
             } else {
                 let d_ref = (*dispatch_sh).clone();
                 let q_ref = (*done_sh).clone();
-                discard (*done_sh).get().inflight.fetch_add_wrapping_explicit(1, .acq_rel);
+                (*done_sh).get().inflight.fetch_add_wrapping_explicit(1, .acq_rel);
                 let ok_sub = h2_pool_submit(
                     fn [move d_ref, move q_ref, move sid, move is_h, move req](): void {
                         let resp = (*d_ref.get())(move req);
@@ -2025,7 +2025,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                                     resp: move resp,
                                 }
                             );
-                            discard q_ref.get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
+                            q_ref.get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
                         }
                         q_ref.get().ready.notify_one();
                         if let wk = &q_ref.get().waker {
@@ -2036,7 +2036,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                 if (ok_sub) {
                     submitted += 1;
                 } else {
-                    discard (*done_sh).get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
+                    (*done_sh).get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
                     /// SAFETY(ffi): `session` is live `nghttp2_session*` rejecting unqueued stream `sid` with `NGHTTP2_REFUSED_STREAM`.
                     unsafe {
                         discard nghttp2::nghttp2_submit_rst_stream(

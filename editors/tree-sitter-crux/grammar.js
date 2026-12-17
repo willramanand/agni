@@ -78,6 +78,10 @@ module.exports = grammar({
   conflicts: $ => [
     // `import a::b` (path ends) vs `import a::{..}` (the group follows `::`): the token after decides.
     [$.module_path],
+    // A parenthesized match pattern can follow a marker annotation.
+    [$.annotation],
+    // Holder<T> impl I; takes type arguments unless a parameter bound follows.
+    [$._atom_type, $.type_parameter],
     // `m::offset_of<T>(` = a field-path call or a plain generic call (`(1)`); the operand decides.
     [$.scoped_identifier, $._offset_of_scoped],
     // `{}` at statement start or after `=>` is a block; elsewhere an initializer.
@@ -101,6 +105,8 @@ module.exports = grammar({
     [$.scoped_identifier, $._type_identifier],
     // `x as T.name` is a cast then a member access; `Self.Unit` in a type slot is an associated type.
     [$._atom_type, $.associated_type_path],
+    // A cast followed by a comparison, or a cast to a generic type.
+    [$._atom_type, $.generic_type],
     // `&raw;` / `&raw.f` / `&raw - 1` borrow a name `raw`; `&raw x` / `&raw *p` / `&raw(x)` take a raw
     // address (D595): GLR keeps both, dynamic precedence picks (raw_address_expression).
     [$._scrutinee, $.raw_address_expression],
@@ -188,6 +194,8 @@ module.exports = grammar({
       $.type_alias_declaration,
       $.static_assertion,
       $.test_declaration,
+      $.opaque_declaration,
+      $.static_declaration,
     ),
 
     // L3 (D637, D640): `test "adds" { }` / `test "x" panics P0001 { }`, a module item compiled
@@ -262,13 +270,16 @@ module.exports = grammar({
       repeat(seq(',', field('source', $.identifier))),
     ),
 
-    parameter_list: $ => seq('(', commaSep($.parameter), ')'),
+    parameter_list: $ => seq('(', optional(seq(
+      sep1($.parameter, ','), optional(seq(',', optional('...'))),
+    )), ')'),
 
+    // L10.4: pin may precede or follow var, or be the parameter's name.
     // R5.8a (D615): contextual `params` before the name; a lone `params` is a name.
     parameter: $ => seq(
       optional(field('variadic', 'params')),
-      optional('var'),
-      field('name', choice($.identifier, alias('params', $.identifier))),
+      optional(choice(seq('var', optional('pin')), seq('pin', optional('var')))),
+      field('name', choice($.identifier, alias('pin', $.identifier), alias('params', $.identifier))),
       ':',
       field('type', $._type),
     ),
@@ -277,8 +288,12 @@ module.exports = grammar({
 
     // R4c c1 (D559): `T`, `T: Hash + Eq`, `const N: usize`.
     type_parameter: $ => seq(
-      field('name', $._type_identifier),
+      optional('linear'),
+      optional('ref'),
+      field('name', choice($._type_identifier,
+        alias('linear', $.type_identifier), alias('ref', $.type_identifier))),
       optional(seq(':', field('bounds', $.type_bounds))),
+      optional(seq('=', field('default', $._type))),
     ),
 
     type_bounds: $ => sep1($._type, '+'),
@@ -304,11 +319,27 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
+    opaque_declaration: $ => seq(
+      optional($.annotations),
+      optional($.visibility_modifier),
+      'c', 'opaque', field('name', $._type_identifier), ';',
+    ),
+
+    static_declaration: $ => seq(
+      optional($.annotations),
+      optional($.visibility_modifier),
+      optional('thread_local'),
+      'static', field('name', $.identifier), ':', field('type', $._type),
+      '=', field('value', $._expression), ';',
+    ),
+
     struct_declaration: $ => seq(
       optional($.annotations),
       optional($.visibility_modifier),
       // `ref struct` (spec section 6 Borrowed structs) may hold borrowed fields.
-      optional(field('layout', choice('c', 'reflect', 'ref'))),
+      optional(field('layout', choice(
+        'c', seq('reflect', optional('c')), seq('linear', optional('ref')), 'ref',
+      ))),
       // `c union` is a C-interop layout form (docs/Crux_Language_Spec.md section 14).
       choice('struct', 'union'),
       field('name', $._type_identifier),
@@ -321,7 +352,7 @@ module.exports = grammar({
     conformance_list: $ => seq('impl', sep1($.conformance_item, ',')),
 
     conformance_item: $ => seq(
-      optional(field('unsafe', 'unsafe')),
+      optional(choice(field('unsafe', 'unsafe'), field('negative', 'not'))),
       field('interface', $._interface_ref),
     ),
 
@@ -338,7 +369,8 @@ module.exports = grammar({
     // D710: the target starts at a non-reserved word (a type path, no prefix types).
     conformance_statement: $ => seq(
       optional($.annotations),
-      field('type', choice($._type_identifier, $.scoped_type_identifier, $.generic_type)),
+      field('type', choice($._type_identifier, $.scoped_type_identifier, $.generic_type,
+        prec.dynamic(-1, seq(choice($._type_identifier, $.scoped_type_identifier), $.type_parameters)))),
       field('interfaces', $.conformance_list),
       ';',
     ),
@@ -370,7 +402,7 @@ module.exports = grammar({
     enum_declaration: $ => seq(
       optional($.annotations),
       optional($.visibility_modifier),
-      optional(field('layout', 'c')),
+      optional(field('layout', choice('c', seq('linear', optional('ref')), 'ref'))),
       'enum',
       field('name', $._type_identifier),
       optional(field('type_parameters', $.type_parameters)),
@@ -451,6 +483,7 @@ module.exports = grammar({
       optional('ref'),
       'type',
       field('name', $._type_identifier),
+      optional(seq(':', field('bounds', $.type_bounds))),
       ';',
     ),
 
@@ -511,6 +544,10 @@ module.exports = grammar({
     )),
 
     _atom_type: $ => choice(
+      // Fn, FnMut and FnOnce remain identifiers without an argument list.
+      alias('Fn', $.type_identifier),
+      alias('FnMut', $.type_identifier),
+      alias('FnOnce', $.type_identifier),
       $._type_identifier,
       $.scoped_type_identifier,
       $.generic_type,
@@ -518,6 +555,7 @@ module.exports = grammar({
       $.parenthesized_type,
       $.tuple_type,
       $.function_type,
+      $.callable_type,
     ),
 
     // `Self.Unit`: an associated type of the conforming type (interfaces, `fn T.m` bodies).
@@ -533,10 +571,10 @@ module.exports = grammar({
       field('name', $._type_identifier),
     ),
 
-    generic_type: $ => prec(-1, seq(
+    generic_type: $ => seq(
       field('type', choice($._type_identifier, $.scoped_type_identifier)),
       field('arguments', $.type_arguments),
-    )),
+    ),
 
     // D559: a type, or an integer / char literal (optionally `-`) for a `const` parameter.
     type_arguments: $ => seq('<', commaSep1(choice($._type, $.const_argument)), '>'),
@@ -556,11 +594,22 @@ module.exports = grammar({
       optional($.linkage),
       'fn',
       field('parameters', $.function_type_parameters),
-      optional(seq(':', field('return_type', $._type))),
+      optional(seq(':', field('return_type', $._type), optional(field('fails', $.fails_clause)))),
+    )),
+
+    // Closure interface bounds and owned/borrowed callable objects.
+    callable_type: $ => prec.right(1, seq(
+      choice('Fn', 'FnMut', 'FnOnce'),
+      field('parameters', alias($._callable_parameters, $.function_type_parameters)),
+      optional(seq(':', field('return_type', $._type), optional(field('fails', $.fails_clause)))),
     )),
 
     // Parameter names are optional documentation: `extern C fn(value: u32): u32`.
-    function_type_parameters: $ => seq('(', commaSep(choice($.parameter, $._type)), ')'),
+    function_type_parameters: $ => seq('(', optional(seq(
+      sep1(choice($.parameter, $._type), ','), optional(seq(',', optional('...'))),
+    )), ')'),
+
+    _callable_parameters: $ => seq('(', commaSep($._type), ')'),
 
     // ---------------------------------------------------------------- statements
 
@@ -580,6 +629,7 @@ module.exports = grammar({
       $.continue_statement,
       $.defer_statement,
       $.discard_statement,
+      $.conditional_block,
       $.unsafe_block,
       $.tasks_block,
       $.block,
@@ -731,9 +781,11 @@ module.exports = grammar({
 
     continue_statement: $ => seq('continue', optional(field('label', alias($.identifier, $.label))), ';'),
 
-    defer_statement: $ => seq('defer', $._expression, ';'),
+    defer_statement: $ => seq('defer', choice($.block, seq($._expression, ';'))),
 
     discard_statement: $ => seq('discard', $._expression, ';'),
+
+    conditional_block: $ => seq($.annotations, $.block),
 
     unsafe_block: $ => seq('unsafe', $.block),
 
@@ -750,6 +802,7 @@ module.exports = grammar({
     // Every expression form except a trailing named initializer (`Name { ... }`), which
     // `match` and `if let` scrutinees do not accept (src/parser.cpp: named_initializer).
     _scrutinee: $ => choice(
+      $.generic_expression,
       $.identifier,
       // `raw` is contextual (D595): a name everywhere but right before an `&raw` operand.
       // Same static precedence as raw_address_expression so GLR keeps both readings.
@@ -807,9 +860,9 @@ module.exports = grammar({
       field('name', $.identifier),
     ),
 
-    // `size_of<i32>()`, `mem::swap<T>(a, b)`, `Pair<u8, i32> { .. }` (D560: the compiler reads
-    // `<` as type arguments iff the matching `>` is followed by `(`, `.`, `::` or `{`; GLR keeps
-    // both readings here and the dynamic precedence prefers this one).
+    // `size_of<i32>()`, `mem::swap<T>(a, b)`, `Pair<u8, i32> { .. }` (D560). The compiler reads
+    // `<` as type arguments for calls, paths, initializers and bare values such as
+    // `let f = same<i32>;` (D-C369). GLR also keeps the comparison reading.
     generic_expression: $ => prec.dynamic(1, seq(
       // R4c c3: generic methods with explicit args, `S.m<T>(..)` / `v.m<T>(..)`.
       field('function', choice($.identifier, $.scoped_identifier, $.member_expression)),
@@ -872,15 +925,17 @@ module.exports = grammar({
       field('body', $.initializer_list),
     )),
 
-    new_expression: $ => seq(
-      'new',
-      field('type', choice($._type_identifier, $.scoped_type_identifier, $.generic_type)),
-      field('body', $.initializer_list),
-    ),
+    new_expression: $ => seq('new', choice(
+      seq(
+        field('type', choice($._type_identifier, $.scoped_type_identifier, $.generic_type)),
+        field('body', $.initializer_list),
+      ),
+      $.closure_expression,
+    )),
 
     call_expression: $ => prec(PREC.postfix, choice(
       seq(
-        field('function', choice($._expression, $.generic_expression)),
+        field('function', $._expression),
         field('arguments', $.arguments),
       ),
       // `memory::offset_of<T>(.a.b)` (H2.3a slice 2, D669): the operand is a field path, not a
@@ -909,7 +964,7 @@ module.exports = grammar({
     arguments: $ => seq('(', commaSep($._expression), ')'),
 
     member_expression: $ => prec(PREC.postfix, seq(
-      field('object', choice($._expression, $.generic_expression)),
+      field('object', $._expression),
       '.',
       field('member', choice($._field_identifier, $.integer_literal, $.float_literal)),
     )),
@@ -1038,6 +1093,7 @@ module.exports = grammar({
     ),
 
     match_arm: $ => seq(
+      optional($.annotations),
       field('pattern', $._pattern),
       optional($.match_guard),
       '=>',
@@ -1070,6 +1126,7 @@ module.exports = grammar({
 
     // Tolerate a final expression arm without its comma.
     last_match_arm: $ => seq(
+      optional($.annotations),
       field('pattern', $._pattern),
       optional($.match_guard),
       '=>',
@@ -1219,7 +1276,7 @@ module.exports = grammar({
     interpolation: $ => seq(
       token.immediate('{'),
       field('value', $._expression),
-      optional(seq(',', field('alignment', seq(optional('-'), $.integer_literal)))),
+      optional(seq(',', field('alignment', seq(optional(choice('-', '+')), $.integer_literal)))),
       optional(seq(':', field('format', $.format_specifier))),
       '}',
     ),

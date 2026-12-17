@@ -164,8 +164,10 @@ std::string root_blocker(const Program& program, const Module& module, const Sou
     }
     std::set<std::string> aliases;
     for (size_t i = 0; i < module.imports.size(); ++i) {
+        // Changing an import into a re-export must run the loader's visibility checks.
         if (module.imports[i].path != old.imports[i].path ||
-            module.imports[i].alias != old.imports[i].alias) {
+            module.imports[i].alias != old.imports[i].alias ||
+            module.imports[i].public_symbol != old.imports[i].public_symbol) {
             return "imports";
         }
         aliases.insert(module.imports[i].alias);

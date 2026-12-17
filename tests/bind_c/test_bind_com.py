@@ -587,12 +587,14 @@ def main():
                served.stderr, served.stderr)
     # D-C399: QueryInterface answers only listed bases (ITwin has IBase's shape, unrelated);
     # an unnamed C parameter's argN fallback never reuses a C name (`arg2`).
-    based = bind(crux, work / "based.agni", "windows-x64",
+    based_dir = work / "based"
+    based_dir.mkdir()
+    based = bind(crux, based_dir / "bound.agni", "windows-x64",
                  ["--com", "--com-implement", "IDerived:IBase", "--com-implement", "IBase:IDerived"],
                  header="com-bases.h")
     if expect("bind-c --com-implement IDerived:IBase", based.returncode == 0,
               based.stdout + based.stderr):
-        text = (work / "based.agni").read_text(encoding="utf-8")
+        text = (based_dir / "bound.agni").read_text(encoding="utf-8")
         expect("IDerived QI answers IBase, never same-shape ITwin",
                "let iids: com::Guid[2] = [IDerived.iid(), IBase.iid()];" in text and
                "ITwin.iid()" not in text.split("IDerivedImpl", 1)[-1], text)
@@ -601,6 +603,19 @@ def main():
         expect("a base that is not a vtable prefix is a reported skip",
                "IBaseImpl" not in text and "base IDerived is no bound COM interface" in
                based.stderr, based.stderr)
+        expect("client and server forward owned records and enums in both ABI forms",
+               "pub fn IDerived.SetPoint(" in text and "pub unsafe fn IDerived.Shift(" in text and
+               ".SetPoint)(com_this, move origin, move axis)" in text and
+               ".SetPoint(move origin, move axis)" in text and
+               ".Shift)(com_this, com_ret.as_mut_ptr(), move origin, move axis, distance, extra)"
+               in text and ".Shift(result, move origin, move axis, distance, extra)" in text, text)
+        main_cx = based_dir / "main.agni"
+        main_cx.write_text("module main; import bound; fn main(): i32 { return 0; }\n",
+                           encoding="utf-8")
+        checked = subprocess.run([str(cruxc), "check", str(main_cx), "--target", "windows-x64"],
+                                 capture_output=True, text=True, timeout=120)
+        expect("COM wrapper and implementation check with public non-Copy inputs",
+               checked.returncode == 0, checked.stdout + checked.stderr)
     twice = bind(crux, work / "twice.agni", "windows-x64",
                  ["--com", "--com-implement", "IDerived", "--com-implement", "IDerived:IBase"],
                  header="com-bases.h")

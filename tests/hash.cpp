@@ -1652,12 +1652,21 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             bs.context = ctx;
             bs.loaded.units = {rec};
             bs.index();
+            bs.begin(prog);
             bs.current_surface_states.emplace(
                 std::string(reinterpret_cast<const char*>(upstream_key.data()),
                             upstream_key.size()),
                 std::make_pair(cur_surf, cur_rep));
-            bs.begin(prog);
             bs.enter_unit(prog, 0);
+
+            // A one-unit recheck clears stale edges. A summary hit retains its cached masks.
+            prog.consumed_surfaces.resize(1);
+            prog.consumed_surfaces[0][1] = m_decl;
+            prog.body_summaries = &bs;
+            collect_consumed_surfaces(prog);
+            prog.body_summaries = nullptr;
+            require(prog.consumed_surfaces[0].contains(1) == bs.skips(0),
+                    "single-unit surface mask follows summary reuse");
             return bs.skips(0);
         };
 
@@ -1669,6 +1678,65 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         require(!run_take(probes[1].edited, false), "take_summary miss on consumed layout facet");
         // Replace bit toggled -> MISS!
         require(!run_take(base, true), "take_summary miss on replace_bit change");
+
+        // Even a single-unit program must validate import indices.
+        prog.units[0]->imports.emplace("up", 1);
+        bool rejected = false;
+        try {
+            collect_consumed_surfaces(prog);
+        } catch (const std::logic_error&) {
+            rejected = true;
+        }
+        require(rejected, "single-unit surface collection accepted an invalid import index");
+
+        // Each candidate names a different dependency. A local hit must not materialize the
+        // deferred std candidate's upstream state. A later miss must still refresh that state.
+        prog.units[0]->imports.clear();
+        prog.units[0]->shipped_std = true;
+        for (const std::string name : {"predicted", "fallback", "shared"}) {
+            auto dep = std::make_unique<Unit>();
+            dep->storage = std::make_unique<Source>();
+            dep->source = dep->storage.get();
+            dep->source->path = name + ".agni";
+            dep->module.name = name;
+            prog.units.push_back(std::move(dep));
+        }
+        auto candidate = [&](size_t dep, bool replace) {
+            UnitSummary summary = rec;
+            summary.surface_deps = {
+                {unit_surface_key(prog, dep), m_decl, replace, unit_split_surface_hash(prog, dep)}};
+            return summary;
+        };
+        BodySummaries bs;
+        bs.secret = secret;
+        bs.context = bs.std_context = ctx;
+        bs.loaded.units = {candidate(1, true), candidate(2, false)};
+        bs.loaded.units[0].source = test_key(71);  // prediction only
+        bs.loaded.units[1].predict = test_key(72); // source fallback only
+        bs.std_loaded.units = {candidate(3, false)};
+        bs.index();
+        const Digest shared = unit_surface_key(prog, 3);
+        const std::string key(reinterpret_cast<const char*>(shared.data()), shared.size());
+        bs.begin(prog);
+        bs.enter_unit(prog, 0);
+        require(bs.used[0] == &bs.loaded.units[1] && bs.split_surface_cutoffs == 1,
+                "source fallback refreshes its own dependency");
+        require(!bs.current_surface_states.contains(key),
+                "unrelated split surface computed during local lookup");
+
+        bs.loaded.units[1].surface_deps[0].replace_bit = true;
+        bs.begin(prog);
+        bs.enter_unit(prog, 0);
+        require(bs.used[0] == &bs.std_loaded.units[0] && bs.current_surface_states.contains(key),
+                "std fallback refreshes its own dependency");
+
+        prog.units.pop_back();
+        prog.consumed_surfaces.clear();
+        bs.begin(prog);
+        require(bs.current_surface_states.empty() && bs.unit_by_skey.empty(),
+                "begin retained the previous graph's surface state");
+        bs.enter_unit(prog, 0);
+        require(!bs.skips(0), "removed dependency satisfied a stale std summary");
     }
 
     // 4. SurfaceDepManifest build_cache store persistence, MAC, and bounds.
@@ -2040,8 +2108,16 @@ void backdate_mtime_and_ctime(const fs::path& path, int seconds_ago) {
     CloseHandle(h);
     require(got != 0, "backdate: GetFileInformationByHandleEx failed");
 #else
-    // POSIX st_ctim cannot be backdated without root; wait past the 2-second racily-clean window.
-    std::this_thread::sleep_for(std::chrono::milliseconds(2150));
+    // POSIX ctime cannot be backdated. StatIndex compares wall timestamps, so a
+    // monotonic sleep alone can end inside the guard after a VM clock correction.
+    using namespace std::chrono;
+    const auto clean_after = system_clock::now() + milliseconds(2150);
+    const auto deadline = steady_clock::now() + seconds(15);
+    while (system_clock::now() < clean_after) {
+        require(steady_clock::now() < deadline, "backdate: wall clock did not advance");
+        std::this_thread::sleep_for(std::min(clean_after - system_clock::now(),
+                                             system_clock::duration(milliseconds(2150))));
+    }
 #endif
 }
 

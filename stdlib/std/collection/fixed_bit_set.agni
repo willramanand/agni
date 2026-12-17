@@ -101,9 +101,9 @@ pub fn FixedBitSet.remove(self: &mut Self, bit: usize): bool {
 /// Sets `bit` to `value` (panics if `value` is `true` and `bit >= BITS`).
 pub fn FixedBitSet.set(self: &mut Self, bit: usize, value: bool) {
     if (value) {
-        discard self.insert(bit);
+        self.insert(bit);
     } else {
-        discard self.remove(bit);
+        self.remove(bit);
     }
 }
 

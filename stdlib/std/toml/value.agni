@@ -789,7 +789,7 @@ pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fail
         self.entries[idx].flags = ENTRY_NORMAL;
         return ok(move swapped);
     }
-    discard try self.try_push_new_entry(move key, move value, ENTRY_NORMAL);
+    try self.try_push_new_entry(move key, move value, ENTRY_NORMAL);
     return ok(null);
 }
 

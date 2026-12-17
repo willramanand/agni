@@ -384,7 +384,9 @@ fn need_plain<T: Plain>(v: T) {}
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 best = min(best, dt)
             if depth == 24:
-                self.assertLess(best, 0.3, f"p06 depth 24 took {best:.3f}s (>= 0.3s)")
+                # Report a slow run without skipping the late diagnostic below.
+                with self.subTest(depth=depth):
+                    self.assertLess(best, 0.3, f"p06 depth 24 took {best:.3f}s (>= 0.3s)")
 
         late_src = self.root / "p06_24_late.agni"
         late_src.write_text(make_p06(24, late=True), encoding="utf-8")

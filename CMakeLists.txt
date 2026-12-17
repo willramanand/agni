@@ -729,6 +729,9 @@ if(BUILD_TESTING)
     set(CRUX_EXT_DEBUGGER gdb)
     set(CRUX_EXT_DEBUGGER_PATH "${CRUX_GDB}")
   endif()
+  add_test(NAME aggregate-lifetimes COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aggregate_lifetimes.py" "$<TARGET_FILE:agnic>")
+  set_tests_properties(aggregate-lifetimes PROPERTIES LABELS fast TIMEOUT 300)
   # H1.5 slices 5a (Windows) + 5b (Linux): --sanitize=address (D84 report, D510 PATH DLL, D509
   # slot, D508 errors). The ASan report symbolizes with the llvm-symbolizer path baked into the
   # ASan runtime variants (D514; empty argument = none baked).
@@ -1563,6 +1566,9 @@ if(BUILD_TESTING)
   add_test(NAME ctest-shards COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ctest_shard.py")
   set_tests_properties(ctest-shards PROPERTIES LABELS fast TIMEOUT 60)
   add_test(NAME bench-units COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bench_units.py")
+  add_test(NAME bench-incremental-harness COMMAND "${Python3_EXECUTABLE}" -I
+    "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/everyday/test_incremental.py")
+  set_tests_properties(bench-incremental-harness PROPERTIES LABELS fast TIMEOUT 60)
   # gates.ps1 ext4 mirror (T1.2, D90): content compare + delete guard (containment, no symlinks, build*/ kept).
   add_test(NAME wsl-mirror COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_wsl_mirror.py")
   # C batch 13: a relative WORK arg never lands in the caller's CWD (tests/work_dir.py).

@@ -602,7 +602,7 @@ fn identity_from_handles(
 fn generate_self_signed_impl(names: Slice<StringView>, validity: Duration, is_ca: bool): Identity fails TlsError {
     /// SAFETY(ffi): `CRYPTO_library_init()` is thread-safe and idempotent in aws-lc.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
     }
     let (san_cstr, cn_bytes) = try build_san_and_cn(names);
     var secs = validity.as_secs();
@@ -680,7 +680,7 @@ pub fn Identity.from_der(cert_der: Slice<u8>, key_der: Slice<u8>): Identity fail
     }
     /// SAFETY(ffi): `cert_der` and `key_der` are non-empty validated slices passed to `d2i_X509` and `d2i_AutoPrivateKey`, freeing partial handles on error.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
         let cert_start: const u8* = &raw cert_der[0];
         var cert_cur: const u8* = cert_start;
@@ -745,7 +745,7 @@ pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fail
     }
     /// SAFETY(ffi): `cert_pem` and `key_pem` are non-empty slices wrapped in read-only `BIO_new_mem_buf` and parsed via `PEM_read_bio_*`, freeing BIOs and partial handles.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
         let cert_bio_opt = awslc::BIO_new_mem_buf(
             (&raw cert_pem[0]).cast<void>(),
@@ -1240,7 +1240,7 @@ pub fn ServerContext.new(config: ServerConfig): Self fails TlsError {
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
     }
     let has_alpn = config.alpn.len() > 0;
@@ -1504,7 +1504,7 @@ fn build_client_context(
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
     }
     let has_alpn = config.alpn.len() > 0;
@@ -2282,7 +2282,7 @@ pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError {
     var sig_nid: c_int = 0;
     /// SAFETY(ffi): `cert_der` is non-empty (`<= MAX_IDENTITY_BYTES`); `d2i_X509` parses cert, reads `X509_get_signature_nid`, and frees `x` via `X509_free`.
     unsafe {
-        discard awslc::CRYPTO_library_init();
+        awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
         let start: const u8* = &raw cert_der[0];
         var cur: const u8* = start;

@@ -2463,11 +2463,7 @@ class Instantiator {
         if (call_site) {
             call_site->instance_call = call;
         }
-        if (!expanding_concrete) {
-            pending.emplace_back(
-                current, Request{call, span, current_unit, current_depth + 1, root_request});
-            callee_units[current].insert(unit_of.at(&closure));
-        }
+        queue_callee(call, span);
         return link;
     }
     // d3 slice 6 (D754): a bounded `&F` -> `&Fn(A): R` Cast the checker left open, with F
@@ -2696,7 +2692,31 @@ class Instantiator {
             dereference->type = *c->args[0]->type.element;
             dereference->is_place = true;
             dereference->args.push_back(std::move(c->args[0]));
-            c->args[0] = std::move(dereference);
+            // Reading through &&mut T cannot copy the unique reference. Reborrow its
+            // pointee as &T, the receiver required by this shared-only bound.
+            if (dereference->type.form == Type::MutableReference) {
+                auto pointee = make_expr();
+                pointee->kind = Expr::Dereference;
+                pointee->span = dereference->span;
+                pointee->type = *dereference->type.element;
+                pointee->is_place = true;
+                // Fold *(&place) before borrowing so the loan follows the original place.
+                auto& receiver = dereference->args[0];
+                if (receiver->kind == Expr::Borrow) {
+                    pointee->args.push_back(operand_value(std::move(receiver)));
+                } else {
+                    pointee->args.push_back(std::move(dereference));
+                }
+                auto shared = make_expr();
+                shared->kind = Expr::Borrow;
+                shared->span = pointee->span;
+                shared->text = "&";
+                shared->type = Type::compose(Type::SharedReference, pointee->type);
+                shared->args.push_back(std::move(pointee));
+                c->args[0] = std::move(shared);
+            } else {
+                c->args[0] = std::move(dereference);
+            }
         }
         if (e.instance_call) {
             auto call = std::make_shared<InstanceCall>();

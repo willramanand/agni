@@ -494,6 +494,11 @@ pub fn main(): i32 {
         }
     }
 
+    // The fresh graph contains only this package and shipped std. A cache hit
+    // must charge the package once, without charging its imported std again.
+    const size_t package_positions = fresh.alias_result_positions - fresh.std_result_positions;
+    require(package_positions != 0 && fresh.std_result_positions != 0,
+            "expected nonzero package and std result budgets");
     const auto bytes = serialize_package_snapshot(secret, ctx, pkg_id, pkg_canon, pkg_surface, deps,
                                                   fresh);
     require(bytes.has_value(), "serialize_package_snapshot failed");
@@ -549,9 +554,15 @@ pub fn main(): i32 {
               false}},
         };
         const int64_t future_ns = std_snapshot_now_ns() + 10LL * 1000LL * 1000LL * 1000LL;
+        const size_t prior_positions = base.alias_result_positions;
+        const size_t prior_std = base.std_result_positions;
         require(hydrate_package_snapshot_units(*parsed, pkg_canon, base, live_up_ok, true, future_ns),
                 "hydrate_package_snapshot_units failed on valid unconsumed upstream change");
 
+        require(base.std_result_positions == prior_std,
+                "hydrating a package charged its results to the std snapshot");
+        require(base.alias_result_positions == prior_positions + package_positions,
+                "hydrating a package changed the total result budget");
         const SnapSummary actual = extract_package_summary(base, pkg_id);
         assert_summary_eq(expected, actual);
 
@@ -1700,7 +1711,20 @@ class L49PackageSnapshotTests(unittest.TestCase):
             dep_lib.write_text(
                 "module lib;\n"
                 "import std::collection::ArrayList;\n"
-                "import std::string::String;\n\n"
+                "import std::string::String;\n"
+                "import std::collection::SmallList;\n"
+                "import std::reflect::TypeId;\n\n"
+                "pub struct Scope { resolving: SmallList<TypeId, 8>; }\n"
+                "drop fn Scope(self: &mut Scope) {}\n"
+                "pub fn create(): Scope {\n"
+                "    return Scope { resolving: SmallList<TypeId, 8>.new() };\n"
+                "}\n"
+                "pub fn trim<T>(x: T): usize {\n"
+                "    var line = ArrayList<u8>.new();\n"
+                "    line.push(7);\n"
+                "    line.truncate(line.len() - 1);\n"
+                "    return line.len();\n"
+                "}\n"
                 "pub struct Handle<linear R> {\n"
                 "    value: R;\n"
                 "}\n\n"
@@ -1750,7 +1774,8 @@ class L49PackageSnapshotTests(unittest.TestCase):
             for p in (dep_lib, app_main):
                 os.utime(p, ns=(old_ns, old_ns))
 
-            def run_cmd(subcmd: str, step: str) -> dict:
+            def run_cmd(subcmd: str, step: str, cache: Path = cache_dir,
+                        std_cache: Path | None = None) -> dict:
                 tim_path = ws / f"timings_{subcmd}_{step}.json"
                 res = subprocess.run(
                     [
@@ -1760,11 +1785,13 @@ class L49PackageSnapshotTests(unittest.TestCase):
                         str(app_dir / "agni.toml"),
                         "--offline",
                         "--cache-dir",
-                        str(cache_dir),
+                        str(cache),
                         "--timings",
                         str(tim_path),
                     ],
-                    env=env,
+                    env=env if std_cache is None else {
+                        **env, "AGNI_STD_CACHE": str(std_cache), "AGNI_STD_SNAPSHOT": "on",
+                    },
                     capture_output=True,
                     text=True,
                     timeout=120,
@@ -1787,6 +1814,10 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 "    return (dep::make_handle<T>(move v)).join();\n"
                 "}\n\n"
                 "fn main(): i32 {\n"
+                # Hydrated generics must retain the two-phase method receiver and
+                # the concrete destructor of a field with a const generic argument.
+                "    if (dep::trim(1) != 0) { return 1; }\n"
+                "    let scope = dep::create();\n"
                 "    let (a, b) = dep::bounds();\n"
                 "    let (xs, k) = dep::pair_list();\n"
                 "    discard move xs;\n"
@@ -1801,21 +1832,49 @@ class L49PackageSnapshotTests(unittest.TestCase):
             b1 = run_cmd("build", "warm_build")
             self.assertEqual(b1["pkg_snapshot_hits"], 1, b1)
             self.assertGreaterEqual(b1["pkg_snapshot_hydrated_modules"], 1, b1)
-            run_exe = subprocess.run(
-                [
-                    str(agni),
-                    "run",
-                    "--manifest-path",
-                    str(app_dir / "agni.toml"),
-                    "--offline",
-                    "--cache-dir",
-                    str(cache_dir),
-                ],
-                env=env,
-                capture_output=True,
-                timeout=30,
-            )
-            self.assertEqual(run_exe.returncode, 42)
+
+            def run_app(cache: Path) -> None:
+                run_exe = subprocess.run(
+                    [
+                        str(agni),
+                        "run",
+                        "--manifest-path",
+                        str(app_dir / "agni.toml"),
+                        "--offline",
+                        "--cache-dir",
+                        str(cache),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(run_exe.returncode, 42, run_exe.stderr)
+
+            run_app(cache_dir)
+
+            # Write a fresh package snapshot while std is hydrated, then consume
+            # that package without the std snapshot. The drop-only app reaches
+            # lowering even if the full app fails earlier on tuple identity.
+            std_cache = ws / "std"
+            run_cmd("check", "seed_std", ws / "seed", std_cache)
+            for case, text in (
+                ("tuples", app_main.read_text(encoding="utf-8")),
+                ("drop", "module main;\nimport dep;\n"
+                         "fn main(): i32 { let scope = dep::create(); return 42; }\n"),
+            ):
+                with self.subTest(case=case):
+                    app_main.write_text(text, encoding="utf-8")
+                    cache = ws / case
+                    checked = run_cmd("check", case, cache, std_cache)
+                    self.assertEqual(checked["std_snapshot_hit"], 1, checked)
+                    self.assertEqual(checked["pkg_snapshot_misses"], 1, checked)
+                    self.assertEqual(checked["pkg_snapshot_hits"], 0, checked)
+                    self.assertGreaterEqual(checked["pkg_snapshot_hydrated_modules"], 1, checked)
+                    built = run_cmd("build", case, cache)
+                    self.assertEqual(built["std_snapshot_hit"], 0, built)
+                    self.assertEqual(built["pkg_snapshot_hits"], 1, built)
+                    self.assertGreaterEqual(built["pkg_snapshot_hydrated_modules"], 1, built)
+                    run_app(cache)
 
     def test_pkg_snapshot_excludes_std_ordered_map_and_preserves_pkg_conformance_homes(self) -> None:
         agni = BUILD_DIR / f"agni{EXE}"

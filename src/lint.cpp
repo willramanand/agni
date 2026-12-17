@@ -4,6 +4,7 @@
 // W0922 (D1105): unused explicit `import`.
 // W0923-W0929: bad-practice and receiver-view lints suppressed by intentionality comments/docs.
 
+#include "borrow_results.hpp"
 #include "capability_graph.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
@@ -916,6 +917,8 @@ struct Linter {
     std::unordered_set<int> used_symbols;
     Span current_fn_span = {};
     bool check_safety = false;
+    Function* generic_function = nullptr;
+    std::optional<borrow_results::Storage> result_storage = {};
 
     bool is_inactive(Span s) const {
         if (s.start >= s.end || merged_inactive.empty()) {
@@ -1212,7 +1215,16 @@ struct Linter {
             return;
         }
         const Type& type = st.expr->type;
-        if (type.name.empty() || type.contains_result() || type.contains_linear()) {
+        if (type.name.empty() || type.contains_linear()) {
+            return;
+        }
+        // Deleting discard can impose a result-free requirement on callers.
+        // Query the same storage as borrowing, including associated types, without
+        // publishing any obligations. Phantom arguments carry no such duty.
+        if (generic_function && !result_storage) {
+            result_storage.emplace(program, *generic_function, true, [](uint64_t) {});
+        }
+        if (result_storage ? result_storage->may_store_result(type) : type.contains_result()) {
             return;
         }
         // Explicit early destruction (`discard move x`) and borrow/view termination
@@ -1509,7 +1521,7 @@ struct Linter {
              f.receiver_view_span, narrowed);
     }
 
-    void check_function(const Function& f) {
+    void check_function(Function& f) {
         if (f.instance || f.poisoned || f.partial_body) {
             return;
         }
@@ -1547,7 +1559,10 @@ struct Linter {
                 emit("W0924", "unused parameter `" + p.name + "`", id_span, std::move(fix));
             }
         }
+        generic_function = f.generics.empty() ? nullptr : &f;
         stmt(f.body.get());
+        result_storage.reset();
+        generic_function = nullptr;
     }
 };
 
@@ -3004,7 +3019,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         const std::vector<Span> merged_inactive = merge_inactive_spans(unit->inactive_spans);
         Linter linter{program, *unit->source, index, conformance_fns, merged_inactive, out, {},
                       {},      check_safety};
-        for (const auto& f : unit->module.functions) {
+        for (auto& f : unit->module.functions) {
             linter.check_function(f);
         }
         for (const auto& c : unit->module.constants) {

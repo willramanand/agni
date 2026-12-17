@@ -340,7 +340,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         proj = self.root / "axes"
         cache_dir = proj / ".agni"
         iver_dir = self.root / "axes_iver"
-        exe = self.root / f"axes{EXE}"
+        exe = self.root / f"axes_bin{EXE}"
         rep = self.root / "rep.json"
 
         def reset_baseline() -> dict:
@@ -490,7 +490,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         proj = self.root / "tamper"
         cache_dir = proj / ".agni"
         iver_dir = self.root / "tamper_iver"
-        exe = self.root / f"tamper{EXE}"
+        exe = self.root / f"tamper_bin{EXE}"
         rep = self.root / "rep.json"
 
         write_tree(proj, self._rich_files())
@@ -540,7 +540,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         proj = self.root / "bypass"
         cache_dir = proj / ".agni"
         iver_dir = self.root / "bypass_iver"
-        exe = self.root / f"bypass{EXE}"
+        exe = self.root / f"bypass_bin{EXE}"
         rep = self.root / "rep.json"
 
         write_tree(proj, self._rich_files())
@@ -586,7 +586,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         proj = self.root / "nom_fault"
         cache_dir = proj / ".agni"
         iver_dir = self.root / "nom_fault_iver"
-        exe = self.root / f"nom_fault{EXE}"
+        exe = self.root / f"nom_fault_bin{EXE}"
 
         def write_proj(*, bad_item: bool = False, nonce: int = 0) -> None:
             extra_fld = "    pub pad: NonCopy;\n" if bad_item else ""
@@ -677,7 +677,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         proj = self.root / "verify_parity"
         cache_dir = proj / ".agni"
         iver_dir = self.root / "verify_parity_iver"
-        exe = self.root / f"verify_parity{EXE}"
+        exe = self.root / f"verify_parity_bin{EXE}"
         rep = self.root / "verify_rep.json"
 
         write_tree(proj, self._rich_files())
@@ -720,7 +720,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         cache_dir = proj / ".agni"
         pmem_dir = self.root / "pmem"
         iver_dir = self.root / "iver"
-        exe = self.root / f"default_memo{EXE}"
+        exe = self.root / f"default_memo_bin{EXE}"
         t0 = self.root / "dm0.json"
         t1 = self.root / "dm1.json"
         t2 = self.root / "dm2.json"

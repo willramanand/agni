@@ -161,6 +161,9 @@ class Storage {
             }
         }
     }
+    bool may_store_result(const Type& type) const {
+        return type.contains_result() || !slots(type).empty();
+    }
     template <typename Visit> void each(const Type& type, Visit visit) const {
         for (size_t i : slots(type)) {
             visit(declarations[i]);
@@ -216,9 +219,7 @@ class Body : private Storage {
     bool tracks(const Type& type) const {
         return type.contains_obligation() || !slots(type).empty();
     }
-    bool may_store_result(const Type& type) const {
-        return type.contains_result() || !slots(type).empty();
-    }
+    using Storage::may_store_result;
     // Arrays cannot contain a result even if their owner is later moved
     // or discarded. Check open layouts where the concrete rule is opaque.
     void storage(const Type& type) {

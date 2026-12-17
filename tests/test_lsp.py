@@ -2320,7 +2320,7 @@ class LspTests(unittest.TestCase):
         # the stream is cancelled and counted. Hold main's probes too so a fast prewarm
         # cannot finish before the first request for geometry.agni can cancel it.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500',
+                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500',
                                                 'CRUX_INTERNAL_PROBE_STALL':'main.agni:1500'})
         kept=self.prewarm_kept(client,0,'main.agni never prewarmed')['prewarms_kept']
         lib=self.root/'shapes'/'geometry.agni'
@@ -2359,7 +2359,7 @@ class LspTests(unittest.TestCase):
         # make_room set after cancelling a background build -> the build restarted early and
         # was cancelled again. Now the change only pushes the start later.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500'})
+                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'})
         lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
@@ -4075,7 +4075,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         util=self.write('util.agni',util_text)
         text='module main;\nimport util;\n\nfn main(): i32 {\n    return util::value() + util::value();\n}\n'
         path=self.write('main.agni',text)
-        client=self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.agni:1500'},
+        client=self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'},
                            folders=[self.root],options={'crux':{'testing':True}})
         client.open(util,util_text)
         client.diagnostics(util)

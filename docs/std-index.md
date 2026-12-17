@@ -4816,7 +4816,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Mat4.from_translation` | fn | `pub fn Mat4.from_translation(t: Vec3): Mat4` | A translation by `t`. |
 | `Mat4.from_scale` | fn | `pub fn Mat4.from_scale(s: Vec3): Mat4` | A non-uniform scale by `s`. |
 | `Mat4.from_quat` | fn | `pub fn Mat4.from_quat(q: Quat): Mat4` | The rotation of the unit quaternion `q`. |
-| `Mat4.from_scale_rotation_translation` | fn | `pub fn Mat4.from_scale_rotation_translation(scale: Vec3, rotation: Quat, translation: Vec3): Mat4` | Scale, then rotate, then translate (glam `from_scale_rotation_translation`). |
+| `Mat4.from_scale_rotation_translation` | fn | `pub fn Mat4.from_scale_rotation_translation(scale: Vec3, rotation: Quat, translation: Vec3 ): Mat4` | Scale, then rotate, then translate (glam `from_scale_rotation_translation`). |
 | `Mat4.look_to_rh` | fn | `pub fn Mat4.look_to_rh(eye: Vec3, dir: Vec3, up: Vec3): Mat4` | A right-handed view matrix looking from `eye` along `dir` with `up` (glam `look_to_rh`). |
 | `Mat4.look_at_rh` | fn | `pub fn Mat4.look_at_rh(eye: Vec3, center: Vec3, up: Vec3): Mat4` | A right-handed view matrix looking from `eye` at `center` with `up` (glam `look_at_rh`). |
 | `Mat4.perspective_rh` | fn | `pub fn Mat4.perspective_rh(fov_y: f32, aspect: f32, z_near: f32, z_far: f32): Mat4` | A right-handed perspective projection, depth 0..1 (glam `perspective_rh`): vertical field of view `fov_y` radians, `aspect` = width / height, near / far planes `z_near` / `z_far` > 0. |

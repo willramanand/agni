@@ -1253,9 +1253,7 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
     std::unordered_map<size_t, std::string> provider_ctx_memo;
     for (const auto& entry_name : callees) {
         field(hasher, entry_name);
-        const bool loop_hot = !entry_name.empty() && entry_name.front() == '*';
-        const std::string_view name =
-            loop_hot ? std::string_view(entry_name).substr(1) : std::string_view(entry_name);
+        const auto [name, loop_hot] = decode_cross_unit_callee(entry_name);
         const auto found = cgus.functions.find(name);
         const auto unit = found == cgus.functions.end() ? cgus.function_units.end()
                                                         : cgus.function_units.find(found->second);

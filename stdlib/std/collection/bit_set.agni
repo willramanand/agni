@@ -171,9 +171,9 @@ pub fn BitSet.remove(self: &mut Self, bit: usize): bool {
 /// Sets `bit` to `value` (only grows if `value` is `true` and out of range).
 pub fn BitSet.try_set(self: &mut Self, bit: usize, value: bool) fails AllocError {
     if (value) {
-        discard try self.try_insert(bit);
+        try self.try_insert(bit);
     } else {
-        discard self.remove(bit);
+        self.remove(bit);
     }
     return ok();
 }
@@ -181,9 +181,9 @@ pub fn BitSet.try_set(self: &mut Self, bit: usize, value: bool) fails AllocError
 /// `try_set`; stops the program on allocation failure (D830).
 pub fn BitSet.set(self: &mut Self, bit: usize, value: bool) {
     if (value) {
-        discard self.insert(bit);
+        self.insert(bit);
     } else {
-        discard self.remove(bit);
+        self.remove(bit);
     }
 }
 

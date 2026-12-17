@@ -806,14 +806,14 @@ pub fn WireRowRef.is_null(self: &Self, idx: usize): bool {
 /// Text of TEXT column `idx`, no copy.
 /// @fails SqlError on NULL, a non-text cell, or a bad index.
 pub fn WireRowRef.text(self: &Self, idx: usize): StringView fails SqlError {
-    discard try self.cell_kind(idx, COL_TEXT);
+    try self.cell_kind(idx, COL_TEXT);
     return self.rd.col_text(idx);
 }
 
 /// Bytes of BLOB column `idx`, no copy.
 /// @fails SqlError on NULL, a non-blob cell, or a bad index.
 pub fn WireRowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError {
-    discard try self.cell_kind(idx, COL_BLOB);
+    try self.cell_kind(idx, COL_BLOB);
     return ok(self.rd.col_blob(idx));
 }
 

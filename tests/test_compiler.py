@@ -133,7 +133,8 @@ RUN = Path(tempfile.mkdtemp(prefix="run-",dir=WORK))
 # Keep cache inspection local to this suite; previous runs must not affect its cost or observations.
 WORK = RUN
 # Standalone cache selection follows the invoked binary, including CTest's legacy alias.
-COMPILER_CACHE = WORK / (".crux" if COMPILER.stem.lower() == "cruxc" else ".agni") / "compiler/cache"
+COMPILER_DIR = ".crux" if COMPILER.stem.lower().startswith("crux") else ".agni"
+COMPILER_CACHE = WORK / COMPILER_DIR / "compiler/cache"
 sys.argv[1:] = sys.argv[3:]
 
 def adapt_legacy_source(text):
@@ -752,7 +753,7 @@ class CompilerTests(unittest.TestCase):
             ("fn main(){let x:own Item?=new Item{value:1};if let a=x{}}", "E0205", "error"),
             ("struct Wrap{item:own Item;} fn main(){let p:Wrap={item:new Item{value:1}};let copy=p;}", "E0205", "error"),
             ("struct Wrap{item:own Item;} fn main(){let p=new Wrap{item:new Item{value:1}};let item=move p.item;}", "E0901", "unsupported"),
-            ("struct Wrap{item:own Item;} fn main(){let item=(Wrap{item:new Item{value:1}}).item;}", "E0902", "unsupported"),
+            ("struct Wrap{item:own Item;} fn main(){let item=(Wrap{item:new Item{value:1}}).item;}", "E0205", "error"),
             ("fn main(){let r=&(new Item{value:1}).value;let x=*r;}", "E0902", "unsupported"),
             ("fn main(){var x=new Item{value:1};x=move x;}", "E0205", "error"),
             ("fn main(){let x=new Item{value:1};let a=&mut *x;}", "E0104", "error"),
@@ -954,7 +955,8 @@ class CompilerTests(unittest.TestCase):
             ("ref struct G { p: &Item; } drop fn G(self: &mut G) {} "
              "fn f(x: own Item): own Item { let g = G { p: &*x }; return x; }", "E0202"),
             ("linear struct T { v: i32; } fn f(x: T, y: T): T { return x; }", "E0208"),
-            ("fn inspect(i: &Item) {} fn f(p: Pair): own Item { defer inspect(&*p.a); return p.a; }", "E0202"),
+            ("fn inspect(i: &Item) {} fn f(p: Pair): own Item { let r = &*p.a; defer inspect(r); return p.a; }", "E0202"),
+            ("fn inspect(i: &Item) {} fn f(p: Pair): own Item { defer inspect(&*p.a); return p.a; }", "E0201"),
             ("fn f(x: own Item): own Item { defer take(move x); return x; }", "E0201"),
             ("fn f(x: own Item): Pair { return { a: x, b: new Item { value: 0 } }; }", "E0205"),
             ("fn f(x: own Item) { discard x; }", "E0205"),
@@ -1282,32 +1284,32 @@ class CompilerTests(unittest.TestCase):
         prefix = ("module main;\n"
                   "struct Buf { n: i32; other: i32; }\n"
                   "fn Buf.push(self: &mut Buf, v: i32) { self.n += v; }\n")
-        register = "fn main() { var b = Buf { n: 1, other: 0 }; defer b.flush(); "
-        for receiver, body, kind, note in (
-            ("&mut", "let v = self.n;", "shared",
-             "defer captures an `&mut` receiver here. The method only reads this field, "
-             "so its shared loan lasts until the block exits"),
-            ("&", "let v = self.n;", "shared", "defer holds this shared receiver loan until the block exits"),
-            ("&mut", "self.n = 0;", "exclusive", "defer holds this exclusive receiver loan until the block exits"),
+        start = "fn main() { var b = Buf { n: 1, other: 0 }; "
+        for receiver, body, kind in (
+            ("&mut", "let v = self.n;", "exclusive"),
+            ("&", "let v = self.n;", "shared"),
+            ("&mut", "self.n = 0;", "exclusive"),
         ):
             with self.subTest(receiver=receiver, body=body):
-                head = prefix + f"fn Buf.flush(self: {receiver} Buf) {{ {body} }}\n" + register
-                text = head + "b.push(4); }"
+                head = prefix + f"fn Buf.flush(self: {receiver} Buf) {{ {body} }}\n" + start
+                # L7.7 evaluates the receiver at block exit. An explicit reference, on
+                # the other hand, is already live and the deferred use keeps it live.
+                self.accept(head + "defer b.flush(); b.push(4); let v = b.n; b.other = 3; }")
+                loan = f"{receiver} b"
+                text = head + f"let r = {loan}; defer r.flush(); b.push(4); }}"
                 diagnostic, = self.reject(text, "E0202")["diagnostics"]
                 primary = diagnostic["primary_span"]
                 self.assertEqual(text[primary["start_byte"]:primary["end_byte"]], "b.push(4)")
                 related, = diagnostic["related"]
                 span = related["span"]
-                self.assertEqual(text[span["start_byte"]:span["end_byte"]], "b.flush()")
-                self.assertEqual(related["message"], note)
+                self.assertEqual(text[span["start_byte"]:span["end_byte"]], loan)
+                self.assertEqual(related["message"], f"{kind} loan taken here")
                 self.assertEqual(diagnostic["message"],
                                  f"access conflicts with {kind} loan at {span['start_line']}:{span['start_column']}")
-                read = "let v = b.n;" if kind == "shared" else ""
-                self.accept(head + read + " b.other = 3; }")
 
-        # A deferred free function borrows its first argument without a receiver view.
-        text = "module main; fn inspect(v: &i32) {} fn main() { var n = 1; defer inspect(&n); n = 2; }"
-        diagnostic, = self.reject(text, "E0202")["diagnostics"]
+        head = "module main; fn inspect(v: &i32) {} fn main() { var n = 1; "
+        self.accept(head + "defer inspect(&n); n = 2; }")
+        diagnostic, = self.reject(head + "let r = &n; defer inspect(r); n = 2; }", "E0202")["diagnostics"]
         self.assertEqual(diagnostic["related"][0]["message"], "shared loan taken here")
 
     def test_destructor_modules_and_effect_metadata(self):
@@ -1476,7 +1478,7 @@ class CompilerTests(unittest.TestCase):
 
     def test_enum_modules_and_interface(self):
         source=self.module_fixture({
-            "main.agni":'module app; import data as d; fn main():i32{let e=d::make();return match e{.number{value}=>value,_=>0,};}',
+            "main.agni":'module app; import data as d; fn main():i32{let e=d::make();return match move e{.number{value}=>value,_=>0,};}',
             "data.agni":"module data; pub enum Event{none,number{pub value:i32},} pub fn make():Event{return .number{value:42};}",
         })
         executable=source.parent/("enum.exe" if os.name=="nt" else "enum")
@@ -1498,7 +1500,7 @@ class CompilerTests(unittest.TestCase):
         dependency.write_text(dependency.read_text().replace("pub value:i32","value:i32"))
         result=self.invoke("check",source,"--format","json")
         self.assertEqual(self.envelope(result)["diagnostics"][0]["code"],"E0111")
-        source.write_text('module app; import data as d; fn main():i32{let e:d::Event=d::Event.none;return match e{.none=>42,_=>0,};}')
+        source.write_text('module app; import data as d; fn main():i32{let e:d::Event=d::Event.none;return match move e{.none=>42,_=>0,};}')
         self.assertEqual(self.invoke("check",source,"--format","json").returncode,0)
         dependency.write_text(dependency.read_text().replace("pub enum Event","enum Event"))
         result=self.invoke("check",source,"--format","json")
@@ -1764,7 +1766,7 @@ class CompilerTests(unittest.TestCase):
 
     def test_result_borrow_modules_and_contracts(self):
         source = self.module_fixture({
-            "main.agni": "module main;import api;fn main():i32{let a=40;var b=1;let r=api::choose(&a,&b);b=2;return match r{ok(n)=>*n+b,err(_)=>0,};}",
+            "main.agni": "module main;import api;fn main():i32{let a=40;var b=1;let r=api::choose(&a,&b);b=2;return match move r{ok(n)=>*n+b,err(_)=>0,};}",
             "api.agni": "module api;pub enum Error{bad,}pub fn choose(a:&i32,b:&i32):&i32 fails Error from a{return ok(a);}",
         })
         output = source.parent / ("borrowed-result.exe" if os.name == "nt" else "borrowed-result")
@@ -1829,10 +1831,14 @@ class CompilerTests(unittest.TestCase):
 
     def test_try_partial_initialization_cleanup(self):
         prefix="enum E{bad,} struct Item{} struct Marker{} fn fail():i32 fails E{return err(.bad);} "
+        # A try inside the deferred expression itself may not exit the defer.
+        self.reject("module resources; " + prefix +
+                    "fn consume(item:own Item,n:i32){} fn work() fails E {"
+                    "defer consume(new Item{},try fail());return ok();} fn main() {}", "E0303")
         programs=[
             ("struct Outer{first:own Item;second:own Item;n:i32;} drop fn Outer(self:&mut Outer){new Marker{};} fn work():Outer fails E{let prior=new Item{};let value:Outer={second:new Item{},first:new Item{},n:try fail()};return ok(move value);} fn main():i32{return match work(){ok(value)=>0,err(e)=>42,};}",[3,2,1],[]),
             ("fn consume(item:own Item,n:i32){new Marker{};} fn work() fails E{consume(new Item{},try fail());return ok();} fn main():i32{return match work(){ok()=>0,err(e)=>42,};}",[1],[]),
-            ("fn consume(item:own Item,n:i32){new Marker{};} fn work() fails E{defer consume(new Item{},try fail());return ok();} fn main():i32{return match work(){ok()=>0,err(e)=>42,};}",[1],[]),
+            ("fn consume(item:own Item,n:i32){new Marker{};} fn work() fails E{let item=new Item{};let n=try fail();defer consume(move item,n);return ok();} fn main():i32{return match work(){ok()=>0,err(e)=>42,};}",[1],[]),
             ("fn marker(){new Marker{};} fn work() fails E{let first=new Item{};defer marker();let second=new Item{};let n=try fail();return ok();} fn main():i32{return match work(){ok()=>0,err(e)=>42,};}",[2,3,1],[]),
             ("fn marker(){new Marker{};} fn read(i:i32):i32 fails E{if(i==0){return ok(i);}return err(.bad);} fn work() fails E{for(var i=0;i<3;i+=1){let item=new Item{};defer marker();let n=try read(i);}return ok();} fn main():i32{return match work(){ok()=>0,err(e)=>42,};}",[2,1,4,3],[]),
         ]
@@ -2438,8 +2444,10 @@ fn read(): i32 fails i32 { return ok(42); }
             "fn work():i32 fails E{let r=read();let n=try read();discard r;return ok(n);} fn main(){}",
             "fn main(){for(var i=0;i<2;i+=1){let r=read();}}",
             "fn take(r:Result<i32,E>,n:i32){discard r;} fn work() fails E{take(read(),try read());return ok();} fn main(){}",
-            "fn take(r:Result<i32,E>,n:i32){discard r;} fn work() fails E{defer take(read(),try read());return ok();} fn main(){}",
+            "fn take(r:Result<i32,E>,n:i32){discard r;} fn work() fails E{defer {let pending=read();}return ok();} fn main(){}",
         ]
+        self.reject(prefix+"fn take(r:Result<i32,E>,n:i32){discard r;} "
+                    "fn work() fails E{defer take(read(),try read());return ok();} fn main(){}", "E0303")
         for body in cases:
             with self.subTest(body=body):self.reject(prefix+body,"E0301")
 
@@ -2462,6 +2470,14 @@ fn read(): i32 fails i32 { return ok(42); }
             with self.subTest(body=body):self.reject("module result_types; "+body,code,status)
 
     def test_v10_move_dependencies_across_match_and_try(self):
+        # Materializing a temporary for a field read must not erase a move
+        # into its initializer. A different owner and a pre-existing hole are OK.
+        prefix = ("module projected; struct Item{} struct Wrap{n:i32;} "
+                  "fn take(x:own Item):Wrap{return {n:42};} "
+                  "fn make(n:i32):own Item{return new Item{};} ")
+        self.accept(prefix+"fn main(){var x=new Item{};let y=move x;x=make(take(move y).n);}")
+        self.reject(prefix+"fn wrap(n:i32):i32[1]{return [n];} "
+                    "fn main(){var x=new Item{};x=make(wrap(take(move x).n)[0]);}", "E0205")
         self.reject("module move_match; struct Item{} enum E{value{item:own Item},} fn main(){var e=E.value{item:new Item{}};e=match move e{.value{item}=>E.value{item:move item},};}","E0205")
         self.reject("module move_try; struct Item{} enum E{bad,} fn take(x:own Item):own Item fails E{return ok(move x);} fn work() fails E{var x=new Item{};x=try take(move x);return ok();} fn main(){}","E0205")
         self.reject("module move_member; struct Item{} struct Wrapper{n:i32;} fn take(x:own Item):Wrapper{return {n:42};} fn make(n:i32):own Item{return new Item{};} fn main(){var x=new Item{};x=make(take(move x).n);}","E0205")
@@ -3160,7 +3176,7 @@ fn main(): i32 {
             ("fn pick(p:&Result<i32,E>):&Result<i32,E> from p{return move p;} fn main():i32{"
              "let r:Result<i32,E>=ok(42);let n=match pick(&r){ok(n)=>*n,err(_)=>0,};discard r;return n;}", "E0902"),
             ("fn set(out:&mut Result<i32,E>){*out=ok(1);} fn main(){var r:Result<i32,E>=ok(1);discard r;"
-             "defer set(&mut r);}", "E0902"),
+             "defer set(&mut r);}", "E0301"),
         ]
         for body, code in cases:
             with self.subTest(body=body):
@@ -3169,7 +3185,7 @@ fn main(): i32 {
                 self.assertEqual([d["code"] for d in data["diagnostics"]], [code], data)
                 if code == "E0902":
                     self.assertRegex(data["diagnostics"][0]["message"],
-                                     "could not be identified|deferred call cannot take", data)
+                                     "could not be identified", data)
         # The same reads are accepted once the owner handles its result.
         for body in (
             "fn pick(p:&Result<i32,E>):&Result<i32,E> from p{return move p;} fn main():i32{"
@@ -3212,17 +3228,21 @@ fn main(): i32 {
             ("struct Pending{item:own Item;r:Result<i32,E>?;n:i32;} fn work() fails E{let p=Pending{item:new Item{},r:null,n:try fail()};discard move p;return ok();}",[]),
             ("fn work() fails E{let p=Pack{held:new Item{},r:null};let n=try fail();return ok();}",["Pack"]),
             ("fn take(p:Pack,n:i32){discard move p;} fn work() fails E{take(Pack{held:new Item{},r:null},try fail());return ok();}",["Pack"]),
-            ("fn take(p:Pack,n:i32){discard move p;} fn work() fails E{defer take(Pack{held:new Item{},r:null},try fail());return ok();}",["Pack"]),
+            ("fn take(p:Pack,n:i32){discard move p;} fn work() fails E{let p=Pack{held:new Item{},r:null};defer take(move p,1);let n=try fail();return ok();}",["Pack"]),
         ]
         ending="fn main():i32{return match work(){ok()=>0,err(_)=>42,};}"
         for mode in ("debug","release"):
             for body,drops in cases:
                 with self.subTest(body=body,mode=mode):self.resources(prefix+body+ending,frees=[1],drops=drops,mode=mode)
+        # Lazy defer bodies cannot propagate an error while the scope is exiting.
+        self.reject("module lazy_defer; "+prefix+"fn take(p:Pack,n:i32){discard move p;} "
+                    "fn work() fails E{defer take(Pack{held:new Item{},r:null},try fail());return ok();}"
+                    "fn main(){}", "E0303")
         self.reject("module unfinished_result_field; enum E{bad,} struct P{r:Result<i32,E>;n:i32;} fn read():i32 fails E{return err(.bad);} fn f() fails E{let p=P{r:read(),n:try read()};discard p;return ok();} fn main(){}","E0301")
 
     def test_result_aggregate_modules(self):
         source=self.module_fixture({
-            "main.agni":'module app; import data as d; fn main():i32{let b=d::make();return match b.r{ok(n)=>n,err(_)=>0,};}',
+            "main.agni":'module app; import data as d; fn main():i32{let b=d::make();return match move b.r{ok(n)=>n,err(_)=>0,};}',
             "data.agni":"module data; pub enum E{bad,} pub struct Holder{pub r:Result<i32,E>;} pub fn make():Holder{return {r:ok(42)};}",
         })
         output=source.parent/("aggregate.exe" if os.name=="nt" else "aggregate")
@@ -3493,6 +3513,15 @@ fn main(): i32 {
                     imports, _decision = self.SUPERSEDED_SEED_REJECTS[case["id"]]
                     header, rest = text.split("\n", 1)
                     self.accept(header + "\n" + imports + rest)
+                    passed.append({"id": case["id"], "status": "superseded"})
+                    continue
+                # L7.7 superseded this advertised seed. Only an already live
+                # reference used by the deferred call keeps the loan open.
+                if case["id"] == "defer_retains_borrow":
+                    self.assertIn(case["id"], supported)
+                    self.assertEqual(case["expected"], {"status": "compile_error", "diagnostic_code": "E0202"})
+                    self.accept(text)
+                    self.reject(text.replace("defer inspect(&value);", "let r = &value; defer inspect(r);"), "E0202")
                     passed.append({"id": case["id"], "status": "superseded"})
                     continue
                 if case["id"] not in supported:
@@ -3917,7 +3946,11 @@ fn main(): i32 {
             data = json.loads(timing.read_text())
             self.assertEqual(data["schema_version"], "0.2")
             self.assertIn("cgu_codegen", data["milliseconds"])
-            counters[jobs] = data["counters"]
+            counters[jobs] = data["counters"].copy()
+            # The parallel checker schedules one task per module in this fixture.
+            # Serial checking bypasses that queue. All work counts must still match.
+            tasks = counters[jobs].pop("parallel_body_tasks")
+            self.assertEqual(tasks, 0 if jobs == "1" else len(self.PARALLEL_MODULES))
             objects = sorted((source.parent / ("cache-j" + jobs) / "objects").glob("*.o"))
             self.assertEqual(len(objects), 8)
             digests[jobs] = {**{p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in objects},
@@ -4134,7 +4167,8 @@ fn main(): i32 {
             ("struct A{x:Missing;} fn main(){}","E0100"),
             ("fn helper():Missing{} fn main(){}","E0100"),
             ("fn helper(x:void){} fn main(){}","E0102"),
-            ("struct A{x:i32;} fn make():A{return {x:1};} fn main(){make().x=3;}","E0106"),
+            ("struct A{x:i32;} fn make():A{return {x:1};} fn main(){make().x=3;}","E0104"),
+            ("struct A{x:i32;} fn make():A{return {x:1};} fn main(){make()=A{x:3};}","E0106"),
             ("struct A{x:i32;} fn main(){var a=A{x:1}; let b=a as i32;}","E0102"),
         ]
         for body,code in cases:
@@ -4217,7 +4251,7 @@ fn main(): i32 {
 
     def test_struct_modules_and_privacy(self):
         dependency="module data; pub struct Value{pub n:i32; secret:i32;} pub fn make(n:i32):Value{return {n:n,secret:20};} pub fn sum(v:Value):i32{return v.n+v.secret;} struct Hidden{x:i32;}"
-        source=self.module_fixture({"main.agni":'module app; import data as d; fn main():i32{var v:d::Value=d::make(20); v.n+=2; return d::sum(v);}',"data.agni":dependency})
+        source=self.module_fixture({"main.agni":'module app; import data as d; fn main():i32{var v:d::Value=d::make(20); v.n+=2; return d::sum(move v);}',"data.agni":dependency})
         for mode in ([],["--release"]):
             executable=source.parent/("values.exe" if os.name=="nt" else "values")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
@@ -4337,7 +4371,7 @@ fn main(): i32 {
             with self.subTest(body=body): self.reject('module tests::bad_optional; '+body,code)
 
     def test_optional_modules(self):
-        source=self.module_fixture({"main.agni":'module app; import data; fn main():i32{let value:data::Value?=data::make(true);if let v=value{return v.n;}return 1;}',"data.agni":"module data;pub struct Value{pub n:i32;} pub fn make(flag:bool):Value?{if(flag){return {n:42};}return null;}"})
+        source=self.module_fixture({"main.agni":'module app; import data; fn main():i32{let value:data::Value?=data::make(true);if let v=move value{return v.n;}return 1;}',"data.agni":"module data;pub struct Value{pub n:i32;} pub fn make(flag:bool):Value?{if(flag){return {n:42};}return null;}"})
         for mode in ([],["--release"]):
             executable=source.parent/("optional.exe" if os.name=="nt" else "optional")
             result=self.invoke("build",source,"-o",executable,"--format","json",*mode)
@@ -5604,19 +5638,29 @@ fn main(): i32 {
         text = ("module main; import std::thread; import std::cell::Cell; "
                 "fn main():i32{let c=Cell<i32>.new(1);"
                 "let h=thread::start(fn [move c]():i32{return c.get();});return (move h).join();}")
+        # A Cell can move between threads when its contents can. A raw pointer cannot.
+        self.accept(text)
+        self.accept(text.replace("let h=", "let n=c.get();let h=").replace("[move c]", "[move n]")
+                    .replace("return c.get()", "return n"))
+        text = ("module main; import std::thread; import std::cell::Cell; "
+                "fn launch(c:Cell<u8*>):i32{"
+                "let h=thread::start(fn [move c]():i32{discard c.get();return 1;});"
+                "return (move h).join();} fn main(){}")
         source = self.fixture(text)
         d, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual(d["code"], "E0863")
         self.assertEqual(d["rule"], "marker.transfer-bound")
-        contract, capture, field = d["origin"]
-        self.assertEqual([o["role"] for o in d["origin"]], ["contract", "capture", "field"])
+        contract, capture, field, value = d["origin"]
+        self.assertEqual([o["role"] for o in d["origin"]], ["contract", "capture", "field", "field"])
         self.assertEqual(Path(contract["span"]["file"]).name, "thread.agni")
         self.assertEqual(Path(field["span"]["file"]).name, "cell.agni")
         self.assertIn("'inner'", field["message"])
+        self.assertEqual(Path(value["span"]["file"]).name, "core.agni")
+        self.assertIn("'value'", value["message"])
+        self.assertIn("u8*", value["message"])
         self.assertIn("'c'", capture["message"])
         self.assertEqual(capture["span"]["start_byte"], text.index("fn [move c]"))
         self.assertEqual(d["fixes"], [])
-        self.accept(text.replace("let h=", "let n=c.get();let h=").replace("[move c]", "[move n]")
-                    .replace("return c.get()", "return n"))
 
     def test_structured_marker_declarations(self):
         prefix = "struct A<T>{p:T*?;}\n/// Invariant.\n"
@@ -5766,7 +5810,16 @@ fn main(): i32 {
             d, = report["diagnostics"]
             self.assertEqual((d["kind"], d["rule"]), ("proven", rule))
             self.assertEqual(d["attempted"], dict(operation=operation, **({"place": place} if place else {})))
-            for key in ("code", "message", "severity", "primary_span", "fixes"):
+            # Schema 1.2 can offer a reviewed declaration repair. The 1.1
+            # projection above still carries no fix.
+            fixes = []
+            if rule in ("storage.borrowed-field", "storage.nested-ref-struct"):
+                start = text.encode().index(origins[0][1].encode())
+                edit = dict(file=str(source), original_sha256=hashlib.sha256(text.encode()).hexdigest(),
+                            start_byte=start, end_byte=start, replacement="ref ")
+                fixes = [dict(title="Add 'ref' to struct declaration", applicability="requires_review", edits=[edit])]
+            self.assertEqual(d["fixes"], fixes)
+            for key in ("code", "message", "severity", "primary_span"):
                 self.assertEqual(d[key], old[key])
             self.assertIn(note, d["notes"][0])
             self.assertEqual(d["related"], [dict(message=o["message"], span=o["span"]) for o in d["origin"]])
@@ -5775,11 +5828,25 @@ fn main(): i32 {
 
     def test_missing_import_repair(self):
         main = "fn main(){var xs=ArrayList<i32>.new();}"
+        # Layout queries resolve implicitly. A bare builtin cannot become a
+        # function value by importing it, even though a direct call can work.
+        self.accept("module main; fn main(){let n=size_of<i32>();}")
+        for body in ("fn main(){let f=size_of<i32>;}",
+                     "fn main(){let f=zeroed<i32>;}",
+                     "fn main(){let n=zeroed<i32>(1);}",
+                     "fn main(){let n=zeroed<i32,i32>();}",
+                     "fn read(x:zeroed){} fn main(){}",
+                     "import std::memory::zeroed as z; fn main(){let n=zeroed<i32>();}"):
+            with self.subTest(body=body):
+                source = self.fixture("module main; " + body)
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual(d["code"], "E0100")
+                self.assertEqual(d["fixes"], [])
         for header, body, path, at in [
             ("\ufeff// module ignored;\r\nmodule main; // \U0001f600\r\n", main, "collection::ArrayList", None),
             ("module main;\nimport std::time::{\n Duration,\n};\n", main, "collection::ArrayList", 12),
             ("module main; /* multiple\nlines */ ", main, "collection::ArrayList", 12),
-            ("module main; ", "fn main(){let n=size_of<i32>();}", "memory::size_of", 12),
+            ("module main; ", "fn main(){let n=zeroed<i32>();}", "memory::zeroed", 12),
             ("module main;\n", "fn read(x:&String){} fn main(){}", "string::String", None),
             ("module main;\n", "fn read(x:StringView){} fn main(){}", "string::StringView", None),
         ]:
@@ -5790,7 +5857,7 @@ fn main(): i32 {
                 self.assertEqual((legacy["notes"], legacy["fixes"], legacy["related"]), ([], [], []))
                 self.assertNotIn("kind", legacy)
                 d, = self.structured_report("check", source)["diagnostics"]
-                kind = "function" if path == "memory::size_of" else "type"
+                kind = "function" if path == "memory::zeroed" else "type"
                 self.assertEqual((d["code"], d["kind"], d["rule"]),
                                  ("E0100", "proven", "resolution.unknown-" + kind))
                 name = path.split("::")[-1]
@@ -5889,6 +5956,9 @@ fn main(): i32 {
             ("fn f(p:own Pair){take(p.a);}", "p.a"),
             ("drop fn Pair(self:&mut Pair){} fn f(p:Pair){take(p.a);}", "p.a"),
             ("fn f(x:own Item){defer take(x);}", "x"),
+            ("fn f(x:own Item){defer take(move x);defer take(x);}", "x"),
+            ("fn f(x:own Item){defer {take(x);take(move x);}}", "x"),
+            ("fn f(x:own Item){defer take(move x);take(x);}", "x"),
         ]:
             with self.subTest(body=body):
                 text = "module main; " + self.PARTIAL + body + " fn main(){}"
@@ -6000,7 +6070,8 @@ fn main(): i32 {
                             related=[expected_origin], notes=[next_step], fixes=[], kind=kind, rule=rule,
                             attempted=dict(operation="reborrow" if code == "E0902" else "exclusive-access",
                                            place="x"),
-                            origin=[dict(role="loan", **expected_origin)])
+                            origin=[dict(role="loan", **expected_origin)],
+                            migration_id="L3.3" if code == "E0902" else "L-OWN.7")
             for command in ("check", "build"):
                 with self.subTest(rule=rule, command=command):
                     data = self.structured_report(command, source)
@@ -6092,20 +6163,21 @@ fn main(): i32 {
              "closure-reference", "contract", "fn(p:&P)"),
             (view + "ref struct S<ref T:Copy>{x:T;} fn keep<ref T:Copy>(s:&S<T>):&S<T>{return s;}"
              "fn f(){var a=42;let m=M{m:&mut a};let s=S<&M>{x:&m};let t=keep(&s);}",
-             "carrier-argument", "expression", "keep(&s)"),
+             "mutable-carrier", "contract", "fn keep<ref T:Copy>(s:&S<T>):&S<T>"),
+            # The generic wrapper returns no reference itself. Its caller must still
+            # satisfy the shared-only requirement of the nested keep call.
+            (view + "ref struct S<ref T:Copy>{x:T;} fn keep<ref T:Copy>(s:&S<T>):&S<T>{return s;}"
+             "fn wrap<ref T:Copy>(s:&S<T>){let t=keep(s);}"
+             "fn f(){var a=42;let m=M{m:&mut a};let s=S<&M>{x:&m};wrap(&s);}",
+             "carrier-argument", "expression", "wrap(&s)"),
             ("ref struct Box<ref T>{v:T?;} fn Box.set(self:&mut Self,v:T){self.v=move v;} "
              "fn f(){let s=Box<&u32>.set;}", "indirect-store-plan", "contract", "fn Box.set(self:&mut Self,v:T)"),
             ("fn q(x:u32*):u32*{return x;} fn f(x:u32*){unsafe{let s=Slice.from_raw_parts(q(x).add(1),1);}}",
              "pointer-anchor", "expression", "q(x).add(1)"),
             (item + "fn f(){let r=&(new Item{value:1}).value;let x=*r;}",
              "temporary-loan", "loan", "&(new Item{value:1}).value"),
-            (item + "fn inspect(p:&i32){} fn f(){defer inspect(&(new Item{value:1}).value);}",
-             "deferred-loan", "loan", "&(new Item{value:1}).value"),
-            ("enum E{bad,} fn set(out:&mut Result<i32,E>){*out=ok(1);} "
-             "fn f(){var r:Result<i32,E>=ok(1);discard r;defer set(&mut r);}",
-             "deferred-result", "expression", "&mut r"),
-            (item + "struct Wrap{item:own Item;} fn f(){let item=(Wrap{item:new Item{value:1}}).item;}",
-             "temporary-field", "expression", "(Wrap{item:new Item{value:1}})"),
+            (item + "fn inspect(p:&i32){} fn f(){defer {let r=&(new Item{value:1}).value;inspect(r);}}",
+             "temporary-loan", "loan", "&(new Item{value:1}).value"),
             ("ref struct It{rest:SliceMut<u32>;} fn f(p:&mut It){let q=&mut *p;let v=move q.rest;}",
              "indirect-move", "expression", "q.rest"),
         ]
@@ -6123,6 +6195,25 @@ fn main(): i32 {
                 self.assertEqual(origin["role"], role)
                 where = origin["span"]
                 self.assertEqual(text[where["start_byte"]:where["end_byte"]], token)
+        # Lazy defer uses the ordinary owner and result checks at exit.
+        self.accept("module main; " + item + "fn inspect(p:&i32){} fn main(){"
+                    "defer inspect(&(new Item{value:1}).value);}")
+        result = ("module main; enum E{bad,} fn set(out:&mut Result<i32,E>){*out=ok(1);} "
+                  "fn main(){var r:Result<i32,E>=ok(1);discard r;")
+        self.accept(result + "defer {set(&mut r);discard r;}}")
+        bad = result + "defer set(&mut r);}"
+        field = "(Wrap{item:new Item{value:1}}).item"
+        temp = "module main; " + item + "struct Wrap{item:own Item;} fn main(){let item=" + field + ";}"
+        for text, code, migration, token in [
+            (bad, "E0301", "L3.7", bad[bad.index("fn main"):]),
+            (temp, "E0205", "L-DX.2", field),
+        ]:
+            data = self.structured_report("check", self.fixture(text))
+            self.assertEqual(data["status"], "error")
+            d, = data["diagnostics"]
+            self.assertEqual((d["code"], d["migration_id"], d["fixes"]), (code, migration, []))
+            span = d["primary_span"]
+            self.assertEqual(text[span["start_byte"]:span["end_byte"]], token)
         self.accept("module main; " + item + "fn inspect(p:&i32){} fn main(){"
                     "let owner=new Item{value:1};let r=&owner.value;defer inspect(r);}")
         self.accept("module main; " + item + "struct Wrap{item:own Item;} fn main(){"
@@ -6149,7 +6240,19 @@ fn main(): i32 {
             "w.agni": "module w; pub struct World{pub events:i32;pub data:i32;}"
                     "pub fn World.emit(self:&mut World){self.events+=1;}",
         })
-        diagnostic, = self.structured_report("check", source)["diagnostics"]
+        # L-OWN.8 infers a disjoint field view within the package. Across
+        # packages the unwritten view requires the whole receiver.
+        self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+        dep = Path(tempfile.mkdtemp(dir=RUN)) / "w.agni"
+        (source.parent / "w.agni").replace(dep)
+        plan = source.parent / "plan.toml"
+        plan.write_text(
+            'schema_version=2\nentry_package="p_app"\n'
+            f'[[packages]]\nid="p_app"\nroot={json.dumps(source.parent.as_posix())}\n'
+            'source_root="."\nentry="main.agni"\n[packages.dependencies]\nw="p_w"\n'
+            f'[[packages]]\nid="p_w"\nroot={json.dumps(dep.parent.as_posix())}\n'
+            'source_root="."\nentry="w.agni"\n', encoding="utf-8")
+        diagnostic, = self.structured_report("check", source, "--source-plan", plan)["diagnostics"]
         self.assertEqual(diagnostic["rule"], "borrow.exclusive-while-shared")
         self.assertEqual(diagnostic["kind"], "proven")
         self.assertEqual(diagnostic["attempted"], {"operation": "exclusive-access", "place": "x"})
@@ -6157,17 +6260,22 @@ fn main(): i32 {
         contract = diagnostic["origin"][1]
         self.assertIn("whole receiver", contract["message"])
         at = contract["span"]
-        self.assertEqual(Path(at["file"]), source.parent / "w.agni")
+        self.assertEqual(Path(at["file"]), dep)
         self.assertEqual(Path(at["file"]).read_bytes()[at["start_byte"]:at["end_byte"]], b"self")
-        self.assertEqual(diagnostic["related"], [dict(message=o["message"], span=o["span"])
-                                                for o in diagnostic["origin"]])
+        self.assertEqual(diagnostic["related"][:-1], [dict(message=o["message"], span=o["span"])
+                                                     for o in diagnostic["origin"]])
+        self.assertEqual(diagnostic["related"][-1], dict(
+            message="receiver view inference is package-scoped; write `.{events}` on `self` of `World.emit` "
+                    "to export its field-scoped borrow across packages", span=at))
         deferred = self.fixture(
             "module main; struct Buf{n:i32;} fn Buf.read(self:&mut Buf){let t=self.n;}"
-            "fn main(){var b=Buf{n:1};defer b.read();b.n=2;}")
+            "fn main(){var b=Buf{n:1};let r=&mut b;defer r.read();b.n=2;}")
         diagnostic, = self.structured_report("check", deferred)["diagnostics"]
         origin, = diagnostic["origin"]
         self.assertEqual(origin["role"], "loan")
-        self.assertIn("shared loan lasts until the block exits", origin["message"])
+        self.assertEqual(origin["message"], "exclusive loan taken here")
+        at = origin["span"]
+        self.assertEqual(deferred.read_bytes()[at["start_byte"]:at["end_byte"]], b"&mut b")
         ambiguous = self.fixture(
             "module main; enum E{bad,} fn f(c:bool):i32{let a:Result<i32,E>=ok(1);"
             "let b:Result<i32,E>=ok(2);var q=&a;if(c){q=&b;}"
@@ -6284,13 +6392,16 @@ fn main(): i32 {
              "return match &local{.data{n}=>n,};}fn main(){}","E0204","error"),
             # return: the reference borrows from an input other than the `from` one
             ("return","fn get(a:&i32,b:&i32):&i32 from a{return b;} fn main(){}","E0204","error"),
-            # defer capturing a loan into a temporary resource (E0902 site)
-            ("defer","struct Item{value:i32;} fn inspect(x:&i32){} fn main(){defer inspect(&(new Item{value:1}).value);}",
+            # A lazy defer can borrow for the duration of the call, but cannot
+            # retain that loan in a local after its owning temporary is gone.
+            ("defer","struct Item{value:i32;} fn inspect(x:&i32){} fn main(){defer {let r=&(new Item{value:1}).value;inspect(r);}}",
              "E0902","unsupported"),
         ]
         for name,body,code,status in cases:
             with self.subTest(case=name):
                 self.reject("module escapes; "+body,code,status,env)
+        self.accept("module lazy; struct Item{value:i32;} fn inspect(x:&i32){} "
+                    "fn main(){defer inspect(&(new Item{value:1}).value);}",env)
         rows=[json.loads(line) for path in log.glob("*.jsonl") for line in path.read_text().splitlines()]
         rejects=[row for row in rows if row["verdict"]=="reject"]
         self.assertEqual(len(rejects),len(cases),rows)
@@ -6305,7 +6416,7 @@ fn main(): i32 {
         # regions of the loan or a child loan -> up the region edges -> a holder's region, exact
         # permits check) at every sparse access and compares it with the explicit conflicting
         # set (E9000 on a difference). Each reject below needs C to find the live loan through
-        # one path: a direct base, a child reborrow, a loop-head phi, a defer argument.
+        # one path: a direct base, a child reborrow, a loop-head phi, a reference live until a deferred call.
         # sp6g2: child edges are direct parents only, so a grandchild needs the BFS closure;
         # C also answers the scope-close outliving query (H == C at every close); in the close
         # cases the store check raises E0204 first, so both sides find nothing at the close.
@@ -6313,6 +6424,13 @@ fn main(): i32 {
         # (returning nothing) fails every reject here (Notes sp6g2).
         env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
              "CRUX_INTERNAL_CLOSE_CHECK":"1"}
+        # A subslice borrows its array root, with or without an explicit borrow.
+        for view in ("w[..]", "&w[..]", "&mut w[..]"):
+            with self.subTest(view=view):
+                config = env | {"CRUX_INTERNAL_BORROW_SMALL": "0"}
+                head = "module c_side; fn main(){var w:u8[1]=[1];let r=" + view + ";"
+                self.accept(head + "discard r[0];}", config)
+                self.reject(head + "w[0]=2;discard r[0];}", "E0202", env=config)
         rejects=[
             ("direct","fn f(){var x=1;let r=&mut x;x=2;*r=3;}fn main(){}","E0202"),
             ("child","fn f(){var x=1;let r=&mut x;let c=&mut *r;x=2;*c=3;}fn main(){}","E0202"),
@@ -6320,7 +6438,7 @@ fn main(): i32 {
              "fn main(){}","E0202"),
             ("phi","fn f(c:bool){var x=1;var y=1;var r=&mut y;while(c){r=&mut x;}x=2;*r=3;}fn main(){}",
              "E0202"),
-            ("defer","fn use(r:&mut i32){}fn f(){var x=1;defer use(&mut x);x=2;}fn main(){}","E0202"),
+            ("defer","fn use(r:&mut i32){}fn f(){var x=1;let r=&mut x;defer use(r);x=2;}fn main(){}","E0202"),
             ("close","fn f(){let y=1;var r=&y;{let x=2;r=&x;}let z=*r;}fn main(){}","E0204"),
             ("close_child","fn f(){let y=1;var r=&y;{let x=2;let a=&x;r=&*a;}let z=*r;}fn main(){}",
              "E0204"),
@@ -6346,6 +6464,11 @@ fn main(): i32 {
         self.accept("module c_side_ok; fn f(c:bool){var x=1;var r=&mut x;while(c){let s=&mut *r;*s=2;}"
                     "*r=3;x=4;}fn main(){}",env)
 
+    # L7.7 evaluates a plain defer at exit. A scoped thread holds its
+    # capture until the deferred join (NoteSite::defer).
+    SCOPED_HOLDER = ("import std::thread; fn f(){var n:u64=0;thread::scope(fn(s:&thread::Scope){"
+                     "let a=s.start(fn():u64{n=n+2;return 0;});n=4;});}")
+
     def test_sparse_holder_index_fault(self):
         # R4a+ sp6g3 (sp6g2b review): CRUX_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops the
         # region -> holders index notes of one call site, so CROSSCHECK's index completeness
@@ -6357,7 +6480,7 @@ fn main(): i32 {
         cases=[
             ("store","fn f(){var x=1;let r=&mut x;x=2;*r=3;}"),
             ("join_local","fn f(c:bool){var x=1;var y=1;var r=&mut y;while(c){r=&mut x;}x=2;*r=3;}"),
-            ("defer","fn use(r:&mut i32){}fn f(){var x=1;defer use(&mut x);x=2;}"),
+            ("defer",self.SCOPED_HOLDER),
             ("retain","fn g(p:&i32,q:&mut i32){}fn f(){var x=1;g(&x,&mut x);}"),
             ("field","ref struct T{r:&mut i32;} fn f(){var y=1;var x=1;var t=T{r:&mut y};"
                      "t.r=&mut x;x=2;*t.r=3;}"),
@@ -7409,8 +7532,8 @@ fn main():i32{
             " return Shape.square { s: i }; }\n"
             "fn pick(v: Slice<i32>, i: usize): i32? { if (i < v.len()) { return v[i]; } return null; }\n"
             "fn sum(xs: Slice<i32>): i32 { var t = 0; for (x in xs) { t += *x; } return t; }\n"
-            "fn readback(xs: SliceMut<i32>): i32 { var t = 0; for (x in xs) { t += *x + xs[0]; } return t; }\n"
-            "fn readback_array(a: &mut i32[2]): i32 { var t = 0; for (x in a) { t += *x + a[0]; } return t; }\n"
+            "fn readback(xs: SliceMut<i32>): i32 { var t = 0; for (x in &*xs) { t += *x + xs[0]; } return t; }\n"
+            "fn readback_array(a: &mut i32[2]): i32 { var t = 0; for (x in &*a) { t += *x + a[0]; } return t; }\n"
             "fn make(): i32[3] { return [4, 5, 6]; }\n"
             "fn main(): i32 {\n"
             "let a: i32[5] = [1, 2, 3, 4, 5];\n"
@@ -7535,9 +7658,10 @@ fn main():i32{
             with self.subTest(mode=mode):
                 self.native(program, exit_code=23 + (8 + 2) * 10 + 6, mode=mode)
         head = "module main; import std::iter; import std::collection::ArrayList;\n"
+        # L-DX.7 selects mutable iteration for a mutable reference.
+        self.accept(head + "fn bump(l: &mut ArrayList<i32>) { for (x in l) { *x += 10; } } fn main() {}")
         rows = [
-            # A `&mut` param iterates shared unless the loop writes `&mut *l`.
-            ("fn bump(l: &mut ArrayList<i32>) { for (x in l) { *x += 10; } }", "E0104"),
+            ("fn bump(l: &ArrayList<i32>) { for (x in l) { *x += 10; } }", "E0104"),
             # No `T: Iterator` bound iteration yet (debt: for_in_form picks by method).
             ("fn all<I: iter::Iterator>(it: I): i32 { var n = 0; for (x in move it) { n += 1; }"
              " return n; }", "E0102"),
@@ -7942,7 +8066,8 @@ fn main():i32{
             ("W0921", 6, "y as u64"),
             ("W0921", 6, "(x + 1) as u64"),
             ("W0921", 9, "d as u64")], data)
-        self.assertEqual(data["diagnostics"][0]["message"],
+        cast = next(d for d in data["diagnostics"] if d["code"] == "W0921")
+        self.assertEqual(cast["message"],
                          "redundant `as u64`: the value already converts here")
 
     def test_std_only_visibility(self):
@@ -8589,7 +8714,7 @@ fn main():i32{
         leaf = ROOT / "stdlib" / "std" / "ffi" / "cstr.agni"
         text = leaf.read_text(encoding="utf-8").replace("\r\n", "\n")
         for name, element in (("CStr", "u8"), ("WStr", "u16")):
-            self.assertIn(f'@runtime::lang_item("{name}")\npub ref struct {name} {{\n'
+            self.assertIn(f'@runtime::lang_item("{name}")\npub ref struct {name} impl Copy {{\n'
                           f'    data: Slice<{element}>;', text)
         data = self.envelope(self.invoke("check", leaf, "--format", "json"))
         self.assertEqual([d for d in data["diagnostics"] if d["severity"] == "error"], [], data)
@@ -11203,13 +11328,16 @@ fn main() {
             "    if (maybe != null) { m = 1; }\n"
             "    return a(1) + table[1](3) + (op.f)(4) + pick(false)(5) + apply(lit, 10)\n"
             "        + apply(inc, 0) + m; }\n", 2 + 6 + 8 + 10 + 9 + 1 + 1)
+        # The complete expected signature selects a concrete generic instance.
+        self.native("module main; fn id<T>(x: T): T { return x; } "
+                    "fn main(): i32 { let a: fn(i32): i32 = id; return a(1); }", 1)
         head = ("module main;\nfn inc(x: i32): i32 { return x + 1; }\nfn id<T>(x: T): T { return x; }\n"
                 "unsafe fn raw(x: i32): i32 { return x; }\nfn view(x: &i32): &i32 { return x; }\n")
         rows = [
             # Equality is undecided (debt: linkonce / merged fns): refused, not silently compared.
             ("let a: fn(i32): i32 = inc; let b: fn(i32): i32 = inc; if (a == b) { return 1; }"
              " return 0;", "E0102"),
-            ("let a: fn(i32): i32 = id; return a(1);", "E0901"),
+            ("let a: fn(i32): bool = id; return 0;", "E0901"),
             ("let a: fn(i32): i32 = raw; return a(1);", "E0901"),
             ("let a: fn(&i32): &i32 = view; return 0;", "E0901"),
             ("let k = 2; let a: fn(i32): i32 = fn(x: i32): i32 { return x + k; }; return a(1);",
@@ -11361,8 +11489,8 @@ fn main() {
 
     def test_closure_reference_rules(self):
         # R4d d3 slice 3 (D748): `&Fn` loans hold the env (E0202); Fn-ness, signature, and
-        # exclusivity mismatches are E0102; owned `Fn(..)` / `&FnOnce` / bounded `&F` as `&Fn`
-        # and mutable-borrow captures wait (E0901).
+        # Bare Fn parameters are callable generics (L7.3), not owned trait objects.
+        self.native("module main; fn g(f: Fn()) { f(); } fn main() { g(fn() {}); }", 0)
         cases = {
             "mutate while live": ("fn main(): i32 { var x = 1; let c = fn(): i32 => x;\n"
                                   "let r: &Fn(): i32 = &c; x = 2; return r(); }", "E0202",
@@ -11387,7 +11515,6 @@ fn main() {
                              "does not conform to `Fn`"),
             "method on &Fn": ("fn g(f: &Fn()) { f.call(); }\nfn main() {}", "E0102",
                               "has no method 'call'"),
-            "owned Fn": ("fn g(f: Fn()) { }\nfn main() {}", "E0901", "only usable behind"),
             "&FnOnce": ("fn g(f: &FnOnce()) { }\nfn main() {}", "E0901", "FnOnce"),
             "FnMut &F as &Fn": ("fn ap<F: FnMut()>(f: &mut F) { let r: &Fn() = f; }\n"
                                 "fn main() {}", "E0423", "may need exclusive"),
@@ -11663,14 +11790,18 @@ fn main() {
         pre = ("module main;\nstruct Res { id: i32; }\ndrop fn Res(self: &mut Res) { }\n"
                "fn consume(r: Res): i32 { return r.id; }\n")
         once = "let c = Res { id: 1 }; let o = fn [move c](): i32 => consume(move c);"
+        # L7.8 M1 infers the move capture when the body consumes the resource.
+        for body in ("=> consume(move c)", "{ let i = fn [move c](): i32 => c.id; return i(); }"):
+            self.native(pre + "fn main(): i32 { let c = Res { id: 42 }; let o = fn(): i32 "
+                        + body + "; return o(); }", 42)
         cases = {
             "FnOnce called twice": ("fn main() { " + once + " o(); o(); }", "E0201", "moved"),
             "use after move into closure": (
                 "fn main() { let c = Res { id: 1 }; let o = fn [move c](): i32 => c.id;\n"
                 "let k = c.id; }", "E0201", "moved"),
-            "move out of borrowed capture": (
-                "fn main() { let c = Res { id: 1 }; let o = fn(): i32 => consume(move c); o(); }",
-                "E0205", "fn [move c]"),
+            "use after inferred move into closure": (
+                "fn main() { let c = Res { id: 1 }; let o = fn(): i32 => consume(move c); o(); discard c.id; }",
+                "E0201", "moved"),
             "FnOnce as &Fn": ("fn main() { " + once + " let r: &Fn(): i32 = &o; }", "E0423",
                               "FnOnce"),
             "FnOnce to Fn bound": (
@@ -11683,10 +11814,10 @@ fn main() {
             "FnMut through let": (
                 "fn main() { let c = Res { id: 1 }; let o = fn [move c](): i32 { c.id += 1;\n"
                 "return c.id; }; o(); }", "E0104", "mutable place"),
-            "nested move of borrowed outer capture": (
+            "use after nested inferred move": (
                 "fn main() { let c = Res { id: 1 }; let o = fn(): i32 {\n"
-                "let i = fn [move c](): i32 => c.id; return i(); }; o(); }", "E0205",
-                "fn [move c]"),
+                "let i = fn [move c](): i32 => c.id; return i(); }; o(); discard c.id; }", "E0201",
+                "moved"),
             "capture shadowed by parameter": (
                 "fn main() { let c = 1; let o = fn [move c](c: i32): i32 => c; }", "E0100",
                 "shadowed by a parameter"),
@@ -13621,8 +13752,12 @@ fn Ticket.finish(self: Ticket) {}
         self.reject("module m; fn dup<ref T>(x:T):void{let a=x;let b=x;} fn main():i32{return 0;}", "E0205")
         self.reject("module m; fn inner<U>(x:U):void{} fn outer<ref T>(x:T):void{inner(move x);} "
                     "fn main():i32{return 0;}", "E0213")
-        # Storage: only where a ref struct may live.
-        self.reject("module m; struct H<ref T>{t:T;} fn main():i32{return 0;}", "E0207")
+        # L-OWN.5 classifies the instance by its stored fields. Borrowed
+        # instances may live on the stack but never in owned storage.
+        head = "module m; struct H<ref T>{t:T;} fn main(){let n:i32=1;"
+        self.accept(head + "let h=H<&i32>{t:&n};}")
+        self.accept(head + "let h=new H<i32>{t:n};}")
+        self.reject(head + "let h=new H<&i32>{t:&n};}", "E0207")
         # PF1.b (D1036): a fixed array of borrowed elements is a transparent loan level -> allowed.
         self.accept("module m; fn arr<ref T>(x:T):void{let a:T[1]=[move x];} fn main():i32{return 0;}")
         # The result borrows its inputs (L-OWN.7 union default): no escape past any source's scope.
@@ -13643,7 +13778,7 @@ fn Ticket.finish(self: Ticket) {}
 
     def test_ref_generic_param_paths(self):
         # DF.3a debt (untested `ref T` paths): `T?`, closure capture, a method's own `<ref U>`,
-        # explicit `f<&u32>`; enum payloads stay refused. RECHECK on every accept.
+        # explicit `f<&u32>`; borrowed enum payloads require ref storage. RECHECK on every accept.
         recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
         for name, source in {
             "optional": "module m; fn opt<ref T>(x:T,keep:bool):T?{if(keep){return move x;}return null;} "
@@ -13666,9 +13801,11 @@ fn Ticket.finish(self: Ticket) {}
                 "module m; enum E<T>{a { t: T }, b} fn main():i32{let x:u32=1;let e=E<&u32>.a{t:&x};return 0;}"):
             data = self.reject(source, "E0213")
             self.assertIn("declare `<ref", data["diagnostics"][0]["message"])
-        # DF.3a review nits: the enum payload message names `ref T`; `ref` / `linear` + const.
-        data = self.reject("module m; enum E<ref T>{a { t: T }, b} fn main():i32{return 0;}", "E0207")
-        self.assertIn("a `ref T` value cannot be stored", data["diagnostics"][0]["message"])
+        # L-OWN.5 classifies the instantiated payload, including nested borrows.
+        enum = "module m; enum E<ref T>{a { t: T }, b} "
+        self.accept(enum + "struct S { e: E<u32>; } fn main() {}", env=recheck)
+        data = self.reject(enum + "struct S { e: E<&u32>; } fn main() {}", "E0207")
+        self.assertIn("borrows via field 'a.t'", data["diagnostics"][0]["message"])
         for prefix in ("ref", "linear"):
             data = self.reject("module m; fn f<%s const N: usize>():void{} fn main():i32{return 0;}" % prefix,
                                "E0003")
@@ -14922,10 +15059,10 @@ fn Ticket.finish(self: Ticket) {}
                        "    let f: u32 = vk::Bits.B.raw() as u32;\n"
                        "    let m = vk::Bits.A | vk::Bits.C;\n"
                        "    let w = (vk::Bits.A | vk::Bits.B).raw();\n"
-                       "    return (f + m.raw() + w + vk::Bits.C.twice() + vk::Color.green.code())"
+                       "    return (f + (move m).raw() + w + vk::Bits.C.twice() + vk::Color.green.code())"
                        " as i32 + 18;\n}\n",
             "vk.agni": "module vk;\npub c enum Bits: u32 { A = 1, B = 2, C = 4 }\n"
-                     "pub fn Bits.twice(self: Bits): u32 { return self.raw() * 2; }\n"
+                     "pub fn Bits.twice(self: Bits): u32 { return (move self).raw() * 2; }\n"
                      "pub enum Color { red, green }\n"
                      "pub fn Color.code(self: Color): u32 { return 5; }\n",
         }
@@ -14933,7 +15070,7 @@ fn Ticket.finish(self: Ticket) {}
         self.native("module main;\nc enum Bits: u32 { A = 1, B = 2, C = 4 }\nenum Color { red, green }\n"
                     "fn Color.code(self: Color): u32 { return 5; }\nfn main(): i32 {\n"
                     "    let f: u32 = Bits.B.raw() as u32;\n    let m = Bits.A | Bits.C;\n"
-                    "    return (f + m.raw() + Color.green.code()) as i32 + 30;\n}\n", exit_code=42)
+                    "    return (f + (move m).raw() + Color.green.code()) as i32 + 30;\n}\n", exit_code=42)
         # F-015: `err(_)` ignores the error payload (enum, struct, wrapping enum, void ok, generic).
         self.native("module main;\nimport std::collection::ArrayList;\nenum E { bad }\n"
                     "struct Big { data: ArrayList<u8>; }\nenum W { io wraps Big, other }\n"
@@ -15170,7 +15307,7 @@ fn Ticket.finish(self: Ticket) {}
                        "    if (geo::check(k) != 3 || geo::check(d.kinds[1]) != 3) { return 2; }\n"
                        "    if (geo::check(d.kinds[0]) != 1 || e.mip != 4) { return 3; }\n"
                        "    return 40 + d.mip as i32;\n}\n",
-            "geo.agni": "module geo;\npub enum Format { unknown, rgba8, bgra8 }\n"
+            "geo.agni": "module geo;\npub enum Format impl Copy { unknown, rgba8, bgra8 }\n"
                       "pub const KIND: Format = Format.bgra8;\n"
                       "pub struct ViewDesc { pub format: Format = Format.rgba8; pub mip: u32 = 1;"
                       " pub kinds: Format[2] = [Format.unknown, .bgra8]; }\n"
@@ -16463,7 +16600,7 @@ fn main(): i32 {
             "main.agni": "module app;\nimport d3d as d;\n"
                        "pub c struct Clear { pub format: d::FMT; pub color: f32[4]; }\n"
                        "fn main(): i32 {\n    let c: Clear = { format: d::FMT.b, "
-                       "color: [0.0, 0.0, 0.0, 0.0] };\n    return c.format.raw();\n}\n",
+                       "color: [0.0, 0.0, 0.0, 0.0] };\n    return (move c.format).raw();\n}\n",
             "d3d.agni": "module d3d;\npub c enum FMT: c_int { a = 0, b = 7 }\n",
         })
         executable = source.parent / ("cenum.exe" if os.name == "nt" else "cenum")
@@ -16872,7 +17009,7 @@ fn main(): i32 {
 
     def test_function_pointer_rules(self):
         # R4d d2: a fn pointer call checks like a call; the forms a pointer cannot carry yet
-        # are E0901 (generic fns, borrow results).
+        # are E0901 (unresolved generic fns, borrow results).
         head = ("module main;\n"
                 "fn inc(x: i32): i32 { return x + 1; }\n"
                 "fn pick<T>(x: T): T { return x; }\n"
@@ -16885,7 +17022,7 @@ fn main(): i32 {
             "arity": ("fn main() { let f: fn(i32): i32 = inc; f(1, 2); }", "E0102", "wrong argument count"),
             "argument type": ("fn main() { let f: fn(i32): i32 = inc; f(true); }", "E0102", "expected i32"),
             "signature mismatch": ("fn main() { let f: fn(i64): i32 = inc; }", "E0102", "found fn(i32): i32"),
-            "generic fn": ("fn main() { let f: fn(i32): i32 = pick; }", "E0901", "generic function"),
+            "generic fn": ("fn main() { let f = pick; }", "E0901", "generic function"),
             "borrow result": ("fn main() { let f = first; }", "E0901", "returning a borrow"),
             "borrow result type": ("fn main() { let f: fn(&i32): &i32 = first; }", "E0901", "returning a borrow"),
             # Review fix: the indirect call used the native ABI on a C-convention fn (accepted
@@ -17405,7 +17542,9 @@ fn main(): i32 {
         for hit, source_text in [(0, head + extension + call), (1, head + "fn main() {}")]:
             source = self.fixture(source_text)
             timings = source.parent / "timings.json"
-            result = self.invoke("check", source, "--timings", timings, env=env)
+            # Explicit std root checks full bodies. Declaration-only checks do not write snapshots.
+            result = self.invoke("check", source, "--std-root", ROOT / "stdlib",
+                                 "--timings", timings, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(counters["std_snapshot_hit"], hit, counters)
@@ -17421,7 +17560,8 @@ fn main(): i32 {
         for hit in (0, 1):
             source = self.fixture(head + "need<ops::Reverse<i32>>(); }")
             timings = source.parent / "timings.json"
-            result = self.invoke("check", source, "--timings", timings, env=env)
+            result = self.invoke("check", source, "--std-root", ROOT / "stdlib",
+                                 "--timings", timings, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(counters["std_snapshot_hit"], hit, counters)
@@ -17652,7 +17792,7 @@ fn main(): i32 {
                        "type f32.ops::Mul<V>.Output = V;\n"
                        "fn f32.ops::Mul<V>.mul(self: f32, rhs: V): V { return V { x: self * rhs.x }; }\n",
             "main.agni": "module app; import vecs; import std::ops;\n"
-                       "fn main(): i32 { let k: f32 = 2.0; let v = vecs::V { x: 3.0 }; let a = k * v; return 0; }\n",
+                       "fn main(): i32 { let k: f32 = 2.0; let v = vecs::V { x: 3.0 }; let a = k * (move v); return 0; }\n",
         }
         data = self.envelope(self.invoke("check", self.module_fixture(files), "--format", "json"))
         self.assertTrue(any(d["code"] == "E0111" and "is private" in d["message"]
@@ -18174,7 +18314,7 @@ fn main(): i32 {
         # (a stale CGU would keep the old field read).
         api = "module api;pub struct P{pub a:i32;pub b:i32;}pub fn P.get(self:Self):i32{return self.FIELD;}\n"
         source = self.module_fixture({
-            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return p.get();}",
+            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return (move p).get();}",
             "api.agni": api.replace("FIELD", "a"),
         })
         output = source.parent / ("projection-hash.exe" if os.name == "nt" else "projection-hash")
@@ -18222,9 +18362,9 @@ fn main(): i32 {
         # D788: a private projection reached through an imported generic's instance is not in
         # api's interface text; editing it must still change what main runs (never a stale inline).
         api = ("module api;pub struct P{pub a:i32;pub b:i32;}fn P.g(self:Self):i32{return self.FIELD;}"
-               "pub fn wrap<T>(p:P,t:T):i32{return p.g();}\n")
+               "pub fn wrap<T>(p:P,t:T):i32{return (move p).g();}\n")
         source = self.module_fixture({
-            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return api::wrap(p,1);}",
+            "main.agni": "module main;import api;fn main():i32{let p=api::P{a:3,b:9};return api::wrap(move p,1);}",
             "api.agni": api.replace("FIELD", "a"),
         })
         output = source.parent / ("projection-private.exe" if os.name == "nt" else "projection-private")
@@ -18342,7 +18482,7 @@ fn main(): i32 {
                 self.native(statement_alias, exit_code=12, mode=mode)
         # Module path owner: `m::Vec3.Mul<f32>.mul` calls a member of another module.
         vec = "module vec;\npub " + head.split("\n", 1)[1].replace("struct Vec3 impl Mul<f32>, Mul<Vec3> { x: f32; }",
-                                                                  "pub struct Vec3 impl Mul<f32>, Mul<Vec3> { pub x: f32; }").replace(
+                                                                  "pub struct Vec3 impl Mul<f32>, Mul<Vec3>, Copy { pub x: f32; }").replace(
             "fn Vec3.Mul<", "pub fn Vec3.Mul<")
         self.import_program({
             "main.agni": "module app; import vec as m;\n"
@@ -18370,7 +18510,7 @@ fn main(): i32 {
         vec = ("module vec;\npub interface Mul<R> { fn mul(self: Self, rhs: R): i32; }\n"
                "pub struct Vec3 impl Mul<f32> { pub x: f32; }\n"
                "pub fn Vec3.Mul<f32>.mul(self: Vec3, rhs: f32): i32 { return 7; }\n")
-        call = "fn main(): i32 { let v = m::Vec3 { x: 2.0 }; return m::Vec3.Mul<f32>.mul(v, 3.0); }\n"
+        call = "fn main(): i32 { let v = m::Vec3 { x: 2.0 }; return m::Vec3.Mul<f32>.mul(move v, 3.0); }\n"
         self.import_program({"main.agni": "module app; import vec as m;\n" + call, "vec.agni": vec}, exit_code=7)
         source = self.module_fixture({
             "main.agni": "module app; import vec as m;\ninterface Mul<A> { fn mul(self: Self, a: A): i32; }\n" + call,
@@ -18827,12 +18967,17 @@ fn main(): i32 {
         # Missing names point to the identifier, including when a parameter
         # span names the binding. Each suggested import must fix the program.
         prefix = "module tests::generic;\n"
+        # Layout queries are also built-ins and need no import.
+        for query in ("size_of", "align_of"):
+            body = f"fn f(): usize {{ return {query}<u32>(); }} fn main() {{}}"
+            self.accept(prefix + body)
+            self.accept(prefix + f"import std::memory::{query}; " + body)
         for body, name, path in (
                 ("fn f(v: &ArrayList<u8>) {}", "ArrayList", "std::collection::ArrayList"),
                 ("fn f(v: &ArrayList /*a*/ < /*b*/ u8>) {}", "ArrayList", "std::collection::ArrayList"),
                 ("fn f() { let v = ArrayList<u8>.new(); }", "ArrayList", "std::collection::ArrayList"),
-                ("fn f(): usize { return size_of<u32>(); }", "size_of", "std::memory::size_of"),
-                ("fn f(): usize { return align_of<u32>(); }", "align_of", "std::memory::align_of"),
+                ("fn f(v: &Set<u32>) {}", "Set", "std::collection::Set"),
+                ("fn f(v: &OrderedMap<u8, u32>) {}", "OrderedMap", "std::collection::OrderedMap"),
                 ("fn f(v: &Map<u8, i32>) {}", "Map", "std::collection::Map"),
                 ("fn f(m: Mat<3, -4>) {}", "Mat", None),
                 ("struct Wrap<T> { v: T; } fn f(v: &Wrap<Missing<u8>>) {}", "Missing", None),
@@ -19462,6 +19607,12 @@ fn main(): i32 {
          ("b.agni", "return p.n", "return p.m")),
         ("const fn", {"b.agni": "module b; pub const fn k(): i32 { return 3; }"},
          "const K: i32 = b::k(); fn main(): i32 { return K; }", ("b.agni", "return 3", "return 4")),
+        ("const fn record", {"b.agni": "module b; pub struct S { pub x: i32; } "
+                               "pub const fn k(): S { return S { x: 3 }; }"},
+         "const K: b::S = b::k(); fn main(): i32 { return K.x; }", ("b.agni", "x: 3", "x: 4")),
+        ("const fn optional", {"b.agni": "module b; const fn h(): i32 { return 3; } "
+                                 "pub const fn k(): i32? { return h(); }"},
+         "const K: i32? = b::k(); fn main(): i32 { return K ?? 0; }", ("b.agni", "return 3", "return 4")),
         ("pub import", {"a.agni": SURFACE_FOO + " pub fn mk(): Foo { let f = Foo { x: 10, y: 20 }; return f; }",
                         "b.agni": "module b; pub import a::mk;"},
          "fn main(): i32 { return b::mk().x; }", ("a.agni", *SURFACE_SWAP)),
@@ -19486,7 +19637,7 @@ fn main(): i32 {
          "fn main(): i32 { let x = 1; var r = &x; { let y = 2; r = b::pick(&x, &y); } return *r; }",
          ("b.agni", "from a {", "from a, c {")),
         ("gated variant", {"b.agni": "module b; pub enum E { a, c }"},
-         "fn main(): i32 { let e = b::E.c; match (e) { .a => { return 1; } .c => { return 2; } } }",
+         "fn main(): i32 { let e = b::E.c; match (move e) { .a => { return 1; } .c => { return 2; } } }",
          ("b.agni", "a, c", 'a, @build::feature("nope") c')),
         ("c enum value", {"b.agni": "module b; pub c enum Bits: u32 { A = 1, B = 2 }"},
          "fn main(): i32 { return b::Bits.A.raw() as i32; }", ("b.agni", "A = 1", "A = 5")),
@@ -19633,19 +19784,21 @@ fn main(): i32 {
                 self.assertEqual(build(), body)
 
     def test_summary_blocking_effects(self):
-        # A6 section 1.2. Only main changes. ctl is always eligible and cat varies.
+        # Only main changes. Capturing closures block reuse. The generic call,
+        # list, type and tuple effects must now replay on the second build.
         cases = {
+            "capturing": ("", "let g = fn(y: u64): u64 => y + x; return g(1) + 0;", "closure", 5),
             "arithmetic": ("", "var t = x; t = t * 3 + 1; return t;", None, 13),
             "generic_call": ("fn id<T: Copy>(x: T): T { return x; }",
-                             "let y = id(x); return y + 1;", "generic_call", 5),
+                             "let y = id(x); return y + 1;", None, 5),
             "list": ("import std::collection::ArrayList;",
-                     "var l = ArrayList<u64>.new(); l.push(x); return l.len() as u64;", "generic_call", 1),
+                     "var l = ArrayList<u64>.new(); l.push(x); return l.len() as u64;", None, 1),
             "generic_struct": ("struct P<T: Copy> { a: T; }",
-                               "let p = P<u64> { a: x }; var y = p.a; y += 1; return y;", "type_instance", 5),
+                               "let p = P<u64> { a: x }; var y = p.a; y += 1; return y;", None, 5),
             "closure": ("", "let g = fn(y: u64): u64 => y + 1; return g(x) + 0;", None, 5),
             # make_tuple marks a lookup even when its type was already declared.
             "tuple": ("fn existing(t: (u64, u64)): u64 { return t.0; }",
-                      "let t = (x, x + 1); return t.0 + t.1;", "tuple", 9),
+                      "let t = (x, x + 1); return t.0 + t.1;", None, 9),
             "concrete": ("interface S { fn s(self: &Self): u64; } struct U impl S { v: u64; } "
                          "fn U.s(self: &U): u64 { return self.v + 1; }",
                          "let u = U { v: x }; var y = u.s(); y += 0; return y;", None, 5),
@@ -19700,16 +19853,17 @@ fn main(): i32 {
                         for metric in metrics:
                             self.assertGreater(c["std_" + metric], 0, (metric, c))
                         self.assertEqual(c["user_instances_created"], 0)
-                        self.assertGreater(std["units_tainted"], 0)
-                        self.assertEqual(user["fns_by_effect"], {"generic_call": 1, "type_instance": 1})
+                        self.assertEqual(user["fns_by_effect"], {})
+                        self.assertIn("lookup=local_hit", cat)
+                        self.assertGreater(std["lookup"]["local_hit"], 0)
                 self.assertEqual(observed[0], observed[1])
 
     def test_summary_counts_are_per_function_and_unit(self):
         src = self.module_fixture({
             "main.agni": "module app; import lib; fn main(): i32 { return lib::second(2); }",
             "lib.agni": "module lib; fn id<T: Copy>(x: T): T { return x; } "
-                      "fn first(x: i32): i32 { let y = id(x); return id(y); } "
-                      "pub fn second(x: i32): i32 { let y = id(x); return first(y); }",
+                      "fn first(x: i32): i32 { let a = fn(): i32 => id(x); let b = fn(): i32 => x; return a() + b(); } "
+                      "pub fn second(x: i32): i32 { let c = fn(): i32 => id(x); return first(c()); }",
         })
         exe, timing = src.parent / "app.exe", src.parent / "t.json"
         result = self.invoke("build", src, "-o", exe, "--timings", timing, "--explain-cache",
@@ -19721,9 +19875,9 @@ fn main(): i32 {
         self.assertEqual(user["lookup"], {"bypassed": 2})
         self.assertEqual(user["collection"], {"written": 1, "tainted": 1})
         self.assertEqual(user["excluded_fns"], {"single_return": 1})
-        self.assertEqual(user["units_by_effect"], {"generic_call": 1})
-        self.assertEqual(user["fns_by_effect"], {"generic_call": 2})
-        self.assertIn("first_effect=generic_call function=first", result.stderr)
+        self.assertEqual(user["units_by_effect"], {"closure": 1})
+        self.assertEqual(user["fns_by_effect"], {"closure": 2})
+        self.assertIn("first_effect=closure function=first", result.stderr)
         self.assertEqual(result.stderr.count("[cache] summary lib "), 1)
 
     def test_work_counts_for_repeated_instance_requests(self):
@@ -21145,7 +21299,7 @@ fn main(): i32 {
         # ambiguous form. Generic forms diagnose the name before the first angle bracket.
         prelude = "module tests::rule; struct Pair { a: u8; } fn f(x: bool, y: bool) {} fn g(x: bool) {}"
         generic = {
-            "call": ("let n = size_of<i32>();", "E0100", "size_of", "unknown function"),
+            "call": ("let n = missing_size<i32>();", "E0100", "missing_size", "unknown function"),
             "member": ("let n = Pair<u8>.make();", "E0102", "Pair", "type 'Pair' is not generic"),
             "initializer": ("let n = Pair<u8> { a: 1 };", "E0102", "Pair", "type 'Pair' is not generic"),
             "nested >>": ("let n = make<Pair<Pair<u8>>>();", "E0100", "make", "unknown function"),
@@ -22847,7 +23001,7 @@ fn main(): i32 {
             "   memory::swap(&mut d1, &mut d2); if (drops != 0 || d1.n != 10 || d2.n != 1) { return 3; } }"
             " if (drops != 11) { return 4; }"
             " var arr: i32[4] = [1, 2, 3, 4];"
-            " (&mut arr[..]).swap(0, 3); arr[1..3].swap(0, 1);"
+            " (&mut arr[..]).swap(0, 3); (&mut arr[1..3]).swap(0, 1);"
             " (&mut arr[..]).swap(2, 2);"
             " if (arr[0] != 4 || arr[1] != 3 || arr[2] != 2 || arr[3] != 1) { return 5; }"
             " var hs: Holder<i32>[2] = [Holder<i32> { value: 7 }, Holder<i32> { value: 8 }];"
@@ -23378,7 +23532,7 @@ fn main(): i32 {
             " (&mut b[..]).copy_from(&a); if (b[0] != 1 || b[3] != 4) { return 1; }"
             " var bytes: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]; (&mut bytes[..]).fill(7);"
             " if (bytes[0] != 7 || bytes[7] != 7) { return 2; }"
-            " a[1..3].fill(9);"
+            " (&mut a[1..3]).fill(9);"
             " if (a[0] != 1 || a[1] != 9 || a[2] != 9 || a[3] != 4) { return 3; }"
             " var w: i32[5] = [1, 2, 3, 4, 5]; slice::copy_within<i32>(&mut w, 0, 3, 2);"
             " if (w[0] != 1 || w[1] != 2 || w[2] != 1 || w[3] != 2 || w[4] != 3) { return 4; }"
@@ -23402,19 +23556,20 @@ fn main(): i32 {
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
         seen = set()
-        for match in re.finditer(r"^define [^\n]*@(crux_fn_std\.slice\$[^\s(]+)\(", ir, re.M):
+        for match in re.finditer(r"^define [^\n]*@(crux_fn_std\.slice\$[^\s(]+)\(([^\n]*)", ir, re.M):
             body = function_body(ir, match.group(1))
-            name = re.sub(r"\$g[0-9a-f]+$", "", match.group(1))
+            name = re.sub(r"\$g[0-9a-f]+(?:\.copy)?$", "", match.group(1))
             calls = {kind: body.count("@llvm." + kind + ".") for kind in ("memcpy", "memset",
                                                                           "memmove")}
             if name.endswith("copy_from"):
                 self.assertEqual(calls, {"memcpy": 1, "memset": 0, "memmove": 0}, name)
             elif name.endswith("copy_within"):
                 self.assertEqual(calls, {"memcpy": 0, "memset": 0, "memmove": 1}, name)
-            elif "i8 %arg1" in match.group(0):  # fill<u8>
+            elif name.endswith("SliceMut.fill") and "i8 %arg1" in match.group(2):
                 self.assertEqual(calls, {"memcpy": 0, "memset": 1, "memmove": 0}, name)
+                seen.add("fill<u8>")
             seen.add(name)
-        self.assertTrue({"crux_fn_std.slice$copy_from", "crux_fn_std.slice$fill",
+        self.assertTrue({"crux_fn_std.slice$SliceMut.copy_from", "crux_fn_std.slice$SliceMut.fill", "fill<u8>",
                          "crux_fn_std.slice$copy_within"} <= seen, seen)
         # Each guard panics (P0009) before the raw copy: length mismatch, source range past the
         # end / reversed, destination past the end incl. a dest that would wrap `dest + count`.
@@ -23465,14 +23620,14 @@ fn main(): i32 {
             " let d = Cell<i32>.new(9); c.swap(&d); if (c.get() != 9 || d.get() != 5) { return 4; }"
             " c.swap(&c); if (c.get() != 9) { return 5; }"
             " let b = Big { a: 0, b: 0, c: 0, d: 0, e: 0, n: Cell.new(40) };"
-            " if (byval(b) != 41) { return 6; }"
+            " if (byval(move b) != 41) { return 6; }"
             " let n = Nest { inner: Big { a: 0, b: 0, c: 0, d: 0, e: 0, n: Cell.new(0) } };"
-            " if (nested(n) != 7) { return 7; }"
+            " if (nested(move n) != 7) { return 7; }"
             " let s = Cell.new(Item { v: 3 }); let i = s.replace(Item { v: 4 }); if (i.v != 3) { return 8; }"
             " let t = Cell.new(Item { v: 8 }); s.swap(&t); s.set(Item { v: 9 });"
             " if ((move t).into_inner().v != 4 || (move s).into_inner().v != 9) { return 9; }"
             " let m = InteriorMut<i32>.new(1); unsafe { *m.get_ptr() = 41; }"
-            " return m.into_inner() + (c.into_inner() - 8); }")
+            " return (move m).into_inner() + ((move c).into_inner() - 8); }")
         self.native(program, 42)
         self.native(program, 42, mode="release")
         # HX1.6 exploit: with `noalias readonly` on the by-value slot (pre-GE.1b lowering), O2
@@ -23494,7 +23649,7 @@ fn main(): i32 {
             " let b = Big { a: 0, b: 0, c: 0, d: 0, e: 0, n: Cell.new(1) };"
             " let n = Nest { inner: Big { a: 0, b: 0, c: 0, d: 0, e: 0, n: Cell.new(1) } };"
             " let p = Plain { a: 0, b: 0, c: 0, d: 0, e: 0, n: 1 };"
-            " return byval(b) + nested(n) + plain(p) + by_ref(&c); }")
+            " return byval(move b) + nested(move n) + plain(move p) + by_ref(&c); }")
         for ir in self.generated_ir(scan):
             heads = {}
             for name in ("byval", "nested", "plain", "by_ref"):
@@ -23996,12 +24151,13 @@ fn main(): i32 {
 
     def test_static_rejections(self):
         # H4.3: T Share, constant init, never assigned (E0862); R8.5 aggregates (D878).
+        self.accept("module init; static X: i32? = null; fn main(){}")
         cases=[
             ("import std::cell::Cell; static C: Cell<i32> = Cell.new(1); fn main(){}","E0862","is not Share"),
             ("static X: i32 = 1; fn main(){ X = 2; }","E0862","a static is never assigned"),
             ("static A: i32 = 1; static X: i32 = A + 1; fn main(){}","E0862","not constant"),
-            # A call waits for const fn (D-H4.6): the constant evaluator refuses it.
-            ("fn f(): i32 { return 1; } static X: i32 = f(); fn main(){}","E0901","function evaluation"),
+            # A call to an ordinary function is not a constant initializer.
+            ("fn f(): i32 { return 1; } static X: i32 = f(); fn main(){}","E0862","not constant"),
             # No `from static` contract yet: returning `&NAME` needs a borrowed input (E0204).
             ("import std::atomic::Atomic; static A: Atomic<u32> = Atomic.new(1);"
              " fn get(): &Atomic<u32> { return &A; } fn main(){}","E0204","borrowed input"),
@@ -24015,7 +24171,7 @@ fn main(): i32 {
             ("struct P { a: i32; b: i32; } static X: P = P { a: 1 }; fn main(){}","E0102",
              "missing field 'b'"),
             ("static X: u8[4] = [0; 3]; fn main(){}","E0102","must equal the array length"),
-            ("static X: i32? = null; fn main(){}","E0862","not constant"),
+            ("static Y: i32? = null; static X: i32? = Y; fn main(){}","E0862","not constant"),
         ]
         for text,code,message in cases:
             with self.subTest(text=text):
@@ -24042,17 +24198,17 @@ fn main(): i32 {
     def test_closure_transfer_reports_source_location(self):
         source = """module main;
 import std::thread;
-import std::cell::Cell;
+import std::shared::Shared;
 fn main(): i32 {
-    let c = Cell<i32>.new(1);
-    let h = thread::start(fn [move c] (): i32 { return c.get(); });
+    let c = Shared<i32>.new(1);
+    let h = thread::start(fn [move c] (): i32 { return *c.get(); });
     return (move h).join();
 }
 """
         data = self.reject(source, "E0863")
         message = data["diagnostics"][0]["message"]
         self.assertRegex(message, r"closure at [^\n]+\.agni:6:\d+")
-        self.assertIn("c: std::cell::Cell<i32>", message)
+        self.assertIn("c: std::shared::Shared<i32>", message)
         self.assertNotIn("$", message)
         result = self.invoke("check", self.fixture(source))
         self.assertIn("closure at ", result.stderr)
@@ -24060,13 +24216,13 @@ fn main(): i32 {
 
     def test_nested_closure_transfer_reports_source_location(self):
         source = """module main;
-import std::cell::Cell;
+import std::shared::Shared;
 struct Holder<T> { value: T; }
 fn wrap<T>(v: T): Holder<T> { return Holder<T> { value: move v }; }
 fn require<T: Transfer>(x: T) {}
 fn main() {
-    let c = Cell<i32>.new(1);
-    let h = fn [move c] (): i32 { return c.get(); };
+    let c = Shared<i32>.new(1);
+    let h = fn [move c] (): i32 { return *c.get(); };
     require(ARG);
 }
 """
@@ -24075,7 +24231,7 @@ fn main() {
                 data = self.reject(source.replace("ARG", arg), "E0863")
                 message = data["diagnostics"][0]["message"]
                 self.assertRegex(message, re.escape(prefix) + r"closure at [^\n]+\.agni:8:\d+")
-                self.assertIn("c: std::cell::Cell<i32>", message)
+                self.assertIn("c: std::shared::Shared<i32>", message)
                 self.assertNotIn("$", message)
 
     def test_closure_type_errors_hide_generated_names(self):
@@ -24318,7 +24474,7 @@ fn main(): i32 {
                    "var x: i32 = 1; var y: i32 = 2; let p = Atomic<i32*>.new(&raw mut x);"
                    "if (p.swap(&raw mut y) != &raw mut x) { return 15; }"
                    "unsafe { if (p.load().read() != 2) { return 16; } }"
-                   "if (c.hits.load() != 2 || c.hits.into_inner() != 2) { return 17; }"
+                   "if (c.hits.load() != 2 || (move c.hits).into_inner() != 2) { return 17; }"
                    "return 42; }")
         for mode in ["debug", "release"]:
             with self.subTest(mode=mode):
@@ -24376,7 +24532,7 @@ fn main(): i32 {
             with self.subTest(ir=name):
                 self.assertRegex(function_body(ir, "crux_fn_main$" + name), pattern)
         # x86-64 asm: RMW with a used result = `lock xadd`, a seq_cst store = `xchg`, a seq_cst
-        # fence = `mfence`; a release store is a plain `mov` (no fence).
+        # fence = mfence or a locked no-op on the stack (D857).
         objdump = shutil.which("llvm-objdump") or next(
             (str(p) for p in [Path("C:/Program Files/LLVM/bin/llvm-objdump.exe")] if p.exists()),
             None)
@@ -24392,16 +24548,17 @@ fn main(): i32 {
             result = self.invoke("build", source, "-o", executable)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(subprocess.run([str(executable)]).returncode, 42)
-            listing = subprocess.run([objdump, "-d", "--no-show-raw-insn", str(executable)],
-                                     capture_output=True, text=True).stdout
-            # objdump prints the `lock` prefix on its own line. LLVM's generic x86-64 tuning
-            # emits a seq_cst fence as `lock or $0, (%rsp)` (a full barrier like mfence, D857).
+            listing = subprocess.check_output([objdump, "-d", "--no-show-raw-insn", str(executable)],
+                                              text=True)
+            # objdump may print lock on its own line. LLVM can use (%rsp) or a slot
+            # 64 bytes below it in the SysV red zone for the locked OR of zero.
             def has(pattern):
                 return re.search(pattern, listing) is not None
             self.assertTrue(has(r"lock\s*(?:\n[^\n]*\t)?xaddq"), "no lock xadd")
             self.assertTrue(has(r"\txchgl\t"), "no xchg seq_cst store")
-            self.assertTrue(has(r"\tmfence|lock\s*(?:\n[^\n]*\t)?orl\t\$0x0, \(%rsp\)"),
-                            "no full fence")
+            full_fence = (r"\tmfence\b|\tlock(?:[ \t]+|[ \t]*\n[ \t]*[0-9a-fA-F]+:?[ \t]+)"
+                          r"orl\t\$0x0, (?:-0x40)?\(%rsp\)")
+            self.assertTrue(has(full_fence), "no full fence")
 
     def test_optional_pointer_null_niche_run(self):
         # H4.2c (D889): `T*?` / `(const T*)?` / `(extern C fn ..)?` is one pointer word, None =
@@ -25584,9 +25741,9 @@ fn main(): i32 {
     def test_h7m_linalg_twins(self):
         # H7.9 slice 2 (D-C396): Vec3A / Mat3 (f32, SIMD) and the generated f64 / i32 / u32
         # twins (scripts/gen_linalg.py; the file is current).
-        crux = COMPILER.with_name('crux' + COMPILER.suffix)
+        agni = COMPILER.with_name('agni' + COMPILER.suffix)
         check = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'gen_linalg.py'),
-                                '--check', '--crux', str(crux)], capture_output=True, text=True)
+                                '--check', '--crux', str(agni)], capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stderr)
         self.native(textwrap.dedent("""\
             module main;
@@ -26696,12 +26853,13 @@ fn main(): i32 { let op = total(); return 0; }'''
         self.accept(program)
         self.native(program, 0)
         head = "module main;\nimport std::task;\nasync fn one(): u32 { return 1; }\n"
+        # L10.10 supports async entry points, including polling an awaited operation.
+        self.native(head + "async fn main(): i32 { return (await one()) as i32; }", 1)
         for body, code, needle in [
             ("fn main() { let x = await one(); }", "E0920", "only in an `async fn`"),
             ("async fn two(n: u32): u32 { return await n; }\nfn main() {}", "E0921",
              "needs an operation"),
             ("fn main() { let x: u32 = one(); }", "E0102", ""),
-            ("async fn main() {}", "E0901", "async entry point"),
             ("gen fn g<T>(x: T): u32 { yield 1; }\nfn main() {}", "E0901", "gen fn"),
             ("async fn r(x: &u32): &u32 { return x; }\nfn main() {}", "E0901",
              "returning a borrow"),
@@ -26998,7 +27156,7 @@ fn main(): i32 {
         return (move h).join() as i32;
     });
 }""".replace("WORKER", worker)
-                self.assertEqual(self.native(code, 1).stdout.splitlines(), ["drop"])
+                self.assertEqual(self.native(code, 1, pkg=worker == "jobs").stdout.splitlines(), ["drop"])
 
     @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
     def test_async_cancellation_hidden_elements(self):
@@ -27253,9 +27411,9 @@ fn main() { let op = next(); send(&op); share(&op); }""")
         # The two directives leave other names in a user module called task available.
         self.import_program({
             "app/task.agni": """module app::task;
-@meta::annotation("fn") pub struct Trace {}
-@meta::annotation("fn") pub struct local {}
-@meta::annotation("fn") pub struct no_share {}
+@meta::annotation("fn") pub struct Trace impl Copy {}
+@meta::annotation("fn") pub struct local impl Copy {}
+@meta::annotation("fn") pub struct no_share impl Copy {}
 """,
             "main.agni": """module main;
 import app::task;
@@ -27267,7 +27425,7 @@ fn main() {}
 """,
         }, exit_code=0)
         self.import_program({
-            "task/local.agni": 'module task::local; @meta::annotation("fn") pub struct Trace {}',
+            "task/local.agni": 'module task::local; @meta::annotation("fn") pub struct Trace impl Copy {}',
             "main.agni": 'module main; import task::local; @task::local::Trace fn main() {}',
         }, exit_code=0)
 
@@ -28155,7 +28313,7 @@ fn main() { var t = Task.new(); discard t.take(); }
     def test_gen_fn(self):
         # AS-03a: `gen fn` / `yield` was retired; explicit `Iterator` impls (`type Item = ...;`)
         # replace generators and `yield` is an ordinary identifier everywhere.
-        src = ("module main;\nimport std::iter::Iterator;\n"
+        src = ("module main;\nimport std::iter::Iterator;\nimport std::memory;\n"
                "struct Note { value: u32; }\ndrop fn Note(self: &mut Note) {}\n"
                "ref struct Guard { drops: &mut u32; }\n"
                "drop fn Guard(self: &mut Guard) { *self.drops = *self.drops + 1; }\n"
@@ -28169,7 +28327,7 @@ fn main() { var t = Task.new(); discard t.take(); }
                "type Notes.Iterator.Item = Note;\n"
                "fn Notes.Iterator.next(self: &mut Notes): Note? {\n"
                "    if (self.step == 0) { self.step = 1; return Note { value: 2 }; }\n"
-               "    if (self.step == 1) { self.step = 2; return move self.a; }\n"
+               "    if (self.step == 1) { self.step = 2; return memory::replace(&mut self.a, null); }\n"
                "    return null;\n}\n"
                "ref struct Guarded impl Iterator { step: u32; g: Guard; }\n"
                "type Guarded.Iterator.Item = u32;\n"
@@ -28179,7 +28337,7 @@ fn main() { var t = Task.new(); discard t.take(); }
                "    return null;\n}\n"
                "fn numbers(n: u32): Numbers { return Numbers { i: 0, n: n, phase: 0 }; }\n"
                "fn notes(): Notes { return Notes { step: 0, a: Note { value: 1 } }; }\n"
-               "fn guarded(drops: &mut u32): Guarded { return Guarded { step: 0, g: Guard { drops: drops } }; }\n"
+               "fn guarded(drops: &mut u32): Guarded { return Guarded { step: 0, g: Guard { drops: move drops } }; }\n"
                "fn main(): i32 {\n    var it = numbers(3);\n    var total: u32 = 0;\n"
                "    while (true) { if let v = it.next() { total = total + v; } else { break; } }\n"
                "    if (total != 37) { return 1; }\n"
@@ -28278,17 +28436,18 @@ fn main() {{
         (move b).join();
     }});
 }}"""
-            source = self.fixture(program)
+            source = self.pkg_fixture(program)
             for forced in ("0", "1"):
                 with self.subTest(library=lib, forced=forced):
                     result = self.invoke("check", source, "--format", "json",
                                          env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
                     diagnostic, = self.envelope(result)["diagnostics"]
-                    self._assert_void_callback_site(diagnostic, source, first, lib + ".agni", "F", "R")
+                    declaration = "lib.agni" if lib == "jobs" else "thread.agni"
+                    self._assert_void_callback_site(diagnostic, source, first, declaration, "F", "R")
             # Only the task needs a value. The enclosing scope may still return void.
             valid = program.replace(first, "fn [move left](): i32 { shade(move left); return 0; }")
             valid = valid.replace(second, "fn [move right](): i32 { shade(move right); return 0; }")
-            self.accept(valid)
+            self.accept(valid, pkg=lib == "jobs")
 
     def test_imported_void_result_diagnostic(self):
         # The caller, callable bound and nested use own distinct spans. A second,
@@ -28871,6 +29030,21 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode, pkg=True)
+        # Jobs is supplied by a package and imports std. Loading one snapshot
+        # must leave the other's pending fixups intact across project caches.
+        source = self.pkg_fixture(program)
+        exe = source.parent / ("mixed.exe" if os.name == "nt" else "mixed")
+        timings = source.parent / "mixed.json"
+        env = {"AGNI_DAEMON": "off", "AGNI_STD_CACHE": str(source.parent / "mixed-std"),
+               "AGNI_STD_SNAPSHOT": "on", "AGNI_PKG_SNAPSHOT": "on"}
+        for cache in ("cold", "warm"):
+            built = self.invoke("build", source, "-o", exe, "--timings", timings,
+                                "--cache-root", source.parent / cache, env=env, timeout=120)
+            self.assertEqual(built.returncode, 0, built.stderr)
+        counts = json.loads(timings.read_text())["counters"]
+        self.assertEqual(counts["std_snapshot_hit"], 1, counts)
+        self.assertGreater(counts["pkg_snapshot_hydrated_modules"], 0, counts)
+        self.assertEqual(subprocess.run([str(exe)], timeout=30 * SCALE).returncode, 42)
         self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"), pkg=True)
         linux = self.invoke("check", self.pkg_fixture(program), "--target", "linux-x64",
                             "--format", "json")
@@ -29294,14 +29468,14 @@ fn main(): i32 {
             ("fn send_guard(l: &sync::RwLock<i32>) { thread::scope(fn(s: &thread::Scope) {"
              " let g = l.read(); let a = s.start(fn [move g](): i32 {"
              " return *g.get(); }); (move a).join(); }); }\n"
-             "fn main() {}", "is InteriorMut"),
+             "fn main() {}", "GuardMarker` opted out of Transfer"),
             ("fn race(g: &sync::RwLockWriteGuard<i32>) { thread::scope(fn(s: &thread::Scope) {"
              " let a = s.start(fn(): i32 { return *g.get(); }); (move a).join(); }); }\n"
              "fn main() {}", "is InteriorMut"),
             ("fn send_guard(l: &sync::RwLock<i32>) { thread::scope(fn(s: &thread::Scope) {"
              " let g = l.write(); let a = s.start(fn [move g](): i32 {"
              " return *g.get(); }); (move a).join(); }); }\n"
-             "fn main() {}", "is InteriorMut"),
+             "fn main() {}", "GuardMarker` opted out of Transfer"),
         ]:
             with self.subTest(reject=text):
                 data = self.reject(head + text + "\n", "E0863")
@@ -30266,7 +30440,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
     def test_unsupported_and_cli(self):
         # `unsafe {}` (R2 step 5) and string literals (R2 step 3) are implemented: still-future forms only.
         # DF.1a stores `(own i32)[2]`; arrays of linear elements stay future.
-        for body in ["fn f<linear T>(x:T[2]){} fn main(){}", "async fn main(){}", "fn f(g: Fn(): i32){} fn main(){}"]:
+        for body in ("async fn main(){}", "fn f(g: Fn(): i32){} fn main(){}"):
+            self.accept("module tests::future; " + body)
+        for body in ["fn f<linear T>(x:T[2]){} fn main(){}", "fn f(g: fn(&i32): &i32){} fn main(){}"]:
             self.reject('module tests::future;\n'+body, "E0901", "unsupported")
         # The legacy conformance list is refused for good (E0003 since E0411 retired, D706),
         # not unsupported.
@@ -30834,9 +31010,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(subprocess.run([str(output)]).returncode,3)
             self.assertTrue(build()["cache_hit"])
         # check performs no build and does not execute project code.
-        before={p:p.stat().st_mtime_ns for p in (WORK/".crux").rglob("*") if p.is_file()}
+        before={p:p.stat().st_mtime_ns for p in (WORK/COMPILER_DIR).rglob("*") if p.is_file()}
         self.envelope(self.invoke("check",source,"--format","json"))
-        after={p:p.stat().st_mtime_ns for p in (WORK/".crux").rglob("*") if p.is_file()}
+        after={p:p.stat().st_mtime_ns for p in (WORK/COMPILER_DIR).rglob("*") if p.is_file()}
         self.assertEqual(before,after)
 
     def test_cache_security_audit(self):
@@ -30990,7 +31166,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(report["status"],"success",report)
         self.assertTrue(all(v=="passed" for v in report["checks"].values()),report)
         # metadata.json untouched by a hit (D42).
-        slots=[p for p in (WORK/".crux"/"compiler"/"cache").glob("*/metadata.json")
+        slots=[p for p in COMPILER_CACHE.glob("*/metadata.json")
                if json.loads(p.read_text())["output"]==str(output)]
         self.assertEqual(len(slots),1)
         before=slots[0].stat().st_mtime_ns
@@ -31036,7 +31212,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertTrue(built()["cache_hit"]); self.assertEqual(run(),22)
         # The default output (no -o): recorded in the manifest, hit from the same directory.
         self.assertFalse(built(cwd=folder,out=False)["cache_hit"])
-        default=folder/".crux"/"build"/("app"+exe)
+        default=folder/COMPILER_DIR/"build"/("app"+exe)
         self.assertEqual(run(default),22)
         self.assertTrue(built(cwd=folder,out=False)["cache_hit"])
         # `run` takes the fast path too.
@@ -31176,7 +31352,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             return subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--format","json"],
                                   cwd=WORK,env=env,capture_output=True,text=True,timeout=120)
         self.assertEqual(build(None).returncode,0)
-        for missing,message in (("llvm","configured LLVM library is missing; reconfigure Crux with LLVM "),
+        for missing,message in (("llvm","configured LLVM library is missing; reconfigure Agni with LLVM "),
                                 ("linker","configured linker is missing; reconfigure the compiler")):
             result=build(missing)
             self.assertEqual(result.returncode,1,result.stdout+result.stderr)
@@ -31321,7 +31497,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         def setup(name):
             tree=self.fixture(text,"link guard "+name).parent
             self.assertEqual(build(tree,"-o","out"+exe)[0],0)
-            slots=list((tree/".crux/compiler/cache").iterdir())
+            slots=list((tree/COMPILER_DIR/"compiler/cache").iterdir())
             self.assertEqual(len(slots),1,slots)
             # Victim holds a sentinel at every depth a link could land the cache slot on.
             victim=RUN/("victim "+name);victim.mkdir()
@@ -31330,10 +31506,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                         "build/s"):
                 (victim/rel).parent.mkdir(parents=True,exist_ok=True);(victim/rel).write_bytes(b"victim "+rel.encode())
             return tree,fp,victim
-        cases=[(".crux",["-o","out"+exe]),(".crux",[]),(".crux/compiler",["-o","out"+exe]),
-               (".crux/compiler/cache/{fp}",["-o","out"+exe]),(".crux/compiler/cache/{fp}/staging",["-o","out"+exe]),
+        cases=[(COMPILER_DIR,["-o","out"+exe]),(COMPILER_DIR,[]),(COMPILER_DIR+"/compiler",["-o","out"+exe]),
+               (COMPILER_DIR+"/compiler/cache/{fp}",["-o","out"+exe]),(COMPILER_DIR+"/compiler/cache/{fp}/staging",["-o","out"+exe]),
                # P1c 14b/14c: the shared object store is written (put renames into it) the same way.
-               (".crux/compiler/objects",["-o","out"+exe])]
+               (COMPILER_DIR+"/compiler/objects",["-o","out"+exe])]
         for (at,extra),kind in [(case,kind) for case in cases for kind in kinds]:
             with self.subTest(link=at,default_output=not extra,kind=kind):
                 tree,fp,victim=setup(at.replace("/","_").replace("{fp}","fp")+("_default" if not extra else "")+"_"+kind)
@@ -31349,11 +31525,11 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # P1c 15 (D42): the no-op fast path refuses links too. The real default output directory /
         # cache slot is moved behind a link (its content intact, so the input manifest would vouch
         # for it): refused, never a hit read or run through the link.
-        for at,extra in ((".crux/build",[]),(".crux/compiler/cache/{fp}",["-o","out"+exe])):
+        for at,extra in ((COMPILER_DIR+"/build",[]),(COMPILER_DIR+"/compiler/cache/{fp}",["-o","out"+exe])):
             with self.subTest(link=at+" (no-op)",kind=kinds[0]):
                 tree=self.fixture(text,"link guard noop "+at.replace("/","_").replace("{fp}","fp")).parent
                 self.assertEqual(build(tree,*extra)[0],0)
-                fp=next((tree/".crux/compiler/cache").iterdir()).name
+                fp=next((tree/COMPILER_DIR/"compiler/cache").iterdir()).name
                 link=tree/at.format(fp=fp)
                 moved=RUN/("victim noop "+link.name)
                 shutil.move(str(link),str(moved))
@@ -31377,7 +31553,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # replaced by a real file, a link left inside staging is removed as an entry.
         with self.subTest(link="entries inside the slot",kind=kinds[0]):
             tree,fp,victim=setup("inner_entries")
-            slot=tree/".crux/compiler/cache"/fp
+            slot=tree/COMPILER_DIR/"compiler/cache"/fp
             (slot/"manifest").unlink()
             try:
                 os.symlink(victim/"s",slot/"manifest")
@@ -31397,9 +31573,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # target (POSIX refuses it, Windows locks the link itself).
         with self.subTest(link="staged record and lock names"):
             tree,fp,victim=setup("staged_names")
-            slot=tree/".crux/compiler/cache"/fp
+            slot=tree/COMPILER_DIR/"compiler/cache"/fp
             source=tree/"main.agni";source.write_text(text.replace("return 0","return 3"))  # force a rebuild
-            lock=tree/(".out"+exe+".crux-lock");lock.unlink()
+            lock=tree/(".out"+exe+COMPILER_DIR+"-lock");lock.unlink()
             try:
                 for record in ("manifest","metadata.json"):
                     os.symlink(victim/"s",slot/(record+".staged"))
@@ -31964,7 +32140,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 fn main():i32{
                     var value=Number.create(40); value.increment();
                     let event:Message=Message.Value{n:value.value};
-                    let read=match event{.Value{n}=>n,.Empty=>0,};
+                    let read=match move event{.Value{n}=>n,.Empty=>0,};
                     return take(make(read+1));
                 }''',
             'model.agni':'''module model; pub struct Counter{pub value:i32;}
@@ -32070,7 +32246,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             import facade; import left;
             fn take(v:left::Value):i32{return v.n;}
             fn main():i32{let v:Value={n:first()}; let w:facade::Value={n:facade::other()};
-                return take(v)+w.n+again()-24;}''',
+                return take(move v)+w.n+again()-24;}''',
             'facade.agni':'module facade; pub import left::Value; pub import left::read; pub import right::other;',
             'outer.agni':'module outer; pub import facade::read;',
             'left.agni':'module left; pub struct Value{pub n:i32;} pub fn read():i32{return 24;}',
@@ -33434,29 +33610,36 @@ test "unannotated_always_checked" {{
         self.assertEqual(data['diagnostics'][0]['related'][0]['span']['start_byte'],12,data)
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
         rows={row['name']:row for row in caps['builtin_annotations']}
+        self.assertEqual(len(rows), len(caps['builtin_annotations']), 'duplicate builtin annotation')
         self.assertEqual(set(rows),{'target::os','target::arch','target::family','layout::align','layout::packed',
                                     'layout::bits','layout::gpu','layout::vec',
                                     'build::embed','build::embed_text','build::embed_dir',  # L4: expression directives
-                                    'link::dllimport','link::library','link::name',  # R6a.7 slice 4 (D-C241), L5.1b, R6a.8
+                                    'link::dllimport','link::library','link::name','link::vendor',
                                     'runtime::lang_item',  # D780: shipped std's StringView
                                     'runtime::builtin','runtime::print',  # SA.6 slice 3 (D-C296), slice 2 (D-C295)
-                                    'runtime::panic',  # RO.5: process panic hook
+                                    'runtime::panic','runtime::hook','runtime::scope',
                                     'meta::annotation','meta::fields',  # UA.1 / UA.6: user annotations & field reflection
-                                    'codegen::target_feature',  # H7.4
-                                    'task::local','task::no_share',
+                                    'codegen::target_feature','codegen::inline','codegen::noinline',
+                                    'task::local','task::no_share','task::not_across_await','task::fixed',
+                                    'lint::deprecated',
                                     'test::tag','test::serial'})
         self.assertEqual(rows['runtime::lang_item']['choices'],
-                         [*self.LANG_ITEM_TWINS, *self.REFLECT_ITEM_TWINS])
+                         [*self.LANG_ITEM_TWINS, *self.REFLECT_ITEM_TWINS,
+                          'region_create','region_try_create','arena_create','arena_try_create',
+                          'stable_list_push','stable_list_get','scope_entry','scoped_spawn',
+                          'foreign_symbol','foreign_table','resolve_table','slice_empty'])
         self.assertEqual(rows['layout::gpu']['choices'],['std140','std430','scalar','hlsl_cbuffer'])
         self.assertEqual(rows['meta::annotation']['choices'],['struct','enum','field','variant','fn'])
         self.assertEqual({name for name,row in rows.items() if row['effective']},
                          {'target::os','target::arch','target::family','layout::align',
                           'layout::packed','layout::bits','layout::gpu','layout::vec',
                           'build::embed','build::embed_text','build::embed_dir',
-                          'link::dllimport','link::library','link::name','runtime::lang_item',
+                          'link::dllimport','link::library','link::name','link::vendor',
+                          'runtime::lang_item','runtime::hook','runtime::scope',
                           'runtime::builtin','runtime::print','runtime::panic',
                           'meta::annotation','meta::fields','codegen::target_feature',
-                          'task::local','task::no_share',
+                          'codegen::inline','codegen::noinline','lint::deprecated',
+                          'task::local','task::no_share','task::not_across_await','task::fixed',
                           'test::tag','test::serial'})  # bits: c struct since H3.3a; gpu + vec H3.4a
 
     def test_test_tag_and_serial_annotations(self):
@@ -34078,7 +34261,7 @@ test "unannotated_always_checked" {{
                  'c struct Pair{v:Vec2; @layout::align(16) n:u32; k:u8[3];}'
                  'fn swap(v:Vec2):Vec2{ return Vec2{x:v.y,y:v.x}; }'
                  'fn main():i32{ var p=Pair{v:Vec2{x:1.0,y:2.0},n:7,k:[1,2,3]};'
-                 ' p.v=swap(p.v); p.n=p.n+1;'
+                 ' p.v=swap(move p.v); p.n=p.n+1;'
                  ' if(p.v.x!=2.0||p.v.y!=1.0||p.n!=8){return 1;} return 42; }')
         # H9.3d (D-C398): a generic c struct instance is the C layout of its substituted fields
         # in order (com::Object<V, T>); a bare parameter field takes its argument's layout.
@@ -34478,7 +34661,7 @@ fn test_direct_and_realloc(): i32 fails AllocError {
     if (c.inner().dirty_freed.load_explicit(.relaxed) != 0) { return ok(7); }
     if (c.inner().realloc_calls.load_explicit(.relaxed) != 0) { return ok(8); }
 
-    let inner = move c.into_inner();
+    let inner = (move c).into_inner();
     if (inner.freed_blocks.load_explicit(.relaxed) != 5) { return ok(9); }
 
     // (d) Realloc failure via Failing: request 0 succeeds (alloc), request 1 fails (realloc's alloc).
@@ -35761,6 +35944,10 @@ fn main(): i32 {
         fn Key.eq(self: &Self, other: &Self): bool { return self.id == other.id; }
         drop fn Key(self: &mut Key) { self.log.get().set(self.log.get().get() + 1); }
 
+        struct Collision impl Hash, ops::Eq { id: u64; }
+        fn Collision.hash(self: &Self, state: &mut SipHash13) { let z: u64 = 0; z.hash(state); }
+        fn Collision.eq(self: &Self, other: &Self): bool { return self.id == other.id; }
+
         const MAX: usize = 18446744073709551615;
 
         fn main(): i32 {
@@ -35776,13 +35963,19 @@ fn main(): i32 {
             }
             if (c.get().allocations() != 0 || c.get().live_blocks() != 0) { return 3; }
             // try_reserve near MAX with tombstones: an error, never a wrapped "fits".
-            var t = Map<u64, u64>.new();
+            var t = Map<Collision, u64>.new();
             var i: u64 = 0;
-            // 28 keys in 32 slots (4 groups): a remove in a group with no EMPTY byte leaves a
-            // tombstone (D963 group rule; an 8-slot table always has an EMPTY in its one group).
-            while (i < 28) { let o = t.insert(i, i); i += 1; }
+            // Ordinary hashes can put seven keys in each of four groups, leaving an EMPTY
+            // byte in every group. One probe run fills three groups for any seed, so a
+            // removal in a full group must leave a tombstone (D963).
+            while (i < 28) { let o = t.insert(Collision { id: i }, i); i += 1; }
+            if (t.len() != 28 || t.capacity() != 28) { return 11; }
             i = 0;
-            while (i < 27 && t.capacity() == 28) { let r = t.remove(&i); i += 1; }
+            while (i < 27 && t.capacity() == 28) {
+                let key = Collision { id: i };
+                let r = t.remove(&key);
+                i += 1;
+            }
             if (t.capacity() >= 28) { return 4; }
             let n = t.len();
             match t.try_reserve(MAX - n) {
@@ -36788,6 +36981,8 @@ fn main(): i32 {
                       ' pub enum Ordering { less, equal, greater }',
         'Index': 'pub interface Index<Idx = usize> { type Output; fn index(self: &Self, idx: Idx): &Self.Output; }',
         'IndexMut': 'pub interface IndexMut<Idx = usize> { type Output; fn index_mut(self: &mut Self, idx: Idx): &mut Self.Output; }',
+        'Deref': 'pub interface Deref { type Target; fn deref(self: &Self): &Self.Target; }',
+        'DerefMut': 'pub interface DerefMut { type Target; fn deref_mut(self: &mut Self): &mut Self.Target; }',
         'Iterator': 'pub interface Iterator { ref type Item; fn next(self: &mut Self): Self.Item?; }',
         'Operation': 'pub interface Operation { type Output; fn poll(self: &mut Self, cx: &mut Cx): Poll<Self.Output>; }'
                       ' pub struct Cx {} pub enum Poll<T> { ready { pub value: T }, pending }',
@@ -36810,6 +37005,13 @@ fn main(): i32 {
                     'pub state: u64; }'),
         'Vec3A': 'pub c struct Vec3A { v: Simd<f32, 3>; }',
         'Mat3': 'pub c struct Mat3 { pub x_axis: Vec3A; pub y_axis: Vec3A; pub z_axis: Vec3A; }',
+        'Unique': 'pub struct Unique<linear T> { ptr: T*; }',
+        'Region': 'pub unsafe interface Region { unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError; }'
+                  ' pub struct Layout { size: usize; } pub enum AllocError { out_of_memory }',
+        'StableList': 'pub unsafe interface StableList {}',
+        'Handler': 'pub interface Handler {}',
+        'Describe': 'pub interface Describe { fn description(self: &Self): StringView; }'
+                    ' pub ref struct StringView { data: Slice<u8>; }',
     }
 
     def test_lang_items_require_shipped_declaration(self):
@@ -36992,7 +37194,7 @@ pub import std::reflect::info as describe;
 pub import std::reflect::fields as members;
 pub import std::reflect::type_annotation as on_type;
 pub import std::reflect::variant_annotation as on_case;
-@meta::annotation("struct", "field", "variant") pub struct Tag { pub points: i32; }
+@meta::annotation("struct", "field", "variant") pub struct Tag impl Copy { pub points: i32; }
 """,
             'main.agni': """
 module main;
@@ -37031,7 +37233,7 @@ import std::reflect::fields as members;
 import std::reflect::type_annotation as on_type;
 import std::reflect::variant_annotation as on_case;
 import std::string::StringView;
-@meta::annotation("struct", "field", "variant") pub ref struct Tag { pub text: StringView; }
+@meta::annotation("struct", "field", "variant") pub ref struct Tag impl Copy { pub text: StringView; }
 reflect struct Row { pub id: i32; }
 enum Kind { first }
 """
@@ -37150,7 +37352,7 @@ fn main(): i32 {
     def test_string_view_lang_item(self):
         # D780 / sv-std2d: StringView is the leaf's `ref struct`, marked `@runtime::lang_item`.
         leaf = ROOT / "stdlib" / "std" / "string" / "view.agni"
-        self.assertIn('@runtime::lang_item("StringView")\npub ref struct StringView impl Text {',
+        self.assertIn('@runtime::lang_item("StringView")\npub ref struct StringView impl Text, Copy {',
                       leaf.read_text(encoding="utf-8").replace("\r\n", "\n"))
         data = self.envelope(self.invoke("check", leaf, "--format", "json"))
         self.assertEqual([d for d in data["diagnostics"] if d["severity"] == "error"], [], data)
@@ -38879,11 +39081,23 @@ fn main(): i32 {
                 return a.size();
             }
 
+            fn identity<ref T>(a: T): T {
+                return move a;
+            }
+
+            fn temporary_size<ref T: Size>(a: T): usize {
+                return identity(move a).size();
+            }
+
             fn main(): i32 fails io::IoError {
                 let b = Box { v: 3 };
                 var c = Box { v: 4 };
                 if (size_of(&b) != 3 || size_of(&mut c) != 4 || size_of(b) != 3) {
                     return ok(1);
+                }
+                let named = &mut c;
+                if (size_of(move named) != 4 || temporary_size(&mut c) != 4) {
+                    return ok(5);
                 }
                 let name = String.from("CRUX_D938_UNSET");
                 var s = String.from("ab");
@@ -38909,6 +39123,14 @@ fn main(): i32 {
             }
             """)
         self.native(program, exit_code=0)
+        # A shared borrow of a unique handle also freezes the pointee. Returning
+        # a projection must retain that constraint through the last use of r.
+        source = ("module main; struct Box { v: usize; } "
+                  "fn pick(m: &&mut Box): &usize from m { return &m.v; } "
+                  "fn main() { var b = Box { v: 21 }; let m = &mut b; let r = pick(&m); ")
+        self.reject(source + "m.v = 22; discard *r; }", "E0202")
+        self.reject(source + "let s = &mut m.v; *s = 22; discard *r; }", "E0202")
+        self.native(source + "let copy = m.v; discard *r; m.v = copy; }", exit_code=0)
         # A requirement that takes `other: &Self` keeps `&T` out: T is not `&T`.
         self.reject("module main;\ninterface Same { fn same(self: &Self, other: &Self): bool; }\n"
                     "struct Box impl Same { v: usize; }\n"
@@ -39171,7 +39393,7 @@ fn main(): i32 {
                 Get: IFoo_impl_Get<T>,
             };
             unsafe {
-                return com::new_object<IFoo, IFooVtbl, T>(move value, vtbl);
+                return com::new_object<IFoo, IFooVtbl, T>(move value, move vtbl);
             }
         }
         struct Foo impl IFooImpl {
@@ -39565,6 +39787,14 @@ fn main(): i32 {
                 result = self.invoke(*args)
                 self.assertEqual(result.returncode, 0, self.envelope(result))
                 home = (source.parent / f"dirs-{mode}-home").resolve()
+                if os.name == "nt":
+                    # The first parent of long/a.../b... is only 135 relative bytes.
+                    # Exercise both Win32 limits after resolving it against the cwd,
+                    # even with a short checkout path. The leaf still exceeds 260 bytes.
+                    limit = 248 if mode == "debug" else 260
+                    padding = limit - len(str(home / "long" / ("a" * 130)))
+                    if padding > 0:
+                        home = home.with_name(home.name + "_" * padding)
                 root = "\\\\?\\" + str(home) if os.name == "nt" else str(home)
                 shutil.rmtree(root, ignore_errors=True)
                 (home / "tree" / "d").mkdir(parents=True)
@@ -43203,15 +43433,16 @@ fn main(): i32 {
                 " struct Holder { d: D; }\n")
         for body, needle in (
                 ("fn main() { let a = Arena.new(AllocRef.heap()); let x = a.create(D { v: 1 }); }",
-                 "runs none"),
+                 "does not implement NoDrop, required by the bound of 'T' in 'create'"),
                 ("fn main() { let a = Arena.new(AllocRef.heap());"
-                 " let x = a.create(Holder { d: D { v: 1 } }); }", "runs none"),
+                 " let x = a.create(Holder { d: D { v: 1 } }); }",
+                 "does not implement NoDrop, required by the bound of 'T' in 'create'"),
                 ("fn put<T>(a: &Arena, v: T) { let x = a.create(move v); } fn main() {}",
-                 "runs none"),
+                 "does not implement NoDrop, required by the bound of 'T' in 'create'"),
                 ("fn f(a: &Arena): i32 fails AllocError { let x = try a.try_create(D { v: 1 });"
-                 " return ok(0); } fn main() {}", "runs none"),
+                 " return ok(0); } fn main() {}", "does not implement NoDrop, required by the bound of 'T' in 'try_create'"),
                 ("fn put<linear T>(a: &Arena, v: T) { let x = a.create(move v); } fn main() {}",
-                 "runs none")):
+                 "does not implement NoDrop, required by the bound of 'T' in 'create'")):
             with self.subTest(body=body):
                 messages = [d["message"] for d in self.reject(base + body, "E0102")["diagnostics"]]
                 self.assertTrue(any(needle in m for m in messages), messages)
@@ -43394,7 +43625,7 @@ fn main(): i32 {
                           'pub import types::Scalar as f32x4;'),
             'main.agni': ('module main; import facade as simd; import facade::Simd; '
                         'import facade::f32x4; fn main(): i32 { let a: Simd<bool, 4> = { lane: true }; '
-                        'let b: simd::Simd<bool, 4> = a; let c: f32x4 = f32x4.splat(42); '
+                        'let b: simd::Simd<bool, 4> = move a; let c: f32x4 = f32x4.splat(42); '
                         'if (b.lane) { return c.x; } return 0; }'),
         }
         def check():
@@ -43423,7 +43654,7 @@ fn main(): i32 {
                                     f'fn f(v: simd::Simd<bool, 4>): {alias}<bool, 4> {{ return v; }} '
                                     f'fn g<T: Copy>(v: {alias}<T, 4>): simd::Simd<T, 4> {{ return v; }} '
                                     'fn main() { let v: simd::Simd<bool, 4> = { lane: true }; '
-                                    'let w = g<bool>(f(v)); discard w.lane; }'),
+                                    'let w = g<bool>(f(move v)); discard w.lane; }'),
                     }
                     data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
                     self.assertEqual(data['diagnostics'], [], data)
@@ -43899,7 +44130,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # Both spellings are ordinary user functions even when the real
         # modules are loaded, including a re-export of a local function.
         files = {
-            'x86_64.agni': ('module x86_64; pub distinct M128: f32x4; '
+            'x86_64.agni': ('module x86_64; pub distinct M128: f32x4; M128 impl Copy; '
                           'pub fn _mm_add_ps(a: M128, b: M128): M128 { return a; }'),
             'aarch64.agni': ('module aarch64; '
                            'pub fn vaddq_f32(a: f32x4, b: f32x4): f32x4 { return a; }'),
@@ -43934,11 +44165,11 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                     source = self.fixture(program)
                     timings = source.parent / 'timings.json'
                     env['AGNI_STD_SNAPSHOT'] = mode
-                    result = self.invoke('check', source, '--target', target, '--timings', timings, env=env)
+                    result = self.invoke('check', source, '--target', target, '--std-root', ROOT / 'stdlib', '--timings', timings, env=env)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads(timings.read_text())['counters']['std_snapshot_hit'], hit)
                     invalid = self.fixture(program.replace(op, bad))
-                    result = self.invoke('check', invalid, '--target', target, '--format', 'json', env=env)
+                    result = self.invoke('check', invalid, '--target', target, '--std-root', ROOT / 'stdlib', '--format', 'json', env=env)
                     self.assertIn('E0127', [d['code'] for d in self.envelope(result)['diagnostics']])
 
     def test_vendor_intrinsics_run(self):
@@ -45312,6 +45543,10 @@ fn main(): i32 {
         results=[]
         for case in SYNTAX["cases"]:
             text=adapt_legacy_source(case["files"]["main.crn"])
+            # Preserve the archived seed while exercising its current inline spelling.
+            if case["id"] in ("inline_hint_preserves_results", "inline_hint_preserves_overflow_checks"):
+                self.assertIn("inline fn ", text)
+                text = text.replace("inline fn ", "@codegen::inline fn ")
             with self.subTest(case=case["id"]):
                 if case["id"] not in supported:
                     self.reject(text,"E0901","unsupported")
@@ -46878,6 +47113,12 @@ fn main(): i32 {
             start + "var m: SliceMut<u8> = &mut a; var n: usize = 4; "
                     "while (n > 1) { m = (move m)[1..n]; n = n - 1; m[0] = 1; }",
         ]
+        # Narrowing transfers the consumed base's loan. A move in a bound
+        # is not a transfer of that loan back to m.
+        mutable = start + "var m: SliceMut<u8> = &mut a; "
+        accepted.append(mutable + "m = (move m)[1..3][0..1]; m[0] = 7;")
+        self.reject("module main; " + helpers + "fn main() { " + mutable +
+                    "var b: u8[4] = [1, 2, 3, 4]; m = b[reset(move m)..3]; }", "E0205")
         for body in accepted:
             with self.subTest(body=body):
                 self.native("module main; " + helpers + "fn main() { " + body + " }", 0)
@@ -52921,7 +53162,7 @@ fn main(): i32 {
         self.assertIn("crux_aws_lc_5_12_OPENSSL_cleanse", ir_text)
         self.assertIn("crux_aws_lc_5_12_HMAC_CTX_cleanse", ir_text)
 
-        # Binary + notice inspection on sha2-only executable: no .CRT$XCU / .init_array / libssl.
+        # SHA2-only builds must not add load-time constructors or pull in libssl.
         sha2_only = self.fixture(
             "module sha2_only_hygiene;\n"
             "import std::crypto::sha2;\n"
@@ -52933,7 +53174,9 @@ fn main(): i32 {
             name="sha2_only_hygiene.agni",
         )
         sha2_exe = sha2_only.with_name(f"sha2_only_hygiene{exe}")
-        sr = self.invoke("build", sha2_only, "--opt-level=2", "--debug=full", "-o", sha2_exe, "--format", "json")
+        sha2_cache = sha2_only.with_name("sha2_cache")
+        sr = self.invoke("build", sha2_only, "--opt-level=2", "--debug=full", "--cache-root",
+                         sha2_cache, "-o", sha2_exe, "--format", "json")
         self.assertEqual(sr.returncode, 0, self.envelope(sr))
         notices = sha2_exe.parent / (sha2_exe.name + ".THIRD_PARTY_NOTICES.txt")
         self.assertTrue(notices.is_file(), f"missing notices at {notices}")
@@ -52946,9 +53189,47 @@ fn main(): i32 {
             r"C:\Program Files\LLVM\bin\llvm-readobj.exe" if os.name == "nt" else None
         )
         if llvm_readobj and Path(llvm_readobj).is_file():
+            objects = sorted((sha2_cache / "objects").glob("*.o"))
+            self.assertTrue(objects, "no SHA2 objects to inspect")
+            obj_out = subprocess.check_output([llvm_readobj, "--sections", *objects], text=True)
+            self.assertNotIn(".CRT$XCU", obj_out)
+            self.assertNotIn(".init_array", obj_out)
+
             sec_out = subprocess.check_output([llvm_readobj, "--sections", str(sha2_exe)], text=True)
             self.assertNotIn(".CRT$XCU", sec_out)
-            self.assertNotIn(".init_array", sec_out)
+            if sys.platform.startswith("linux") and ".init_array" in sec_out:
+                # The ELF startup objects can install one frame_dummy pointer. Verify
+                # both the owner and the target, including the relocation in a PIE.
+                image, = json.loads(subprocess.check_output([
+                    llvm_readobj, "--elf-output-style=JSON", "--sections", "--symbols",
+                    "--relocations", "--expand-relocs", sha2_exe,
+                ]))
+                arrays = [s["Section"] for s in image["Sections"]
+                          if ".init_array" in s["Section"]["Name"]["Name"]]
+                self.assertEqual(len(arrays), 1, arrays)
+                array = arrays[0]
+                self.assertEqual(array["Name"]["Name"], ".init_array")
+                self.assertEqual(array["Size"], 8, "unexpected ELF constructor count")
+                local = {s["Symbol"]["Name"]["Name"]: s["Symbol"] for s in image["Symbols"]
+                         if s["Symbol"]["Binding"]["Name"] == "Local"}
+                self.assertIn("__frame_dummy_init_array_entry", local)
+                self.assertIn("frame_dummy", local)
+                slot = local["__frame_dummy_init_array_entry"]
+                self.assertEqual(slot["Section"]["Value"], array["Index"])
+                self.assertEqual(slot["Value"], array["Address"])
+                relocs = [r["Relocation"] for section in image["Relocations"]
+                          for r in section["Relocs"] if r["Relocation"]["Offset"] == array["Address"]]
+                if relocs:
+                    self.assertEqual(len(relocs), 1, relocs)
+                    self.assertIn(relocs[0]["Type"]["Name"], ("R_X86_64_RELATIVE", "R_AARCH64_RELATIVE"))
+                    target = relocs[0]["Addend"]
+                else:
+                    with sha2_exe.open("rb") as linked:
+                        linked.seek(array["Offset"])
+                        target = int.from_bytes(linked.read(8), "little")
+                self.assertEqual(target, local["frame_dummy"]["Value"])
+            else:
+                self.assertNotIn(".init_array", sec_out)
         if os.name == "nt":
             llvm_pdb = shutil.which("llvm-pdbutil") or r"C:\Program Files\LLVM\bin\llvm-pdbutil.exe"
             sha2_pdb = sha2_exe.with_suffix(".pdb")
@@ -57885,25 +58166,25 @@ fn main(): i32 {
         ann_mod = (
             'module sub::net;\n'
             'import std::string::StringView;\n'
-            'pub enum Kind { Fast, Reliable, }\n'
-            'pub struct Inner { pub flag: bool = true; pub code: char = \'Z\'; }\n'
+            'pub enum Kind impl Copy { Fast, Reliable, }\n'
+            'pub struct Inner impl Copy { pub flag: bool = true; pub code: char = \'Z\'; }\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits { pub bits: u8 = 8; }\n'
+            'pub struct Bits impl Copy { pub bits: u8 = 8; }\n'
             '@meta::annotation("field", "struct")\n'
-            'pub struct Quant { pub bits: u8; pub min: f32; pub max: f32; }\n'
+            'pub struct Quant impl Copy { pub bits: u8; pub min: f32; pub max: f32; }\n'
             '@meta::annotation("field")\n'
-            'pub struct Skip {}\n'
+            'pub struct Skip impl Copy {}\n'
             '@meta::annotation("struct", "enum", "field", "variant", "fn")\n'
-            'pub ref struct MetaTag {\n'
+            'pub ref struct MetaTag impl Copy {\n'
             '    pub label: StringView = "def";\n'
             '    pub kind: Kind = Kind.Fast;\n'
             '    pub arr: u16[2] = [1, 2];\n'
             '    pub inner: Inner = Inner { .. };\n'
             '}\n'
-            '@meta::annotation("struct") pub struct StructOnly {}\n'
-            '@meta::annotation("enum") pub struct EnumOnly {}\n'
-            '@meta::annotation("variant") pub struct VariantOnly {}\n'
-            '@meta::annotation("fn") pub struct FnOnly {}\n'
+            '@meta::annotation("struct") pub struct StructOnly impl Copy {}\n'
+            '@meta::annotation("enum") pub struct EnumOnly impl Copy {}\n'
+            '@meta::annotation("variant") pub struct VariantOnly impl Copy {}\n'
+            '@meta::annotation("fn") pub struct FnOnly impl Copy {}\n'
             'pub struct Plain { pub x: i32; }\n'
             'pub enum SimpleEnum { A, B }\n'
             '@meta::annotation("field") struct Secret { pub x: i32; }\n'
@@ -57947,7 +58228,7 @@ fn main(): i32 {
             '    let st = PlayerState { id: 1, team: 2, defaulted: 3, priv_cached: 4 };\n'
             '    let m = Msg.Ping { seq: 5 };\n'
             '    let h = PacketHdr { magic: 6 };\n'
-            '    let k = match m { .Ping { seq } => seq, .Pong => 0, };\n'
+            '    let k = match move m { .Ping { seq } => seq, .Pong => 0, };\n'
             '    if (send(&st) + k + h.magic as u32 + pure_one() as u32 == 22) { return 0; }\n'
             '    return 1;\n'
             '}\n'
@@ -57970,7 +58251,7 @@ fn main(): i32 {
 
         # Reserved namespace alias collision: `import a::meta;` then `@meta::Tag` -> E0801 + note.
         meta_src = self.module_fixture({
-            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
+            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag impl Copy {}\n',
             "main.agni": 'module main;\nimport a::meta;\n@meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
         })
         meta_diag = self.envelope(self.invoke("check", meta_src, "--format", "json"))
@@ -57978,7 +58259,7 @@ fn main(): i32 {
         notes = [r["message"] for r in meta_diag["diagnostics"][0].get("related", [])]
         self.assertTrue(any("alias the import" in n for n in notes), meta_diag)
         self.import_program({
-            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag {}\n',
+            "a/meta.agni": 'module a::meta; @meta::annotation("struct") pub struct Tag impl Copy {}\n',
             "main.agni": 'module main;\nimport a::meta as my_meta;\n@my_meta::Tag\nstruct S { x: i32; }\nfn main() {}\n',
         }, exit_code=0)
 
@@ -58017,6 +58298,7 @@ fn main(): i32 {
             ('@meta::annotation(1) struct T { pub x: u8; }', 'E0802'),
             ('@meta::annotation("bogus") struct T { pub x: u8; }', 'E0802'),
             ('@meta::annotation("field", "field") struct T { pub x: u8; }', 'E0802'),
+            ('@meta::annotation("field") pub struct T { pub x: u8; }', 'E0807'),
             ('import std::string::String; @meta::annotation("field") struct T { pub s: String; }', 'E0807'),
             ('@meta::annotation("field") ref struct T { pub s: Slice<u8>; }', 'E0807'),
             ('@meta::annotation("field") ref struct T { pub r: &i32; }', 'E0807'),
@@ -58039,7 +58321,7 @@ fn main(): i32 {
     def test_ua1_annotation_rekey(self):
         # UA.1: annotation value edits rekey importers & generic instance CGUs (including private-field
         # annotation edits), and @meta::annotation target edits rekey importers.
-        ann_tpl = 'module ann; @meta::annotation(TARGETS) pub struct Bits { pub bits: u8; }\n'
+        ann_tpl = 'module ann; @meta::annotation(TARGETS) pub struct Bits impl Copy { pub bits: u8; }\n'
         api_tpl = (
             'module api;\n'
             'import ann;\n'
@@ -58169,15 +58451,17 @@ fn main(): i32 {
         chain_data = self.envelope(chain_r)
         self.assertTrue(any(d['code'] == 'E0806' and 'instantiation chain' in d['message']
                             for d in chain_data['diagnostics']), chain_data)
+        self.assertTrue(any(d['code'] == 'E0806' and 'outer -> mid -> leaf' in d['message']
+                            for d in chain_data['diagnostics']), chain_data)
 
         # 5. Runtime execution at -O0 and -O2 across modules: all Field methods, has_hidden,
         # break/continue/labels, nested const for, empty struct, concrete const for, mutating get.
         ann_cx = (
             'module ann;\n'
             'import std::string::StringView;\n'
-            '@meta::annotation("field") pub struct Bits { pub bits: u8 = 0; }\n'
-            '@meta::annotation("field") pub ref struct Tag { pub label: StringView; pub scale: f64; }\n'
-            '@meta::annotation("field") pub struct Skip {}\n'
+            '@meta::annotation("field") pub struct Bits impl Copy { pub bits: u8 = 0; }\n'
+            '@meta::annotation("field") pub ref struct Tag impl Copy { pub label: StringView; pub scale: f64; }\n'
+            '@meta::annotation("field") pub struct Skip impl Copy {}\n'
         )
         model_cx = (
             'module model;\n'
@@ -58307,8 +58591,8 @@ fn main(): i32 {
         # 6. --emit-llvm at -O0: constant-condition `if` / `if let` folds dead branches & unrolls loop.
         ir_src = self.module_fixture({
             'ann.agni': 'module ann;\n'
-                      '@meta::annotation("field") pub struct Skip {}\n'
-                      '@meta::annotation("field") pub struct Bits { pub bits: u8; }\n',
+                      '@meta::annotation("field") pub struct Skip impl Copy {}\n'
+                      '@meta::annotation("field") pub struct Bits impl Copy { pub bits: u8; }\n',
             'main.agni': (
                 'module main;\n'
                 'import std::meta;\n'
@@ -58702,8 +58986,8 @@ fn main(): i32 {
             'module net;\n'
             'import std::meta;\n'
             'pub enum DecodeError { Truncated, Invalid }\n'
-            '@meta::annotation("field") pub struct Bits { pub bits: u8; }\n'
-            '@meta::annotation("field") pub struct Skip {}\n'
+            '@meta::annotation("field") pub struct Bits impl Copy { pub bits: u8; }\n'
+            '@meta::annotation("field") pub struct Skip impl Copy {}\n'
             'pub struct Buf {\n'
             '    pub data: u8[256];\n'
             '    pub len: usize;\n'
@@ -58960,15 +59244,15 @@ fn main(): i32 {
             'module net;\n'
             'import std::meta;\n'
             '@meta::annotation("variant")\n'
-            'pub struct Tag {\n'
+            'pub struct Tag impl Copy {\n'
             '    pub id: u32;\n'
             '}\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits {\n'
+            'pub struct Bits impl Copy {\n'
             '    pub bits: u8;\n'
             '}\n'
             '@meta::annotation("field")\n'
-            'pub struct Quant {\n'
+            'pub struct Quant impl Copy {\n'
             '    pub bits: u8;\n'
             '    pub min: f32;\n'
             '    pub max: f32;\n'
@@ -59412,13 +59696,13 @@ fn main(): i32 {
         ann_src = (
             'module ann;\n'
             'import std::string::StringView;\n'
-            '@meta::annotation("field") pub struct Location { pub slot: u8; }\n'
-            '@meta::annotation("struct", "enum") pub struct Component { pub id: u16; }\n'
-            '@meta::annotation("fn") pub ref struct System { pub stage: StringView; pub order: u16; }\n'
-            '@meta::annotation("field") pub struct Range { pub min: f32; pub max: f32; }\n'
-            '@meta::annotation("field", "struct") pub ref struct Label { pub text: StringView; }\n'
-            '@meta::annotation("variant") pub ref struct TagLabel { pub text: StringView; }\n'
-            '@meta::annotation("field") pub struct UnusedMeta { pub code: u32; }\n'
+            '@meta::annotation("field") pub struct Location impl Copy { pub slot: u8; }\n'
+            '@meta::annotation("struct", "enum") pub struct Component impl Copy { pub id: u16; }\n'
+            '@meta::annotation("fn") pub ref struct System impl Copy { pub stage: StringView; pub order: u16; }\n'
+            '@meta::annotation("field") pub struct Range impl Copy { pub min: f32; pub max: f32; }\n'
+            '@meta::annotation("field", "struct") pub ref struct Label impl Copy { pub text: StringView; }\n'
+            '@meta::annotation("variant") pub ref struct TagLabel impl Copy { pub text: StringView; }\n'
+            '@meta::annotation("field") pub struct UnusedMeta impl Copy { pub code: u32; }\n'
         )
         vault_src = (
             'module vault;\n'
@@ -59680,8 +59964,8 @@ fn main(): i32 {
         rekey_ann = (
             'module ann;\n'
             'import std::string::StringView;\n'
-            '@meta::annotation("field") pub struct Range { pub min: f32; pub max: f32; }\n'
-            '@meta::annotation("fn") pub ref struct System { pub stage: StringView; pub order: u16; }\n'
+            '@meta::annotation("field") pub struct Range impl Copy { pub min: f32; pub max: f32; }\n'
+            '@meta::annotation("fn") pub ref struct System impl Copy { pub stage: StringView; pub order: u16; }\n'
         )
         rekey_dep_tpl = (
             'module dep;\n'
@@ -62132,7 +62416,10 @@ fn main(): i32 {
             ("fn esc(): &i32 { return &20; } fn main(): i32 { return 0; }", "E0204", "return &20;", "borrowed input"),
             ("fn main() { let r = &mut 20; }", "E0106", "&mut 20", "addressable place"),
             ("struct P { x: i32; } fn mk(): P { return P { x: 1 }; } fn main() { let r = &mut mk().x; }",
-             "E0106", "&mut mk().x", "addressable place"),
+             # L-OWN.4b gives a field a real, immutable subplace in the temporary.
+             "E0104", "&mut mk().x", "mutable place"),
+            ("struct P { x: i32; } fn mk(): P { return P { x: 1 }; } fn main() { let r = &mut mk(); }",
+             "E0106", "&mut mk()", "addressable place"),
             ("fn nope() {} fn main() { let r = &nope(); }", "E0106", "&nope()", "addressable place"),
         ):
             with self.subTest(bad=bad):
@@ -62773,7 +63060,8 @@ fn main(): i32 {
             "    if (rev_sum != 10) { return 2; }\n"
             "    for (x in iter::from(xs.iter_mut()).rev()) { *x += 100; }\n"
             "    if (xs[0] != 101 || xs[1] != 102 || xs[2] != 103) { return 3; }\n"
-            "    if let p = iter::from(xs.iter()).find(fn(x: &&i32): bool => **x == 102) {\n"
+            "    var iter_find = iter::from(xs.iter());\n"
+            "    if let p = iter_find.find(fn(x: &&i32): bool => **x == 102) {\n"
             "        if (*p != 102) { return 4; }\n"
             "    } else { return 4; }\n"
             "    // 3. DequeIter/DequeIterMut DoubleEnded + repeat/once/empty/chain/step_by\n"
@@ -64025,7 +64313,7 @@ fn main(): i32 {
         (entry.parent / "util.agni").write_text(
             "module util;\npub interface Show { fn show(self: &Self): i32; }\n"
             "pub struct Bad { x: Nope; }\npub struct Bx<T: Show> { x: Nope; y: T; }\n"
-            "pub struct Rx<ref T: Show> { x: T[2]; }\n", encoding="utf-8")
+            "ref struct View { s: &i32; }\npub struct Rx<ref T: Show> { x: View; y: T[2]; }\n", encoding="utf-8")
         data = self.envelope(self.invoke("check", entry, "--format", "json"))
         self.assertEqual(data["status"], "error", data)
         files = {Path(d["primary_span"]["file"]).name for d in data["diagnostics"]}
@@ -69413,9 +69701,11 @@ fn main(): i32 {
     def test_std_net_unix(self):
         # P3.6: UnixAddr validation (sun_path <= 107, NUL/empty rejection) and UnixListener/UnixStream round-trip.
         EXE = ".exe" if os.name == "nt" else ""
-        sock_path = RUN / f"unix_sock_{os.getpid()}.sock"
+        # Bind relative to the isolated run directory so long checkout roots don't
+        # consume the Unix socket address budget.
+        sock_str = f"unix_sock_{os.getpid()}.sock"
+        sock_path = RUN / sock_str
         sock_path.unlink(missing_ok=True)
-        sock_str = str(sock_path).replace("\\", "/")
         self.assertLessEqual(len(sock_str.encode("utf-8")), 107, sock_str)
         code = (
             "module t::net_unix;\n"
@@ -69517,7 +69807,7 @@ fn main(): i32 {
                 exe = RUN / f"net_unix_{tag}{EXE}"
                 r = self.invoke("build", fixture, flag, "-o", exe, "--format", "json")
                 self.assertEqual(r.returncode, 0, (tag, self.envelope(r)))
-                run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30, check=False)
+                run = subprocess.run([str(exe)], cwd=RUN, capture_output=True, text=True, timeout=30, check=False)
                 self.assertEqual(run.returncode, 0, (tag, run.returncode, run.stdout, run.stderr))
                 notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
                 self.assertFalse(notices.exists(), f"Unix-only binary should not emit vendor notices: {notices}")
@@ -70609,11 +70899,9 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "    let sa_h2r = shared_srv1.clone();\n"
             "    let ctx_h2r = srv_tls_ctx.clone();\n"
             "    let h_h2_reuse = thread::start(fn [move sa_h2r, move h2_reuse_l, move ctx_h2r](): i32 {\n"
-            "        var raw_s = match h2_reuse_l.accept() { ok(p) => move p.0, err(_) => { return 1; } };\n"
-            "        discard raw_s.set_read_timeout(Duration.from_secs(5));\n"
-            "        var ts = match ctx_h2r.get().accept(move raw_s) { ok(t) => move t, err(_) => { return 2; } };\n"
-            "        sa_h2r.get().serve_h2_conn(&mut ts, \"127.0.0.1\", &Context.none());\n"
-            "        return 0;\n"
+            "        return match sa_h2r.get().serve_one_tls(&h2_reuse_l, ctx_h2r.get(), &Context.none()) {\n"
+            "            ok() => 0, err(_) => 2,\n"
+            "        };\n"
             "    });\n"
             "\n"
             "    // Raw TLS+H2 server testing pooled GOAWAY retry (conn 0 -> GOAWAY on stream 3, conn 1 -> 200) and RST_STREAM (conn 2).\n"
@@ -71087,7 +71375,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "\n"
             "struct PackU16 { tag: E_u16; val: u16; }\n"
             "\n"
-            f"pub enum MsgId: u16 impl hash::Hash {{\n"
+            f"pub enum MsgId: u16 impl hash::Hash, Copy {{\n"
             f"    {sparse_m_1_37},\n"
             f"    {sparse_m_104_12b},\n"
             f"    {sparse_m_8000_800a},\n"
@@ -71387,7 +71675,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "import std::string;\n"
             "import std::string::StringView;\n"
             "@meta::annotation(\"fn\")\n"
-            "pub ref struct Action { pub code: i32; pub label: StringView; }\n"
+            "pub ref struct Action impl Copy { pub code: i32; pub label: StringView; }\n"
             "pub struct Service {\n"
             "    pub bias: i32;\n"
             "}\n"
@@ -72633,7 +72921,13 @@ fn main(): i32 {
     def run_std_os_program(self, subdir, rel, exe_stem, timeout=60, build_flags=()):
         """Builds tests/std_os/<subdir>/<rel> (debug) as <exe_stem> and asserts it exits 0 (the exit
         code is a bitmask of failed cases)."""
-        fixture = self.fixture((ROOT / "tests/std_os" / subdir / rel).read_text(encoding="utf-8"))
+        text = (ROOT / "tests/std_os" / subdir / rel).read_text(encoding="utf-8")
+        if subdir == "http":
+            # Only HTTP fixtures importing an extracted package need a local source plan.
+            deps = re.findall(r"^import (http3|quic|http_conditional)\b", text, re.M)
+            fixture = self.pkg_fixture(text, deps=deps)
+        else:
+            fixture = self.fixture(text)
         exe = RUN / (exe_stem + (".exe" if os.name == "nt" else ""))
         r = self.invoke("build", fixture, "--debug=full", *build_flags, "-o", exe, "--format", "json", timeout=90)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -72770,7 +73064,51 @@ fn main(): i32 {
 
     def test_http_shutdown_latency(self):
         """Idle plain, TLS & HTTP/3 Server shutdown latency (< 5 ms / < 10 ms median), zero/minimal idle wakeups, Exchange.context() cancel, and deadline drain spin checks (std-context 3.1-3.2)."""
+        self.check_http_drain_order()
         self.run_std_os_http_program("shutdown_latency.agni")
+
+    def check_http_drain_order(self):
+        """Exercise the real private slot guards without sockets or scheduler timing."""
+        server = (ROOT / "stdlib/std/http/server.agni").read_text(encoding="utf-8")
+        slots = server[server.index("struct DrainSlots {"):server.index("ref struct BorrowedListenerAcceptOp ")]
+        self.native("""module drain_order;
+import std::sync::{AtomicShared, Condvar, Mutex};
+import std::time::{Duration, Instant};
+""" + slots + """
+fn main(): i32 {
+    let zero = Duration.from_secs(0);
+    let idle = Drain.new();
+    let prior = idle.acquire_handoff();
+    discard move prior;
+    let idle_start = idle.begin_drain();
+    if (!idle.wait_drained(idle_start, zero)) { return 1; }
+
+    let d = Drain.new();
+    let original = if let slot = d.try_acquire_slot(1) { move slot } else { return 2; };
+    let start = d.begin_drain();
+    let replacement = d.acquire_handoff();
+    discard move original;
+    if let extra = d.try_acquire_slot(1) { discard move extra; return 8; }
+    if (d.wait_drained(start, zero)) { return 3; }
+    discard move replacement;
+    // A waiter that sees zero after the deadline must still report a timeout.
+    if (d.wait_drained(start, zero)) { return 4; }
+
+    // Place the deadline at the recorded release, then one nanosecond after it.
+    var elapsed = zero;
+    {
+        let guard = d.inner.get().slots.lock();
+        if let last = guard.get().drained_at {
+            elapsed = last.duration_since(start);
+        } else {
+            return 5;
+        }
+    }
+    if (d.wait_drained(start, elapsed)) { return 6; }
+    if (!d.wait_drained(start, elapsed + Duration.from_nanos(1))) { return 7; }
+    return 0;
+}
+""", exit_code=0)
 
     def test_http_exchange_into_parts_keeps_context(self):
         """Exchange.into_parts / from_parts carry the serving Context: a framework that splits the exchange still sees server shutdown."""
@@ -72833,7 +73171,7 @@ fn main(): i32 {
         self.run_std_os_http_program("ws_cancel.agni")
 
     def test_std_http_websocket_pay_for_what_you_use(self):
-        """Importing std::http without std::http::websocket must not pull websocket codec or SHA-1 symbols into emitted LLVM IR."""
+        """Plain HTTP must omit WebSocket codec and SHA-1 symbols in whole-program IR and linked code."""
         src = self.fixture(
             "module p;\n"
             "import std::http;\n"
@@ -72849,15 +73187,54 @@ fn main(): i32 {
             "}\n",
             name="http_no_ws.agni",
         )
-        exe = RUN / ("http_no_ws" + (".exe" if os.name == "nt" else ""))
-        r = self.invoke("build", src, "-o", exe, "--format", "json", "--emit-llvm", timeout=90)
-        self.assertEqual(r.returncode, 0, self.envelope(r))
-        records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
-                   if json.loads(path.read_text())["output"] == str(exe)]
-        self.assertTrue(records, "expected cache metadata for emitted LLVM IR")
-        ir = "".join(slot_ir(path.parent) for path in records)
-        for forbidden in ("std.http.websocket", "xor_mask_in_place", "validate_server_upgrade_request", "Sha1"):
-            self.assertNotIn(forbidden, ir)
+        control = self.fixture(src.read_text().replace(
+            "fn main(): i32 {\n",
+            "import std::http::websocket::frame;\n"
+            "fn main(): i32 {\n"
+            "    var buf: u8[1] = [3];\n"
+            "    let key: u8[4] = [1, 2, 3, 4];\n"
+            "    frame::xor_mask_in_place(&mut buf[..], key);\n"
+            "    if (buf[0] != 2) { return 9; }\n",
+        ))
+        # D-P2.30: per-module CGUs retain non-generic bodies for stable incremental
+        # keys. Test pruning in whole-program IR and in the actual per-module links.
+        for source in (src, control):
+            for mode, flags in (("whole", ("--release", "--emit-llvm")),
+                                ("debug", ("--debug=full",)),
+                                ("optimized", ("--opt-level=2", "--debug=full"))):
+                with self.subTest(mode=mode, websocket=source == control):
+                    exe = source.parent / (mode + (".exe" if os.name == "nt" else ""))
+                    cache = source.parent / (mode + "_cache")
+                    r = self.invoke("build", source, "-o", exe, "--format", "json", *flags,
+                                    "--cache-root", cache, timeout=120,
+                                    env={"CRUX_INTERNAL_O2_CGUS": "whole" if mode == "whole" else "module"})
+                    self.assertEqual(r.returncode, 0, self.envelope(r))
+                    run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    if mode == "whole":
+                        records = [p for p in cache.rglob("metadata.json")
+                                   if json.loads(p.read_text()).get("output") == str(exe)]
+                        self.assertTrue(records, "expected cache metadata for emitted LLVM IR")
+                        symbols = "".join(slot_ir(p.parent) for p in records)
+                    elif os.name == "nt":
+                        tool = shutil.which("llvm-pdbutil") or r"C:\Program Files\LLVM\bin\llvm-pdbutil.exe"
+                        if not Path(tool).is_file():
+                            self.skipTest("linked symbol check requires llvm-pdbutil")
+                        symbols = subprocess.check_output(
+                            [tool, "dump", "-publics", str(exe.with_suffix(".pdb"))], encoding="utf-8")
+                    else:
+                        tool = shutil.which("llvm-nm") or shutil.which("nm")
+                        if not tool:
+                            self.skipTest("linked symbol check requires llvm-nm or nm")
+                        defined = "-U" if sys.platform == "darwin" else "--defined-only"
+                        symbols = subprocess.check_output([tool, defined, str(exe)], encoding="utf-8")
+                    self.assertTrue(symbols)
+                    if source == control:
+                        self.assertIn("xor_mask_in_place", symbols)
+                    else:
+                        for forbidden in ("std.http.websocket", "xor_mask_in_place",
+                                          "validate_server_upgrade_request", "Sha1"):
+                            self.assertNotIn(forbidden, symbols)
 
     def test_std_http_websocket_doc_check(self):
         """Downstream --doc-check emits zero errors on std::http::websocket modules."""
@@ -77824,27 +78201,43 @@ fn main(): i32 {{
             "            ok(l) => move l, err(_) => { return 23; }\n"
             "        };\n"
             "        let port = match listener.local_addr() { ok(a) => a.port, err(_) => { return 24; } };\n"
-            "        let sh_srv = sync::AtomicShared.new(move srv);\n"
-            "        let srv_ref = sh_srv.clone();\n"
-            "        let h_h2 = thread::start(fn [move srv_ref, move listener](): i32 {\n"
-            "            match listener.accept() {\n"
-            "                ok(pair) => {\n"
-            "                    var st = move pair.0;\n"
-            "                    let p = pair.1.to_string();\n"
-            "                    srv_ref.get().serve_h2_conn(&mut st, p.view(), &Context.none());\n"
-            "                },\n"
-            "                err(_) => { return 1; },\n"
-            "            }\n"
-            "            return 0;\n"
+            "        // The public one-connection server selects HTTP/2 through TLS ALPN.\n"
+            "        let hosts: StringView[1] = [\"localhost\"];\n"
+            "        let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {\n"
+            "            ok(i) => move i, err(_) => { return 17; }\n"
+            "        };\n"
+            "        let pin = ident.cert_hash();\n"
+            "        let alpns: StringView[1] = [\"h2\"];\n"
+            "        let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {\n"
+            "            ok(c) => move c, err(_) => { return 18; }\n"
+            "        };\n"
+            "        let srv_ctx = sync::AtomicShared.new(match tls::ServerContext.new(move scfg) {\n"
+            "            ok(c) => move c, err(_) => { return 18; }\n"
             "        });\n"
-            "        var cli = match tcp::TcpStream.connect(&Context.none(), addr::SocketAddr.new(ip, port)) {\n"
+            "        let ccfg = match tls::ClientConfig.new(tls::Trust.pinned_one(pin)).with_alpn(&alpns[..]) {\n"
             "            ok(c) => move c, err(_) => { return 25; }\n"
             "        };\n"
-            "        discard io::write_all(&mut cli, \"BAD_H2_PREFACE_1234567890\\r\\n\\r\\n\".bytes());\n"
-            "        discard read_all_str(&mut cli);\n"
-            "        discard (move h_h2).join();\n"
+            "        let cli_ctx = match tls::ClientContext.new(move ccfg) {\n"
+            "            ok(c) => move c, err(_) => { return 25; }\n"
+            "        };\n"
+            "        let sh_srv = sync::AtomicShared.new(move srv);\n"
+            "        let srv_ref = sh_srv.clone();\n"
+            "        let h_h2 = thread::start(fn [move srv_ref, move listener, move srv_ctx](): i32 {\n"
+            "            return match srv_ref.get().serve_one_tls(&listener, srv_ctx.get(), &Context.none()) {\n"
+            "                ok() => 0, err(_) => 1,\n"
+            "            };\n"
+            "        });\n"
+            "        var cli = match cli_ctx.connect_tcp(\"localhost\", port) {\n"
+            "            ok(c) => move c, err(_) => { return 25; }\n"
+            "        };\n"
+            "        let alpn = cli.alpn_protocol() ?? String.new();\n"
+            "        if (alpn.view() != \"h2\") { return 25; }\n"
+            "        match io::write_all(&mut cli, \"BAD_H2_PREFACE_1234567890\\r\\n\\r\\n\".bytes()) {\n"
+            "            ok() => {}, err(_) => { return 25; },\n"
+            "        }\n"
+            "        if ((move h_h2).join() != 0) { return 26; }\n"
             "        if (!has_event(&evs, .conn_opened) || !has_event(&evs, .conn_closed)) { return 26; }\n"
-            "        if (!has_event(&evs, .protocol_error)) { return 27; }\n"
+            "        if (event_count(&evs, .protocol_error) != 1 || !has_event_status(&evs, .protocol_error, 0)) { return 27; }\n"
             "    }\n"
             "\n"
             "    // 5. JsonLogger: escaping, level filtering, concurrent multi-threaded rotating file output.\n"
@@ -78686,9 +79079,12 @@ fn main(): i32 {
                 f"module app; import lib; fn main(): i32 {{ return lib::f({val}); }}\n"
             )
             timings = source.parent / f"timings_{val}.json"
+            # A partition memo hit bypasses summaries.reach. Exercise the reader
+            # and its clean fallback on each edit, even when the CGU set is stable.
             res = self.invoke(
                 "build", source, "--cache-root", cache_dir, "-o", exe,
                 "--timings", timings, "--format", "json",
+                env={"CRUX_INTERNAL_PARTITION_MEMO": "off"},
             )
             self.assertEqual(res.returncode, 0, (val, self.envelope(res), res.stderr))
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -79158,7 +79554,7 @@ fn main(): i32 {
                 calls.append(f"    acc = acc + {mod}::fn_{k}(0);")
             files[f"{mod}.agni"] = "".join(lines)
         # Normal small explicit `@codegen::inline fn` (should still be copied into main's CGU).
-        files["tiny.agni"] = "module tiny;\npub @codegen::inline fn fast_add(x: i32): i32 { return x + 7; }\n"
+        files["tiny.agni"] = "module tiny;\n@codegen::inline pub fn fast_add(x: i32): i32 { return x + 7; }\n"
         # Huge explicit `@codegen::inline fn` (> 4096 B: must NOT be copied across units).
         huge_pad = "".join(f"    acc = acc + {i % 3};\n" for i in range(260))
         self.assertGreater(len(huge_pad), 4096)
@@ -79770,11 +80166,56 @@ fn main(): i32 {
             )
             self.assertEqual(run_step("step6-fix"), "v6:777")
 
-            # Verify the SAME daemon served all 6 requests and retained warm cache entries.
+            # A bypassed re-export is still an input to the root. A same-size
+            # redirect with its timestamp restored must invalidate a warm route.
+            # Start with an empty project cache so no previously skipped body
+            # is needed by this second import graph.
+            proj_d, proj_c = work / "route_daemon", work / "route_direct"
+            proj_d.mkdir()
+            proj_c.mkdir()
+            write_pair("liba.agni", "module liba; pub fn answer(): i32 { return 11; }")
+            write_pair("libb.agni", "module libb; pub fn answer(): i32 { return 22; }")
+            write_pair("bridge.agni", "module bridge; pub import liba::answer;")
+            def route(delta, *, reexport=False):
+                visibility = "pub " if reexport else ""
+                write_pair("main.agni",
+                           f"module app; import bridge::answer; {visibility}import std::io; "
+                           "fn main(): i32 { let v = answer() + " + str(delta) + "; "
+                           'discard io::println($"route:{v}"); return 0; }')
+
+            route(0)
+            self.assertEqual(run_step("route-cold", expect_warm=False), "route:11")
+            route(1)
+            self.assertEqual(run_step("route-hit", expect_warm=True), "route:12")
+            for project in (proj_d, proj_c):
+                bridge = project / "bridge.agni"
+                stamp = bridge.stat()
+                bridge.write_text("module bridge; pub import libb::answer;", encoding="utf-8")
+                os.utime(bridge, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            route(2)
+            self.assertEqual(run_step("route-changed", expect_warm=False), "route:24")
+
+            # Isolate the visibility edit from the invalidated bridge above.
+            # The loader rejects module re-exports even when path and alias match.
+            proj_d, proj_c = work / "visibility_daemon", work / "visibility_direct"
+            proj_d.mkdir()
+            proj_c.mkdir()
+            write_pair("liba.agni", "module liba; pub fn answer(): i32 { return 11; }")
+            write_pair("bridge.agni", "module bridge; pub import liba::answer;")
+            route(0)
+            self.assertEqual(run_step("visibility-cold", expect_warm=False), "route:11")
+            route(1)
+            self.assertEqual(run_step("visibility-hit", expect_warm=True), "route:12")
+            route(1, reexport=True)
+            self.assertIn("E0901", run_step("visibility-rejected", expect_ok=False))
+            route(2)
+            self.assertEqual(run_step("visibility-recovered"), "route:13")
+
+            # The same daemon served all requests and retained warm cache entries.
             st_end = json.loads(self.invoke("--daemon-status", "--format", "json", env=env_d).stdout)
             self.assertEqual(st_end["status"], "running")
             self.assertEqual(st_end["pid"], daemon_pid)
-            self.assertGreaterEqual(st_end["requests_served"], 6)
+            self.assertGreaterEqual(st_end["requests_served"], 9)
             self.assertGreater(st_end["cache_entries"], 0, st_end)
         finally:
             subprocess.run([str(COMPILER), "--daemon-stop"], env=env_d,
@@ -80681,7 +81122,7 @@ fn main(): i32 {
                     f"{owned_use}"
                     "    let p = mod_49::Pair { a: 4, b: 9 };\n"
                     f"    let c = {compute_call};\n"
-                    "    return (c + mod_49::proj(p)) % 200;\n"
+                    "    return (c + mod_49::proj(move p)) % 200;\n"
                     "}\n"
                 )
 
@@ -80748,7 +81189,7 @@ fn main(): i32 {
                 make_mod49(
                     "let w = genmod::Wrap<i32> { v: mid_4::step(x) + 12 };\n"
                     "    let r: Result<i32, MyErr> = ok(w.v);\n"
-                    "    return match r { ok(v) => v, err(_) => 0, };"
+                    "    return match move r { ok(v) => v, err(_) => 0, };"
                 ),
             )
             self.assertEqual(run_step("mod49_inst_and_result"), 29)
@@ -81441,7 +81882,7 @@ fn main(): i32 {
                     "module math_b;\n"
                     "import math_a;\n"
                     "pub fn scale_sum(a: math_a::Vec2, k: i64): i64 {\n"
-                    "    let s = math_a::add2(a, math_a::Vec2 { x: k, y: k * 2 });\n"
+                    "    let s = math_a::add2(move a, math_a::Vec2 { x: k, y: k * 2 });\n"
                     "    return s.x + s.y;\n"
                     "}\n"
                 ),
@@ -82225,7 +82666,9 @@ fn main(): i32 {
         for i in (0, 1):
             source = self.fixture(head + f"discard iter::count(iter::once({i})); }}")
             timings = source.parent / "timings.json"
-            result = self.invoke("check", source, "--timings", timings, env=env)
+            # Explicit std root checks full bodies. Declaration-only checks do not write snapshots.
+            result = self.invoke("check", source, "--std-root", ROOT / "stdlib",
+                                 "--timings", timings, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(counters["std_snapshot_hit"], i, counters)
@@ -82252,7 +82695,8 @@ fn main(): i32 {
                 "main.agni": f"module main; import {name}; fn main() {{}}\n",
                 f"{name}.agni": f"module {name}; import std::collection::array_list::ArrayList;\n"
                               "fn example<T>(x: &(T, u8), y: &ArrayList<T>, z: &Result<T, i32>) {}\n"})
-            result = self.invoke("check", source, env=env)
+            # Explicit std root checks full bodies so the snapshot is actually serialized.
+            result = self.invoke("check", source, "--std-root", ROOT / "stdlib", env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             snapshots = list((cache / "snapshot").glob("*.cxmod"))
             self.assertTrue(snapshots)
@@ -82444,6 +82888,11 @@ fn main(): i32 {
             "CRUX_DAEMON": "0",
             "CRUX_INTERNAL_RECHECK_INSTANCES": "0",
         }
+        # invoke() adds this input to the snapshot key. Keep the same
+        # vendor root for the raw subprocesses that change working directory.
+        vendor = _find_vendor_stage()
+        if vendor is not None and "CRUX_INTERNAL_VENDOR_ROOT" not in os.environ:
+            env_on["CRUX_INTERNAL_VENDOR_ROOT"] = str(vendor)
         env_off = {**env_on, "AGNI_STD_SNAPSHOT": "off"}
 
         # 1. Warm AGNI_STD_CACHE via Project A (direct non-daemon build).
@@ -82840,7 +83289,7 @@ fn main(): i32 {
         d_rec = json.loads(rec_tim.read_text(encoding="utf-8"))
         self.assertEqual(d_rec["counters"]["std_snapshot_hit"], 1, d_rec["counters"])
         self.assertEqual(d_rec["counters"]["modules_checked"], 1, d_rec["counters"])
-        default_exe = rec_dir / ".crux" / "build" / f"p8a_reclaim{exe_ext}"
+        default_exe = rec_dir / COMPILER_DIR / "build" / f"p8a_reclaim{exe_ext}"
         self.assertTrue(default_exe.is_file(), f"missing default exe {default_exe}")
         self.assertEqual(subprocess.run([str(default_exe)], timeout=30 * SCALE).returncode, 0)
 
@@ -82873,8 +83322,7 @@ fn main(): i32 {
         daemon_id = f"p8a-snap-daemon-{os.getpid()}-{time.monotonic_ns()}"
         env_dm = {
             **os.environ,
-            "AGNI_STD_CACHE": str(std_cache),
-            "AGNI_STD_SNAPSHOT": "on",
+            **env_on,
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
@@ -83769,7 +84217,7 @@ fn main(): i32 {
                 "module ua_single;\n"
                 "import std::meta;\n"
                 "@meta::annotation(\"field\")\n"
-                "pub struct Range { pub min: i32; pub max: i32; }\n"
+                "pub struct Range impl Copy { pub min: i32; pub max: i32; }\n"
                 "pub interface Validate {\n"
                 "    fn is_valid(self: &Self): bool {\n"
                 "        const for (f in meta::fields<Self>()) {\n"
@@ -83812,7 +84260,7 @@ fn main(): i32 {
             (split_dir / "ann.agni").write_text(
                 "module ann;\n"
                 "@meta::annotation(\"field\")\n"
-                "pub struct Range { pub min: i32; pub max: i32; }\n",
+                "pub struct Range impl Copy { pub min: i32; pub max: i32; }\n",
                 encoding="utf-8",
             )
             (split_dir / "iface.agni").write_text(
@@ -88322,17 +88770,19 @@ fn main(): i32 {
             return body
 
         def mock_pair():
-            # A UDP ephemeral port can be reserved for TCP on Windows. Bind the
-            # listener first, retrying only if the UDP half is unavailable.
+            # Windows can reserve a range for one protocol only. Alternate the
+            # ephemeral allocator so a run of unavailable UDP or TCP ports does
+            # not strand a fixture that needs the same port for both.
             import errno
             for attempt in range(16):
                 tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self.addCleanup(tcp.close)
-                tcp.bind(("127.0.0.1", 0))
                 udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 self.addCleanup(udp.close)
+                first, second = (tcp, udp) if attempt % 2 == 0 else (udp, tcp)
+                first.bind(("127.0.0.1", 0))
                 try:
-                    udp.bind(tcp.getsockname())
+                    second.bind(first.getsockname())
                 except OSError as exc:
                     if exc.errno not in (errno.EADDRINUSE, errno.EACCES) or attempt == 15:
                         raise

@@ -2905,7 +2905,9 @@ class FastX64Sink final : public Sink {
             bool) override {
         check_supported_type(types_, source);
         bool all_const = true;
-        int64_t const_off = 0;
+        // GEP sign-extends indices, then scales and adds modulo the pointer width.
+        // Even checked code can contain a constant GEP on the untaken side of a guard.
+        uint64_t const_off = 0;
         IrType cur_ty = source;
         for (size_t i = 0; i < indices.size(); ++i) {
             const Ref idx_ref = indices[i].second;
@@ -2932,14 +2934,14 @@ class FastX64Sink final : public Sink {
             }
             if (i == 0) {
                 if (is_ci) {
-                    const_off += ci_val * static_cast<int64_t>(types_.alloc_size(cur_ty));
+                    const_off += static_cast<uint64_t>(ci_val) * types_.alloc_size(cur_ty);
                 } else {
                     all_const = false;
                 }
             } else if (cur_ty->kind == IrTypeNode::Array) {
                 cur_ty = cur_ty->element;
                 if (is_ci) {
-                    const_off += ci_val * static_cast<int64_t>(types_.alloc_size(cur_ty));
+                    const_off += static_cast<uint64_t>(ci_val) * types_.alloc_size(cur_ty);
                 } else {
                     all_const = false;
                 }
@@ -2948,7 +2950,7 @@ class FastX64Sink final : public Sink {
                     unsupported("non-constant struct GEP index");
                 }
                 const auto fi = static_cast<size_t>(ci_val);
-                const_off += static_cast<int64_t>(physical_field_offset(types_, cur_ty, fi));
+                const_off += physical_field_offset(types_, cur_ty, fi);
                 cur_ty = (*types_.fields(cur_ty))[fi];
             } else {
                 unsupported("GEP into non-aggregate");
@@ -2963,13 +2965,13 @@ class FastX64Sink final : public Sink {
                 const auto& mv = mod_vals_[decode_idx(base)];
                 if (mv.kind == ModVal::NullPtr) {
                     const uint32_t v = add_fn_val(ValKind::ImmInt, types_.ptr());
-                    cur_.vals[v].imm = static_cast<uint64_t>(const_off);
+                    cur_.vals[v].imm = const_off;
                     cur_.vals[v].folded_gep = true;
                     return encode_ref(v, 2);
                 }
                 const uint32_t v = add_fn_val(ValKind::GlobalAddr, types_.ptr());
                 cur_.vals[v].sym = mv.symbol;
-                cur_.vals[v].addend = const_off;
+                cur_.vals[v].addend = static_cast<int64_t>(const_off);
                 cur_.vals[v].folded_gep = true;
                 return encode_ref(v, 2);
             }
@@ -2977,13 +2979,14 @@ class FastX64Sink final : public Sink {
             if (base_copy.kind == ValKind::GlobalAddr) {
                 const uint32_t v = add_fn_val(ValKind::GlobalAddr, types_.ptr());
                 cur_.vals[v].sym = base_copy.sym;
-                cur_.vals[v].addend = base_copy.addend + const_off;
+                cur_.vals[v].addend =
+                    static_cast<int64_t>(static_cast<uint64_t>(base_copy.addend) + const_off);
                 cur_.vals[v].folded_gep = true;
                 return encode_ref(v, 2);
             }
             if (base_copy.kind == ValKind::ImmInt) {
                 const uint32_t v = add_fn_val(ValKind::ImmInt, types_.ptr());
-                cur_.vals[v].imm = base_copy.imm + static_cast<uint64_t>(const_off);
+                cur_.vals[v].imm = base_copy.imm + const_off;
                 cur_.vals[v].folded_gep = true;
                 return encode_ref(v, 2);
             }
@@ -5558,7 +5561,8 @@ class FastX64Sink final : public Sink {
                             } else {
                                 unsupported("unsupported GEP index width");
                             }
-                            const int64_t byte_off = ci * static_cast<int64_t>(stride);
+                            const int64_t byte_off =
+                                static_cast<int64_t>(static_cast<uint64_t>(ci) * stride);
                             if (byte_off != 0) {
                                 if (byte_off >= std::numeric_limits<int32_t>::min() &&
                                     byte_off <= std::numeric_limits<int32_t>::max()) {

@@ -210,8 +210,8 @@ class L42EffectReplayTests(unittest.TestCase):
         proj = self.root / "classic"
         clean_proj = self.root / "classic_clean"
         cache_dir = self.root / "cache"
-        exe = self.root / f"classic{EXE}"
-        clean_exe = self.root / f"classic_clean{EXE}"
+        exe = self.root / f"classic_bin{EXE}"
+        clean_exe = self.root / f"classic_clean_bin{EXE}"
 
         main_src = write_module_tree(proj, self._classic_files(1))
         clean_src = write_module_tree(clean_proj, self._classic_files(1))
@@ -272,7 +272,7 @@ class L42EffectReplayTests(unittest.TestCase):
     def test_tampered_fx_triggers_summary_stale_fallback(self):
         proj = self.root / "tamper"
         cache_dir = self.root / "cache"
-        exe = self.root / f"tamper{EXE}"
+        exe = self.root / f"tamper_bin{EXE}"
         main_src = write_module_tree(proj, self._classic_files(10))
 
         t1 = self.root / "t1.json"
@@ -320,7 +320,7 @@ class L42EffectReplayTests(unittest.TestCase):
         proj = self.root / "diag"
         clean_proj = self.root / "diag_clean"
         cache_dir = self.root / "cache"
-        exe = self.root / f"diag{EXE}"
+        exe = self.root / f"diag_bin{EXE}"
         main_src = write_module_tree(proj, self._classic_files(1))
         run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
 
@@ -337,7 +337,7 @@ class L42EffectReplayTests(unittest.TestCase):
             "-o", exe, "--format", "json", expected=1,
         )
         clean_err = run_cmd(
-            AGNIC_EXE, "build", clean_src, "-o", self.root / f"diag_clean{EXE}",
+            AGNIC_EXE, "build", clean_src, "-o", self.root / f"diag_clean_bin{EXE}",
             "--format", "json", expected=1,
         )
         warm_codes = [d["code"] for d in json.loads(warm_err.stdout)["diagnostics"]]
@@ -349,8 +349,8 @@ class L42EffectReplayTests(unittest.TestCase):
         proj = self.root / "vortex"
         clean_proj = self.root / "vortex_clean"
         cache_dir = self.root / "vortex_cache"
-        exe = self.root / f"vortex{EXE}"
-        clean_exe = self.root / f"vortex_clean{EXE}"
+        exe = self.root / f"vortex_bin{EXE}"
+        clean_exe = self.root / f"vortex_clean_bin{EXE}"
 
         main_src = make_synthetic_vortex_tree(proj, leaf_count=1500, main_offset=1)
         clean_src = make_synthetic_vortex_tree(clean_proj, leaf_count=1500, main_offset=2)
@@ -424,8 +424,8 @@ class L42EffectReplayTests(unittest.TestCase):
                 )
             },
         )
-        exe1 = self.root / f"p1{EXE}"
-        exe2 = self.root / f"p2{EXE}"
+        exe1 = self.root / f"p1_bin{EXE}"
+        exe2 = self.root / f"p2_bin{EXE}"
         t1 = self.root / "std_t1.json"
         t2 = self.root / "std_t2.json"
         env = {"AGNI_STD_CACHE": str(std_cache)}

@@ -1893,7 +1893,7 @@ pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_
     discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
     let child_shielded = cx.is_shielded_active();
     self.in_shield = child_shielded;
-    discard cx.mark_shielded(prev_shield || child_shielded);
+    cx.mark_shielded(prev_shield || child_shielded);
     if let out = move ready_val {
         self.done = true;
         self.inner = null;
@@ -2043,7 +2043,7 @@ pub fn CancelScoped.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output
     let outer_reason = restored_outer.reason();
     discard cx.replace_scope(move restored_outer);
     let child_shielded = cx.is_shielded_active();
-    discard cx.mark_shielded(prev_shield || child_shielded);
+    cx.mark_shielded(prev_shield || child_shielded);
     if (was_ready) {
         self.done = true;
         self.inner = null;
@@ -2113,14 +2113,14 @@ pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
     }
     discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
     if (was_ready) {
-        discard cx.mark_shielded(prev_shield);
+        cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
         if let out = move ready_val {
             return Poll<O.Output>.ready { value: move out };
         }
     }
-    discard cx.mark_shielded(true);
+    cx.mark_shielded(true);
     return Poll<O.Output>.pending;
 }
 
@@ -2184,7 +2184,7 @@ pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, i
     }
     discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
     if (was_ready) {
-        discard cx.mark_shielded(prev_shield);
+        cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
         if let out = move ready_val {
@@ -2200,14 +2200,14 @@ pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, i
         }
     }
     if (post_expired) {
-        discard cx.mark_shielded(prev_shield);
+        cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
         return Poll<Result<O.Output, io_error::IoError>>.ready {
             value: err(io_error::IoError { kind: .timed_out, code: 0 }),
         };
     }
-    discard cx.mark_shielded(true);
+    cx.mark_shielded(true);
     if let dl = self.deadline {
         match cx.register_timer(dl) {
             ok(reg) => {

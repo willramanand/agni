@@ -108,7 +108,7 @@ fn Writer.push_frame(self: &mut Self, state: u8) fails Error {
 
 fn Writer.pop_frame(self: &mut Self) {
     if (self.depth > INLINE_CAP) {
-        discard self.extra_frames.pop();
+        self.extra_frames.pop();
     }
     self.depth -= 1;
 }

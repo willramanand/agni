@@ -337,7 +337,7 @@ fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
     if (c.at_end()) {
         return ok(null);
     }
-    discard c.eat(b' ');
+    c.eat(b' ');
     if (c.eat(b'Z') || c.eat(b'z')) {
         return ok(0);
     }
@@ -353,7 +353,7 @@ fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
     }
     var mins: u64 = 0;
     if (!c.at_end()) {
-        discard c.eat(b':');
+        c.eat(b':');
         let m = c.digits(2);
         if (m == null) {
             return err(bad_text("UTC offset is not +HH[:MM]"));

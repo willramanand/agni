@@ -156,6 +156,60 @@ class L42bPartitionMemoTests(unittest.TestCase):
             ),
         }
 
+    def test_generic_closure_replay_direct_and_erased(self) -> None:
+        # A closure inside a generic function needs its own instance. Exercise both
+        # the direct call and the vtable built when &F is passed as &Fn.
+        main_src = write_tree(self.root / "src", {"main.agni": (
+            "module main;\n"
+            "fn via_ref(f: &Fn(i32): i32): i32 { return f(10); }\n"
+            "fn erased<F: Fn(i32): i32>(f: &F): i32 { return via_ref(f); }\n"
+            "fn capture<T>(tag: T, bias: i32): i32 {\n"
+            "    let add = fn(v: i32): i32 => v + bias;\n"
+            "    return erased(&add) + add(2);\n"
+            "}\n"
+            "fn main(): i32 { return capture(true, 15); }\n"
+        )})
+        env = {
+            "AGNI_PARTITION_CACHE": str(self.root / "pmem"),
+            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "CRUX_INTERNAL_SINK_CHECK": "1",
+        }
+        # Share only the partition memo. Separate output caches force each build
+        # to materialize the closure instead of reusing the previous executable.
+        for name, flags in (("cold", []), ("traced", ["--trace-resources"]), ("plain", [])):
+            with self.subTest(build=name):
+                exe = self.root / f"{name}{EXE}"
+                result = run_cmd(
+                    AGNIC_EXE, "build", main_src, "-o", exe, "--cache-root",
+                    self.root / f"cache-{name}", "--emit-llvm", *flags, env=env,
+                )
+                if name == "cold":
+                    self.assertIn("[partition-memo] miss", result.stderr)
+                    self.assertIn("[partition-memo] written", result.stderr)
+                else:
+                    self.assertIn("[partition-memo] hit", result.stderr)
+                run_cmd(exe, expected=42)
+
+    def test_async_tcp_closure_replay(self) -> None:
+        # Nested async operations, generic closures and erased calls in one graph.
+        # A failed replay used to leave operation frames pointing into a discarded
+        # partition, crashing the next suspension check during the rebuild.
+        src = HERE / "fixtures" / "sql_async" / "tcp_1000_echo.agni"
+        env = {
+            "AGNI_PARTITION_CACHE": str(self.root / "pmem"),
+            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "CRUX_INTERNAL_SINK_CHECK": "1",
+        }
+        for step in ("cold", "warm"):
+            exe = self.root / f"tcp-{step}{EXE}"
+            result = run_cmd(
+                AGNIC_EXE, "build", src, "--debug=full", "-o", exe,
+                "--cache-root", self.root / step, env=env,
+            )
+            expected = "written" if step == "cold" else "hit"
+            self.assertIn(f"[partition-memo] {expected}", result.stderr)
+            run_cmd(exe)
+
     def test_private_edit_hits_memo_and_matches_off_and_clean(self) -> None:
         proj = self.root / "proj"
         cache_dir = proj / ".agni"

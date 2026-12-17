@@ -63,6 +63,18 @@ def cmake_cxx_compiler(build_dir: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+def frontend_sanitizer_flags(build_dir: pathlib.Path) -> list[str]:
+    # The probe links directly to CMake's instrumented static libraries.
+    # Match their runtime and failure semantics on the standalone link too.
+    cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    options = set(cache.splitlines())
+    if "CRUX_SANITIZE_THREAD:BOOL=ON" in options:
+        return ["-fsanitize=thread", "-fno-omit-frame-pointer"]
+    if options & {"CRUX_SANITIZE:BOOL=ON", "CRUX_FUZZ:BOOL=ON"}:
+        return ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
+    return []
+
+
 def find_vsdevcmd() -> pathlib.Path | None:
     for year in ("18", "2022", "2019"):
         for ed in ("Community", "Professional", "Enterprise", "BuildTools"):
@@ -599,6 +611,7 @@ drop fn Foo(self: &mut Foo) {}
                 res = subprocess.run(
                     [
                         str(cxx),
+                        *frontend_sanitizer_flags(BUILD_DIR),
                         "-std=c++20",
                         "-O2",
                         "-DNDEBUG",

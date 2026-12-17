@@ -1333,6 +1333,9 @@ struct AstWriter {
         if (e.moves_opaque_inputs) {
             flags |= (1u << 25);
         }
+        if (e.autoref) {
+            flags |= (1u << 26);
+        }
         // Optional-section presence bits in top bits / second mask to keep common Exprs tiny:
         uint16_t ext = 0;
         if (!e.args.empty()) {
@@ -3438,6 +3441,7 @@ struct AstReader {
         e.layout_query = (flags & (1u << 23)) != 0;
         e.embed_pending = (flags & (1u << 24)) != 0;
         e.moves_opaque_inputs = (flags & (1u << 25)) != 0;
+        e.autoref = (flags & (1u << 26)) != 0;
 
         read_type(e.type, false);
         if (ext & (1u << 0)) {
@@ -5177,7 +5181,9 @@ bool collect_type_std_modules(
     }
     if (t.form == Type::Named) {
         const std::string& n = t.name.str();
-        if (is_builtin_nominal(n)) {
+        // A checked const generic argument (e.g. the 8 in SmallList<T, 8>) is
+        // encoded as a named type but contributes no module dependency.
+        if (const_argument(t) || is_builtin_nominal(n)) {
             if (t.element && !collect_type_std_modules(*t.element, program, ptrs, pure_nominals,
                                                        instance_deps, out_mods)) {
                 return false;
@@ -6123,7 +6129,10 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     //    hydrated (missing fixup or unhydrated dependency), cancel hydration cleanly.
     for (const size_t idx : program.order) {
         auto& u = *program.units[idx];
-        if (!u.snapshot_hydrated || (pkg_mode && !is_target_unit(idx, u))) {
+        // Package and std snapshots share the loader's fixup table. Leave
+        // other packages pending for their own pass in dependency order.
+        if (!u.snapshot_hydrated || (pkg_mode && !is_target_unit(idx, u)) ||
+            (!pkg_mode && idx > 0 && !u.shipped_std && !u.package_id.empty())) {
             continue;
         }
         if (!is_target_unit(idx, u) || !hydration->unit_fixups[idx]) {
@@ -6163,6 +6172,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         }
     }
     if (hydrated_count == 0) {
+        program.snapshot_hydration = std::move(hydration);
         return 0;
     }
     if (pkg_mode) {
@@ -6460,7 +6470,14 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     const ProgramTablesBlob& pt = *pt_ptr;
 
     program.has_const_for = program.has_const_for || pt.has_const_for;
-    program.std_result_positions += static_cast<size_t>(pt.alias_result_positions);
+    // Each dependency is hydrated separately. Never publish package costs back
+    // into the shared std snapshot when this graph imports more std modules.
+    if (pt.alias_result_positions > SIZE_MAX - program.alias_result_positions) {
+        return abort_all();
+    }
+    if (!pkg_mode) {
+        program.std_result_positions += static_cast<size_t>(pt.alias_result_positions);
+    }
     program.alias_result_positions += static_cast<size_t>(pt.alias_result_positions);
     program.type_name_bytes_full += static_cast<size_t>(pt.type_name_bytes_spent);
 
@@ -7342,12 +7359,17 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     pt.has_const_for = program.has_const_for;
     // Persist strictly `shipped_std` budget spend so union-merged snapshots never accumulate
     // user/root `alias_result_positions` or `type_name_bytes_spent` across projects.
-    pt.alias_result_positions =
-        is_pkg_mode ? program.alias_result_positions : program.std_result_positions;
+    pt.alias_result_positions = is_pkg_mode ? 0 : program.std_result_positions;
     uint64_t std_type_name_bytes = 0;
     std::unordered_set<std::string> owned_nominals;
     for (const size_t idx : valid_unit_indices) {
         const auto& u = *program.units[idx];
+        if (is_pkg_mode) {
+            if (u.package_result_positions > SIZE_MAX - pt.alias_result_positions) {
+                return fail_snap("result_budget_overflow");
+            }
+            pt.alias_result_positions += u.package_result_positions;
+        }
         for (const auto& st : u.module.structures) {
             std_type_name_bytes += st.type.name.str().size();
             owned_nominals.insert(st.type.name.str());
@@ -7432,6 +7454,11 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             return std::nullopt;
         }
     }
+    // A package may have reused a concrete instance from a warm std or upstream
+    // snapshot. The consuming build can start with a cold or narrower snapshot.
+    // Keep the same concrete instances as a fresh check so reachability sees
+    // their destructors. The loader coalesces by name after upstream hydration.
+    // Parametric instances still belong to the modules defining their parameters.
     for (const Structure* s : keep_struct_insts) {
         if (ptrs.closure_env_to_mod.contains(s->instance_of) &&
             !written_envs.contains(s->instance_of)) {
@@ -7440,8 +7467,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         }
         std::set<std::string> deps = instance_deps[s->type.name.str()];
         const bool parametric = s->type.traits && s->type.traits->parametric;
-        if (is_pkg_mode ? (s->snapshot_hydrated || (parametric && !touches_owned(deps)))
-                        : !touches_owned(deps)) {
+        if (is_pkg_mode && parametric && (s->snapshot_hydrated || !touches_owned(deps))) {
             continue;
         }
         BinWriter bw;
@@ -7458,8 +7484,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     for (const Enumeration* e : keep_enum_insts) {
         std::set<std::string> deps = instance_deps[e->type.name.str()];
         const bool parametric = e->type.traits && e->type.traits->parametric;
-        if (is_pkg_mode ? (e->snapshot_hydrated || (parametric && !touches_owned(deps)))
-                        : !touches_owned(deps)) {
+        if (is_pkg_mode && parametric && (e->snapshot_hydrated || !touches_owned(deps))) {
             continue;
         }
         BinWriter bw;
@@ -7475,14 +7500,19 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Structure* s : keep_tuples) {
         std::set<std::string> deps = instance_deps[s->type.name.str()];
-        bool pkg_keep_tuple = touches_owned(deps) || deps.empty();
+        // A reused tuple's fallback unit can be std even if the tuple occurs in
+        // this package's API. Fresh tuples retain their real creator below:
+        // pulling in tuples from a fresh std check would preempt its trait pass.
+        const bool parametric = s->type.traits && s->type.traits->parametric;
+        bool pkg_keep_tuple =
+            (s->snapshot_hydrated && !parametric) || touches_owned(deps) || deps.empty();
         if (!pkg_keep_tuple && s->generic_unit) {
             if (const auto uit = ptrs.unit_to_mod.find(s->generic_unit);
                 uit != ptrs.unit_to_mod.end()) {
                 pkg_keep_tuple = ptrs.std_modules.contains(uit->second);
             }
         }
-        if (is_pkg_mode ? (s->snapshot_hydrated || !pkg_keep_tuple) : !touches_owned(deps)) {
+        if (is_pkg_mode && (!pkg_keep_tuple || (s->snapshot_hydrated && parametric))) {
             continue;
         }
         BinWriter bw;
@@ -7510,8 +7540,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     for (const Enumeration* rs : keep_results) {
         std::set<std::string> deps = instance_deps[rs->name];
         const bool parametric = rs->type.traits && rs->type.traits->parametric;
-        if (is_pkg_mode ? (rs->snapshot_hydrated || (parametric && !touches_owned(deps)))
-                        : !touches_owned(deps)) {
+        if (is_pkg_mode && parametric && (rs->snapshot_hydrated || !touches_owned(deps))) {
             continue;
         }
         const std::string norm_mod =

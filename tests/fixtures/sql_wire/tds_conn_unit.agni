@@ -1476,7 +1476,10 @@ fn check_cancel_exec_mid_split_row(t: &mut T) {
     );
     let empty_p: SqlParam[0] = [];
     var cancelled_ok = false;
-    match conn.exec("SELECT v FROM split", &empty_p) {
+    let result = conn.exec("SELECT v FROM split", &empty_p);
+    // The health probe is a new command, independent of the cancelled query.
+    conn.clear_context();
+    match move result {
         ok(_) => {},
         err(e) => {
             var healthy = false;
@@ -1498,7 +1501,6 @@ fn check_cancel_exec_mid_split_row(t: &mut T) {
             }
         },
     }
-    conn.clear_context();
     discard (move cth).join();
     t.ok(cancelled_ok, "cancel exec mid-split-ROW keeps cols and conn healthy");
     let srv_rc = (move th).join();

@@ -1302,6 +1302,8 @@ fn test_row_phase_interrupt_and_prepare_race(t: &mut T) {
         }
         discard (move cth).join();
     }
+    // Probe the connection independently of the cancelled row operation.
+    c1.clear_context();
     if let mc = c1.as_mysql() {
         match mc.exec_text("DO 1") {
             ok(n) => {
@@ -1376,6 +1378,8 @@ fn test_row_phase_interrupt_and_prepare_race(t: &mut T) {
         },
     }
     discard (move cth2).join();
+    // The broken-connection diagnostic must survive removal of the cancelled context.
+    c2.clear_context();
     match c2.exec("DO 1", &empty) {
         ok(_) => {
             t.ok(false, "conn after mid-prepare cancel must be broken");

@@ -8,6 +8,7 @@ module t::sql_wire_batch_unit;
 import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::io::stdio;
+import std::io::write_all;
 import std::net::addr::SocketAddr;
 import std::net::tcp::TcpListener;
 import std::net::tcp::TcpStream;
@@ -174,11 +175,11 @@ fn test_single_write_and_error_recovery(): i32 {
         },
     };
     let th = thread::start(
-        fn [move listener](): i32 {
+        fn [move listener](): (i32, TcpStream?) {
             var (sock, _peer) = match listener.accept() {
                 ok(p) => move p,
                 err(_) => {
-                    return 10;
+                    return (10, null);
                 },
             };
             var rbuf: u8[4096] = [0; 4096];
@@ -189,11 +190,11 @@ fn test_single_write_and_error_recovery(): i32 {
             let n1p = match sock.read(&mut rbuf[..]) {
                 ok(n) => n,
                 err(_) => {
-                    return 11;
+                    return (11, null);
                 },
             };
             if (verify_preprepare_packet(rbuf[0..n1p]) != 0) {
-                return 12;
+                return (12, null);
             }
             var wb = WriteBuf.new(512);
             push_prep_ok(&mut wb, false);
@@ -206,11 +207,11 @@ fn test_single_write_and_error_recovery(): i32 {
             let n1e = match sock.read(&mut rbuf[..]) {
                 ok(n) => n,
                 err(_) => {
-                    return 13;
+                    return (13, null);
                 },
             };
             if (verify_exec_pipeline_packet(rbuf[0..n1e]) != 0) {
-                return 14;
+                return (14, null);
             }
             wb.clear();
             discard wb.put_u8(b'2');
@@ -231,11 +232,11 @@ fn test_single_write_and_error_recovery(): i32 {
             let n2 = match sock.read(&mut rbuf[..]) {
                 ok(n) => n,
                 err(_) => {
-                    return 15;
+                    return (15, null);
                 },
             };
             if (verify_exec_pipeline_packet(rbuf[0..n2]) != 0) {
-                return 16;
+                return (16, null);
             }
             wb.clear();
             discard wb.put_u8(b'2');
@@ -287,8 +288,13 @@ fn test_single_write_and_error_recovery(): i32 {
             discard wb.put_i16_be(0);
             push_i64_bin_data_row(&mut wb, 888);
             push_ready(&mut wb, b'I');
-            discard sock.write(wb.as_slice());
-            return 0;
+            match write_all(&mut sock, wb.as_slice()) {
+                ok() => {},
+                err(_) => { return (17, null); },
+            }
+            // Keep the peer open until the client checks the malformed reply. Otherwise
+            // the nonblocking receive loop can observe EOF before parsing the buffered frames.
+            return (0, move sock);
         }
     );
 
@@ -449,7 +455,7 @@ fn test_single_write_and_error_recovery(): i32 {
         },
     }
 
-    let srv_rc = (move th).join();
+    let (srv_rc, _peer) = (move th).join();
     if (srv_rc != 0) {
         return 200 + srv_rc;
     }

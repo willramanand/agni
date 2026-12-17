@@ -122,10 +122,18 @@ fn make_resource(device: &Com<bound::ID3D12Device>, heap: &bound::D3D12_HEAP_PRO
 }
 
 fn zero_desc(): bound::DXGI_ADAPTER_DESC {
-    // SAFETY: a C struct of integers and a WCHAR array: all-zero is valid.
-    unsafe {
-        return memory::zeroed<bound::DXGI_ADAPTER_DESC>();
-    }
+    // Generated SDK records do not promise Plain. Initialize every field of the out slot.
+    return bound::DXGI_ADAPTER_DESC {
+        Description: [0; 128],
+        VendorId: 0,
+        DeviceId: 0,
+        SubSysId: 0,
+        Revision: 0,
+        DedicatedVideoMemory: 0,
+        DedicatedSystemMemory: 0,
+        SharedSystemMemory: 0,
+        AdapterLuid: bound::_LUID { LowPart: 0, HighPart: 0 },
+    };
 }
 
 // ok(index of the first failing check), 0 = all pass. H9.3e: the COM method calls are safe code.
@@ -166,8 +174,8 @@ fn d3d12(): i32 fails com::HResult {
     }
     if (back.Width != 64 || back.Height != 32 || back.MipLevels != 1 ||
         back.DepthOrArraySize != 1 || back.SampleDesc.Count != 1 ||
-        back.Format != bound::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ||
-        back.Dimension != bound::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
+        move back.Format != bound::DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM ||
+        move back.Dimension != bound::D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
         return ok(3);
     }
     return ok(0);
@@ -329,14 +337,13 @@ fn PngStream.UnlockRegion(self: &PngStream, libOffset: bound::_ULARGE_INTEGER, c
 
 fn PngStream.Stat(self: &PngStream, pstatstg: bound::tagSTATSTG*?, grfStatFlag: c_ulong): c_long {
     if let out = pstatstg {
-        let never = bound::_FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
         let st = bound::tagSTATSTG {
             pwcsName: null, // STATFLAG_NONAME: no name to free
             type_: 2, // STGTY_STREAM
             cbSize: bound::_ULARGE_INTEGER { QuadPart: @N@ },
-            mtime: never,
-            ctime: never,
-            atime: never,
+            mtime: bound::_FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 },
+            ctime: bound::_FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 },
+            atime: bound::_FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 },
             grfMode: 0,
             grfLocksSupported: 0,
             clsid: com::Guid { data1: 0, data2: 0, data3: 0, data4: [0, 0, 0, 0, 0, 0, 0, 0] },
@@ -345,7 +352,7 @@ fn PngStream.Stat(self: &PngStream, pstatstg: bound::tagSTATSTG*?, grfStatFlag: 
         };
         // SAFETY: the caller's STATSTG buffer holds one.
         unsafe {
-            out.write(st);
+            out.write(move st);
         }
         return 0;
     }

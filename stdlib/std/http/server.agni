@@ -4727,12 +4727,23 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 r_done = true;
             } else {
                 last_activity = Instant.now();
+                var decode_error: HttpError? = null;
                 /// SAFETY(confined): single-shard access under `LocalCell`.
                 unsafe {
                     let cp = h2.as_ptr();
                     match (*cp).core.feed(rx_buf.as_slice()[0..n]) {
                         ok(_) => {},
-                        err(_) => { r_done = true; },
+                        err(e) => {
+                            r_done = true;
+                            decode_error = move e;
+                        },
+                    }
+                }
+                // Invoke the handler after releasing access to the session. A malformed
+                // frame or connection preface has no HTTP response status.
+                if let e = move decode_error {
+                    if (e.kind == HttpErrorKind.protocol) {
+                        emit_async_event(h, .protocol_error, peer_str.view(), e.description(), 0);
                     }
                 }
             }
@@ -6161,8 +6172,14 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
 
 // ---------------------------------------------------------------- Connection Admission & Drain
 
+struct DrainSlots {
+    active: usize;
+    draining: bool;
+    drained_at: Instant?;
+}
+
 struct DrainState {
-    active: Mutex<usize>;
+    slots: Mutex<DrainSlots>;
     drained: Condvar;
 }
 
@@ -6173,7 +6190,12 @@ struct Drain {
 fn Drain.new(): Self {
     return Drain {
         inner: AtomicShared.new(
-            DrainState { active: Mutex<usize>.new(0), drained: Condvar.new() }
+            DrainState {
+                slots: Mutex<DrainSlots>.new(
+                    DrainSlots { active: 0, draining: false, drained_at: null }
+                ),
+                drained: Condvar.new(),
+            }
         ),
     };
 }
@@ -6182,17 +6204,28 @@ fn Drain.clone(self: &Self): Self {
     return Drain { inner: self.inner.clone() };
 }
 
-fn Drain.wait_drained(self: &Self, timeout: Duration): bool {
+// Start the shard and waiter clocks together, serialized with the last slot release.
+fn Drain.begin_drain(self: &Self): Instant {
     let state = self.inner.get();
-    let started = Instant.now();
-    var guard = state.active.lock();
-    while (*guard.get() > 0) {
+    var guard = state.slots.lock();
+    guard.get_mut().draining = true;
+    return Instant.now();
+}
+
+fn Drain.wait_drained(self: &Self, started: Instant, timeout: Duration): bool {
+    let state = self.inner.get();
+    var guard = state.slots.lock();
+    while (guard.get().active > 0) {
         let elapsed = started.elapsed();
         if (elapsed >= timeout) {
             return false;
         }
         let rem = timeout - elapsed;
         state.drained.wait_timeout(&mut guard, rem);
+    }
+    // Deadline cancellation can release the last slot before this waiter reacquires the lock.
+    if let at = guard.get().drained_at {
+        return at.duration_since(started) < timeout;
     }
     return true;
 }
@@ -6203,30 +6236,31 @@ struct ConnSlotGuard {
 
 drop fn ConnSlotGuard(self: &mut ConnSlotGuard) {
     let state = self.drain.inner.get();
-    var guard = state.active.lock();
-    let count = guard.get_mut();
-    if (*count > 0) {
-        *count -= 1;
+    var guard = state.slots.lock();
+    let slots = guard.get_mut();
+    if (slots.active > 0) {
+        slots.active -= 1;
+        if (slots.active == 0 && slots.draining) {
+            slots.drained_at = Instant.now();
+        }
     }
     state.drained.notify_all();
 }
 
 fn Drain.try_acquire_slot(self: &Self, max_connections: usize): ConnSlotGuard? {
     let state = self.inner.get();
-    var guard = state.active.lock();
-    if (max_connections > 0 && *guard.get() >= max_connections) {
+    var guard = state.slots.lock();
+    if (max_connections > 0 && guard.get().active >= max_connections) {
         return null;
     }
-    let count = guard.get_mut();
-    *count += 1;
+    guard.get_mut().active += 1;
     return ConnSlotGuard { drain: self.clone() };
 }
 
 fn Drain.acquire_handoff(self: &Self): ConnSlotGuard {
     let state = self.inner.get();
-    var guard = state.active.lock();
-    let count = guard.get_mut();
-    *count += 1;
+    var guard = state.slots.lock();
+    guard.get_mut().active += 1;
     return ConnSlotGuard { drain: self.clone() };
 }
 
@@ -6472,10 +6506,11 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     }
 
     // Begin deterministic graceful shutdown drain across all shards (including handed-off retired shards).
-    let dl = Instant.now().checked_add(drain_timeout);
+    let started = drain.begin_drain();
+    let dl = started.checked_add(drain_timeout);
     signal_all_shards(&reg, dl);
 
-    let all_drained = drain.wait_drained(drain_timeout);
+    let all_drained = drain.wait_drained(started, drain_timeout);
     reg.get().all_stopped.store_explicit(true, .release);
     reg.get().park.get().wake();
     (move wd_thread).join();

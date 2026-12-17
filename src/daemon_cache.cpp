@@ -708,8 +708,24 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         entry.non_root_stamps.size() + 1 != entry.program->units.size()) {
         return false;
     }
-    if (!entry.program->units[0]->embedded.empty()) {
+    const auto& root = *entry.program->units[0];
+    if (!root.module.embeds.empty()) {
         return false;
+    }
+    // The loader also records bypassed re-export modules as embedded inputs.
+    // A root with explicit embeds is ineligible, but unchanged re-exports are
+    // safe to reuse. Validate their actual bytes on every edit (no root stamp).
+    for (const auto& hop : root.embedded) {
+        const fs::path path(hop.path);
+        const auto before = query_file_stat(path);
+        if (!before || before->size != hop.bytes.size()) {
+            return false;
+        }
+        const auto disk = read_bounded(path, source_limit);
+        if (disk.status != BoundedRead::Ok || disk.text != hop.bytes ||
+            query_file_stat(path) != before) {
+            return false;
+        }
     }
     diff.root_dirty = entry.root_stubbed || !entry.root_source ||
                       entry.root_source->path != root_source.path ||

@@ -562,35 +562,43 @@ const LONG_PATH: usize = 248;
 // absolute drive / UNC path of LONG_PATH bytes or more becomes verbatim (`\\?\C:\..` /
 // `\\?\UNC\server\share\..`) after lexical normalization, since the OS reads verbatim paths
 // literally and only those pass MAX_PATH without the process-wide long-path opt-in.
-// A relative (or drive- / root-relative) path of LONG_PATH bytes or more is made absolute
-// first (GetFullPathNameW, R6a.4c) and then prefixed the same way; if that fails the path goes
-// to the OS as written and the call reports the error.
+// For a relative path the current directory can push even a short name past the limit.
+// Resolve potential long names with GetFullPathNameW before adding the same prefix. If
+// resolution fails the path goes to the OS as written and the call reports the error.
 fn wide_path(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
     let view = PathView.with_style_bytes(path, Style.windows);
-    if (path.len() < LONG_PATH) {
-        return put_wide(path, out);
-    }
-    var long = view.is_absolute();
-    var relative = false;
     var unc = false;
     match (view.prefix_kind()) {
         .disk => {
-            relative = !long;
+            // A drive-relative path can refer to a different current directory.
+            if (!view.is_absolute()) {
+                return verbatim_of_full(path, out);
+            }
         },
         .none => {
-            relative = true;
+            if (path.len() < LONG_PATH) {
+                // The required size includes the NUL, leaving room for a separator.
+                // WTF-8 byte length bounds UTF-16 length without allocating a full path.
+                var unit: u16 = 0;
+                var needed: u32 = 0;
+                /// SAFETY(ffi): the buffer holds one writable UTF-16 unit for GetCurrentDirectoryW.
+                unsafe {
+                    needed = GetCurrentDirectoryW(1, &raw mut unit);
+                }
+                if (needed != 0 && (needed as usize) + path.len() < LONG_PATH) {
+                    return put_wide(path, out);
+                }
+            }
+            return verbatim_of_full(path, out);
         },
         .unc => {
             unc = true;
         },
         _ => {
-            long = false;
+            return put_wide(path, out);
         },
     }
-    if (relative) {
-        return verbatim_of_full(path, out);
-    }
-    if (!long) {
+    if (path.len() < LONG_PATH || !view.is_absolute()) {
         return put_wide(path, out);
     }
     let normal = view.normalize();
@@ -1061,6 +1069,9 @@ fn verbatim_of_full(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
             }
             return put_wide(path, out);
         },
+    }
+    if (path.len() < LONG_PATH && n < LONG_PATH) {
+        return put_wide(path, out);
     }
     let units = full.as_slice()[0..n];
     if (n >= 2 && units[0] == 92 && units[1] == 92) {

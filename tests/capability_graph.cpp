@@ -131,6 +131,17 @@ void tuple_loans() {
     require(tuple.ref_struct && tuple.type.contains_borrow() &&
                 tuple.type.contains_mutable_borrow() && tuple.type.drop_reads_loans(),
             "tuple borrows, exclusive loans and destructor reads propagate together");
+    tuple.fields.front().type = Type::compose(Type::SharedReference, view.type);
+    graph.settle();
+    require(tuple.fields.front().type.copyable() && tuple.type.contains_mutable_borrow(),
+            "shared references retain the exclusive loans of their referent");
+    view.fields.front().type = Type::compose(Type::SharedReference, Type{"i32"});
+    graph.settle();
+    require(tuple.type.contains_borrow() && !tuple.type.contains_mutable_borrow(),
+            "changing the referent to shared-only must clear the propagated exclusive loan");
+    view.fields.front().type = Type::compose(Type::MutableReference, Type{"i32"});
+    graph.settle();
+    require(tuple.type.contains_mutable_borrow(), "changing the referent must restore the loan");
     tuple.fields.front().type = Type::compose(Type::Pointer, view.type);
     const auto work = graph.settle();
     require(work.edges == 0 && !tuple.ref_struct && !tuple.type.contains_borrow() &&

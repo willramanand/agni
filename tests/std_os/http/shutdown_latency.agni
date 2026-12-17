@@ -9,9 +9,10 @@ import std::context::{CancelSource, Context};
 import std::env;
 import std::fs;
 import std::http;
-import std::http::h3;
+import http3 as h3;
 import std::io;
-import std::net::{addr, quic, tcp, tls, wait};
+import std::net::{addr, tcp, tls, wait};
+import quic;
 import std::process;
 import std::string::{String, StringView};
 import std::sync;
@@ -140,17 +141,28 @@ const PLAIN_DRAIN_SECS: u64 = 2;
 
 // A response confirms the accept loop has started. Read through EOF and drop the probe
 // before settling into the same idle wait on every run.
-fn probe_plain_listener(target: addr::SocketAddr): bool fails io::IoError {
+fn probe_listener(target: addr::SocketAddr, client: &tls::ClientContext?): bool fails io::IoError {
     let timeout = Duration.from_millis(scaled_ms(2000));
     var conn = try tcp::TcpStream.connect(&Context.timeout(timeout), target);
     try conn.set_read_timeout(timeout);
     try conn.set_write_timeout(timeout);
+    if let c = client {
+        var stream = match c.connect("localhost", move conn) {
+            ok(s) => move s,
+            err(_) => { return ok(false); },
+        };
+        return probe_response(&mut stream);
+    }
+    return probe_response(&mut conn);
+}
+
+fn probe_response<S: io::Read + io::Write>(conn: &mut S): bool fails io::IoError {
     try io::write_all(
-        &mut conn,
+        conn,
         "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".bytes()
     );
     var status: u8[12] = [0; 12];
-    try io::read_exact(&mut conn, &mut status[..]);
+    try io::read_exact(conn, &mut status[..]);
     var buf: u8[256] = [0; 256];
     while (true) {
         let n = try conn.read(&mut buf[..]);
@@ -200,7 +212,7 @@ fn check_plain_shutdown_latency(): i32 {
                 );
             }
         );
-        match probe_plain_listener(target) {
+        match probe_listener(target, null) {
             ok(ready) => {
                 if (!ready) {
                     src.cancel();
@@ -252,6 +264,7 @@ fn check_tls_shutdown_latency(): i32 {
             return 2;
         },
     };
+    let pin = ident.cert_hash();
     let alpns: StringView[1] = ["http/1.1"];
     let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
         ok(c) => move c,
@@ -266,6 +279,14 @@ fn check_tls_shutdown_latency(): i32 {
         },
     };
     let shared_tls = sync::AtomicShared.new(move sctx);
+    let ccfg = match tls::ClientConfig.new(tls::Trust.pinned_one(pin)).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => { return 2; },
+    };
+    let client = match tls::ClientContext.new(move ccfg) {
+        ok(c) => move c,
+        err(_) => { return 2; },
+    };
     var samples = ArrayList<u64>.new();
     var run: usize = 0;
     while (run < 10) {
@@ -275,6 +296,10 @@ fn check_tls_shutdown_latency(): i32 {
             err(_) => {
                 return 2;
             },
+        };
+        let target = match listener.local_addr() {
+            ok(a) => a,
+            err(_) => { return 2; },
         };
         let shared = new_noop_server();
         let src = CancelSource.new();
@@ -292,19 +317,35 @@ fn check_tls_shutdown_latency(): i32 {
                 );
             }
         );
+        var ready = false;
+        match probe_listener(target, &client) {
+            ok(ok_status) => { ready = ok_status; },
+            err(e) => {
+                discard io::println($"TLS shutdown run {run} readiness failed with {e}");
+            },
+        }
+        if (!ready) {
+            src.cancel();
+            discard (move h_srv).join();
+            discard io::println($"TLS shutdown run {run} readiness expected HTTP 200");
+            return 2;
+        }
         thread::sleep(Duration.from_millis(20));
         let t0 = Instant.now();
         src.cancel();
         let drained = (move h_srv).join();
         let us = t0.elapsed().as_micros();
         if (!drained) {
+            discard io::println($"TLS run {run} drain failed ({us} us cancel to join)");
             return 2;
         }
         samples.push(us);
     }
     sort_u64(&mut samples);
     let median_us = samples[samples.len() / 2];
-    if (median_us > scaled_ms(5) * 1000) {
+    let limit_us = scaled_ms(5) * 1000;
+    if (median_us > limit_us) {
+        discard io::println($"TLS shutdown median {median_us} us exceeds limit {limit_us} us");
         return 2;
     }
     return 0;
@@ -402,7 +443,12 @@ fn check_exchange_context_cancel(): i32 {
     let srv = http::Server.new(
         fn [move ent](ex: &mut http::Exchange): http::Response {
             let ctx = ex.context();
-            if (!(*ctx).is_cancellable() || (*ctx).is_done()) {
+            // A cancellable context gets a wake object on the first poll.
+            let cancellable = match wait::diagnostic_wake_signalled(ctx) {
+                ok(_) => wait::diagnostic_has_wake(ctx),
+                err(_) => false,
+            };
+            if (!cancellable || (*ctx).is_done()) {
                 discard move ex;
                 return http::Response.text(500, "bad-ctx");
             }

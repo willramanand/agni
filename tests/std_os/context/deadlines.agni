@@ -36,8 +36,12 @@ fn run(): i32 fails io::IoError {
     }
     try reactor.run_local(&mut ex);
     for (i in 0..COUNT) {
-        if ((jobs[i].take() ?? Reason.cancelled) != Reason.deadline_exceeded) {
-            return ok(3);
+        /// SAFETY(confined): run_local completed all tasks without moving their reserved
+        /// spawn_slot storage. Only this loop accesses the finished slots.
+        unsafe {
+            if ((jobs[i].take_slot() ?? Reason.cancelled) != Reason.deadline_exceeded) {
+                return ok(3);
+            }
         }
     }
     if (reactor.len() != 0) {

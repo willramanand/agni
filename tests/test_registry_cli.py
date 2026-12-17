@@ -650,7 +650,7 @@ class RegistryCliTests(unittest.TestCase):
         self.assertTrue(reg_rows[0]["id"].startswith("p_"))
 
         # Build & execute app (19 + 22 + 1 = 42)
-        exe = self.tmp / f"app{EXE}"
+        exe = self.tmp / f"app_bin{EXE}"
         bld = self._run(["build", "--manifest-path", str(app / "agni.toml"), "-o", str(exe)])
         self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
         run_r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)

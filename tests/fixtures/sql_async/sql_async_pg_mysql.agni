@@ -17,6 +17,7 @@ import sql_wire::mysql::conn as mysql_conn;
 import sql_wire::async_sql::pg as async_pg;
 import sql_wire::async_sql::mysql as async_mysql;
 import async_url;
+import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Canceller;
@@ -25,6 +26,8 @@ import std::io::stdio;
 import std::sql;
 import std::sql::async_sql::AsyncOp;
 import std::sql::async_sql::AsyncResultOp;
+import std::sql::async_sql::erase_op;
+import std::sql::async_sql::into_result_op;
 import std::sql::AsyncConnection;
 import std::sql::AsyncPooledConn;
 import std::sql::error::SqlError;
@@ -758,6 +761,61 @@ fn make_tx_exec_and_fail(tx: sql::AsyncTx, sql: StringView): TxExecAndFailOp {
     return TxExecAndFailOp { tx: move t, op: move op, done: false };
 }
 
+// A deferred uniqueness check succeeds at INSERT and fails only at COMMIT.
+static TX_OUTPUT_DROPS: Atomic<i32> = Atomic<i32>.new(0);
+
+struct TxOutput {
+    value: String;
+}
+
+drop fn TxOutput(self: &mut TxOutput) {
+    assert(self.value.view() == "callback completed");
+    discard TX_OUTPUT_DROPS.fetch_add_wrapping_explicit(1, .relaxed);
+}
+
+async fn insert_deferred_duplicate(var tx: sql::AsyncTx): TxOutput fails SqlError {
+    let n = try await tx.exec_args("INSERT INTO agni_tx_commit_probe VALUES (1), (1)");
+    assert(n == 2);
+    return ok(TxOutput { value: String.from("callback completed") });
+}
+
+fn test_owned_commit_error(ck: &mut Checker, rx: &mut OsReactor, conn: &mut AsyncConnection) {
+    let tag = "PG deferred commit";
+    let create = "CREATE TEMP TABLE agni_tx_commit_probe (id INT UNIQUE DEFERRABLE INITIALLY DEFERRED)";
+    match wait_op(rx, conn.exec_args(create)) {
+        ok(_) => {},
+        err(e) => {
+            ck.check(false, tag, e.detail.view());
+            return;
+        },
+    }
+    TX_OUTPUT_DROPS.store(0);
+    match wait_op(
+        rx,
+        conn.transaction(
+            fn(tx: sql::AsyncTx): AsyncResultOp<TxOutput> {
+                return into_result_op(erase_op(insert_deferred_duplicate(move tx)));
+            }
+        )
+    ) {
+        ok(inner) => {
+            discard move inner;
+            ck.check(false, tag, "commit error must supersede the callback output");
+        },
+        err(e) => ck.check(
+            e.kind == .server_error && e.sqlstate_is("23505"),
+            tag,
+            "expected deferred unique violation from COMMIT"
+        ),
+    }
+    ck.check(TX_OUTPUT_DROPS.load() == 1, tag, "owned callback result must drop exactly once");
+    ck.check(!conn.is_broken() && !conn.in_transaction(), tag, "commit error must leave PG idle");
+    match wait_op(rx, conn.scalar_args<i64>("SELECT COUNT(*) FROM agni_tx_commit_probe")) {
+        ok(n) => ck.check(n == 0, tag, "same session must be reusable with both rows rolled back"),
+        err(e) => ck.check(false, tag, e.detail.view()),
+    }
+}
+
 fn test_transactions(
     ck: &mut Checker,
     rx: &mut OsReactor,
@@ -877,6 +935,10 @@ fn test_transactions(
     match wait_op(rx, lease.scalar_args<i64>(cnt_sql.view())) {
         ok(cnt) => ck.check(cnt == 2, tag, "count stays 2 after rollback"),
         err(e) => ck.check(false, tag, e.detail.view()),
+    }
+
+    if (is_pg) {
+        test_owned_commit_error(ck, rx, lease.conn());
     }
 
     // AsyncConnection / AsyncPooledConn transaction() & transaction_with() commit + rollback

@@ -9,7 +9,7 @@ case "$version" in
 esac
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
-work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/crux-ci.XXXXXXXX")
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci.XXXXXXXX")
 echo "Linux x64 Release, Clang $version, Fast shard $shard in $work"
 cd "$work"
 

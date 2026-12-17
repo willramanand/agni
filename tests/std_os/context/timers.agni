@@ -278,8 +278,12 @@ fn many_sleeps(): bool fails io::IoError {
     }
     try reactor.run_local(&mut ex);
     for (i in 0..COUNT) {
-        if (!(jobs[i].take() ?? false)) {
-            return ok(false);
+        /// SAFETY(confined): run_local completed every task. The reserved spawn_slot storage
+        /// has not moved and this loop has exclusive access to each finished slot.
+        unsafe {
+            if (!(jobs[i].take_slot() ?? false)) {
+                return ok(false);
+            }
         }
     }
     return ok(reactor.len() == 0);

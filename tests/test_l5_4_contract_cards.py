@@ -81,6 +81,25 @@ def lsp_pos(text, needle):
     return {"line": line, "character": col}
 
 
+LOCK_PROBES = """
+/// Wait for the mutex.
+pub fn lock_read(m: &Mutex<u32>): u32 {
+    let g = m.lock();
+    return *g.get();
+}
+
+/// Try once without waiting.
+pub fn probe_free(m: &Mutex<u32>): void {
+    discard m.lock_if_free();
+}
+
+/// A user's method with the same name.
+pub struct Local { pub value: u32; }
+/// Read with no synchronization.
+pub fn Local.lock(self: &Self): u32 { return self.value; }
+"""
+
+
 GOLDEN_SOURCE = """/// Golden fixture for L5.4 derived contract cards.
 module golden_cards;
 
@@ -158,11 +177,7 @@ pub fn checked_add(a: i32, b: i32): i32 {
     return a + b;
 }
 
-/// Blocking synchronization via Mutex.
-pub fn lock_read(m: &Mutex<u32>): u32 {
-    let g = m.lock();
-    return *g.get();
-}
+""" + LOCK_PROBES + """
 
 /// Blocking OS thread sleep.
 pub fn pause_ms(): void {
@@ -216,6 +231,27 @@ class L54ContractCardsTests(unittest.TestCase):
             CRUX_INTERNAL_BORROW_SMALL="",
         )
         self.env.pop("CRUX_DAEMON", None)
+
+    def test_wait_contracts_across_targets(self):
+        src = self.root / "probe.agni"
+        src.write_text("module probe;\nimport std::sync::Mutex;\n" + LOCK_PROBES, encoding="utf-8")
+        for target, backend in (("linux-x64", "posix"), ("macos-arm64", "posix"), ("windows-x64", "windows")):
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    [str(AGNIC), "doc", str(src), "--target", target, "--format", "json"],
+                    cwd=self.root, env=self.env, capture_output=True, text=True, timeout=120,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                cards = {
+                    item["id"]: item["contract"]["blocks"]
+                    for mod in json.loads(result.stdout)["modules"]
+                    for item in mod["items"] if "contract" in item
+                }
+                self.assertEqual(cards["probe::lock_read"], "may")
+                self.assertEqual(cards["probe::probe_free"], "no")
+                self.assertEqual(cards["probe::Local.lock"], "no")
+                self.assertEqual(cards[f"std::sys::{backend}::futex_wait"], "may")
+                self.assertEqual(cards[f"std::sys::{backend}::futex_wake"], "no")
 
     def test_doc_json_and_html_100_percent_pub_fn_contracts(self):
         src = self.root / "main.agni"
@@ -350,6 +386,8 @@ class L54ContractCardsTests(unittest.TestCase):
             self.assertIn("thread:", card_text)
         self.assertIn("alloc: yes", parser.cards_by_id["alloc_point"])
         self.assertIn("alloc: no", parser.cards_by_id["empty_list"])
+        self.assertIn("blocks: may", parser.cards_by_id["lock_read"])
+        self.assertIn("blocks: no", parser.cards_by_id["probe_free"])
 
         # Also verify type page renders method contract cards (`Point.new`).
         point_page = site / "t" / "golden_cards.Point.html"
@@ -364,6 +402,8 @@ class L54ContractCardsTests(unittest.TestCase):
         src = self.root / "main.agni"
         text = (
             "module main;\n"
+            "import std::sync::Mutex;\n"
+            + LOCK_PROBES +
             "pub struct Point { pub x: i32; pub y: i32; }\n"
             "/// Non-allocating ctor.\n"
             "pub fn Point.new(x: i32, y: i32): Point { return Point { x: x, y: y }; }\n"
@@ -375,6 +415,9 @@ class L54ContractCardsTests(unittest.TestCase):
             "    let p = Point.new(1, 2);\n"
             "    let q = heap_point(p.x, p.y);\n"
             "    discard add_checked(q.x, q.y);\n"
+            "    let m = Mutex<u32>.new(0);\n"
+            "    discard lock_read(&m);\n"
+            "    probe_free(&m);\n"
             "}\n"
         )
         src.write_text(text, encoding="utf-8")
@@ -427,6 +470,9 @@ class L54ContractCardsTests(unittest.TestCase):
             self.assertIn("Contract:", h_panic)
             self.assertIn("`alloc=no`", h_panic)
             self.assertIn("`panics=may`", h_panic)
+
+            self.assertIn("`blocks=may`", hover_at("lock_read(&m)"))
+            self.assertIn("`blocks=no`", hover_at("probe_free(&m)"))
 
             lsp_request(proc, 99, "shutdown", {})
             send_lsp(proc, {"jsonrpc": "2.0", "method": "exit", "params": {}})

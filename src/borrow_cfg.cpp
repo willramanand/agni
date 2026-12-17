@@ -274,10 +274,10 @@ class Builder {
     }
 
     // A (D186): the local a loan path can start at, the root of `e` through
-    // Member / Index / Dereference.
+    // Member / Index / Subslice / Dereference.
     void address_root(const Expr& e) {
         const Expr* at = &e;
-        while ((at->kind == Expr::Member || at->kind == Expr::Index ||
+        while ((at->kind == Expr::Member || at->kind == Expr::Index || at->kind == Expr::Subslice ||
                 at->kind == Expr::Dereference) &&
                !at->args.empty() && at->args[0]) {
             at = at->args[0].get();
@@ -387,7 +387,9 @@ class Builder {
 
     void expression(Expr& e, bool address) {
         // `&` operand roots; D401: an `Index` base is held (a shared loan) while the index runs.
-        if ((e.kind == Expr::Borrow || e.kind == Expr::Index) && !e.args.empty() && e.args[0]) {
+        // A subslice also borrows its base, including when written without an explicit &.
+        if ((e.kind == Expr::Borrow || e.kind == Expr::Index || e.kind == Expr::Subslice) &&
+            !e.args.empty() && e.args[0]) {
             address_root(*e.args[0]);
         } else if (e.kind == Expr::Temporary && e.symbol >= 0) {
             graph.addressed.push_back(e.symbol);

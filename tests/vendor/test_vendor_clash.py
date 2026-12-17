@@ -37,10 +37,10 @@ def expect(name, condition, detail=""):
 
 # Stubs return 0 / their argument; the IR rewrite replaces them with the vendored functions.
 UNIT = """module main;
-noinline fn vendored_version(): u64 {{ return 0; }}
-noinline fn vendored_bound(n: u64): u64 {{ return n; }}
-noinline fn {unit}_version(): u64 {{ return vendored_version(); }}
-noinline fn {unit}_bound(): u64 {{ return vendored_bound({size}); }}
+@codegen::noinline fn vendored_version(): u64 {{ return 0; }}
+@codegen::noinline fn vendored_bound(n: u64): u64 {{ return n; }}
+@codegen::noinline fn {unit}_version(): u64 {{ return vendored_version(); }}
+@codegen::noinline fn {unit}_bound(): u64 {{ return vendored_bound({size}); }}
 fn main(): i32 {{ discard {unit}_version(); discard {unit}_bound(); return 0; }}
 """
 

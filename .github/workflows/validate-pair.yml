@@ -1,0 +1,76 @@
+name: Validate Agni pair
+
+# Independent of the release and package publication workflows.
+on:
+  workflow_dispatch:
+    inputs:
+      agni_sha:
+        description: Full Agni commit containing the pair runner
+        required: true
+        type: string
+      packages_sha:
+        description: Full agni-packages commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      AGNI_SHA: ${{ inputs.agni_sha }}
+      PACKAGES_SHA: ${{ inputs.packages_sha }}
+    steps:
+      - name: Require immutable revisions
+        shell: bash
+        run: |
+          [[ "$AGNI_SHA" =~ ^[0-9a-f]{40}$ && "$PACKAGES_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: willramanand/agni
+          ref: ${{ inputs.agni_sha }}
+          path: agni
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: willramanand/agni-packages
+          ref: ${{ inputs.packages_sha }}
+          path: agni-packages
+          persist-credentials: false
+      - name: Prepare official LLVM release as in ci-linux.sh
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          bundle=LLVM-23.1.6-Linux-X64
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --max-time 600 --output llvm.tar.zst \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/$bundle.tar.zst"
+          echo '59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a  llvm.tar.zst' | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer} \
+            "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','clang/*'}
+          bin="$PWD/$bundle/bin"
+          lib="$PWD/$bundle/lib"
+          export PATH="$bin:$PATH"
+          "$bin/llvm-config" --link-static --libnames > components
+          read -r -a libraries < components
+          "$bin/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
+            -Wl,--whole-archive "${libraries[@]/#/$lib/}" -Wl,--no-whole-archive \
+            -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "$lib/libLLVM-23.so"
+      - name: Build and validate both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C agni rev-parse HEAD)" = "$AGNI_SHA"
+          test "$(git -C agni-packages rev-parse HEAD)" = "$PACKAGES_SHA"
+          python3 -I -B agni/tests/test_validate_pair.py
+          python3 -I -B agni/scripts/validate_pair.py \
+            --agni agni --agni-sha "$AGNI_SHA" \
+            --packages agni-packages --packages-sha "$PACKAGES_SHA" \
+            --llvm-root "$RUNNER_TEMP/LLVM-23.1.6-Linux-X64" --llvm-version 23.1.6 \
+            --work "$RUNNER_TEMP/pair" --fetch-vendors --jobs 2

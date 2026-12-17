@@ -22,6 +22,10 @@ TOOL=Path(sys.argv[1]).resolve()
 COMPILER=Path(sys.argv[2]).resolve()
 WORK=work_dir(sys.argv[3])
 sys.argv[1:]=sys.argv[4:]
+# Legacy CLI fixtures override CRUX_HOME for each simulated machine. An inherited
+# AGNI_HOME takes precedence over those overrides, mixing independent checkouts.
+os.environ.pop('AGNI_HOME', None)
+os.environ['CRUX_HOME'] = str(WORK / 'project-home')
 # Phase 3A: isolate project tests from the user's real global stdlib cache unless explicitly configured.
 if 'AGNI_STD_CACHE' not in os.environ and 'CRUX_STD_CACHE' not in os.environ:
     os.environ['AGNI_STD_CACHE'] = 'off'

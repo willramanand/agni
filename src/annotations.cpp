@@ -50,7 +50,7 @@ constexpr unsigned deprecated_targets = Function | CFunction | Struct | CStruct 
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 34> table = {{
+constexpr auto table = std::to_array<Entry>({
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"task",
@@ -188,7 +188,7 @@ constexpr std::array<Entry, 34> table = {{
      "fn, method, struct, enum, variant, interface, type alias, const, static, and field "
      "declarations",
      deprecated_targets},
-}};
+});
 
 std::string_view argument_name(Argument argument) {
     switch (argument) {

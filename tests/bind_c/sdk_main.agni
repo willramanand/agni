@@ -79,8 +79,7 @@ fn vulkan(): i32 {
         // A pointer-sized out slot: `&raw mut` of a `VkInstance?` is not a `VkInstance*`.
         var slot: u64 = 0;
         let out = (&raw mut slot).cast<vk::VkInstance>();
-        let result = vk::vkCreateInstance(&raw info, null, out);
-        if (result != vk::VkResult.VK_SUCCESS) { return 90; }
+        if (vk::vkCreateInstance(&raw info, null, out) != vk::VkResult.VK_SUCCESS) { return 90; }
         if (slot == 0) { return 51; }
         vk::vkDestroyInstance(out.read(), null);
     }
