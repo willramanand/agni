@@ -202,6 +202,10 @@ the receive buffer, it returns `message_too_long`. Discard the partial bytes.
 The next receive reads the following datagram. On POSIX this replaces the
 previous behavior of returning a truncated prefix as a successful read.
 
+`recv_buf_bytes` and `send_buf_bytes` request kernel buffer sizes. Zero keeps
+the OS default. Values above 2,147,483,647 return `invalid_input` before the
+socket is created. The OS can adjust a requested size.
+
 ```crux run
 module udp_demo;
 

@@ -122,6 +122,29 @@ fn truncation(addr: net::SocketAddr) fails IoError {
     return ok();
 }
 
+fn oversized_buffer(addr: net::SocketAddr, receive: bool) fails IoError {
+    var options = net::UdpOptions.default();
+    if (receive) {
+        options.recv_buf_bytes = 2147483648;
+    } else {
+        options.send_buf_bytes = 2147483648;
+    }
+    match net::UdpSocket.bind(addr, options) {
+        ok(_) => {
+            assert(false, "accepted an option outside the socket ABI range");
+        },
+        err(e) => {
+            match e.kind {
+                .invalid_input => {},
+                _ => {
+                    return err(e);
+                },
+            }
+        },
+    }
+    return ok();
+}
+
 fn main(): i32 fails IoError {
     let v4 = net::SocketAddr.v4(127, 0, 0, 1, 0);
     let v6 = net::SocketAddr.v6(net::Ipv6Addr.localhost(), 0);
@@ -132,5 +155,7 @@ fn main(): i32 fails IoError {
     try udp(net::SocketAddr.v6(net::Ipv6Addr.unspecified(), 0), true);
     try truncation(v4);
     try truncation(v6);
+    try oversized_buffer(v4, false);
+    try oversized_buffer(v4, true);
     return ok(0);
 }

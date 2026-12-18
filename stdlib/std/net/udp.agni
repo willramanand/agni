@@ -81,9 +81,9 @@ pub struct UdpOptions impl Copy {
     pub dont_fragment: bool;
     /// Request ECN codepoints on received datagrams.
     pub recv_ecn: bool;
-    /// Kernel receive buffer size in bytes (0 keeps the OS default).
+    /// Kernel receive buffer size in bytes (0 keeps the OS default, maximum 2147483647).
     pub recv_buf_bytes: u32;
-    /// Kernel send buffer size in bytes (0 keeps the OS default).
+    /// Kernel send buffer size in bytes (0 keeps the OS default, maximum 2147483647).
     pub send_buf_bytes: u32;
     /// Enable generic receive offload where the OS supports it.
     pub enable_gro: bool;
@@ -767,6 +767,9 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
 @target::os("windows")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
+    if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
     try ensure_wsa();
     let is_v6 = addr.ip.is_v6();
     var af = WIN_AF_INET;
@@ -910,6 +913,9 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
 @target::family("posix")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
+    if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
     let is_v6 = addr.ip.is_v6();
     var af = POSIX_AF_INET;
     if (is_v6) {
