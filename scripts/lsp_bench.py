@@ -1,6 +1,6 @@
 """Language-server latency bench (history.md#editor-tooling-r3 "Measure first", D209 / D210).
 
-Drives `crux lsp --stdio` over real pipes on three cases and writes one JSON file:
+Drives `agni lsp --stdio` over real pipes on three cases and writes one JSON file:
   10k / 100k  scripts/gen_project.py --seed 1 projects; the active document is the mid-DAG module
               (import height = max height // 2, lowest unit index), opened inside its package.
   std         examples/imports/main.agni (imports examples/imports/kit/*.agni).
@@ -12,10 +12,10 @@ Per case (wall ms, measured at the client, request -> response):
   document_symbol / formatting   --samples repeats
   edit_diagnostics        --edits non-import didChange edits (indent a body line, then undo) ->
                           publishDiagnostics of that version
-plus `crux/stats` (deterministic counters; the server runs with crux.testing) and the server's
+plus `agni/stats` (deterministic counters; the server runs with agni.testing) and the server's
 peak RSS. Budgets are judged at phase ends only (D210), by --check (below). R3c rows: signature_help,
 highlight, references, prepare_rename (same positions), semantic_tokens_full / _range (50 lines),
-inlay_hints (whole doc), workspace_index_warm (initialize -> crux/stats workspace_fresh, one sample per
+inlay_hints (whole doc), workspace_index_warm (initialize -> agni/stats workspace_fresh, one sample per
 start + the measured run). C bench 3 rows: import_set_change (--edits didChange adding / removing an unused
 `import` of a lower same-package module -> that version's diagnostics), semantic_tokens_full_2k / _range_2k
 (a generated 2000-line module opened beside the active doc), importing_docs_refresh (--edits didChange of an
@@ -24,11 +24,11 @@ open module the active doc imports -> the active doc's next publishDiagnostics).
 Timing on a shared host (memory `shared-bench-host`): pass --lease to hold the host lease
 (scripts/host_lease.py) for the timed block; it is renewed before every case (yielding to a waiter).
 
-Usage: lsp_bench.py --crux PATH [--cases 10k,100k,std] [--work DIR] [--out FILE]
+Usage: lsp_bench.py --agni PATH [--cases 10k,100k,std] [--work DIR] [--out FILE]
                     [--samples N] [--edits N] [--starts N] [--build LABEL]
                     [--lease PATH --lease-owner NAME] [--check benchmarks/budgets.json] [--no-prewarm]
        lsp_bench.py --check benchmarks/budgets.json --from REPORT   (judge a saved report)
---no-prewarm: initialize with crux.prewarm false (the A/B base of the D341 idle prewarm; default on, as
+--no-prewarm: initialize with agni.prewarm false (the A/B base of the D341 idle prewarm; default on, as
 an editor runs the server).
 --check judges the budget case's p95 rows + peak RSS against budgets.json `lsp` (D209); exit 1 on a miss.
 """
@@ -50,7 +50,7 @@ import time
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = "crux-lsp-bench/1"
+SCHEMA = "agni-lsp-bench/1"
 TIMEOUT_S = 600
 # importing_docs_refresh relies on the server re-publishing the active doc when a module it imports
 # is opened or edited (importer restale, R3c.2); a server that stops doing so fails this fast, not at
@@ -176,7 +176,7 @@ def uri(path):
     return "file://" + ("" if text.startswith("/") else "/") + quote(text, safe="/:")
 
 
-def generated_case(size, work, crux):
+def generated_case(size, work, agni):
     out = Path(work) / f"gen-{size}"
     # A project left by an older generator (other FORMAT_VERSION) is stale: regenerate it.
     if str(ROOT / "scripts") not in sys.path:
@@ -188,13 +188,13 @@ def generated_case(size, work, crux):
     if not (out / "project.json").is_file():
         subprocess.run([sys.executable, str(ROOT / "scripts" / "gen_project.py"), "--size", size, "--seed", "1",
                         "--out", str(out)], check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT_S)
-    # The server never prepares dependencies (like `crux check`): lock each package once
+    # The server never prepares dependencies (like `agni check`): lock each package once
     # (path dependencies only, offline), so cross-package imports resolve.
-    for manifest in sorted((out / "crux").glob("*/crux.toml")):
-        if not (manifest.parent / "crux.lock").is_file():
-            subprocess.run([str(crux), "fetch"], cwd=manifest.parent, check=True, stdout=subprocess.DEVNULL,
+    for manifest in sorted((out / "agni").glob("*/agni.toml")):
+        if not (manifest.parent / "agni.lock").is_file():
+            subprocess.run([str(agni), "fetch"], cwd=manifest.parent, check=True, stdout=subprocess.DEVNULL,
                            timeout=TIMEOUT_S)
-    files = sorted((out / "crux").glob("*/src/*.cx"))
+    files = sorted((out / "agni").glob("*/src/*.agni"))
     modules, paths = {}, {}
     for path in files:
         if not path.stem.startswith("unit"):
@@ -206,7 +206,7 @@ def generated_case(size, work, crux):
     # The importing-docs row opens one module the active doc imports (same package first) and edits it.
     imported = sorted((name for name in modules[active] if name in paths),
                       key=lambda n: (paths[n].parent != paths[active].parent, len(n), n))
-    return {"case": size, "root": out / "crux", "active": paths[active], "files": len(files),
+    return {"case": size, "root": out / "agni", "active": paths[active], "files": len(files),
             "spare_import": spare_import(modules, paths, active),
             "imported": paths[imported[0]] if imported else None}
 
@@ -220,9 +220,9 @@ def std_case(work):
 
 # ----- client -----
 class Server:
-    def __init__(self, crux, cwd, env=None):
+    def __init__(self, agni, cwd, env=None):
         """`env`: extra environment variables for the server process."""
-        self.process = subprocess.Popen([str(crux), "lsp", "--stdio"], stdin=subprocess.PIPE,
+        self.process = subprocess.Popen([str(agni), "lsp", "--stdio"], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd,
                                         env={**os.environ, **env} if env else None)
         self.inbox = queue.Queue()
@@ -336,16 +336,16 @@ def ms(start):
     return (time.perf_counter() - start) * 1000.0
 
 
-PREWARM = True  # crux.prewarm (D341); --no-prewarm clears it
+PREWARM = True  # agni.prewarm (D341); --no-prewarm clears it
 
 
-def open_server(crux, case, text):
-    server = Server(crux, case["root"])
+def open_server(agni, case, text):
+    server = Server(agni, case["root"])
     server.request("initialize", {"processId": None, "rootUri": uri(case["root"]), "capabilities": {},
-                                  "initializationOptions": {"crux": {"testing": True, "prewarm": PREWARM}}})
+                                  "initializationOptions": {"agni": {"testing": True, "prewarm": PREWARM}}})
     server.notify("initialized", {})
     document = uri(case["active"])
-    server.notify("textDocument/didOpen", {"textDocument": {"uri": document, "languageId": "crux",
+    server.notify("textDocument/didOpen", {"textDocument": {"uri": document, "languageId": "agni",
                                                             "version": 1, "text": text}})
     first = server.diagnostics(document, 1)
     return server, document, first
@@ -363,22 +363,22 @@ def republished(server, document, case, after):
                            f"{REPUBLISH_S} s after {after} ({error}); the row needs the server to re-publish "
                            "importers when an imported module opens / changes") from None
 
-def run_case(crux, case, samples, edits, starts):
+def run_case(agni, case, samples, edits, starts):
     text = case["active"].read_text(encoding="utf-8")
     metrics = {}
     cold, warm = [], []
     restored = None  # the import-set row left the active doc as found (None: a case without the row)
 
     def index_warm(server, start):
-        # Workspace index warm (D209 5 s): initialize -> crux/stats reports the index fresh.
-        while not server.request("crux/stats", {}).get("workspace_fresh"):
+        # Workspace index warm (D209 5 s): initialize -> agni/stats reports the index fresh.
+        while not server.request("agni/stats", {}).get("workspace_fresh"):
             if time.perf_counter() - start > TIMEOUT_S:
                 raise RuntimeError(f"{case['case']}: workspace index never became fresh")
             time.sleep(0.005)
         warm.append(ms(start))
     for _ in range(starts):
         start = time.perf_counter()
-        server, document, first = open_server(crux, case, text)
+        server, document, first = open_server(agni, case, text)
         cold.append(ms(start))
         try:
             index_warm(server, start)  # one warm sample per start + the measured run's
@@ -386,7 +386,7 @@ def run_case(crux, case, samples, edits, starts):
             server.stop()
     metrics["cold_first_diagnostics"] = summary(cold)
     start = time.perf_counter()
-    server, document, first = open_server(crux, case, text)
+    server, document, first = open_server(agni, case, text)
     try:
         index_warm(server, start)
         metrics["workspace_index_warm"] = summary(warm)
@@ -483,7 +483,7 @@ def run_case(crux, case, samples, edits, starts):
         # D209 semantic tokens on a 2k-line file (20 / 5 ms): a generated module opened beside the active doc.
         tokens_text = tokens_2k_text()
         tokens_doc = uri(case["active"].parent / "bench_tokens_2k.agni")
-        server.notify("textDocument/didOpen", {"textDocument": {"uri": tokens_doc, "languageId": "crux",
+        server.notify("textDocument/didOpen", {"textDocument": {"uri": tokens_doc, "languageId": "agni",
                                                                 "version": 1, "text": tokens_text}})
         broken = [d for d in server.diagnostics(tokens_doc, 1)["params"]["diagnostics"] if d.get("severity") == 1]
         if broken:
@@ -507,7 +507,7 @@ def run_case(crux, case, samples, edits, starts):
         if case.get("imported"):
             imported_text = case["imported"].read_text(encoding="utf-8")
             imported = uri(case["imported"])
-            server.notify("textDocument/didOpen", {"textDocument": {"uri": imported, "languageId": "crux",
+            server.notify("textDocument/didOpen", {"textDocument": {"uri": imported, "languageId": "agni",
                                                                     "version": 1, "text": imported_text}})
             server.diagnostics(imported, 1)
             # The open restales its importers: the active doc re-publishes once before the timed edits.
@@ -523,7 +523,7 @@ def run_case(crux, case, samples, edits, starts):
                 republished(server, document, case, f"didChange {index + 1} of the imported module")
                 timings.append(ms(start))
         metrics["importing_docs_refresh"] = summary(timings)
-        stats = server.request("crux/stats", {})
+        stats = server.request("agni/stats", {})
         rss = server.peak_rss_mib()
     finally:
         server.stop()
@@ -554,7 +554,7 @@ def check_budgets(report, budgets):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--crux", type=Path)
+    parser.add_argument("--agni", type=Path)
     parser.add_argument("--cases", default="10k,100k,std")
     parser.add_argument("--work", type=Path, default=Path("C:/repos/tmp/lsp-bench") if os.name == "nt"
                         else Path.home() / "tmp" / "lsp-bench")
@@ -564,12 +564,12 @@ def main(argv=None):
     parser.add_argument("--starts", type=int, default=3)
     parser.add_argument("--build", default="unknown", help="label, e.g. Release / Debug")
     parser.add_argument("--lease", type=Path)
-    parser.add_argument("--lease-owner", default=f"crux-{sys.platform}-{platform.node()}-{os.getpid()}")
+    parser.add_argument("--lease-owner", default=f"agni-{sys.platform}-{platform.node()}-{os.getpid()}")
     parser.add_argument("--check", type=Path, metavar="BUDGETS",
                         help="benchmarks/budgets.json: judge the `lsp` section (D209); exit 1 on a miss")
     parser.add_argument("--from", dest="report", type=Path, metavar="REPORT",
                         help="with --check: judge an existing report instead of running")
-    parser.add_argument("--no-prewarm", action="store_true", help="crux.prewarm false (D341 A/B base)")
+    parser.add_argument("--no-prewarm", action="store_true", help="agni.prewarm false (D341 A/B base)")
     args = parser.parse_args(argv)
     global PREWARM
     PREWARM = not args.no_prewarm
@@ -577,13 +577,13 @@ def main(argv=None):
         if not args.check:
             parser.error("--from needs --check")
         return judge(json.loads(args.report.read_text(encoding="utf-8")), args.check)
-    if not args.crux:
-        parser.error("--crux is required (unless --check --from REPORT)")
+    if not args.agni:
+        parser.error("--agni is required (unless --check --from REPORT)")
     args.work.mkdir(parents=True, exist_ok=True)
     cases = []
     for name in args.cases.split(","):
         if name in ("10k", "100k", "1M"):
-            cases.append(generated_case(name, args.work, args.crux))
+            cases.append(generated_case(name, args.work, args.agni))
         elif name == "std":
             cases.append(std_case(args.work))
         else:
@@ -606,7 +606,7 @@ def main(argv=None):
         for index, case in enumerate(cases):
             if index:
                 renew()
-            results.append(run_case(args.crux, case, args.samples, args.edits, args.starts))
+            results.append(run_case(args.agni, case, args.samples, args.edits, args.starts))
     report = {"schema": SCHEMA, "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "host": {"system": platform.system(), "machine": platform.machine(), "cpus": os.cpu_count()},
               "build": args.build, "leased": bool(args.lease), "samples": args.samples, "edits": args.edits,
