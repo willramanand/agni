@@ -96,7 +96,7 @@ bool occupied(const fs::path& path) {
     return true;
 }
 std::optional<fs::path> manifest_in(const fs::path& directory) {
-    const auto path = directory / "agni.toml";
+    auto path = directory / "agni.toml";
     std::error_code ec;
     if (fs::is_regular_file(path, ec)) {
         return path;

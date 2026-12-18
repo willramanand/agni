@@ -1215,6 +1215,7 @@ class Loader final {
                 result.package_entry = dot == std::string::npos;
                 if (result.package_entry) {
                     result.path = target.entry;
+                    result.allowed_root = target.root;
                 } else {
                     result.logical_name = name.substr(dot + 1);
                 }
@@ -1227,10 +1228,8 @@ class Loader final {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.path = result.module_root / (relative + ".agni");
+            result.allowed_root = result.module_root;
         }
-        result.allowed_root = result.package_entry
-                                  ? source_plan->packages.at(result.package_id).root
-                                  : result.module_root;
         // D549 (lead override) + D554: `std` is a reserved root. A `std.*` module always comes from
         // the shipped stdlib/; a local file at that path would shadow it (supply-chain confusion),
         // so it is E0116 instead of a silent override. Inside stdlib/ the two paths coincide.
@@ -1763,6 +1762,7 @@ class Loader final {
                 result.package_entry = dot == std::string::npos;
                 if (result.package_entry) {
                     result.path = target.entry;
+                    result.allowed_root = target.root;
                 } else {
                     result.logical_name = name.substr(dot + 1);
                 }
@@ -1775,10 +1775,8 @@ class Loader final {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.path = result.module_root / (relative + ".agni");
+            result.allowed_root = result.module_root;
         }
-        result.allowed_root = result.package_entry
-                                  ? source_plan->packages.at(result.package_id).root
-                                  : result.module_root;
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
             const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
             std::error_code ec;

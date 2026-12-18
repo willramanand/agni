@@ -294,7 +294,11 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len, const uin
                 const auto tokens = lex(source);
                 (void)parse(source, tokens);
             } catch (const Stop&) {
-                // Validation and parsing record diagnostics on the source.
+                // A parser stop should always leave a diagnostic on the source.
+                if (source.diagnostics.empty()) {
+                    std::cerr << path << ":1:1: F0001: parsing stopped; source unchanged\n";
+                    return;
+                }
             }
             for (const auto& diagnostic : source.diagnostics) {
                 if (diagnostic.location) {

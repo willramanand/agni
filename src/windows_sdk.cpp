@@ -20,8 +20,9 @@ using Version = std::array<unsigned, 4>;
 Version parse_version(std::string_view name) {
     Version result{};
     for (size_t i = 0; i != result.size(); ++i) {
-        const auto* end = name.data() + name.size();
-        const auto part = std::from_chars(name.data(), end, result[i]);
+        const auto* begin = name.data();
+        const auto* end = begin + name.size();
+        const auto part = std::from_chars(begin, end, result[i]);
         if (part.ec != std::errc()) {
             return {};
         }
@@ -31,7 +32,7 @@ Version parse_version(std::string_view name) {
         if (*part.ptr != '.') {
             return {};
         }
-        name.remove_prefix(static_cast<size_t>(part.ptr - name.data()) + 1);
+        name.remove_prefix(static_cast<size_t>(part.ptr - begin) + 1);
     }
     return {};
 }
