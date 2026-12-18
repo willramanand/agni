@@ -94,6 +94,34 @@ fn udp(addr: net::SocketAddr, dual: bool) fails IoError {
     return ok();
 }
 
+fn truncation(addr: net::SocketAddr) fails IoError {
+    let rx = try net::UdpSocket.bind(addr, net::UdpOptions.default());
+    let bound = try rx.local_addr();
+    let tx = try net::UdpSocket.bind(addr, net::UdpOptions.default());
+    var buf: u8[2] = [0; 2];
+    assert(try tx.send_to("long".bytes(), bound) == 4);
+    try ready(&rx);
+    match rx.recv_from(&mut buf[..]) {
+        ok(_) => {
+            assert(false, "truncated datagram reported as complete");
+        },
+        err(e) => {
+            match e.kind {
+                .message_too_long => {},
+                _ => {
+                    return err(e);
+                },
+            }
+        },
+    }
+    assert(try tx.send_to("xy".bytes(), bound) == 2);
+    try ready(&rx);
+    assert(
+        (try rx.recv_from(&mut buf[..])).len == 2 && buf[0] == 120 && buf[1] == 121
+    );
+    return ok();
+}
+
 fn main(): i32 fails IoError {
     let v4 = net::SocketAddr.v4(127, 0, 0, 1, 0);
     let v6 = net::SocketAddr.v6(net::Ipv6Addr.localhost(), 0);
@@ -102,5 +130,7 @@ fn main(): i32 fails IoError {
     try udp(v4, false);
     try udp(v6, false);
     try udp(net::SocketAddr.v6(net::Ipv6Addr.unspecified(), 0), true);
+    try truncation(v4);
+    try truncation(v6);
     return ok(0);
 }

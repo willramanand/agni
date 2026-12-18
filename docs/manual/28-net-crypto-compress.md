@@ -197,6 +197,11 @@ choose a free port, then call `local_addr` to retrieve it.
 On macOS, `send_batch` sends each segment separately and `gso_enabled()` and
 `gro_enabled()` return false. Check `ecn_enabled()` for receive-side ECN support.
 
+`recv_from` consumes one datagram, including an empty one. If the payload exceeds
+the receive buffer, it returns `message_too_long`. Discard the partial bytes.
+The next receive reads the following datagram. On POSIX this replaces the
+previous behavior of returning a truncated prefix as a successful read.
+
 ```crux run
 module udp_demo;
 
