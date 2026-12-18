@@ -180,8 +180,8 @@ std::string slug(std::string_view text) {
     for (char c : text) {
         if (c == ' ' && !out.empty()) {
             ++spaces;
-        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) ||
-                   c == '_' || c == '-') {
+        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) || c == '_' ||
+                   c == '-') {
             out.append(spaces, '-');
             spaces = 0;
             out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

@@ -100,7 +100,8 @@ inline fs::path library(bool frontend, bool preserve_leaf = false) {
     // A versioned prefix may use an unversioned .so symlink. Generic system directories
     // require a major-versioned file. Never pass a bare name to dlopen.
     const fs::path prefix = "/usr/lib/llvm-23/lib";
-    if (auto path = select_file(prefix / (frontend ? "libclang.so" : "libLLVM.so")); !path.empty()) {
+    if (auto path = select_file(prefix / (frontend ? "libclang.so" : "libLLVM.so"));
+        !path.empty()) {
         return path;
     }
     for (const auto& dir : {prefix, fs::path("/usr/lib/x86_64-linux-gnu"), fs::path("/usr/lib")}) {
@@ -125,8 +126,7 @@ inline bool use_captured_sdk() {
         const auto value = environment_value(key);
         return !value || (!value->empty() && fs::path(*value) == fs::path(configured));
     };
-    return same_driver("AGNI_CLANG", CRUX_CLANG_PATH) &&
-           same_driver("AGNI_LLD", CRUX_LINKER_PATH);
+    return same_driver("AGNI_CLANG", CRUX_CLANG_PATH) && same_driver("AGNI_LLD", CRUX_LINKER_PATH);
 }
 
 inline std::string identity(const fs::path& file) {
@@ -139,14 +139,14 @@ inline std::string identity(const fs::path& file) {
         return "missing";
     }
     const auto stamp = fs::last_write_time(file, ec);
-    return ec ? "missing" : file.string() + "\n" + std::to_string(size) + "\n" +
-                                std::to_string(stamp.time_since_epoch().count());
+    return ec ? "missing"
+              : file.string() + "\n" + std::to_string(size) + "\n" +
+                    std::to_string(stamp.time_since_epoch().count());
 }
 
 inline std::string loaded_identity() {
     return identity(library(false)) + "\n" + identity(library(true));
 }
-
 
 // CMake records a delta against the plain link. Reuse its flag order but locate
 // compiler-rt beside the selected host Clang. LLVM's two supported x64 layouts

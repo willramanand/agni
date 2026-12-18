@@ -1,8 +1,8 @@
 #include "codegen/link.hpp"
 
 #include "config.hpp"
-#include "native_tools.hpp"
 #include "crux.hpp"
+#include "native_tools.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -505,8 +505,7 @@ std::vector<std::string> expand_link_line(const char* const* captured, bool shar
                 arguments.push_back("/libpath:" + path.string());
             }
         }
-        if (crt && ucrt && sdk &&
-            std::none_of(extra.begin(), extra.end(), [](const auto& arg) {
+        if (crt && ucrt && sdk && std::none_of(extra.begin(), extra.end(), [](const auto& arg) {
                 return ascii_istarts_with(arg, "/winsysroot:") ||
                        ascii_istarts_with(arg, "-winsysroot:");
             })) {
@@ -627,8 +626,9 @@ std::vector<std::string> expand_link_line(const char* const* captured, bool shar
             throw std::runtime_error("missing driver (set AGNI_CLANG to an absolute path)");
         }
         std::vector<std::string> driver{
-            clang.string(), "--no-default-config", "--target=x86_64-unknown-linux-gnu",
-            "-fuse-ld=lld", "--ld-path=" + linker.string(), "-o", output.string()};
+            clang.string(), "--no-default-config",          "--target=x86_64-unknown-linux-gnu",
+            "-fuse-ld=lld", "--ld-path=" + linker.string(), "-o",
+            output.string()};
         if (shared) {
             driver.emplace_back("-shared");
         }

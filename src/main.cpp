@@ -20,7 +20,6 @@
 #include "codegen/sink_check.hpp"
 #include "compiler_identity.hpp"
 #include "config.hpp"
-#include "native_tools.hpp"
 #include "crash.hpp"
 #include "crux.hpp"
 #include "daemon.hpp"
@@ -31,6 +30,7 @@
 #include "doc/model.hpp"
 #include "feature_inventory.inc"
 #include "lowering/ir.hpp"
+#include "native_tools.hpp"
 #include "natvis.hpp"
 #include "noop.hpp"
 #include "pinning.hpp"
@@ -304,8 +304,7 @@ struct StagedLink {
 StagedLink staged_link_output(const fs::path& output) {
     const auto parent = output.parent_path();
     const auto ext = output.extension().string();
-    const auto stem = "." + output.filename().string() +
-                      (".agni-staged-");
+    const auto stem = "." + output.filename().string() + (".agni-staged-");
     StagedLink fixed{parent / (stem + "link" + ext), parent / (stem + "link.pdb")};
     const auto clear = [](const fs::path& path) {
         std::error_code error;
@@ -322,8 +321,7 @@ StagedLink staged_link_output(const fs::path& output) {
     std::fprintf(stderr,
                  "%s: note: %s is occupied; linking under a per-process name, so this build "
                  "is not reproducible\n",
-                 std::string(tool_name).c_str(),
-                 fixed.executable.filename().string().c_str());
+                 std::string(tool_name).c_str(), fixed.executable.filename().string().c_str());
     const auto unique = stem + unique_suffix();
     return {parent / (unique + ext), parent / (unique + ".pdb")};
 }
@@ -729,8 +727,9 @@ static int run_compiler(int argc, char** argv) {
                 }
             } else if (arg.starts_with("--link-archive=")) {
                 const auto archive = arg.substr(15);
-                // CI.2: an absolute path only (the driver passes canonical ones), so the linker does not
-                // read it as an option (`-x`) or a response file (`@x`). On a Windows host a
+                // CI.2: an absolute path only (the driver passes canonical ones), so the linker
+                // does not read it as an option (`-x`) or a response file (`@x`). On a Windows host
+                // a
                 // `//server/share` path is absolute too, yet lld-link reads a leading `/` as an
                 // option: refused there (the driver passes the `\\server\share` form). A cross-host
                 // COFF link of a POSIX `/path` relies on lld-link's own file fallback.
@@ -1010,8 +1009,7 @@ static int run_compiler(int argc, char** argv) {
         }
         if (check_conventions && command != "check") {
             source.fail("E0005",
-                        "--check-conventions is a doc/check option (" +
-                            std::string(tool_name) +
+                        "--check-conventions is a doc/check option (" + std::string(tool_name) +
                             " doc|check FILE --check-conventions)",
                         {0, 0});
         }
@@ -1023,8 +1021,8 @@ static int run_compiler(int argc, char** argv) {
         }
         if (deny_warnings && command != "check") {
             source.fail("E0005",
-                        "--deny-warnings is a check option (" +
-                            std::string(tool_name) + " check FILE --deny-warnings)",
+                        "--deny-warnings is a check option (" + std::string(tool_name) +
+                            " check FILE --deny-warnings)",
                         {0, 0});
         }
         if (explain_cache && command != "build" && command != "run") {
@@ -1094,8 +1092,8 @@ static int run_compiler(int argc, char** argv) {
         }
         if (input.empty()) {
             source.fail("E0005",
-                        "provide an .agni source file; use " +
-                            std::string(tool_name) + " for manifest builds",
+                        "provide an .agni source file; use " + std::string(tool_name) +
+                            " for manifest builds",
                         {0, 0});
         }
         if (fs::path(input).extension() == ".cx") {
@@ -2018,12 +2016,11 @@ static int run_compiler(int argc, char** argv) {
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
             source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
-            std_root.empty() && !std_root_canon.empty() && !used_warm_program &&
-            !no_incremental && !summaries_retry() &&
-            !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
-            !doc_check && !check_conventions && !doc_command && panic_gate.entries.empty() &&
-            panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("AGNI_INTERNAL_BORROW_FACTS");
+            std_root.empty() && !std_root_canon.empty() && !used_warm_program && !no_incremental &&
+            !summaries_retry() && !syntax_failed && fault == IrFault::None && layout_path.empty() &&
+            !lint_check && !doc_check && !check_conventions && !doc_command &&
+            panic_gate.entries.empty() && panic_gate.allowlist_path.empty() &&
+            test_modules_path.empty() && !environment_value("AGNI_INTERNAL_BORROW_FACTS");
         if (pkg_snapshot_want) {
             StageScope load_scope("load_modules");
             timings.measure("load_modules.pkg_snapshot", [&] {
@@ -3030,7 +3027,8 @@ static int run_compiler(int argc, char** argv) {
         if (linker_missing && !emit_obj) {
             source.fail("E9000",
                         "configured linker is missing; reconfigure the compiler or set "
-                        "AGNI_LLD and AGNI_CLANG to absolute paths", {0, 0});
+                        "AGNI_LLD and AGNI_CLANG to absolute paths",
+                        {0, 0});
         }
         if (fuzzer && !fuzz_target_function(program, fuzz_target)) {
             // D83: the shim passes libFuzzer's bytes as one shared view and ignores no result.
@@ -3146,8 +3144,7 @@ static int run_compiler(int argc, char** argv) {
         const auto slot = slot_for(output);
         check_cache_links(cache_root, slot);
         output_lock.emplace(fs::absolute(output).parent_path() /
-                            ("." + output.filename().string() +
-                             (".agni-lock")));
+                            ("." + output.filename().string() + (".agni-lock")));
         auto cache = fs::absolute(cache_root / slot);
         fs::create_directories(cache);
         const auto object_directory = fs::absolute(cache_root / "objects");
@@ -3675,10 +3672,9 @@ static int run_compiler(int argc, char** argv) {
         std::optional<FileDigest> linked_product;
         if (verbose && !json) {
             const progress::Hold quiet;
-            std::cerr << '[' << tool_name << "] target=" << target
-                      << " opt=" << opt_level << " debug=" << debug_name
-                      << " lto=" << (lto_key.empty() ? "off" : lto_key) << " cgus=" << misses.size()
-                      << '/' << cgu_count << " rebuilt\n";
+            std::cerr << '[' << tool_name << "] target=" << target << " opt=" << opt_level
+                      << " debug=" << debug_name << " lto=" << (lto_key.empty() ? "off" : lto_key)
+                      << " cgus=" << misses.size() << '/' << cgu_count << " rebuilt\n";
         }
         if (!hit) {
             active = "code_generation";
@@ -4910,9 +4906,7 @@ static int run_compiler(int argc, char** argv) {
                 const auto dll = asan_runtime_dll();
                 const RemoveOnExit staged_dll(
                     output.parent_path() /
-                    ("." + dll.filename().string() +
-                     (".agni-staged-") +
-                     unique_suffix()));
+                    ("." + dll.filename().string() + (".agni-staged-") + unique_suffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = output.parent_path() / dll.filename();
                 try {
@@ -4955,9 +4949,7 @@ static int run_compiler(int argc, char** argv) {
                 if (need_place) {
                     const RemoveOnExit staged_rt_lib(
                         output.parent_path() /
-                        ("." + dst_rt.filename().string() +
-                         (".agni-staged-") +
-                         unique_suffix()));
+                        ("." + dst_rt.filename().string() + (".agni-staged-") + unique_suffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
                     try {
@@ -5197,9 +5189,9 @@ static int run_compiler(int argc, char** argv) {
                 } else {
                     std::error_code ignored;
                     fs::remove(copies_file, ignored);
-                    std::cerr << tool_name
-                              << ": note: the build cache copy records of " << cgu_count
-                              << " code generation units exceed " << copies_size_bound(cgu_count)
+                    std::cerr << tool_name << ": note: the build cache copy records of "
+                              << cgu_count << " code generation units exceed "
+                              << copies_size_bound(cgu_count)
                               << " bytes; their objects are not reused\n";
                 }
             }
@@ -5659,10 +5651,10 @@ using BaselineEnvMap = std::unordered_map<std::string, std::pair<std::string, st
 class DaemonRequestGuard {
   public:
     DaemonRequestGuard(const DaemonCompileReq& req, const BaselineEnvMap& baseline_env,
-                       ProcessPriority daemon_priority,
-                       std::ostringstream& out_buf, std::ostringstream& err_buf)
-        : baseline_env_(baseline_env),
-          daemon_priority_(daemon_priority), saved_cout_(std::cout.rdbuf(out_buf.rdbuf())),
+                       ProcessPriority daemon_priority, std::ostringstream& out_buf,
+                       std::ostringstream& err_buf)
+        : baseline_env_(baseline_env), daemon_priority_(daemon_priority),
+          saved_cout_(std::cout.rdbuf(out_buf.rdbuf())),
           saved_cerr_(std::cerr.rdbuf(err_buf.rdbuf())) {
         std::error_code ec;
         saved_cwd_ = fs::current_path(ec);
@@ -5793,11 +5785,9 @@ int run_daemon_serve_cli(int argc, char** argv) {
         std::ostringstream err_buf;
         DaemonCompileResp resp;
         {
-            DaemonRequestGuard guard(req, baseline_env, daemon_priority, out_buf,
-                                     err_buf);
+            DaemonRequestGuard guard(req, baseline_env, daemon_priority, out_buf, err_buf);
             if (!guard.cwd_error().empty()) {
-                std::cerr << tool_name
-                          << ": error: cannot change working directory to '" << req.cwd
+                std::cerr << tool_name << ": error: cannot change working directory to '" << req.cwd
                           << "': " << guard.cwd_error() << '\n';
                 resp.exit_code = 1;
             } else if (native_tools::loaded_identity() != native_identity) {
@@ -5835,8 +5825,7 @@ int run_daemon_serve_cli(int argc, char** argv) {
                         }
                     });
                 } catch (const std::exception& error) {
-                    std::cerr << tool_name << ": fatal error: " << error.what()
-                              << '\n';
+                    std::cerr << tool_name << ": fatal error: " << error.what() << '\n';
                     resp.exit_code = 1;
                 } catch (...) {
                     std::cerr << tool_name << ": unknown fatal error\n";

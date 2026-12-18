@@ -602,8 +602,7 @@ fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch f
                  "git dependency is not in the cache and --offline forbids fetching: " + url);
         }
         if (fetch == GitFetch::unprepared) {
-            fail("PKG0007", "dependencies are not prepared; run " +
-                                std::string(tool_name) +
+            fail("PKG0007", "dependencies are not prepared; run " + std::string(tool_name) +
                                 " fetch explicitly before checking");
         }
         fs::create_directories(cache, error);

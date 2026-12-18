@@ -140,8 +140,8 @@ std::string text(const toml::table& table) {
 toml::table document(const fs::path& path) {
     if (!fs::is_regular_file(path)) {
         fail("PKG0002", "missing input: " + path.string() +
-                            "; prepare declared dependencies with " +
-                            std::string(tool_name) + " fetch");
+                            "; prepare declared dependencies with " + std::string(tool_name) +
+                            " fetch");
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
@@ -205,8 +205,8 @@ fs::path contained(const fs::path& root, const std::string& relative) {
     return path;
 }
 // R6a.9e (D985): `[c-import.<name>]` is untrusted input. Names and module segments are ASCII
-// identifiers that are not Agni reserved words; `std`, `crux` and `agni` roots are reserved; paths are
-// relative, without `..`, and their canonical form (symlinks resolved) stays inside the package
+// identifiers that are not Agni reserved words; `std`, `crux` and `agni` roots are reserved; paths
+// are relative, without `..`, and their canonical form (symlinks resolved) stays inside the package
 // root; counts and bytes are bounded. Values are never echoed (the table name is, once valid).
 // ASCII lower case: cache paths compare case-insensitively on Windows / macOS file systems.
 std::string c_import_folded(std::string_view text) {
@@ -1382,7 +1382,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
             }
             for (const auto& [field, value] : *profile) {
                 if (field.str() == "sanitize") {
-                    // H1.5 slice 5c (D515): a compiler sanitizer set name or `none`; value never echoed.
+                    // H1.5 slice 5c (D515): a compiler sanitizer set name or `none`; value never
+                    // echoed.
                     const auto* text = value.as_string();
                     const auto set = text ? sanitizer_set(text->get()) : std::nullopt;
                     if (!text || (!set && text->get() != "none")) {
@@ -3969,8 +3970,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                         if (err.code == "PKG0002") {
                             fail("PKG0007", "git tag '" + tag_name + "' for " + req.git +
                                                 " no longer resolves to locked rev " + target.rev +
-                                                "; run " + std::string(tool_name) +
-                                                " update");
+                                                "; run " + std::string(tool_name) + " update");
                         }
                         throw;
                     }
@@ -4105,8 +4105,7 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
     if (fs::is_regular_file(root)) {
         const auto name = root.filename().string();
         if (name != "agni.toml") {
-            fail("PKG0001",
-                 "--manifest-path must name agni.toml or its containing directory");
+            fail("PKG0001", "--manifest-path must name agni.toml or its containing directory");
         }
         root = root.parent_path();
     }
@@ -4121,8 +4120,8 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
             fail("PKG0002", "legacy project found. Convert it to agni.toml before using Agni");
         }
         if (root == root.parent_path()) {
-            fail("PKG0002", "no agni.toml found; create a project with " +
-                                std::string(tool_name) + " new NAME");
+            fail("PKG0002", "no agni.toml found; create a project with " + std::string(tool_name) +
+                                " new NAME");
         }
         root = root.parent_path();
     }
@@ -4154,8 +4153,7 @@ void collect_sources(const fs::path& directory, const fs::path* package_root,
             }
             continue;
         }
-        if (own == fs::file_type::regular &&
-            entry.path().extension() == ".agni") {
+        if (own == fs::file_type::regular && entry.path().extension() == ".agni") {
             sources.insert(entry.path().lexically_normal());
         }
     }
@@ -4167,8 +4165,7 @@ std::vector<fs::path> package_sources(const fs::path& root) {
     for (const auto& directory : {package.source_root, root / "tests", root / "examples"}) {
         collect_sources(directory, &root, sources);
     }
-    if (fs::is_regular_file(package.entry) &&
-        package.entry.extension() == ".agni") {
+    if (fs::is_regular_file(package.entry) && package.entry.extension() == ".agni") {
         sources.insert(package.entry.lexically_normal());
     }
     return {sources.begin(), sources.end()};
@@ -4668,8 +4665,8 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         return graph;
     }
     if (locked) {
-        fail("PKG0007", "missing " + lock.filename().string() + "; run " +
-                            std::string(tool_name) + " fetch before using --locked");
+        fail("PKG0007", "missing " + lock.filename().string() + "; run " + std::string(tool_name) +
+                            " fetch before using --locked");
     }
     auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
                              scope.logical_members);
@@ -4842,8 +4839,8 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
             } else {
                 continue;
             }
-            message += "; run " + std::string(tool_name) +
-                       " build without --locked to update the lock";
+            message +=
+                "; run " + std::string(tool_name) + " build without --locked to update the lock";
             fail("PKG0007", message);
         }
         return;
@@ -4914,12 +4911,11 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
             }
             std::error_code error;
             if (!fs::is_regular_file(output, error)) {
-                fail("PKG0002",
-                     "[c-import." + name +
-                         (vendored ? "] is not vendored; run " + std::string(tool_name) +
-                                         " bind-c --vendor"
-                                   : "] is not generated yet; run " +
-                                         std::string(tool_name) + " build"));
+                fail("PKG0002", "[c-import." + name +
+                                    (vendored ? "] is not vendored; run " + std::string(tool_name) +
+                                                    " bind-c --vendor"
+                                              : "] is not generated yet; run " +
+                                                    std::string(tool_name) + " build"));
             }
             if (!graph.packages.contains(id)) {
                 Package synthetic;
@@ -6338,13 +6334,12 @@ void record_link_library_lock(const fs::path& root, const Graph& graph, const st
         for (const auto& row : old) {
             if (row.target == target && names(row.package, target, row.name) &&
                 !resolved_to_file(row)) {
-                fail("PKG0007", "[target." + target + "] libraries " + row.name +
-                                    " is locked to a library-dirs file (" +
-                                    lock.filename().string() +
-                                    ") but no library-dirs holds it now; build the library, or "
-                                    "run " +
-                                    std::string(tool_name) +
-                                    " build without --locked to update the lock");
+                fail("PKG0007",
+                     "[target." + target + "] libraries " + row.name +
+                         " is locked to a library-dirs file (" + lock.filename().string() +
+                         ") but no library-dirs holds it now; build the library, or "
+                         "run " +
+                         std::string(tool_name) + " build without --locked to update the lock");
             }
         }
         for (const auto& row : fresh) {

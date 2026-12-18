@@ -188,7 +188,8 @@ void Timings::adopt_driver_origin() {
     if (!value) {
         return;
     }
-    // The origin is for this compiler request only: drop it so linkers / tools it spawns never inherit it.
+    // The origin is for this compiler request only: drop it so linkers / tools it spawns never
+    // inherit it.
 #ifdef _WIN32
     _putenv_s("AGNI_INTERNAL_TIMINGS_ORIGIN", ""); // an empty value removes it
 #else
@@ -286,8 +287,8 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
         result.linker = native_tools::identity(linker);
     }
     // Keep the resolved executable metadata as well as its verified build ID.
-    // The resolved file: a symlinked Agni executable retargeted to another build must not keep the old
-    // identity just because the link path stayed.
+    // The resolved file: a symlinked Agni executable retargeted to another build must not keep the
+    // old identity just because the link path stayed.
     std::error_code compiler_error;
     auto path = fs::canonical(compiler, compiler_error);
     if (compiler_error) {
@@ -827,8 +828,7 @@ bool noop_allowed(const NoopRequest& request) {
 
 namespace {
 uint64_t input_file_size_limit(std::string_view path) {
-    if (path.ends_with(".agni") ||
-        path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
+    if (path.ends_with(".agni") || path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
         return source_size_limit();
     }
     if (path.ends_with(".a") || path.ends_with(".lib")) {
@@ -882,8 +882,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        require_no_links({}, fs::path(".agni") / "build",
-                         "build output directory");
+        require_no_links({}, fs::path(".agni") / "build", "build output directory");
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
              request.requested_output.string());
@@ -1020,8 +1019,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
     FileLock output_lock(recorded_output.parent_path() /
-                         ("." + recorded_output.filename().string() +
-                          (".agni-lock")));
+                         ("." + recorded_output.filename().string() + (".agni-lock")));
     const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
     if (!executable || !digest_equal(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());

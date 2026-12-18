@@ -8,8 +8,8 @@
 // bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
 // (scan_trace, rewrite_trace, executable_build_id) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
 #include "config.hpp"
-#include "native_tools.hpp"
 #include "crux.hpp"
+#include "native_tools.hpp"
 #include "project.hpp"
 
 #include <algorithm>

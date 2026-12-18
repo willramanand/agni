@@ -166,7 +166,8 @@ struct Package {
     // H1.3a: `[profile.dev]` / `[profile.release]` `debug` (none|lines|full; empty = unset).
     // Only the root package's profiles apply (like Cargo); not a resolution input (lock unchanged).
     std::string debug_dev, debug_release;
-    // H1.5 slice 5c: `sanitize` (a compiler sanitizer set name, normalized, or `none`; empty = unset).
+    // H1.5 slice 5c: `sanitize` (a compiler sanitizer set name, normalized, or `none`; empty =
+    // unset).
     std::string sanitize_dev, sanitize_release;
     // P2 a6 (D-P2.35): `opt-level = 0 | 1 | 2 | 3` (-1 = unset: dev 0, release 2).
     int opt_level_dev = -1, opt_level_release = -1;

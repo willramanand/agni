@@ -2,8 +2,8 @@
 
 #include "codegen/pool.hpp"
 #include "config.hpp"
-#include "native_tools.hpp"
 #include "git_source.hpp"
+#include "native_tools.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -636,8 +636,8 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                 const auto src_digest = file_fingerprint(src);
                 std::ostringstream key_buf;
                 key_buf << "crux-cobj-2|" << tools << "|" << profile << "|" << target.llvm_triple
-                        << "|" << opt_flag
-                        << "|" << debug_level << "|" << cs.lang << "|" << effective_std(cs) << "|"
+                        << "|" << opt_flag << "|" << debug_level << "|" << cs.lang << "|"
+                        << effective_std(cs) << "|"
                         << (builtin_inc ? builtin_inc->generic_string() : "") << "|" << hash << "|"
                         << idx << "|" << src_digest;
                 const auto compile_key = fingerprint(key_buf.str());
@@ -690,7 +690,8 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         base_argv.emplace_back("-isystem");
                         base_argv.push_back(builtin_inc->string());
                     }
-                    const std::string host_inc = native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
+                    const std::string host_inc =
+                        native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
                     for (const auto& sys_inc : split_include_env(host_inc)) {
                         base_argv.emplace_back("-isystem");
                         base_argv.push_back(sys_inc.string());

@@ -20,8 +20,8 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
 #include <shellapi.h>
+#include <windows.h>
 #else
 #include <csignal>
 #endif
@@ -59,9 +59,8 @@ void replace(FileEdit& edit) {
     fs::path directory, temporary;
     std::random_device random;
     for (size_t attempt = 0; attempt < 16; ++attempt) {
-        auto candidate =
-            edit.target.parent_path() / (".agni-fmt-" +
-                                         std::to_string(random()) + '-' + std::to_string(random()));
+        auto candidate = edit.target.parent_path() /
+                         (".agni-fmt-" + std::to_string(random()) + '-' + std::to_string(random()));
         if (fs::create_directory(candidate)) {
             directory = std::move(candidate);
             temporary = directory / "source";
@@ -152,11 +151,10 @@ int run_agni_formatter(int argc, char** argv, const std::string* standard_input)
         packed.push_back('\0');
     }
 #endif
-    const auto* data = standard_input
-                           ? reinterpret_cast<const uint8_t*>(standard_input->c_str())
-                           : nullptr;
-    return agni_fmt_run(reinterpret_cast<const uint8_t*>(packed.data()), packed.size(),
-                        data, standard_input ? standard_input->size() : 0);
+    const auto* data =
+        standard_input ? reinterpret_cast<const uint8_t*>(standard_input->c_str()) : nullptr;
+    return agni_fmt_run(reinterpret_cast<const uint8_t*>(packed.data()), packed.size(), data,
+                        standard_input ? standard_input->size() : 0);
 }
 
 std::string input() {
@@ -222,8 +220,7 @@ std::vector<fs::path> response_file(const std::string& name) {
 void report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {}, bool stdin_mode = false) {
-    std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-              << json_string(std::string(tool_name))
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << json_string(std::string(tool_name))
               << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << json_string(code == 0   ? "success"
@@ -287,8 +284,10 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len, const uin
             return;
         }
         if (reason == 1) {
-            Source source{path, data ? std::string(reinterpret_cast<const char*>(data), len)
-                                     : std::string(), {}};
+            Source source{path,
+                          data ? std::string(reinterpret_cast<const char*>(data), len)
+                               : std::string(),
+                          {}};
             try {
                 source.validate();
                 const auto tokens = lex(source);
@@ -310,7 +309,9 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len, const uin
                 return;
             }
         }
-        std::cerr << path << ":1:1: F0001: formatter cannot safely preserve this syntax; source unchanged\n";
+        std::cerr
+            << path
+            << ":1:1: F0001: formatter cannot safely preserve this syntax; source unchanged\n";
     } catch (...) {
         // No C++ exception may unwind through the Agni call.
         std::fputs("FMT0003: cannot report formatter diagnostic\n", stderr);

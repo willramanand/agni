@@ -3,9 +3,9 @@
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
 #include "crux.hpp"
-#include "native_tools.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
+#include "native_tools.hpp"
 #include "target.hpp"
 
 #include <algorithm>
@@ -747,8 +747,8 @@ class FallbackTranslator {
         }
 
         // 2. AST dump pass (-Xclang -ast-dump=json + -H for header inclusion confinement).
-        std::vector<std::string> base_args{clang_bin, "--no-default-config", "-x", "c",
-                                           "-std=c11", "-target", target_triple()};
+        std::vector<std::string> base_args{clang_bin, "--no-default-config", "-x", "c", "-std=c11",
+                                           "-target", target_triple()};
         if (strict_roots) {
             base_args.push_back("-nostdinc");
         }
@@ -927,8 +927,9 @@ class FallbackTranslator {
 
     std::vector<fs::path> probe_clang_system_roots(const std::string& clang_bin) const {
         std::vector<fs::path> res;
-        std::vector<std::string> args{clang_bin, "--no-default-config", "-x", "c", "-target",
-                                      target_triple(), "-E", "-Wp,-v", "-"};
+        std::vector<std::string> args{clang_bin, "--no-default-config", "-x", "c",
+                                      "-target", target_triple(),       "-E", "-Wp,-v",
+                                      "-"};
         std::string empty_in;
         try {
             const ProcessOutput out =

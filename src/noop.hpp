@@ -230,8 +230,8 @@ struct NoopRequest {
     // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
     bool dev_shared_deps = false;
 };
-// RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the driver's
-// in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.
+// RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the
+// driver's in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.
 std::string library_key(const std::string& kind, const std::string& header);
 // The context fields hashed into InputManifest::context (D66).
 std::vector<std::string> noop_context_fields(const NoopRequest& request,

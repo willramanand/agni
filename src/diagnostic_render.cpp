@@ -451,8 +451,8 @@ void render_diagnostics_human(const Source& primary_source,
         }
         const auto& first = *all.front().first;
         if (explain_diagnostic(first.code)) {
-            err << p.cyan_bold << "help:" << p.reset << " Run `" << tool_name
-                << " explain " << first.code << "` for details.\n";
+            err << p.cyan_bold << "help:" << p.reset << " Run `" << tool_name << " explain "
+                << first.code << "` for details.\n";
         }
     }
 }

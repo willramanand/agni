@@ -2,9 +2,9 @@
 
 #include "compiler_identity.hpp"
 #include "crux.hpp"
-#include "native_tools.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
+#include "native_tools.hpp"
 #include "process_tuning.hpp"
 
 #include <algorithm>
@@ -1410,8 +1410,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
                 continue;
             }
             const std::string key = utf16_to_utf8(entry.substr(0, eq));
-            if (ascii_istarts_with(key, "AGNI_INTERNAL_") &&
-                !is_safe_internal_var(key)) {
+            if (ascii_istarts_with(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
                 const std::wstring_view val = entry.substr(eq + 1);
                 if (!val.empty()) {
                     has_unsafe_internal = true;
@@ -1430,8 +1429,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
                 continue;
             }
             const std::string_view key = entry.substr(0, eq);
-            if (ascii_istarts_with(key, "AGNI_INTERNAL_") &&
-                !is_safe_internal_var(key)) {
+            if (ascii_istarts_with(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
                 if (eq + 1 < entry.size()) {
                     has_unsafe_internal = true;
                     break;
@@ -1477,8 +1475,7 @@ bool is_daemon_forwarded_env_key(std::string_view key) {
     }
     if (ascii_istarts_with(key, "AGNI_")) {
         // Never forward daemon transport/toggle vars that could recurse or confuse endpoint state.
-        if (ascii_iequals(key, "AGNI_DAEMON") ||
-            ascii_iequals(key, "AGNI_DAEMON_ID") ||
+        if (ascii_iequals(key, "AGNI_DAEMON") || ascii_iequals(key, "AGNI_DAEMON_ID") ||
             ascii_iequals(key, "AGNI_DAEMON_SOCKET") ||
             ascii_iequals(key, "AGNI_DAEMON_IDLE_SECS") ||
             ascii_iequals(key, "AGNI_DAEMON_MAX_RSS_MIB") ||
@@ -2221,12 +2218,12 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
                     cresp = handler(item.req);
                 } catch (const std::exception& ex) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes = std::string(tool_name) +
-                                         ": daemon internal error: " + ex.what() + "\n";
+                    cresp.stderr_bytes =
+                        std::string(tool_name) + ": daemon internal error: " + ex.what() + "\n";
                 } catch (...) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes = std::string(tool_name) +
-                                         ": daemon internal error: unknown exception\n";
+                    cresp.stderr_bytes =
+                        std::string(tool_name) + ": daemon internal error: unknown exception\n";
                 }
                 try {
                     const uint64_t served =
@@ -2335,8 +2332,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
             return 0;
         }
         std::fprintf(stderr, "%s: daemon: CreateNamedPipeW failed (error %lu)\n",
-                     std::string(tool_name).c_str(),
-                     static_cast<unsigned long>(err));
+                     std::string(tool_name).c_str(), static_cast<unsigned long>(err));
         return 1;
     }
     struct PipeGuard {
@@ -2539,8 +2535,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     const fs::path sock_path(endpoint_addr);
     if (!ensure_secure_socket_dir(sock_path.parent_path())) {
         std::fprintf(stderr, "%s: daemon: cannot secure socket directory %s\n",
-                     std::string(tool_name).c_str(),
-                     sock_path.parent_path().c_str());
+                     std::string(tool_name).c_str(), sock_path.parent_path().c_str());
         return 1;
     }
     struct sockaddr_un addr{};

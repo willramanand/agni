@@ -749,24 +749,22 @@ void check_payload(const fs::path& payload, const fs::path& tool) {
     if (fs::exists(payload / "stdlib")) {
         fail("PKG0007", "expected the standard library under share/agni/stdlib");
     }
-    for (const char* name : {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis",
-                             "share/agni/debug/crux_lldb.py", "share/agni/debug/crux_gdb.py",
-                             "share/licenses/agni/tomlplusplus/LICENSE",
-                             "share/licenses/agni/tomlplusplus/NOTICE.md",
-                             "share/licenses/agni/LICENSE-LLVM.txt",
-                             "share/licenses/agni/LICENSE-compiler-rt.txt",
-                             "share/licenses/agni/LICENSE-llvm-libc.txt",
-                             "share/licenses/agni/LICENSE-CORE-MATH.txt",
-                             "share/licenses/agni/LICENSE-BLAKE3.txt"}) {
+    for (const char* name :
+         {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis",
+          "share/agni/debug/crux_lldb.py", "share/agni/debug/crux_gdb.py",
+          "share/licenses/agni/tomlplusplus/LICENSE", "share/licenses/agni/tomlplusplus/NOTICE.md",
+          "share/licenses/agni/LICENSE-LLVM.txt", "share/licenses/agni/LICENSE-compiler-rt.txt",
+          "share/licenses/agni/LICENSE-llvm-libc.txt", "share/licenses/agni/LICENSE-CORE-MATH.txt",
+          "share/licenses/agni/LICENSE-BLAKE3.txt"}) {
         require_asset(payload / name);
     }
     // Same required set as scripts/stage_vendors.py. Read DEPS and ARCHIVES with the
     // actual linker rules, always from this payload, even with a development stage set.
     const auto vendor = payload / "lib/agni/vendor";
-    const auto inputs = crux::vendor_link_inputs(
-        {"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4", "nghttp2", "ngtcp2",
-         "sqlite", "zlib-ng", "zstd"},
-        vendor);
+    const auto inputs =
+        crux::vendor_link_inputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
+                                  "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
+                                 vendor);
     if (!inputs.error.empty()) {
         fail("PKG0007", "incomplete release vendor data: " + inputs.error);
     }
@@ -786,7 +784,8 @@ bool installed_entry(const fs::path& prefix, const fs::path& relative, fs::file_
         path /= part;
         std::error_code ec;
         const auto type = fs::symlink_status(path, ec).type();
-        if (type == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory)) {
+        if (type == fs::file_type::not_found &&
+            (!ec || ec == std::errc::no_such_file_or_directory)) {
             return false;
         }
         const auto wanted = path == prefix / relative ? expected : fs::file_type::directory;
@@ -879,13 +878,13 @@ void install_payload(const fs::path& payload, const fs::path& prefix, const fs::
             units.push_back({path, {}, recovery / "old" / rel, true});
         }
     }
-    for (const char* item : {"share/agni/stdlib", "share/agni/debug", "share/licenses/agni",
-                             "lib/agni/vendor"}) {
+    for (const char* item :
+         {"share/agni/stdlib", "share/agni/debug", "share/licenses/agni", "lib/agni/vendor"}) {
         units.push_back({prefix / item, recovery / "new" / item, recovery / "old" / item,
                          installed_entry(prefix, item, fs::file_type::directory)});
     }
-    units.push_back({prefix / executable, recovery / "new" / executable,
-                     recovery / "old" / executable, true});
+    units.push_back(
+        {prefix / executable, recovery / "new" / executable, recovery / "old" / executable, true});
 
     // Stage on the destination volume. No old files move until all copies are complete.
     if (!fs::create_directory(recovery)) {
@@ -928,7 +927,8 @@ void install_payload(const fs::path& payload, const fs::path& prefix, const fs::
             }
             if (!unit.staged.empty()) {
                 if (auto ec = move_upgrade_file(unit.staged, unit.current)) {
-                    fail("PKG0003", "cannot install " + unit.current.string() + ": " + ec.message());
+                    fail("PKG0003",
+                         "cannot install " + unit.current.string() + ": " + ec.message());
                 }
                 unit.placed = true;
             }

@@ -1,8 +1,8 @@
 #include "bind_c/libclang.hpp"
 
 #include "config.hpp"
-#include "native_tools.hpp"
 #include "crux.hpp"
+#include "native_tools.hpp"
 
 #include <system_error>
 
