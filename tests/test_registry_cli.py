@@ -25,7 +25,7 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def find_bin(name: str) -> Path:
-    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+    if build_dir := os.environ.get("AGNI_BUILD_DIR"):
         return (Path(build_dir) / f"{name}{EXE}").resolve()
     for d in ("build-release", "build", "build-debug"):
         cand = REPO / d / f"{name}{EXE}"
@@ -35,7 +35,6 @@ def find_bin(name: str) -> Path:
 
 
 AGNI = find_bin("agni")
-AGNIC = find_bin("agnic")
 
 
 def tree_blake3_py(files: dict[str, bytes]) -> str:
@@ -497,22 +496,18 @@ class RegistryCliTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env["AGNI_HOME"] = str(self.home_dir)
         self.env["AGNI_CONFIG_DIR"] = str(self.config_dir)
-        self.env["AGNI_COMPILER"] = str(AGNIC)
-        self.env["CRUX_STDLIB_DIR"] = str(REPO / "stdlib")
+        # The host tool directory is not a build destination for registry fixtures.
+        self.env.pop("AGNI_BUILD_DIR", None)
         self.env["AGNI_STD_CACHE"] = "off"
         self.env["AGNI_DAEMON"] = "off"
         self.env["AGNI_COLOR"] = "never"
         self.env["AGNI_ALLOW_INSECURE_REGISTRY"] = "1"
         self.env.pop("AGNI_REGISTRY_TOKEN", None)
         self.env.pop("AGNI_REGISTRY_URL", None)
-        if "CRUX_INTERNAL_VENDOR_ROOT" not in self.env:
-            for cand in (
-                REPO / "build-release" / "vendor-stage",
-                REPO.parent / "cairn" / "build-release" / "vendor-stage",
-            ):
-                if cand.is_dir():
-                    self.env["CRUX_INTERNAL_VENDOR_ROOT"] = str(cand)
-                    break
+        if "AGNI_INTERNAL_VENDOR_ROOT" not in self.env:
+            stage = AGNI.parent / "vendor-stage"
+            if stage.is_dir():
+                self.env["AGNI_INTERNAL_VENDOR_ROOT"] = str(stage)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

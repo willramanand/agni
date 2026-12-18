@@ -71,7 +71,7 @@ const fs::path& workspace_root() {
 #else
         const auto pid = getpid();
 #endif
-        auto path = fs::temp_directory_path() / ("crux-fuzz-lsp-" + std::to_string(pid));
+        auto path = fs::temp_directory_path() / ("agni-fuzz-lsp-" + std::to_string(pid));
         fs::create_directories(path / "src");
         return path.lexically_normal();
     }();
@@ -87,13 +87,13 @@ void reset_workspace() {
     std::error_code error;
     fs::remove_all(root / "lib", error);
     fs::remove(root / "src" / "extra.agni", error);
-    put(root / "crux.toml", manifest_text);
+    put(root / "agni.toml", manifest_text);
     put(root / "src" / "util.agni", util_text);
     put(root / "src" / "main.agni", main_text);
     dirty = false;
 }
 void put_lib() {
-    put(workspace_root() / "lib" / "crux.toml", lib_manifest_text);
+    put(workspace_root() / "lib" / "agni.toml", lib_manifest_text);
     put(workspace_root() / "lib" / "src" / "lib.agni", lib_text);
 }
 // A path the server may read: inside the scratch package, or under a top-level directory that
@@ -273,8 +273,8 @@ class Session {
             if (variant == 2) {
                 put_lib();
             }
-            put(root / "crux.toml", manifest_variants[variant]);
-            watched(root / "crux.toml", 2);
+            put(root / "agni.toml", manifest_variants[variant]);
+            watched(root / "agni.toml", 2);
             break;
         }
         case 4: {
@@ -291,7 +291,7 @@ class Session {
             break;
         }
         default:
-            request("crux/stats", Json::object());
+            request("agni/stats", Json::object());
             break;
         }
     }
@@ -321,7 +321,7 @@ class Session {
                     .set("rootUri", Json::string(crux::lsp::path_uri(root)))
                     .set("capabilities", capabilities)
                     .set("initializationOptions",
-                         Json::object().set("crux",
+                         Json::object().set("agni",
                                             Json::object().set("testing", Json::boolean(true)))));
         notify("initialized", Json::object());
     }
@@ -345,7 +345,7 @@ class Session {
             case 0: {
                 size_t which = 0;
                 auto document_id = document(in, &which);
-                document_id.set("languageId", Json::string("crux"))
+                document_id.set("languageId", Json::string("agni"))
                     .set("version", Json::number(++versions[which]))
                     .set("text", Json::string(bases[which] + in.text()));
                 notify("textDocument/didOpen",
@@ -511,7 +511,7 @@ class Session {
                        Json::object().set(
                            "settings",
                            Json::object().set(
-                               "crux",
+                               "agni",
                                Json::object().set(
                                    "inlayHints",
                                    Json::object()

@@ -8,7 +8,7 @@
 // differing CGU / module and a repro dump directory (inputs, both build records with keys, both
 // objects) kept for the bug report; a match removes the temp directory.
 //
-// Each build reports what it linked through CRUX_INTERNAL_BUILD_RECORD=<file> (written by
+// Each build reports what it linked through AGNI_INTERNAL_BUILD_RECORD=<file> (written by
 // cruxc's build path; a no-op hit records only its output).
 
 #include <cstddef>

@@ -1,26 +1,27 @@
-"""S1 slices 1-2 (docs/history.md#crux-fmt-s1): the Crux formatter lexer
+"""S1 slices 1-2 (docs/history.md#crux-fmt-s1): the Agni formatter lexer
 (tools/fmt-cx/lex.agni) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
 span each, End included) on every .agni file in the repo, and fail where the C++ lexer fails with
 the same code + span (corpus files C++ rejects + the SNIPPETS below).
 
-Usage: test_fmt_cx.py [--layout] <cruxc> <crux-lex-probe> <workdir> [file.agni ...]
-(`--layout`: slice 3 layout parser roles vs `crux-lex-probe --roles`, see LAYOUT_PROGRAM.)
-       test_fmt_cx.py --render <cruxc> <crux> <fmt-cx> <workdir> [file.agni ...]
-(`--render`: slice 8 `fmt-cx` exe output bytes vs `crux fmt`, default options + OPTION_SETS;
+Usage: test_fmt_cx.py [--layout] <agni> <lex-probe> <workdir> [file.agni ...]
+(`--layout`: slice 3 layout parser roles vs `lex-probe --roles`, see LAYOUT_PROGRAM.)
+       test_fmt_cx.py --render <agni> <workdir> [file.agni ...]
+(`--render`: Agni vs C++ formatter bytes for the default options and OPTION_SETS,
 generated programs for the safety-net trips NET_TRIPS and BAD_OPTIONS.)
-       test_fmt_cx.py --cli|--fuzz <fmt-cx> <crux> <workdir>
-(`--cli`: exit codes, stdin, directory walk, config lookup, untouched files; `--fuzz`: seeded
-differential vs `crux fmt` over the `crux-fuzz-formatter` seed set.)
+       test_fmt_cx.py --cli|--fuzz <agni> <workdir>
+(`--cli`: exit codes, stdin, directory walk, config lookup, untouched files, engine selection.
+`--fuzz`: seeded differential over the formatter seed set.)
 
 Lexer / layout modes embed each file (they compare internal tables, not CLI output): the harness writes one
-program per input holding the source bytes and the C++ triples (from crux-lex-probe) as array
+program per input holding the source bytes and the C++ triples (from lex-probe) as array
 literals; it walks `lex::piece` from 0 and exits 0 on a match, 10 + piece index (capped) at the
 first mismatch, 1 / 2 on a length mismatch. A rejected input (probe prints
-`error <code> <start> <end>`) must yield `.invalid` with that code + span (exit 3 when the Crux
+`error <code> <start> <end>`) must yield `.invalid` with that code + span (exit 3 when the Agni
 stream ends without one, 4 on a different code / span).
 """
 
 import concurrent.futures
+import json
 import os
 import pathlib
 import random
@@ -32,19 +33,24 @@ import time
 import job_guard
 from git_files import tracked_names  # tests/ is sys.path[0] when run as a script
 
-ROOT =pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 LEXER = ROOT / "tools" / "fmt-cx" / "lex.agni"
 LAYOUT = ROOT / "tools" / "fmt-cx" / "layout.agni"
 WRITER = ROOT / "tools" / "fmt-cx" / "writer.agni"
 SKIP_DIRS = {".git", ".claude", "third_party"}
-# Worker pool size: CRUX_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
-JOBS = int(os.environ.get("CRUX_TEST_JOBS") or os.cpu_count() or 4)
-# Known fmt-cx gaps (each a docs/history.md#hardening-debt row). UA user annotations (`@ns::Type {..}`,
-# `@meta::*`, annotated fields / variants): fmt-cx refuses them (FMT0003) until the twin port.
+# Worker pool size: AGNI_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
+JOBS = int(os.environ.get("AGNI_TEST_JOBS") or os.cpu_count() or 4)
 GAP_FILES = set()
-# D-C261: `crux fmt` runs fmt-cx when it sits beside crux; this harness compares fmt-cx against the
-# C++ formatter, so every `crux fmt` it spawns takes the C++ oracle path.
-os.environ["CRUX_FMT_ENGINE"] = "cxx"
+
+
+# D-C261: compare separate invocations of the same CLI without inheriting a
+# developer's selection. With no selector, exercise the actual shipping default.
+def engine_env(engine):
+    env = os.environ.copy()
+    env.pop("AGNI_FMT_ENGINE", None)
+    if engine is not None:
+        env["AGNI_FMT_ENGINE"] = engine
+    return env
 
 
 def words(values):
@@ -66,7 +72,7 @@ def corpus(goldens=False):
 
 
 # Small inputs (name -> bytes). `ok-*` the C++ lexer accepts, `err-*` it rejects; either way the
-# Crux stream / error must equal the C++ one.
+# Agni stream / error must equal the C++ one.
 SNIPPETS = {
     "ok-nested-interp": b'let a = $"x{$"in{b:x2}"}y{c, 4}";\n',
     "ok-interp-hole-literals": b"let a = $\"{f(\"s}\", 'c', [1])}{{}}\";\n",
@@ -136,7 +142,7 @@ SNIPPETS = {
     "err-interp-deep": b"let a = " + b'$"{' * 20000 + b"\n",
 }
 
-# `$"` nesting cap (D-C48), Crux side only (the C++ limit is host-dependent): exactly
+# `$"` nesting cap (D-C48), Agni side only (the C++ limit is host-dependent): exactly
 # `lex::max_nesting` (32) levels lex, one more is error 2.
 def nested(levels):
     return b"let a = " + b'$"{' * levels + b"1" + b'}"' * levels + b";\n"
@@ -171,11 +177,11 @@ fn main(): i32 {{
 """
 
 
-def check_cap(cruxc, work, name, data, want):
+def check_cap(agni, work, name, data, want):
     folder = work / f"cap_{name}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    status, detail = build_and_run(cruxc, folder, CAP_PROGRAM.format(
+    status, detail = build_and_run(agni, folder, CAP_PROGRAM.format(
         n=len(data), src=", ".join(str(b) for b in data)))
     if status != want:
         return f"FAIL {name}: exit {status} want {want} {detail}", False, 0
@@ -258,9 +264,9 @@ fn main(): i32 {{
 
 
 # `--layout` (slices 3-4): `layout::parse` roles + logical splits == C++ `SyntaxLayout` (from
-# `crux-lex-probe --roles`) on the whole file (slice 4 dropped the D-C49 skips).
-# Exit: 6 Crux parse error, 7 table overflow, 8 depth cap, 20 + index (capped 210) first role
-# mismatch, 4 Crux has extra roles, 9 split mismatch, 11 statement-end mismatch (slice 5).
+# `lex-probe --roles`) on the whole file (slice 4 dropped the D-C49 skips).
+# Exit: 6 Agni parse error, 7 table overflow, 8 depth cap, 20 + index (capped 210) first role
+# mismatch, 4 Agni has extra roles, 9 split mismatch, 11 statement-end mismatch (slice 5).
 LAYOUT_PROGRAM = """module fmt_cx_check;
 import lex;
 import layout;
@@ -397,7 +403,7 @@ LAYOUT_SNIPPETS = {
                b"S impl I<i32>;\ntype S.I<i32>.Item = i32;\npub fn S.I<i32>.get(self: &Self): i32 { return 1; }\n"
                b"@codegen::inline fn f<T>(var a: T, b: (i32)): i32 fails E from a { return 0; }\n"
                b"drop fn S(self: &mut S) { }\n"),
-    # Hostile type nesting: C++ E0002, Crux `failed` (depth cap), never a stack overflow.
+    # Hostile type nesting: C++ E0002, Agni `failed` (depth cap), never a stack overflow.
     "deep-type": b"module m;\ntype A = " + b"& " * 3000 + b"i32;\n",
     # Slice 4: statements + expressions (precedence, prefix / suffix, D560 `<`, match arms).
     "expressions": (b"module m;\nconst K: i32 = -(1 + 2) * 3 << 1;\n"
@@ -448,12 +454,12 @@ LAYOUT_SNIPPETS = {
     # `*=` after a pointer type splits into `*` Suffix + `=` (H2.1a review); `as (T*)` parses `*`.
     "pointer-split": (b"module m;\nvar g:i32*=p;\nfn f() {\n    let q:const u8*=p;\n"
                       b"    let s = x as (u8*); let t = y as u64 * 2; var r: (u8*)? = null;\n}\n"),
-    # Hostile expression / block nesting: C++ E0002, Crux `failed` 3, never a stack overflow.
+    # Hostile expression / block nesting: C++ E0002, Agni `failed` 3, never a stack overflow.
     "deep-expr": b"module m;\nconst a: i32 = " + b"(" * 3000 + b"1" + b")" * 3000 + b";\n",
     "deep-prefix": b"module m;\nconst a: i32 = " + b"-" * 3000 + b"1;\n",
     "deep-block": b"module m;\nfn f() " + b"{" * 3000 + b"}" * 3000 + b"\n",
     "deep-pointer": b"module m;\ntype A = i32" + b"*" * 3000 + b";\n",
-    # Inputs C++ rejects: Crux must refuse too (accept / reject must match, D-C50).
+    # Inputs C++ rejects: Agni must refuse too (accept / reject must match, D-C50).
     "reject-annotation-arg": b"module m;\n@target::os(1) import a;\n",
     "reject-annotation-space": b"module m;\n@layout::os(\"windows\") import a;\n",
     "reject-annotation-predicate": b"module m;\n@target::cpu(\"x\") import a;\n",
@@ -570,7 +576,7 @@ LAYOUT_SNIPPETS = {
     # R5c.1 slice 3: a plain owner head (E0419 program) + a conditional conformance head (D-C294).
     "plain-owner-args": (b"module m;\nstruct Box<T> { v: T; }\nfn Box<T>.m(self: &Self): i32 { return 1; }\n"
                          b"fn Box<u8, Box<T>>.n(self: &Self) {}\n"),
-    # Fuzz find (is1-owner-args cut): `type Owner<T>.I.Name` keeps its owner args too; `crux fmt`
+    # Fuzz find (is1-owner-args cut): `type Owner<T>.I.Name` keeps its owner args too; `agni fmt`
     # dropped `<T>` (unrecorded layout tokens) and fmt-cx refused.
     "plain-owner-args-type": (b"module m;\ninterface G<A> { type Out; }\nstruct H<T> impl G<i32> { v: T; }\n"
                               b"type H<T>.G<i32>.Out = T;\ntype H<H<u8>>.G<i32>.Out = u8;\n"),
@@ -636,7 +642,7 @@ RENDER_SNIPPETS = {
     "render-raw-crlf": (b"module m;\r\nfn f() {\r\n    let a = \"\"\"\r\n      x\n      y\r\n      \"\"\";\r\n"
                         b"    let b = $\"\"\"\r\n      {a}\r\n      \"\"\";\r\n}\r\n"),
     # Slice 7 (no capacity caps): over the old `writer::max_items` (16384) items and
-    # `max_output` (192 KiB) bytes; formatted equal to `crux fmt` (slices 5-6 refused them).
+    # `max_output` (192 KiB) bytes; formatted equal to `agni fmt` (slices 5-6 refused them).
     "load-items": b"module m;\n" + b"const a: i32 = 1;\n" * 3000,
     "load-output": b"module m;\n//" + b"x" * 200000 + b"\n",
     # Slice 6 option shapes: multiline commas (enum, list ending in a comment, nested closer,
@@ -778,7 +784,7 @@ fn main(): i32 {{
 """
 
 
-def check_layout(cruxc, probe, work, index, path):
+def check_layout(agni, probe, work, index, path):
     probe_run = subprocess.run([probe, "--roles", str(path)], capture_output=True, text=True)
     deep = (probe_run.returncode == 1 and probe_run.stdout.split()[:2] == ["error", "2"]) or (
         path.name in CAP_REFUSALS)
@@ -804,11 +810,11 @@ def check_layout(cruxc, probe, work, index, path):
     folder.mkdir(parents=True)
     data = path.read_bytes()
     if deep:
-        # C++ E0002 (nesting over its limit) or a reject- snippet: Crux must refuse too (any
+        # C++ E0002 (nesting over its limit) or a reject- snippet: Agni must refuse too (any
         # `failed`), not crash.
         why = "rejects" if path.name.startswith("reject-") else ("cap D-C48" if path.name in CAP_REFUSALS else "E0002")
         (folder / "src.bin").write_bytes(data)
-        status, detail = build_and_run(cruxc, folder, DEEP_PROGRAM.format())
+        status, detail = build_and_run(agni, folder, DEEP_PROGRAM.format())
         if status != 0:
             return f"FAIL {path.name}: refusal input exit {status} {detail}", False, 0
         return f"ok {path.name}: refused (C++ {why})", True, 0
@@ -817,7 +823,7 @@ def check_layout(cruxc, probe, work, index, path):
     (folder / "roles.bin").write_bytes(words(roles + [0, 0]))
     (folder / "splits.bin").write_bytes(words(splits + [0]))
     (folder / "ends.bin").write_bytes(words(ends + [0]))
-    status, detail = build_and_run(cruxc, folder, LAYOUT_PROGRAM.format())
+    status, detail = build_and_run(agni, folder, LAYOUT_PROGRAM.format())
     if status is None:
         return f"FAIL {path.name}: {detail}", False, 0
     if status != 0:
@@ -825,11 +831,11 @@ def check_layout(cruxc, probe, work, index, path):
     return f"ok {path.name}: {len(roles) // 2} C++ roles", True, len(roles) // 2
 
 
-# `--render` (slice 8): each corpus file goes through the real `fmt-cx` exe (`--stdin
-# --stdin-filepath --config`) and `crux fmt` with the same arguments, default options +
-# OPTION_SETS: bytes equal, or both refuse (a C++ F0001 refusal needs the Crux F0001 line).
-# Slice 6 option matrix: each option non-default once + 2 combos. Name -> (`crux fmt` TOML,
-# Crux `Options` assignments).
+# `--render` (slice 8): each corpus file goes through both engines of `agni fmt`
+# with identical stdin, filepath and config. Check the default options and
+# OPTION_SETS: bytes equal, or both refuse (a C++ F0001 refusal needs the Agni F0001 line).
+# Slice 6 option matrix: each option non-default once + 2 combos. Name -> (`agni fmt` TOML,
+# Agni `Options` assignments).
 OPTION_SETS = [
     ("indent-2", "indent_width = 2\n", ["indent_width = 2"]),
     ("width-40", "line_width = 40\n", ["line_width = 40"]),
@@ -915,12 +921,12 @@ NET_TRIPS = {
 # indices are output indices (the program checks the old byte: exit 1 otherwise).
 
 
-def check_net(cruxc, work, name, at, old, new):
+def check_net(agni, work, name, at, old, new):
     folder = work / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     data = NET_SOURCE
-    status, detail = build_and_run(cruxc, folder, NET_PROGRAM.format(
+    status, detail = build_and_run(agni, folder, NET_PROGRAM.format(
         n=len(data), src=", ".join(str(b) for b in data), at=at, old=old, new=new))
     if status != 0:
         return f"FAIL {name}: safety net exit {status} {detail}", False, 0
@@ -932,77 +938,81 @@ BAD_OPTIONS = {"options-indent-0": "f.options.indent_width = 0;",
                "options-width-241": "f.options.line_width = 241;"}
 
 
-def check_bad_options(cruxc, work, name, assign):
+def check_bad_options(agni, work, name, assign):
     folder = work / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     data = b"module m;\n"
     program = RENDER_REFUSE_PROGRAM.replace("    writer::format_bytes",
                                             f"    {assign}\n    writer::format_bytes")
-    status, detail = build_and_run(cruxc, folder, program.format(
+    status, detail = build_and_run(agni, folder, program.format(
         n=len(data), src=", ".join(str(b) for b in data), refused="(f.failed == 7)"))
     if status != 0:
         return f"FAIL {name}: exit {status} {detail}", False, 0
     return f"ok {name}: refused (E0005)", True, 0
 
 
-# Inputs `crux fmt` accepts but the Crux side refuses by a fixed cap (no stack-derived limits in
-# Crux): `$"` nesting over `lex::max_nesting` (D-C48). Crux must refuse them with the nesting-cap
-# code (`failed` 5 = exit 10), not crash and not any other parse error.
+# A host-dependent C++ cap may allow deeper interpolation (D-C48).
+# Only the Agni lexer's precise cap diagnostic is an accepted difference.
 CAP_REFUSALS = {"deep-interpolation.agni"}
 
 
-def run_formatter(command, folder, data, name, toml):
-    """`crux fmt` or `fmt-cx` over stdin with config `toml`: (output bytes, "") or (None, stderr)."""
+def run_formatter(agni, engine, folder, data, name, toml):
+    """Return formatted bytes or the diagnostic for an ordinary refusal."""
     config = folder / f"{name}.toml"
     config.write_text(toml, encoding="utf-8")
-    run = subprocess.run(command + ["--stdin", "--stdin-filepath", str(folder / "in.agni"),
-                                    "--config", str(config)], input=data, capture_output=True,
-                         timeout=120)
+    run = subprocess.run([agni, "fmt", "--stdin", "--stdin-filepath", str(folder / "in.agni"),
+                          "--config", str(config)], input=data, capture_output=True,
+                         env=engine_env(engine), timeout=120)
+    if run.returncode == 2 and run.stderr and not run.stdout:
+        return None, run.stderr.decode("utf-8", "replace").strip()
     if run.returncode != 0:
-        why = run.stderr.decode("utf-8", "replace").strip()
-        return None, why or f"exit {run.returncode}"
+        raise AssertionError(f"{engine} exited {run.returncode}: {run.stderr[:400]!r}")
     return run.stdout, ""
 
 
-def differ(fmt_cx, crux, folder, data, name, toml):
-    """None when `fmt-cx` == `crux fmt` (bytes, or both refuse), else what differs."""
-    want, why = run_formatter([crux, "fmt"], folder, data, name, toml)
-    got, crux_why = run_formatter([fmt_cx], folder, data, name, toml)
+def differ(agni, folder, data, name, toml):
+    """Return the difference, or None for identical bytes or matching refusals."""
+    want, why = run_formatter(agni, "cxx", folder, data, name, toml)
+    got, agni_why = run_formatter(agni, "agni", folder, data, name, toml)
     if want is None:
         if got is not None:
-            return f"C++ refuses ({why.splitlines()[0]}), Crux formats"
-        if "F0001" in why and "F0001" not in crux_why:
-            return f"C++ F0001, Crux refuses otherwise ({crux_why.splitlines()[-1]})"
+            return f"C++ refuses ({why.splitlines()[0]}), Agni formats"
+        if "F0001" in why and "F0001" not in agni_why:
+            return f"C++ F0001, Agni refuses otherwise ({agni_why.splitlines()[-1]})"
         return None
     if got is None:
-        return f"Crux refuses ({crux_why.splitlines()[-1]})"
+        return f"Agni refuses ({agni_why.splitlines()[-1]})"
     if got != want:
         at = next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))
         return f"bytes differ at {at} (line {want[:at].count(b'\n') + 1}), {len(got)} vs {len(want)}"
     return None
 
 
-def check_render(fmt_cx, crux, work, index, path):
+def cap_refusal(problem):
+    return problem.startswith("Agni refuses") and "E0002: formatter interpolation nesting limit exceeded" in problem
+
+
+def check_render(agni, work, index, path):
     folder = work / f"{index:03d}_{path.stem}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     data = path.read_bytes()
     size = 0
     for name, toml, _ in [("default", "", [])] + OPTION_SETS:
-        problem = differ(fmt_cx, crux, folder, data, name, toml)
-        if problem and path.name in CAP_REFUSALS and problem.startswith("Crux refuses"):
-            return f"skip {path.name}: Crux cap refuses (D-C48)", True, 0
+        problem = differ(agni, folder, data, name, toml)
+        if problem and path.name in CAP_REFUSALS and cap_refusal(problem):
+            return f"skip {path.name}: Agni cap refuses (D-C48)", True, 0
         if problem:
             return f"FAIL {path.name}: options {name}: {problem}", False, 0
         if name == "default":
-            size = len(run_formatter([crux, "fmt"], folder, data, name, toml)[0] or b"")
+            size = len(run_formatter(agni, "cxx", folder, data, name, toml)[0] or b"")
             if size == 0 and data:
                 return f"ok {path.name}: refused", True, 0
     return f"ok {path.name}: {size} bytes x {len(OPTION_SETS) + 1} option sets", True, size
 
 
-# `--fuzz` (slice 8): differential over the C++ `crux-fuzz-formatter` seed set (the replay dirs in
+# `--fuzz` (slice 8): differential over the C++ formatter seed set (the replay dirs in
 # CMakeLists.txt) plus MUTANTS seeded mutations of each (fixed RNG seed): bytes equal or both
 # refuse. Mutations: delete / duplicate / swap a range, insert a token, truncate.
 FUZZ_DIRS = ["examples", "tests/fuzz/regressions", "tests/fuzz/text", "tests/fuzz/r4"]
@@ -1061,15 +1071,15 @@ def fuzz_inputs():
     return seeds, inputs
 
 
-def check_fuzz(fmt_cx, crux, work, index, name, data):
+def check_fuzz(agni, work, index, name, data):
     folder = work / f"fuzz{index:05d}"
     folder.mkdir(parents=True, exist_ok=True)
-    problem = differ(fmt_cx, crux, folder, data, "default", "")
+    problem = differ(agni, folder, data, "default", "")
     if problem:
         (work / f"mismatch{index:05d}.agni").write_bytes(data)
         if pathlib.PurePosixPath(name.split("#")[0]).name in CAP_REFUSALS and \
-           problem.startswith("Crux refuses"):
-            return f"skip {name}: Crux cap refuses (D-C48)", True
+           cap_refusal(problem):
+            return f"skip {name}: Agni cap refuses (D-C48)", True
         return f"FAIL {name}: {problem} (input mismatch{index:05d}.agni)", False
     shutil.rmtree(folder, ignore_errors=True)
     return f"ok {name}", True
@@ -1080,23 +1090,23 @@ def check_fuzz(fmt_cx, crux, work, index, name, data):
 UGLY = b"module m;\nfn f( a:i32 ) {   g(a); }\n"
 PRETTY = b"module m;\nfn f(a: i32) {\n    g(a);\n}\n"
 PRETTY_2 = b"module m;\nfn f(a: i32) {\n  g(a);\n}\n"
-# S1.9b: `--help` bytes, pinned across the move of help_text() to a raw `"""` literal.
-HELP = (b"fmt-cx [FILE|DIR|@LIST]... [--check] [--config PATH]\n"
-        b"fmt-cx --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
-        b"DIR: every .agni (or legacy .cx) file below it (hidden and build directories and links skipped). @LIST: one\n"
-        b"UTF-8 path per line, relative to the current directory.\n"
-        b"Files are replaced only after all inputs format safely.\n"
-        b"Exit: 0 success, 1 needs formatting in check mode, 2 error.\n")
+HELP = (b"agni fmt [FILE|DIR|@LIST]... [--check] [--config PATH] [--format human|json]\n"
+        b"agni fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
+        b"No operand: every .agni source of the package around the current directory.\n"
+        b"DIR: every .agni file below it (links skipped). @LIST: one UTF-8 path per line, relative to the current directory.\n"
+        b"Files are replaced only after all inputs pass syntax/preservation checks.\n"
+        b"Exit: 0 success, 1 needs formatting in check mode, 2 error.\n"
+        b"Syntax/configuration errors apply no edits; replacements are atomic per file.\n")
 
 
-def check_cli(fmt_cx, crux, work):
+def check_cli(agni, work):
     root = work / "cli"
     shutil.rmtree(root, ignore_errors=True)
     failures = []
 
     def run(*args, data=None, cwd=None):
-        return subprocess.run([fmt_cx, *map(str, args)], input=data, capture_output=True,
-                              cwd=cwd or root, timeout=60)
+        return subprocess.run([agni, "fmt", *map(str, args)], input=data, capture_output=True,
+                              cwd=cwd or root, env=engine_env("agni"), timeout=60)
 
     def expect(label, condition, detail=""):
         if not condition:
@@ -1146,10 +1156,10 @@ def check_cli(fmt_cx, crux, work):
     expect("skip-vendor", (root / "vendor/v.agni").read_bytes() == UGLY)
     r = run("--check", ".")
     expect("idempotent", (r.returncode, r.stderr) == (0, b""), r.stderr)
-    # Config lookup from a nested directory = `crux fmt`'s.
+    # Config lookup from a nested directory = `agni fmt`'s.
     (root / "sub/deep/c.agni").write_bytes(UGLY)
-    want = subprocess.run([crux, "fmt", "--stdin", "--stdin-filepath", "sub/deep/c.agni"], input=UGLY,
-                          capture_output=True, cwd=root).stdout
+    want = subprocess.run([agni, "fmt", "--stdin", "--stdin-filepath", "sub/deep/c.agni"], input=UGLY,
+                          capture_output=True, cwd=root, env=engine_env("cxx"), timeout=60).stdout
     expect("config-oracle", want == PRETTY_2)
     r = run("sub/deep/c.agni")
     expect("config-file", (root / "sub/deep/c.agni").read_bytes() == want, r.stderr)
@@ -1169,14 +1179,14 @@ def check_cli(fmt_cx, crux, work):
         r = run("@nul.txt")
         expect(label, r.returncode == 2 and r.stderr.startswith(b"FMT0001: " + want)
                and (root / "a.agni").read_bytes() == UGLY, r.stderr)
-        oracle = subprocess.run([crux, "fmt", "@nul.txt"], capture_output=True, cwd=root)
+        oracle = subprocess.run([agni, "fmt", "@nul.txt"], capture_output=True, cwd=root, env=engine_env("cxx"), timeout=60)
         expect(label + "-oracle", oracle.returncode == 2 and want in oracle.stderr, oracle.stderr)
     # A config that is not UTF-8: refused as TOML (C++ toml++ "invalid utf-8 sequence").
     (root / "bad.toml").write_bytes(b"# \xff\nindent_width = 2\n")
     r = run("--config", "bad.toml", "a.agni")
     expect("config-utf8", r.returncode == 2 and b"invalid formatter TOML" in r.stderr
            and b"line 1" in r.stderr, r.stderr)
-    oracle = subprocess.run([crux, "fmt", "--config", "bad.toml", "a.agni"], capture_output=True, cwd=root)
+    oracle = subprocess.run([agni, "fmt", "--config", "bad.toml", "a.agni"], capture_output=True, cwd=root, env=engine_env("cxx"), timeout=60)
     expect("config-utf8-oracle", oracle.returncode == 2 and b"invalid formatter TOML" in oracle.stderr,
            oracle.stderr)
     r = run("--bogus")
@@ -1192,8 +1202,6 @@ def check_cli(fmt_cx, crux, work):
     expect("duplicate", r.returncode == 2 and b"duplicate formatter target" in r.stderr, r.stderr)
     r = run("missing.agni")
     expect("missing", r.returncode == 2 and b"FMT0002" in r.stderr, r.stderr)
-    r = run()
-    expect("no-operand", r.returncode == 2, r.stderr)
     r = run("--stdin", data=UGLY)
     expect("stdin-no-path", r.returncode == 2, r.stderr)
     # Dedup + write target are canonical paths (C++ `fs::canonical`): a link operand writes
@@ -1221,7 +1229,7 @@ def check_cli(fmt_cx, crux, work):
     r = run("many", "many/f007.agni", "many")
     expect("many", r.returncode == 0 and all((many / f"f{n:03}.agni").read_bytes() == PRETTY
                                               for n in range(300)), r.stderr)
-    # S1 slice 9b: the `fmt-cx` CLI limits added from D-C258.
+    # S1 slice 9b: the formatter CLI limits added from D-C258.
     (root / "a.agni").write_bytes(UGLY)
     r = run("--format", "human", "--check", "a.agni")
     expect("format-human", r.returncode == 1, r.stderr)
@@ -1231,95 +1239,139 @@ def check_cli(fmt_cx, crux, work):
     expect("dash-stdin", (r.returncode, r.stdout) == (0, PRETTY), r.stderr)
     # s1-9b4 nit (D788): a directory entry whose name is not UTF-8 (a lone surrogate on Windows,
     # a 0xFF byte on POSIX) is walked: listed by its lossy name, rewritten. Windows C++ engine
-    # (`CRUX_FMT_ENGINE=cxx`) converts the path through the ANSI code page and refuses the
-    # whole run instead (FMT0002, nothing written); fmt-cx = shipped default keeps the walk.
+    # (`AGNI_FMT_ENGINE=cxx`) converts the path through the ANSI code page and refuses the
+    # whole run instead (FMT0002, nothing written); the default Agni engine keeps the walk.
     odd = "x\ud800.agni" if os.name == "nt" else os.fsdecode(b"x\xff.agni")
     seen = {}
-    for tool, command in (("cx", [fmt_cx]), ("cpp", [crux, "fmt"])):
+    for tool in ("agni", "cxx"):
         folder = root / ("odd-" + tool)
         folder.mkdir()
         (folder / odd).write_bytes(UGLY)
         (folder / "a.agni").write_bytes(UGLY)
-        check = subprocess.run(command + ["--check", "."], capture_output=True, cwd=folder, timeout=60)
-        write = subprocess.run(command + ["."], capture_output=True, cwd=folder, timeout=60)
+        check = subprocess.run([agni, "fmt", "--check", "."], capture_output=True, cwd=folder,
+                               env=engine_env(tool), timeout=60)
+        write = subprocess.run([agni, "fmt", "."], capture_output=True, cwd=folder,
+                               env=engine_env(tool), timeout=60)
         names = [line.rsplit(os.sep.encode(), 1)[-1] for line in check.stderr.splitlines()]
         seen[tool] = (check.returncode, names, write.returncode, (folder / odd).read_bytes())
-    expect("non-utf8-entry", seen["cx"][0] == 1 and len(seen["cx"][1]) == 2
-           and seen["cx"][2] == 0 and seen["cx"][3] == PRETTY, seen)
+    expect("non-utf8-entry", seen["agni"][0] == 1 and len(seen["agni"][1]) == 2
+           and seen["agni"][2] == 0 and seen["agni"][3] == PRETTY, seen)
     if os.name == "nt":
-        cpp = seen["cpp"]
+        cpp = seen["cxx"]
         expect("non-utf8-entry-cxx", cpp[0] == 2 and cpp[1][0].startswith(b"FMT0002")
                and cpp[3] == UGLY, cpp)
-    failures += check_swap(crux, work)
+    failures += check_dispatch(agni, work)
     return failures
 
 
-def check_swap(crux, work):
-    """D-C261: `crux fmt` runs the `fmt-cx` beside it (output + exit 0 / 1 pass through), C++ for
-    `--format json`, no operand, any fmt-cx exit 2 (C++ line:col diagnostics), or
-    `CRUX_FMT_ENGINE=cxx`; standard input is read once and reaches both engines."""
+def check_dispatch(agni, work):
+    """D-C261: use the linked default even when the executable is copied alone."""
     failures = []
-    root = work / "swap"
-    root.mkdir()
+    root = work / "dispatch"
+    alone = root / "bin"
+    alone.mkdir(parents=True)
+    exe = alone / pathlib.Path(agni).name
+    shutil.copy2(agni, exe)
 
     def expect(label, condition, detail=""):
         if not condition:
-            failures.append(f"FAIL swap {label} {detail}".rstrip())
+            failures.append(f"FAIL dispatch {label} {detail}".rstrip())
 
-    env = {k: v for k, v in os.environ.items() if k != "CRUX_FMT_ENGINE"}
-
-    def fmt(*args, data=None, cxx=False, exe=crux):
-        run_env = dict(env, CRUX_FMT_ENGINE="cxx") if cxx else env
+    def fmt(*args, data=None, engine=None):
         return subprocess.run([str(exe), "fmt", *map(str, args)], input=data, capture_output=True,
-                              cwd=root, env=run_env, timeout=60)
+                              cwd=root, env=engine_env(engine), timeout=60)
 
     (root / "a.agni").write_bytes(UGLY)
-    (root / "bad.agni").write_bytes(b"module m;\nfn f( {\n")
-    # Real fmt-cx beside the build's crux: same results as the C++ path.
-    r = fmt("--stdin", "--stdin-filepath", "in.agni", data=UGLY)
+    bad = b"module m;\nfn f( {\n"
+    (root / "bad.agni").write_bytes(bad)
+    stdin = ["--stdin", "--stdin-filepath", "in.agni"]
+    r = fmt(*stdin, data=UGLY)
     expect("stdin", (r.returncode, r.stdout) == (0, PRETTY), r.stderr)
     r = fmt("--check", "a.agni")
     expect("check", r.returncode == 1 and b"needs formatting" in r.stderr, r.stderr)
-    # fmt-cx exit 2 -> C++ re-run: its line:col diagnostics, for files and the same stdin bytes.
-    r = fmt("bad.agni")
-    expect("refuse-cxx", r.returncode == 2 and b"bad.agni:2:" in r.stderr, r.stderr)
-    r = fmt("--stdin", "--stdin-filepath", "in.agni", data=b"module m;\nfn f( {\n")
-    expect("refuse-stdin-cxx", r.returncode == 2 and b"in.agni:2:" in r.stderr, r.stderr)
-    # A stub fmt-cx (prints "stub", exit 1) beside a copy of crux proves which engine ran.
-    cruxc = pathlib.Path(crux).with_name("cruxc" + pathlib.Path(crux).suffix)
-    alone = root / "bin"
-    alone.mkdir()
-    copy = alone / pathlib.Path(crux).name
-    shutil.copy(crux, copy)
-    r = fmt("--check", "a.agni", exe=copy)
-    expect("missing-fmt-cx", r.returncode == 1 and b"needs formatting" in r.stderr, r.stderr)
-    (root / "stub.agni").write_text("module stub;\nimport std::io;\nfn main(): i32 fails io::IoError {\n"
-                                  "    try io::println(\"stub\");\n    return ok(1);\n}\n",
-                                  encoding="utf-8")
-    stub = alone / ("fmt-cx" + pathlib.Path(crux).suffix)
-    build = subprocess.run([str(cruxc), "build", str(root / "stub.agni"), "-o", str(stub)],
-                           capture_output=True, text=True)
-    expect("stub-build", build.returncode == 0, build.stdout + build.stderr)
-    if build.returncode == 0:
-        r = fmt("--check", "a.agni", exe=copy)
-        expect("spawn", (r.returncode, r.stdout.strip()) == (1, b"stub"), r.stderr)
-        r = fmt("--stdin", "--stdin-filepath", "in.agni", data=UGLY, exe=copy)
-        expect("spawn-stdin", (r.returncode, r.stdout.strip()) == (1, b"stub"), r.stderr)
-        r = fmt("--check", "a.agni", exe=copy, cxx=True)
-        expect("engine-cxx", r.returncode == 1 and b"needs formatting" in r.stderr, r.stdout)
-        r = fmt("--format", "json", "--check", "a.agni", exe=copy)
-        expect("json-cxx", r.returncode == 1 and r.stdout.startswith(b"{"), r.stdout)
+    r = fmt("a.agni", "bad.agni")
+    expect("refuse", r.returncode == 2 and b"bad.agni:2:" in r.stderr and
+           r.stderr.count(b"FMT0003") == 1 and (root / "a.agni").read_bytes() == UGLY, r.stderr)
+    r = fmt(*stdin, data=bad)
+    expect("refuse-stdin", r.returncode == 2 and not r.stdout and b"in.agni:2:" in r.stderr and
+           r.stderr.count(b"FMT0003") == 1, r.stderr)
+    # Distinguish engines with the Agni lexer's fixed interpolation limit.
+    # A retry through the C++ formatter would lose this exact refusal.
+    deep = b"module m;\nfn f() {\n" + nested(33) + b"}\n"
+    marker = b"E0002: formatter interpolation nesting limit exceeded"
+    for engine in (None, "agni"):
+        r = fmt(*stdin, data=deep, engine=engine)
+        expect(f"depth-{engine}", r.returncode == 2 and not r.stdout and marker in r.stderr and
+               r.stderr.count(b"FMT0003") == 1, r.stderr)
+    accepted = b"module m;\nfn f() {\n" + nested(32) + b"}\n"
+    r = fmt(*stdin, data=accepted)
+    expect("depth-at-limit", r.returncode == 0 and nested(32) in r.stdout, r.stderr)
+    for name in ("deep-type", "deep-expr", "deep-block"):
+        raw = LAYOUT_SNIPPETS[name]
+        path = root / "deep.agni"
+        path.write_bytes(raw)
+        r = fmt("a.agni", "deep.agni")
+        expect(name, r.returncode == 2 and not r.stdout and b"formatter nesting limit exceeded" in r.stderr
+               and (root / "a.agni").read_bytes() == UGLY and path.read_bytes() == raw, r.stderr)
+    r = fmt(*stdin, data=deep, engine="cxx")
+    expect("depth-cxx", r.returncode in (0, 2) and marker not in r.stderr, r.stderr)
+    r = fmt("--check", "a.agni", engine="invalid")
+    expect("engine-invalid", r.returncode == 2 and b"AGNI_FMT_ENGINE" in r.stderr, r.stderr)
+    r = fmt("--format", "json", "--check", "a.agni")
+    expect("json-cxx", r.returncode == 1 and r.stdout.startswith(b"{"), r.stdout)
+    r = fmt("--format", "json", *stdin, data=UGLY, engine="agni")
+    expect("json-stdin", r.returncode == 0 and not r.stderr and
+           json.loads(r.stdout)["formatted_source"].encode() == PRETTY, r.stderr)
+
+    # Use real redirected handles as well as pipes. The adapter preserves BOM
+    # and CRLF and never reopens or edits the logical stdin path.
+    incoming, outgoing = root / "original.txt", root / "result.txt"
+    config = root / "windows.toml"
+    config.write_bytes(b'newline = "crlf"\n')
+    bom = b"\xef\xbb\xbf"
+    incoming.write_bytes(bom + UGLY)
+    for engine in (None, "agni", "cxx"):
+        with incoming.open("rb") as reader, outgoing.open("wb") as writer:
+            r = subprocess.run([str(exe), "fmt", *stdin, "--config", str(config)],
+                               stdin=reader, stdout=writer, stderr=subprocess.PIPE,
+                               cwd=root, env=engine_env(engine), timeout=60)
+        expect(f"redirect-{engine}", r.returncode == 0 and not r.stderr
+               and outgoing.read_bytes() == bom + PRETTY.replace(b"\n", b"\r\n")
+               and not (root / "in.agni").exists(), r.stderr)
+    # A zero-byte input is still stdin. Compare against the C++ oracle.
+    empty = fmt(*stdin, data=b"", engine="cxx")
+    r = fmt(*stdin, data=b"")
+    expect("empty-stdin", r.returncode == empty.returncode and r.stdout == empty.stdout
+           and b"FMT0001" not in r.stderr, r.stderr)
+    # Only an omitted operand selects the package. A blank list selects
+    # nothing, even when a nearby package contains an unformatted file.
+    (root / "agni.toml").write_bytes(
+        b"[package]\nname = 'pkg'\nentry = 'src/main.agni'\nversion = '0.1.0'\n")
+    (root / "src").mkdir()
+    entry = root / "src/main.agni"
+    entry.write_bytes(UGLY)
+    (root / "empty.txt").write_bytes(b"\xef\xbb\xbf\r\n\n")
+    r = fmt("--check")
+    expect("no-operand", r.returncode == 1 and b"main.agni" in r.stderr, r.stderr)
+    for engine in (None, "agni", "cxx"):
+        r = fmt("@empty.txt", engine=engine)
+        expect(f"empty-list-{engine}", r.returncode == 0 and not r.stderr and
+               entry.read_bytes() == UGLY, r.stderr)
+        r = fmt("@empty.txt", *stdin, data=UGLY, engine=engine)
+        expect(f"stdin-list-{engine}", r.returncode == 2 and b"FMT0001" in r.stderr, r.stderr)
+    r = fmt("@empty.txt", "--check", "--format", "json")
+    expect("empty-list-json", r.returncode == 0 and json.loads(r.stdout)["files"] == [], r.stdout)
     return failures
 
 
-def build_and_run(cruxc, folder, program):
+def build_and_run(agni, folder, program):
     shutil.copy(LEXER, folder / "lex.agni")
     shutil.copy(LAYOUT, folder / "layout.agni")
     shutil.copy(WRITER, folder / "writer.agni")
     main = folder / "main.agni"
     main.write_text(program, encoding="utf-8")
     exe = folder / ("check.exe" if os.name == "nt" else "check")
-    build = subprocess.run([cruxc, "build", str(main), "-o", str(exe)], capture_output=True,
+    build = subprocess.run([agni, "build", str(main), "-o", str(exe)], capture_output=True,
                            text=True)
     if build.returncode != 0:
         return None, f"build\n{build.stdout}{build.stderr}"
@@ -1327,7 +1379,7 @@ def build_and_run(cruxc, folder, program):
     return run.returncode, ""
 
 
-def check(cruxc, probe, work, index, path):
+def check(agni, probe, work, index, path):
     probe_run = subprocess.run([probe, str(path)], capture_output=True, text=True)
     data = path.read_bytes()
     folder = work / f"{index:03d}_{path.stem}"
@@ -1344,12 +1396,12 @@ def check(cruxc, probe, work, index, path):
         if expect == "ok-":
             return f"FAIL {path.name}: C++ rejects an ok- snippet ({fields})", False, 0
         code, start, end = (int(x) for x in fields[1:])
-        # E0002 (`$"` nesting): the C++ limit is stack-derived per host, the Crux one a fixed cap
+        # E0002 (`$"` nesting): the C++ limit is stack-derived per host, the Agni one a fixed cap
         # (D-C48), so only the code must match, not the span.
         mismatch = (f"t.error != {code}" if code == 2 else
                     f"t.error != {code} || t.start != {start} || t.end != {end}")
         status, detail = build_and_run(
-            cruxc, folder, ERROR_PROGRAM.format(mismatch=mismatch))
+            agni, folder, ERROR_PROGRAM.format(mismatch=mismatch))
         if status is None:
             return f"FAIL {path.name}: {detail}", False, 0
         if status != 0:
@@ -1359,7 +1411,7 @@ def check(cruxc, probe, work, index, path):
         return f"FAIL {path.name}: C++ accepts an err- snippet", False, 0
     want = [int(x) for x in probe_run.stdout.split()]
     (folder / "want.bin").write_bytes(words(want))
-    status, detail = build_and_run(cruxc, folder, PROGRAM.format())
+    status, detail = build_and_run(agni, folder, PROGRAM.format())
     if status is None:
         return f"FAIL {path.name}: {detail}", False, 0
     if status != 0:
@@ -1370,18 +1422,18 @@ def check(cruxc, probe, work, index, path):
     return f"ok {path.name}: {len(want) // 3} pieces", True, len(want) // 3
 
 
-def cli_or_fuzz(mode, fmt_cx, crux, work):
+def cli_or_fuzz(mode, agni, work):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     if mode == "--cli":
-        failures = check_cli(fmt_cx, crux, work)
+        failures = check_cli(agni, work)
         for line in failures:
             print(line)
         print(f"fmt-cx cli: {len(failures)} failed")
     else:
         seeds, inputs = fuzz_inputs()
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-            results = list(pool.map(lambda job: check_fuzz(fmt_cx, crux, work, job[0], *job[1]),
+            results = list(pool.map(lambda job: check_fuzz(agni, work, job[0], *job[1]),
                                     enumerate(inputs)))
         failures = [line for line, passed in results if not passed]
         skipped = sum(1 for line, _ in results if line.startswith("skip"))
@@ -1395,24 +1447,25 @@ def cli_or_fuzz(mode, fmt_cx, crux, work):
 
 
 def main():
-    job_guard.die_with_me()  # a killed harness takes its crux fmt / fmt-cx children with it
+    job_guard.die_with_me()  # a killed harness takes its formatter children with it
     args = sys.argv[1:]
     layout = bool(args) and args[0] == "--layout"
     render = bool(args) and args[0] == "--render"
     mode = args[0] if args and args[0] in ("--cli", "--fuzz") else ""
     if layout or render or mode:
         args = args[1:]
-    if len(args) < 3 or render and len(args) < 4:
+    if len(args) < (2 if mode or render else 3):
         print(__doc__)
         return 2
+    agni = str(pathlib.Path(args[0]).resolve())
     if mode:
-        return cli_or_fuzz(mode, args[0], args[1], pathlib.Path(args[2]))
-    fmt_cx = ""
-    if render:
-        fmt_cx = args.pop(2)
-    cruxc, probe, work = args[0], args[1], pathlib.Path(args[2])
+        return cli_or_fuzz(mode, agni, pathlib.Path(args[1]).resolve())
+    probe = None if render else args[1]
+    work_index = 1 if render else 2
+    work = pathlib.Path(args[work_index])
     work.mkdir(parents=True, exist_ok=True)
-    files = [pathlib.Path(p) for p in args[3:]]
+    explicit = args[work_index + 1:]
+    files = [pathlib.Path(p) for p in explicit]
     if render:
         if not files:
             files = corpus(goldens=True)
@@ -1423,12 +1476,12 @@ def main():
                 case.write_bytes(data)
                 files.append(case)
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-            results = list(pool.map(lambda job: check_render(fmt_cx, probe, work, *job),
+            results = list(pool.map(lambda job: check_render(agni, work, *job),
                                     enumerate(files)))
-            if not args[3:]:
-                results += list(pool.map(lambda item: check_net(cruxc, work, item[0], *item[1]),
+            if not explicit:
+                results += list(pool.map(lambda item: check_net(agni, work, item[0], *item[1]),
                                          NET_TRIPS.items()))
-                results += list(pool.map(lambda item: check_bad_options(cruxc, work, *item),
+                results += list(pool.map(lambda item: check_bad_options(agni, work, *item),
                                          BAD_OPTIONS.items()))
         failed = sum(1 for _, passed, _ in results if not passed)
         for line, _, _ in results:
@@ -1451,7 +1504,7 @@ def main():
                 case.write_bytes(data)
                 files.append(case)
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-            results = list(pool.map(lambda job: check_layout(cruxc, probe, work, *job),
+            results = list(pool.map(lambda job: check_layout(agni, probe, work, *job),
                                     enumerate(files)))
         failed = sum(1 for _, passed, _ in results if not passed)
         for line, _, _ in results:
@@ -1471,9 +1524,9 @@ def main():
             case.write_bytes(data)
             files.append(case)
     with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-        results = list(pool.map(lambda job: check(cruxc, probe, work, *job), enumerate(files)))
-        if not args[3:]:
-            results += list(pool.map(lambda item: check_cap(cruxc, work, item[0], *item[1]),
+        results = list(pool.map(lambda job: check(agni, probe, work, *job), enumerate(files)))
+        if not explicit:
+            results += list(pool.map(lambda item: check_cap(agni, work, item[0], *item[1]),
                                      CAP_CASES.items()))
     failed = 0
     for line, passed, _ in results:

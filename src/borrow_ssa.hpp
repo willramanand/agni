@@ -90,7 +90,7 @@ class Liveness {
         return {addressed_symbols.data() + addressed_start[h],
                 addressed_symbols.data() + addressed_start[h + 1]};
     }
-    // Test hook only (CRUX_INTERNAL_CLOSE_CHECK, O(edges x symbols)): every edge death is a
+    // Test hook only (AGNI_INTERNAL_CLOSE_CHECK, O(edges x symbols)): every edge death is a
     // candidate at its record point, explicit candidates are dead there, and the SSA invariants
     // hold (each use's version dominates it, phi operands dominate their edges, phis only where the
     // symbol is live); throws std::logic_error.

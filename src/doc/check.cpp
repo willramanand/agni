@@ -33,14 +33,14 @@ bool is_version(const std::string& text) {
     return true;
 }
 
-// An `@example` runs only through its first ```crux fence (doc_examples): a line starting with
-// three backticks whose info string is `crux` or `crux attrs`.
+// An `@example` runs only through its first ```agni fence (doc_examples): a line starting with
+// three backticks whose info string is `agni` or `agni attrs`.
 bool has_crux_fence(std::string_view text) {
     for (size_t pos = 0; pos <= text.size();) {
         const size_t end = std::min(text.find('\n', pos), text.size());
         const auto line = text.substr(pos, end - pos);
         pos = end + 1;
-        if (crux_info(fence_info(line))) {
+        if (agni_info(fence_info(line))) {
             return true;
         }
     }

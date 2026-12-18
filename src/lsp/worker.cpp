@@ -15,7 +15,7 @@ AnalysisWorker::AnalysisWorker(std::function<void()> done_hook) : finished(std::
                 loop();
             }
         } catch (const std::exception& error) {
-            const auto cli = invoked_brand_cli();
+            const auto cli = tool_name;
             std::fprintf(stderr, "%.*s lsp: analysis worker stopped: %s\n",
                          static_cast<int>(cli.size()), cli.data(), error.what());
         }

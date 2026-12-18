@@ -183,7 +183,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(Analysis& analy
     };
     const auto answer = [&](const std::string& code, std::string_view doc,
                             std::string_view chapter) {
-        return std::make_pair(at->span, "```crux\n" + code + "\n```\n\n" + std::string(doc) +
+        return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" + std::string(doc) +
                                             manual(chapter));
     };
     if (at->kind == Token::Symbol && at->text == "*") {
@@ -258,7 +258,7 @@ std::optional<std::pair<Span, std::string>> Server::builtin_site(Analysis& analy
                 if (!doc || doc->name == "raw" || doc->name == "Plain") {
                     return std::nullopt;
                 }
-                return std::make_pair(part->span, "```crux\n" + std::string(doc->code) +
+                return std::make_pair(part->span, "```agni\n" + std::string(doc->code) +
                                                       "\n```\n\n" + std::string(doc->doc) +
                                                       manual(doc->chapter));
             }

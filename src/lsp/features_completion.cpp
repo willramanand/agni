@@ -796,7 +796,7 @@ class Collector {
                                                                : nullptr);
         }
     }
-    // H4.2b: the compiler-provided Atomic<T> methods (no declaration in std/atomic.cx), from the
+    // H4.2b: the compiler-provided Atomic<T> methods (no declaration in std/atomic.agni), from the
     // checker's own table, each also as `<name>_explicit` with its MemoryOrder parameters. Only
     // the ops `value` (the instance's T; null = unknown, all ops) has, by the checker's rule.
     void atomic_members(const Type* value) {

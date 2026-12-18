@@ -1,14 +1,11 @@
-// fmt-cx: the Crux formatter as a command-line tool (S1 slice 8, history.md#crux-fmt-s1). Same CLI as the
-// C++ `crux fmt` where it overlaps: FILE / DIR / @LIST operands, `--check`, `--stdin`
-// `--stdin-filepath PATH`, `--config PATH`, `crux-fmt.toml` looked up from each file's directory
-// upward. Exit 0 success, 1 needs formatting (`--check`), 2 error. Every input is formatted before
-// any file is written; a file is replaced (fs::write_atomic) only when its bytes change.
-module fmt_cx;
+// Human-mode formatter linked into agni. The driver owns command selection,
+// byte-preserving standard input, package discovery and JSON reporting.
+// All files pass syntax and preservation checks before the first replacement.
+module agni_fmt;
 import layout;
 import writer;
 import std::collection;
 import std::collection::ArrayList;
-import std::env;
 import std::ffi::OsString;
 import std::fs;
 import std::io;
@@ -60,16 +57,15 @@ struct Tool {
     cache_options: writer::Options;
 }
 
-fn help_text(): StringView {
-    return """
-        fmt-cx [FILE|DIR|@LIST]... [--check] [--config PATH]
-        fmt-cx --stdin --stdin-filepath PATH [--check] [--config PATH]
-        DIR: every .agni (or legacy .cx) file below it (hidden and build directories and links skipped). @LIST: one
-        UTF-8 path per line, relative to the current directory.
-        Files are replaced only after all inputs format safely.
-        Exit: 0 success, 1 needs formatting in check mode, 2 error.
-        """;
-}
+// Called only while the original buffers are live. The host reports the
+// refusal, including parser locations, and never applies an alternative edit.
+extern C fn agni_fmt_refused(
+    name: (const u8*)?,
+    name_len: usize,
+    src: (const u8*)?,
+    src_len: usize,
+    reason: u32
+);
 
 /// Byte order; with `components`, separators sort below every other byte so sorted names give the
 /// C++ component-wise `std::set<fs::path>` order.
@@ -256,8 +252,7 @@ fn takes_value(arg: Slice<u8>): bool {
 }
 
 fn is_source(name: StringView): bool {
-    return (name.byte_len() > 5 && name.ends_with(".agni")) ||
-           (name.byte_len() > 3 && name.ends_with(".cx"));
+    return name.byte_len() > 5 && name.ends_with(".agni");
 }
 
 /// One directory entry of `walk`: `name` is the entry's validated (or, for a name that is not
@@ -279,7 +274,7 @@ fn visit(tool: &mut Tool, child: &Path, kind: fs::FileKind, name: StringView): v
     return ok();
 }
 
-/// Regular `.agni` (or legacy `.cx`) files below `dir` in sorted order; hidden / tool directories and links skipped
+/// Regular `.agni` files below `dir` in sorted order; hidden / tool directories and links skipped
 /// (C++ `project::directory_sources`).
 fn walk(tool: &mut Tool, dir: &Path): void fails Stop {
     var entries = ArrayList<fs::DirEntry>.new();
@@ -409,7 +404,7 @@ fn operand(tool: &mut Tool, given: Slice<u8>): void fails Stop {
     return ok();
 }
 
-// ---- configuration (`crux-fmt.toml`, the C++ keys) ----
+// ---- configuration (`agni-fmt.toml`, the C++ keys) ----
 
 fn blank(b: u8): bool => b == 32 || b == 9 || b == 13;
 
@@ -429,7 +424,7 @@ fn toml_error(config: Slice<u8>, line: usize): void fails Stop {
     return err(.reported);
 }
 
-/// The `crux-fmt.toml` subset the C++ keys need: `key = value` lines, `#` comments, integers,
+/// The `agni-fmt.toml` subset the C++ keys need: `key = value` lines, `#` comments, integers,
 /// booleans, basic / literal strings without escapes.
 fn parse_config(text: StringView, config: Slice<u8>, o: &mut writer::Options): void fails Stop {
     *o = writer::defaults();
@@ -668,7 +663,7 @@ fn probe_config_candidate(dir: PathView, name: StringView, o: &mut writer::Optio
 }
 
 /// The options for `file` (absolute, normalized): `--config`, else the nearest
-/// `agni-fmt.toml` or legacy `crux-fmt.toml` in its directory or above, else defaults.
+/// `agni-fmt.toml` in its directory or above, else defaults.
 fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
     if (tool.fixed) {
         return ok(tool.fixed_options);
@@ -685,10 +680,6 @@ fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
         while (true) {
             var o = writer::defaults();
             if (try probe_config_candidate(at.view(), "agni-fmt.toml", &mut o)) {
-                tool.cache_options = o;
-                break;
-            }
-            if (try probe_config_candidate(at.view(), "crux-fmt.toml", &mut o)) {
                 tool.cache_options = o;
                 break;
             }
@@ -710,7 +701,7 @@ fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
 
 // ---- formatting ----
 
-/// Formats `src` with `options` into `out`; false (reported) when Crux refuses.
+/// Formats one input and reports a refusal before any edits are applied.
 fn format_one(
     src: Slice<u8>,
     options: writer::Options,
@@ -724,22 +715,25 @@ fn format_one(
     if (f.failed == 0) {
         return ok();
     }
-    try io::eprintln("FMT0003: source cannot be formatted safely; no edits applied");
-    let n = shown(name);
-    if (f.failed == 6) {
-        try io::eprintln(
-            $"{n}:1:1: F0001: formatter cannot safely preserve this syntax; source unchanged"
-        );
-    } else if (f.failed == 7) {
-        try io::eprintln($"{n}:1:1: E0005: invalid formatter options");
-    } else {
-        try io::eprintln($"{n}: fmt-cx refused (code {f.failed})");
+    /// SAFETY(ffi): the driver consumes the two spans synchronously. Neither
+    /// address is stored, and an empty span is passed as null with length zero.
+    unsafe {
+        var path_bytes: (const u8*)? = null;
+        var src_bytes: (const u8*)? = null;
+        if (!name.is_empty()) {
+            path_bytes = &raw name[0];
+        }
+        if (!src.is_empty()) {
+            src_bytes = &raw src[0];
+        }
+        agni_fmt_refused(path_bytes, name.len(), src_bytes, src.len(), f.failed);
     }
     return err(.reported);
 }
 
 fn run_stdin(
     tool: &mut Tool,
+    data: Slice<u8>,
     given: Slice<u8>,
     p: &mut layout::Layout,
     f: &mut writer::Format,
@@ -747,24 +741,10 @@ fn run_stdin(
 ): i32 fails Stop {
     let path = try absolute(given);
     let options = try options_for(tool, path.view());
-    var input = io::stdin();
-    var data = ArrayList<u8>.new();
-    match io::read_to_end(&mut input, &mut data) {
-        ok(n) => {},
-        err(e) => {
-            try io::eprintln("FMT0002: cannot completely read standard input");
-            return err(.reported);
-        },
-    }
-    if (data.len() > source_limit) {
-        let t = too_large();
-        try io::eprintln($"FMT0001: standard input {t}");
-        return err(.reported);
-    }
-    try format_one(data.as_slice(), options, path.as_bytes(), p, f, c);
+    try format_one(data, options, path.as_bytes(), p, f, c);
     let formatted = f.out.as_slice()[0..f.len];
     if (tool.check) {
-        if (formatted.eq(data.as_slice())) {
+        if (formatted.eq(data)) {
             return ok(0);
         }
         let n = shown(path.as_bytes());
@@ -923,7 +903,7 @@ fn run_files(
     return ok(0);
 }
 
-fn run(args: &ArrayList<OsString>): i32 fails Stop {
+fn run(args: &ArrayList<OsString>, data: Slice<u8>, has_stdin: bool): i32 fails Stop {
     var tool = Tool {
         check: false,
         names: ArrayList<u8>.new(),
@@ -960,12 +940,9 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
         } else if (is(a, "--format")) {
             i += 1;
             if (!is(args[i].as_bytes(), "human")) {
-                try io::eprintln("FMT0001: fmt-cx supports --format human only");
+                try io::eprintln("FMT0001: expected human formatter mode");
                 return err(.reported);
             }
-        } else if (is(a, "--help") || is(a, "-h")) {
-            try io::println(help_text());
-            return ok(0);
         } else if (a.len() > 0 && a[0] == 45) {
             try fail("FMT0001", "unknown formatter option: ", a);
         } else {
@@ -973,7 +950,7 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
         }
         i += 1;
     }
-    if (stdin_mode && (operands || stdin_at == 0) || !stdin_mode && stdin_at != 0) {
+    if (stdin_mode != has_stdin || (stdin_mode && (operands || stdin_at == 0)) || (!stdin_mode && stdin_at != 0)) {
         try io::eprintln(
             "FMT0001: provide files, directories or @FILE lists, or --stdin --stdin-filepath PATH without file arguments"
         );
@@ -981,7 +958,7 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
     }
     if (!stdin_mode && !operands) {
         try io::eprintln(
-            "FMT0001: fmt-cx needs files, directories or @FILE lists (no package discovery yet)"
+            "FMT0001: expected files, directories or @FILE lists"
         );
         return err(.reported);
     }
@@ -1005,6 +982,7 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
     if (stdin_mode) {
         return run_stdin(
             &mut tool,
+            data,
             args[stdin_at].as_bytes(),
             &mut p,
             &mut f,
@@ -1026,11 +1004,54 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
     return run_files(&mut tool, &mut p, &mut f, &mut c);
 }
 
-fn main(): i32 fails io::IoError {
-    let args = env::args();
-    let code = match run(&args) {
+// The command vector is encoded as native OS byte strings, each terminated
+// by NUL. A zero-length argument is distinct from a missing argument.
+fn invoke(packed: Slice<u8>, data: Slice<u8>, has_stdin: bool): i32 {
+    var args = ArrayList<OsString>.new();
+    var start: usize = 0;
+    for (i in 0..packed.len()) {
+        if (packed[i] == 0) {
+            var bytes = ArrayList<u8>.new();
+            bytes.extend_from_slice(packed[start..i]);
+            args.push(OsString.from_bytes(move bytes));
+            start = i + 1;
+        }
+    }
+    if (start != packed.len() || args.is_empty() || !is(args[0].as_bytes(), "fmt")) {
+        return 2;
+    }
+    return match run(&args, data, has_stdin) {
         ok(n) => n,
-        err(e) => 2,
+        err(_) => 2,
     };
-    return ok(code);
+}
+
+/// Format the supplied files or stdin. Returns 0 on success, 1 for a dirty
+/// check and 2 for a refusal or error. No borrowed data escapes the call.
+/// SAFETY(ffi): the caller supplies immutable, readable spans for the duration
+/// of this call. The first argument is fmt. A null input means file mode.
+export C unsafe fn agni_fmt_run(
+    argv: (const u8*)?,
+    argv_len: usize,
+    input: (const u8*)?,
+    input_len: usize
+): i32 {
+    if (argv_len == 0 || argv_len > source_limit || input_len > source_limit) {
+        return 2;
+    }
+    if let p = argv {
+        /// SAFETY(raw-rw): the non-null spans are borrowed only by invoke,
+        /// synchronously, under the lifetime of the caller's storage.
+        unsafe {
+            let anchor: u8 = 0;
+            let packed = Slice.from_raw_parts(&anchor, p, argv_len);
+            if let q = input {
+                return invoke(packed, Slice.from_raw_parts(&anchor, q, input_len), true);
+            }
+            if (input_len == 0) {
+                return invoke(packed, slice::empty<u8>(), false);
+            }
+        }
+    }
+    return 2;
 }

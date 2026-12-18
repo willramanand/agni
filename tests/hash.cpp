@@ -231,9 +231,9 @@ int stream(const fs::path& scratch) {
 
 void set_secret_file(const fs::path& path) {
 #ifdef _WIN32
-    require(_putenv_s("CRUX_INTERNAL_CACHE_SECRET_FILE", path.string().c_str()) == 0, "putenv");
+    require(_putenv_s("AGNI_INTERNAL_CACHE_SECRET_FILE", path.string().c_str()) == 0, "putenv");
 #else
-    require(::setenv("CRUX_INTERNAL_CACHE_SECRET_FILE", path.c_str(), 1) == 0, "setenv");
+    require(::setenv("AGNI_INTERNAL_CACHE_SECRET_FILE", path.c_str(), 1) == 0, "setenv");
 #endif
 }
 
@@ -2028,7 +2028,7 @@ int jobserver_hold(const fs::path& path) {
 }
 
 int jobserver_dynamic(const fs::path& sig_dir) {
-    // Runs under CRUX_INTERNAL_JOBSERVER_DIR=<dyn_dir> and CRUX_MAX_GLOBAL_JOBS=3 while a sibling
+    // Runs under AGNI_INTERNAL_JOBSERVER_DIR=<dyn_dir> and CRUX_MAX_GLOBAL_JOBS=3 while a sibling
     // process (`jobserver-hold`) holds all 3 slots. Task 0 sleeps 80 ms while slots are held,
     // snapshots `tids_before_release` *before* creating `sig_dir/snapped`, and then waits for
     // `sig_dir/release` (written only after `jobserver-hold` exits). While slots are held, only
@@ -2635,6 +2635,20 @@ int stdlib_cache_tests(const fs::path& scratch) {
             const auto ddmask = partition_dev_deps_windows({dup_data_exe}, dc);
             require(ddmask.size() == dc.size() && !ddmask[2] && !ddmask[3] && !ddmask.back(),
                     "dev-deps: duplicate EXE+DLL data symbol must kick cand & dependents to EXE");
+        }
+
+        // Verify the same checks used after staging a dev runtime and on an in-place copy.
+        {
+            const auto staged = scratch / "runtime-copy.tmp";
+            const FileDigest expected{product_digest(secret, "runtime-dll"), 11};
+            write_bytes(staged, "runtime-dll");
+            require(matches_dev_runtime(secret, staged, expected), "dev-deps: matching copy");
+            require(!matches_dev_runtime(secret, staged, FileDigest{expected.digest, 12}),
+                    "dev-deps: wrong size");
+            write_bytes(staged, "runtime-bad");
+            require(!matches_dev_runtime(secret, staged, expected), "dev-deps: wrong contents");
+            fs::remove(staged);
+            require(!matches_dev_runtime(secret, staged, expected), "dev-deps: missing copy");
         }
 
         // 4c. Authenticated dev-deps-sidecar round-trip and tamper/path-traversal rejection.
@@ -3330,7 +3344,7 @@ int daemon_tests(const fs::path& scratch) {
 
         const auto req_merged = build_daemon_compile_req(
             {"cruxc", "build", "main.agni", "--daemon", "-o", "app.exe"},
-            {{"CRUX_INTERNAL_NOOP_CHECKED", "miss"}, {"AGNI_COLOR", "never"}, {"AGNI_DAEMON", "1"}},
+            {{"AGNI_INTERNAL_NOOP_CHECKED", "miss"}, {"AGNI_COLOR", "never"}, {"AGNI_DAEMON", "1"}},
             true);
         require(!req_merged.stdin_tty && !req_merged.stdout_tty && !req_merged.stderr_tty,
                 "daemon-p6b: capture_stdio must clear tty flags");
@@ -3339,7 +3353,7 @@ int daemon_tests(const fs::path& scratch) {
                 "daemon-p6b: --daemon must be stripped from request argv");
         bool saw_noop = false, saw_color = false, saw_daemon = false;
         for (const auto& [ek, ev] : req_merged.env) {
-            if (ek == "CRUX_INTERNAL_NOOP_CHECKED" && ev == "miss") {
+            if (ek == "AGNI_INTERNAL_NOOP_CHECKED" && ev == "miss") {
                 saw_noop = true;
             }
             if (ek == "AGNI_COLOR" && ev == "never") {

@@ -183,15 +183,15 @@ std::string Timings::driver_origin(std::chrono::steady_clock::time_point start) 
 }
 
 void Timings::adopt_driver_origin() {
-    const auto value = environment_value("CRUX_INTERNAL_TIMINGS_ORIGIN");
+    const auto value = environment_value("AGNI_INTERNAL_TIMINGS_ORIGIN");
     if (!value) {
         return;
     }
     // The origin is for this cruxc only: drop it so linkers / tools it spawns never inherit it.
 #ifdef _WIN32
-    _putenv_s("CRUX_INTERNAL_TIMINGS_ORIGIN", ""); // an empty value removes it
+    _putenv_s("AGNI_INTERNAL_TIMINGS_ORIGIN", ""); // an empty value removes it
 #else
-    ::unsetenv("CRUX_INTERNAL_TIMINGS_ORIGIN");
+    ::unsetenv("AGNI_INTERNAL_TIMINGS_ORIGIN");
 #endif
     // steady_clock is one system-wide monotonic clock on both hosts (QPC, CLOCK_MONOTONIC), so a
     // parent's reading is comparable here. Malformed or future values are ignored.
@@ -242,7 +242,7 @@ bool llvm_library_mapped() {
 NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id) {
     NoopToolchain result;
     result.build_id = build_id;
-    const auto missing = environment_value("CRUX_INTERNAL_MISSING_TOOL");
+    const auto missing = environment_value("AGNI_INTERNAL_MISSING_TOOL");
     // Code generation runs in process (fast-builds P1b 11a): the configured LLVM library is the
     // code generator. Its path, size and mtime identify it without loading it (a cache hit never
     // maps LLVM, D19), so the key names the configured version, not LLVMGetVersion; a loaded
@@ -297,7 +297,7 @@ std::string NoopToolchain::identity() const {
 }
 
 std::string o1_pipeline_override() {
-    return environment_value("CRUX_INTERNAL_O1_PIPELINE").value_or("");
+    return environment_value("AGNI_INTERNAL_O1_PIPELINE").value_or("");
 }
 
 bool o1_pipeline_valid(std::string_view recipe) {
@@ -380,10 +380,10 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
                                     output.empty() ? fs::current_path().string() : std::string(),
                                     fs::absolute(request.cache_root).lexically_normal().string()};
     for (const auto* name :
-         {"CRUX_INTERNAL_SOURCE_LIMIT", "CRUX_INTERNAL_METADATA_LIMIT", "CRUX_INTERNAL_EMBED_LIMIT",
-          "CRUX_INTERNAL_LINK_RSP_THRESHOLD", "CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT",
+         {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
+          "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
           // The frontend stack (stack.hpp): a smaller one may fail a build that passed.
-          "CRUX_INTERNAL_STACK_SIZE", "CRUX_INTERNAL_STACK_THREAD"}) {
+          "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD"}) {
         fields.push_back(environment_value(name).value_or("\x01unset"));
     }
     if (!request.sanitize.empty()) {
@@ -396,7 +396,7 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
     }
     // D-C37: the test-only vendored metadata / root overrides change the link; appended only
     // when set, so manifests written without them stay valid.
-    for (const char* name : {"CRUX_INTERNAL_VENDOR_LINKS", "CRUX_INTERNAL_VENDOR_ROOT"}) {
+    for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
         if (const auto value = environment_value(name); value && !value->empty()) {
             fields.push_back(std::string(name) + "=" + *value);
         }
@@ -636,8 +636,8 @@ bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
         no_incremental || incremental_disabled_by_environment() || verify_incremental) {
         return false;
     }
-    if (environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1") ||
-        environment_value("CRUX_INTERNAL_DISABLE_DEV_SHARED_DEPS") ==
+    if (environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1") ||
+        environment_value("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS") ==
             std::optional<std::string>("1")) {
         return false;
     }
@@ -802,19 +802,19 @@ bool noop_allowed(const NoopRequest& request) {
     // Fault-injected builds never use the store (D41), nor this; neither does a build that
     // will fail for a missing LLVM / linker (reported by the slow path), nor one whose compiler
     // cannot be identified. Instance recheck is default-on inside partition() via `.iver` verdict
-    // cache; explicit `CRUX_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
+    // cache; explicit `AGNI_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
     // and disables whole-build noop hits.
-    const auto recheck = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
-    return !environment_value("CRUX_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
-           !environment_value("CRUX_INTERNAL_IR_FAULT_CGU") &&
-           !environment_value("CRUX_INTERNAL_CACHE_FAULT") &&
+    const auto recheck = environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
+    return !environment_value("AGNI_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
+           !environment_value("AGNI_INTERNAL_IR_FAULT_CGU") &&
+           !environment_value("AGNI_INTERNAL_CACHE_FAULT") &&
            !incremental_disabled_by_environment() && !request.toolchain.llvm_missing &&
            !request.toolchain.linker_missing && !request.toolchain.compiler.empty();
 }
 
 namespace {
 uint64_t input_file_size_limit(std::string_view path) {
-    if (path.ends_with(".agni") || path.ends_with(".cx") ||
+    if (path.ends_with(".agni") ||
         path.ends_with(".THIRD_PARTY_NOTICES.txt")) {
         return source_size_limit();
     }
@@ -869,7 +869,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        require_no_links({}, fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni") / "build",
+        require_no_links({}, fs::path(".agni") / "build",
                          "build output directory");
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
@@ -1008,7 +1008,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // are the ones this manifest vouches for.
     FileLock output_lock(recorded_output.parent_path() /
                          ("." + recorded_output.filename().string() +
-                          (invoked_as_legacy_crux() ? ".crux-lock" : ".agni-lock")));
+                          (".agni-lock")));
     const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
     if (!executable || !digest_equal(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());

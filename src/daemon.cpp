@@ -1383,12 +1383,12 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
         verify && !verify->empty() && *verify != "0") {
         return true;
     }
-    // Bypass whenever any CRUX_INTERNAL_* / AGNI_INTERNAL_* env var is set EXCEPT an explicit
+    // Bypass whenever any AGNI_INTERNAL_* env var is set EXCEPT an explicit
     // safe allowlist so `static const` latched fault/limit hooks can never poison the daemon.
     auto is_safe_internal_var = [](std::string_view key) {
-        return ascii_iequals(key, "CRUX_INTERNAL_VENDOR_ROOT") ||
-               ascii_iequals(key, "CRUX_INTERNAL_NOOP_CHECKED") ||
-               ascii_iequals(key, "CRUX_INTERNAL_TIMINGS_ORIGIN");
+        return ascii_iequals(key, "AGNI_INTERNAL_VENDOR_ROOT") ||
+               ascii_iequals(key, "AGNI_INTERNAL_NOOP_CHECKED") ||
+               ascii_iequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN");
     };
     bool has_unsafe_internal = false;
 #ifdef _WIN32
@@ -1405,8 +1405,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
                 continue;
             }
             const std::string key = utf16_to_utf8(entry.substr(0, eq));
-            if ((ascii_istarts_with(key, "CRUX_INTERNAL_") ||
-                 ascii_istarts_with(key, "AGNI_INTERNAL_")) &&
+            if (ascii_istarts_with(key, "AGNI_INTERNAL_") &&
                 !is_safe_internal_var(key)) {
                 const std::wstring_view val = entry.substr(eq + 1);
                 if (!val.empty()) {
@@ -1426,8 +1425,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
                 continue;
             }
             const std::string_view key = entry.substr(0, eq);
-            if ((ascii_istarts_with(key, "CRUX_INTERNAL_") ||
-                 ascii_istarts_with(key, "AGNI_INTERNAL_")) &&
+            if (ascii_istarts_with(key, "AGNI_INTERNAL_") &&
                 !is_safe_internal_var(key)) {
                 if (eq + 1 < entry.size()) {
                     has_unsafe_internal = true;
@@ -1472,17 +1470,14 @@ bool is_daemon_forwarded_env_key(std::string_view key) {
     if (key.empty()) {
         return false;
     }
-    if (ascii_istarts_with(key, "AGNI_") || ascii_istarts_with(key, "CRUX_")) {
+    if (ascii_istarts_with(key, "AGNI_")) {
         // Never forward daemon transport/toggle vars that could recurse or confuse endpoint state.
-        if (ascii_iequals(key, "AGNI_DAEMON") || ascii_iequals(key, "CRUX_DAEMON") ||
-            ascii_iequals(key, "AGNI_DAEMON_ID") || ascii_iequals(key, "CRUX_DAEMON_ID") ||
-            ascii_iequals(key, "AGNI_DAEMON_SOCKET") || ascii_iequals(key, "CRUX_DAEMON_SOCKET") ||
+        if (ascii_iequals(key, "AGNI_DAEMON") ||
+            ascii_iequals(key, "AGNI_DAEMON_ID") ||
+            ascii_iequals(key, "AGNI_DAEMON_SOCKET") ||
             ascii_iequals(key, "AGNI_DAEMON_IDLE_SECS") ||
-            ascii_iequals(key, "CRUX_DAEMON_IDLE_SECS") ||
             ascii_iequals(key, "AGNI_DAEMON_MAX_RSS_MIB") ||
-            ascii_iequals(key, "CRUX_DAEMON_MAX_RSS_MIB") ||
-            ascii_iequals(key, "AGNI_DAEMON_MAX_WORKERS") ||
-            ascii_iequals(key, "CRUX_DAEMON_MAX_WORKERS")) {
+            ascii_iequals(key, "AGNI_DAEMON_MAX_WORKERS")) {
             return false;
         }
         return true;
@@ -2074,7 +2069,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
         daemon_endpoint_address(options.build_id, options.compiler_exe, options.pool_slot);
     if (endpoint_addr.empty()) {
         std::fprintf(stderr, "%s: daemon: cannot determine local IPC endpoint\n",
-                     std::string(invoked_brand_compiler()).c_str());
+                     std::string(tool_name).c_str());
         return 1;
     }
 
@@ -2221,11 +2216,11 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
                     cresp = handler(item.req);
                 } catch (const std::exception& ex) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes = std::string(invoked_brand_compiler()) +
+                    cresp.stderr_bytes = std::string(tool_name) +
                                          ": daemon internal error: " + ex.what() + "\n";
                 } catch (...) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes = std::string(invoked_brand_compiler()) +
+                    cresp.stderr_bytes = std::string(tool_name) +
                                          ": daemon internal error: unknown exception\n";
                 }
                 try {
@@ -2299,7 +2294,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!build_owner_only_sd(sd)) {
         std::fprintf(stderr, "%s: daemon: failed to build owner-only security descriptor\n",
-                     std::string(invoked_brand_compiler()).c_str());
+                     std::string(tool_name).c_str());
         return 1;
     }
     struct SdGuard {
@@ -2335,7 +2330,7 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
             return 0;
         }
         std::fprintf(stderr, "%s: daemon: CreateNamedPipeW failed (error %lu)\n",
-                     std::string(invoked_brand_compiler()).c_str(),
+                     std::string(tool_name).c_str(),
                      static_cast<unsigned long>(err));
         return 1;
     }
@@ -2539,14 +2534,14 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     const fs::path sock_path(endpoint_addr);
     if (!ensure_secure_socket_dir(sock_path.parent_path())) {
         std::fprintf(stderr, "%s: daemon: cannot secure socket directory %s\n",
-                     std::string(invoked_brand_compiler()).c_str(),
+                     std::string(tool_name).c_str(),
                      sock_path.parent_path().c_str());
         return 1;
     }
     struct sockaddr_un addr{};
     if (endpoint_addr.size() >= sizeof(addr.sun_path)) {
         std::fprintf(stderr, "%s: daemon: socket path exceeds sun_path limit\n",
-                     std::string(invoked_brand_compiler()).c_str());
+                     std::string(tool_name).c_str());
         return 1;
     }
 

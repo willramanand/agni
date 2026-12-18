@@ -17,7 +17,7 @@ constexpr size_t frontend_stack_size = size_t{256} * 1024 * 1024;
 // and the fuzz harnesses.
 constexpr size_t main_thread_stack_size = size_t{8} * 1024 * 1024;
 // Runs `body` on a new thread with a frontend_stack_size stack (lowered by the test-only
-// CRUX_INTERNAL_STACK_SIZE, decimal bytes, which can never raise it) and returns its result.
+// AGNI_INTERNAL_STACK_SIZE, decimal bytes, which can never raise it) and returns its result.
 // An exception escaping `body` is rethrown on the calling thread. If the thread cannot be
 // started, `body` runs on the calling thread under its own budget (below), so the depth guards
 // shrink instead of the invocation failing.
@@ -25,7 +25,7 @@ int run_on_frontend_stack(const std::function<int()>& body);
 // Starts up to `count` threads from the persistent frontend deep-stack pool (frontend_stack_size
 // reservation and budget), runs body(i) on the i-th (i = 0 .. started - 1), waits for all to
 // complete and returns how many started. Starting stops at the first thread that cannot be started
-// (0: none, the caller runs the work itself); CRUX_INTERNAL_STACK_THREAD=fail makes every start
+// (0: none, the caller runs the work itself); AGNI_INTERNAL_STACK_THREAD=fail makes every start
 // fail. After completion, the lowest started index's escaped exception (if any) is rethrown on
 // the calling thread.
 size_t run_on_frontend_threads(size_t count, const std::function<void(size_t)>& body);

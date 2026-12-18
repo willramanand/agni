@@ -19,21 +19,12 @@ from work_dir import work_dir
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'scripts')) # vendor_c (llvm-nm, dumpbin)
 
 TOOL=Path(sys.argv[1]).resolve()
-COMPILER=Path(sys.argv[2]).resolve()
-WORK=work_dir(sys.argv[3])
-sys.argv[1:]=sys.argv[4:]
-# Legacy CLI fixtures override CRUX_HOME for each simulated machine. An inherited
-# AGNI_HOME takes precedence over those overrides, mixing independent checkouts.
-os.environ.pop('AGNI_HOME', None)
-os.environ['CRUX_HOME'] = str(WORK / 'project-home')
-# Phase 3A: isolate project tests from the user's real global stdlib cache unless explicitly configured.
-if 'AGNI_STD_CACHE' not in os.environ and 'CRUX_STD_CACHE' not in os.environ:
-    os.environ['AGNI_STD_CACHE'] = 'off'
-# Phase 4A: keep resident daemon off by default in tests unless explicitly enabled.
-if 'AGNI_DAEMON' not in os.environ and 'CRUX_DAEMON' not in os.environ:
-    os.environ['AGNI_DAEMON'] = 'off'
-# The interim name before Crux (docs/history.md#crux_rename_update); spelled in pieces so the rename
-# script never rewrites it.
+WORK=work_dir(sys.argv[2])
+sys.argv[1:]=sys.argv[3:]
+# Keep each simulated project home private, even if the caller has configured one.
+os.environ['AGNI_HOME'] = str(WORK / 'project-home')
+os.environ.setdefault('AGNI_STD_CACHE', 'off')
+os.environ.setdefault('AGNI_DAEMON', 'off')
 # D152: the TSan build runs every compile several times slower; wall-clock timeouts scale with it.
 SLOW=float(os.environ.get('CRUX_SANITIZER_CPU_FACTOR','1'))
 if SLOW<1:
@@ -61,7 +52,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(run.returncode,expected,run.stdout+run.stderr)
         data=json.loads(run.stdout)
         self.assertEqual(data['schema_version'],'2.0' if args[0]=='capabilities' and expected==0 else '1.0')
-        self.assertEqual(data['component'],'crux')
+        self.assertEqual(data['component'],'agni')
         if expected==0 and data.get('compiler_report_json'):
             compiler=json.loads(data['compiler_report_json'])
             self.assertEqual(compiler['schema_version'],'1.1') # D267: `partial` check value
@@ -71,19 +62,14 @@ class ProjectTests(unittest.TestCase):
     def new(self,name,library=False):
         path=self.root/name
         self.invoke('new',path,*(['--lib'] if library else []))
-        old_entry = path / ('src/lib.cx' if library else 'src/main.cx')
-        new_entry = path / ('src/lib.agni' if library else 'src/main.agni')
-        if old_entry.is_file() and not new_entry.exists():
-            old_entry.rename(new_entry)
-        manifest = path / 'crux.toml'
-        if manifest.is_file():
-            text = manifest.read_text(encoding='utf-8')
-            old_rel = 'src/lib.cx' if library else 'src/main.cx'
-            new_rel = 'src/lib.agni' if library else 'src/main.agni'
-            if old_rel in text:
-                manifest.write_text(text.replace(old_rel, new_rel), encoding='utf-8')
-                if (path / 'crux.lock').is_file():
-                    self.invoke('fetch', '--manifest-path', manifest, '--offline')
+        entry = 'src/lib.agni' if library else 'src/main.agni'
+        manifest = tomllib.loads((path / 'agni.toml').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['package']['entry'], entry)
+        self.assertTrue((path / entry).is_file())
+        self.assertTrue((path / 'agni.lock').is_file())
+        self.assertFalse((path / entry).with_suffix('.cx').exists())
+        for retired in ('crux.toml', 'crux.lock', '.crux'):
+            self.assertFalse((path / retired).exists(), retired)
         return path
 
     def snapshot(self,root):
@@ -92,27 +78,27 @@ class ProjectTests(unittest.TestCase):
     def test_local_dependencies_offline_locked(self):
         app=self.new('vortex-packer')
         library=self.new('vortex-common',True)
-        self.invoke('add','vortex_common','--path',library,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','vortex_common','--path',library,'--manifest-path',app/'agni.toml','--offline')
         (app/'src/main.agni').write_text('module main; import vortex_common; fn main():i32{if(vortex_common::value()==42){return 0;}return 1;}')
-        locked=(app/'crux.lock').read_bytes()
+        locked=(app/'agni.lock').read_bytes()
         for mode in ([],['--release']):
-            built=self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',*mode)
+            built=self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',*mode)
             self.assertEqual(len(built['packages']),2)
             self.assertIn('execution',[phase['name'] for phase in built['phases']])
             self.assertFalse(built['program_output_truncated'])
         # P1c 14b: objects live in the shared store, named by CGU key; an edit adds a new key.
-        objects=lambda: {str(p):p.stat().st_mtime_ns for p in (app/'.crux/compiler/objects').glob('*.o')}
+        objects=lambda: {str(p):p.stat().st_mtime_ns for p in (app/'.agni/compiler/objects').glob('*.o')}
         initial_objects=objects()
         # Two modules: one CGU per module in both builds (release: D-P2.30 per-module CGUs).
         self.assertEqual(len(initial_objects),4)
-        noop=self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked')
+        noop=self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked')
         self.assertTrue(noop['phases'][0]['cache_hit'])
         self.assertEqual(objects(),initial_objects,'no-op must reuse compiler objects')
         (library/'src/lib.agni').write_text('module lib; pub fn value():i32{return 6*7;}')
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked')
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked')
         self.assertNotEqual(objects(),initial_objects,'dependency body edit must invalidate its build')
-        self.assertEqual((app/'crux.lock').read_bytes(),locked)
-        self.assertTrue(list((app/'.crux/compiler/cache').glob('*/metadata.json')))
+        self.assertEqual((app/'agni.lock').read_bytes(),locked)
+        self.assertTrue(list((app/'.agni/compiler/cache').glob('*/metadata.json')))
         self.assertNotIn(str(self.root).replace('\\','/'),locked.decode())
 
     def test_private_type_argument_layout_edit_rebuilds_its_instances(self):
@@ -133,7 +119,7 @@ class ProjectTests(unittest.TestCase):
                 '        i += 1;\n    }\n    return caches.len() as i32;\n}\n')
         timings=self.root/'layout-timings.json'
         def run():
-            self.invoke('run','--manifest-path',app/'crux.toml','--offline','--timings',timings)
+            self.invoke('run','--manifest-path',app/'agni.toml','--offline','--timings',timings)
             return json.loads(timings.read_text())['counters']
         write('','')
         run()
@@ -155,8 +141,8 @@ class ProjectTests(unittest.TestCase):
         timings=self.root/'body-timings.json'
         def build(value):
             engine.write_text(f'module engine;\npub fn value(): i32 {{\n    return {value};\n}}\n')
-            self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release','--timings',timings)
-            exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'body-app'))
+            self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release','--timings',timings)
+            exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'body-app'))
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode
         self.assertEqual(build(3),0)
         self.assertEqual(build(4),1)
@@ -168,7 +154,7 @@ class ProjectTests(unittest.TestCase):
         # the edited unit); each level (0, 1, 2) keeps its own objects (back to 1 after 0/2 rebuilds
         # nothing); bad values are PKG0001.
         app=self.new('opt-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[profile.dev]\nopt-level = 1\n')
         (app/'src/main.agni').write_text('module main;\nimport engine;\n'
             'fn main(): i32 {\n    return engine::value() - 3;\n}\n')
@@ -177,7 +163,7 @@ class ProjectTests(unittest.TestCase):
         def build(value,*flags):
             engine.write_text(f'module engine;\npub fn value(): i32 {{\n    return {value};\n}}\n')
             self.invoke('build','--manifest-path',manifest,'--offline','--debug=none','--timings',timings,*flags)
-            exe=next((app/'.crux/build/dev').glob('*.exe' if os.name=='nt' else 'opt-app'))
+            exe=next((app/'.agni/build/dev').glob('*.exe' if os.name=='nt' else 'opt-app'))
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode, json.loads(timings.read_text())['counters']
         self.assertEqual(build(3)[0],0)
         code,counters=build(4)
@@ -194,7 +180,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(counters['cgus_built'],0,counters) # the O1 objects are still cached
         bad=self.invoke('build','--manifest-path',manifest,'--offline','--opt-level=4',expected=1)
         self.assertEqual(bad['diagnostics'][0]['code'],'PKG0001')
-        # P2 a7 (crux.toml = untrusted input): every non-level value is the one PKG0001, the
+        # P2 a7 (agni.toml = untrusted input): every non-level value is the one PKG0001, the
         # value never echoed; the int64 edges and a float too. `--opt-level=` forms likewise.
         written='opt-level = 1'
         for value in ('"1"','4','-1','9223372036854775807','-9223372036854775808','1.0','true','[1]'):
@@ -216,7 +202,7 @@ class ProjectTests(unittest.TestCase):
         # thinlto-cache isolated from non-LTO builds, survive one-body rebuilds, warn when using
         # the `"thin"` alias in human mode, and reject invalid values with PKG0001.
         app=self.new('lto-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[profile.release]\nlto = "full"\n')
         pad='    // '+('x'*100)+'\n'
         helper=app/'src/helper.agni'
@@ -226,15 +212,15 @@ class ProjectTests(unittest.TestCase):
         def build(offset,*flags):
             main.write_text(f'module main;\nimport helper;\nfn main(): i32 {{\n    return helper::compute(40) - {offset};\n}}\n')
             self.invoke('build','--manifest-path',manifest,'--offline','--release','--timings',timings,*flags)
-            exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'lto-app'))
+            exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'lto-app'))
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode, json.loads(timings.read_text())['counters']
         code,counters=build(42)
         self.assertEqual(code,0)
         self.assertEqual(counters['cgus_built'],2,counters)
-        lto_caches=list((app/'.crux/compiler/cache').glob('*/thinlto-cache'))
+        lto_caches=list((app/'.agni/compiler/cache').glob('*/thinlto-cache'))
         self.assertEqual(len(lto_caches),1,lto_caches)
         # Alias `--lto=thin` shares the `full` LTO cache slot (no rebuild) and warns in human mode,
-        # while `crux check --release` with `lto = "thin"` stays silent.
+        # while `agni check --release` with `lto = "thin"` stays silent.
         alias_run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline',
                                   '--release','--lto=thin'],
                                  capture_output=True,text=True,timeout=60*SLOW)
@@ -261,8 +247,8 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(code,1)
         self.assertEqual(counters['cgus_built'],1,counters)
         self.assertEqual(counters['cgus_reused'],1,counters)
-        self.assertEqual(list((app/'.crux/compiler/cache').glob('*/thinlto-cache')),lto_caches)
-        # `crux check --release` works with `[profile.release] lto = "full"`, while CLI `--lto=full` on check fails.
+        self.assertEqual(list((app/'.agni/compiler/cache').glob('*/thinlto-cache')),lto_caches)
+        # `agni check --release` works with `[profile.release] lto = "full"`, while CLI `--lto=full` on check fails.
         self.invoke('check','--manifest-path',manifest,'--offline','--release')
         bad_check=self.invoke('check','--manifest-path',manifest,'--offline','--lto=full',expected=1)
         self.assertEqual([d['code'] for d in bad_check['diagnostics']],['PKG0001'],bad_check)
@@ -292,8 +278,8 @@ class ProjectTests(unittest.TestCase):
         leaf=app/'src/leaf.agni'
         def build(value):
             leaf.write_text(f'module leaf;\npub fn value(): i32 {{\n    return {value};\n}}\n')
-            self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release')
-            exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'chain-app'))
+            self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release')
+            exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'chain-app'))
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode
         self.assertEqual(build(3),0)
         self.assertEqual(build(4),1)
@@ -307,14 +293,14 @@ class ProjectTests(unittest.TestCase):
         app=self.new('xapp')
         pa=self.new('pa',True)
         (pa/'src/lib.agni').write_text('module lib;\n'+pa_source)
-        self.invoke('add','pa','--path',pa,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','pa','--path',pa,'--manifest-path',app/'agni.toml','--offline')
         (app/'src/main.agni').write_text('module main;\nimport pa;\nimport std::hash::SipHash13;\n'
             'import std::collection::ArrayList;\nimport std::hint;\n'+
             f'@codegen::noinline fn probe({probe_params}): u64 {{\n{probe_body}}}\n'
             'fn main(): i32 {\n    var buf = ArrayList<u8>.new();\n    var k: u8 = 0;\n'
             '    while (k < 64) {\n        buf.push(k);\n        k += 1;\n    }\n'
             f'    if (probe(hint::black_box({probe_args})) == 0) {{\n        return 1;\n    }}\n    return 0;\n}}\n')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release')
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release')
         return self.undefined_beside(app,'main$probe')
 
     def undefined_beside(self,app,defined):
@@ -323,7 +309,7 @@ class ProjectTests(unittest.TestCase):
         import vendor_c
         nm=str(vendor_c.find_tool(None,['llvm-nm']))
         undefined=None
-        for obj in sorted((app/'.crux/compiler/objects').glob('*.o')):
+        for obj in sorted((app/'.agni/compiler/objects').glob('*.o')):
             listed=subprocess.run([nm,str(obj)],capture_output=True,text=True,timeout=60*SLOW).stdout
             rows=[line.split() for line in listed.splitlines()]
             if any(len(row)==3 and row[1] in 'Tt' and row[2].endswith(defined) for row in rows):
@@ -337,7 +323,7 @@ class ProjectTests(unittest.TestCase):
         import vendor_c
         nm=str(vendor_c.find_tool(None,['llvm-nm']))
         count=0
-        for obj in sorted((app/'.crux/compiler/objects').glob('*.o')):
+        for obj in sorted((app/'.agni/compiler/objects').glob('*.o')):
             listed=subprocess.run([nm,str(obj)],capture_output=True,text=True,timeout=60*SLOW).stdout
             count+=any(row[1:]==[t,symbol] for row in (line.split() for line in listed.splitlines())
                        for t in 'Tt')
@@ -425,7 +411,7 @@ class ProjectTests(unittest.TestCase):
         self.assertLessEqual(len(pick),192)
         undefined=self.xpkg_inline_undefined(pick,'    return pa::pick(seed as usize);\n')
         self.assertEqual([s for s in undefined if s.endswith('$pick')],[],undefined)
-        exe=next((self.root/'xapp/.crux/build/release').glob('*.exe' if os.name=='nt' else 'xapp'))
+        exe=next((self.root/'xapp/.agni/build/release').glob('*.exe' if os.name=='nt' else 'xapp'))
         run=subprocess.run([str(exe)],capture_output=True,text=True,timeout=30*SLOW)
         self.assertNotEqual(run.returncode,0)
         lines=('module lib;\n'+pick).splitlines()
@@ -442,7 +428,7 @@ class ProjectTests(unittest.TestCase):
         # copy is shown to happen (no `U`).
         app=self.new('xptr')
         pa=self.new('pa',True)
-        self.invoke('add','pa','--path',pa,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','pa','--path',pa,'--manifest-path',app/'agni.toml','--offline')
         address=lambda target,sig: (f'    let p: fn({sig}): u64 = {target};\n'
             '    unsafe {\n        return memory::transmute<usize>(p);\n    }\n')
         # Over the 96 B tiny exemption, under the 192 B copy threshold; bumps the dep's static.
@@ -472,10 +458,10 @@ class ProjectTests(unittest.TestCase):
         (app/'src/other.agni').write_text(copier('other'))
         (app/'src/third.agni').write_text('module third;\nimport pa;\n'
             '@codegen::noinline pub fn call_mid(x: u64): u64 {\n    return pa::mid_mix(x, x + 1);\n}\n')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release')
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release')
         undefined=self.undefined_beside(app,'third$call_mid')
         self.assertEqual([s for s in undefined if s.endswith('$mid_mix')],[],undefined)
-        exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'xptr'))
+        exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'xptr'))
         self.assertEqual(subprocess.run([str(exe)],timeout=30*SLOW).returncode,0)
 
     def test_xpkg_inline_copied_closure_keeps_its_once_thunk_apart(self):
@@ -485,21 +471,21 @@ class ProjectTests(unittest.TestCase):
         # hello_crux: "Referring to an instruction in another function!" or an access violation).
         app=self.new('xthunk')
         pa=self.new('pa',True)
-        self.invoke('add','pa','--path',pa,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','pa','--path',pa,'--manifest-path',app/'agni.toml','--offline')
         (pa/'src/lib.agni').write_text('module lib;\nimport std::thread;\n'
             'pub fn bump(x: u8): u8 {\n'
             '    let h = thread::start(fn [move x](): u8 {\n        return x + 1;\n    });\n'
             '    return (move h).join();\n}\n')
         (app/'src/main.agni').write_text('module main;\nimport pa;\n'
             'fn main(): i32 {\n    return pa::bump(41) as i32 - 42;\n}\n')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release')
-        exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'xthunk'))
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release')
+        exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'xthunk'))
         self.assertEqual(subprocess.run([str(exe)],timeout=30*SLOW).returncode,0)
 
     def test_release_copied_vtable_slot_agrees_across_sinks(self):
         # G0.3 A3 (C5): main copies shapes' small Sq.area (`.copy` symbol) and fills Area's
         # vtable slot with it. The text sink named the slot by registry name (undeclared `@X`)
-        # while the LLVM sink used the symbol: CRUX_INTERNAL_SINK_CHECK=1 failed E9000 "IR
+        # while the LLVM sink used the symbol: AGNI_INTERNAL_SINK_CHECK=1 failed E9000 "IR
         # sinks disagree".
         app=self.new('xvt')
         (app/'src/shapes.agni').write_text('module shapes;\n'
@@ -510,9 +496,9 @@ class ProjectTests(unittest.TestCase):
             '@codegen::noinline fn total(a: &Area): i32 {\n    return a.area();\n}\n'
             'fn main(): i32 {\n    let s = Sq { side: 3 };\n'
             '    return s.area() + total(&s) - 18;\n}\n')
-        env=dict(os.environ,CRUX_INTERNAL_SINK_CHECK='1')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release',env=env)
-        exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'xvt'))
+        env=dict(os.environ,AGNI_INTERNAL_SINK_CHECK='1')
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release',env=env)
+        exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'xvt'))
         self.assertEqual(subprocess.run([str(exe)],timeout=30*SLOW).returncode,0)
 
     def test_release_copy_keys_rebuild_exactly_the_copying_cgus(self):
@@ -530,8 +516,8 @@ class ProjectTests(unittest.TestCase):
         def build(small,big,hint='@codegen::noinline '):
             (app/'src/engine.agni').write_text(f'module engine;\npub fn small(): i32 {{\n    return {small};\n}}\n')
             (app/'src/heavy.agni').write_text(f'module heavy;\n{hint}pub fn big(): i32 {{\n    return {big};\n}}\n')
-            self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release','--timings',timings)
-            exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else 'copy-app'))
+            self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release','--timings',timings)
+            exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else 'copy-app'))
             built=json.loads(timings.read_text())['counters']['cgus_built']
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode,built
         self.assertEqual(build(1,2)[0],0)
@@ -542,7 +528,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(build(2,5,''),(4,0)) # nothing changed: every object reused
         # A forged copies file (unauthenticated) only misses: every CGU rebuilds, still correct;
         # the rewritten file then serves the next build (a comment edit rebuilds main only).
-        copies=list(app.glob('.crux/**/copies'))
+        copies=list(app.glob('.agni/**/copies'))
         self.assertEqual(len(copies),1,copies)
         copies[0].write_bytes(b'crux-cgu-copies 1\nmac '+b'0'*64+b'\nbase '+b'1'*64+b' 0\n')
         main=app/'src/main.agni'
@@ -555,7 +541,7 @@ class ProjectTests(unittest.TestCase):
         # P2 a4b (D-P2.32): --release takes module summaries too. copier's CGU copies the small
         # plain engine::small (so it stays checked in skipped engine), other's big body stays
         # lazy. Every edit goes to two copies of the project, one built with
-        # CRUX_INTERNAL_SUMMARIES=off: same exit, same cgus_built. Last, main starts copying
+        # AGNI_INTERNAL_SUMMARIES=off: same exit, same cgus_built. Last, main starts copying
         # engine::fresh, which engine's summary skipped: the build reruns without summaries and
         # still links the right body.
         apps={mode:self.new(f'sum-{mode}') for mode in ('off','on')}
@@ -570,9 +556,9 @@ class ProjectTests(unittest.TestCase):
         timings=self.root/'sum-timings.json'
         def build(mode):
             app=apps[mode]
-            env=dict(os.environ,CRUX_INTERNAL_SUMMARIES='off') if mode=='off' else None
-            self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release','--timings',timings,env=env)
-            exe=next((app/'.crux/build/release').glob('*.exe' if os.name=='nt' else f'sum-{mode}'))
+            env=dict(os.environ,AGNI_INTERNAL_SUMMARIES='off') if mode=='off' else None
+            self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release','--timings',timings,env=env)
+            exe=next((app/'.agni/build/release').glob('*.exe' if os.name=='nt' else f'sum-{mode}'))
             counters=json.loads(timings.read_text())['counters']
             return subprocess.run([str(exe)],timeout=30*SLOW).returncode,counters
         def step(small,fresh,call_fresh,comment=''):
@@ -603,7 +589,7 @@ class ProjectTests(unittest.TestCase):
 
     # RF2.c PK.1 (history.md#packages `## PK.1 Git dependencies`): git deps from a local file:// repository.
     def git(self,cwd,*args,env=None):
-        run=subprocess.run(['git','-c','user.name=crux','-c','user.email=crux@example.invalid',
+        run=subprocess.run(['git','-c','user.name=agni','-c','user.email=agni@example.invalid',
                             '-c','commit.gpgsign=false',*args],cwd=cwd,capture_output=True,text=True,env=env,timeout=60*SLOW)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr)
         return run.stdout.strip()
@@ -611,7 +597,7 @@ class ProjectTests(unittest.TestCase):
     def git_fixture(self,body='module lib; pub fn value():i32{return 42;}'):
         # No spaces in the repository path: a git URL is one token (valid_git_url).
         repo=Path(tempfile.mkdtemp(prefix='gitdep-',dir=WORK))
-        (repo/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'src').mkdir()
         (repo/'src/lib.agni').write_text(body)
         self.git(repo,'init','-q')
@@ -619,13 +605,13 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'commit','-q','-m','lib')
         rev=self.git(repo,'rev-parse','HEAD')
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
+        env=dict(os.environ,AGNI_HOME=str(home))
         app=self.new('app')
         (app/'src/main.agni').write_text('module main; import common; fn main():i32{if(common::value()==42){return 0;}return 1;}')
         return repo,repo.as_uri(),rev,home,env,app
 
     def set_dependency(self,app,table):
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ncommon = '+table+'\n')
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ncommon = '+table+'\n')
 
     def code(self,data):
         return data['diagnostics'][0]['code']
@@ -633,28 +619,28 @@ class ProjectTests(unittest.TestCase):
     def test_git_dependency_fetch_lock_offline(self):
         repo,url,rev,home,env,app=self.git_fixture()
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        built=self.invoke('run','--manifest-path',app/'crux.toml',env=env)
+        built=self.invoke('run','--manifest-path',app/'agni.toml',env=env)
         self.assertEqual(len(built['packages']),2)
-        lock=tomllib.loads((app/'crux.lock').read_text())
+        lock=tomllib.loads((app/'agni.lock').read_text())
         row=[r for r in lock['packages'] if r['name']=='common'][0]
         self.assertEqual((row['source'],row['git'],row['rev']),('git',url,rev))
         self.assertRegex(row['checksum'],'^[0-9a-f]{64}$')
         self.assertNotIn('path',row)
-        self.assertNotIn(str(home).replace('\\','/'),(app/'crux.lock').read_text())
+        self.assertNotIn(str(home).replace('\\','/'),(app/'agni.lock').read_text())
         checkouts=[d for d in (home/'git').iterdir()]
         self.assertEqual(len(checkouts),1,checkouts) # scratch removed, one tree
         self.assertFalse((checkouts[0]/'.git').exists())
         # Offline + locked after the first fetch: no network, same lock; the source repo can go.
-        locked=(app/'crux.lock').read_bytes()
+        locked=(app/'agni.lock').read_bytes()
         shutil.move(str(repo),str(repo)+'-gone')
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env)
-        self.invoke('check','--manifest-path',app/'crux.toml',env=env)
-        self.assertEqual((app/'crux.lock').read_bytes(),locked)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env)
+        self.invoke('check','--manifest-path',app/'agni.toml',env=env)
+        self.assertEqual((app/'agni.lock').read_bytes(),locked)
         # A cold cache: --offline refuses to fetch (PKG0002); check never fetches (PKG0007).
-        cold=dict(env,CRUX_HOME=str(Path(tempfile.mkdtemp(prefix='cold-',dir=WORK))))
-        self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'crux.toml','--offline',env=cold,expected=1)),'PKG0002')
-        self.assertEqual(self.code(self.invoke('check','--manifest-path',app/'crux.toml',env=cold,expected=1)),'PKG0007')
-        self.assertEqual(list(Path(cold['CRUX_HOME']).iterdir()),[])
+        cold=dict(env,AGNI_HOME=str(Path(tempfile.mkdtemp(prefix='cold-',dir=WORK))))
+        self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'agni.toml','--offline',env=cold,expected=1)),'PKG0002')
+        self.assertEqual(self.code(self.invoke('check','--manifest-path',app/'agni.toml',env=cold,expected=1)),'PKG0007')
+        self.assertEqual(list(Path(cold['AGNI_HOME']).iterdir()),[])
 
     def test_git_dependency_rejects_unpinned_and_foreign_sources(self):
         repo,url,rev,home,env,app=self.git_fixture()
@@ -677,24 +663,24 @@ class ProjectTests(unittest.TestCase):
         for name,table in bad.items():
             with self.subTest(name):
                 self.set_dependency(app,table)
-                self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)),'PKG0001')
+                self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)),'PKG0001')
         self.assertFalse((home/'git').exists(),'nothing fetched for a refused source')
         # A full hash that names no commit of the repository: fetch fails cleanly, no tree.
         self.set_dependency(app,f'{{ git = "{url}", rev = "{"0"*40}" }}')
-        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)),'PKG0002')
+        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)),'PKG0002')
         self.assertEqual(list((home/'git').iterdir()),[])
 
     def test_git_dependency_content_and_lock_tampering(self):
         repo,url,rev,home,env,app=self.git_fixture()
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        lock=(app/'crux.lock').read_text()
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        lock=(app/'agni.lock').read_text()
         checkout=next((home/'git').iterdir())
         # Cached content edited after the fetch: the locked checksum refuses it.
         source=checkout/'src/lib.agni'
         original=source.read_bytes()
         source.write_text('module lib; pub fn value():i32{return 7;}')
-        failed=self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env,expected=1)
+        failed=self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
         self.assertIn('checksum',failed['diagnostics'][0]['message'])
         source.write_bytes(original)
@@ -703,7 +689,7 @@ class ProjectTests(unittest.TestCase):
             os.symlink(str(app),str(checkout/'escape'),target_is_directory=True)
         except OSError:
             subprocess.run(['cmd','/c','mklink','/J',str(checkout/'escape'),str(app)],capture_output=True,check=True)
-        failed=self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=dict(env),expected=1)
+        failed=self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=dict(env),expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
         self.assertIn('link',failed['diagnostics'][0]['message'])
         os.rmdir(checkout/'escape') if os.path.isdir(checkout/'escape') and not os.path.islink(checkout/'escape') else os.unlink(checkout/'escape')
@@ -715,34 +701,34 @@ class ProjectTests(unittest.TestCase):
                           'path field':lock.replace("source = 'git'","source = 'git'\npath = '.'")}.items():
             with self.subTest(name):
                 self.assertNotEqual(text,lock)
-                (app/'crux.lock').write_text(text)
-                self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env,expected=1)),'PKG0007')
-        (app/'crux.lock').write_text(lock)
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
+                (app/'agni.lock').write_text(text)
+                self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env,expected=1)),'PKG0007')
+        (app/'agni.lock').write_text(lock)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
 
     def test_git_dependency_path_escape_and_no_hooks(self):
         repo,url,rev,home,env,app=self.git_fixture()
         # A fetched package's path dependency must stay inside its checkout.
-        (repo/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                       '[dependencies]\nsibling = { path = "../.." }\n')
         self.git(repo,'commit','-q','-am','escape')
         escape=self.git(repo,'rev-parse','HEAD')
         self.set_dependency(app,f'{{ git = "{url}", rev = "{escape}" }}')
-        failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         self.assertIn('escapes',failed['diagnostics'][0]['message'])
         # One level of nesting must not lift the limit: checkout/sub is held to the checkout root.
         (repo/'sub/src').mkdir(parents=True)
         (repo/'sub/src/lib.agni').write_text('module lib;')
-        (repo/'sub/crux.toml').write_text('[package]\nname = "sub"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'sub/agni.toml').write_text('[package]\nname = "sub"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                           '[dependencies]\nout = { path = "../../../.." }\n')
-        (repo/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                       '[dependencies]\nsub = { path = "sub" }\n')
         self.git(repo,'add','-A')
         self.git(repo,'commit','-q','-m','nested escape')
         nested=self.git(repo,'rev-parse','HEAD')
         self.set_dependency(app,f'{{ git = "{url}", rev = "{nested}" }}')
-        failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         self.assertIn('escapes',failed['diagnostics'][0]['message'])
         # No code runs at fetch: a user-level hooks directory (GIT_CONFIG_GLOBAL) is overridden.
@@ -758,13 +744,13 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(marker.exists(),'fixture hook must run under plain git')
         marker.unlink()
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=hooked)
-        self.assertFalse(marker.exists(),'a git hook ran during crux fetch')
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=hooked)
+        self.assertFalse(marker.exists(),'a git hook ran during agni fetch')
 
     def test_add_git_dependency(self):
         repo,url,rev,home,env,app=self.git_fixture()
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n')
-        manifest=app/'crux.toml'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n')
+        manifest=app/'agni.toml'
         # Refused before anything is written: a branch name, --git without --rev, both sources.
         for args,code in ((('--git',url,'--rev','main'),'PKG0001'),(('--git',url),'PKG0001'),
                           (('--git',url,'--rev',rev,'--path',repo),'PKG0001'),
@@ -775,21 +761,21 @@ class ProjectTests(unittest.TestCase):
         self.invoke('add','common','--git',url,'--rev',rev,'--manifest-path',manifest,env=env)
         deps=tomllib.loads(manifest.read_text())['dependencies']
         self.assertEqual(deps['common'],{'git':url,'rev':rev})
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual((row['source'],row['rev']),('git',rev))
         self.invoke('run','--manifest-path',manifest,'--locked','--offline',env=env)
         # The same source again is a no-op even under --locked; another rev is refused there.
-        before=(manifest.read_bytes(),(app/'crux.lock').read_bytes())
+        before=(manifest.read_bytes(),(app/'agni.lock').read_bytes())
         self.invoke('add','common','--git',url,'--rev',rev,'--manifest-path',manifest,'--locked',env=env)
         other='0'*40
         failed=self.invoke('add','common','--git',url,'--rev',other,'--manifest-path',manifest,'--locked',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
-        self.assertEqual((manifest.read_bytes(),(app/'crux.lock').read_bytes()),before)
+        self.assertEqual((manifest.read_bytes(),(app/'agni.lock').read_bytes()),before)
 
     def test_update_rewrites_lock_and_verifies_checksums(self):
         repo,url,rev,home,env,app=self.git_fixture()
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        manifest,lock=app/'crux.toml',app/'crux.lock'
+        manifest,lock=app/'agni.toml',app/'agni.lock'
         self.invoke('fetch','--manifest-path',manifest,env=env)
         pinned=lock.read_text()
         # Unchanged manifests: the fresh lock equals the one fetch wrote.
@@ -824,116 +810,116 @@ class ProjectTests(unittest.TestCase):
         app=self.new('app')
         self.new('common',True)
         (app/'src/main.agni').write_text('module main; import common; fn main():i32{if(common::value()==42){return 0;}return 1;}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ncommon = { path = "../common" }\n')
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ncommon = { path = "../common" }\n')
         for made in ('app','common'):
-            (self.root/made/'crux.lock').unlink(missing_ok=True) # crux new writes one
+            (self.root/made/'agni.lock').unlink(missing_ok=True) # agni new writes one
         head='[package]\nname = "top"\nversion = "0.1.0"\n\n' if package else ''
-        (self.root/'crux.toml').write_text(head+f'[workspace]\nmembers = {members}\n')
+        (self.root/'agni.toml').write_text(head+f'[workspace]\nmembers = {members}\n')
         if package:
             (self.root/'src').mkdir(exist_ok=True)
             (self.root/'src/main.agni').write_text('module main; fn main():i32{return 0;}')
         return app
 
     def test_workspace_shares_one_lock(self):
-        # D-B20: one crux.lock at the workspace root covers every member; a member command
+        # D-B20: one agni.lock at the workspace root covers every member; a member command
         # reads it (no member lock) and builds only what that member reaches.
         app=self.workspace()
-        fetched=self.invoke('fetch','--manifest-path',self.root/'crux.toml')
-        lock=tomllib.loads((self.root/'crux.lock').read_text())
+        fetched=self.invoke('fetch','--manifest-path',self.root/'agni.toml')
+        lock=tomllib.loads((self.root/'agni.lock').read_text())
         self.assertEqual(len(lock['members']),2)
         self.assertNotIn('root',lock)
         self.assertEqual(sorted(r['path'] for r in lock['packages']),['app','common'])
         self.assertEqual(len(fetched['packages']),2)
-        pinned=(self.root/'crux.lock').read_bytes()
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline')
-        common=self.invoke('check','--manifest-path',self.root/'common/crux.toml','--locked')
+        pinned=(self.root/'agni.lock').read_bytes()
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline')
+        common=self.invoke('check','--manifest-path',self.root/'common/agni.toml','--locked')
         self.assertEqual(len(common['packages']),1)
-        self.assertFalse((app/'crux.lock').exists())
-        self.assertFalse((self.root/'common/crux.lock').exists())
-        self.assertEqual((self.root/'crux.lock').read_bytes(),pinned)
+        self.assertFalse((app/'agni.lock').exists())
+        self.assertFalse((self.root/'common/agni.lock').exists())
+        self.assertEqual((self.root/'agni.lock').read_bytes(),pinned)
         # A virtual root only fetches; add in a member writes the workspace lock.
-        failed=self.invoke('build','--manifest-path',self.root/'crux.toml',expected=1)
+        failed=self.invoke('build','--manifest-path',self.root/'agni.toml',expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         self.new('extra',True)
-        self.invoke('add','extra','--path',self.root/'extra','--manifest-path',app/'crux.toml')
-        self.assertFalse((app/'crux.lock').exists())
-        self.assertIn('extra',(self.root/'crux.lock').read_text())
+        self.invoke('add','extra','--path',self.root/'extra','--manifest-path',app/'agni.toml')
+        self.assertFalse((app/'agni.lock').exists())
+        self.assertIn('extra',(self.root/'agni.lock').read_text())
         # A changed member list makes the lock stale: --locked refuses, fetch rewrites it.
-        (self.root/'crux.toml').write_text('[workspace]\nmembers = ["app", "common", "extra"]\n')
-        failed=self.invoke('fetch','--manifest-path',self.root/'crux.toml','--locked',expected=1)
+        (self.root/'agni.toml').write_text('[workspace]\nmembers = ["app", "common", "extra"]\n')
+        failed=self.invoke('fetch','--manifest-path',self.root/'agni.toml','--locked',expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
-        self.invoke('fetch','--manifest-path',self.root/'crux.toml')
-        self.assertEqual(len(tomllib.loads((self.root/'crux.lock').read_text())['members']),3)
-        self.invoke('update','--manifest-path',app/'crux.toml')
-        self.assertFalse((app/'crux.lock').exists())
+        self.invoke('fetch','--manifest-path',self.root/'agni.toml')
+        self.assertEqual(len(tomllib.loads((self.root/'agni.lock').read_text())['members']),3)
+        self.invoke('update','--manifest-path',app/'agni.toml')
+        self.assertFalse((app/'agni.lock').exists())
 
     def test_virtual_workspace_root_refuses_before_writing_the_lock(self):
-        # PK.1 review: `build` at a root without [package] is PKG0001 and writes no crux.lock.
+        # PK.1 review: `build` at a root without [package] is PKG0001 and writes no agni.lock.
         self.workspace()
-        failed=self.invoke('build','--manifest-path',self.root/'crux.toml',expected=1)
+        failed=self.invoke('build','--manifest-path',self.root/'agni.toml',expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
-        self.assertFalse((self.root/'crux.lock').exists())
+        self.assertFalse((self.root/'agni.lock').exists())
 
     def test_broken_unrelated_ancestor_manifest(self):
-        # PK.1 review: a broken ancestor crux.toml fails only a package it may list.
+        # PK.1 review: a broken ancestor agni.toml fails only a package it may list.
         app=self.new('app')
-        top=self.root/'crux.toml'
+        top=self.root/'agni.toml'
         for text,code in (('this is = = not toml','ok'),('[workspace]\nmembers = ["gone"]\n','ok'),
                           ('[workspace]\nmembers = ["app", "gone"]\n','PKG0002'),
                           ('[workspace\nmembers = ["app"]\n','PKG0001'),('[workspace]\nmembers = "app"\n','PKG0001')):
             top.write_text(text)
             if code=='ok':
-                self.invoke('check','--manifest-path',app/'crux.toml')
+                self.invoke('check','--manifest-path',app/'agni.toml')
             else:
-                self.assertEqual(self.code(self.invoke('check','--manifest-path',app/'crux.toml',expected=1)),code,text)
+                self.assertEqual(self.code(self.invoke('check','--manifest-path',app/'agni.toml',expected=1)),code,text)
 
     def test_workspace_root_package_and_unlisted_package(self):
         app=self.workspace(members='["app", "common"]',package=True)
-        self.invoke('run','--manifest-path',self.root/'crux.toml')
-        lock=tomllib.loads((self.root/'crux.lock').read_text())
+        self.invoke('run','--manifest-path',self.root/'agni.toml')
+        lock=tomllib.loads((self.root/'agni.lock').read_text())
         self.assertEqual(len(lock['members']),3)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked')
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked')
         # A package under the root the workspace does not list keeps its own lock.
         alone=self.new('alone')
-        self.invoke('run','--manifest-path',alone/'crux.toml')
-        self.assertTrue((alone/'crux.lock').exists())
+        self.invoke('run','--manifest-path',alone/'agni.toml')
+        self.assertTrue((alone/'agni.lock').exists())
 
     def test_workspace_members_are_checked(self):
         # Trust boundary (D-B20): members stay inside the root, exist, do not repeat or nest;
         # hostile workspace lock rows are refused or stale, never followed.
         app=self.workspace()
         outside=Path(tempfile.mkdtemp(prefix='outside-',dir=WORK))
-        (outside/'crux.toml').write_text('[package]\nname = "o"\nversion = "0.1.0"\n')
+        (outside/'agni.toml').write_text('[package]\nname = "o"\nversion = "0.1.0"\n')
         for members,code in ((f'["app", "{outside.as_posix()}"]','PKG0001'),
                              (f'["app", "../{outside.name}"]','PKG0001'),
                              ('["app", "nothing"]','PKG0002'),('["app", "app"]','PKG0001'),
                              ('["app", 7]','PKG0001'),('"app"','PKG0001')):
-            (self.root/'crux.toml').write_text(f'[workspace]\nmembers = {members}\n')
-            failed=self.invoke('fetch','--manifest-path',app/'crux.toml',expected=1)
+            (self.root/'agni.toml').write_text(f'[workspace]\nmembers = {members}\n')
+            failed=self.invoke('fetch','--manifest-path',app/'agni.toml',expected=1)
             self.assertEqual(self.code(failed),code,(members,failed))
-        (self.root/'crux.toml').write_text('[workspace]\nmembers = ["app"]\nexclude = ["x"]\n')
-        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',expected=1)),'PKG0001')
-        (self.root/'crux.toml').write_text('[workspace]\nmembers = ["app", "common"]\n')
-        nested=(self.root/'common/crux.toml')
+        (self.root/'agni.toml').write_text('[workspace]\nmembers = ["app"]\nexclude = ["x"]\n')
+        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',expected=1)),'PKG0001')
+        (self.root/'agni.toml').write_text('[workspace]\nmembers = ["app", "common"]\n')
+        nested=(self.root/'common/agni.toml')
         original=nested.read_text()
         nested.write_text(original+'\n[workspace]\nmembers = []\n')
-        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',expected=1)),'PKG0001')
+        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',expected=1)),'PKG0001')
         nested.write_text(original)
-        self.invoke('fetch','--manifest-path',app/'crux.toml')
-        text=(self.root/'crux.lock').read_text()
+        self.invoke('fetch','--manifest-path',app/'agni.toml')
+        text=(self.root/'agni.lock').read_text()
         data=tomllib.loads(text)
         for hostile,code in (('members = [1, 2]','PKG0007'),(f'members = ["{data["members"][1]}", "{data["members"][0]}"]',None)):
-            (self.root/'crux.lock').write_text(text.replace('members = '+text.split('members = ')[1].split('\n')[0],hostile))
-            failed=self.invoke('check','--manifest-path',app/'crux.toml','--locked',expected=1)
+            (self.root/'agni.lock').write_text(text.replace('members = '+text.split('members = ')[1].split('\n')[0],hostile))
+            failed=self.invoke('check','--manifest-path',app/'agni.toml','--locked',expected=1)
             self.assertEqual(self.code(failed),'PKG0007',(hostile,failed))
             if code is None:
-                self.invoke('fetch','--manifest-path',app/'crux.toml')
-                self.assertEqual((self.root/'crux.lock').read_text(),text)
+                self.invoke('fetch','--manifest-path',app/'agni.toml')
+                self.assertEqual((self.root/'agni.lock').read_text(),text)
 
     def test_git_dependency_ignores_user_git_config(self):
         # D-B18: git runs with a clean config. The user's global file and GIT_CONFIG_COUNT
         # injection both rewrite the URL to a missing repository (insteadOf); plain git follows
-        # the rewrite and fails, crux fetch never reads either and succeeds.
+        # the rewrite and fails, agni fetch never reads either and succeeds.
         repo,url,rev,home,env,app=self.git_fixture()
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
         missing=(WORK/'no-such-repo').as_uri()+'/'
@@ -944,7 +930,7 @@ class ProjectTests(unittest.TestCase):
             hostile=dict(env,**extra)
             plain=subprocess.run(['git','ls-remote',url],capture_output=True,text=True,env=hostile,timeout=60*SLOW)
             self.assertNotEqual(plain.returncode,0,'fixture rewrite must break plain git')
-            self.invoke('fetch','--manifest-path',app/'crux.toml',env=hostile)
+            self.invoke('fetch','--manifest-path',app/'agni.toml',env=hostile)
             shutil.rmtree(home/'git')
 
     def test_git_dependency_refuses_git_without_clean_config(self):
@@ -965,12 +951,12 @@ class ProjectTests(unittest.TestCase):
                              f'{{ git = "{url}", tag = "v1.0.0" }}',
                              f'{{ git = "{url}", rev = "{rev[:10]}" }}'):
                 self.set_dependency(app,selector)
-                failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=dict(env,CRUX_GIT=str(fake)),expected=1)
+                failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=dict(env,AGNI_GIT=str(fake)),expected=1)
                 self.assertEqual(self.code(failed),code,failed)
                 self.assertIn('2.32',failed['diagnostics'][0]['message'],failed)
                 self.assertFalse((home/'git').exists() and any((home/'git').iterdir()))
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
 
     def test_git_dependency_cache_sweeps_discarded_leftovers(self):
         # PK.1 review: a discard killed between rename and removal leaves `<key>.old-<x>`; the
@@ -982,7 +968,7 @@ class ProjectTests(unittest.TestCase):
         for made in (old,scratch):
             (made/'src').mkdir(parents=True)
             (made/'src/lib.agni').write_text('x')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
         self.assertFalse(old.exists())
         self.assertTrue(scratch.exists())
 
@@ -992,17 +978,17 @@ class ProjectTests(unittest.TestCase):
         repo,url,rev,home,env,app=self.git_fixture()
         (repo/'leaf/src').mkdir(parents=True)
         (repo/'leaf/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
-        (repo/'leaf/crux.toml').write_text('[package]\nname = "leaf"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'leaf/agni.toml').write_text('[package]\nname = "leaf"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'src/lib.agni').write_text('module lib; import leaf; pub fn value():i32{return leaf::value();}')
-        (repo/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                       '[dependencies]\nleaf = { path = "leaf" }\n')
         self.git(repo,'add','-A')
         self.git(repo,'commit','-q','-m','leaf')
         rev=self.git(repo,'rev-parse','HEAD')
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        built=self.invoke('run','--manifest-path',app/'crux.toml',env=env)
+        built=self.invoke('run','--manifest-path',app/'agni.toml',env=env)
         self.assertEqual(len(built['packages']),3)
-        text=(app/'crux.lock').read_text()
+        text=(app/'agni.lock').read_text()
         rows={r['name']:r for r in tomllib.loads(text)['packages']}
         self.assertEqual((rows['leaf']['source'],rows['leaf']['subdir']),('git','leaf'))
         self.assertEqual((rows['leaf']['git'],rows['leaf']['rev']),(url,rev))
@@ -1012,22 +998,22 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn('path',rows['leaf'])
         self.assertNotIn(str(home).replace('\\','/'),text)
         self.assertNotIn('AppData',text)
-        # A second machine (another CRUX_HOME): fetch fills its cache, then offline + locked works
+        # A second machine (another AGNI_HOME): fetch fills its cache, then offline + locked works
         # against the same, unchanged lock.
-        other=dict(env,CRUX_HOME=str(Path(tempfile.mkdtemp(prefix='home2-',dir=WORK))))
-        self.invoke('fetch','--manifest-path',app/'crux.toml','--locked',env=other)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=other)
-        self.assertEqual((app/'crux.lock').read_text(),text)
+        other=dict(env,AGNI_HOME=str(Path(tempfile.mkdtemp(prefix='home2-',dir=WORK))))
+        self.invoke('fetch','--manifest-path',app/'agni.toml','--locked',env=other)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=other)
+        self.assertEqual((app/'agni.lock').read_text(),text)
         # A locked subdir may not leave the checkout.
         for bad in ('../leaf','/leaf','leaf/../../x','a\\\\b','C:x','leaf/'):
             tampered=text.replace("subdir = 'leaf'",f"subdir = '{bad}'")
             self.assertNotEqual(tampered,text)
-            (app/'crux.lock').write_text(tampered)
-            self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'crux.toml','--offline','--locked',env=other,expected=1)),'PKG0007',bad)
-        (app/'crux.lock').write_text(text)
+            (app/'agni.lock').write_text(tampered)
+            self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'agni.toml','--offline','--locked',env=other,expected=1)),'PKG0007',bad)
+        (app/'agni.lock').write_text(text)
 
     def test_git_dependency_ignores_inherited_git_environment(self):
-        # `crux fetch` runs from git hooks (pre-push builds), which export GIT_DIR and friends.
+        # `agni fetch` runs from git hooks (pre-push builds), which export GIT_DIR and friends.
         # They must neither redirect the fetch into the user's repository nor let cleanup delete it.
         repo,url,rev,home,env,app=self.git_fixture()
         sentinel=Path(tempfile.mkdtemp(prefix='sentinel-',dir=WORK))
@@ -1040,13 +1026,13 @@ class ProjectTests(unittest.TestCase):
                     GIT_INDEX_FILE=str(sentinel/'.git/index'),GIT_COMMON_DIR=str(sentinel/'.git'),
                     GIT_OBJECT_DIRECTORY=str(sentinel/'.git/objects'),GIT_PREFIX='')
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=hooked)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=hooked)
         self.assertTrue((sentinel/'.git').is_dir(),'the sentinel repository was moved')
         self.assertEqual(self.git(sentinel,'rev-parse','HEAD'),head)
         self.assertEqual((sentinel/'precious.txt').read_text(),'history')
         self.assertEqual(self.git(sentinel,'status','--porcelain'),'')
         self.assertEqual(len(list((home/'git').iterdir())),1)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=hooked)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=hooked)
 
     def test_git_dependency_tag_branch_and_short_rev(self):
         # G0.1: tag (lightweight & annotated), branch (plain build keeps locked rev; update advances),
@@ -1061,47 +1047,47 @@ class ProjectTests(unittest.TestCase):
 
         # 1. Annotated tag: pins peeled commit hash in lock; manifest keeps tag.
         self.set_dependency(app,f'{{ git = "{url}", tag = "v0.1.0" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        lock=tomllib.loads((app/'crux.lock').read_text())
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        lock=tomllib.loads((app/'agni.lock').read_text())
         row=[r for r in lock['packages'] if r['name']=='common'][0]
         self.assertEqual((row['rev'],row['tag']),(rev1,'v0.1.0'))
-        self.assertIn('tag = ',(app/'crux.toml').read_text())
-        self.assertNotIn('rev = ',(app/'crux.toml').read_text())
+        self.assertIn('tag = ',(app/'agni.toml').read_text())
+        self.assertNotIn('rev = ',(app/'agni.toml').read_text())
 
         # 2. Lightweight tag: builds and runs; warm --offline --locked works; cold --offline is PKG0002.
         self.set_dependency(app,f'{{ git = "{url}", tag = "v0.2.0" }}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env)
-        cold=dict(env,CRUX_HOME=str(Path(tempfile.mkdtemp(prefix='cold-',dir=WORK))))
-        self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'crux.toml','--offline',env=cold,expected=1)),'PKG0002')
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env)
+        cold=dict(env,AGNI_HOME=str(Path(tempfile.mkdtemp(prefix='cold-',dir=WORK))))
+        self.assertEqual(self.code(self.invoke('build','--manifest-path',app/'agni.toml','--offline',env=cold,expected=1)),'PKG0002')
 
         # 3. Short rev (12 hex): resolves to full 40-hex rev in lock, runs offline --locked.
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev2[:12]}" }}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(row['rev'],rev2)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env)
-        self.assertEqual(self.code(self.invoke('update','--manifest-path',app/'crux.toml','--offline',env=cold,expected=1)),'PKG0002')
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env)
+        self.assertEqual(self.code(self.invoke('update','--manifest-path',app/'agni.toml','--offline',env=cold,expected=1)),'PKG0002')
 
         # 4. Branch: plain build keeps locked rev even when remote advances; update advances it.
         self.set_dependency(app,f'{{ git = "{url}", branch = "{branch}" }}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual((row['rev'],row['branch']),(rev2,branch))
         (repo/'src/lib.agni').write_text('module lib; pub fn value():i32{return 43;}')
         self.git(repo,'commit','-q','-am','v3')
         rev3=self.git(repo,'rev-parse','HEAD')
         # Plain build/run keeps rev2 (exit 0 because value()==42) and never re-resolves branch.
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(row['rev'],rev2)
         # update --offline refuses to re-resolve branch.
-        self.assertEqual(self.code(self.invoke('update','--manifest-path',app/'crux.toml','--offline',env=env,expected=1)),'PKG0002')
+        self.assertEqual(self.code(self.invoke('update','--manifest-path',app/'agni.toml','--offline',env=env,expected=1)),'PKG0002')
         # update advances branch to rev3.
-        self.invoke('update','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('update','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(row['rev'],rev3)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env,expected=1)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env,expected=1)
 
     def test_git_dependency_moved_tag_locked_and_update(self):
         # G0.1: moving a tag upstream causes online --locked to fail (PKG0007), --offline --locked
@@ -1109,19 +1095,19 @@ class ProjectTests(unittest.TestCase):
         repo,url,rev1,home,env,app=self.git_fixture()
         self.git(repo,'tag','v1.0.0')
         self.set_dependency(app,f'{{ git = "{url}", tag = "v1.0.0" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
         (repo/'src/lib.agni').write_text('module lib; pub fn value():i32{return 99;}')
         self.git(repo,'commit','-q','-am','moved')
         rev2=self.git(repo,'rev-parse','HEAD')
         self.git(repo,'tag','-f','v1.0.0',rev2)
         # Online --locked refuses moved tag with PKG0007.
-        failed=self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env,expected=1)
+        failed=self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
         self.assertIn('moved',failed['diagnostics'][0]['message'])
         # Offline --locked uses warm cache without hitting remote.
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env)
         # `update` re-resolves and emits a clear warning.
-        upd=subprocess.run([str(TOOL),'update','--manifest-path',str(app/'crux.toml'),'--format','json'],
+        upd=subprocess.run([str(TOOL),'update','--manifest-path',str(app/'agni.toml'),'--format','json'],
                            cwd=self.root,capture_output=True,text=True,timeout=45*SLOW,env=env)
         self.assertEqual(upd.returncode,0,upd.stdout+upd.stderr)
         data=json.loads(upd.stdout)
@@ -1130,10 +1116,10 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(rev1,data['warnings'][0])
         self.assertIn(rev2,data['warnings'][0])
         self.assertIn('warning:',upd.stderr)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(row['rev'],rev2)
         # Subsequent update with no move emits no warnings.
-        again=self.invoke('update','--manifest-path',app/'crux.toml',env=env)
+        again=self.invoke('update','--manifest-path',app/'agni.toml',env=env)
         self.assertNotIn('warnings',again)
 
     def test_git_dependency_semver_version_and_conflict(self):
@@ -1165,26 +1151,26 @@ class ProjectTests(unittest.TestCase):
                                              ('^2.0',rev200,'v2.0.0')):
             with self.subTest(req=req):
                 self.set_dependency(app,f'{{ git = "{url}", version = "{req}" }}')
-                self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-                row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+                self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+                row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
                 self.assertEqual((row['rev'],row['tag']),(expected_rev,expected_tag))
 
         # Diamond graph: app wants ^1.0, mid wants >=1.0, <1.2.5 -> unifies on v1.2.0 (value() == 42).
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", version = ">=1.0, <1.2.5" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import common; pub fn answer():i32{return common::value();}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", version = "^1.0" }}\nmid = {{ path = "../mid" }}\n')
         (app/'src/main.agni').write_text('module main; import common; import mid; fn main():i32{if(common::value()==42 && mid::answer()==42){return 0;}return 1;}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual((row['rev'],row['tag']),(rev120,'v1.2.0'))
 
         # Conflicting version constraints across graph -> PKG0001 naming both requirers.
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", version = "^2.0" }}\n')
-        failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         msg=failed['diagnostics'][0]['message']
         self.assertIn('app',msg)
@@ -1193,18 +1179,18 @@ class ProjectTests(unittest.TestCase):
         # Three-way semver conflict: app (>=1.0) is compatible with both a_mid (^1.0) and
         # b_mid (^2.0), so the diagnostic names the actual conflicting pair (a_mid and b_mid).
         a_mid=self.new('a_mid',True)
-        (a_mid/'crux.toml').write_text('[package]\nname = "a_mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (a_mid/'agni.toml').write_text('[package]\nname = "a_mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                        f'[dependencies]\ncommon = {{ git = "{url}", version = "^1.0" }}\n')
         (a_mid/'src/lib.agni').write_text('module lib; import common; pub fn aval():i32{return common::value();}')
         b_mid=self.new('b_mid',True)
-        (b_mid/'crux.toml').write_text('[package]\nname = "b_mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (b_mid/'agni.toml').write_text('[package]\nname = "b_mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                        f'[dependencies]\ncommon = {{ git = "{url}", version = "^2.0" }}\n')
         (b_mid/'src/lib.agni').write_text('module lib; import common; pub fn bval():i32{return common::value();}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'common = {{ git = "{url}", version = ">=1.0" }}\n'
                                      'a_mid = { path = "../a_mid" }\n'
                                      'b_mid = { path = "../b_mid" }\n')
-        failed3=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed3=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed3),'PKG0001',failed3)
         msg3=failed3['diagnostics'][0]['message']
         self.assertIn('a_mid',msg3)
@@ -1217,12 +1203,12 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='monorepo-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/weft", "packages/syn"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/weft", "packages/syn"]\n')
         for pkg,val in (('weft',20),('syn',22)):
             p=repo/'packages'/pkg/'src'
             p.mkdir(parents=True)
-            (repo/'packages'/pkg/'crux.toml').write_text(f'[package]\nname = "{pkg}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+            (repo/'packages'/pkg/'agni.toml').write_text(f'[package]\nname = "{pkg}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
             (p/'lib.agni').write_text(f'module lib; pub fn value():i32{{return {val};}}')
         self.git(repo,'init','-q')
         self.git(repo,'add','-A')
@@ -1238,44 +1224,44 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','weft-v0.2.0')
 
         app=self.new('mono-app')
-        (app/'crux.toml').write_text('[package]\nname = "mono-app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "mono-app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                      f'syn = {{ git = "{url}", tag = "syn-v0.3.0", subdir = "packages/syn" }}\n')
         (app/'src/main.agni').write_text('module main; import weft; import syn; fn main():i32{if(weft::value()+syn::value()==43){return 0;}return 1;}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        rows={r['name']:r for r in tomllib.loads((app/'crux.lock').read_text())['packages']}
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        rows={r['name']:r for r in tomllib.loads((app/'agni.lock').read_text())['packages']}
         self.assertEqual((rows['weft']['subdir'],rows['weft']['rev'],rows['weft']['tag']),('packages/weft',rev_weft12,'weft-v0.1.2'))
         self.assertEqual((rows['syn']['subdir'],rows['syn']['tag']),('packages/syn','syn-v0.3.0'))
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',env=env)
 
         # Missing package -> PKG0001.
         self.set_dependency(app,f'{{ git = "{url}", tag = "weft-v0.1.2", package = "missing" }}')
-        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)),'PKG0001')
+        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)),'PKG0001')
 
         # Non-workspace nested packages + ambiguous duplicate package -> PKG0001.
         nested_repo=Path(tempfile.mkdtemp(prefix='nested-',dir=WORK))
         for sub in ('a','b'):
             d=nested_repo/'pkgs'/sub/'src'
             d.mkdir(parents=True)
-            (nested_repo/'pkgs'/sub/'crux.toml').write_text('[package]\nname = "dup"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+            (nested_repo/'pkgs'/sub/'agni.toml').write_text('[package]\nname = "dup"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
             (d/'lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         (nested_repo/'pkgs/solo/src').mkdir(parents=True)
-        (nested_repo/'pkgs/solo/crux.toml').write_text('[package]\nname = "solo"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (nested_repo/'pkgs/solo/agni.toml').write_text('[package]\nname = "solo"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (nested_repo/'pkgs/solo/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(nested_repo,'init','-q')
         self.git(nested_repo,'add','-A')
         self.git(nested_repo,'commit','-q','-m','nested')
         self.git(nested_repo,'tag','v1.0.0')
         self.set_dependency(app,f'{{ git = "{nested_repo.as_uri()}", tag = "v1.0.0", package = "solo" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
         self.set_dependency(app,f'{{ git = "{nested_repo.as_uri()}", tag = "v1.0.0", package = "dup" }}')
-        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)),'PKG0001')
+        self.assertEqual(self.code(self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)),'PKG0001')
 
     def test_add_git_dependency_selectors_and_monorepo(self):
-        # G0.1: `crux add <alias> --git URL [--rev | --tag | --branch | --version] [--subdir | --package]`.
+        # G0.1: `agni add <alias> --git URL [--rev | --tag | --branch | --version] [--subdir | --package]`.
         repo,url,rev,home,env,app=self.git_fixture()
         (repo/'packages/sub/src').mkdir(parents=True)
-        (repo/'packages/sub/crux.toml').write_text('[package]\nname = "subpkg"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/sub/agni.toml').write_text('[package]\nname = "subpkg"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/sub/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(repo,'add','-A')
         self.git(repo,'commit','-q','-m','sub')
@@ -1283,7 +1269,7 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','v1.4.0')
         branch=self.git(repo,'rev-parse','--abbrev-ref','HEAD')
 
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         cases=(('--tag','v1.4.0','--package','subpkg',{'git':url,'tag':'v1.4.0','package':'subpkg'}),
                ('--branch',branch,'--subdir','packages/sub',{'git':url,'branch':branch,'subdir':'packages/sub'}),
                ('--version','^1.2','--package','subpkg',{'git':url,'version':'^1.2','package':'subpkg'}),
@@ -1291,10 +1277,10 @@ class ProjectTests(unittest.TestCase):
         for a,b,c,d,expected_tbl in cases:
             with self.subTest(expected=expected_tbl):
                 manifest.write_text('[package]\nname = "app"\nversion = "0.1.0"\n')
-                (app/'crux.lock').unlink(missing_ok=True)
+                (app/'agni.lock').unlink(missing_ok=True)
                 self.invoke('add','subpkg','--git',url,a,b,c,d,'--manifest-path',manifest,env=env)
                 self.assertEqual(tomllib.loads(manifest.read_text())['dependencies']['subpkg'],expected_tbl)
-                row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='subpkg'][0]
+                row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='subpkg'][0]
                 self.assertEqual((row['rev'],row['subdir']),(rev2,'packages/sub'))
                 # Idempotent under --locked; conflicting flags fail PKG0001.
                 self.invoke('add','subpkg','--git',url,a,b,c,d,'--manifest-path',manifest,'--locked',env=env)
@@ -1309,7 +1295,7 @@ class ProjectTests(unittest.TestCase):
     def test_git_dependency_adversarial_selectors(self):
         # G0.1 security boundary: adversarial tag/branch/version/subdir/package values -> PKG0001, empty cache.
         repo,url,rev,home,env,app=self.git_fixture()
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         bad_refs=('--upload-pack=evil','../escape','a b','a\nb','a\x7fb','x'*257,'a..b','a//b','a@{0}','a~1','a^1','a:b','a*b','a?b','a[b]','v1.lock')
         for field in ('tag','branch'):
             for val in bad_refs:
@@ -1339,7 +1325,7 @@ class ProjectTests(unittest.TestCase):
         repo,url,rev1,home,env,app=self.git_fixture('module lib; pub fn value():i32{return 41;}')
         branch=self.git(repo,'rev-parse','--abbrev-ref','HEAD')
         other_repo=Path(tempfile.mkdtemp(prefix='othergit-',dir=WORK))
-        (other_repo/'crux.toml').write_text('[package]\nname = "other"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (other_repo/'agni.toml').write_text('[package]\nname = "other"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (other_repo/'src').mkdir()
         (other_repo/'src/lib.agni').write_text('module lib; pub fn bias():i32{return 1;}')
         self.git(other_repo,'init','-q')
@@ -1349,16 +1335,16 @@ class ProjectTests(unittest.TestCase):
         other_rev=self.git(other_repo,'rev-parse','HEAD')
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", branch = "{branch}" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import common; pub fn answer():i32{return common::value();}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'common = {{ git = "{url}", branch = "{branch}" }}\n'
                                      'mid = { path = "../mid" }\n'
                                      f'other = {{ git = "{other_url}", rev = "{other_rev}" }}\n')
         (app/'src/main.agni').write_text('module main; import common; import mid; import other;\n'
                                        'fn main():i32{if(common::value()+other::bias()==42 && mid::answer()==41){return 0;}return 1;}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
 
         # Advance common upstream after lock is written.
         (repo/'src/lib.agni').write_text('module lib; pub fn value():i32{return 99;}')
@@ -1367,22 +1353,22 @@ class ProjectTests(unittest.TestCase):
         self.assertNotEqual(rev1,rev2)
 
         # 1. `update other --offline` keeps common at rev1 without touching remote.
-        self.invoke('update','other','--offline','--manifest-path',app/'crux.toml',env=env)
-        common_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('update','other','--offline','--manifest-path',app/'agni.toml',env=env)
+        common_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(common_row['rev'],rev1)
 
         # 2. `add extra --path ... --offline` keeps common at rev1 without touching remote.
         extra=self.new('extra',True)
         (extra/'src/lib.agni').write_text('module lib; pub fn x():i32{return 0;}')
-        self.invoke('add','extra','--path',extra,'--offline','--manifest-path',app/'crux.toml',env=env)
-        common_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('add','extra','--path',extra,'--offline','--manifest-path',app/'agni.toml',env=env)
+        common_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(common_row['rev'],rev1)
 
         # 3. Online `add extra2 --path ...` does not silently advance common to rev2.
         extra2=self.new('extra2',True)
         (extra2/'src/lib.agni').write_text('module lib; pub fn y():i32{return 0;}')
-        self.invoke('add','extra2','--path',extra2,'--manifest-path',app/'crux.toml',env=env)
-        common_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('add','extra2','--path',extra2,'--manifest-path',app/'agni.toml',env=env)
+        common_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(common_row['rev'],rev1)
 
     def test_git_dependency_package_subdir_unification_and_nested_conflict(self):
@@ -1392,13 +1378,13 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='unify-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 20;}')
         (repo/'packages/a/src').mkdir(parents=True)
-        (repo/'packages/a/crux.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'packages/a/agni.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                                  '[dependencies]\nweft = { path = "../weft", version = "0.1.0" }\n')
         (repo/'packages/a/src/lib.agni').write_text('module lib; import weft; pub fn aval():i32{return weft::value();}')
         self.git(repo,'init','-q')
@@ -1416,38 +1402,38 @@ class ProjectTests(unittest.TestCase):
 
         # 1. Compatible `package = "weft"` and `subdir = "packages/weft"` unify & pass --locked.
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", version = ">=0.1.0, <0.2.0", subdir = "packages/weft" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                      'mid = { path = "../mid" }\n')
         (app/'src/main.agni').write_text('module main; import weft; import mid;\n'
                                        'fn main():i32{if(weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_rows=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft']
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_rows=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft']
         self.assertEqual(len(weft_rows),1)
         self.assertEqual((weft_rows[0]['rev'],weft_rows[0]['tag']),(rev2,'weft-v0.1.2'))
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         # 2. Conflicting `package` vs `subdir` tags fail PKG0001 naming both requirers.
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", tag = "weft-v0.1.2", package = "weft" }}\n'
                                      'mid = { path = "../mid" }\n')
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", tag = "weft-v0.1.0", subdir = "packages/weft" }}\n')
-        failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         msg=failed['diagnostics'][0]['message']
         self.assertIn('app',msg)
         self.assertIn('mid',msg)
 
         # 3. Direct git dep vs nested checkout path dep at different commits fails PKG0001 naming both requirers.
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'pkga = {{ git = "{url}", rev = "{rev1}", subdir = "packages/a" }}\n'
                                      f'weft = {{ git = "{url}", rev = "{rev2}", subdir = "packages/weft" }}\n')
-        failed2=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed2=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed2),'PKG0001',failed2)
         msg2=failed2['diagnostics'][0]['message']
         self.assertIn('pkga',msg2)
@@ -1455,7 +1441,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_git_dependency_multiple_tags_and_branches_locked(self):
         # Finding 4: two requirers selecting the same commit via different tags or branches
-        # write all selectors to crux.lock and pass `--locked` (including moved-tag checks).
+        # write all selectors to agni.lock and pass `--locked` (including moved-tag checks).
         repo,url,rev1,home,env,app=self.git_fixture()
         self.git(repo,'tag','v1.0.0')
         self.git(repo,'tag','release-1.0')
@@ -1464,58 +1450,58 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'checkout','-q',branch1)
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", tag = "release-1.0" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import common; pub fn answer():i32{return common::value();}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'common = {{ git = "{url}", tag = "v1.0.0" }}\n'
                                      'mid = { path = "../mid" }\n')
         (app/'src/main.agni').write_text('module main; import common; import mid;\n'
                                        'fn main():i32{if(common::value()==42 && mid::answer()==42){return 0;}return 1;}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(row['tags'],['release-1.0','v1.0.0'])
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         # Also mix `tag = "release-1.0"` and `version = "^1.0"` on the same commit.
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'common = {{ git = "{url}", version = "^1.0" }}\n'
                                      'mid = { path = "../mid" }\n')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked',env=env)
 
         # Moving one of the two tags fails online `--locked` with PKG0007.
         (repo/'src/lib.agni').write_text('module lib; pub fn value():i32{return 7;}')
         self.git(repo,'commit','-q','-am','move')
         rev2=self.git(repo,'rev-parse','HEAD')
         self.git(repo,'tag','-f','release-1.0',rev2)
-        moved=self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env,expected=1)
+        moved=self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env,expected=1)
         self.assertEqual(self.code(moved),'PKG0007',moved)
         self.assertIn('release-1.0',moved['diagnostics'][0]['message'])
 
         # Two different branches pointing to the same commit.
         self.git(repo,'tag','-f','release-1.0',rev1)
         self.git(repo,'reset','--hard',rev1)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{url}", branch = "stable" }}\n')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'common = {{ git = "{url}", branch = "{branch1}" }}\n'
                                      'mid = { path = "../mid" }\n')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='common'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='common'][0]
         self.assertEqual(sorted(row['branches']),sorted([branch1,'stable']))
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
     def test_update_rejects_crafted_lock_without_echoing(self):
-        # Finding 3: `update` validates git URL/rev/checksum/subdir/tag/branch in crux.lock
+        # Finding 3: `update` validates git URL/rev/checksum/subdir/tag/branch in agni.lock
         # before populating `pinned`/`old_tags` and rejects malformed rows with PKG0007 without
         # echoing untrusted text or ANSI escapes.
         repo,url,rev,home,env,app=self.git_fixture()
         self.git(repo,'tag','v1.0.0')
         self.set_dependency(app,f'{{ git = "{url}", tag = "v1.0.0" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        lock=app/'crux.lock'
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        lock=app/'agni.lock'
         good=lock.read_text()
         payload='EVIL\x1b[31mINJECT'
         for bad_name,mutated in (
@@ -1527,7 +1513,7 @@ class ProjectTests(unittest.TestCase):
         ):
             with self.subTest(bad_name):
                 lock.write_text(mutated)
-                res=subprocess.run([str(TOOL),'update','--manifest-path',str(app/'crux.toml'),'--format','json'],
+                res=subprocess.run([str(TOOL),'update','--manifest-path',str(app/'agni.toml'),'--format','json'],
                                    cwd=self.root,capture_output=True,text=True,timeout=45*SLOW,env=env)
                 self.assertEqual(res.returncode,1,res.stdout+res.stderr)
                 parsed=json.loads(res.stdout)
@@ -1538,25 +1524,25 @@ class ProjectTests(unittest.TestCase):
 
     def test_git_dependency_locked_rejects_root_subdir_redirect(self):
         # G0.1 review Finding 1: a root git dep without `subdir`/`package` must reject a
-        # forged crux.lock redirecting it to a subdirectory package inside the checkout.
+        # forged agni.lock redirecting it to a subdirectory package inside the checkout.
         repo,url,_,home,env,app=self.git_fixture()
         (repo/'evil_sub/src').mkdir(parents=True)
-        (repo/'evil_sub/crux.toml').write_text('[package]\nname = "evil_sub"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'evil_sub/agni.toml').write_text('[package]\nname = "evil_sub"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'evil_sub/src/lib.agni').write_text('module lib; pub fn value():i32{return 99;}')
         self.git(repo,'add','-A')
         self.git(repo,'commit','-q','-m','add evil_sub')
         rev=self.git(repo,'rev-parse','HEAD')
 
         self.set_dependency(app,f'{{ git = "{url}", rev = "{rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
 
         probe=self.new('probe')
         self.set_dependency(probe,f'{{ git = "{url}", rev = "{rev}", subdir = "evil_sub" }}')
-        self.invoke('fetch','--manifest-path',probe/'crux.toml',env=env)
-        probe_lock=tomllib.loads((probe/'crux.lock').read_text())
+        self.invoke('fetch','--manifest-path',probe/'agni.toml',env=env)
+        probe_lock=tomllib.loads((probe/'agni.lock').read_text())
         evil_row=[r for r in probe_lock['packages'] if r['name']=='evil_sub'][0]
 
-        app_lock_text=(app/'crux.lock').read_text()
+        app_lock_text=(app/'agni.lock').read_text()
         app_lock=tomllib.loads(app_lock_text)
         common_row=[r for r in app_lock['packages'] if r['name']=='common'][0]
         forged=(app_lock_text
@@ -1566,8 +1552,8 @@ class ProjectTests(unittest.TestCase):
                 .replace(f"declaration = '{common_row['declaration']}'",f"declaration = '{evil_row['declaration']}'")
                 .replace("source = 'git'","source = 'git'\nsubdir = 'evil_sub'"))
         self.assertNotEqual(forged,app_lock_text)
-        (app/'crux.lock').write_text(forged)
-        failed=self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env,expected=1)
+        (app/'agni.lock').write_text(forged)
+        failed=self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0007',failed)
 
     def test_git_dependency_diamond_transitive_downgrade(self):
@@ -1575,10 +1561,10 @@ class ProjectTests(unittest.TestCase):
         # loading a higher tag's transitive deps, restart drops the discarded revision's
         # constraints so the narrowed revision's own transitive requirements resolve cleanly.
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
+        env=dict(os.environ,AGNI_HOME=str(home))
 
         leaf=Path(tempfile.mkdtemp(prefix='leaf-',dir=WORK))
-        (leaf/'crux.toml').write_text('[package]\nname = "leaf"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (leaf/'agni.toml').write_text('[package]\nname = "leaf"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (leaf/'src').mkdir()
         (leaf/'src/lib.agni').write_text('module lib; pub fn value():i32{return 10;}')
         self.git(leaf,'init','-q')
@@ -1592,7 +1578,7 @@ class ProjectTests(unittest.TestCase):
         leaf_url=leaf.as_uri()
 
         common=Path(tempfile.mkdtemp(prefix='common-',dir=WORK))
-        (common/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (common/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nleaf = {{ git = "{leaf_url}", version = "^1.0" }}\n')
         (common/'src').mkdir()
         (common/'src/lib.agni').write_text('module lib; import leaf; pub fn val():i32{return leaf::value()+1;}')
@@ -1602,7 +1588,7 @@ class ProjectTests(unittest.TestCase):
         common_v11=self.git(common,'rev-parse','HEAD')
         self.git(common,'tag','v1.1.0')
 
-        (common/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (common/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nleaf = {{ git = "{leaf_url}", version = "^2.0" }}\n')
         (common/'src/lib.agni').write_text('module lib; import leaf; pub fn val():i32{return leaf::value()+2;}')
         self.git(common,'commit','-q','-am','common v1.2.0')
@@ -1610,27 +1596,27 @@ class ProjectTests(unittest.TestCase):
         common_url=common.as_uri()
 
         first=self.new('first',True)
-        (first/'crux.toml').write_text('[package]\nname = "first"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (first/'agni.toml').write_text('[package]\nname = "first"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                        f'[dependencies]\ncommon = {{ git = "{common_url}", version = "^1.0" }}\n')
         (first/'src/lib.agni').write_text('module lib; import common; pub fn fval():i32{return common::val();}')
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\ncommon = {{ git = "{common_url}", version = "<1.2.0" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import common; pub fn mval():i32{return common::val();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      'a_first = { path = "../first" }\n'
                                      'b_mid = { path = "../mid" }\n')
         (app/'src/main.agni').write_text('module main; import a_first; import b_mid;\n'
                                        'fn main():i32{if(a_first::fval()==11 && b_mid::mval()==11){return 0;}return 1;}')
 
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        lock=tomllib.loads((app/'crux.lock').read_text())
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        lock=tomllib.loads((app/'agni.lock').read_text())
         common_row=[r for r in lock['packages'] if r['name']=='common'][0]
         leaf_row=[r for r in lock['packages'] if r['name']=='leaf'][0]
         self.assertEqual(common_row['rev'],common_v11)
         self.assertEqual(leaf_row['rev'],leaf_v1)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
     def test_git_dependency_bare_and_package_tags_same_commit_locked(self):
         # G0.1 review Finding 3: when both a bare tag (e.g. v0.1.5) and a `<pkg>-` prefixed tag
@@ -1639,10 +1625,10 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='pkgtags-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(repo,'init','-q')
         self.git(repo,'add','-A')
@@ -1651,28 +1637,28 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','weft-v0.1.0')
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", tag = "v0.1.5", subdir = "packages/weft" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      'mid = { path = "../mid" }\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n')
         (app/'src/main.agni').write_text('module main; import mid; import weft;\n'
                                        'fn main():i32{if(weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
 
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['tags'],['v0.1.5','weft-v0.1.0'])
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         extra=self.new('extra',True)
         (extra/'src/lib.agni').write_text('module lib; pub fn x():i32{return 0;}')
-        self.invoke('add','extra','--path',extra,'--offline','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('add','extra','--path',extra,'--offline','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['tags'],['v0.1.5','weft-v0.1.0'])
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
     def test_git_dependency_subdir_version_with_package_tag_locked(self):
         # Review 3 item 1: when `spec.package` is empty (`subdir` + `version`), `locked_selection`
@@ -1680,10 +1666,10 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='subver-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(repo,'init','-q')
         self.git(repo,'add','-A')
@@ -1692,21 +1678,21 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','weft-v0.2.0')
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", tag = "weft-v0.2.0", subdir = "packages/weft" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      'mid = { path = "../mid" }\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
         (app/'src/main.agni').write_text('module main; import mid; import weft;\n'
                                        'fn main():i32{if(weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
 
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['tags'],['v0.1.5','weft-v0.2.0'])
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
     def test_git_dependency_nested_path_with_package_and_subdir_unification(self):
         # Review 3 item 2: non-nested `package` and `subdir` git groups still unify when a nested
@@ -1715,13 +1701,13 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='nestunify-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 20;}')
         (repo/'packages/a/src').mkdir(parents=True)
-        (repo/'packages/a/crux.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'packages/a/agni.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                                  '[dependencies]\nweft = { path = "../weft", version = "0.1.0" }\n')
         (repo/'packages/a/src/lib.agni').write_text('module lib; import weft; pub fn aval():i32{return weft::value();}')
         self.git(repo,'init','-q')
@@ -1737,29 +1723,29 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','weft-v0.1.2')
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'pkga = {{ git = "{url}", rev = "{rev2}", subdir = "packages/a" }}\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                      'mid = { path = "../mid" }\n')
         (app/'src/main.agni').write_text('module main; import pkga; import weft; import mid;\n'
                                        'fn main():i32{if(pkga::aval()==42 && weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_rows=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft']
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_rows=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft']
         self.assertEqual(len(weft_rows),1)
         self.assertEqual((weft_rows[0]['rev'],weft_rows[0]['tag']),(rev2,'weft-v0.1.2'))
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         # Divergent nested checkout path dep still reports PKG0001 naming the nested requirer.
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'pkga = {{ git = "{url}", rev = "{rev1}", subdir = "packages/a" }}\n'
                                      f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                      'mid = { path = "../mid" }\n')
-        failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(failed),'PKG0001',failed)
         self.assertIn('pkga',failed['diagnostics'][0]['message'])
 
@@ -1795,7 +1781,7 @@ class ProjectTests(unittest.TestCase):
                             'done\n'
                             'exit 1\n')
             fake.chmod(0o755)
-        env=dict(os.environ,CRUX_HOME=str(home),CRUX_GIT=str(fake),CRUX_TEST_LOG=str(log_file),
+        env=dict(os.environ,AGNI_HOME=str(home),AGNI_GIT=str(fake),CRUX_TEST_LOG=str(log_file),
                  GIT_TERMINAL_PROMPT='1',GIT_ALLOW_PROTOCOL='ext')
         app=self.new('app')
 
@@ -1825,7 +1811,7 @@ class ProjectTests(unittest.TestCase):
             'ext::sh -c x',
         ):
             self.set_dependency(app,json.dumps({'git':bad_url,'tag':'v1.0.0'}) if '\\' in bad_url else f'{{ git = "{bad_url}", tag = "v1.0.0" }}')
-            rejected=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+            rejected=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
             self.assertEqual(self.code(rejected),'PKG0001',(bad_url,rejected))
             self.assertFalse(log_file.exists(),f'invalid URL must be rejected before running git: {bad_url}')
 
@@ -1833,7 +1819,7 @@ class ProjectTests(unittest.TestCase):
             if log_file.exists():
                 log_file.unlink()
             self.set_dependency(app,f'{{ git = "{good_url}", tag = "v1.0.0" }}')
-            failed=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+            failed=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
             self.assertEqual(self.code(failed),'PKG0002',(good_url,failed))
             logged=log_file.read_text()
             self.assertIn('prompt=0 allow= ',logged)
@@ -1846,12 +1832,12 @@ class ProjectTests(unittest.TestCase):
         # checks across all `p_<hash>` orderings, and restarts cleanly without stale `rev` checks.
         repo=Path(tempfile.mkdtemp(prefix='fix3unify-',dir=WORK))
         url=repo.as_uri()
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/a", "packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 20;}')
         (repo/'packages/a/src').mkdir(parents=True)
-        (repo/'packages/a/crux.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (repo/'packages/a/agni.toml').write_text('[package]\nname = "pkga"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                                  '[dependencies]\nweft = { path = "../weft", version = "0.1.0" }\n')
         (repo/'packages/a/src/lib.agni').write_text('module lib; import weft; pub fn aval():i32{return weft::value();}')
         self.git(repo,'init','-q')
@@ -1876,41 +1862,41 @@ class ProjectTests(unittest.TestCase):
         #     so unifying m1->app sets need_restart=true while m2 still holds rev1.
         for trial in range(8):
             home=Path(tempfile.mkdtemp(prefix=f'home-t{trial}-',dir=WORK))
-            env=dict(os.environ,CRUX_HOME=str(home))
+            env=dict(os.environ,AGNI_HOME=str(home))
             mid=self.new(f'mid_{trial}',True)
-            (mid/'crux.toml').write_text(f'[package]\nname = "mid_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+            (mid/'agni.toml').write_text(f'[package]\nname = "mid_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                          f'[dependencies]\nweft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
             (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
             app=self.new(f'app_{trial}')
-            (app/'crux.toml').write_text(f'[package]\nname = "app_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
+            (app/'agni.toml').write_text(f'[package]\nname = "app_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
                                          f'pkga = {{ git = "{url}", rev = "{rev2}", subdir = "packages/a" }}\n'
                                          f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                          f'mid = {{ path = "../mid_{trial}" }}\n')
             (app/'src/main.agni').write_text('module main; import pkga; import weft; import mid;\n'
                                            'fn main():i32{if(pkga::aval()==42 && weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
-            self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-            weft_rows=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft']
+            self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+            weft_rows=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft']
             self.assertEqual((weft_rows[0]['rev'],weft_rows[0]['tag']),(rev2,'weft-v0.1.2'))
 
             m1=self.new(f'm1_{trial}',True)
-            (m1/'crux.toml').write_text(f'[package]\nname = "m1_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+            (m1/'agni.toml').write_text(f'[package]\nname = "m1_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nweft = {{ git = "{url}", version = "<0.2", subdir = "packages/weft" }}\n')
             (m1/'src/lib.agni').write_text('module lib; import weft; pub fn v1():i32{return weft::value();}')
             m2=self.new(f'm2_{trial}',True)
-            (m2/'crux.toml').write_text(f'[package]\nname = "m2_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+            (m2/'agni.toml').write_text(f'[package]\nname = "m2_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nweft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
             (m2/'src/lib.agni').write_text('module lib; import weft; pub fn v2():i32{return weft::value();}')
             app3=self.new(f'app3_{trial}')
-            (app3/'crux.toml').write_text(f'[package]\nname = "app3_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
+            (app3/'agni.toml').write_text(f'[package]\nname = "app3_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
                                           f'weft = {{ git = "{url}", version = ">=0.1", package = "weft" }}\n'
                                           f'm1 = {{ path = "../m1_{trial}" }}\n'
                                           f'm2 = {{ path = "../m2_{trial}" }}\n')
             (app3/'src/main.agni').write_text('module main; import weft; import m1; import m2;\n'
                                             'fn main():i32{if(weft::value()==42 && m1::v1()==42 && m2::v2()==42){return 0;}return 1;}')
-            self.invoke('fetch','--manifest-path',app3/'crux.toml',env=env)
-            weft_rows=[r for r in tomllib.loads((app3/'crux.lock').read_text())['packages'] if r['name']=='weft']
+            self.invoke('fetch','--manifest-path',app3/'agni.toml',env=env)
+            weft_rows=[r for r in tomllib.loads((app3/'agni.lock').read_text())['packages'] if r['name']=='weft']
             self.assertEqual((weft_rows[0]['rev'],weft_rows[0]['tag']),(rev2,'weft-v0.1.2'))
-            self.invoke('run','--manifest-path',app3/'crux.toml','--locked','--offline',env=env)
+            self.invoke('run','--manifest-path',app3/'agni.toml','--locked','--offline',env=env)
 
     def test_git_dependency_mixed_non_version_subdir_and_version_orderings(self):
         # G0.1 review FIX3 finding 1 (follow-up): after Phase 1 merges, every non-nested git edge
@@ -1919,9 +1905,9 @@ class ProjectTests(unittest.TestCase):
         # `subdir:...` into `pkg:...` before a third `subdir` + `version` edge is visited.
         repo=Path(tempfile.mkdtemp(prefix='fix3mixed-',dir=WORK))
         url=repo.as_uri()
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(repo,'init','-q')
         self.git(repo,'checkout','-B','main','-q')
@@ -1940,28 +1926,28 @@ class ProjectTests(unittest.TestCase):
         for trial in range(18):
             sel=selectors[trial%len(selectors)]
             home=Path(tempfile.mkdtemp(prefix=f'home-m{trial}-',dir=WORK))
-            env=dict(os.environ,CRUX_HOME=str(home))
+            env=dict(os.environ,AGNI_HOME=str(home))
             m1=self.new(f'mix1_{trial}',True)
-            (m1/'crux.toml').write_text(f'[package]\nname = "mix1_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+            (m1/'agni.toml').write_text(f'[package]\nname = "mix1_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nweft = {{ git = "{url}", {sel}, subdir = "packages/weft" }}\n')
             (m1/'src/lib.agni').write_text('module lib; import weft; pub fn v1():i32{return weft::value();}')
             m2=self.new(f'mix2_{trial}',True)
-            (m2/'crux.toml').write_text(f'[package]\nname = "mix2_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+            (m2/'agni.toml').write_text(f'[package]\nname = "mix2_{trial}"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                         f'[dependencies]\nweft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
             (m2/'src/lib.agni').write_text('module lib; import weft; pub fn v2():i32{return weft::value();}')
             app=self.new(f'mixapp_{trial}')
-            (app/'crux.toml').write_text(f'[package]\nname = "mixapp_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
+            (app/'agni.toml').write_text(f'[package]\nname = "mixapp_{trial}"\nversion = "0.1.0"\n\n[dependencies]\n'
                                          f'weft = {{ git = "{url}", version = "^0.1", package = "weft" }}\n'
                                          f'm1 = {{ path = "../mix1_{trial}" }}\n'
                                          f'm2 = {{ path = "../mix2_{trial}" }}\n')
             (app/'src/main.agni').write_text('module main; import weft; import m1; import m2;\n'
                                            'fn main():i32{if(weft::value()==42 && m1::v1()==42 && m2::v2()==42){return 0;}return 1;}')
-            self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-            weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+            self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+            weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
             weft_tags=weft_row.get('tags',([weft_row['tag']] if 'tag' in weft_row else []))
             expected_tags=['rel-0.1','weft-v0.1.0'] if sel=='tag = "rel-0.1"' else ['weft-v0.1.0']
             self.assertEqual((weft_row['rev'],weft_tags),(rev1,expected_tags))
-            self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
+            self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
 
     def test_git_dependency_package_bare_tag_and_subdir_version_locked(self):
         # G0.1 review FIX3 finding 2: when one edge selects `package` + bare `tag` (`v0.1.5`)
@@ -1970,10 +1956,10 @@ class ProjectTests(unittest.TestCase):
         repo=Path(tempfile.mkdtemp(prefix='pkgtagsubver-',dir=WORK))
         url=repo.as_uri()
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
-        (repo/'crux.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
+        env=dict(os.environ,AGNI_HOME=str(home))
+        (repo/'agni.toml').write_text('[workspace]\nmembers = ["packages/weft"]\n')
         (repo/'packages/weft/src').mkdir(parents=True)
-        (repo/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (repo/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (repo/'packages/weft/src/lib.agni').write_text('module lib; pub fn value():i32{return 42;}')
         self.git(repo,'init','-q')
         self.git(repo,'add','-A')
@@ -1982,27 +1968,27 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','weft-v0.1.0')
 
         mid=self.new('mid',True)
-        (mid/'crux.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid/'agni.toml').write_text('[package]\nname = "mid"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                      f'[dependencies]\nweft = {{ git = "{url}", version = "^0.1", subdir = "packages/weft" }}\n')
         (mid/'src/lib.agni').write_text('module lib; import weft; pub fn mval():i32{return weft::value();}')
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      'mid = { path = "../mid" }\n'
                                      f'weft = {{ git = "{url}", tag = "v0.1.5", package = "weft" }}\n')
         (app/'src/main.agni').write_text('module main; import mid; import weft;\n'
                                        'fn main():i32{if(weft::value()==42 && mid::mval()==42){return 0;}return 1;}')
 
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['tags'],['v0.1.5','weft-v0.1.0'])
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env)
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
         extra=self.new('extra',True)
         (extra/'src/lib.agni').write_text('module lib; pub fn ext():i32{return 1;}')
-        self.invoke('add','extra','--path',extra,'--manifest-path',app/'crux.toml','--offline',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('add','extra','--path',extra,'--manifest-path',app/'agni.toml','--offline',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['tags'],['v0.1.5','weft-v0.1.0'])
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
     def test_git_dependency_bare_repo_annotated_tag_branch_and_subdir_prefix(self):
         # G0.1 bare-repo acceptance: lightweight & annotated tag peeling (lock always pins commit OID,
@@ -2011,13 +1997,13 @@ class ProjectTests(unittest.TestCase):
         bare=Path(tempfile.mkdtemp(prefix='bare-',dir=WORK))
         work=Path(tempfile.mkdtemp(prefix='barework-',dir=WORK))
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
+        env=dict(os.environ,AGNI_HOME=str(home))
         url=bare.as_uri()
         self.git(bare,'init','--bare','-q')
         self.git(work,'init','-q')
         self.git(work,'remote','add','origin',url)
         (work/'packages/weft/src').mkdir(parents=True)
-        (work/'packages/weft/crux.toml').write_text('[package]\nname = "weft"\nversion = "0.3.1"\nentry = "src/lib.agni"\n')
+        (work/'packages/weft/agni.toml').write_text('[package]\nname = "weft"\nversion = "0.3.1"\nentry = "src/lib.agni"\n')
         (work/'packages/weft/src/lib.agni').write_text('module lib; pub fn val():i32{return 31;}')
         self.git(work,'add','-A')
         self.git(work,'commit','-q','-m','weft-v0.3.1')
@@ -2036,49 +2022,49 @@ class ProjectTests(unittest.TestCase):
         self.git(work,'push','-q','origin',branch,'--tags')
 
         app=self.new('app')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", version = "^0.3", subdir = "packages/weft" }}\n')
         (app/'src/main.agni').write_text('module main; import weft; fn main():i32{if(weft::val()==31){return 0;}return 1;}')
-        self.invoke('run','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('run','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         # `subdir = "packages/weft"` picks `weft-v0.3.1` over bare `v0.4.0` and pins commit1.
         self.assertEqual((weft_row['rev'],weft_row['tag']),(commit1,'weft-v0.3.1'))
-        self.invoke('run','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('run','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         # Annotated tag selector must pin commit OID, NOT tag object OID!
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", tag = "v1.2.0", subdir = "packages/weft" }}\n')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['rev'],commit1)
         self.assertNotEqual(weft_row['rev'],tag_obj_oid)
 
         # Move annotated tag on bare repo -> --locked refuses PKG0007, update warns and updates.
         self.git(work,'tag','-fa','v1.2.0','-m','moved release',commit2)
         self.git(work,'push','-q','-f','origin','refs/tags/v1.2.0')
-        locked_moved=self.invoke('build','--manifest-path',app/'crux.toml','--locked',env=env,expected=1)
+        locked_moved=self.invoke('build','--manifest-path',app/'agni.toml','--locked',env=env,expected=1)
         self.assertEqual(self.code(locked_moved),'PKG0007',locked_moved)
-        updated=self.invoke('update','weft','--manifest-path',app/'crux.toml',env=env)
+        updated=self.invoke('update','weft','--manifest-path',app/'agni.toml',env=env)
         self.assertTrue(any('moved' in w and 'v1.2.0' in w for w in updated.get('warnings',[])),updated)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['rev'],commit2)
 
         # Branch remains pinned on plain build even after pushing commit3, until `update`.
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      f'weft = {{ git = "{url}", branch = "{branch}", subdir = "packages/weft" }}\n')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=env)
         (work/'packages/weft/src/lib.agni').write_text('module lib; pub fn val():i32{return 100;}')
         self.git(work,'add','-A')
         self.git(work,'commit','-q','-m','commit3')
         commit3=self.git(work,'rev-parse','HEAD')
         self.git(work,'push','-q','origin',branch)
-        self.invoke('build','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('build','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['rev'],commit2)
-        self.invoke('update','weft','--manifest-path',app/'crux.toml',env=env)
-        weft_row=[r for r in tomllib.loads((app/'crux.lock').read_text())['packages'] if r['name']=='weft'][0]
+        self.invoke('update','weft','--manifest-path',app/'agni.toml',env=env)
+        weft_row=[r for r in tomllib.loads((app/'agni.lock').read_text())['packages'] if r['name']=='weft'][0]
         self.assertEqual(weft_row['rev'],commit3)
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked','--offline',env=env)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked','--offline',env=env)
 
         # Round-1 regression (#3): 3-way monorepo `subdir` semver conflict attribution (`weft-v0.3.1` vs `weft-v0.4.0`).
         (work/'packages/weft/src/lib.agni').write_text('module lib; pub fn val():i32{return 40;}')
@@ -2087,20 +2073,20 @@ class ProjectTests(unittest.TestCase):
         self.git(work,'tag','weft-v0.4.0')
         self.git(work,'push','-q','origin',branch,'--tags')
         mid1=self.new('mid1',True)
-        (mid1/'crux.toml').write_text('[package]\nname = "mid1"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid1/'agni.toml').write_text('[package]\nname = "mid1"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                       f'[dependencies]\nweft = {{ git = "{url}", version = "^0.3", subdir = "packages/weft" }}\n')
         (mid1/'src/lib.agni').write_text('module lib; import weft; pub fn m1():i32{return weft::val();}')
         mid2=self.new('mid2',True)
-        (mid2/'crux.toml').write_text('[package]\nname = "mid2"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
+        (mid2/'agni.toml').write_text('[package]\nname = "mid2"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
                                       f'[dependencies]\nweft = {{ git = "{url}", version = "^0.4", subdir = "packages/weft" }}\n')
         (mid2/'src/lib.agni').write_text('module lib; import weft; pub fn m2():i32{return weft::val();}')
-        (app/'crux.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+        (app/'agni.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
                                      'mid1 = { path = "../mid1" }\n'
                                      'mid2 = { path = "../mid2" }\n'
                                      f'weft = {{ git = "{url}", version = ">=0.3, <1.0", subdir = "packages/weft" }}\n')
-        if (app/'crux.lock').exists():
-            (app/'crux.lock').unlink()
-        conflict=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        if (app/'agni.lock').exists():
+            (app/'agni.lock').unlink()
+        conflict=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(conflict),'PKG0001',conflict)
         cmsg=conflict['diagnostics'][0]['message']
         self.assertIn("package 'mid1'",cmsg,cmsg)
@@ -2112,12 +2098,12 @@ class ProjectTests(unittest.TestCase):
         bare=Path(tempfile.mkdtemp(prefix='revbare-',dir=WORK))
         work=Path(tempfile.mkdtemp(prefix='revwork-',dir=WORK))
         home=Path(tempfile.mkdtemp(prefix='home-',dir=WORK))
-        env=dict(os.environ,CRUX_HOME=str(home))
+        env=dict(os.environ,AGNI_HOME=str(home))
         url=bare.as_uri()
         self.git(bare,'init','--bare','-q')
         self.git(work,'init','-q')
         self.git(work,'remote','add','origin',url)
-        (work/'crux.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
+        (work/'agni.toml').write_text('[package]\nname = "common"\nversion = "0.1.0"\nentry = "src/lib.agni"\n')
         (work/'src').mkdir()
         (work/'src/lib.agni').write_text('module lib; pub fn val():i32{return 1;}')
         self.git(work,'add','-A')
@@ -2129,10 +2115,10 @@ class ProjectTests(unittest.TestCase):
 
         app=self.new('app')
         self.set_dependency(app,f'{{ git = "{url}", rev = "{fake_hex}" }}')
-        ref_collision=self.invoke('fetch','--manifest-path',app/'crux.toml',env=env,expected=1)
+        ref_collision=self.invoke('fetch','--manifest-path',app/'agni.toml',env=env,expected=1)
         self.assertEqual(self.code(ref_collision),'PKG0002',ref_collision)
 
-        # Simulated ambiguous commit prefix via CRUX_GIT wrapper delegating everything else to real git.
+        # Simulated ambiguous commit prefix via AGNI_GIT wrapper delegating everything else to real git.
         real_git=shutil.which('git')
         self.assertIsNotNone(real_git)
         bin_dir=Path(tempfile.mkdtemp(prefix='ambgit-',dir=WORK))
@@ -2157,9 +2143,9 @@ class ProjectTests(unittest.TestCase):
             wrapper=bin_dir/'git'
             wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}" "$@"\n')
             wrapper.chmod(0o755)
-        amb_env=dict(env,CRUX_GIT=str(wrapper))
+        amb_env=dict(env,AGNI_GIT=str(wrapper))
         self.set_dependency(app,f'{{ git = "{url}", rev = "{real_rev[:7]}" }}')
-        amb=self.invoke('fetch','--manifest-path',app/'crux.toml',env=amb_env,expected=1)
+        amb=self.invoke('fetch','--manifest-path',app/'agni.toml',env=amb_env,expected=1)
         self.assertEqual(self.code(amb),'PKG0002',amb)
         self.assertIn('ambiguous',amb['diagnostics'][0]['message'].lower(),amb)
 
@@ -2170,7 +2156,7 @@ class ProjectTests(unittest.TestCase):
         self.git(repo,'tag','v1.0.0')
         other=self.new('other',True)
         (other/'src/lib.agni').write_text('module lib; pub fn o():i32{return 1;}')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         initial=(
             '# Top manifest comment\n'
             '[package]\n'
@@ -2229,7 +2215,7 @@ class ProjectTests(unittest.TestCase):
         remote_work=Path(tempfile.mkdtemp(prefix='remotework-',dir=WORK))
         self.git(remote_bare,'init','--bare','-q')
         self.git(remote_work,'init','-q')
-        (remote_work/'crux.toml').write_text(
+        (remote_work/'agni.toml').write_text(
             '[package]\nname = "remote_pkg"\nversion = "0.1.0"\nentry = "src/lib.agni"\n\n'
             f'[dependencies]\nlocal = {{ git = "{local_url}", rev = "{local_rev}" }}\n'
         )
@@ -2270,28 +2256,28 @@ class ProjectTests(unittest.TestCase):
             wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}" "$@"\n')
             wrapper.chmod(0o755)
 
-        proxy_env=dict(env,CRUX_GIT=str(wrapper))
+        proxy_env=dict(env,AGNI_GIT=str(wrapper))
         # Direct `file://` uses protocol.file.allow=always.
         self.set_dependency(app,f'{{ git = "{local_url}", rev = "{local_rev}" }}')
-        self.invoke('fetch','--manifest-path',app/'crux.toml',env=proxy_env)
+        self.invoke('fetch','--manifest-path',app/'agni.toml',env=proxy_env)
         self.assertIn('protocol.file.allow=always',log_file.read_text())
 
         # Remote `ssh://` uses protocol.file.allow=never AND rejects transitive `file://` smuggling!
         log_file.unlink()
         self.set_dependency(app,f'{{ git = "ssh://git@remote.example/org/pkg.git", branch = "{branch}" }}')
-        smuggled=self.invoke('fetch','--manifest-path',app/'crux.toml',env=proxy_env,expected=1)
+        smuggled=self.invoke('fetch','--manifest-path',app/'agni.toml',env=proxy_env,expected=1)
         self.assertEqual(self.code(smuggled),'PKG0001',smuggled)
         self.assertIn('cannot depend on a file://',smuggled['diagnostics'][0]['message'])
         self.assertIn('protocol.file.allow=never',log_file.read_text())
         self.assertNotIn('protocol.file.allow=always',log_file.read_text())
 
     def test_lib_table_builds_a_library(self):
-        # RF2.a2 (history.md#library-output): `[lib] kind` makes `crux build` link the library; the
+        # RF2.a2 (history.md#library-output): `[lib] kind` makes `agni build` link the library; the
         # unchanged rebuild is a no-op hit; a deleted Windows import library relinks.
         windows=os.name=='nt'
         library=self.new('clib',True)
         (library/'src/lib.agni').write_text('module lib;\nexport C fn clib_add(a: i32, b: i32): i32 { return a + b; }\n')
-        manifest=library/'crux.toml'
+        manifest=library/'agni.toml'
         base=manifest.read_text()
         for kind in ('shared','static'):
             manifest.write_text(base+f'\n[lib]\nkind = "{kind}"\nname = "cmath"\nheader = "include/cmath.h"\n')
@@ -2304,7 +2290,7 @@ class ProjectTests(unittest.TestCase):
             self.invoke('build','--manifest-path',manifest,'--offline')
             self.assertTrue(header.is_file()) # a product: a deleted header is written again
             name=('cmath.dll' if shared else 'cmath.lib') if windows else ('libcmath.so' if shared else 'libcmath.a')
-            product=library/'.crux/build/dev'/name
+            product=library/'.agni/build/dev'/name
             self.assertTrue(product.is_file(),built)
             again=self.invoke('build','--manifest-path',manifest,'--offline')
             self.assertIn(('input_manifest',True),[(p['name'],p.get('cache_hit')) for p in again['phases']],again)
@@ -2326,7 +2312,7 @@ class ProjectTests(unittest.TestCase):
     def test_lib_exports_root_package_only_and_panic_gate(self):
         # RF2.d.5 F-038 (D-C387): a dependency's `export C fn` (a C callback) stays C-callable
         # but is no DLL / .so export and stays out of the header with its types (old: both
-        # leaked). F-040 (D-C390): `crux check|build --deny-panic-from / --panic-allowlist` and
+        # leaked). F-040 (D-C390): `agni check|build --deny-panic-from / --panic-allowlist` and
         # `[lib] deny-panic-from / panic-allowlist` (old: PKG0001 unknown option / field).
         windows=os.name=='nt'
         dep=self.new('cbdep',True)
@@ -2334,11 +2320,11 @@ class ProjectTests(unittest.TestCase):
             'export C fn dep_cb(p: const DepRec*): u32 { return 7; }\n'
             'pub fn twice(a: u32): u32 { return a * 2; }\n')
         library=self.new('capi',True)
-        self.invoke('add','cbdep','--path',dep,'--manifest-path',library/'crux.toml','--offline')
+        self.invoke('add','cbdep','--path',dep,'--manifest-path',library/'agni.toml','--offline')
         (library/'src/lib.agni').write_text('module lib;\nimport cbdep;\n'
             'export C fn api_one(): u32 { return 1; }\n'
             'export C fn api_twice(a: u32): u32 { return cbdep::twice(a); }\n')
-        manifest=library/'crux.toml'
+        manifest=library/'agni.toml'
         base=manifest.read_text()
         manifest.write_text(base+'\n[lib]\nkind = "shared"\nname = "capi"\nheader = "include/capi.h"\n')
         self.invoke('build','--manifest-path',manifest,'--offline')
@@ -2346,7 +2332,7 @@ class ProjectTests(unittest.TestCase):
         self.assertIn('api_one',header)
         self.assertNotIn('dep_cb',header)
         self.assertNotIn('DepRec',header)
-        product=library/'.crux/build/dev'/('capi.dll' if windows else 'libcapi.so')
+        product=library/'.agni/build/dev'/('capi.dll' if windows else 'libcapi.so')
         import vendor_c
         tool=vendor_c.find_tool(None,['llvm-readobj' if windows else 'llvm-nm'])
         args=[tool,'--coff-exports',product] if windows else [tool,'-D','--defined-only',product]
@@ -2379,10 +2365,10 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
 
     def test_lib_panic_gate_project_names_and_dev_unsafe(self):
-        # RF2.d.6 F-043 (D1094-D1096): a dev `crux check` gated every `export C unsafe fn` on
+        # RF2.d.6 F-043 (D1094-D1096): a dev `agni check` gated every `export C unsafe fn` on
         # P0008; allowlist names `types::f` / `pkg::types::f` were E0005 in a project build
         # (modules are stored `p_<id>.types`); `((raw >> 60) & 0xF) as u8` kept a P0004 check;
-        # `crux check --profile release` was PKG0001.
+        # `agni check --profile release` was PKG0001.
         library=self.new('gatecapi',True)
         (library/'src/lib.agni').write_text('module lib;\nimport types;\n'
             'fn h(x: u64): u8 { return (x & 0xF) as u8; }\n'
@@ -2392,7 +2378,7 @@ class ProjectTests(unittest.TestCase):
         (library/'src/types.agni').write_text('module types;\n'
             'pub fn decode_handle(raw: u64): u8 { return ((raw >> 60) & 0xF) as u8; }\n'
             'pub fn wide(raw: u64): u8 { return raw as u8; }\n')
-        manifest=library/'crux.toml'
+        manifest=library/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[lib]\nkind = "shared"\nname = "gatecapi"\n'
             'deny-panic-from = ["f"]\npanic-allowlist = "allow.txt"\n')
         codes=lambda data: [d['code'] for d in json.loads(data['compiler_report_json'])['diagnostics']]
@@ -2424,16 +2410,16 @@ class ProjectTests(unittest.TestCase):
                 '    while (i < nodes.len()) {\n        total += nodes[i].b;\n        i += 1;\n    }\n'
                 '    if (total == 7) {\n        return 0;\n    }\n    return total;\n}\n')
         write(7)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline')
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline')
         write(9)
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=9)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=9)
 
     def test_doc_writes_the_site_with_the_manifest_version(self):
-        # history.md#crux-doc step 7 (D319): `crux doc` wraps `cruxc doc --format html`; never --open here.
+        # history.md#crux-doc step 7 (D319): `agni doc` wraps `agni doc --format html`; never --open here.
         app=self.new('doc-app')
         (app/'src/main.agni').write_text('/// The app.\nmodule main;\n/// A point.\npub struct Point { pub x: i32; }\nfn main(): i32 { return 0; }\n')
-        version=tomllib.loads((app/'crux.toml').read_text())['package']['version']
-        report=self.invoke('doc','--manifest-path',app/'crux.toml','--offline')
+        version=tomllib.loads((app/'agni.toml').read_text())['package']['version']
+        report=self.invoke('doc','--manifest-path',app/'agni.toml','--offline')
         self.assertIn('compiler_doc',[phase['name'] for phase in report['phases']])
         site=app/'build/doc'
         index=(site/'index.html').read_text(encoding='utf-8')
@@ -2441,20 +2427,20 @@ class ProjectTests(unittest.TestCase):
         # Module paths use the user spelling, not the source plan's package identity (D328).
         self.assertIn('<a href="m/main.html"><code>main</code></a>',index)
         self.assertTrue((site/'t/main.Point.html').is_file())
-        self.invoke('doc','--manifest-path',app/'crux.toml','--offline','--out',self.root/'site')
+        self.invoke('doc','--manifest-path',app/'agni.toml','--offline','--out',self.root/'site')
         self.assertTrue((self.root/'site/m/main.html').is_file())
-        failed=self.invoke('check','--manifest-path',app/'crux.toml','--out',self.root/'x',expected=1)
+        failed=self.invoke('check','--manifest-path',app/'agni.toml','--out',self.root/'x',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
 
     def test_doc_dependency_project_and_error_limit(self):
-        # Debt (crux doc): a project with a path dependency documents the entry package only
-        # (its source pages too); `--error-limit` reaches cruxc doc.
+        # Debt (agni doc): a project with a path dependency documents the entry package only
+        # (its source pages too); `--error-limit` reaches agni doc.
         app=self.new('doc-dep-app')
         library=self.new('doc-dep-lib',True)
-        self.invoke('add','doc_dep_lib','--path',library,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','doc_dep_lib','--path',library,'--manifest-path',app/'agni.toml','--offline')
         (library/'src/lib.agni').write_text('/// The library.\nmodule lib;\n/// Forty-two.\npub fn value(): i32 { return 42; }\n')
         (app/'src/main.agni').write_text('/// The app.\nmodule main;\nimport doc_dep_lib;\n/// Entry.\nfn main(): i32 { return doc_dep_lib::value() - 42; }\n')
-        self.invoke('doc','--manifest-path',app/'crux.toml','--offline')
+        self.invoke('doc','--manifest-path',app/'agni.toml','--offline')
         site=app/'build/doc'
         pages=sorted(p.relative_to(site).as_posix() for p in site.rglob('*.html'))
         self.assertEqual(pages,['all.html','index.html','m/main.html','src/main.agni.html'])
@@ -2462,22 +2448,22 @@ class ProjectTests(unittest.TestCase):
         # Three parse errors: the default limit reports them all, --error-limit 1 only the first.
         (app/'src/main.agni').write_text('module main;\nfn a( {}\nfn b( {}\nfn c( {}\nfn main(): i32 { return 0; }\n')
         def errors(*extra):
-            failed=self.invoke('doc','--manifest-path',app/'crux.toml','--offline',*extra,expected=1)
+            failed=self.invoke('doc','--manifest-path',app/'agni.toml','--offline',*extra,expected=1)
             return re.findall(r'error (E\d+)',failed['compiler_stderr'])
         self.assertEqual(errors().count('E0002'),0)
         self.assertGreater(len(errors()),1)
         self.assertEqual(errors('--error-limit','1'),['E0003','E0002']) # E0002 = the cutoff note
 
-    def test_cruxc_doc_refuses_a_page_over_an_input(self):
-        # Debt (crux doc protects_input): pages are `.html` and project inputs `.agni`, so only a
-        # direct cruxc run can aim a page at an input: an entry named index.html, --out its folder.
+    def test_agni_doc_refuses_a_page_over_an_input(self):
+        # Debt (agni doc protects_input): pages are `.html` and project inputs `.agni`, so only a
+        # direct compiler run can aim a page at an input: an entry named index.html, --out its folder.
         # Every page is checked before any is written, so nothing changes.
         folder=self.root/'over'
         folder.mkdir()
         entry=folder/'index.html'
         entry.write_bytes(b'/// M.\nmodule index;\nfn main(): i32 { return 0; }\n')
         before=self.snapshot(folder)
-        run=subprocess.run([str(COMPILER),'doc',str(entry),'--format','html','--out',str(folder)],capture_output=True,text=True,timeout=45*SLOW)
+        run=subprocess.run([str(TOOL),'doc',str(entry),'--format','html','--out',str(folder)],capture_output=True,text=True,timeout=45*SLOW)
         self.assertEqual(run.returncode,1,run.stdout+run.stderr)
         self.assertIn('E0005: doc output must not overwrite an input source',run.stderr)
         self.assertEqual(self.snapshot(folder),before)
@@ -2495,16 +2481,16 @@ class ProjectTests(unittest.TestCase):
                 body='module lib; import p%d; pub fn value():i32{return p%d::value()+1;}'%(index+1,index+1)
             else:
                 body='module lib; pub fn value():i32{return 0;}'
-            (package/'crux.toml').write_text(manifest)
+            (package/'agni.toml').write_text(manifest)
             (package/'src/lib.agni').write_text(body)
         app=self.new('chain-app')
-        self.invoke('add','p0','--path',self.root/'p0','--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','p0','--path',self.root/'p0','--manifest-path',app/'agni.toml','--offline')
         (app/'src/main.agni').write_text('module main; import p0; fn main():i32{return p0::value();}')
-        built=self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=count-1)
+        built=self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=count-1)
         self.assertEqual(len(built['packages']),count+1)
-        self.assertEqual(len(tomllib.loads((app/'crux.lock').read_text())['packages']),count+1)
+        self.assertEqual(len(tomllib.loads((app/'agni.lock').read_text())['packages']),count+1)
         # The lock is reread (locked graph walk) on the next build.
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',expected=count-1)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',expected=count-1)
 
     def test_test_file_count_is_not_capped(self):
         # The prototype refused more than 128 test files.
@@ -2513,11 +2499,11 @@ class ProjectTests(unittest.TestCase):
         (app/'tests').mkdir(exist_ok=True)
         for index in range(count):
             (app/('tests/t%d.agni'%index)).write_text('module t%d; fn main(){}'%index)
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline',timeout=600)
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline',timeout=600)
         self.assertEqual(len(report['tests']),count)
 
     def test_unit_test_runner(self):
-        # L3 (D639, D640): `crux test` builds the package with `cruxc --test`, runs every
+        # L3 (D639, D640): `agni test` builds the package with `agni build --test`, runs every
         # `test` declaration, restarts the binary after a panic, honours an expected panic,
         # filters by name and reports `test_cases` + `test_summary`; a failure exits nonzero.
         app=self.new('unit-tests')
@@ -2530,7 +2516,7 @@ class ProjectTests(unittest.TestCase):
             'test "divides by zero" panics P0002 { let z=util::half(0); let q=4/z; }'
             'test "wrong panic" panics P0001 { assert(false); }'
             'test "after the panics" { assert(true); }')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline',expected=1)
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline',expected=1)
         cases={(c['module'],c['name']):c for c in report['test_cases']}
         self.assertEqual(list(cases),[('main','passes'),('main','fails'),('main','divides by zero'),
                                       ('main','wrong panic'),('main','after the panics'),
@@ -2545,24 +2531,24 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(cases[('main','divides by zero')]['expected_panic'],'P0002')
         self.assertEqual(report['test_summary'],{'passed':4,'failed':2,'skipped':0,'filtered':0})
         self.assertEqual(report['diagnostics'][0]['code'],'PKG0010')
-        filtered=self.invoke('test','after','--manifest-path',app/'crux.toml','--offline')
+        filtered=self.invoke('test','after','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([c['name'] for c in filtered['test_cases']],['after the panics'])
         self.assertEqual(filtered['test_summary'],{'passed':1,'failed':0,'skipped':0,'filtered':5})
-        human=subprocess.run([str(TOOL),'test','util::','--manifest-path',app/'crux.toml',
+        human=subprocess.run([str(TOOL),'test','util::','--manifest-path',app/'agni.toml',
                               '--offline'],cwd=self.root,capture_output=True,text=True,
                              timeout=45*SLOW)
         self.assertEqual(human.returncode,0,human.stdout+human.stderr)
         self.assertIn('test util::half of four ... ok',human.stdout)
         self.assertIn('test result: ok. 1 passed; 0 failed; 0 skipped; 5 filtered out',human.stdout)
         # The normal build still links `main` and runs no test.
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=2)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=2)
 
     def test_test_filter_selects_test_programs(self):
-        # `crux test FILTER` / `--exclude` match a tests/*.agni program by its file stem (substring,
+        # `agni test FILTER` / `--exclude` match a tests/*.agni program by its file stem (substring,
         # like a unit test's `module::name`); `--tag` leaves untagged programs out. Old code:
-        # every program ran whatever the filter (`crux test alpha` still failed in beta.agni).
+        # every program ran whatever the filter (`agni test alpha` still failed in beta.agni).
         app=self.new('filter-programs')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         (app/'src/main.agni').write_text('module main; fn main():i32{ return 0; }'
                                        'test "alpha_unit" { assert(true); }'
                                        'test "beta_unit" { assert(true); }')
@@ -2604,13 +2590,13 @@ class ProjectTests(unittest.TestCase):
             'test "needs a gpu" { if (!gpu_present()) { skip("no adapter"); } assert(false); }'
             'test "skips an expected panic" panics P0009 { skip("later"); }'
             'test "runs after" { assert(true); }')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline')
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline')
         cases={c['name']:c for c in report['test_cases']}
         self.assertEqual({n:c['status'] for n,c in cases.items()},
                          {'needs a gpu':'skipped','skips an expected panic':'skipped','runs after':'pass'})
         self.assertEqual(cases['needs a gpu']['message'],'no adapter')
         self.assertEqual(report['test_summary'],{'passed':1,'failed':0,'skipped':2,'filtered':0})
-        human=subprocess.run([str(TOOL),'test','--manifest-path',app/'crux.toml','--offline'],
+        human=subprocess.run([str(TOOL),'test','--manifest-path',app/'agni.toml','--offline'],
                              cwd=self.root,capture_output=True,text=True,timeout=45*SLOW)
         self.assertEqual(human.returncode,0,human.stdout+human.stderr)
         self.assertIn('test main::needs a gpu ... skipped: no adapter',human.stdout)
@@ -2640,9 +2626,9 @@ class ProjectTests(unittest.TestCase):
         # `--progress=always` off a terminal = one plain line per finished stage on stderr
         # (no `\r`), counts from the same units the --timings counters count.
         app=self.progress_app()
-        env={k:v for k,v in os.environ.items() if k not in ('CRUX_PROGRESS','CI')}
+        env={k:v for k,v in os.environ.items() if k not in ('AGNI_PROGRESS','CI')}
         timings=self.root/'progress-timings.json'
-        run=self.human('build','--manifest-path',app/'crux.toml','--offline','--progress=always',
+        run=self.human('build','--manifest-path',app/'agni.toml','--offline','--progress=always',
                        '--timings',timings,env=env)
         self.assertNotIn('\r',run.stderr)
         lines=re.findall(r'^progress: (\w+) (\d+)/(\d+) \d+ ms(.*)$',run.stderr,re.M)
@@ -2656,37 +2642,37 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(stages['codegen'][:2],(counters['cgus_built'],counters['cgus_built']))
         self.assertEqual(stages['link'][:2],(1,1))
         # A cached rebuild: no codegen stage (nothing to build), the reused CGUs on no line.
-        again=self.human('build','--manifest-path',app/'crux.toml','--offline','--progress=always',
+        again=self.human('build','--manifest-path',app/'agni.toml','--offline','--progress=always',
                          env=env)
         self.assertNotIn('progress: codegen',again.stderr)
-        # `crux test`: the tests stage counts every run test, failed and skipped, then a summary.
-        tests=self.human('test','--manifest-path',app/'crux.toml','--offline','--progress=always',
+        # `agni test`: the tests stage counts every run test, failed and skipped, then a summary.
+        tests=self.human('test','--manifest-path',app/'agni.toml','--offline','--progress=always',
                          env=env,expected=1)
         self.assertRegex(tests.stderr,r'(?m)^progress: tests 4/4 \d+ ms  1 failed  1 skipped$')
         self.assertRegex(tests.stderr,r'(?m)^progress: tests done: 2 passed, 1 failed, 1 skipped '
                          r'in (\d+ ms|\d+\.\ds); slowest: [^\n]+ (\d+ ms|\d+\.\ds)$')
         self.assertIn('test result: FAILED. 2 passed; 1 failed; 1 skipped',tests.stdout)
         self.assertNotIn('progress:',tests.stdout)
-        # CRUX_PROGRESS=always is the flag's twin; the flag wins over it.
+        # AGNI_PROGRESS=always is the flag's twin; the flag wins over it.
         self.assertIn('progress: tests done',self.human(
-            'test','--manifest-path',app/'crux.toml','--offline',
-            env={**env,'CRUX_PROGRESS':'always'},expected=1).stderr)
+            'test','--manifest-path',app/'agni.toml','--offline',
+            env={**env,'AGNI_PROGRESS':'always'},expected=1).stderr)
         self.assertNotIn('progress:',self.human(
-            'test','--manifest-path',app/'crux.toml','--offline','--progress=never',
-            env={**env,'CRUX_PROGRESS':'always'},expected=1).stderr)
-        bad=self.human('build','--manifest-path',app/'crux.toml','--offline','--progress=loud',
+            'test','--manifest-path',app/'agni.toml','--offline','--progress=never',
+            env={**env,'AGNI_PROGRESS':'always'},expected=1).stderr)
+        bad=self.human('build','--manifest-path',app/'agni.toml','--offline','--progress=loud',
                        env=env,expected=1)
         self.assertIn('--progress takes auto, always or never',bad.stdout+bad.stderr)
 
     def test_relayed_output_line_endings(self):
-        # The driver relays cruxc's diagnostics and the program's output it captured. cruxc
+        # The driver relays compiler's diagnostics and the program's output it captured. compiler
         # writes through text-mode streams (CRLF on Windows), and the driver's own text-mode
         # stream added a second CR: `\r\r\n` per diagnostic line. Each relayed line now ends
         # in exactly one platform newline.
         app=self.new('relay-newlines')
         main=app/'src/main.agni'
         main.write_text('module main;\nfn main(): i32 { let x: i32 = true; return x; }\n')
-        broken=subprocess.run([str(TOOL),'build','--manifest-path',str(app/'crux.toml'),'--offline'],
+        broken=subprocess.run([str(TOOL),'build','--manifest-path',str(app/'agni.toml'),'--offline'],
                               cwd=self.root,capture_output=True,timeout=90*SLOW)
         self.assertNotEqual(broken.returncode,0)
         self.assertIn(b'E0102',broken.stderr)
@@ -2696,7 +2682,7 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(broken.stderr.endswith(newline),broken.stderr)
         main.write_text('module main;\nimport std::io;\n'
                         'fn main(): i32 { discard io::println("one"); discard io::println("two"); return 0; }\n')
-        ran=subprocess.run([str(TOOL),'run','--manifest-path',str(app/'crux.toml'),'--offline'],
+        ran=subprocess.run([str(TOOL),'run','--manifest-path',str(app/'agni.toml'),'--offline'],
                            cwd=self.root,capture_output=True,timeout=90*SLOW)
         self.assertEqual(ran.returncode,0,ran.stderr)
         self.assertNotIn(b'\r\r',ran.stdout+ran.stderr)
@@ -2704,14 +2690,14 @@ class ProjectTests(unittest.TestCase):
 
     def test_progress_default_output_unchanged(self):
         # Off a terminal the default (auto) shows nothing: stdout and stderr are byte-identical
-        # to `--progress=never` (a stray CRUX_PROGRESS value never changes that either).
+        # to `--progress=never` (a stray AGNI_PROGRESS value never changes that either).
         app=self.progress_app()
-        env={k:v for k,v in os.environ.items() if k!='CRUX_PROGRESS'}
+        env={k:v for k,v in os.environ.items() if k!='AGNI_PROGRESS'}
         for command,expected in (('build',0),('test',1)):
-            args=(command,'--manifest-path',app/'crux.toml','--offline')
+            args=(command,'--manifest-path',app/'agni.toml','--offline')
             self.human(*args,env=env,expected=expected) # warm: every run below is a cache hit
             never=self.human(*args,'--progress=never',env=env,expected=expected)
-            for variant in ({},{'CRUX_PROGRESS':'auto'},{'CRUX_PROGRESS':'bogus'}):
+            for variant in ({},{'AGNI_PROGRESS':'auto'},{'AGNI_PROGRESS':'bogus'}):
                 default=self.human(*args,env={**env,**variant},expected=expected)
                 self.assertEqual(default.stdout,never.stdout,variant)
                 self.assertEqual(default.stderr,never.stderr,variant)
@@ -2726,7 +2712,7 @@ class ProjectTests(unittest.TestCase):
         tests=''.join('test "t%d" { assert(%s); }'%(i,'false' if i==4000 else 'true')
                       for i in range(count))
         (app/'src/main.agni').write_text('module main; fn main():i32{ return 0; }'+tests)
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline',expected=1,
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline',expected=1,
                            timeout=600)
         self.assertEqual(report['test_summary'],{'passed':count-1,'failed':1,'skipped':0,'filtered':0})
         status={c['name']:c['status'] for c in report['test_cases']}
@@ -2742,7 +2728,7 @@ class ProjectTests(unittest.TestCase):
         (app/'src/lonely.agni').write_text('module lonely; test "never imported" { assert(false); }')
         (app/'src/sub').mkdir()
         (app/'src/sub/deep.agni').write_text('module sub::deep; test "deep one" { assert(true); }')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline',expected=1)
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline',expected=1)
         status={(c['module'],c['name']):c['status'] for c in report['test_cases']}
         self.assertEqual(status,{('main','entry'):'pass',('lonely','never imported'):'fail',
                                  ('sub::deep','deep one'):'pass'})
@@ -2750,35 +2736,35 @@ class ProjectTests(unittest.TestCase):
         # A module added after a build is not a stale no-op hit: the new test is seen.
         (app/'src/lonely.agni').write_text('module lonely; test "never imported" { assert(true); }')
         (app/'src/later.agni').write_text('module later; test "added later" { assert(true); }')
-        again=self.invoke('test','--manifest-path',app/'crux.toml','--offline')
+        again=self.invoke('test','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual(sorted(c['name'] for c in again['test_cases']),
                          ['added later','deep one','entry','never imported'])
 
     def test_unit_test_cache_invalidation_when_only_test_blocks_change(self):
         # V-003: editing or adding `test` blocks in a non-entry module must rebuild the entry CGU's
-        # test table even when every public interface is unchanged and `.crux/compiler` is warm.
+        # test table even when every public interface is unchanged and `.agni/compiler` is warm.
         app=self.new('unit-test-cache-v003',library=True)
         (app/'src/lib.agni').write_text('module app; import sub;\npub fn run(): i32 { return sub::helper(); }\n')
         (app/'src/sub.agni').write_text('module sub;\npub fn helper(): i32 { return 7; }\n'
                                       'test "old_name" { assert(helper() == 7); }\n')
-        first=self.invoke('test','old_name','--manifest-path',app/'crux.toml','--offline')
+        first=self.invoke('test','old_name','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([(c['module'],c['name'],c['status']) for c in first['test_cases']],
                          [('sub','old_name','pass')])
         (app/'src/sub.agni').write_text('module sub;\npub fn helper(): i32 { return 7; }\n'
                                       'test "new_name" { assert(helper() == 7); }\n'
                                       'test "added_name" { assert(helper() == 7); }\n')
-        second=self.invoke('test','new_name','--manifest-path',app/'crux.toml','--offline')
+        second=self.invoke('test','new_name','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([(c['module'],c['name'],c['status']) for c in second['test_cases']],
                          [('sub','new_name','pass')])
         self.assertEqual(second['test_summary']['filtered'],1)
-        shutil.rmtree(app/'.crux/build/dev/tests')
-        third=self.invoke('test','added_name','--manifest-path',app/'crux.toml','--offline')
+        shutil.rmtree(app/'.agni/build/dev/tests')
+        third=self.invoke('test','added_name','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([(c['module'],c['name'],c['status']) for c in third['test_cases']],
                          [('sub','added_name','pass')])
 
     def test_unit_tests_skip_target_gated_modules(self):
         # RF1.b (F-005, D1030): `@target::os(..)` before `module` gates the whole module, so
-        # `crux test` (which loads every src/ module) skips one for another OS: its missing
+        # `agni test` (which loads every src/ module) skips one for another OS: its missing
         # imports and other-OS types are never resolved. Old code: E0003 at the `@`.
         host,other=('windows','linux') if os.name=='nt' else ('linux','windows')
         app=self.new('unit-tests-gated')
@@ -2790,7 +2776,7 @@ class ProjectTests(unittest.TestCase):
                                          'test "other os" {\n    assert(false);\n}\n')
         (app/'src/native.agni').write_text('@target::os("'+host+'")\nmodule native;\n'
                                          'test "host os" {\n    assert(true);\n}\n')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline')
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline')
         status={(c['module'],c['name']):c['status'] for c in report['test_cases']}
         self.assertEqual(status,{('main','entry'):'pass',('native','host os'):'pass'})
         fmt=subprocess.run([str(TOOL),'fmt','--check',str(app/'src/osonly.agni'),str(app/'src/native.agni')],
@@ -2798,7 +2784,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(fmt.returncode,0,fmt.stdout+fmt.stderr)
         # Only target conditions may stand before `module`.
         (app/'src/native.agni').write_text('@layout::align(8)\nmodule native;\n')
-        bad=subprocess.run([str(COMPILER),'check',str(app/'src/native.agni')],capture_output=True,
+        bad=subprocess.run([str(TOOL),'check',str(app/'src/native.agni')],capture_output=True,
                            text=True,timeout=45*SLOW)
         self.assertNotEqual(bad.returncode,0)
         self.assertIn('E0801',bad.stdout+bad.stderr)
@@ -2812,10 +2798,10 @@ class ProjectTests(unittest.TestCase):
                                        'test "entry" { assert(true); }')
         nested=self.new('unit-tests-bounded/src/inner')
         (nested/'src/main.agni').write_text('module main; fn main(){} test "inner" { assert(false); }')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline')
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([(c['module'],c['name']) for c in report['test_cases']],[('main','entry')])
         flat=self.new('unit-tests-flat')
-        manifest=flat/'crux.toml'
+        manifest=flat/'agni.toml'
         text=manifest.read_text()
         manifest.write_text(text.replace("entry = 'src/main.agni'",'source_root = "."\nentry = "main.agni"',1))
         (flat/'src/main.agni').unlink()
@@ -2864,7 +2850,7 @@ class ProjectTests(unittest.TestCase):
             f'test "ser_two" {{ serial_step("{lock_file}"); }}\n'
         )
         # Default parallel execution + --test-jobs vs -j 1 give identical ordered test_cases.
-        full=self.invoke('test','--manifest-path',app/'crux.toml','--offline',expected=1)
+        full=self.invoke('test','--manifest-path',app/'agni.toml','--offline',expected=1)
         self.assertIn('test_cases',full,full)
         expected_order=['alpha','heavy','skip_me','panic_me','fail_me','ser_one','ser_two']
         self.assertEqual([c['name'] for c in full['test_cases']],expected_order)
@@ -2879,61 +2865,60 @@ class ProjectTests(unittest.TestCase):
 
         # Repeatable --exclude + --exclude-tag + --test-jobs runs clean passing subset.
         filtered=self.invoke('test','--exclude','fail_me','--exclude-tag','slow',
-                             '--test-jobs','3','--manifest-path',app/'crux.toml','--offline')
+                             '--test-jobs','3','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([c['name'] for c in filtered['test_cases']],
                          ['alpha','skip_me','panic_me','ser_two'])
         self.assertEqual(filtered['test_summary'],{'passed':3,'failed':0,'skipped':1,'filtered':3})
 
         # Positional filter + --exclude + --tag + -j 1.
-        tagged=self.invoke('test','--tag','gpu','--manifest-path',app/'crux.toml','--offline')
+        tagged=self.invoke('test','--tag','gpu','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([c['name'] for c in tagged['test_cases']],['heavy'])
         self.assertEqual(tagged['test_summary'],{'passed':1,'failed':0,'skipped':0,'filtered':6})
 
         both_tags=self.invoke('test','-j','1','--tag','fast,gpu','--exclude','skip',
-                              '--manifest-path',app/'crux.toml','--offline')
+                              '--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([c['name'] for c in both_tags['test_cases']],['alpha','heavy'])
         self.assertEqual(both_tags['test_summary'],{'passed':2,'failed':0,'skipped':0,'filtered':5})
 
         # Cache invalidation when only `@test::tag` changes.
         main_cx=app/'src/main.agni'
         main_cx.write_text(main_cx.read_text().replace('@test::tag("fast", "core.v1")','@test::tag("gpu")',1))
-        retagged=self.invoke('test','--tag','gpu','--manifest-path',app/'crux.toml','--offline')
+        retagged=self.invoke('test','--tag','gpu','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual([c['name'] for c in retagged['test_cases']],['alpha','heavy'])
 
         # Test-only flags rejected on other commands.
         for bad_args in (['build','--exclude','x'],['check','--tag','slow'],
                          ['build','--exclude-tag','slow'],['build','--test-jobs','2'],
                          ['run','--fail-fast']):
-            bad=self.invoke(*bad_args,'--manifest-path',app/'crux.toml','--offline',expected=1)
+            bad=self.invoke(*bad_args,'--manifest-path',app/'agni.toml','--offline',expected=1)
             self.assertEqual(bad['diagnostics'][0]['code'],'PKG0001',bad)
 
     def limited_metadata(self,limit):
-        env=dict(os.environ);env['CRUX_INTERNAL_METADATA_LIMIT']=str(limit)
+        env=dict(os.environ);env['AGNI_INTERNAL_METADATA_LIMIT']=str(limit)
         return env
 
-    def test_symlinked_crux_finds_cruxc_beside_the_real_file(self):
-        # crux started through a symlink in another directory looks for cruxc beside the
-        # resolved executable (Windows: _get_pgmptr is the link path; old: PKG0002 cruxc missing).
-        project=self.new('symlinked-crux')
-        links=self.root/'symlinked-crux-bin'
+    def test_symlinked_agni_resolves_its_own_identity(self):
+        # A link in a separate directory should use the real executable for the build and cache.
+        project=self.new('symlinked-agni')
+        links=self.root/'symlinked-agni-bin'
         links.mkdir()
         link=links/TOOL.name
         try:
             os.symlink(TOOL,link)
         except OSError as error:
             self.skipTest('cannot create a symlink here: %s'%error)
-        manifest=project/'crux.toml'
+        manifest=project/'agni.toml'
         built=self.invoke('build','--manifest-path',manifest,'--offline',tool=link)
         self.assertEqual(built['status'],'success',built)
-        # The no-op check in crux (D70) names cruxc by its resolved file too: a hit.
+        # A second invocation through the link must reuse the same build.
         again=self.invoke('build','--manifest-path',manifest,'--offline',tool=link)
         self.assertTrue(any(p['name']=='input_manifest' and p.get('cache_hit') for p in again['phases']),again['phases'])
 
     def test_jobs_takes_a_positive_decimal_count(self):
-        # D56: `-j 0` and non-digits are refused by crux itself (PKG0001) before cruxc starts;
+        # D56: `-j 0` and non-digits are refused by agni itself (PKG0001) before compilation starts;
         # a positive count builds.
         project=self.new('jobs-arg')
-        manifest=project/'crux.toml'
+        manifest=project/'agni.toml'
         for value in ('0','x','-1','1.5','2x',' 2'):
             with self.subTest(value=value):
                 failed=self.invoke('build','--manifest-path',manifest,'--offline','-j',value,expected=1)
@@ -2943,21 +2928,21 @@ class ProjectTests(unittest.TestCase):
         self.invoke('build','--manifest-path',manifest,'--offline','-j','2')
 
     def test_cache_dir_option_env_and_windows_long_path_manifest(self):
-        # V-007: `--cache-dir PATH` and `CRUX_CACHE_DIR` move `.crux/compiler` out of the
+        # V-007: `--cache-dir PATH` and `AGNI_CACHE_DIR` move `.agni/compiler` out of the
         # package tree (avoiding long worktree paths); Windows binaries embed `longPathAware`.
         project=self.new('cache-dir-v007')
-        manifest=project/'crux.toml'
+        manifest=project/'agni.toml'
         custom=self.root/'ext-cache-flag'
         built=self.invoke('build','--manifest-path',manifest,'--cache-dir',custom,'--offline')
         self.assertEqual(built['status'],'success',built)
         self.assertTrue((custom/'objects').is_dir(),list(custom.rglob('*')))
-        self.assertFalse((project/'.crux/compiler').exists())
+        self.assertFalse((project/'.agni/compiler').exists())
         tested=self.invoke('test','--manifest-path',manifest,'--cache-dir',custom,'--offline')
         self.assertEqual(tested['status'],'success',tested)
-        self.assertFalse((project/'.crux/compiler').exists())
+        self.assertFalse((project/'.agni/compiler').exists())
 
         env_cache=self.root/'ext-cache-env'
-        env=dict(os.environ,CRUX_CACHE_DIR=str(env_cache))
+        env=dict(os.environ,AGNI_CACHE_DIR=str(env_cache))
         built_env=self.invoke('build','--manifest-path',manifest,'--offline',env=env)
         self.assertEqual(built_env['status'],'success',built_env)
         self.assertTrue((env_cache/'objects').is_dir(),list(env_cache.rglob('*')))
@@ -2971,15 +2956,14 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(bad['diagnostics'][0]['code'],'PKG0001',bad)
 
         if os.name=='nt':
-            for exe in (TOOL,COMPILER):
-                self.assertIn(b'longPathAware',exe.read_bytes(),exe)
+            self.assertIn(b'longPathAware',TOOL.read_bytes(),TOOL)
 
     def test_metadata_bound_holds_on_read_and_write(self):
         # Manifest, lock and compiler source plan share one metadata bound (256 MiB; lowered here by
-        # the test-only override). crux writes the lock and plan itself, so it checks them before
+        # the test-only override). agni writes the lock and plan itself, so it checks them before
         # writing: it never writes metadata the next run would refuse.
         padded=self.new('metadata-read')
-        manifest=padded/'crux.toml'
+        manifest=padded/'agni.toml'
         # Padded so the manifest is the largest of manifest, lock and plan: its bound decides.
         manifest.write_bytes(manifest.read_bytes()+b'#'*4096+b'\n')
         size=len(manifest.read_bytes())
@@ -2991,8 +2975,8 @@ class ProjectTests(unittest.TestCase):
         # before either is written.
         app=self.new('metadata-app')
         library=self.new('metadata-lib',True)
-        manifest=app/'crux.toml'
-        current=max(len(manifest.read_bytes()),len((app/'crux.lock').read_bytes()))
+        manifest=app/'agni.toml'
+        current=max(len(manifest.read_bytes()),len((app/'agni.lock').read_bytes()))
         before=self.snapshot(app)
         failed=self.invoke('add','metadata_lib','--path',library,'--manifest-path',manifest,'--offline',
                            expected=1,env=self.limited_metadata(current))
@@ -3000,9 +2984,9 @@ class ProjectTests(unittest.TestCase):
         self.assertIn('nothing was written',failed['diagnostics'][0]['message'])
         self.assertEqual(self.snapshot(app),before)
         # With the dependency added, the source plan (absolute package roots) outgrows a bound the
-        # manifest and lock fit: refused before cruxc is started.
+        # manifest and lock fit: refused before compiler is started.
         self.invoke('add','metadata_lib','--path',library,'--manifest-path',manifest,'--offline')
-        fitted=max(len(manifest.read_bytes()),len((app/'crux.lock').read_bytes()))
+        fitted=max(len(manifest.read_bytes()),len((app/'agni.lock').read_bytes()))
         failed=self.invoke('check','--manifest-path',manifest,'--offline','--locked',expected=1,
                            env=self.limited_metadata(fitted))
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
@@ -3014,17 +2998,17 @@ class ProjectTests(unittest.TestCase):
         # fail: neither file may change and the lock's staged copy must be gone.
         app=self.new('atomic-app')
         library=self.new('atomic-lib',True)
-        blocker=app/'crux.toml.staged'
+        blocker=app/'agni.toml.staged'
         blocker.mkdir()
         before=self.snapshot(app)
-        self.invoke('add','atomic_lib','--path',library,'--manifest-path',app/'crux.toml','--offline',expected=1)
+        self.invoke('add','atomic_lib','--path',library,'--manifest-path',app/'agni.toml','--offline',expected=1)
         self.assertEqual(self.snapshot(app),before)
-        self.assertFalse((app/'crux.lock.staged').exists())
+        self.assertFalse((app/'agni.lock.staged').exists())
         self.assertTrue(blocker.is_dir())
         blocker.rmdir()
-        self.invoke('add','atomic_lib','--path',library,'--manifest-path',app/'crux.toml','--offline')
-        self.assertIn('atomic_lib',(app/'crux.toml').read_text())
-        self.assertIn('atomic-lib',(app/'crux.lock').read_text())
+        self.invoke('add','atomic_lib','--path',library,'--manifest-path',app/'agni.toml','--offline')
+        self.assertIn('atomic_lib',(app/'agni.toml').read_text())
+        self.assertIn('atomic-lib',(app/'agni.lock').read_text())
         self.assertEqual(sorted(p.name for p in app.glob('*.staged')),[])
 
     def test_staging_links_are_never_followed(self):
@@ -3037,27 +3021,27 @@ class ProjectTests(unittest.TestCase):
                 library=self.new('link-%s-lib'%kind,True)
                 victim=self.root/('victim-%s.txt'%kind)
                 victim.write_bytes(b'victim\n')
-                staged=app/'crux.toml.staged'
+                staged=app/'agni.toml.staged'
                 try:
                     (os.symlink if kind=='symlink' else os.link)(victim,staged)
                 except (OSError,NotImplementedError) as error:
                     self.skipTest('cannot create a %s here: %s'%(kind,error))
                 if check_modes:
-                    os.chmod(app/'crux.lock',0o600)
-                self.invoke('add','link_%s_lib'%kind,'--path',library,'--manifest-path',app/'crux.toml','--offline')
+                    os.chmod(app/'agni.lock',0o600)
+                self.invoke('add','link_%s_lib'%kind,'--path',library,'--manifest-path',app/'agni.toml','--offline')
                 self.assertEqual(victim.read_bytes(),b'victim\n')
                 self.assertEqual(os.stat(victim).st_nlink,1)
-                manifest=app/'crux.toml'
+                manifest=app/'agni.toml'
                 self.assertFalse(manifest.is_symlink())
                 self.assertEqual(os.stat(manifest).st_nlink,1)
                 self.assertIn('link_%s_lib'%kind,manifest.read_text())
                 self.assertFalse(os.path.lexists(staged))
                 if check_modes:
-                    self.assertEqual(os.stat(app/'crux.lock').st_mode&0o777,0o600)
+                    self.assertEqual(os.stat(app/'agni.lock').st_mode&0o777,0o600)
 
     def test_build_tree_links_are_refused(self):
-        # A checkout may ship `.crux` (or its build / compiler directory) as a link: crux build
-        # refuses it before cruxc runs and the link target stays unchanged. Windows plants both a
+        # A checkout may ship `.agni` (or its build / compiler directory) as a link: agni build
+        # refuses it before compilation and the link target stays unchanged. Windows plants both a
         # junction (always allowed) and a directory symlink (when the privilege is held).
         def plant(link,target,kind):
             if kind=='junction':
@@ -3072,11 +3056,11 @@ class ProjectTests(unittest.TestCase):
         def files(root):
             return {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*') if p.is_file()}
         kinds=('junction','symlink') if os.name=='nt' else ('symlink',)
-        for at,kind in [(at,kind) for at in ('.crux','.crux/build','.crux/build/dev','.crux/compiler') for kind in kinds]:
+        for at,kind in [(at,kind) for at in ('.agni','.agni/build','.agni/build/dev','.agni/compiler') for kind in kinds]:
             with self.subTest(link=at,kind=kind):
                 name='links-'+at.replace('/','-').strip('.-')+'-'+kind
                 app=self.new(name)
-                self.invoke('build','--manifest-path',app/'crux.toml','--offline')
+                self.invoke('build','--manifest-path',app/'agni.toml','--offline')
                 victim=self.root/(name+'-victim')
                 for rel in ('s','dev/s','build/dev/s','compiler/cache/s','cache/s'):
                     (victim/rel).parent.mkdir(parents=True,exist_ok=True)
@@ -3084,7 +3068,7 @@ class ProjectTests(unittest.TestCase):
                 shutil.rmtree(app/at)
                 plant(app/at,victim,kind)
                 before=files(victim)
-                failed=self.invoke('build','--manifest-path',app/'crux.toml','--offline',expected=1)
+                failed=self.invoke('build','--manifest-path',app/'agni.toml','--offline',expected=1)
                 self.assertEqual(files(victim),before)
                 self.assertIn('symbolic link or junction',failed['diagnostics'][0]['message'])
 
@@ -3094,38 +3078,38 @@ class ProjectTests(unittest.TestCase):
         # was replaced and how to repair it.
         app=self.new('publish-app')
         library=self.new('publish-lib',True)
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         before=manifest.read_bytes()
         with open(manifest,'rb'):
             failed=self.invoke('add','publish_lib','--path',library,'--manifest-path',manifest,'--offline',expected=1)
         message=failed['diagnostics'][0]['message']
-        self.assertIn('already replaced: '+str(app/'crux.lock'),message)
-        self.assertIn('crux fetch',message)
+        self.assertIn('already replaced: '+str(app/'agni.lock'),message)
+        self.assertIn('agni fetch',message)
         self.assertEqual(manifest.read_bytes(),before)
-        self.assertFalse((app/'crux.toml.staged').exists())
+        self.assertFalse((app/'agni.toml.staged').exists())
         self.invoke('fetch','--manifest-path',manifest,'--offline')
-        self.assertNotIn('publish-lib',(app/'crux.lock').read_text())
+        self.assertNotIn('publish-lib',(app/'agni.lock').read_text())
 
     def test_panic_trace_symbolized(self):
-        # H1.6 slice 6a (D85, D86): a nested panic prints a build id + raw frames; `crux run`
-        # symbolizes them, and `crux symbolize <exe> <log>` does the same for a saved log.
+        # H1.6 slice 6a (D85, D86): a nested panic prints a build id + raw frames; `agni run`
+        # symbolizes them, and `agni symbolize <exe> <log>` does the same for a saved log.
         app=self.new('trace-app')
         (app/'src/main.agni').write_text('module main;\nfn inner(i:usize):i32{\nlet a:u8[2]=[1,2];\nreturn a[i] as i32;}\n'
                                        'fn outer(i:usize):i32{\nreturn inner(i)+1;}\nfn main():i32{\nreturn outer(2);}\n')
         panic_code=3  # a panic leaves through _exit(3) on every host (runtime/panic.c crux_panic_exit)
-        report=self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=panic_code)
+        report=self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=panic_code)
         stderr=report['program_stderr']
         self.assertTrue(stderr.startswith('main.agni:4:8: P0006'),stderr)
         self.assertRegex(stderr,r'crux-trace build-id=[0-9a-f]{16,}\r?\n')
         # H1.6b (D523): the remapped path as the panic line prints it, never the build's cwd;
-        # each trace restarts at #0 and stops after the Crux main (no CRT / libc frames).
+        # each trace restarts at #0 and stops after the Agni main (no CRT / libc frames).
         self.assertRegex(stderr,r'  #0 (main::)?inner at main\.agni:4:',stderr)
         self.assertRegex(stderr,r'  #1 (main::)?outer at main\.agni:6:',stderr)
         self.assertRegex(stderr,r'  #2 (main::)?main at main\.agni:8:',stderr)
         self.assertNotRegex(stderr,r'  #3 ',stderr)
         self.assertNotIn('crux-frame 0 ',stderr)
         executable=self.root/('trace.exe' if os.name=='nt' else 'trace')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','-o',executable)
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','-o',executable)
         raw=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10*SLOW)
         self.assertRegex(raw.stderr,r'crux-frame 0 0x[0-9a-f]+')
         log=self.root/'trace.log'
@@ -3154,13 +3138,13 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(big.returncode,1)
         self.assertIn(b'log over 64 MiB',big.stderr)
         # A --release build has no debug info by default: raw frames + why (D520).
-        report=self.invoke('run','--manifest-path',app/'crux.toml','--offline','--release',expected=panic_code)
+        report=self.invoke('run','--manifest-path',app/'agni.toml','--offline','--release',expected=panic_code)
         self.assertIn('crux-frame 0 ',report['program_stderr'])
         self.assertIn('no debug info in',report['program_stderr'])
         self.assertIn('(build with --debug)',report['program_stderr'])
         # A trace from another build is not symbolized against this one (D525).
         release=self.root/('trace-release.exe' if os.name=='nt' else 'trace-release')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release','-o',release)
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release','-o',release)
         mismatch=symbolize(release,raw.stderr.encode())
         self.assertEqual((mismatch.returncode,mismatch.stdout),(0,raw.stderr.encode()))
         self.assertIn(b'build id mismatch',mismatch.stderr)
@@ -3168,20 +3152,20 @@ class ProjectTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith('linux'),'fake symbolizers are #! scripts')
     def test_symbolize_bounds_with_fake_symbolizer(self):
         # H1.6c (D524, D528): the bounds a real llvm-symbolizer never reaches, through the
-        # test-only CRUX_INTERNAL_SYMBOLIZER override. Each leaves the log raw (or capped) + warns.
+        # test-only AGNI_INTERNAL_SYMBOLIZER override. Each leaves the log raw (or capped) + warns.
         app=self.new('bounds-app')
         (app/'src/main.agni').write_text('module main;\nfn inner(i:usize):i32{\nlet a:u8[2]=[1,2];\nreturn a[i] as i32;}\nfn main():i32{\nreturn inner(2);}\n')
         executable=self.root/'bounds'
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','-o',executable)
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','-o',executable)
         log=subprocess.run([str(executable)],capture_output=True,timeout=10*SLOW).stderr
         self.assertIn(b'crux-frame 0 ',log)
         def fake(name,body,timeout_ms=None):
             script=self.root/name
             script.write_text('#!/bin/sh\n'+body+'\n')
             script.chmod(0o755)
-            env=dict(os.environ,CRUX_INTERNAL_SYMBOLIZER=str(script))
+            env=dict(os.environ,AGNI_INTERNAL_SYMBOLIZER=str(script))
             if timeout_ms is not None:
-                env['CRUX_INTERNAL_SYMBOLIZER_TIMEOUT_MS']=str(timeout_ms)
+                env['AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS']=str(timeout_ms)
             start=time.monotonic()
             run=subprocess.run([str(TOOL),'symbolize',str(executable)],input=log,capture_output=True,env=env,timeout=30*SLOW)
             self.assertEqual(run.returncode,0,run.stderr)
@@ -3227,19 +3211,19 @@ class ProjectTests(unittest.TestCase):
         (self.root/'two').mkdir()
         first=self.new('one/shared',True)
         second=self.new('two/shared',True)
-        manifest=second/'crux.toml'
+        manifest=second/'agni.toml'
         manifest.write_text(manifest.read_text().replace("version = '0.1.0'","version = '0.2.0'"))
         self.assertIn('0.2.0',manifest.read_text())
         body='module lib; pub fn cell(i:usize):i32{\nlet a:u8[2]=[1,2];\nreturn a[i] as i32;}'
         for library in (first,second):
             (library/'src/lib.agni').write_text(body)
-        self.invoke('add','first','--path',first,'--manifest-path',app/'crux.toml','--offline')
-        self.invoke('add','second','--path',second,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','first','--path',first,'--manifest-path',app/'agni.toml','--offline')
+        self.invoke('add','second','--path',second,'--manifest-path',app/'agni.toml','--offline')
         executable=self.root/('panic.exe' if os.name=='nt' else 'panic')
         for alias,label in (('first','shared@0.1.0'),('second','shared@0.2.0')):
             with self.subTest(alias=alias):
                 (app/'src/main.agni').write_text(f'module main; import first; import second; fn main():i32{{return {alias}::cell(2);}}')
-                self.invoke('build','--manifest-path',app/'crux.toml','--offline','-o',executable)
+                self.invoke('build','--manifest-path',app/'agni.toml','--offline','-o',executable)
                 run=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10*SLOW)
                 self.assertNotEqual(run.returncode,0)
                 self.assertEqual(run.stderr.splitlines()[0],f'{label}/lib.agni:3:8: P0006: index out of bounds')
@@ -3248,26 +3232,26 @@ class ProjectTests(unittest.TestCase):
                     self.assertNotIn(spelling.encode(),binary)
         # One dependency: its plain name.
         solo=self.new('solo-app')
-        self.invoke('add','first','--path',first,'--manifest-path',solo/'crux.toml','--offline')
+        self.invoke('add','first','--path',first,'--manifest-path',solo/'agni.toml','--offline')
         (solo/'src/main.agni').write_text('module main; import first; fn main():i32{return first::cell(2);}')
-        self.invoke('build','--manifest-path',solo/'crux.toml','--offline','-o',executable)
+        self.invoke('build','--manifest-path',solo/'agni.toml','--offline','-o',executable)
         run=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10*SLOW)
         self.assertEqual(run.stderr.splitlines()[0],'shared/lib.agni:3:8: P0006: index out of bounds')
 
     def test_symbol_imports_across_package_aliases(self):
         app=self.new('import-app')
         library=self.new('import-library',True)
-        self.invoke('add','first','--path',library,'--manifest-path',app/'crux.toml')
-        self.invoke('add','second','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','first','--path',library,'--manifest-path',app/'agni.toml')
+        self.invoke('add','second','--path',library,'--manifest-path',app/'agni.toml')
         (library/'src/lib.agni').write_text('module lib; pub struct Value impl Copy{pub n:i32;} pub fn take(v:Value):i32{return v.n;} pub const count:i32=42;')
         (library/'src/other.agni').write_text('module other; pub fn extra():i32{return 0;}')
         (app/'src/main.agni').write_text('module main; import first::Value; import second::lib::take; import first::count as answer; import first::other::extra; fn main():i32{let v:Value={n:answer};if(take(v)==42){return extra();}return 1;}')
-        locked=(app/'crux.lock').read_bytes()
+        locked=(app/'agni.lock').read_bytes()
         for mode in ([],['--release']):
-            self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked',*mode)
-        self.assertEqual((app/'crux.lock').read_bytes(),locked)
+            self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',*mode)
+        self.assertEqual((app/'agni.lock').read_bytes(),locked)
         before=self.snapshot(app)
-        self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked')
+        self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked')
         self.assertEqual(self.snapshot(app),before)
 
     def test_diagnostics_spell_packages_by_name(self):
@@ -3275,7 +3259,7 @@ class ProjectTests(unittest.TestCase):
         # spell a dependency by its package name and the entry package not at all.
         app=self.new('spell-app')
         library=self.new('spell-lib',True)
-        self.invoke('add','dep','--path',library,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','dep','--path',library,'--manifest-path',app/'agni.toml','--offline')
         (library/'src/lib.agni').write_text('module lib; pub struct Point{pub x:i32;} pub fn origin():Point{return Point{x:0};} struct Hidden{h:i32;}')
         cases=(('let p:i32=dep::origin();','expected i32, found spell-lib::lib::Point'),
                ('let p:dep::Hidden=dep::origin();',"type 'dep::Hidden' is private to module spell-lib::lib"),
@@ -3283,12 +3267,12 @@ class ProjectTests(unittest.TestCase):
         for body,message in cases:
             with self.subTest(body=body):
                 (app/'src/main.agni').write_text('module main; import dep; struct Mine{m:i32;} fn main():i32{'+body+' return 0;}')
-                report=self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked',expected=1)
+                report=self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked',expected=1)
                 # Temporary paths may hold `p_`; an identity is `p_` + 32 hex digits.
                 self.assertNotRegex(report['compiler_report_json'],'p_[0-9a-f]{32}')
                 compiler=json.loads(report['compiler_report_json'])
                 self.assertEqual([d['message'] for d in compiler['diagnostics']],[message])
-                text=subprocess.run([str(TOOL),'check','--manifest-path',str(app/'crux.toml'),'--offline','--locked'],
+                text=subprocess.run([str(TOOL),'check','--manifest-path',str(app/'agni.toml'),'--offline','--locked'],
                                     cwd=self.root,capture_output=True,text=True,timeout=45*SLOW)
                 self.assertEqual(text.returncode,1)
                 self.assertIn('error E0','\n'+text.stdout+text.stderr)
@@ -3299,13 +3283,13 @@ class ProjectTests(unittest.TestCase):
         app=self.new('import-app')
         (app/'src/main.agni').write_text('module main; import std::collection::Array; fn main(){}')
         before=self.snapshot(app)
-        report=self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked',expected=1)
+        report=self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked',expected=1)
         compiler=json.loads(report['compiler_report_json'])
         self.assertEqual(compiler['diagnostics'][0]['code'],'E0110')
         self.assertEqual(self.snapshot(app),before)
 
     def test_borrow_work_scale(self):
-        # Borrow stopgap S2 (D53): crux check/build pass --borrow-work-scale to cruxc, refuse a bad
+        # Borrow stopgap S2 (D53): agni check/build pass --borrow-work-scale to compiler, refuse a bad
         # value themselves (PKG0001), and the value joins the in-process no-op check (D70): a
         # build accepted with the budget lifted does not make a later default build a hit.
         # The over-budget body keeps 820 borrowers live across 820 branches (budget fixture live
@@ -3313,7 +3297,7 @@ class ProjectTests(unittest.TestCase):
         # Debug lifted. R4a.4 result summaries made the old 2^16-position fixture fit; sp3 made
         # the 260 nested borrows that replaced it fit (prune walks death lists).
         app=self.new('borrow-budget')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         n=820
         (app/'src/main.agni').write_text('module main; fn g(c: bool) { var a: i32 = 0; '
                                        +''.join(f'let b{i}: &i32 = &a; ' for i in range(n))+'if (c) { } '*n
@@ -3338,7 +3322,7 @@ class ProjectTests(unittest.TestCase):
         app=self.new('errors-app')
         (app/'src/main.agni').write_text('module main; fn main(){'+'let = 1;'*15000+'}')
         def codes(*options):
-            report=self.invoke('check','--manifest-path',app/'crux.toml','--offline',*options,expected=1)
+            report=self.invoke('check','--manifest-path',app/'agni.toml','--offline',*options,expected=1)
             self.assertFalse(report['compiler_output_truncated'],report.keys())
             return report['compiler_report_json'],[d['code'] for d in json.loads(report['compiler_report_json'])['diagnostics']]
         self.assertEqual(codes()[1].count('E0003'),32)
@@ -3346,7 +3330,7 @@ class ProjectTests(unittest.TestCase):
         text,unlimited=codes('--error-limit','0')
         self.assertEqual(unlimited.count('E0003'),15000)
         self.assertGreater(len(text),4<<20)
-        bad=self.invoke('check','--manifest-path',app/'crux.toml','--offline','--error-limit','many',expected=1)
+        bad=self.invoke('check','--manifest-path',app/'agni.toml','--offline','--error-limit','many',expected=1)
         self.assertEqual(bad['diagnostics'][0]['code'],'PKG0001')
 
     def test_target_cross_check_uses_configured_profile(self):
@@ -3356,7 +3340,7 @@ class ProjectTests(unittest.TestCase):
             @target::arch("aarch64") fn choose(value:bool){}
             fn check(){choose(true);}''')
         before=self.snapshot(app)
-        report=self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked','--target','macos-arm64')
+        report=self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked','--target','macos-arm64')
         self.assertEqual(report['target_model']['os'],'macos')
         self.assertEqual(report['target_model']['arch'],'aarch64')
         self.assertEqual(json.loads(report['compiler_report_json'])['target'],'macos-arm64')
@@ -3366,28 +3350,28 @@ class ProjectTests(unittest.TestCase):
 
     def test_target_dependency_filtering_precedes_import_resolution(self):
         app=self.new('target-app');library=self.new('target-library',True)
-        self.invoke('add','library','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','library','--path',library,'--manifest-path',app/'agni.toml')
         (library/'src/lib.agni').write_text('''module lib;
             @target::os("windows") import unavailable::windows_sdk;
             @target::family("posix") pub struct Value{pub n:bool;}
             @target::os("windows") pub struct Value{pub n:i32;}''')
         (app/'src/main.agni').write_text('module main;import library::Value;fn check(){let value:Value={n:true};}')
-        # L4.9 caches dependency `.cxpkgmod` snapshots under `.crux/compiler/packages` on `check`;
+        # L4.9 caches dependency `.cxpkgmod` snapshots under `.agni/compiler/packages` on `check`;
         # verify project sources, manifests, and lockfile remain untouched.
-        compiler_cache = ('.crux/compiler/', '.agni/compiler/')
+        compiler_cache = ('.agni/compiler/', '.agni/compiler/')
         project_files = lambda: {
             k: v for k, v in self.snapshot(app).items()
             if not k.replace('\\', '/').startswith(compiler_cache)
         }
         before = project_files()
         for target in ('linux-x64','macos-arm64'):
-            self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked','--target',target)
+            self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked','--target',target)
         self.assertEqual(project_files(), before)
 
     def test_target_nonhost_build_does_not_execute_host_backend(self):
         app=self.new('target-app')
         before=self.snapshot(app)
-        failed=self.invoke('build','--manifest-path',app/'crux.toml','--target','macos-arm64',expected=1)
+        failed=self.invoke('build','--manifest-path',app/'agni.toml','--target','macos-arm64',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0901')
         self.assertNotIn('compiler_report_json',failed)
         self.assertEqual(self.snapshot(app),before)
@@ -3395,35 +3379,40 @@ class ProjectTests(unittest.TestCase):
     def test_check_and_fetch_do_not_execute_or_mutate_sources(self):
         app=self.new('app')
         before=self.snapshot(app)
-        self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked')
+        self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked')
         self.assertEqual(self.snapshot(app),before)
-        tools=self.root/'without compiler'
+        tools=self.root/'single tool'
         tools.mkdir()
         copied=tools/TOOL.name
         shutil.copyfile(TOOL,copied)
         copied.chmod(copied.stat().st_mode|0o111)
         (app/'src/main.agni').write_text('this is deliberately invalid language source')
-        self.invoke('fetch','--manifest-path',app/'crux.toml','--offline',tool=copied)
-        missing=self.invoke('build','--manifest-path',app/'crux.toml','--offline',tool=copied,expected=1)
-        self.assertIn('cruxc is missing',missing['diagnostics'][0]['message'])
+        self.invoke('fetch','--manifest-path',app/'agni.toml','--offline',tool=copied)
+        invalid=self.invoke('build','--manifest-path',app/'agni.toml','--offline',tool=copied,expected=1)
+        diagnostics=json.loads(invalid['compiler_report_json'])['diagnostics']
+        self.assertTrue(diagnostics,invalid)
+        self.assertTrue(diagnostics[0]['code'].startswith('E'),diagnostics)
+        (app/'src/main.agni').write_text('module main; fn main(): i32 { return 23; }')
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline',tool=copied,expected=23)
+        self.assertEqual(list(tools.iterdir()),[copied])
 
     def test_locked_failures_and_alias_validation(self):
         app=self.new('app')
         library=self.new('common',True)
         before=self.snapshot(app)
-        self.invoke('add','bad-alias','--path',library,'--manifest-path',app/'crux.toml',expected=1)
+        self.invoke('add','bad-alias','--path',library,'--manifest-path',app/'agni.toml',expected=1)
         self.assertEqual(self.snapshot(app),before)
-        self.invoke('add','common','--path',library,'--manifest-path',app/'crux.toml','--locked',expected=1)
+        self.invoke('add','common','--path',library,'--manifest-path',app/'agni.toml','--locked',expected=1)
         self.assertEqual(self.snapshot(app),before)
-        (app/'crux.lock').unlink()
+        (app/'agni.lock').unlink()
         before=self.snapshot(app)
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked','--offline',expected=1)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked','--offline',expected=1)
         self.assertEqual(self.snapshot(app),before)
 
     def test_std_dependency_alias_reserved(self):
         app = self.new('app')
         library = self.new('common', True)
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         before = self.snapshot(app)
         rejected = self.invoke('add', 'std', '--path', library, '--manifest-path', manifest,
                                '--offline', expected=1)
@@ -3439,7 +3428,7 @@ class ProjectTests(unittest.TestCase):
     def test_std_manifest_alias_reserved(self):
         app = self.new('app')
         self.new('common', True)
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         manifest.write_text('[package]\nname = "app"\nversion = "0.1.0"\n'
                             '[dependencies]\nstd = { path = "../common" }\n')
         before = self.snapshot(app)
@@ -3450,7 +3439,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_std_package_does_not_create_reserved_test_alias(self):
         package = self.library_fixture()
-        manifest = package / 'crux.toml'
+        manifest = package / 'agni.toml'
         manifest.write_text(manifest.read_text().replace('name = "shapes"', 'name = "std"'))
         # Tests must still compile with the real std and no synthetic std dependency.
         (package / 'tests/smoke.agni').write_text(
@@ -3465,11 +3454,11 @@ class ProjectTests(unittest.TestCase):
         # manifest names. The decoy's manifest is invalid: reading it would fail differently.
         app=self.new('app')
         library=self.new('common',True)
-        self.invoke('add','common','--path',library,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','common','--path',library,'--manifest-path',app/'agni.toml','--offline')
         decoy=self.root/'decoy'
         decoy.mkdir()
-        (decoy/'crux.toml').write_text('[package]\nname = 1\n')
-        original=(app/'crux.lock').read_text()
+        (decoy/'agni.toml').write_text('[package]\nname = 1\n')
+        original=(app/'agni.lock').read_text()
         common=next(p for p in tomllib.loads(original)['packages'] if p['name']=='common')
         cid,cdecl=common['id'],common['declaration']
         def path_line(text,value):
@@ -3499,9 +3488,9 @@ class ProjectTests(unittest.TestCase):
         for name,text,message in cases:
             with self.subTest(name):
                 self.assertNotEqual(text,original)
-                (app/'crux.lock').write_text(text)
+                (app/'agni.lock').write_text(text)
                 before=self.snapshot(app)
-                failed=self.invoke('build','--manifest-path',app/'crux.toml','--locked','--offline',expected=1)
+                failed=self.invoke('build','--manifest-path',app/'agni.toml','--locked','--offline',expected=1)
                 self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
                 self.assertIn(message,failed['diagnostics'][0]['message'],failed)
                 self.assertEqual(self.snapshot(app),before)
@@ -3509,16 +3498,16 @@ class ProjectTests(unittest.TestCase):
         if os.name=='nt':
             spelled=str(app.resolve())
             unc=Path('\\\\localhost\\'+spelled[0]+'$'+spelled[2:])
-        if unc is not None and (unc/'crux.toml').exists():
+        if unc is not None and (unc/'agni.toml').exists():
             # UNC root names compare with separators folded: `//LOCALHOST/C$` is the project's own
             # `\\localhost` root (opened through the admin share), so it must be written relative.
             other='//LOCALHOST/'+spelled[0]+'$'+decoy.resolve().as_posix()[2:]
-            (app/'crux.lock').write_text(path_line(original,"'"+other+"'"))
-            failed=self.invoke('build','--manifest-path',unc/'crux.toml','--locked','--offline',expected=1)
+            (app/'agni.lock').write_text(path_line(original,"'"+other+"'"))
+            failed=self.invoke('build','--manifest-path',unc/'agni.toml','--locked','--offline',expected=1)
             self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
             self.assertIn('locked package paths must be relative',failed['diagnostics'][0]['message'],failed)
-        (app/'crux.lock').write_text(original)
-        self.invoke('build','--manifest-path',app/'crux.toml','--locked','--offline')
+        (app/'agni.lock').write_text(original)
+        self.invoke('build','--manifest-path',app/'agni.toml','--locked','--offline')
 
     def test_malformed_toml_replay_is_a_named_diagnostic(self):
         # R6a BUG: `[[[` reached a toml++ internal assert (Windows Debug: modal dialog, hang;
@@ -3528,64 +3517,64 @@ class ProjectTests(unittest.TestCase):
         seeds=sorted((Path(__file__).parent/'fuzz'/'toml').iterdir())
         self.assertGreaterEqual(len(seeds),10)
         app=self.new('app')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline')
-        good={name:(app/name).read_bytes() for name in ('crux.toml','crux.lock')}
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline')
+        good={name:(app/name).read_bytes() for name in ('agni.toml','agni.lock')}
         for seed in seeds:
-            for target,args in (('crux.toml',()),('crux.lock',('--locked',))):
+            for target,args in (('agni.toml',()),('agni.lock',('--locked',))):
                 with self.subTest(seed=seed.name,file=target):
                     (app/target).write_bytes(seed.read_bytes())
                     try:
                         before=self.snapshot(app)
-                        failed=self.invoke('check','--manifest-path',app/'crux.toml','--offline',*args,expected=1,timeout=20)
+                        failed=self.invoke('check','--manifest-path',app/'agni.toml','--offline',*args,expected=1,timeout=20)
                         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
                         self.assertIn('invalid TOML in',failed['diagnostics'][0]['message'],failed)
                         self.assertEqual(self.snapshot(app),before)
                     finally:
                         (app/target).write_bytes(good[target])
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline','--locked')
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline','--locked')
 
     def test_dependency_cycles_do_not_change_declarations(self):
         app=self.new('app')
         library=self.new('library',True)
-        self.invoke('add','app','--path',app,'--manifest-path',library/'crux.toml')
+        self.invoke('add','app','--path',app,'--manifest-path',library/'agni.toml')
         before=self.snapshot(app)
-        failed=self.invoke('add','library','--path',library,'--manifest-path',app/'crux.toml',expected=1)
+        failed=self.invoke('add','library','--path',library,'--manifest-path',app/'agni.toml',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0005')
         self.assertEqual(self.snapshot(app),before)
 
     def test_v16_root_alias_and_entry_submodule_share_identity(self):
         app=self.new('app')
         library=self.new('common',True)
-        self.invoke('add','first','--path',library,'--manifest-path',app/'crux.toml')
-        self.invoke('add','second','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','first','--path',library,'--manifest-path',app/'agni.toml')
+        self.invoke('add','second','--path',library,'--manifest-path',app/'agni.toml')
         (library/'src/lib.agni').write_text('module lib; pub struct Value{pub n:i32;} pub fn make():Value{return {n:42};} pub fn take(v:Value):i32{return v.n;}')
         (app/'src/main.agni').write_text('module main; import first::lib as a; import second as b; fn main():i32{if(b::take(a::make())==42){return 0;}return 1;}')
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline','--locked')
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked')
 
     def test_v15_project_output_cannot_overwrite_metadata(self):
         app=self.new('app')
         before=self.snapshot(app)
-        failed=self.invoke('build','--manifest-path',app/'crux.toml','-o',app/'crux.toml',expected=1)
+        failed=self.invoke('build','--manifest-path',app/'agni.toml','-o',app/'agni.toml',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0003')
-        self.assertEqual((app/'crux.toml').read_bytes(),before['crux.toml'][0])
+        self.assertEqual((app/'agni.toml').read_bytes(),before['agni.toml'][0])
 
     def test_project_tests_execute_separate_programs(self):
         app=self.new('app')
         library=self.new('common',True)
-        self.invoke('add','common','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','common','--path',library,'--manifest-path',app/'agni.toml')
         (app/'tests').mkdir()
         (app/'tests/answer.agni').write_text('module answer; import common; fn main():i32{if(common::value()==42){return 0;}return 1;}')
         (app/'tests/empty.agni').write_text('module empty; fn main(){}')
-        locked=(app/'crux.lock').read_bytes()
+        locked=(app/'agni.lock').read_bytes()
         for mode in ([],['--release']):
-            report=self.invoke('test','--manifest-path',app/'crux.toml','--offline','--locked',*mode)
+            report=self.invoke('test','--manifest-path',app/'agni.toml','--offline','--locked',*mode)
             self.assertEqual(len(report['tests']),2)
             self.assertEqual([test['output_truncated'] for test in report['tests']],[False,False])
         (app/'tests/answer.agni').write_text('module answer; fn main():i32{return 7;}')
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline','--locked',expected=7)
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline','--locked',expected=7)
         self.assertEqual(report['tests'][0]['exit_code'],7)
         self.assertEqual(report['diagnostics'][0]['code'],'PKG0010')
-        self.assertEqual((app/'crux.lock').read_bytes(),locked)
+        self.assertEqual((app/'agni.lock').read_bytes(),locked)
 
     def library_fixture(self):
         # tests/fixtures/lib_package: library `shapes` (entry src/lib.agni, no main) + tests/smoke.agni.
@@ -3596,11 +3585,11 @@ class ProjectTests(unittest.TestCase):
     def test_library_tests_import_the_package_by_name(self):
         # RF1.h F-001: tests/*.agni import the root library by package name (old: E0110 under src).
         package=self.library_fixture()
-        report=self.invoke('test','--manifest-path',package/'crux.toml','--offline')
+        report=self.invoke('test','--manifest-path',package/'agni.toml','--offline')
         self.assertEqual([(t['path'],t['exit_code']) for t in report['tests']],[('tests/smoke.agni',0)])
         # A wrong answer through the package import still fails the test.
         (package/'src/geometry.agni').write_text('module geometry; pub fn side(): i32 { return 6; }')
-        failed=self.invoke('test','--manifest-path',package/'crux.toml','--offline',expected=1)
+        failed=self.invoke('test','--manifest-path',package/'agni.toml','--offline',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0010')
 
     def test_cross_package_defaults_and_composite_constants(self):
@@ -3631,13 +3620,13 @@ class ProjectTests(unittest.TestCase):
             '    if (d.clear[0] != -1.0 || d.at.x != 1.5 || e.mip != 3) { return 4; }\n'
             '    return 0;\n}\n')
         for mode in ([],['--release']):
-            report=self.invoke('test','--manifest-path',package/'crux.toml','--offline',*mode)
+            report=self.invoke('test','--manifest-path',package/'agni.toml','--offline',*mode)
             self.assertEqual([(t['path'],t['exit_code']) for t in report['tests']],[('tests/smoke.agni',0)])
 
     def test_library_tests_import_a_hyphenated_package_by_alias(self):
         # RF1.h fix round: package `my-shapes` is imported as `my_shapes` (old: no alias, E0110).
         package=self.library_fixture()
-        manifest=package/'crux.toml'
+        manifest=package/'agni.toml'
         manifest.write_text(manifest.read_text().replace('name = "shapes"','name = "my-shapes"'))
         (package/'tests/smoke.agni').write_text(
             'module smoke; import my_shapes; fn main(): i32 { if (my_shapes::area() == 49) { return 0; } return 1; }')
@@ -3645,22 +3634,22 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual([(t['path'],t['exit_code']) for t in report['tests']],[('tests/smoke.agni',0)])
 
     def test_build_checks_a_library_package(self):
-        # RF1.h F-002: `crux build` on a library (no main) checks it (old: E0107), links nothing.
+        # RF1.h F-002: `agni build` on a library (no main) checks it (old: E0107), links nothing.
         package=self.library_fixture()
-        report=self.invoke('build','--manifest-path',package/'crux.toml','--offline')
+        report=self.invoke('build','--manifest-path',package/'agni.toml','--offline')
         self.assertIn('compiler_check',[p['name'] for p in report['phases']])
-        self.assertFalse((package/'.crux'/'build').exists())
+        self.assertFalse((package/'.agni'/'build').exists())
         # A type error in the library still fails the build.
         (package/'src/geometry.agni').write_text('module geometry; pub fn side(): i32 { return true; }')
-        self.invoke('build','--manifest-path',package/'crux.toml','--offline',expected=1)
-        failed=self.invoke('build','--manifest-path',package/'crux.toml','--offline',
+        self.invoke('build','--manifest-path',package/'agni.toml','--offline',expected=1)
+        failed=self.invoke('build','--manifest-path',package/'agni.toml','--offline',
                            '-o',package/'out.exe',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001')
 
     def test_explicit_paths_and_inapplicable_options_do_not_mutate(self):
         app=self.new('app')
         before=self.snapshot(app)
-        for args in (['--manifest-path',app/'missing.toml'],['--manifest-path',app/'crux.toml','--path','ignored']):
+        for args in (['--manifest-path',app/'missing.toml'],['--manifest-path',app/'agni.toml','--path','ignored']):
             self.invoke('build',*args,expected=1)
             self.assertEqual(self.snapshot(app),before)
         self.invoke('new',self.root/'bad name',expected=1)
@@ -3671,11 +3660,11 @@ class ProjectTests(unittest.TestCase):
         timings=self.root/'out dir'/'timings.json'
         timings.parent.mkdir()
         for command in ('build','check','run'):
-            self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings)
+            self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',timings)
             data=json.loads(timings.read_text())
             self.assertEqual(data['schema_version'],'0.2')
             self.assertIn('counters',data)
-            # P2 a0: a spawned cruxc (build / L4.9 check miss) reports the driver's work before
+            # P2 a0: a compiler subprocess (build / L4.9 check miss) reports the driver's work before
             # the spawn as stage `driver` and counts total_ms from the driver's start; the
             # in-process no-op hit (run) adds no stage, its total_ms still starts at the driver.
             if command in ('build','check'):
@@ -3687,23 +3676,23 @@ class ProjectTests(unittest.TestCase):
             timings.unlink()
         # Only build / check / run report timings; other commands refuse the option.
         for command in ('test','fetch'):
-            failed=self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings,expected=1)
+            failed=self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',timings,expected=1)
             self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
             self.assertFalse(timings.exists())
 
     def test_debug_levels_rebuild_and_reuse(self):
-        """H1.3a: `--debug[=level]` reaches cruxc; each level change rebuilds every CGU and
+        """H1.3a: `--debug[=level]` reaches compiler; each level change rebuilds every CGU and
         relinks (no stale reuse through the CGU cache or the input-manifest no-op), the same level
         again is a no-op hit. Windows: the PDB is published beside the exe, retired at none, and a
         deleted PDB relinks instead of hitting."""
         app=self.new('debug-levels')
         (app/'src/main.agni').write_text('module main; fn main():i32{let x:i32=7; return x-7;}')
-        exe=app/'.crux/build/dev'/('debug-levels'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/dev'/('debug-levels'+('.exe' if os.name=='nt' else ''))
         pdb=exe.with_suffix('.pdb')
         timings=self.root/'debug-timings.json'
         def build(*extra):
             timings.unlink(missing_ok=True)
-            report=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--timings',timings,*extra)
+            report=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--timings',timings,*extra)
             hit=any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
             return hit,json.loads(timings.read_text())['counters']['cgus_built']
         seen={}
@@ -3741,7 +3730,7 @@ class ProjectTests(unittest.TestCase):
         private constant it uses) in the library rekeys the importer; removing it makes the
         `..` literal fail with E0103. Old: the importer's cached object kept the stale value."""
         app=self.new('field-defaults')
-        exe=app/'.crux/build/dev'/('field-defaults'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/dev'/('field-defaults'+('.exe' if os.name=='nt' else ''))
         (app/'src/main.agni').write_text('module main;\nimport cfg::Config;\n'
                                        'fn main(): i32 { let c = Config { id: 0, .. };'
                                        ' return c.width as i32; }\n')
@@ -3749,7 +3738,7 @@ class ProjectTests(unittest.TestCase):
             (app/'src/cfg.agni').write_text('module cfg;\nconst BASE: u32 = '+base+';\n'
                                           'pub struct Config { pub width: u32'+default+'; pub id: u32; }\n')
         def build_and_run(expected=0):
-            self.invoke('build','--manifest-path',app/'crux.toml','--offline',expected=expected)
+            self.invoke('build','--manifest-path',app/'agni.toml','--offline',expected=expected)
             return subprocess.run([str(exe)]).returncode if expected==0 else None
         library('40',' = BASE + 2')
         self.assertEqual(build_and_run(),42)
@@ -3769,16 +3758,16 @@ class ProjectTests(unittest.TestCase):
             'module main;\nimport std::string::String;\n\n'
             'fn main(): i32 {\n    var s = String.from("ab");\n    s.push_str("cde");\n'
             '    return s.view().byte_len() as i32;\n}\n')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline')
-        exe=app/'.crux/build/dev'/('std-names'+('.exe' if os.name=='nt' else ''))
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline')
+        exe=app/'.agni/build/dev'/('std-names'+('.exe' if os.name=='nt' else ''))
         self.assertEqual(subprocess.run([str(exe)]).returncode,5)
 
     def test_link_libraries_manifest(self):
         """R6a.8 (D988): `[target.<alias>] libraries` links system libraries by bare name; the
         list keys the build (edit -> miss, revert -> hit) and the lock digest only of users; bad
-        names / shapes are PKG0001 before cruxc starts, the value never echoed."""
+        names / shapes are PKG0001 before compilation starts, the value never echoed."""
         app=self.new('link-libs')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         windows=os.name=='nt'
         alias='windows-x64' if windows else 'linux-x64'
@@ -3792,21 +3781,21 @@ class ProjectTests(unittest.TestCase):
             'module main;\n@link::name("cos") extern C fn cosine(x: f64): f64;\n'
             'fn main(): i32 { var a: f64 = 0.5; unsafe { a = cosine(a); }'
             ' if (a > 0.87 && a < 0.88) { return 7; } return 1; }\n')
-        exe=app/'.crux/build/dev'/('link-libs'+('.exe' if windows else ''))
+        exe=app/'.agni/build/dev'/('link-libs'+('.exe' if windows else ''))
         def build(expected=0):
             return self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
         hit=lambda report:any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
         self.invoke('check','--manifest-path',manifest,'--offline') # writes the lock, links nothing
-        plain_lock=(app/'crux.lock').read_bytes()
+        plain_lock=(app/'agni.lock').read_bytes()
         # HX1.7 (L313): an empty list names nothing, so the lock digest stays put.
         manifest.write_text(base+'\n[target.'+alias+']\nlibraries = []\n')
         self.invoke('fetch','--manifest-path',manifest,'--offline')
-        self.assertEqual((app/'crux.lock').read_bytes(),plain_lock)
+        self.assertEqual((app/'agni.lock').read_bytes(),plain_lock)
         with_key=base+'\n[target.'+alias+']\nlibraries = ["'+library+'"]\n'
         manifest.write_text(with_key)
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,7)
-        self.assertNotEqual((app/'crux.lock').read_bytes(),plain_lock) # a user's lock moves
+        self.assertNotEqual((app/'agni.lock').read_bytes(),plain_lock) # a user's lock moves
         self.assertTrue(hit(build()))
         # Another target's list never reaches this link and keeps the key.
         manifest.write_text(with_key+'\n[target.macos-arm64]\nlibraries = ["c++"]\n')
@@ -3815,7 +3804,7 @@ class ProjectTests(unittest.TestCase):
             manifest.write_text(base)
             failed=build(expected=1)
             self.assertIn('E9002',json.dumps(failed))
-            self.assertEqual((app/'crux.lock').read_bytes(),plain_lock) # non-users keep theirs
+            self.assertEqual((app/'agni.lock').read_bytes(),plain_lock) # non-users keep theirs
         manifest.write_text(with_key)
         self.assertTrue(hit(build())) # reverted: the earlier build's key again
         # Rejected names (flag injection, paths, `..`, caps, repeats) and shapes, D988.
@@ -3893,52 +3882,52 @@ class ProjectTests(unittest.TestCase):
         windows=os.name=='nt'
         alias='windows-x64' if windows else 'linux-x64'
         app=self.project_lib_app('proj-libs')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[target.'+alias+']\nlibrary-dirs = ["native/out"]\n'
                             'libraries = ["thoth_native"]\n')
-        exe=app/'.crux/build/dev'/('proj-libs'+('.exe' if windows else ''))
+        exe=app/'.agni/build/dev'/('proj-libs'+('.exe' if windows else ''))
         hit=lambda report:any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
         build=lambda *extra,expected=0:self.invoke('build','--manifest-path',manifest,'--offline',*extra,expected=expected)
         self.invoke('fetch','--manifest-path',manifest,'--offline') # check never rewrites a lock
         self.invoke('check','--manifest-path',manifest,'--offline') # not built yet: check links nothing
-        failed=build(expected=1) # the directory does not exist yet: before cruxc
+        failed=build(expected=1) # the directory does not exist yet: before compiler
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
         self.assertIn('library-dirs[0] is not an existing directory',failed['diagnostics'][0]['message'])
         self.assertNotIn('compiler_report_json',failed)
         archive=self.project_archive(app/'native/out','thoth_native',7)
         first_bytes=archive.read_bytes()
         # The file exists but the lock (fetch) holds no row for it yet: --locked refuses.
-        lock_bytes=(app/'crux.lock').read_bytes()
+        lock_bytes=(app/'agni.lock').read_bytes()
         failed=build('--locked',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
-        self.assertIn('thoth_native has no crux.lock row',failed['diagnostics'][0]['message'])
+        self.assertIn('thoth_native has no agni.lock row',failed['diagnostics'][0]['message'])
         self.assertNotIn('compiler_report_json',failed)
-        self.assertEqual((app/'crux.lock').read_bytes(),lock_bytes)
+        self.assertEqual((app/'agni.lock').read_bytes(),lock_bytes)
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,7)
-        rows=lambda:tomllib.loads((app/'crux.lock').read_text()).get('link_library')
+        rows=lambda:tomllib.loads((app/'agni.lock').read_text()).get('link_library')
         first=rows()
         self.assertEqual([(r['target'],r['name']) for r in first],[(alias,'thoth_native')])
         # D-CI2-7: the row names its owning package by lock id.
-        self.assertEqual(first[0]['package'],tomllib.loads((app/'crux.lock').read_text())['packages'][0]['id'])
+        self.assertEqual(first[0]['package'],tomllib.loads((app/'agni.lock').read_text())['packages'][0]['id'])
         self.assertRegex(first[0]['digest'],'^[0-9a-f]{64}$')
         self.assertTrue(hit(build()))
         # CI.2 review (no-op cost): past the 2 s racily-clean window the archive's digest is
         # cached by file metadata (a no-op reads no library bytes); edits below still move it.
         self.wait_for_archive_age(archive)
         self.assertTrue(hit(build()))
-        self.assertIn(b'thoth_native',(app/'.crux/compiler/link-libraries.stat-index.v1').read_bytes())
+        self.assertIn(b'thoth_native',(app/'.agni/compiler/link-libraries.stat-index.v1').read_bytes())
         self.assertTrue(hit(build('--locked')))
-        objects=lambda:{str(p):p.stat().st_mtime_ns for p in (app/'.crux/compiler/objects').glob('*.o')}
+        objects=lambda:{str(p):p.stat().st_mtime_ns for p in (app/'.agni/compiler/objects').glob('*.o')}
         built_objects=objects()
         # (5) a rebuilt archive under --locked: PKG0007 naming the library, nothing written.
         self.project_archive(app/'native/out','thoth_native',9)
-        lock_bytes=(app/'crux.lock').read_bytes()
+        lock_bytes=(app/'agni.lock').read_bytes()
         failed=build('--locked',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
         self.assertIn('thoth_native drifted',failed['diagnostics'][0]['message'])
         self.assertNotIn('compiler_report_json',failed)
-        self.assertEqual((app/'crux.lock').read_bytes(),lock_bytes)
+        self.assertEqual((app/'agni.lock').read_bytes(),lock_bytes)
         # (4) the digest keys the link: relinked from the cached objects, the lock row moves.
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,9)
@@ -3989,7 +3978,7 @@ class ProjectTests(unittest.TestCase):
             # A no-op past the racily-clean window: digest and CRT scan come from the caches,
             # and the warning still shows.
             self.wait_for_archive_age(archive)
-            crt=app/'.crux/compiler/link-libraries-crt.v2'
+            crt=app/'.agni/compiler/link-libraries-crt.v2'
             self.assertIn(b' 1\n',crt.read_bytes())
             crt_stamp=crt.stat().st_mtime_ns # a known digest never rescans (nor rewrites it)
             for _ in range(2):
@@ -4017,12 +4006,12 @@ class ProjectTests(unittest.TestCase):
 
     def test_project_link_libraries_rejected(self):
         """CI.2 trust boundary: `library-dirs` is package-relative and confined after links /
-        junctions resolve (dir and file); bad shapes, counts and lengths are PKG0001 before cruxc,
+        junctions resolve (dir and file); bad shapes, counts and lengths are PKG0001 before compiler,
         the value never echoed."""
         windows=os.name=='nt'
         alias='windows-x64' if windows else 'linux-x64'
         app=self.project_lib_app('proj-libs-bad')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         outside=self.root/'outside-lib'
         archive=self.project_archive(outside,'thoth_native',5)
@@ -4099,14 +4088,14 @@ class ProjectTests(unittest.TestCase):
         subprocess.run([clang,'-shared','-nostdlib','-fuse-ld=lld','-Wl,/NOENTRY','-target','x86_64-pc-windows-msvc',
                         str(native/'thothdyn.c'),'-o',str(native/'thothdyn.dll')],check=True,capture_output=True,timeout=120*SLOW)
         self.assertTrue((native/'thothdyn.lib').is_file())
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[target.windows-x64]\nlibrary-dirs = ["native/dll"]\n'
                             'libraries = ["thothdyn"]\n')
         run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline'],cwd=self.root,
                            capture_output=True,text=True,timeout=120*SLOW)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr)
         self.assertNotIn('dynamic C runtime',run.stderr)
-        exe=app/'.crux/build/dev/proj-dll.exe'
+        exe=app/'.agni/build/dev/proj-dll.exe'
         shutil.copy2(native/'thothdyn.dll',exe.parent/'thothdyn.dll')
         self.assertEqual(subprocess.run([str(exe)]).returncode,11)
 
@@ -4138,10 +4127,10 @@ class ProjectTests(unittest.TestCase):
             return archive
 
         app=self.project_lib_app('proj-crt-scan')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[target.windows-x64]\nlibrary-dirs = ["native/out"]\n'
                             'libraries = ["thoth_native"]\n')
-        exe=app/'.crux/build/dev/proj-crt-scan.exe'
+        exe=app/'.agni/build/dev/proj-crt-scan.exe'
         out_dir=app/'native/out'
 
         # (a) COFF .lib with NO /DEFAULTLIB:MSVCRT, referencing __imp_ UCRT/vcruntime symbols.
@@ -4175,8 +4164,8 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(subprocess.run([str(exe)]).returncode,3)
 
         # Cache version bump: stale v1 cache entry with `0` must not suppress v2 scan.
-        v1=app/'.crux/compiler/link-libraries-crt.v1'
-        v2=app/'.crux/compiler/link-libraries-crt.v2'
+        v1=app/'.agni/compiler/link-libraries-crt.v1'
+        v2=app/'.agni/compiler/link-libraries-crt.v2'
         self.assertTrue(v2.is_file())
         rows_v2=v2.read_text().splitlines()[1:]
         self.assertTrue(rows_v2)
@@ -4219,7 +4208,7 @@ class ProjectTests(unittest.TestCase):
         shutil.copy2(out_dir/'thoth_native.dll',exe.parent/'thoth_native.dll')
         self.assertEqual(subprocess.run([str(exe)]).returncode,17)
 
-        # (c) Malformed / truncated archive bytes must never crash crux (clean E9002 link failure).
+        # (c) Malformed / truncated archive bytes must never crash agni (clean E9002 link failure).
         def ar_member(name,body):
             hdr=f'{name:<16}0           0     0     100644  {len(body):<10}`\n'.encode()
             return hdr+body+(b'\n' if len(body)%2 else b'')
@@ -4251,15 +4240,15 @@ class ProjectTests(unittest.TestCase):
         dep=self.new('proj-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn dep_native(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = dep_native(); } return r as i32; }\n')
-        (dep/'crux.toml').write_text((dep/'crux.toml').read_text()+'\n[target.'+alias+']\n'
+        (dep/'agni.toml').write_text((dep/'agni.toml').read_text()+'\n[target.'+alias+']\n'
                                      'library-dirs = ["native/out"]\nlibraries = ["depnative"]\n')
         self.project_archive(dep/'native/out','depnative',13,'dep_native')
         app=self.new('proj-dep-app')
-        self.invoke('add','proj_dep','--path',dep,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','proj_dep','--path',dep,'--manifest-path',app/'agni.toml','--offline')
         (app/'src/main.agni').write_text('module main;\nimport proj_dep;\nfn main(): i32 { return proj_dep::value(); }\n')
         (app/'native/out').mkdir(parents=True) # the app's own same-named dir holds nothing
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline')
-        exe=app/'.crux/build/dev'/('proj-dep-app'+('.exe' if windows else ''))
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline')
+        exe=app/'.agni/build/dev'/('proj-dep-app'+('.exe' if windows else ''))
         self.assertEqual(subprocess.run([str(exe)]).returncode,13)
 
     def test_project_link_libraries_conflict(self):
@@ -4271,13 +4260,13 @@ class ProjectTests(unittest.TestCase):
         dep=self.new('proj-conf-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn thoth_value(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = thoth_value(); } return r as i32; }\n')
-        (dep/'crux.toml').write_text((dep/'crux.toml').read_text()+'\n[target.'+alias+']\n'
+        (dep/'agni.toml').write_text((dep/'agni.toml').read_text()+'\n[target.'+alias+']\n'
                                      'library-dirs = ["native/out"]\nlibraries = ["zzconf"]\n')
         self.project_archive(dep/'native/out','zzconf',13)
         app=self.new('proj-conf-app')
-        self.invoke('add','proj_conf_dep','--path',dep,'--manifest-path',app/'crux.toml','--offline')
+        self.invoke('add','proj_conf_dep','--path',dep,'--manifest-path',app/'agni.toml','--offline')
         (app/'src/main.agni').write_text('module main;\nimport proj_conf_dep;\nfn main(): i32 { return proj_conf_dep::value(); }\n')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         def failing(text):
             failed=self.invoke('build','--manifest-path',manifest,'--offline',expected=1)
@@ -4300,15 +4289,15 @@ class ProjectTests(unittest.TestCase):
             failing('a library-dirs file and a system library')
         # The same system library in both packages is one use: it links.
         system='user32' if windows else 'm'
-        (dep/'crux.toml').write_text((dep/'crux.toml').read_text().replace('libraries = ["zzconf"]',
+        (dep/'agni.toml').write_text((dep/'agni.toml').read_text().replace('libraries = ["zzconf"]',
                                                                            'libraries = ["zzconf", "'+system+'"]'))
         manifest.write_text(base+'\n[target.'+alias+']\nlibraries = ["'+system+'"]\n')
         self.invoke('build','--manifest-path',manifest,'--offline')
-        exe=app/'.crux/build/dev'/('proj-conf-app'+('.exe' if windows else ''))
+        exe=app/'.agni/build/dev'/('proj-conf-app'+('.exe' if windows else ''))
         self.assertEqual(subprocess.run([str(exe)]).returncode,13)
 
     def test_project_link_libraries_workspace_lock(self):
-        """CI.2 review: one shared crux.lock (D-B20), `[[link_library]]` rows keyed by owning
+        """CI.2 review: one shared agni.lock (D-B20), `[[link_library]]` rows keyed by owning
         package (D-CI2-7). Building member A keeps member B's rows (A's graph does not hold B),
         so `--locked` passes for both after A, B, A builds; a member's switch to a system library
         drops its row; a removed member's rows are pruned. (A single package drops a row nothing
@@ -4318,23 +4307,23 @@ class ProjectTests(unittest.TestCase):
         apps={}
         for member,value in (('wa',3),('wb',5)):
             app=self.project_lib_app(member)
-            (app/'crux.lock').unlink(missing_ok=True) # crux new writes one
-            manifest=app/'crux.toml'
+            (app/'agni.lock').unlink(missing_ok=True) # agni new writes one
+            manifest=app/'agni.toml'
             manifest.write_text(manifest.read_text()+'\n[target.'+alias+']\nlibrary-dirs = ["native/out"]\n'
                                 'libraries = ["nat_'+member+'"]\n')
             self.project_archive(app/'native/out','nat_'+member,value)
             apps[member]=(manifest,value)
-        (self.root/'crux.toml').write_text('[workspace]\nmembers = ["wa", "wb"]\n')
-        self.invoke('fetch','--manifest-path',self.root/'crux.toml','--offline')
+        (self.root/'agni.toml').write_text('[workspace]\nmembers = ["wa", "wb"]\n')
+        self.invoke('fetch','--manifest-path',self.root/'agni.toml','--offline')
         def rows():
-            lock=tomllib.loads((self.root/'crux.lock').read_text())
+            lock=tomllib.loads((self.root/'agni.lock').read_text())
             owner={p['id']:p['name'] for p in lock['packages']}
             return sorted((owner[r['package']],r['name']) for r in lock.get('link_library',[]))
         def locked_all():
             for member,(manifest,value) in apps.items():
                 with self.subTest(member=member):
                     self.invoke('build','--manifest-path',manifest,'--offline','--locked')
-                    exe=self.root/member/'.crux/build/dev'/(member+('.exe' if windows else ''))
+                    exe=self.root/member/'.agni/build/dev'/(member+('.exe' if windows else ''))
                     self.assertEqual(subprocess.run([str(exe)]).returncode,value)
         for member in ('wa','wb','wa'):
             self.invoke('build','--manifest-path',apps[member][0],'--offline')
@@ -4359,7 +4348,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(rows(),[('wa','nat_wa'),('wb','nat_wb')])
         locked_all()
         # A member removed from the workspace takes its rows along (the lock rewrite prunes).
-        (self.root/'crux.toml').write_text('[workspace]\nmembers = ["wa"]\n')
+        (self.root/'agni.toml').write_text('[workspace]\nmembers = ["wa"]\n')
         self.invoke('build','--manifest-path',apps['wa'][0],'--offline')
         self.assertEqual(rows(),[('wa','nat_wa')])
         self.invoke('build','--manifest-path',apps['wa'][0],'--offline','--locked')
@@ -4370,9 +4359,9 @@ class ProjectTests(unittest.TestCase):
         name, 64 lower-case hex, no repeated (target, package, name). Each tampered row is
         PKG0007 naming the row index, the value never echoed, and nothing is written."""
         app=self.new('proj-lock-rows')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         self.invoke('fetch','--manifest-path',manifest,'--offline')
-        original=(app/'crux.lock').read_text()
+        original=(app/'agni.lock').read_text()
         own=tomllib.loads(original)['packages'][0]['id']
         digest='a'*64
         def row(target='linux-x64',name='zzname',dig=digest,extra='',package=own):
@@ -4397,8 +4386,8 @@ class ProjectTests(unittest.TestCase):
         for name,extra,raw,message in cases:
             with self.subTest(name):
                 text=extra+original if extra.startswith('link_library') else original+extra
-                (app/'crux.lock').write_text(text,newline='\n') # the bytes crux writes
-                before=(app/'crux.lock').read_bytes()
+                (app/'agni.lock').write_text(text,newline='\n') # the bytes agni writes
+                before=(app/'agni.lock').read_bytes()
                 for locked in (('--locked',),()):
                     failed=self.invoke('build','--manifest-path',manifest,'--offline',*locked,expected=1)
                     self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
@@ -4407,19 +4396,19 @@ class ProjectTests(unittest.TestCase):
                         self.assertNotIn(raw,failed['diagnostics'][0]['message'])
                     self.assertNotIn('compiler_report_json',failed)
                     if locked: # unlocked, the graph lock may re-serialize first (same rows)
-                        self.assertEqual((app/'crux.lock').read_bytes(),before)
+                        self.assertEqual((app/'agni.lock').read_bytes(),before)
         # A well-formed row nothing names is accepted (and pruned by an unlocked build).
-        (app/'crux.lock').write_text(original+row())
+        (app/'agni.lock').write_text(original+row())
         self.invoke('build','--manifest-path',manifest,'--offline','--locked')
         self.invoke('build','--manifest-path',manifest,'--offline')
-        self.assertNotIn('link_library',tomllib.loads((app/'crux.lock').read_text()))
+        self.assertNotIn('link_library',tomllib.loads((app/'agni.lock').read_text()))
 
     def test_target_cpu_manifest(self):
-        """H5.2: root `[target.<alias>] cpu` / `features` reach cruxc (@target::feature picks the
+        """H5.2: root `[target.<alias>] cpu` / `features` reach compiler (@target::feature picks the
         avx2 branch) and key the build (edit -> miss, same -> hit, revert -> rebuilt); a dependency
-        setting them, an unknown CPU / feature or a bad shape is PKG0001 before cruxc starts."""
+        setting them, an unknown CPU / feature or a bad shape is PKG0001 before compilation starts."""
         app=self.new('cpu-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         alias='windows-x64' if os.name=='nt' else 'linux-x64'
         (app/'src/main.agni').write_text('module main;\n'
@@ -4428,7 +4417,7 @@ class ProjectTests(unittest.TestCase):
             'fn main(): i32 { return level(); }\n')
         hit=lambda report:any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
         build=lambda expected=0:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
-        exe=app/'.crux/build/dev'/('cpu-app'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/dev'/('cpu-app'+('.exe' if os.name=='nt' else ''))
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,1)
         manifest.write_text(base+'\n[target.'+alias+']\ncpu = "x86-64-v3"\nfeatures = ["-fma"]\n')
@@ -4461,7 +4450,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertIn('cannot be removed',failed['diagnostics'][0]['message'])
         manifest.write_text(base)
         library=self.new('cpu-lib',True)
-        (library/'crux.toml').write_text((library/'crux.toml').read_text()+
+        (library/'agni.toml').write_text((library/'agni.toml').read_text()+
                                          '\n[target.'+alias+']\ncpu = "x86-64-v2"\n')
         self.invoke('add','cpu_lib','--path',library,'--manifest-path',manifest,'--offline')
         failed=build(expected=1)
@@ -4470,11 +4459,11 @@ class ProjectTests(unittest.TestCase):
 
     def test_debug_manifest_profile(self):
         """H1.3a: `[profile.dev|release] debug` picks the level, the flag wins; bad profile
-        shapes and values are PKG0001 before cruxc starts (bounded enum parse, value not echoed)."""
+        shapes and values are PKG0001 before compilation starts (bounded enum parse, value not echoed)."""
         app=self.new('debug-profile')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
-        exe=app/'.crux/build/dev'/('debug-profile'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/dev'/('debug-profile'+('.exe' if os.name=='nt' else ''))
         timings=self.root/'profile-timings.json'
         def build(*extra,expected=0):
             timings.unlink(missing_ok=True)
@@ -4511,7 +4500,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertIn(fixed,message)
                 self.assertNotIn(raw,message.replace(fixed,'').replace('[profile.dev]',''))
                 self.assertNotIn('compiler_report_json',failed)
-        # A manifest debug level never reaches `cruxc check` (check has no --debug).
+        # A manifest debug level never reaches `agni check` (check has no --debug).
         manifest.write_text(base+'\n[profile.dev]\ndebug = "full"\n')
         self.invoke('check','--manifest-path',manifest,'--offline')
         manifest.write_text(base)
@@ -4537,7 +4526,7 @@ class ProjectTests(unittest.TestCase):
         """H5.3a slice 1: root `[features]` (default, implications) + CLI selection, custom
         `[profile.<name>] inherits`; conditions see both; bad tables are PKG0001."""
         app=self.new('features-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         manifest.write_text(base+'\n[features]\ndefault = ["fast"]\nfast = []\ngpu = ["fast"]\n'
                             '\n[profile.bench]\ninherits = "release"\n')
@@ -4578,7 +4567,7 @@ fn main(): i32 {
         is PKG0001 one past the bound; a hostile (escape / overlong) manifest or lock key is
         never echoed raw."""
         app=self.new('h55-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         alias='windows-x64' if os.name=='nt' else 'linux-x64'
         check=lambda expected:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
@@ -4612,7 +4601,7 @@ fn main(): i32 {
                 self.assertNotIn('k'*65,shown)
         manifest.write_text(base)
         check(0)
-        lock=app/'crux.lock'
+        lock=app/'agni.lock'
         if lock.exists():
             good=lock.read_text()
             lock.write_text('"'+escape+'" = 1\n'+good)
@@ -4640,7 +4629,7 @@ fn main(): i32 {
         manifest change; a feature toggle of the root rebuilds only the root's CGUs; manifest,
         lock and format-1 rejections are PKG0001 / PKG0007 without echoing the bad value."""
         lib=self.new('feat-lib',True)
-        (lib/'crux.toml').write_text((lib/'crux.toml').read_text()+
+        (lib/'agni.toml').write_text((lib/'agni.toml').read_text()+
             '\n[features]\ndefault = ["base"]\nbase = []\nsimd = []\nextra = ["loop_a"]\n'
             'loop_a = ["loop_b"]\nloop_b = ["loop_a"]\n')
         (lib/'src/lib.agni').write_text('''module lib;
@@ -4653,12 +4642,12 @@ pub fn value(): i32 {
 }
 ''')
         mid=self.new('feat-mid',True)
-        (mid/'crux.toml').write_text((mid/'crux.toml').read_text()+
+        (mid/'agni.toml').write_text((mid/'agni.toml').read_text()+
             '\n[dependencies]\nfeat_lib = { path = "../feat-lib" }\n\n[features]\nm = []\n')
         (mid/'src/lib.agni').write_text('module lib;\npub fn value(): i32 {\n    var code: i32 = 0;\n'
                                       '    @build::feature("m") { code += 1; }\n    return code;\n}\n')
         app=self.new('feat-app')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         tables=('\n[dependencies]\nfeat_lib = { path = "../feat-lib", features = ["simd"], '
                 'default_features = false }\nfeat_mid = { path = "../feat-mid", features = ["m"] }\n'
@@ -4679,7 +4668,7 @@ fn main(): i32 {
             return self.invoke('run','--manifest-path',manifest,'--offline','--timings',timings,*extra,
                                expected=expected)
         self.invoke('fetch','--manifest-path',manifest,'--offline')
-        lock=app/'crux.lock'
+        lock=app/'agni.lock'
         locked=lock.read_text()
         self.assertTrue(locked.startswith('format_version = 3'),locked[:40])
         import tomllib
@@ -4698,7 +4687,7 @@ fn main(): i32 {
         # A custom profile builds into its own directory.
         manifest.write_text(base+tables+'\n[profile.bench]\ninherits = "release"\n')
         run('--profile','bench',expected=161)
-        self.assertTrue((app/'.crux/build/bench').is_dir())
+        self.assertTrue((app/'.agni/build/bench').is_dir())
         manifest.write_text(base+tables)
         run(expected=161)
         locked=lock.read_text()
@@ -4744,7 +4733,7 @@ fn main(): i32 {
                 self.assertEqual(failed['diagnostics'][0]['code'],'PKG0007',failed)
                 self.assertNotIn(long,json.dumps(failed))
                 if new=='format_version = 1':
-                    self.assertIn('crux fetch',failed['diagnostics'][0]['message'])
+                    self.assertIn('agni fetch',failed['diagnostics'][0]['message'])
         lock.write_text(good)
         # Per package: a dependency's conditions see its own declared set (E0804).
         (mid/'src/lib.agni').write_text('module lib;\npub fn value(): i32 {\n'
@@ -4752,10 +4741,10 @@ fn main(): i32 {
         self.assertIn('E0804',json.dumps(run(expected=1)))
 
     def test_build_test_condition_project(self):
-        """V-016: `@build::test` imports, helpers, and tests pass `crux build`, `crux check`,
-        `crux check --test`, and `crux test` cleanly; `--test` on `crux build` is rejected."""
+        """V-016: `@build::test` imports, helpers, and tests pass `agni build`, `agni check`,
+        `agni check --test`, and `agni test` cleanly; `--test` on `agni build` is rejected."""
         app = self.new('build-test-pkg')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text('''module main;
 @build::test import std::io;
 
@@ -4785,7 +4774,7 @@ fn main(): i32 {
         self.assertEqual(tested['test_cases'][0]['name'], 'uses_io_and_helper')
         bad_build = self.invoke('build', '--manifest-path', manifest, '--offline', '--test', expected=1)
         self.assertEqual(bad_build['diagnostics'][0]['code'], 'PKG0001', bad_build)
-        # `crux check --test` checks `@build::test` code that `crux check` excludes.
+        # `agni check --test` checks `@build::test` code that `agni check` excludes.
         (app / 'src/main.agni').write_text('''module main;
 @build::test fn broken(): i32 {
     return "wrong";
@@ -4800,9 +4789,9 @@ fn main(): i32 {
         self.assertIn('E0102', failed_test_check['compiler_report_json'], failed_test_check)
 
     def test_sanitize_project(self):
-        """H1.5 slice 5c: `crux build|run|test --sanitize=` and `[profile.*] sanitize` reach
-        cruxc (flag wins, `none` = off); each set is its own no-op record; a project run reports
-        the D84 heap-overflow naming the Crux file:line; capabilities list the sets; bad values
+        """H1.5 slice 5c: `agni build|run|test --sanitize=` and `[profile.*] sanitize` reach
+        compiler (flag wins, `none` = off); each set is its own no-op record; a project run reports
+        the D84 heap-overflow naming the Agni file:line; capabilities list the sets; bad values
         are PKG0001 (value never echoed)."""
         # The sets this build configured (CMake: CRUX_TEST_SANITIZERS, space-separated; empty =
         # no runtime captured): capabilities must list exactly those, and [] for a non-native target.
@@ -4813,7 +4802,7 @@ fn main(): i32 {
         self.assertIn('symbolize',caps['commands'])
         self.assertEqual(self.invoke('capabilities','--target','linux-arm64')['sanitizers'],[]) # not native here
         if 'address' not in configured:
-            failed=self.invoke('build','--manifest-path',self.new('sanitize-none')/'crux.toml','--offline',
+            failed=self.invoke('build','--manifest-path',self.new('sanitize-none')/'agni.toml','--offline',
                                '--sanitize=address',expected=1)
             self.assertIn('E0816',failed['compiler_report_json'])
             return
@@ -4822,9 +4811,9 @@ fn main(): i32 {
                                        '    let item = new Item { value: 3 };\n    return item.value - 3;\n}\n')
         (app/'tests').mkdir(exist_ok=True)
         (app/'tests/alloc.agni').write_text((app/'src/main.agni').read_text())
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
-        exe=app/'.crux/build/dev'/('sanitize-app'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/dev'/('sanitize-app'+('.exe' if os.name=='nt' else ''))
         timings=self.root/'sanitize-timings.json'
         def build(*extra,expected=0):
             timings.unlink(missing_ok=True)
@@ -4844,8 +4833,8 @@ fn main(): i32 {
         self.assertFalse(hit(build())); self.assertTrue(sanitized())
         self.assertTrue(hit(build('--sanitize=address')))
         self.assertFalse(hit(build('--sanitize=none'))); self.assertFalse(sanitized())
-        # D84 through crux run (profile set): the report names the Crux allocation line.
-        env=dict(os.environ,CRUX_INTERNAL_RUNTIME_FAULT='heap-overflow')
+        # D84 through agni run (profile set): the report names the Agni allocation line.
+        env=dict(os.environ,AGNI_INTERNAL_RUNTIME_FAULT='heap-overflow')
         run=subprocess.run([str(TOOL),'run','--manifest-path',str(manifest),'--offline','--debug=lines','--format','json'],
                            cwd=self.root,capture_output=True,text=True,timeout=60*SLOW,env=env)
         self.assertNotEqual(run.returncode,0,run.stdout)
@@ -4854,12 +4843,12 @@ fn main(): i32 {
         self.assertIn('main.agni:8',stderr)
         clean=self.invoke('run','--manifest-path',manifest,'--offline','--debug=lines')
         self.assertNotIn('AddressSanitizer',clean['program_stderr'])
-        # crux test builds its programs with the profile's set too.
+        # agni test builds its programs with the profile's set too.
         run=subprocess.run([str(TOOL),'test','--manifest-path',str(manifest),'--offline','--debug=lines','--format','json'],
                            cwd=self.root,capture_output=True,text=True,timeout=60*SLOW,env=env)
         self.assertNotEqual(run.returncode,0,run.stdout)
         self.assertIn('alloc.agni:8',json.loads(run.stdout)['tests'][0]['stderr'])
-        # Unbuilt sets reach cruxc (E0816); bad values stop in crux (PKG0001, value not echoed).
+        # Unbuilt sets reach compiler (E0816); bad values stop in agni (PKG0001, value not echoed).
         # (`thread` builds on Linux hosts with the TSan runtime, R8.2.)
         if 'thread' not in os.environ.get('CRUX_TEST_SANITIZERS','').split():
             failed=build('--sanitize=thread',expected=1)
@@ -4873,7 +4862,7 @@ fn main(): i32 {
                     self.assertIn(name,failed['diagnostics'][0]['message'])
         failed=self.invoke('check','--manifest-path',manifest,'--offline','--sanitize=address',expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
-        self.invoke('check','--manifest-path',manifest,'--offline') # profile set never reaches cruxc check
+        self.invoke('check','--manifest-path',manifest,'--offline') # profile set never reaches agni check
         for value in ('"memory"','3','"ADDRESS"','"address "'):
             with self.subTest(value=value):
                 manifest.write_text(base+'\n[profile.dev]\nsanitize = '+value+'\n')
@@ -4884,8 +4873,8 @@ fn main(): i32 {
                 self.assertIn('"thread"',message); self.assertIn('"address,fuzzer"',message)
 
     def test_fuzz_project(self):
-        """H1.5 slice 5e (D518): fuzzer sets build only through `crux fuzz MODULE::FN` (build / run /
-        test refuse a flag or profile fuzzer set, PKG0001); `crux fuzz` takes only fuzzer sets and
+        """H1.5 slice 5e (D518): fuzzer sets build only through `agni fuzz MODULE::FN` (build / run /
+        test refuse a flag or profile fuzzer set, PKG0001); `agni fuzz` takes only fuzzer sets and
         one well-formed target; with a fuzzer set configured it builds, keeps the corpus in
         target/fuzz/main.parse/corpus and finds the planted P0001 within 60 s."""
         configured=os.environ.get('CRUX_TEST_SANITIZERS','').split()
@@ -4897,7 +4886,7 @@ fn main(): i32 {
                                        '                    var n: u8 = 255;\n                    n += data[0];\n'
                                        '                }\n            }\n        }\n    }\n}\n\n'
                                        'fn main(): i32 {\n    return 0;\n}\n')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         base=manifest.read_text()
         def refused(*args,needle):
             failed=self.invoke(*args,'--manifest-path',manifest,'--offline',expected=1)
@@ -4906,9 +4895,9 @@ fn main(): i32 {
         for command in ('build','run','test'):
             for flag in ('--sanitize=fuzzer','--sanitize=address,fuzzer'):
                 with self.subTest(command=command,flag=flag):
-                    refused(command,flag,needle='crux fuzz')
+                    refused(command,flag,needle='agni fuzz')
         manifest.write_text(base+'\n[profile.dev]\nsanitize = "address,fuzzer"\n')
-        refused('build',needle='crux fuzz')
+        refused('build',needle='agni fuzz')
         manifest.write_text(base)
         refused('fuzz','main::parse','--sanitize=address',needle='fuzzer')
         refused('fuzz','main::parse','--sanitize=none',needle='fuzzer')
@@ -4919,7 +4908,7 @@ fn main(): i32 {
         fuzz_sets=[s for s in configured if 'fuzzer' in s]
         if not fuzz_sets:
             return
-        # Another module's target is cruxc's E0005 (root module only in H1.5).
+        # Another module's target is compiler's E0005 (root module only in H1.5).
         failed=self.invoke('fuzz','helper::parse','--manifest-path',manifest,'--offline',expected=1)
         self.assertIn('E0005',failed['compiler_report_json'])
         run=subprocess.run([str(TOOL),'fuzz','main::parse','--manifest-path',str(manifest),'--offline',
@@ -4931,9 +4920,9 @@ fn main(): i32 {
         self.assertIn('main.agni:9',report['program_stderr'])
         self.assertTrue((app/'target/fuzz/main.parse/corpus').is_dir())
         self.assertTrue(any((app/'target/fuzz/main.parse/artifacts').glob('crash-*')))
-        exe=app/'.crux/build/fuzz-dev'/('main.parse'+('.exe' if os.name=='nt' else ''))
+        exe=app/'.agni/build/fuzz-dev'/('main.parse'+('.exe' if os.name=='nt' else ''))
         self.assertTrue(exe.is_file())
-        # Text mode (5f, review carry 5e): the fuzzer inherits crux's stdio, so libFuzzer's
+        # Text mode (5f, review carry 5e): the fuzzer inherits agni's stdio, so libFuzzer's
         # `INFO:` / `#N` lines arrive while it still runs (5e captured them until exit).
         (app/'src/main.agni').write_text('module main;\n\nfn parse(data: Slice<u8>) {\n}\n\n'
                                        'fn main(): i32 {\n    return 0;\n}\n')
@@ -4965,15 +4954,15 @@ fn main(): i32 {
     def test_json_fuzz_target(self):
         """J5: tests/fuzz/json/main.agni (std::json parser fuzz target) builds as a plain program
         and replays every JSONTestSuite case (the seed corpus) without a panic; with a fuzzer
-        sanitizer set configured, `crux fuzz main::parse` also runs it 20000 times from that
+        sanitizer set configured, `agni fuzz main::parse` also runs it 20000 times from that
         corpus and must find nothing."""
         repo=Path(__file__).resolve().parents[1]
         suite=repo/'third_party/JSONTestSuite/test_parsing'
         app=self.new('json-fuzz')
         shutil.copyfile(repo/'tests/fuzz/json/main.agni',app/'src/main.agni')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         self.invoke('build','--manifest-path',manifest,'--offline',timeout=120)
-        exe=next((app/'.crux/build/dev').glob('*.exe' if os.name=='nt' else 'json-fuzz'))
+        exe=next((app/'.agni/build/dev').glob('*.exe' if os.name=='nt' else 'json-fuzz'))
         cases=sorted(p.name for p in suite.glob('*.json'))
         self.assertEqual(len(cases),318)
         # Relative names keep the Windows command line short; a panic exits non-zero.
@@ -4996,16 +4985,16 @@ fn main(): i32 {
         """N0.7: tests/fuzz/sql_sqltext/main.agni (std::sql::wire::sqltext `?` lexer fuzz target)
         builds as a plain program and replays its seed corpus (every quote / comment form, `??`,
         native `$n`, unterminated text) without a panic; with a fuzzer sanitizer set configured,
-        `crux fuzz main::parse` also runs it 20000 times from those seeds and must find nothing."""
+        `agni fuzz main::parse` also runs it 20000 times from those seeds and must find nothing."""
         repo=Path(__file__).resolve().parents[1]
         if not (repo/'stdlib/std/sql/wire/sqltext.agni').is_file():
             self.skipTest('std::sql::wire::sqltext moved to sql-wire package (agni-packages)')
         seeds=repo/'tests/fuzz/sql_sqltext/seeds'
         app=self.new('sqltext-fuzz')
         shutil.copyfile(repo/'tests/fuzz/sql_sqltext/main.agni',app/'src/main.agni')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         self.invoke('build','--manifest-path',manifest,'--offline',timeout=120)
-        exe=next((app/'.crux/build/dev').glob('*.exe' if os.name=='nt' else 'sqltext-fuzz'))
+        exe=next((app/'.agni/build/dev').glob('*.exe' if os.name=='nt' else 'sqltext-fuzz'))
         cases=sorted(p.name for p in seeds.glob('*.sql'))
         self.assertGreaterEqual(len(cases),6)
         replay=subprocess.run([str(exe),*cases],cwd=seeds,capture_output=True,text=True,timeout=60*SLOW)
@@ -5028,7 +5017,7 @@ fn main(): i32 {
         app=self.new('diag-project')
         main=app/'src/main.agni'
         main.write_text('module main; fn main(){}')
-        args=['--manifest-path',str(app/'crux.toml'),'--offline']
+        args=['--manifest-path',str(app/'agni.toml'),'--offline']
         def report(command,*extra,expected=0):
             run=subprocess.run([str(TOOL),command,*args,'--format','json',*extra],cwd=self.root,
                                capture_output=True,text=True,timeout=45*SLOW)
@@ -5052,47 +5041,47 @@ fn main(): i32 {
             data=report('check','--diagnostics-version',*bad,expected=1)
             self.assertEqual(data['diagnostics'][0]['code'],'PKG0001')
 
-    def test_noop_build_runs_in_crux(self):
-        """P1c 15 (D70): crux runs cruxc's no-op check (src/noop.hpp) in process. A hit spawns no
+    def test_noop_build_runs_in_driver(self):
+        """P1c 15 (D70): the project driver runs the compiler no-op check (src/noop.hpp) in process. A hit spawns no
         compiler (phase `input_manifest`, no `compiler_build_and_link`), never maps LLVM, writes
-        the timings and report a cruxc hit writes, and `run` / `test` execute the program. Parity:
-        in every no-op case its decision equals cruxc's for the same state
-        (CRUX_INTERNAL_NOOP=spawn hands the decision to cruxc)."""
+        the timings and report a compiler hit writes, and `run` / `test` execute the program. Parity:
+        in every no-op case its decision equals compiler's for the same state
+        (AGNI_INTERNAL_NOOP=spawn hands the decision to compiler)."""
         import shutil
         app=self.new('noop-app')
         library=self.new('noop-lib',True)
-        self.invoke('add','dep','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','dep','--path',library,'--manifest-path',app/'agni.toml')
         (library/'src/lib.agni').write_text('module lib; pub fn v():i32{return 10;}')
         (app/'src/math.agni').write_text('module math; pub fn twice(x:i32):i32{return 2*x;}')
         (app/'src/main.agni').write_text('module main; import dep; import math::twice; fn main():i32{return dep::v()+twice(1);}')
         timings=self.root/'timings.json'
-        spawn={**os.environ,'CRUX_INTERNAL_NOOP':'spawn'}
+        spawn={**os.environ,'AGNI_INTERNAL_NOOP':'spawn'}
         def build(*extra,env=None,expected=0,command='build'):
             timings.unlink(missing_ok=True)
-            return self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings,*extra,
+            return self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',timings,*extra,
                                expected=expected,env=env)
         def phases(report):
             return [phase['name'] for phase in report['phases']]
         def stages():
             return set(json.loads(timings.read_text())['milliseconds']) if timings.exists() else None
         def decide(expected=0,env=None):
-            """crux's hit / miss for the current state, asserted equal to cruxc's."""
+            """agni's hit / miss for the current state, asserted equal to compiler's."""
             report=build(env=env,expected=expected)
             if 'input_manifest' not in phases(report):
-                # crux missed and spawned cruxc, which decided on the same state: a miss too.
+                # agni missed and compiler subprocess, which decided on the same state: a miss too.
                 self.assertIn('compiler_build_and_link',phases(report))
-                self.assertNotEqual(stages(),{'input_manifest'},'cruxc hit where crux missed')
+                self.assertNotEqual(stages(),{'input_manifest'},'compiler hit where project driver missed')
                 return False
             self.assertNotIn('compiler_build_and_link',phases(report))
             data=json.loads(timings.read_text())
             self.assertTrue(data['cache_hit']); self.assertFalse(data['llvm_loaded'])
             self.assertEqual(set(data['milliseconds']),{'input_manifest'})
             self.assertEqual(data['counters']['processes_spawned'],0)
-            # A hit changes nothing: cruxc on the same state hits too, with the same report.
-            spawned=build(env={**(env or os.environ),'CRUX_INTERNAL_NOOP':'spawn'})
+            # A hit changes nothing: compiler on the same state hits too, with the same report.
+            spawned=build(env={**(env or os.environ),'AGNI_INTERNAL_NOOP':'spawn'})
             self.assertIn('compiler_build_and_link',phases(spawned))
-            # P2 a0: the spawned cruxc also reports the driver's pre-spawn work as stage `driver`.
-            self.assertEqual(stages(),{'input_manifest','driver'},'crux hit where cruxc missed')
+            # P2 a0: the compiler subprocess also reports the driver's pre-spawn work as stage `driver`.
+            self.assertEqual(stages(),{'input_manifest','driver'},'project driver hit where compiler missed')
             self.assertEqual(report['compiler_report_json'],spawned['compiler_report_json'])
             self.assertEqual(report['compiler_stderr'],spawned['compiler_stderr'])
             return True
@@ -5100,18 +5089,18 @@ fn main(): i32 {
         self.assertTrue(decide())
         report=build(command='run',expected=12)
         self.assertEqual(phases(report)[-2:],['input_manifest','execution'])
-        # Human output: the same text as cruxc's hit.
+        # Human output: the same text as compiler's hit.
         def human(env=None):
-            run=subprocess.run([str(TOOL),'build','--manifest-path',str(app/'crux.toml'),'--offline'],cwd=self.root,
+            run=subprocess.run([str(TOOL),'build','--manifest-path',str(app/'agni.toml'),'--offline'],cwd=self.root,
                                capture_output=True,text=True,timeout=45*SLOW,env=env)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
             return run.stdout,run.stderr
         self.assertEqual(human(),human(spawn))
         self.assertIn('(cache hit)',human()[0])
-        # Context: toolchain environment and test-only limits (cruxc reads them, so crux does).
+        # Context: toolchain environment and test-only limits (compiler reads them, so agni does).
         for name,value in (('LIB',os.environ.get('LIB','')+os.pathsep+str(self.root)),
-                           ('CRUX_INTERNAL_LINK_RSP_THRESHOLD','0'),
-                           ('CRUX_INTERNAL_STACK_SIZE','1073741824')):
+                           ('AGNI_INTERNAL_LINK_RSP_THRESHOLD','0'),
+                           ('AGNI_INTERNAL_STACK_SIZE','1073741824')):
             env={**os.environ,name:value}
             self.assertFalse(decide(env=env),name)
             self.assertTrue(decide(env=env),name)
@@ -5126,7 +5115,7 @@ fn main(): i32 {
         os.utime(lib,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
         self.assertFalse(decide())
         self.assertTrue(decide())
-        self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=22)
+        self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=22)
         # SA.11: a `.crn` file is no compiler input (legacy loader path cut): still a no-op.
         # A module shadowing a symbol import is a recorded probe.
         stray=app/'src/math.crn'
@@ -5140,38 +5129,38 @@ fn main(): i32 {
         shutil.rmtree(shadow.parent)
         self.assertTrue(decide())
         # The source plan: a new dependency alias changes it.
-        self.invoke('add','again','--path',library,'--manifest-path',app/'crux.toml')
+        self.invoke('add','again','--path',library,'--manifest-path',app/'agni.toml')
         self.assertFalse(decide())
         self.assertTrue(decide())
-        # `crux test` checks in process too.
+        # `agni test` checks in process too.
         (app/'tests').mkdir()
         (app/'tests/answer.agni').write_text('module answer; import dep; fn main():i32{if(dep::v()==20){return 0;}return 1;}')
-        self.assertNotIn('input_manifest',phases(self.invoke('test','--manifest-path',app/'crux.toml','--offline')))
-        report=self.invoke('test','--manifest-path',app/'crux.toml','--offline')
+        self.assertNotIn('input_manifest',phases(self.invoke('test','--manifest-path',app/'agni.toml','--offline')))
+        report=self.invoke('test','--manifest-path',app/'agni.toml','--offline')
         self.assertEqual(phases(report)[-2:],['input_manifest','execution'])
         self.assertEqual(report['tests'][0]['exit_code'],0)
 
-    def test_crux_explain_cache(self):
-        """crux build --explain-cache prints [cache] noop and CGU reasons while keeping JSON clean."""
+    def test_agni_explain_cache(self):
+        """agni build --explain-cache prints [cache] noop and CGU reasons while keeping JSON clean."""
         app=self.new('explain-app')
         (app/'src/main.agni').write_text('module main; fn main():i32{return 5;}')
-        cold=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--explain-cache')
+        cold=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--explain-cache')
         self.assertIn('[cache] no input manifest',cold['compiler_stderr'])
         self.assertIn('[cache] no cgu manifest',cold['compiler_stderr'])
-        hit=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--explain-cache')
+        hit=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--explain-cache')
         self.assertIn('[cache] noop manifest hit',hit['compiler_stderr'])
         self.assertIn('[cache] object_bytes_reused=0 object_digest_hits=0 object_bytes_streamed=0',
                       hit['compiler_stderr'])
         (app/'src/main.agni').write_text('module main; fn main():i32{return 6;}')
-        miss=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--explain-cache')
+        miss=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--explain-cache')
         self.assertIn('[cache] source/vendor file changed or exceeded limit:',miss['compiler_stderr'])
         self.assertIn('key miss',miss['compiler_stderr'])
         self.assertEqual(miss['compiler_stderr'].count('[cache] object_bytes_reused='), 1)
 
-    def test_noop_miss_hint_skips_cruxc_check(self):
-        """P2 b1: crux's in-process no-op miss tells the cruxc it spawns
-        (CRUX_INTERNAL_NOOP_CHECKED=miss), which then skips its own repeat of the check (no stage
-        `input_manifest`). Without crux's check (CRUX_INTERNAL_NOOP=spawn) cruxc checks itself. A
+    def test_noop_miss_hint_skips_duplicate_check(self):
+        """P2 b1: the project driver forwards a no-op miss to the compiler
+        (AGNI_INTERNAL_NOOP_CHECKED=miss), which then skips its own repeat of the check (no stage
+        `input_manifest`). Without agni's check (AGNI_INTERNAL_NOOP=spawn) agni checks itself. A
         wrong hint only costs the rebuild path: on an unchanged state the build still succeeds,
         reuses every object and the program is right."""
         app=self.new('hint-app')
@@ -5179,22 +5168,22 @@ fn main(): i32 {
         timings=self.root/'timings.json'
         def build(env=None,command='build',expected=0):
             timings.unlink(missing_ok=True)
-            report=self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings,
+            report=self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',timings,
                                env=env,expected=expected)
             return report,json.loads(timings.read_text())
         _,data=build()
         self.assertNotIn('input_manifest',data['milliseconds'])
         (app/'src/main.agni').write_text('module main; fn main():i32{return 8;}')
-        _,data=build(env={**os.environ,'CRUX_INTERNAL_NOOP':'spawn'})
+        _,data=build(env={**os.environ,'AGNI_INTERNAL_NOOP':'spawn'})
         self.assertIn('input_manifest',data['milliseconds'])
-        _,data=build(env={**os.environ,'CRUX_INTERNAL_NOOP':'spawn','CRUX_INTERNAL_NOOP_CHECKED':'miss'})
+        _,data=build(env={**os.environ,'AGNI_INTERNAL_NOOP':'spawn','AGNI_INTERNAL_NOOP_CHECKED':'miss'})
         self.assertNotIn('input_manifest',data['milliseconds'])
         self.assertEqual(data['counters'].get('cgus_built',0),0)
         build(command='run',expected=8)
 
     def test_incremental_kill_switch_and_verify(self):
-        """P2 b8: `crux build --no-incremental` skips crux's own no-op and passes the switch to
-        cruxc (nothing reused); `--verify-incremental` reaches cruxc, whose clean shadow build
+        """P2 b8: `agni build --no-incremental` skips agni's own no-op and passes the switch to
+        compiler (nothing reused); `--verify-incremental` reaches compiler, whose clean shadow build
         matches and leaves its temp directory empty."""
         app=self.new('kill-app')
         (app/'src/main.agni').write_text('module main; fn main():i32{return 9;}')
@@ -5203,7 +5192,7 @@ fn main(): i32 {
         env={**os.environ,'TMP':str(temp),'TEMP':str(temp),'TMPDIR':str(temp)}
         def build(*extra):
             timings.unlink(missing_ok=True)
-            report=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--timings',timings,*extra,env=env)
+            report=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--timings',timings,*extra,env=env)
             return report,json.loads(timings.read_text())
         build()
         report,data=build('--no-incremental')
@@ -5213,24 +5202,24 @@ fn main(): i32 {
         report,_=build('--verify-incremental')
         self.assertIn('--verify-incremental: matches a clean build',report['compiler_stderr'])
         self.assertEqual(list(temp.iterdir()),[])
-        # CRUX_VERIFY_INCREMENTAL=1 is the flag's alias: the unchanged rebuild skips crux's own
-        # no-op too, so cruxc runs and compares (no silent no-op hit with nothing compared). The
-        # default Windows debug build skips cruxc's no-op under verify (D-P2.57): "(1 CGUs)" there.
+        # AGNI_VERIFY_INCREMENTAL=1 is the flag's alias: the unchanged rebuild skips agni's own
+        # no-op too, so compiler runs and compares (no silent no-op hit with nothing compared). The
+        # default Windows debug build skips compiler's no-op under verify (D-P2.57): "(1 CGUs)" there.
         build() # a plain build records the no-op state first
         timings.unlink(missing_ok=True)
-        report=self.invoke('build','--manifest-path',app/'crux.toml','--offline','--timings',timings,
-                           env={**env,'CRUX_VERIFY_INCREMENTAL':'1'})
+        report=self.invoke('build','--manifest-path',app/'agni.toml','--offline','--timings',timings,
+                           env={**env,'AGNI_VERIFY_INCREMENTAL':'1'})
         self.assertNotIn('input_manifest',[phase['name'] for phase in report['phases']])
         self.assertIn('matches a clean build',report['compiler_stderr'])
         self.assertEqual(list(temp.iterdir()),[])
 
     def test_build_timings_cannot_overwrite_metadata(self):
         app=self.new('app')
-        self.invoke('build','--manifest-path',app/'crux.toml','--offline')
-        metadata={name:(app/name).read_bytes() for name in ('crux.toml','crux.lock')}
+        self.invoke('build','--manifest-path',app/'agni.toml','--offline')
+        metadata={name:(app/name).read_bytes() for name in ('agni.toml','agni.lock')}
         for name in metadata:
             for command in ('build','run'):
-                failed=self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',app/name,expected=1)
+                failed=self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',app/name,expected=1)
                 self.assertEqual(failed['diagnostics'][0]['code'],'PKG0003',failed)
                 for kept,data in metadata.items():
                     self.assertEqual((app/kept).read_bytes(),data,(command,name,kept))
@@ -5238,8 +5227,8 @@ fn main(): i32 {
     def test_committed_example_lock_checks_offline(self):
         examples=Path(__file__).resolve().parents[1]/'examples/packages'
         copy=self.root/'packages'
-        shutil.copytree(examples,copy,ignore=shutil.ignore_patterns('.crux'))
-        self.invoke('check','--manifest-path',copy/'vortex-packer/crux.toml','--locked','--offline')
+        shutil.copytree(examples,copy,ignore=shutil.ignore_patterns('.agni'))
+        self.invoke('check','--manifest-path',copy/'vortex-packer/agni.toml','--locked','--offline')
 
     def test_c_abi_integration_capabilities(self):
         caps=self.invoke('capabilities')
@@ -5249,14 +5238,14 @@ fn main(): i32 {
 
     def manifest_limit(self,app,expected=1):
         # The 256 MiB bound, lowered to 1 MiB by the test-only override.
-        failed=self.invoke('check','--manifest-path',app/'crux.toml','--offline',expected=expected,
+        failed=self.invoke('check','--manifest-path',app/'agni.toml','--offline',expected=expected,
                            env=self.limited_metadata(1024*1024))
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
         self.assertIn('1048576-byte metadata limit',failed['diagnostics'][0]['message'])
 
     def test_manifest_over_limit_is_refused(self):
         app=self.new('large-manifest')
-        manifest=app/'crux.toml'
+        manifest=app/'agni.toml'
         manifest.write_bytes(manifest.read_bytes()+b'#'*(1024*1024))
         self.manifest_limit(app)
 
@@ -5268,8 +5257,8 @@ fn main(): i32 {
             if len(kallsyms.read(1024*1024+1))<=1024*1024:
                 self.skipTest('/proc/kallsyms is under 1 MiB here')
         app=self.new('proc-manifest')
-        (app/'crux.toml').unlink()
-        os.symlink('/proc/kallsyms',app/'crux.toml')
+        (app/'agni.toml').unlink()
+        os.symlink('/proc/kallsyms',app/'agni.toml')
         self.manifest_limit(app)
 
     def test_vg_g1b_bench_runner_and_ab(self):
@@ -5291,14 +5280,14 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        # D-GX.2: `crux test` smoke-runs each `bench` once (N=1).
-        test_rep = self.invoke('test', '--manifest-path', app / 'crux.toml', '--offline')
+        # D-GX.2: `agni test` smoke-runs each `bench` once (N=1).
+        test_rep = self.invoke('test', '--manifest-path', app / 'agni.toml', '--offline')
         self.assertEqual(test_rep['test_summary'], {'passed': 1, 'failed': 0, 'skipped': 0, 'filtered': 0})
         self.assertEqual(test_rep['test_cases'][0]['name'], 'bench sum_loop')
 
-        # `crux bench --json --save <file>` builds release, calibrates, collects samples.
+        # `agni bench --json --save <file>` builds release, calibrates, collects samples.
         saved_json = self.root / 'saved-bench.json'
-        bench_rep = self.invoke('bench', 'sum_loop', '--manifest-path', app / 'crux.toml',
+        bench_rep = self.invoke('bench', 'sum_loop', '--manifest-path', app / 'agni.toml',
                                 '--offline', '--save', str(saved_json))
         self.assertEqual(len(bench_rep['bench_cases']), 1, bench_rep)
         row = bench_rep['bench_cases'][0]
@@ -5311,21 +5300,21 @@ fn main(): i32 {
         self.assertGreater(row['mb_per_sec'], 0.0)
         self.assertTrue(saved_json.exists())
 
-        # `crux bench --ab <other_bin> --max-ratio`: pass on loose threshold, fail on impossible threshold.
-        built_bin = app / '.crux/build/release/bench/bench-app-bench.exe'
+        # `agni bench --ab <other_bin> --max-ratio`: pass on loose threshold, fail on impossible threshold.
+        built_bin = app / '.agni/build/release/bench/bench-app-bench.exe'
         other_bin = self.root / 'other-bench.exe'
         if os.name != 'nt':
-            built_bin = app / '.crux/build/release/bench/bench-app-bench'
+            built_bin = app / '.agni/build/release/bench/bench-app-bench'
             other_bin = self.root / 'other-bench'
         shutil.copy2(built_bin, other_bin)
-        ab_ok = self.invoke('bench', 'sum_loop', '--manifest-path', app / 'crux.toml',
+        ab_ok = self.invoke('bench', 'sum_loop', '--manifest-path', app / 'agni.toml',
                             '--offline', '--ab', str(other_bin), '--max-ratio', '10.0')
         ab_row = ab_ok['bench_cases'][0]
         self.assertIsNotNone(ab_row['ratio_median'], ab_row)
         self.assertLessEqual(ab_row['ratio_min'], ab_row['ratio_median'])
         self.assertGreaterEqual(ab_row['ratio_max'], ab_row['ratio_median'])
 
-        self.invoke('bench', 'sum_loop', '--manifest-path', app / 'crux.toml',
+        self.invoke('bench', 'sum_loop', '--manifest-path', app / 'agni.toml',
                     '--offline', '--ab', str(other_bin), '--max-ratio', '0.0001', expected=1)
 
     def test_vg_g3a_c_source_c_tier(self):
@@ -5349,7 +5338,7 @@ fn main(): i32 {
         dep_a = self.new('dep-a', library=True)
         (dep_a / 'shared_src').mkdir(parents=True)
         (dep_a / 'shared_src/s.c').write_text('int shared_helper(void) { return 3; }\n')
-        (dep_a / 'crux.toml').write_text(
+        (dep_a / 'agni.toml').write_text(
             '[package]\nname = "dep-a"\nversion = "0.1.0"\n'
             '[c-source.shared_s]\npath = "shared_src"\nfiles = ["s.c"]\n'
         )
@@ -5357,13 +5346,13 @@ fn main(): i32 {
         (dep_b / 'shared_src').mkdir(parents=True)
         (dep_b / 'shared_src/s.c').write_text('int shared_helper(void) { return 3; }\n')
         # git+rev/path uniqueness uses hash; let's test same-spec dedup through a common shared crate
-        dep_b_manifest = dep_b / 'crux.toml'
+        dep_b_manifest = dep_b / 'agni.toml'
         dep_b_manifest.write_text(
             '[package]\nname = "dep-b"\nversion = "0.1.0"\n'
             '[dependencies]\ndep_a = { path = "../dep-a" }\n'
         )
 
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-c"\nversion = "0.1.0"\n\n'
             '[dependencies]\n'
             'dep_a = { path = "../dep-a" }\n'
@@ -5394,9 +5383,9 @@ fn main(): i32 {
             '}\n'
         )
         # 1. Build & run: feature gate keeps opt_c out; calc compiles, binds, links, returns 42.
-        self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', expected=42)
-        self.assertFalse((app / '.crux/c-source/opt_c').exists())
-        lock_data = tomllib.loads((app / 'crux.lock').read_text())
+        self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=42)
+        self.assertFalse((app / '.agni/c-source/opt_c').exists())
+        lock_data = tomllib.loads((app / 'agni.lock').read_text())
         self.assertEqual(lock_data['format_version'], 3)
         cs_rows = {r['name']: r for r in lock_data.get('c_source', [])}
         self.assertEqual(cs_rows['calc']['license'], 'MIT')
@@ -5404,12 +5393,12 @@ fn main(): i32 {
 
         # 2. Header change tracked via depfile (crux-cobj-1) invalidates cache and relinks.
         (app / 'vendor_c/include/bias.h').write_text('#define EXTRA_VAL 5\n')
-        self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', expected=47)
+        self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=47)
 
         # 3. Feature gate open compiles opt_c cleanly.
-        self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline',
+        self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline',
                     '--features', 'extra', expected=0)
-        self.assertTrue((app / '.crux/c-source/opt_c/libopt_c.a').is_file())
+        self.assertTrue((app / '.agni/c-source/opt_c/libopt_c.a').is_file())
 
         # 4. Clash check (D-GX.16): same [c-source.shared_s] name with different spec fails PKG0001.
         dep_b_manifest.write_text(
@@ -5417,7 +5406,7 @@ fn main(): i32 {
             '[dependencies]\ndep_a = { path = "../dep-a" }\n'
             '[c-source.shared_s]\npath = "shared_src"\nfiles = ["s.c"]\ndefines = { DIFF = "1" }\n'
         )
-        clash = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+        clash = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertEqual(clash['diagnostics'][0]['code'], 'PKG0001', clash)
 
     def test_vg_g3a_c_source_security_bounds(self):
@@ -5436,42 +5425,42 @@ fn main(): i32 {
         ]
         for label, section in bad_manifests:
             with self.subTest(case=label):
-                (app / 'crux.toml').write_text(
+                (app / 'agni.toml').write_text(
                     '[package]\nname = "csource-sec"\nversion = "0.1.0"\n' + section
                 )
-                rep = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+                rep = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
                 self.assertEqual(rep['diagnostics'][0]['code'], 'PKG0001', (label, rep))
 
         # Outside header include caught by depfile confinement check.
         (app / 'outside_secret.h').write_text('#define SECRET 99\n')
         (app / 'csrc/esc.c').write_text('#include "../outside_secret.h"\nint f(void) { return SECRET; }\n')
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-sec"\nversion = "0.1.0"\n'
             '[c-source.esc]\npath = "csrc"\nfiles = ["esc.c"]\n'
         )
-        rep = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+        rep = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertEqual(rep['diagnostics'][0]['code'], 'PKG0001', rep)
 
         # Symlink escape in files refused.
         sym = app / 'csrc/link.c'
         sym.symlink_to(app / 'outside_secret.h')
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-sec"\nversion = "0.1.0"\n'
             '[c-source.sym]\npath = "csrc"\nfiles = ["link.c"]\n'
         )
-        rep = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+        rep = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertIn(rep['diagnostics'][0]['code'], ('PKG0001', 'PKG0002', 'PKG0003'), rep)
 
         # Lock tamper on [[c_source]] refused with PKG0007.
         sym.unlink()
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-sec"\nversion = "0.1.0"\n'
             '[c-source.good]\npath = "csrc"\nfiles = ["ok.c"]\n'
         )
-        self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=0)
-        lock_file = app / 'crux.lock'
+        self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=0)
+        lock_file = app / 'agni.lock'
         lock_file.write_text(lock_file.read_text() + '\n[[c_source]]\nname = "1bad"\nsource = "git"\n')
-        rep = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+        rep = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertEqual(rep['diagnostics'][0]['code'], 'PKG0007', rep)
 
     def test_vg_g3b_c_source_cpp_tier(self):
@@ -5497,7 +5486,7 @@ fn main(): i32 {
             '    return total;\n'
             '}\n'
         )
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-cpp"\nversion = "0.1.0"\n\n'
             '[c-source.bridge]\n'
             'lang = "c++"\n'
@@ -5516,7 +5505,7 @@ fn main(): i32 {
             '    unsafe { return cppbridge::cpp_vec_sum(); }\n'
             '}\n'
         )
-        self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', expected=42)
+        self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=42)
 
     @unittest.skipUnless(platform.machine().lower() in ('amd64', 'x86_64', 'x64'),
                          'requires x86_64 host for <immintrin.h>')
@@ -5552,7 +5541,7 @@ fn main(): i32 {
             '    return static_cast<int>(_mm_cvtss_f32(sum));\n'
             '}\n'
         )
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-simd"\nversion = "0.1.0"\n\n'
             '[c-source.simd]\n'
             'lang = "c++"\n'
@@ -5570,11 +5559,11 @@ fn main(): i32 {
             '    unsafe { return simdbridge::simd_add_f32(); }\n'
             '}\n'
         )
-        self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', expected=4)
+        self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=4)
 
     def test_r10_opt_level_3_and_profile(self):
         app = self.new('o3-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         base = manifest.read_text()
         (app / 'src/main.agni').write_text(
             'module main;\n'
@@ -5591,7 +5580,7 @@ fn main(): i32 {
                     '--timings', timings)
         data = json.loads(timings.read_text())
         self.assertEqual(data['counters']['cgus_built'], 1)
-        exe = next((app / '.crux/build/dev').glob('*.exe' if os.name == 'nt' else 'o3-app'))
+        exe = next((app / '.agni/build/dev').glob('*.exe' if os.name == 'nt' else 'o3-app'))
         self.assertEqual(subprocess.run([str(exe)], timeout=30 * SLOW).returncode, 36)
 
         # Switching to --opt-level=2 uses distinct CGU keys; back to 3 reuses the O3 CGU.
@@ -5615,12 +5604,12 @@ fn main(): i32 {
         self.assertEqual(rel_data['counters']['cgus_built'], 1)
         self.assertIn('llvm_passes', rel_data['milliseconds'])
         self.assertIn('llvm_mc_emit', rel_data['milliseconds'])
-        rel_exe = next((app / '.crux/build/release').glob('*.exe' if os.name == 'nt' else 'o3-app'))
+        rel_exe = next((app / '.agni/build/release').glob('*.exe' if os.name == 'nt' else 'o3-app'))
         self.assertEqual(subprocess.run([str(rel_exe)], timeout=30 * SLOW).returncode, 36)
 
     def test_r10_cpu_native_manifest_and_timings(self):
         app = self.new('native-cpu-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         base = manifest.read_text()
         alias = 'windows-x64' if os.name == 'nt' else 'linux-x64'
         (app / 'src/main.agni').write_text(
@@ -5645,7 +5634,7 @@ fn main(): i32 {
         top = sum(ms for name, ms in stages.items() if name not in nested)
         self.assertAlmostEqual(cold['untimed_ms'], cold['total_ms'] - top, delta=0.05)
 
-        exe = next((app / '.crux/build/release').glob('*.exe' if os.name == 'nt' else 'native-cpu-app'))
+        exe = next((app / '.agni/build/release').glob('*.exe' if os.name == 'nt' else 'native-cpu-app'))
         self.assertEqual(subprocess.run([str(exe)], timeout=30 * SLOW).returncode, 7)
 
         # Second build is an in-process no-op hit without loading LLVM.
@@ -5659,7 +5648,7 @@ fn main(): i32 {
         self.assertTrue(hit_data['cache_hit'])
         self.assertFalse(hit_data['llvm_loaded'])
 
-        # Cross-target cpu = "native" is rejected by crux with PKG0001 before cruxc starts.
+        # Cross-target cpu = "native" is rejected by agni with PKG0001 before compilation starts.
         manifest.write_text(base + '\n[target.linux-arm64]\ncpu = "native"\n')
         bad = self.invoke('check', '--manifest-path', manifest, '--offline',
                           '--target', 'linux-arm64', expected=1)
@@ -5668,7 +5657,7 @@ fn main(): i32 {
 
     def test_reviewed_mismatch(self):
         app = self.new('review-mismatch')
-        manifest = app / ('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')
+        manifest = app / 'agni.toml'
         source = app / 'src/main.agni'
         args = ['--manifest-path', manifest, '--offline']
         for body, choices in [
@@ -5698,7 +5687,7 @@ fn main(): i32 {
 
     def test_fix_refuses_reviewed_statement_decisions(self):
         app = self.new('review-statement')
-        manifest = app / ('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')
+        manifest = app / 'agni.toml'
         source = app / 'src/main.agni'
         for body, code in [
             ('enum Err { bad } fn work():i32 fails Err {return ok(1);} '
@@ -5745,11 +5734,11 @@ fn main(): i32 {
             )
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertEqual(main.read_bytes().decode(), text, p.stderr)
-        self.invoke('check', '--manifest-path', app / 'crux.toml', '--offline')
+        self.invoke('check', '--manifest-path', app / 'agni.toml', '--offline')
 
     def test_dx_clean_and_fix_commands(self):
         app = self.new('dx-fix-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         main_cx = app / 'src/main.agni'
         original = (
             'module main;\n'
@@ -5787,7 +5776,7 @@ fn main(): i32 {
         self.assertIn('No fixable issues found', noop_fix.stderr)
 
         self.invoke('run', '--manifest-path', manifest, '--offline', expected=0)
-        self.assertTrue((app / '.crux').exists())
+        self.assertTrue((app / '.agni').exists())
 
         cleaned = subprocess.run(
             [str(TOOL), 'clean', '--manifest-path', str(manifest), '--color=never'],
@@ -5795,7 +5784,7 @@ fn main(): i32 {
         )
         self.assertEqual(cleaned.returncode, 0, cleaned.stdout + cleaned.stderr)
         self.assertIn('Cleaned', cleaned.stderr)
-        self.assertFalse((app / '.crux').exists())
+        self.assertFalse((app / '.agni').exists())
 
         cleaned_again = subprocess.run(
             [str(TOOL), 'clean', '--manifest-path', str(manifest)],
@@ -5827,7 +5816,7 @@ fn main(): i32 {
         self.assertNotIn('\x1b[', exp_plain.stdout)
 
         app = self.new('dx-flags-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'import std::io;\n'
@@ -5850,10 +5839,10 @@ fn main(): i32 {
             cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=45 * SLOW,
         )
         self.assertEqual(verbose_run.returncode, 0, verbose_run.stdout + verbose_run.stderr)
-        self.assertIn('[crux] target=', verbose_run.stderr)
-        self.assertIn('[crux] running:', verbose_run.stderr)
+        self.assertRegex(verbose_run.stderr, r'\[agni\] target=\S+ profile=')
+        self.assertIn('[agni] running:', verbose_run.stderr)
         self.assertIn('--verbose', verbose_run.stderr)
-        self.assertIn('[cruxc] target=', verbose_run.stderr)
+        self.assertRegex(verbose_run.stderr, r'\[agni\] target=\S+ opt=\d+ .*cgus=\d+/\d+ rebuilt')
 
         quiet_test = subprocess.run(
             [str(TOOL), 'test', '--manifest-path', str(manifest), '--offline', '-q', '--color=never'],
@@ -5887,7 +5876,7 @@ fn main(): i32 {
 
     def test_dx_check_deny_warnings(self):
         app = self.new('deny-warnings-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'fn narrow(x: i32): u8 { return x as u8; }\n'
@@ -5895,13 +5884,13 @@ fn main(): i32 {
             encoding='utf-8',
         )
 
-        # Default `crux check --lint` succeeds on warnings.
+        # Default `agni check --lint` succeeds on warnings.
         lint_ok = self.invoke('check', '--manifest-path', manifest, '--offline', '--lint')
         lint_comp = json.loads(lint_ok['compiler_report_json'])
         self.assertEqual(lint_comp['status'], 'success', lint_comp)
         self.assertIn('W0925', {d['code'] for d in lint_comp['diagnostics']}, lint_comp)
 
-        # `crux check --lint --deny-warnings` fails with non-zero exit code.
+        # `agni check --lint --deny-warnings` fails with non-zero exit code.
         deny_fail = self.invoke(
             'check', '--manifest-path', manifest, '--offline', '--lint', '--deny-warnings',
             expected=1,
@@ -5938,7 +5927,7 @@ fn main(): i32 {
 
     def test_build_dir_manifest_env_cli_precedence_and_clean(self):
         app = self.new('build-dir-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         base = manifest.read_text(encoding='utf-8')
         exe_name = 'build-dir-app' + ('.exe' if os.name == 'nt' else '')
 
@@ -5947,15 +5936,15 @@ fn main(): i32 {
         built = self.invoke('build', '--manifest-path', manifest, '--offline')
         self.assertEqual(built['status'], 'success', built)
         self.assertTrue((app / 'out/artifacts/dev' / exe_name).is_file())
-        self.assertFalse((app / '.crux/build').exists())
+        self.assertFalse((app / '.agni/build').exists())
 
-        # 2. CRUX_BUILD_DIR overrides [build] dir
+        # 2. AGNI_BUILD_DIR overrides [build] dir
         env_dir = self.root / 'env-build-root'
-        env = dict(os.environ, CRUX_BUILD_DIR=str(env_dir))
+        env = dict(os.environ, AGNI_BUILD_DIR=str(env_dir))
         self.invoke('build', '--manifest-path', manifest, '--offline', env=env)
         self.assertTrue((env_dir / 'dev' / exe_name).is_file())
 
-        # 3. --build-dir overrides CRUX_BUILD_DIR and [build] dir
+        # 3. --build-dir overrides AGNI_BUILD_DIR and [build] dir
         cli_dir = self.root / 'cli-build-root'
         self.invoke('build', '--manifest-path', manifest, '--build-dir', cli_dir, '--offline', env=env)
         self.assertTrue((cli_dir / 'dev' / exe_name).is_file())
@@ -5968,7 +5957,7 @@ fn main(): i32 {
         self.invoke('build', '--manifest-path', manifest, '--offline', env=env_var)
         self.assertTrue((sdk_root / 'sub/out/dev' / exe_name).is_file())
 
-        # 5. crux test uses [build] dir for both unit tests and tests/*.agni integration binaries
+        # 5. agni test uses [build] dir for both unit tests and tests/*.agni integration binaries
         (app / 'src/main.agni').write_text(
             'module main;\ntest "ok" {}\nfn main(): i32 { return 0; }\n', encoding='utf-8'
         )
@@ -5978,20 +5967,20 @@ fn main(): i32 {
         self.assertEqual(tested['status'], 'success', tested)
         self.assertTrue((sdk_root / 'sub/out/dev/tests' / ('build-dir-app-tests' + ('.exe' if os.name == 'nt' else ''))).is_file())
         self.assertTrue((sdk_root / 'sub/out/dev/tests' / ('smoke' + ('.exe' if os.name == 'nt' else ''))).is_file())
-        self.assertFalse((app / '.crux/build').exists())
+        self.assertFalse((app / '.agni/build').exists())
 
-        # 6. crux clean removes custom build directory (and refuses unsafe ancestor/root)
+        # 6. agni clean removes custom build directory (and refuses unsafe ancestor/root)
         cleaned = self.invoke('clean', '--manifest-path', manifest, env=env_var)
         self.assertEqual(cleaned['status'], 'success', cleaned)
         self.assertFalse((sdk_root / 'sub/out').exists())
 
         unsafe_self = self.invoke('clean', '--manifest-path', manifest, '--build-dir', app, expected=1)
         self.assertEqual(unsafe_self['diagnostics'][0]['code'], 'PKG0003', unsafe_self)
-        self.assertTrue((app / 'crux.toml').is_file())
+        self.assertTrue((app / 'agni.toml').is_file())
 
         unsafe_parent = self.invoke('clean', '--manifest-path', manifest, '--build-dir', app.parent, expected=1)
         self.assertEqual(unsafe_parent['diagnostics'][0]['code'], 'PKG0003', unsafe_parent)
-        self.assertTrue((app / 'crux.toml').is_file())
+        self.assertTrue((app / 'agni.toml').is_file())
 
         # 7. Validation errors (PKG0001 / PKG0002) and option gate
         abs_path = str(self.root / 'abs-out').replace('\\', '/')
@@ -6028,28 +6017,28 @@ fn main(): i32 {
 
         # 8. Dependency setting [build] is rejected with PKG0001
         dep = self.new('build-dep', True)
-        (dep / 'crux.toml').write_text((dep / 'crux.toml').read_text(encoding='utf-8') + '\n[build]\ndir = "dep-out"\n', encoding='utf-8')
+        (dep / 'agni.toml').write_text((dep / 'agni.toml').read_text(encoding='utf-8') + '\n[build]\ndir = "dep-out"\n', encoding='utf-8')
         self.invoke('add', 'build_dep', '--path', dep, '--manifest-path', manifest, '--offline')
         dep_err = self.invoke('build', '--manifest-path', manifest, '--offline', expected=1)
         self.assertEqual(dep_err['diagnostics'][0]['code'], 'PKG0001', dep_err)
         self.assertIn('root package only', dep_err['diagnostics'][0]['message'])
 
-        # 9. --help documents --build-dir, --copy-to, CRUX_BUILD_DIR, and [build]
+        # 9. --help documents --build-dir, --copy-to, AGNI_BUILD_DIR, and [build]
         help_run = subprocess.run([str(TOOL), '--help'], cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30 * SLOW)
         self.assertEqual(help_run.returncode, 0, help_run.stderr)
-        for token in ('--build-dir', '--copy-to', 'CRUX_BUILD_DIR', '[build]'):
+        for token in ('--build-dir', '--copy-to', 'AGNI_BUILD_DIR', '[build]'):
             self.assertIn(token, help_run.stdout)
 
     def test_copy_to_manifest_cli_cached_rebuild_and_lib_sidecars(self):
         windows = os.name == 'nt'
         app = self.new('copy-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         base = manifest.read_text(encoding='utf-8')
         dist_manifest = app / 'dist-manifest'
         dist_cli = self.root / 'dist-cli'
         exe_name = 'copy-app' + ('.exe' if windows else '')
 
-        # 1. [build] copy_to on initial build and cached no-op rebuild, plus `crux run`
+        # 1. [build] copy_to on initial build and cached no-op rebuild, plus `agni run`
         manifest.write_text(base + '\n[build]\ncopy_to = "dist-manifest"\n', encoding='utf-8')
         built = self.invoke('build', '--manifest-path', manifest, '--offline')
         self.assertIn(str(dist_manifest / exe_name), built.get('copied_artifacts', []), built)
@@ -6065,31 +6054,31 @@ fn main(): i32 {
         self.assertTrue((dist_manifest / exe_name).is_file())
         self.assertIn(str(dist_manifest / exe_name), cached.get('copied_artifacts', []), cached)
 
-        # --copy-to overrides [build] copy_to and works on `crux run`
+        # --copy-to overrides [build] copy_to and works on `agni run`
         ran = self.invoke('run', '--manifest-path', manifest, '--copy-to', dist_cli, '--offline')
         self.assertEqual(ran['status'], 'success', ran)
         self.assertTrue((dist_cli / exe_name).is_file())
         self.assertIn(str(dist_cli / exe_name), ran.get('copied_artifacts', []), ran)
 
-        # `crux test` must NOT trigger [build] copy_to
+        # `agni test` must NOT trigger [build] copy_to
         (dist_manifest / exe_name).unlink()
         tested = self.invoke('test', '--manifest-path', manifest, '--offline')
         self.assertEqual(tested['status'], 'success', tested)
         self.assertNotIn('copied_artifacts', tested)
         self.assertFalse((dist_manifest / exe_name).exists())
 
-        # Verbose text mode prints [crux] copied
+        # Verbose text mode prints [agni] copied
         verb = subprocess.run(
             [str(TOOL), 'build', '--manifest-path', str(manifest), '--offline', '-v'],
             cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=45 * SLOW,
         )
         self.assertEqual(verb.returncode, 0, verb.stdout + verb.stderr)
-        self.assertIn('[crux] copied', verb.stderr)
+        self.assertIn('[agni] copied', verb.stderr)
 
         # 2. [lib] shared library + generated header + Windows .lib/.pdb sidecars
         clib = self.new('copy-clib', True)
         (clib / 'src/lib.agni').write_text('module lib;\nexport C fn clib_one(): i32 { return 1; }\n', encoding='utf-8')
-        lib_manifest = clib / 'crux.toml'
+        lib_manifest = clib / 'agni.toml'
         lib_base = lib_manifest.read_text(encoding='utf-8')
         lib_manifest.write_text(
             lib_base + '\n[lib]\nkind = "shared"\nname = "cmod"\nheader = "include/cmod.h"\n',
@@ -6119,7 +6108,7 @@ fn main(): i32 {
 
     def test_priority_option_and_forwarding(self):
         app = self.new('prio-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         bad = self.invoke('build', '--manifest-path', manifest, '--priority=invalid', '--offline', expected=1)
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0001', bad)
         ok = self.invoke('build', '--manifest-path', manifest, '--priority=high', '--offline')
@@ -6160,7 +6149,7 @@ fn main(): i32 {
             '}\n'
         )
         app = self.new('prio-tests')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'tests').mkdir()
         for name in ('prio_a', 'prio_b'):
             (app / 'tests' / f'{name}.agni').write_text(
@@ -6186,7 +6175,7 @@ fn main(): i32 {
 
     def test_unit_test_headroom_and_jobs_overrides(self):
         app = self.new('unit-jobs-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         lock_file = (app / 'active.lock').as_posix()
         (app / 'src/main.agni').write_text(
             'module main;\n'
@@ -6218,7 +6207,6 @@ fn main(): i32 {
             with self.subTest(mode=label):
                 env = dict(os.environ)
                 env.pop('AGNI_JOBS', None)
-                env.pop('CRUX_JOBS', None)
                 env.update(extra_env)
                 res = self.invoke('test', *extra_args, '--manifest-path', manifest, '--offline', env=env)
                 self.assertEqual([c['name'] for c in res['test_cases']], expected_names, res)
@@ -6248,7 +6236,6 @@ fn main(): i32 {
             with self.subTest(mode=label):
                 env = dict(os.environ)
                 env.pop('AGNI_JOBS', None)
-                env.pop('CRUX_JOBS', None)
                 env.update(extra_env)
                 res = self.invoke('test', *extra_args, '--manifest-path', manifest, '--offline', env=env)
                 self.assertEqual([c['name'] for c in res['test_cases']], all_names, res)
@@ -6256,7 +6243,7 @@ fn main(): i32 {
 
     def test_integration_tests_parallel_deterministic_and_fail_fast(self):
         lib = self.new('par-integ', True)
-        manifest = lib / 'crux.toml'
+        manifest = lib / 'agni.toml'
         (lib / 'src/lib.agni').write_text(
             'module lib;\n'
             'pub fn scale(x: i32): i32 { return x * 10 + 1; }\n',
@@ -6322,7 +6309,7 @@ fn main(): i32 {
         self.assertEqual(verbose_par.returncode, 0, verbose_par.stdout + verbose_par.stderr)
         v_markers = [line.strip() for line in verbose_par.stdout.splitlines() if line.strip().startswith('ok-t0')]
         self.assertEqual(v_markers, [f'ok-t0{i}' for i in range(1, 7)], verbose_par.stdout)
-        self.assertIn('[crux] target=', verbose_par.stderr)
+        self.assertIn('[agni] target=', verbose_par.stderr)
 
         # Fail-fast & deterministic failure reporting when t03.agni fails.
         (tests_dir / 't03.agni').write_text(
@@ -6413,7 +6400,7 @@ fn main(): i32 {
         if os.name!='nt' and not self.keeps_posix_modes():
             self.skipTest('filesystem under %s does not keep POSIX modes'%WORK)
         app = self.new('jobserver-test-app')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'fn main(): i32 { return 0; }\n'
@@ -6470,10 +6457,9 @@ fn main(): i32 {
             with self.subTest(jobserver_cap=cap):
                 js_dir = self.root / f'js-cap-{cap}'
                 env = dict(os.environ)
-                env.pop('CRUX_INTERNAL_JOBSERVER', None)
-                env['CRUX_INTERNAL_JOBSERVER_DIR'] = str(js_dir)
+                env.pop('AGNI_INTERNAL_JOBSERVER', None)
+                env['AGNI_INTERNAL_JOBSERVER_DIR'] = str(js_dir)
                 env['AGNI_MAX_GLOBAL_JOBS'] = str(cap)
-                env['CRUX_MAX_GLOBAL_JOBS'] = str(cap)
                 res = self.invoke('test', '--manifest-path', manifest, '--offline', env=env, timeout=90)
                 self.assertEqual(res['test_summary'], {'passed': 4, 'failed': 0, 'skipped': 0, 'filtered': 0}, res)
                 self.assertEqual([t['path'] for t in res['tests']], [f'tests/j0{i}.agni' for i in range(n_files)], res)
@@ -6483,9 +6469,9 @@ fn main(): i32 {
                     self.assertLessEqual(peak, cap, f'observed {peak} concurrent tests under cap={cap}: {peaks}')
 
     def test_daemon_subcommand_and_project_builds(self):
-        # Phase 4A: `crux daemon start|status|stop` and `--daemon`/`--no-daemon` forwarding.
+        # Phase 4A: `agni daemon start|status|stop` and `--daemon`/`--no-daemon` forwarding.
         app = self.new('daemon-proj')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'import std::io;\n'
@@ -6496,7 +6482,6 @@ fn main(): i32 {
         env = dict(os.environ)
         env['AGNI_DAEMON_ID'] = daemon_id
         env['AGNI_DAEMON'] = 'off'
-        env.pop('CRUX_DAEMON', None)
 
         def run_tool(*args, env_override=None):
             return subprocess.run(
@@ -6511,7 +6496,7 @@ fn main(): i32 {
             self.assertEqual(st0.returncode, 1, st0.stdout + st0.stderr)
             self.assertEqual(json.loads(st0.stdout)['status'], 'stopped')
 
-            # 2. Start daemon via `crux daemon start`.
+            # 2. Start daemon via `agni daemon start`.
             started = run_tool('daemon', 'start', '--idle-timeout=60')
             self.assertEqual(started.returncode, 0, started.stdout + started.stderr)
             st1 = run_tool('daemon', 'status', '--format', 'json')
@@ -6520,14 +6505,14 @@ fn main(): i32 {
             self.assertEqual(d1['status'], 'running')
             self.assertEqual(d1['requests_served'], 0)
 
-            # 3. `crux build --daemon` forwards `--daemon` to cruxc and increments requests_served.
+            # 3. `agni build --daemon` forwards `--daemon` to compiler and increments requests_served.
             built = self.invoke('build', '--manifest-path', manifest, '--offline', '--daemon', env=env)
             self.assertEqual(built['status'], 'success', built)
             st2 = json.loads(run_tool('daemon', 'status', '--format', 'json').stdout)
             self.assertGreaterEqual(st2['requests_served'], 1, st2)
             reqs_after_build = st2['requests_served']
 
-            # 4. Edit and `crux run --daemon` rebuilds via the same daemon and runs updated binary.
+            # 4. Edit and `agni run --daemon` rebuilds via the same daemon and runs updated binary.
             (app / 'src/main.agni').write_text(
                 'module main;\n'
                 'import std::io;\n'
@@ -6553,7 +6538,7 @@ fn main(): i32 {
             st4 = json.loads(run_tool('daemon', 'status', '--format', 'json').stdout)
             self.assertEqual(st4['requests_served'], reqs_after_run, st4)
 
-            # 6. `crux daemon stop` stops cleanly.
+            # 6. `agni daemon stop` stops cleanly.
             stopped = run_tool('daemon', 'stop')
             self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
             st5 = run_tool('daemon', 'status', '--format', 'json')
@@ -6563,98 +6548,116 @@ fn main(): i32 {
             subprocess.run([str(TOOL), 'daemon', 'stop'], cwd=self.root,
                            capture_output=True, text=True, timeout=15, env=env)
 
-    def test_bare_compiler_override_uses_selected_executable(self):
-        env = compiler_pair.daemon_environment(f"override-{os.getpid()}-{time.monotonic_ns()}")
-        original = subprocess.run([str(COMPILER), '--daemon-status', '--format', 'json'],
-                                  env=env, capture_output=True, timeout=15 * SLOW)
-        selected = self.root / COMPILER.name
-        expected = compiler_pair.alternate_compiler(COMPILER, selected, json.loads(original.stdout)['build_id'])
-        # CreateProcessW searches the driver's directory first for a bare name,
-        # even when the driver has already checked the file in cwd.
-        env['AGNI_COMPILER'] = selected.name
-        status = subprocess.run([str(TOOL), 'daemon', 'status', '--format', 'json'],
-                                cwd=self.root, env=env, capture_output=True, timeout=15 * SLOW)
-        self.assertEqual(status.returncode, 1, status.stdout)
-        self.assertEqual(json.loads(status.stdout)['build_id'], expected)
+    def tool_status(self, tool, env):
+        proc = subprocess.run([str(tool), 'daemon', 'status', '--format', 'json'],
+                              cwd=self.root, env=env, capture_output=True, timeout=15 * SLOW)
+        status = json.loads(proc.stdout)
+        self.assertIn(status['status'], ('running', 'stopped'), status)
+        self.assertEqual(proc.returncode, 0 if status['status'] == 'running' else 1, proc)
+        return status
 
-    def test_compiler_swap_keeps_metadata_but_invalidates_driver_and_worker(self):
+    def test_unified_tool_ignores_compiler_overrides(self):
+        env = compiler_pair.daemon_environment(f"override-{os.getpid()}-{time.monotonic_ns()}")
+        current = self.tool_status(TOOL, env)
+        self.assertEqual(current['status'], 'stopped')
+        alternate = self.root / TOOL.name
+        other_id = compiler_pair.alternate_compiler(TOOL, alternate, current['build_id'])
+        self.assertNotEqual(other_id, current['build_id'])
+        self.assertEqual(self.tool_status(alternate, env)['build_id'], other_id)
+        # Both a bare filename in the working directory and an absolute path must be ignored.
+        for key in ('AGNI_COMPILER', 'CRUX_COMPILER'):
+            for value in (alternate.name, str(alternate)):
+                with self.subTest(key=key, value=value):
+                    actual = self.tool_status(TOOL, {**env, key: value})
+                    self.assertEqual(actual['status'], 'stopped')
+                    self.assertEqual(actual['build_id'], current['build_id'])
+                    self.assertEqual(actual['endpoint'], current['endpoint'])
+
+    def test_tool_swap_keeps_metadata_but_invalidates_build_and_worker(self):
         for shared in (False, True):
             with self.subTest(shared_socket=shared):
-                self.check_compiler_swap(shared)
+                self.check_tool_swap(shared)
 
-    def check_compiler_swap(self, shared):
+    def check_tool_swap(self, shared):
         app = self.new('swap-' + ('shared' if shared else 'default'))
         tools = app / 'bin'
         tools.mkdir()
-        driver = tools / ('crux' + TOOL.suffix)
-        selected = tools / ('cruxc' + COMPILER.suffix)
-        replacement = tools / ('next' + COMPILER.suffix)
-        shutil.copy2(TOOL, driver)
-        shutil.copy2(COMPILER, selected)
+        selected = tools / TOOL.name
+        # Keep the replacement outside the active tools directory.
+        replacement = app / ('next' + TOOL.suffix)
+        previous = app / ('previous' + TOOL.suffix)
+        shutil.copy2(TOOL, selected)
         source = app / 'src/main.agni'
         source.write_text("module main; fn main(): i32 { return 18; }", encoding='utf-8')
         timings = app / 'timings.json'
         env = compiler_pair.daemon_environment(f"swap-{os.getpid()}-{time.monotonic_ns()}")
-
-        def status(binary, settings):
-            return json.loads(subprocess.run([str(binary), '--daemon-status', '--format', 'json'],
-                                             env=settings, capture_output=True, timeout=15 * SLOW).stdout)
-
-        def run():
-            report = self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', '--daemon',
-                                 '--timings', timings, expected=expected, tool=driver, env=env)
-            return [phase['name'] for phase in report['phases']]
-
-        original = status(selected, env)
+        original = self.tool_status(selected, env)
+        self.assertEqual(original['status'], 'stopped')
         other_id = compiler_pair.alternate_compiler(selected, replacement, original['build_id'])
         worker = {**env, 'AGNI_DAEMON_SOCKET': original['endpoint']}
         if shared:
             env = worker
+
+        def run(expected):
+            timings.unlink(missing_ok=True)
+            report = self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', '--daemon',
+                                 '--timings', timings, expected=expected, tool=selected, env=env)
+            return [phase['name'] for phase in report['phases']]
+
         try:
-            expected = 18
-            self.assertIn('compiler_build_and_link', run())
-            self.assertIn('input_manifest', run())
-            warm = status(COMPILER, worker)
+            self.assertIn('compiler_build_and_link', run(18))
+            self.assertIn('input_manifest', run(18))
+            warm = self.tool_status(TOOL, worker)
+            self.assertEqual(warm['build_id'], original['build_id'])
             self.assertEqual(warm['requests_served'], 1)
-            # Rename the loaded image before replacing its path on Windows.
-            selected.rename(tools / ('previous' + COMPILER.suffix))
+            # The loaded worker keeps its original image while its path now starts build B.
+            selected.rename(previous)
             replacement.rename(selected)
+            self.assertEqual([p.name for p in tools.iterdir()], [TOOL.name])
             if not shared:
-                result = subprocess.run([str(driver), 'daemon', 'status', '--format', 'json'],
-                                        capture_output=True, env=env, timeout=15 * SLOW)
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertEqual(json.loads(result.stdout)['build_id'], other_id)
-            for expected in (18, 19):
+                cold = self.tool_status(selected, env)
+                self.assertEqual(cold['status'], 'stopped')
+                self.assertEqual(cold['build_id'], other_id)
+                self.assertNotEqual(cold['endpoint'], original['endpoint'])
+            for count, expected in enumerate((18, 19), 1):
                 if expected == 19:
                     source.write_text("module main; fn main(): i32 { return 19; }", encoding='utf-8')
-                phases = run()
+                phases = run(expected)
                 self.assertIn('compiler_build_and_link', phases)
                 self.assertNotIn('input_manifest', phases)
                 data = json.loads(timings.read_text())
-                self.assertIn('input_manifest', data['milliseconds'])
                 self.assertFalse(data['cache_hit'])
-                after = status(COMPILER, worker)
+                after = self.tool_status(TOOL, worker)
                 self.assertEqual(after['pid'], warm['pid'])
+                self.assertEqual(after['build_id'], warm['build_id'])
                 self.assertEqual(after['requests_served'], warm['requests_served'])
                 if not shared:
-                    self.assertEqual(status(selected, env)['status'], 'stopped',
-                                     'mismatched driver must not auto-start a B worker')
+                    current = self.tool_status(selected, env)
+                    self.assertEqual(current['build_id'], other_id)
+                    self.assertNotEqual(current['pid'], warm['pid'])
+                    self.assertEqual(current['requests_served'], count)
                 clean = subprocess.run([str(selected), 'run', str(source), '--no-incremental',
                                         '--no-daemon'], env=env, cwd=app, capture_output=True, timeout=60 * SLOW)
                 self.assertEqual(clean.returncode, expected, clean.stderr)
-            # B's own no-op remains usable. The driver must still launch B.
-            self.assertIn('compiler_build_and_link', run())
-            self.assertTrue(json.loads(timings.read_text())['cache_hit'])
+            # B can now reuse its own manifest without any worker, even on a shared endpoint.
+            self.assertIn('input_manifest', run(19))
+            hit = json.loads(timings.read_text())
+            self.assertTrue(hit['cache_hit'])
+            self.assertEqual(set(hit['milliseconds']), {'input_manifest'})
+            self.assertEqual(self.tool_status(TOOL, worker)['requests_served'], warm['requests_served'])
+            if not shared:
+                self.assertEqual(self.tool_status(selected, env)['requests_served'], 2)
         finally:
-            subprocess.run([str(COMPILER), '--daemon-stop'], env=worker, capture_output=True, timeout=15 * SLOW)
-            subprocess.run([str(selected), '--daemon-stop'], env=env, capture_output=True, timeout=15 * SLOW)
+            subprocess.run([str(TOOL), 'daemon', 'stop'], env=worker, capture_output=True, timeout=15 * SLOW)
+            if not shared and selected.exists():
+                subprocess.run([str(selected), 'daemon', 'stop'], env=env, capture_output=True, timeout=15 * SLOW)
 
     def test_daemon_direct_ipc_and_fallback(self):
-        # Phase 6B: `crux build/check --daemon` connects directly to the resident daemon (zero
-        # middle `cruxc` spawn), preserves warm root rechecks across edits, and falls back
+        # Phase 6B: `agni build/check --daemon` connects directly to the resident daemon (zero
+        # middle `compiler` spawn), preserves warm root rechecks across edits, and falls back
         # cleanly on `--no-daemon` or `--no-incremental`.
         app = self.new('daemon-direct')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'import std::io;\n'
@@ -6664,7 +6667,6 @@ fn main(): i32 {
         daemon_id = f'proj-direct-{os.getpid()}-{time.monotonic_ns()}'
         env = {**os.environ, 'AGNI_DAEMON_ID': daemon_id, 'AGNI_DAEMON': 'off',
                'AGNI_DAEMON_IDLE_SECS': '60'}
-        env.pop('CRUX_DAEMON', None)
 
         def run_tool(*args, env_override=None):
             return subprocess.run(
@@ -6674,7 +6676,7 @@ fn main(): i32 {
             )
 
         try:
-            # Auto-spawn via direct `crux build --daemon`.
+            # Auto-spawn via direct `agni build --daemon`.
             tim1 = app / 'tim1.json'
             b1 = self.invoke('build', '--manifest-path', manifest, '--offline', '--daemon',
                              '--timings', tim1, env=env)
@@ -6699,7 +6701,7 @@ fn main(): i32 {
             st2 = json.loads(run_tool('daemon', 'status', '--format', 'json').stdout)
             self.assertEqual(st2['requests_served'], 2, st2)
 
-            # `crux check --daemon` also goes directly to the daemon.
+            # `agni check --daemon` also goes directly to the daemon.
             c1 = self.invoke('check', '--manifest-path', manifest, '--offline', '--daemon', env=env)
             self.assertEqual(c1['status'], 'success', c1)
             st3 = json.loads(run_tool('daemon', 'status', '--format', 'json').stdout)
@@ -6712,7 +6714,7 @@ fn main(): i32 {
             st4 = json.loads(run_tool('daemon', 'status', '--format', 'json').stdout)
             self.assertEqual(st4['requests_served'], 3, st4)
 
-            # Unreachable/invalid custom socket falls back cleanly to direct `cruxc --no-daemon`.
+            # Unreachable/invalid custom socket falls back cleanly to direct `agni --no-daemon`.
             bad_sock = ('\\\\.\\pipe\\' if os.name == 'nt'
                         # A missing directory is created by the daemon. A file cannot be.
                         else str(app / 'src/main.agni' / 'bad.sock'))
@@ -6735,11 +6737,11 @@ fn main(): i32 {
                            capture_output=True, text=True, timeout=15, env=env)
 
     def test_daemon_parallel_integration_test_pool(self):
-        # Phase 6B: parallel `crux test --daemon` (`tests/*.agni`) dispatches across warm daemon
+        # Phase 6B: parallel `agni test --daemon` (`tests/*.agni`) dispatches across warm daemon
         # pool workers (bounded by AGNI_DAEMON_MAX_WORKERS), preserves deterministic output, and
-        # `crux daemon stop` cleanly shuts down primary + all pool workers leaving 0 stray daemons.
+        # `agni daemon stop` cleanly shuts down primary + all pool workers leaving 0 stray daemons.
         lib = self.new('daemon-pool-lib', '--lib')
-        manifest = lib / 'crux.toml'
+        manifest = lib / 'agni.toml'
         (lib / 'src/lib.agni').write_text(
             'module lib;\n'
             'pub fn mul(a: i32, b: i32): i32 { return a * b; }\n',
@@ -6766,7 +6768,6 @@ fn main(): i32 {
             'AGNI_DAEMON_MAX_WORKERS': '3',
             'AGNI_DAEMON_IDLE_SECS': '60',
         }
-        env.pop('CRUX_DAEMON', None)
 
         def run_tool(*args):
             return subprocess.run(
@@ -6809,9 +6810,9 @@ fn main(): i32 {
                            capture_output=True, text=True, timeout=15, env=env)
 
     def test_daemon_status_nonblocking_during_build(self):
-        # Phase 6B: `crux daemon status` responds immediately without blocking behind an active compile.
+        # Phase 6B: `agni daemon status` responds immediately without blocking behind an active compile.
         app = self.new('daemon-nonblock')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'import std::json;\n'
@@ -6823,7 +6824,6 @@ fn main(): i32 {
         daemon_id = f'proj-nonblock-{os.getpid()}-{time.monotonic_ns()}'
         env = {**os.environ, 'AGNI_DAEMON_ID': daemon_id, 'AGNI_DAEMON': 'off',
                'AGNI_DAEMON_IDLE_SECS': '60'}
-        env.pop('CRUX_DAEMON', None)
 
         def run_tool(*args):
             return subprocess.run(
@@ -6858,11 +6858,11 @@ fn main(): i32 {
                            capture_output=True, text=True, timeout=15, env=env)
 
     def test_daemon_check_then_test_user_annotations_and_default_interface(self):
-        # V-019: `crux check --offline --daemon` followed by `crux test --offline --daemon`
+        # V-019: `agni check --offline --daemon` followed by `agni test --offline --daemon`
         # must preserve `@meta::annotation("field")` + default interface `const for` validation
         # and match `AGNI_DAEMON=0`.
         app = self.new('daemon-ua-default')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/ann.agni').write_text(
             'module ann;\n'
             '@meta::annotation("field")\n'
@@ -6906,7 +6906,6 @@ fn main(): i32 {
         )
 
         env_nodaemon = {**os.environ, 'AGNI_DAEMON': '0'}
-        env_nodaemon.pop('CRUX_DAEMON', None)
         nd_check = self.invoke('check', '--manifest-path', manifest, '--offline', env=env_nodaemon)
         self.assertEqual(nd_check['status'], 'success', nd_check)
         nd_test = self.invoke('test', '--manifest-path', manifest, '--offline', env=env_nodaemon)
@@ -6916,7 +6915,6 @@ fn main(): i32 {
         daemon_id = f'proj-v019-{os.getpid()}-{time.monotonic_ns()}'
         env_dm = {**os.environ, 'AGNI_DAEMON_ID': daemon_id, 'AGNI_DAEMON': '1',
                   'AGNI_DAEMON_IDLE_SECS': '60'}
-        env_dm.pop('CRUX_DAEMON', None)
         try:
             dm_check = self.invoke('check', '--manifest-path', manifest, '--offline', '--daemon', env=env_dm)
             self.assertEqual(dm_check['status'], 'success', dm_check)
@@ -6932,11 +6930,11 @@ fn main(): i32 {
                            capture_output=True, text=True, timeout=15, env=env_dm)
 
     def test_dev_shared_deps_copy_to_integrity(self):
-        # Phase 8B Minor #5: `crux build --dev-shared-deps --copy-to <dir>` verifies MAC-authenticated
+        # Phase 8B Minor #5: `agni build --dev-shared-deps --copy-to <dir>` verifies MAC-authenticated
         # `dev-deps-sidecar` AND adjacent DLL `(size, product_digest)` before copying; fails closed
-        # and refuses to copy a tampered DLL!
+        # and publishes the executable only after staging its runtime.
         app = self.new('dev-deps-copyto')
-        manifest = app / 'crux.toml'
+        manifest = app / 'agni.toml'
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'import std::json;\n'
@@ -6967,28 +6965,39 @@ fn main(): i32 {
         if os.name == 'nt':
             copied_dlls = list(copy_dir.glob('dev-deps-*.dll'))
             self.assertEqual(len(copied_dlls), 1, copied_dlls)
-            # Tamper the built adjacent DLL AND run via a wrapper compiler that exits 0 (simulating
-            # a race/tamper between cruxc finishing and crux executing --copy-to): `crux` MUST fail
-            # closed and NEVER copy the tampered DLL!
-            built_dlls = list((app / '.crux' / 'build').rglob('dev-deps-*.dll'))
-            self.assertGreaterEqual(len(built_dlls), 1)
-            for bd in built_dlls:
-                bd.write_bytes(b'TAMPERED-DLL-BYTES')
-            fake_cc = app / 'noop_cruxc.cmd'
-            fake_cc.write_text('@echo {"ok":true}\n@exit /b 0\n', encoding='utf-8')
+            # A real build must repair the adjacent DLL before exporting any copies.
+            dll = copied_dlls[0]
+            built_dlls = list((app / '.agni' / 'build').rglob(dll.name))
+            self.assertEqual(len(built_dlls), 1, built_dlls)
+            adjacent = built_dlls[0]
+            pristine = dll.read_bytes()
+            self.assertEqual(adjacent.read_bytes(), pristine)
+            adjacent.write_bytes(b'INCOMPLETE-OUTPUT')
+            restored = app / 'copied_repaired'
+            repaired = self.invoke('build', '--manifest-path', manifest, '--offline',
+                                   '--dev-shared-deps', '--copy-to', restored, timeout=60)
+            self.assertIn('compiler_build_and_link', [phase['name'] for phase in repaired['phases']])
+            self.assertEqual(adjacent.read_bytes(), pristine)
+            self.assertEqual((restored / dll.name).read_bytes(), pristine)
+            rerun = subprocess.run([str(restored / copied_exe.name)], capture_output=True, text=True,
+                                   timeout=15 * SLOW)
+            self.assertEqual((rerun.returncode, rerun.stdout), (0, '"copyto"'))
+
+            # A nonempty directory in the staging slot makes DLL publication fail predictably.
             bad_copy = app / 'copied_bad'
-            env_bad = {**os.environ, 'AGNI_COMPILER': str(fake_cc), 'CRUX_COMPILER': str(fake_cc)}
-            r_bad = subprocess.run(
-                [str(TOOL), 'build', '--manifest-path', str(manifest), '--offline',
-                 '--dev-shared-deps', '--copy-to', str(bad_copy)],
-                cwd=app, capture_output=True, text=True, encoding='utf-8', timeout=30 * SLOW,
-                env=env_bad,
-            )
-            self.assertNotEqual(r_bad.returncode, 0, 'tampered DLL must fail closed on --copy-to')
-            self.assertIn('integrity verification', r_bad.stderr + r_bad.stdout)
-            self.assertEqual(list(bad_copy.glob('dev-deps-*.dll')) if bad_copy.exists() else [], [])
-            # Validation runs BEFORE publishing the EXE so no orphan EXE is left behind.
-            self.assertEqual(list(bad_copy.glob(f'{app.name}{exe_ext}')) if bad_copy.exists() else [], [])
+            blocker = bad_copy / ('.' + dll.name + '.agni-copy.tmp')
+            blocker.mkdir(parents=True)
+            sentinel = blocker / 'keep.txt'
+            sentinel.write_bytes(b'keep')
+            failed = self.invoke('build', '--manifest-path', manifest, '--offline',
+                                 '--dev-shared-deps', '--copy-to', bad_copy, expected=1, timeout=60)
+            diagnostic = failed['diagnostics'][0]
+            self.assertEqual(diagnostic['code'], 'PKG0002', failed)
+            self.assertIn('cannot copy', diagnostic['message'])
+            self.assertIn(dll.name, diagnostic['message'])
+            self.assertEqual(sentinel.read_bytes(), b'keep')
+            self.assertEqual(list(bad_copy.iterdir()), [blocker])
+            self.assertEqual(adjacent.read_bytes(), pristine)
 
     def test_v011_bench_links_root_and_transitive_c_source(self):
         dep = self.new('bench-c-dep', library=True)
@@ -6996,7 +7005,7 @@ fn main(): i32 {
         (dep / 'csrc/dep.c').write_text(
             'int dep_c_mul(int a, int b) { return a * b; }\n'
         )
-        (dep / 'crux.toml').write_text(
+        (dep / 'agni.toml').write_text(
             '[package]\nname = "bench-c-dep"\nversion = "0.1.0"\n\n'
             '[c-source.depc]\n'
             'lang = "c"\n'
@@ -7022,7 +7031,7 @@ fn main(): i32 {
             '#include "rootc.h"\n'
             'int root_c_add(int a, int b) { return a + b; }\n'
         )
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "bench-c-app"\nversion = "0.1.0"\n\n'
             '[dependencies]\n'
             'bench_c_dep = { path = "../bench-c-dep" }\n\n'
@@ -7053,12 +7062,12 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        # Start from an unlocked/unprepared state so `crux bench --offline` itself must prepare
+        # Start from an unlocked/unprepared state so `agni bench --offline` itself must prepare
         # dependencies, compile root + transitive [c-source.*], and link both archives.
-        lock_file = app / 'crux.lock'
+        lock_file = app / 'agni.lock'
         if lock_file.exists():
             lock_file.unlink()
-        rep = self.invoke('bench', 'c_source_transitive', '--manifest-path', app / 'crux.toml',
+        rep = self.invoke('bench', 'c_source_transitive', '--manifest-path', app / 'agni.toml',
                           '--offline')
         self.assertEqual(len(rep['bench_cases']), 1, rep)
         self.assertEqual(rep['bench_cases'][0]['name'], 'c_source_transitive')
@@ -7067,7 +7076,7 @@ fn main(): i32 {
         cs_names = {r['name'] for r in lock_data.get('c_source', [])}
         self.assertEqual(cs_names, {'depc', 'rootc'}, lock_data)
 
-    def test_nested_worktree_crux_lock_preserves_junction_paths(self):
+    def test_nested_worktree_agni_lock_preserves_junction_paths(self):
         def plant(link, target):
             if os.name == 'nt':
                 subprocess.run(['cmd', '/d', '/c', 'mklink', '/J', str(link), str(target)],
@@ -7077,11 +7086,11 @@ fn main(): i32 {
 
         depth1 = self.root / 'depth1'
         (depth1 / 'ext_a/src').mkdir(parents=True)
-        (depth1 / 'ext_a/crux.toml').write_text('[package]\nname = "ext_a"\nversion = "0.1.0"\n')
+        (depth1 / 'ext_a/agni.toml').write_text('[package]\nname = "ext_a"\nversion = "0.1.0"\n')
         (depth1 / 'ext_a/src/lib.agni').write_text('module lib;\npub fn val_a(): i32 { return 19; }\n')
 
         (depth1 / 'ext_b/src').mkdir(parents=True)
-        (depth1 / 'ext_b/crux.toml').write_text(
+        (depth1 / 'ext_b/agni.toml').write_text(
             '[package]\nname = "ext_b"\nversion = "0.1.0"\n'
             '[dependencies]\next_a = { path = "../ext_a" }\n'
         )
@@ -7090,7 +7099,7 @@ fn main(): i32 {
         )
 
         (depth1 / 'builder/lib/src').mkdir(parents=True)
-        (depth1 / 'builder/lib/crux.toml').write_text(
+        (depth1 / 'builder/lib/agni.toml').write_text(
             '[package]\nname = "lib"\nversion = "0.1.0"\n'
             '[dependencies]\n'
             'ext_a = { path = "../../ext_a" }\n'
@@ -7102,7 +7111,7 @@ fn main(): i32 {
         )
 
         (depth1 / 'builder/app/src').mkdir(parents=True)
-        (depth1 / 'builder/app/crux.toml').write_text(
+        (depth1 / 'builder/app/agni.toml').write_text(
             '[package]\nname = "app"\nversion = "0.1.0"\n'
             '[dependencies]\nlib = { path = "../lib" }\n'
         )
@@ -7112,8 +7121,8 @@ fn main(): i32 {
             'test "junction_total" { assert(lib::total() == 61); }\n'
         )
 
-        self.invoke('fetch', '--manifest-path', depth1 / 'builder/app/crux.toml', '--offline')
-        depth1_lock = (depth1 / 'builder/app/crux.lock').read_bytes()
+        self.invoke('fetch', '--manifest-path', depth1 / 'builder/app/agni.toml', '--offline')
+        depth1_lock = (depth1 / 'builder/app/agni.lock').read_bytes()
         depth1_text = depth1_lock.decode()
         self.assertIn("'../../ext_a'", depth1_text)
         self.assertIn("'../../ext_b'", depth1_text)
@@ -7126,16 +7135,16 @@ fn main(): i32 {
         plant(wt / 'ext_a', depth1 / 'ext_a')
         plant(wt / 'ext_b', depth1 / 'ext_b')
 
-        wt_manifest = wt / 'builder/app/crux.toml'
-        wt_lock = wt / 'builder/app/crux.lock'
+        wt_manifest = wt / 'builder/app/agni.toml'
+        wt_lock = wt / 'builder/app/agni.lock'
         self.assertEqual(wt_lock.read_bytes(), depth1_lock)
 
-        # (a) Checked-in depth-1 crux.lock passes `crux test --offline --locked`.
+        # (a) Checked-in depth-1 agni.lock passes `agni test --offline --locked`.
         locked_rep = self.invoke('test', '--manifest-path', wt_manifest, '--offline', '--locked')
         self.assertEqual(locked_rep['test_summary'],
                          {'passed': 1, 'failed': 0, 'skipped': 0, 'filtered': 0})
 
-        # (b) Unlocked `crux test --offline` leaves crux.lock byte-identical.
+        # (b) Unlocked `agni test --offline` leaves agni.lock byte-identical.
         unlocked_rep = self.invoke('test', '--manifest-path', wt_manifest, '--offline')
         self.assertEqual(unlocked_rep['test_summary'],
                          {'passed': 1, 'failed': 0, 'skipped': 0, 'filtered': 0})
@@ -7150,9 +7159,9 @@ fn main(): i32 {
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0007', bad)
         wt_lock.write_bytes(depth1_lock)
 
-        # `crux add --path` pointing through a junction writes the logical relative path.
+        # `agni add --path` pointing through a junction writes the logical relative path.
         (depth1 / 'ext_c/src').mkdir(parents=True)
-        (depth1 / 'ext_c/crux.toml').write_text('[package]\nname = "ext_c"\nversion = "0.1.0"\n')
+        (depth1 / 'ext_c/agni.toml').write_text('[package]\nname = "ext_c"\nversion = "0.1.0"\n')
         (depth1 / 'ext_c/src/lib.agni').write_text('module lib;\npub fn val_c(): i32 { return 7; }\n')
         plant(wt / 'ext_c', depth1 / 'ext_c')
         self.invoke('add', 'ext_c', '--path', wt / 'ext_c', '--manifest-path', wt_manifest,
@@ -7175,7 +7184,7 @@ fn main(): i32 {
                 '#include "multi.h"\n'
                 f'int tu{idx}(void) {{ return {val}; }}\n'
             )
-        (app / 'crux.toml').write_text(
+        (app / 'agni.toml').write_text(
             '[package]\nname = "csource-multi"\nversion = "0.1.0"\n\n'
             '[c-source.multi]\n'
             'lang = "c"\n'
@@ -7195,8 +7204,8 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        self.invoke('run', '--manifest-path', app / 'crux.toml', '--offline', expected=42)
-        objs = list((app / '.crux/c-source/multi').glob('obj_*.o'))
+        self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=42)
+        objs = list((app / '.agni/c-source/multi').glob('obj_*.o'))
         self.assertEqual(len(objs), 4, objs)
 
         # One failing TU in a multi-TU parallel compile reports PKG0001 cleanly.
@@ -7204,7 +7213,7 @@ fn main(): i32 {
             '#include "multi.h"\n'
             'int tu2(void) { return UNDEFINED_SYMBOL_ERROR; }\n'
         )
-        failed = self.invoke('build', '--manifest-path', app / 'crux.toml', '--offline', expected=1)
+        failed = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'], 'PKG0001', failed)
         self.assertIn('tu2.c', failed['diagnostics'][0]['message'], failed)
 

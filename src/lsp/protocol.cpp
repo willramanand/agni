@@ -38,14 +38,6 @@ const std::string* target_setting(const Json* settings) {
             return nested;
         }
     }
-    if (const auto* flat = settings->string_at("crux.target")) {
-        return flat;
-    }
-    if (const auto* crux = settings->get("crux"); crux && crux->is_object()) {
-        if (const auto* nested = crux->string_at("target")) {
-            return nested;
-        }
-    }
     return settings->string_at("target");
 }
 bool testing_setting(const Json* settings) {
@@ -60,12 +52,7 @@ bool testing_setting(const Json* settings) {
             return nested->as_boolean();
         }
     }
-    if (const auto* flat = settings->get("crux.testing")) {
-        return flat->as_boolean();
-    }
-    const auto* crux = settings->get("crux");
-    const auto* nested = crux && crux->is_object() ? crux->get("testing") : nullptr;
-    return nested && nested->as_boolean();
+    return false;
 }
 std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& key) {
     if (!settings || !settings->is_object()) {
@@ -87,15 +74,7 @@ std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& 
             }
         }
     }
-    if (const auto flat = boolean(settings->get("crux.inlayHints." + key))) {
-        return flat;
-    }
     const auto* hints = settings->get("inlayHints");
-    if (const auto* crux = settings->get("crux"); crux && crux->is_object()) {
-        if (const auto* nested = crux->get("inlayHints")) {
-            hints = nested;
-        }
-    }
     return hints && hints->is_object() ? boolean(hints->get(key)) : std::nullopt;
 }
 } // namespace crux::lsp

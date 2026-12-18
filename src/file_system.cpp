@@ -543,49 +543,15 @@ std::optional<std::string> agni_env(const char* suffix) {
         return std::nullopt;
     }
     const std::string primary = std::string("AGNI_") + suffix;
-    if (auto value = environment_value(primary.c_str())) {
-        return value;
-    }
-    const std::string legacy = std::string("CRUX_") + suffix;
-    return environment_value(legacy.c_str());
+    return environment_value(primary.c_str());
 }
 
 namespace {
-std::atomic<bool>& legacy_crux_flag() {
-    static std::atomic<bool> flag{false};
-    return flag;
-}
 std::atomic<int>& stderr_tty_override() {
     static std::atomic<int> state{-1}; // -1 = unset, 0 = false, 1 = true
     return state;
 }
 } // namespace
-
-void set_invoked_program(const char* argv0) {
-    if (!argv0 || !*argv0) {
-        return;
-    }
-    std::error_code ignored;
-    std::string stem = std::filesystem::path(argv0).stem().string();
-    for (char& c : stem) {
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-    legacy_crux_flag().store(stem.starts_with("crux"), std::memory_order_relaxed);
-}
-
-bool invoked_as_legacy_crux() {
-    return legacy_crux_flag().load(std::memory_order_relaxed);
-}
-
-std::string_view invoked_brand_cli() {
-    return invoked_as_legacy_crux() ? "crux" : "agni";
-}
-
-std::string_view invoked_brand_compiler() {
-    return invoked_as_legacy_crux() ? "cruxc" : "agnic";
-}
 
 void set_stderr_is_terminal_override(std::optional<bool> value) {
     stderr_tty_override().store(value ? (*value ? 1 : 0) : -1, std::memory_order_release);
@@ -605,16 +571,4 @@ bool stderr_is_terminal() {
 #endif
 }
 
-bool should_warn_legacy_binary() {
-    if (!invoked_as_legacy_crux()) {
-        return false;
-    }
-    if (const auto quiet = agni_env("NO_DEPRECATION_WARNINGS"); quiet && *quiet == "1") {
-        return false;
-    }
-    if (const auto forced = agni_env("DEPRECATION_WARNINGS"); forced && *forced == "always") {
-        return true;
-    }
-    return stderr_is_terminal();
-}
 } // namespace crux

@@ -154,7 +154,7 @@ size_t compute_physical_cpus() {
 }
 
 bool jobserver_disabled() {
-    const auto val = environment_value("CRUX_INTERNAL_JOBSERVER");
+    const auto val = environment_value("AGNI_INTERNAL_JOBSERVER");
     return val && (*val == "0" || *val == "off");
 }
 
@@ -172,7 +172,7 @@ size_t max_global_jobs(bool& custom) {
 }
 
 fs::path default_jobserver_dir(bool custom, size_t cap) {
-    if (const auto override_dir = environment_value("CRUX_INTERNAL_JOBSERVER_DIR");
+    if (const auto override_dir = environment_value("AGNI_INTERNAL_JOBSERVER_DIR");
         override_dir && !override_dir->empty()) {
         return fs::path(*override_dir);
     }

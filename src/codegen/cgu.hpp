@@ -1,6 +1,6 @@
 // Codegen units (fast-builds P1c step 12a, D33): the slices of a program lowered, verified and
 // emitted as one LLVM module and one object each. A CGU is one module (unit) of the program, at O0
-// and (P2 a3, D-P2.30) at O2; CRUX_INTERNAL_O2_CGUS=whole keeps the old whole-program O2 CGU.
+// and (P2 a3, D-P2.30) at O2; AGNI_INTERNAL_O2_CGUS=whole keeps the old whole-program O2 CGU.
 // Lowering (src/lowering) reads these records; partition() lives with the driver's codegen.
 #pragma once
 
@@ -136,7 +136,7 @@ struct Partition {
     // P2 b7 (D-P2.49): each instance is defined once, in its instance shard CGU (`hidden`),
     // instead of a `linkonce_odr` copy in every CGU using it. Set by partition() for per-unit
     // CGUs (`O0`, `O1`, and `O2` per-module); never for the whole-program CGU. A/B hook:
-    // CRUX_INTERNAL_INSTANCES=copies.
+    // AGNI_INTERNAL_INSTANCES=copies.
     bool instances_owned = false;
     // P2 b7: instance definitions placed across all CGUs (copies count once per CGU).
     size_t instances_placed = 0;
@@ -206,12 +206,12 @@ std::optional<size_t> copied_from(const Partition& partition, const Function& f,
 std::unordered_set<std::string> collect_loop_called(const Cgu& cgu);
 // P2 a3 (D-P2.30): the O2 CGU strategy. `module` (default) = the O0 CGUs, each optimized alone
 // on the codegen pool; `whole` = one whole-program CGU (D33 / D55: cross-module inlining, serial).
-// A/B hook: CRUX_INTERNAL_O2_CGUS=whole. The build cache keys the name (o2_cgus_name).
+// A/B hook: AGNI_INTERNAL_O2_CGUS=whole. The build cache keys the name (o2_cgus_name).
 enum class O2Cgus { whole, module };
 O2Cgus o2_cgus();
 const char* o2_cgus_name(O2Cgus strategy);
 // P2 b7 (D-P2.49): instance placement. `owned` (default) = one owner CGU per instance; `copies`
-// = the R4c c4 copy in every using CGU (A/B hook CRUX_INTERNAL_INSTANCES=copies, read once).
+// = the R4c c4 copy in every using CGU (A/B hook AGNI_INTERNAL_INSTANCES=copies, read once).
 enum class InstancePlacement { owned, copies };
 InstancePlacement instance_placement();
 } // namespace crux

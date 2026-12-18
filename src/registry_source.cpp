@@ -1790,11 +1790,8 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
     if (!project_root.empty()) {
         std::error_code ec;
         const fs::path agni_cfg = project_root / ".agni" / "config.toml";
-        const fs::path crux_cfg = project_root / ".crux" / "config.toml";
         if (fs::is_regular_file(agni_cfg, ec)) {
             read_config_table(agni_cfg, chosen_default, named);
-        } else if (fs::is_regular_file(crux_cfg, ec)) {
-            read_config_table(crux_cfg, chosen_default, named);
         }
     }
 
@@ -2724,7 +2721,7 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
     const fs::path root = fs::canonical(project_root);
     const auto manifest_opt = find_manifest_file(root);
     if (!manifest_opt) {
-        fail("PKG0002", "no agni.toml or crux.toml found in " + root.string());
+        fail("PKG0002", "no agni.toml found in " + root.string());
     }
     std::ifstream mf(*manifest_opt, std::ios::binary);
     if (!mf) {

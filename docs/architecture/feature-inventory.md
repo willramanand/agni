@@ -1,20 +1,21 @@
 # Feature inventory
 
-> Status — implemented. Reviewed at `89336185a`.
-
-Both capability commands publish schema 2.0. Their
-source is [features.toml](../../features.toml). The language specification
-defines the language. The inventory describes what the toolchain can do.
+`agni capabilities` publishes schema 2.0 from
+[features.toml](../../features.toml). The language specification defines
+the language. The inventory describes what the toolchain can do.
 
 ## Reading a report
 
-Run `agnic capabilities --format json` for the compiler or
-`agni capabilities --format json` for the project tool. Add
-`--target linux-arm64` to inspect a different profile. The two tools share
-the feature inventory. Check the reporting tool's `commands` array before
-invoking a command. For example, `bind-c` and `fmt` belong to the project
-tool. The compiler supplies `targets` and `builtin_annotations`. The
-project tool supplies `sources` and `language_server`.
+Run `agni capabilities --format json` to inspect file and project support
+together. Add `--target linux-arm64` to inspect a different profile. Check
+`commands` for public verbs, `targets` and `builtin_annotations` for
+compilation, and `sources` and `language_server` for project support.
+The `formatter` record includes both the invocation and its checking scope.
+
+Successful reports are JSON even without `--format`. Use `--format json`
+for machine-readable diagnostics as well. An unknown target exits with
+status 1 and diagnostic `E0901`. An extra source operand exits with status 1
+and diagnostic `E0005`.
 
 | Field | Meaning |
 | --- | --- |
@@ -83,9 +84,9 @@ on matching Windows x64 and Linux x64 hosts.
    [README](../../README.md) and
    [specification appendix](../Crux_Language_Spec.md#implementation-status).
    The compiler needs no installed TOML file or generator.
-5. Rebuild both binaries and run
+5. Rebuild `agni` and run
    `ctest --test-dir build -R '^features-inventory$' --output-on-failure`.
-   The test checks the generated files and both reports, type-checks
+   The test checks the generated files and the unified report, type-checks
    the selected sources, and exercises tool commands, native execution,
    incremental reuse and cross-target object generation. The manual
    suite separately checks run results. Without libclang, the test checks

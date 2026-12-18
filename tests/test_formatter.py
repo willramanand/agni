@@ -19,7 +19,7 @@ sys.argv[1:]=sys.argv[3:]
 class FormatterTests(unittest.TestCase):
     def setUp(self):
         self.root=Path(tempfile.mkdtemp(prefix='format $ & with spaces-',dir=WORK))
-        (self.root/'crux-fmt.toml').write_bytes(b'')
+        (self.root/'agni-fmt.toml').write_bytes(b'')
 
     def invoke(self,*arguments,data=None,expected=0,tool=TOOL,env=None):
         run=subprocess.run([str(tool),'fmt',*map(str,arguments)],input=data,cwd=self.root,
@@ -208,14 +208,14 @@ class FormatterTests(unittest.TestCase):
     def test_newline_check_and_stdin_file_parity(self):
         crlf=self.with_endings([b'\r\n'])
         path=self.root/'main.agni'; path.write_bytes(crlf)
-        (self.root/'crux-fmt.toml').write_text('newline="crlf"\n')
+        (self.root/'agni-fmt.toml').write_text('newline="crlf"\n')
         stdin=self.format(crlf,logical=path)
         self.invoke(path)
         self.assertEqual(path.read_bytes(),stdin,'file and stdin results are byte-identical')
         self.invoke(path,'--check')
         self.invoke('--stdin','--stdin-filepath',path,'--check',data=stdin)
         # the same file is unformatted once the configuration asks for LF
-        (self.root/'crux-fmt.toml').write_text('newline="lf"\n')
+        (self.root/'agni-fmt.toml').write_text('newline="lf"\n')
         self.invoke(path,'--check',expected=1)
         self.invoke('--stdin','--stdin-filepath',path,'--check',data=stdin,expected=1)
         self.assertEqual(path.read_bytes(),stdin,'--check never writes')
@@ -224,7 +224,7 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(),lf)
         self.assertNotIn(b'\r\n',lf.replace(b'/* block\r\n  two\n*/',b''))
         # auto keeps whatever the file already uses, so a formatted CRLF file stays clean
-        (self.root/'crux-fmt.toml').write_text('newline="auto"\n')
+        (self.root/'agni-fmt.toml').write_text('newline="auto"\n')
         path.write_bytes(stdin)
         self.invoke(path,'--check')
 
@@ -273,7 +273,7 @@ class FormatterTests(unittest.TestCase):
                             self.stable((ROOT/'tests/formatter'/f'{name}.input.agni').read_bytes(),config)
 
     def test_configuration_discovery_and_stdin_file_parity(self):
-        (self.root/'crux-fmt.toml').write_text('indent_width=2\n')
+        (self.root/'agni-fmt.toml').write_text('indent_width=2\n')
         nested=self.root/'nested'; nested.mkdir()
         path=nested/'main.agni'; path.write_bytes(b'module test;fn f(){return;}')
         before=path.read_bytes()
@@ -281,9 +281,9 @@ class FormatterTests(unittest.TestCase):
         report=json.loads(self.invoke(path,'--format','json').stdout)
         self.assertEqual(path.read_bytes(),expected)
         self.assertTrue(report['files'][0]['written'])
-        self.assertEqual(Path(report['files'][0]['config']),self.root/'crux-fmt.toml')
+        self.assertEqual(Path(report['files'][0]['config']),self.root/'agni-fmt.toml')
         self.assertIn(b'\n  return;',expected)
-        (nested/'crux-fmt.toml').write_text('indent_width=3\n')
+        (nested/'agni-fmt.toml').write_text('indent_width=3\n')
         expected=self.format(before,logical=path)
         self.assertIn(b'\n   return;',expected)
         explicit=self.root/'override.toml'; explicit.write_text('indent_width=5\n')
@@ -302,7 +302,7 @@ class FormatterTests(unittest.TestCase):
         self.invoke(path,'--check')
         self.invoke(path)
         self.assertEqual((path.read_bytes(),path.stat().st_mtime_ns),changed)
-        self.assertFalse(list(self.root.glob('.crux-fmt-*')))
+        self.assertFalse(list(self.root.glob('.agni-fmt-*')))
 
     def test_stdin_json_and_check_have_no_disk_writes(self):
         source=b'module test;fn f(){}'
@@ -354,7 +354,7 @@ class FormatterTests(unittest.TestCase):
         self.invoke(good,good,'--format','json',expected=2)
         self.assertEqual(good.read_bytes(),original)
         nested=self.root/'nested';nested.mkdir()
-        (nested/'crux-fmt.toml').write_text('unknown=true')
+        (nested/'agni-fmt.toml').write_text('unknown=true')
         second=nested/'second.agni';second.write_bytes(original)
         report=json.loads(self.invoke(good,second,'--format','json',expected=2).stdout)
         self.assertEqual(good.read_bytes(),original)
@@ -387,7 +387,7 @@ class FormatterTests(unittest.TestCase):
         self.assertIn(b'import unavailable::Thing;',result)
         self.assertIn(b'let invalid: bool = 123;',result)
         self.assertEqual(set(self.root.iterdir()),before)
-        self.assertFalse((self.root/'.crux').exists())
+        self.assertFalse((self.root/'.agni').exists())
 
     def test_examples_and_adversarial_whitespace(self):
         for path in sorted((ROOT/'examples').rglob('*.agni')):
@@ -409,9 +409,9 @@ class FormatterTests(unittest.TestCase):
         self.assertTrue(any(item['code']=='E0002' for item in report['diagnostics']))
 
     def limited(self,limit):
-        """Environment with the test-only CRUX_INTERNAL_SOURCE_LIMIT lowering the per-file bound
+        """Environment with the test-only AGNI_INTERNAL_SOURCE_LIMIT lowering the per-file bound
         (the real bound, INT32_MAX - 1 bytes, would need 2 GiB fixtures)."""
-        env=dict(os.environ);env['CRUX_INTERNAL_SOURCE_LIMIT']=str(limit)
+        env=dict(os.environ);env['AGNI_INTERNAL_SOURCE_LIMIT']=str(limit)
         return env
 
     def test_expanded_output_is_bounded_before_editing(self):
@@ -443,11 +443,11 @@ class FormatterTests(unittest.TestCase):
         # Project-scale input without one argument per file (a Windows command line holds about
         # 270 deep paths): no operand = the package's sources, DIR = its .agni files, @LIST = paths.
         package=self.root/'pkg'
-        files={'crux.toml':"[package]\nentry = 'src/main.agni'\nname = 'pkg'\nversion = '0.1.0'\n",
+        files={'agni.toml':"[package]\nentry = 'src/main.agni'\nname = 'pkg'\nversion = '0.1.0'\n",
                'src/main.agni':'module main;\n','src/sub/deep.agni':'module sub;\n',
                'tests/t.agni':'module t;\n','examples/e.agni':'module e;\n',
                'src/.hidden/h.agni':'module h;\n','src/vendor/v.agni':'module v;\n',
-               'src/nested/crux.toml':"[package]\nentry = 'src/n.agni'\nname = 'nested'\nversion = '0.1.0'\n",
+               'src/nested/agni.toml':"[package]\nentry = 'src/n.agni'\nname = 'nested'\nversion = '0.1.0'\n",
                'src/nested/src/n.agni':'module n;\n','other/o.agni':'module o;\n','src/notes.txt':'x'}
         for name,text in files.items():
             path=package/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(text.encode())
@@ -473,7 +473,7 @@ class FormatterTests(unittest.TestCase):
         missing=self.checked('@'+str(self.root/'absent.txt'),expected=2)
         self.assertEqual(missing['diagnostics'][0]['code'],'FMT0002')
         # The list is untrusted metadata: exactly the metadata limit is read, one byte more refused.
-        limit={'CRUX_INTERNAL_METADATA_LIMIT':'65536'}
+        limit={'AGNI_INTERNAL_METADATA_LIMIT':'65536'}
         bounded=self.root/'bounded.txt'
         head=(str((many/'module_with_a_long_descriptive_name_0000.agni').resolve())+'\n').encode()
         bounded.write_bytes(head+b'\n'*(65536-len(head)))
@@ -498,7 +498,7 @@ class FormatterTests(unittest.TestCase):
                 self.assertIn('NUL byte' if name=='nul' else 'not valid UTF-8',report['diagnostics'][0]['message'])
 
     def test_help_names_every_operand_kind(self):
-        # Review finding: `crux --help` still advertised `crux fmt FILE...` only.
+        # Review finding: `agni --help` still advertised `agni fmt FILE...` only.
         top=subprocess.run([str(TOOL),'--help'],capture_output=True,text=True,timeout=60)
         self.assertIn(f'{Path(TOOL).stem} fmt [FILE|DIR|@LIST]...',top.stdout+top.stderr)
         own=subprocess.run([str(TOOL),'fmt','--help'],capture_output=True,text=True,timeout=60)
@@ -508,7 +508,7 @@ class FormatterTests(unittest.TestCase):
         # Review finding: a symlinked file or directory below a DIR operand or the package is
         # neither followed nor formatted (a rename would replace the link with a file).
         package=self.root/'linked';(package/'src').mkdir(parents=True)
-        (package/'crux.toml').write_bytes(b"[package]\nentry = 'src/main.agni'\nname = 'linked'\nversion = '0.1.0'\n")
+        (package/'agni.toml').write_bytes(b"[package]\nentry = 'src/main.agni'\nname = 'linked'\nversion = '0.1.0'\n")
         (package/'src/main.agni').write_bytes(b'module main;\n')
         outside=self.root/'outside';outside.mkdir()
         (outside/'o.agni').write_bytes(b'module o;\n')
@@ -551,7 +551,7 @@ class FormatterTests(unittest.TestCase):
                 self.skipTest('/proc/kallsyms is under 64 KiB here')
         nested=self.root/'proc';nested.mkdir()
         source=nested/'main.agni';source.write_text('module test;\n')
-        os.symlink('/proc/kallsyms',nested/'crux-fmt.toml')
+        os.symlink('/proc/kallsyms',nested/'agni-fmt.toml')
         self.refused(source,'64 KiB')
 
     def test_import_order_and_numeric_spelling_are_preserved(self):
@@ -618,8 +618,8 @@ class FormatterTests(unittest.TestCase):
         self.assertIn(b'@tags::Tag {\n    name: "p",\n    count: 2,\n}\n@layout::align(8)\npub struct Player {',wrapped)
 
     def test_package_sources_with_git_selectors_never_fetch(self):
-        # Finding 5: `crux fmt` with no operands succeeds on packages declaring tag/branch/version/
-        # short-rev git dependencies even before `crux fetch` or without network access.
+        # Finding 5: `agni fmt` with no operands succeeds on packages declaring tag/branch/version/
+        # short-rev git dependencies even before `agni fetch` or without network access.
         pkg=self.root/'git_fmt_pkg'
         (pkg/'src').mkdir(parents=True)
         (pkg/'src/main.agni').write_text('module main;\nfn main(): i32 {\n    return 0;\n}\n')
@@ -628,7 +628,7 @@ class FormatterTests(unittest.TestCase):
                          'version = "^1.0"',
                          'rev = "0123456"'):
             with self.subTest(selector=selector):
-                (pkg/'crux.toml').write_text(
+                (pkg/'agni.toml').write_text(
                     '[package]\nname = "git_fmt_pkg"\nversion = "0.1.0"\n\n'
                     f'[dependencies]\ncommon = {{ git = "https://example.invalid/repo.git", {selector} }}\n')
                 report=self.checked(cwd=pkg)

@@ -1029,7 +1029,7 @@ void Backend::run() {
         }
     }
     // ir-verify goes to the entry CGU only; llvm-fatal to whichever CGU the driver set it for
-    // (the entry CGU unless CRUX_INTERNAL_IR_FAULT_CGU names another, P1c 13).
+    // (the entry CGU unless AGNI_INTERNAL_IR_FAULT_CGU names another, P1c 13).
     if (entry && options.verify_fault) {
         // Fault injection: a definition whose entry block never ends; only the LLVM verifier
         // can reject it (the builder takes it as already terminated).
@@ -1184,7 +1184,7 @@ std::optional<size_t> copied_from(const Partition& partition, const Function& f,
         return std::nullopt;
     }
     // Owned generic instances are already defined (`hidden`) in their owner shard, so only
-    // small ones are copied for inlining; unowned instances (`CRUX_INTERNAL_INSTANCES=copies`)
+    // small ones are copied for inlining; unowned instances (`AGNI_INTERNAL_INSTANCES=copies`)
     // must still be copied on demand. An `internal` function of another unit (reached from a
     // copy) is copied whatever its size so private functions keep internal linkage. A visible
     // function is copied only when small or loop-hot at depth 0.

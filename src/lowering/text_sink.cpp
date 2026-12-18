@@ -51,7 +51,7 @@ std::string function_name(const std::string& name) {
 
 std::string TextSink::finish() const {
     std::string out =
-        "; Crux typed value lowering; runtime checks precede optimization\n" +
+        "; Agni typed value lowering; runtime checks precede optimization\n" +
         (datalayout.empty() ? std::string()
                             : std::string("target datalayout = \"") + datalayout + "\"\n") +
         std::string("target triple = \"") + triple + "\"\n" + type_defs.str() + globals.str() +

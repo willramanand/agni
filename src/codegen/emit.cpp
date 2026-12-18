@@ -53,7 +53,7 @@ const HostCpuInfo& host_cpu_info(const LlvmApi& api) {
     return info;
 }
 void initialize_llvm_time_passes(const LlvmApi& api) {
-    if (environment_value("CRUX_INTERNAL_LLVM_TIME_PASSES").value_or("") != "1") {
+    if (environment_value("AGNI_INTERNAL_LLVM_TIME_PASSES").value_or("") != "1") {
         return;
     }
     static std::once_flag once;
@@ -464,7 +464,7 @@ EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
     }
     const OptRecipe recipe = opt_recipe(options);
     if (recipe.pipeline.empty()) {
-        result.error = "CRUX_INTERNAL_O1_PIPELINE: malformed recipe";
+        result.error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
         return result;
     }
     const std::string_view cpu_eff =

@@ -8,6 +8,7 @@
 #include <windows.h>
 #endif
 
+#include "codegen/link.hpp"
 #include "config.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
@@ -684,7 +685,7 @@ fs::path locate_payload_root(const fs::path& extract_dir) {
 
 void copy_file_with_perms(const fs::path& src, const fs::path& dst) {
     std::error_code ec;
-    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(src, dst, fs::copy_options::none, ec);
     if (ec) {
         fail("PKG0003", "cannot stage file " + dst.string() + ": " + ec.message());
     }
@@ -696,112 +697,13 @@ void copy_file_with_perms(const fs::path& src, const fs::path& dst) {
 #endif
 }
 
-void replace_file_atomic(const fs::path& staged_src, const fs::path& dst, const fs::path& self_exe,
-                         bool ensure_exec_perm) {
-    std::error_code ec;
-    fs::create_directories(dst.parent_path(), ec);
-    if (ec) {
-        fail("PKG0003", "cannot create directory for " + dst.string());
-    }
-
-    fs::path tmp = dst;
-    tmp += ".new-" + std::to_string(next_nonce());
-    copy_file_with_perms(staged_src, tmp);
-#ifndef _WIN32
-    if (ensure_exec_perm) {
-        const auto st = fs::status(tmp, ec);
-        if (!ec) {
-            fs::permissions(tmp,
-                            st.permissions() | fs::perms::owner_exec | fs::perms::group_exec |
-                                fs::perms::others_exec,
-                            fs::perm_options::replace, ec);
-        }
-    }
-#else
-    (void)ensure_exec_perm;
-#endif
-
-#ifdef _WIN32
-    const bool dst_exists = fs::exists(dst, ec);
-    bool is_self = false;
-    if (dst_exists) {
-        is_self = fs::equivalent(dst, self_exe, ec);
-        ec.clear();
-    }
-
-    auto try_rename = [](const fs::path& from, const fs::path& to, std::error_code& out_ec) {
-        out_ec.clear();
-        fs::rename(from, to, out_ec);
-        for (int attempt = 0; out_ec == std::errc::permission_denied && attempt < 15; ++attempt) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            out_ec.clear();
-            fs::rename(from, to, out_ec);
-        }
-        return !out_ec;
-    };
-
-    if (!is_self) {
-        if (try_rename(tmp, dst, ec)) {
-            return;
-        }
-    }
-
-    // Running executable (or locked binary): move existing dst -> dst.old, then move tmp -> dst.
-    if (dst_exists) {
-        fs::path old_path = dst;
-        old_path += ".old";
-        std::error_code rm_ec;
-        fs::remove(old_path, rm_ec);
-        if (fs::exists(old_path, rm_ec)) {
-            old_path = dst;
-            old_path += ".old." + std::to_string(next_nonce());
-        }
-        if (!try_rename(dst, old_path, ec)) {
-            fs::remove(tmp, rm_ec);
-            fail("PKG0003",
-                 "cannot move existing binary " + dst.string() + " aside: " + ec.message());
-        }
-        if (!try_rename(tmp, dst, ec)) {
-            // Roll back the old binary if placing the new binary failed.
-            std::error_code rb_ec;
-            fs::rename(old_path, dst, rb_ec);
-            fs::remove(tmp, rm_ec);
-            fail("PKG0003", "cannot install new binary " + dst.string() + ": " + ec.message());
-        }
-        if (!is_self) {
-            // Best-effort immediate cleanup for non-running files; running exe .old is cleaned on
-            // next startup.
-            fs::remove(old_path, rm_ec);
-        }
-        return;
-    }
-
-    if (!try_rename(tmp, dst, ec)) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        fail("PKG0003", "cannot install new binary " + dst.string() + ": " + ec.message());
-    }
-#else
-    (void)self_exe;
-    fs::rename(tmp, dst, ec);
-    if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        fail("PKG0003", "cannot replace " + dst.string() + ": " + ec.message());
-    }
-#endif
-}
-
 void copy_dir_recursive(const fs::path& src_dir, const fs::path& dst_dir) {
     std::error_code ec;
     fs::create_directories(dst_dir, ec);
     if (ec) {
         fail("PKG0003", "cannot create directory " + dst_dir.string() + ": " + ec.message());
     }
-    for (fs::recursive_directory_iterator it(src_dir, ec), end; it != end; it.increment(ec)) {
-        if (ec) {
-            fail("PKG0003", "cannot traverse staged directory " + src_dir.string());
-        }
+    for (fs::recursive_directory_iterator it(src_dir), end; it != end; ++it) {
         const auto rel = it->path().lexically_relative(src_dir);
         const fs::path target = dst_dir / rel;
         const auto st = fs::symlink_status(it->path(), ec);
@@ -819,111 +721,242 @@ void copy_dir_recursive(const fs::path& src_dir, const fs::path& dst_dir) {
                 fail("PKG0003", "cannot create parent directory for " + target.string());
             }
             copy_file_with_perms(it->path(), target);
+        } else {
+            fail("PKG0007", "unexpected upgrade entry: " + rel.string());
         }
     }
 }
 
-void replace_dir_atomic(const fs::path& src_dir, const fs::path& dst_dir) {
+// Validate the extracted package before touching the installation. The release producer
+// checks exact source and archive bytes. The updater also needs a complete runnable layout.
+void require_asset(const fs::path& path) {
     std::error_code ec;
-    if (!fs::is_directory(src_dir, ec)) {
-        return;
+    if (!fs::is_regular_file(fs::symlink_status(path, ec)) || fs::file_size(path, ec) == 0 || ec) {
+        fail("PKG0007", "missing or empty release file: " + path.string());
     }
-    const auto nonce = std::to_string(next_nonce());
-    fs::path staged_dir = dst_dir;
-    staged_dir += ".new-" + nonce;
-    fs::path backup_dir = dst_dir;
-    backup_dir += ".old-" + nonce;
+}
 
-    auto cleanup_staged = [&]() {
-        std::error_code rm_ec;
-        fs::remove_all(staged_dir, rm_ec);
-    };
-
-    try {
-        copy_dir_recursive(src_dir, staged_dir);
-    } catch (...) {
-        cleanup_staged();
-        throw;
-    }
-
-    const auto dst_status = fs::symlink_status(dst_dir, ec);
-    const bool had_existing = !ec && dst_status.type() != fs::file_type::not_found;
-    if (had_existing) {
-        if (dst_status.type() != fs::file_type::directory) {
-            cleanup_staged();
-            fail("PKG0003", "existing install path is not a directory: " + dst_dir.string());
+void check_payload(const fs::path& payload, const fs::path& tool) {
+    const auto bin = payload / "bin";
+    require_asset(bin / tool);
+    for (const auto& entry : fs::directory_iterator(bin)) {
+        if (entry.path().filename() != tool) {
+            fail("PKG0007", "unexpected release bin entry: " + entry.path().filename().string());
         }
-        fs::rename(dst_dir, backup_dir, ec);
+    }
+    if (fs::exists(payload / "stdlib")) {
+        fail("PKG0007", "expected the standard library under share/agni/stdlib");
+    }
+    for (const char* name : {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis",
+                             "share/agni/debug/crux_lldb.py", "share/agni/debug/crux_gdb.py",
+                             "share/licenses/agni/tomlplusplus/LICENSE",
+                             "share/licenses/agni/tomlplusplus/NOTICE.md",
+                             "share/licenses/agni/LICENSE-LLVM.txt",
+                             "share/licenses/agni/LICENSE-compiler-rt.txt",
+                             "share/licenses/agni/LICENSE-llvm-libc.txt",
+                             "share/licenses/agni/LICENSE-CORE-MATH.txt",
+                             "share/licenses/agni/LICENSE-BLAKE3.txt"}) {
+        require_asset(payload / name);
+    }
+    // Same required set as scripts/stage_vendors.py. Read DEPS and ARCHIVES with the
+    // actual linker rules, always from this payload, even with a development stage set.
+    const auto vendor = payload / "lib/agni/vendor";
+    const auto inputs = crux::vendor_link_inputs(
+        {"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4", "nghttp2", "ngtcp2",
+         "sqlite", "zlib-ng", "zstd"},
+        vendor);
+    if (!inputs.error.empty()) {
+        fail("PKG0007", "incomplete release vendor data: " + inputs.error);
+    }
+    for (const auto& name : inputs.libs) {
+        require_asset(vendor / name / "NOTICE.txt");
+    }
+    for (const auto& archive : inputs.archives) {
+        require_asset(archive);
+    }
+}
+
+// Check each parent before inspecting its children. The installation may share a prefix
+// with unrelated programs, including a user-owned bin directory.
+bool installed_entry(const fs::path& prefix, const fs::path& relative, fs::file_type expected) {
+    auto path = prefix;
+    for (const auto& part : relative) {
+        path /= part;
+        std::error_code ec;
+        const auto type = fs::symlink_status(path, ec).type();
+        if (type == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory)) {
+            return false;
+        }
+        const auto wanted = path == prefix / relative ? expected : fs::file_type::directory;
+        if (ec || type != wanted) {
+            fail("PKG0003", "unexpected install path: " + path.string());
+        }
 #ifdef _WIN32
-        for (int attempt = 0; ec == std::errc::permission_denied && attempt < 15; ++attempt) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            ec.clear();
-            fs::rename(dst_dir, backup_dir, ec);
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            fail("PKG0003", "refusing linked or inaccessible install path: " + path.string());
         }
 #endif
-        if (ec) {
-            cleanup_staged();
-            fail("PKG0003",
-                 "cannot move existing directory " + dst_dir.string() + ": " + ec.message());
-        }
     }
-
-    fs::rename(staged_dir, dst_dir, ec);
-    if (ec) {
-        if (had_existing) {
-            std::error_code rb_ec;
-            fs::rename(backup_dir, dst_dir, rb_ec);
-        }
-        cleanup_staged();
-        fail("PKG0003", "cannot install directory " + dst_dir.string() + ": " + ec.message());
-    }
-
-    if (had_existing) {
-        std::error_code rm_ec;
-        fs::remove_all(backup_dir, rm_ec);
-    }
+    return true;
 }
 
-void remove_stale_old_files_in(const fs::path& dir) noexcept {
-    try {
-        std::error_code ec;
-        if (dir.empty() || !fs::is_directory(dir, ec)) {
-            return;
+bool matching_files(const fs::path& a, const fs::path& b) {
+    std::ifstream left(a, std::ios::binary);
+    std::ifstream right(b, std::ios::binary);
+    std::array<char, 32768> x{}, y{};
+    while (left && right) {
+        left.read(x.data(), static_cast<std::streamsize>(x.size()));
+        right.read(y.data(), static_cast<std::streamsize>(y.size()));
+        if (left.gcount() != right.gcount() ||
+            !std::equal(x.begin(), x.begin() + left.gcount(), y.begin())) {
+            return false;
         }
-        for (const auto& entry : fs::directory_iterator(dir, ec)) {
-            if (ec) {
-                break;
-            }
-            const std::string name = entry.path().filename().string();
-            const bool is_old_file =
-                name.ends_with(".old") || name.find(".old.") != std::string::npos;
-            if (!is_old_file) {
+    }
+    return left.eof() && right.eof() && !left.bad() && !right.bad();
+}
+
+std::error_code move_upgrade_file(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::rename(from, to, ec);
+#ifdef _WIN32
+    for (int n = 0; ec == std::errc::permission_denied && n < 15; ++n) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        fs::rename(from, to, ec);
+    }
+#endif
+    return ec;
+}
+
+struct UpgradeUnit {
+    fs::path current, staged, saved;
+    bool existing;
+    bool moved = false;
+    bool placed = false;
+};
+
+void install_payload(const fs::path& payload, const fs::path& prefix, const fs::path& self) {
+#ifdef _WIN32
+    constexpr auto suffix = ".exe";
+#else
+    constexpr auto suffix = "";
+#endif
+    const fs::path tool = std::string(crux::tool_name) + suffix;
+    const auto executable = fs::path("bin") / tool;
+    check_payload(payload, tool);
+    if (!prefix.is_absolute() || prefix == prefix.root_path() ||
+        !installed_entry(prefix, executable, fs::file_type::regular) ||
+        !fs::equivalent(self, prefix / executable)) {
+        fail("PKG0003", "upgrade requires an installed bin/" + tool.string());
+    }
+    const auto previous = fs::path("bin") / (std::string("agnic") + suffix);
+    const bool current =
+        installed_entry(prefix, "share/agni/stdlib/std/math.agni", fs::file_type::regular);
+    const bool legacy = !current && installed_entry(prefix, previous, fs::file_type::regular) &&
+                        installed_entry(prefix, "stdlib/std/math.agni", fs::file_type::regular);
+    if (!current && !legacy) {
+        fail("PKG0003", "cannot identify an Agni installation under " + prefix.string());
+    }
+
+    const auto recovery = prefix / (".agni-recovery." + std::to_string(next_nonce()));
+    std::vector<UpgradeUnit> units;
+    if (legacy) {
+        // Move former tools outside PATH. Do not remove equivalently named user programs.
+        for (const char* name : {"agnic", "fmt-cx", "crux", "cruxc"}) {
+            const auto rel = fs::path("bin") / (std::string(name) + suffix);
+            std::error_code ec;
+            const auto path = prefix / rel;
+            if (!fs::is_regular_file(fs::symlink_status(path, ec)) ||
+                !installed_entry(prefix, rel, fs::file_type::regular)) {
                 continue;
             }
-            const auto st = fs::symlink_status(entry.path(), ec);
-            if (!ec && st.type() == fs::file_type::regular) {
-                fs::remove(entry.path(), ec);
+            if ((std::string_view(name) == "crux" && !matching_files(path, self)) ||
+                (std::string_view(name) == "cruxc" && !matching_files(path, prefix / previous))) {
+                continue;
+            }
+            units.push_back({path, {}, recovery / "old" / rel, true});
+        }
+    }
+    for (const char* item : {"share/agni/stdlib", "share/agni/debug", "share/licenses/agni",
+                             "lib/agni/vendor"}) {
+        units.push_back({prefix / item, recovery / "new" / item, recovery / "old" / item,
+                         installed_entry(prefix, item, fs::file_type::directory)});
+    }
+    units.push_back({prefix / executable, recovery / "new" / executable,
+                     recovery / "old" / executable, true});
+
+    // Stage on the destination volume. No old files move until all copies are complete.
+    if (!fs::create_directory(recovery)) {
+        fail("PKG0003", "cannot reserve upgrade recovery directory " + recovery.string());
+    }
+    try {
+        for (auto& unit : units) {
+            if (unit.existing) {
+                fs::create_directories(unit.saved.parent_path());
+            }
+            if (unit.staged.empty()) {
+                continue;
+            }
+            fs::create_directories(unit.current.parent_path());
+            fs::create_directories(unit.staged.parent_path());
+            if (&unit == &units.back()) {
+                copy_file_with_perms(payload / executable, unit.staged);
+#ifndef _WIN32
+                // Preserve the existing access scope and never add special mode bits.
+                const auto access = fs::status(self).permissions() & fs::perms::all;
+                fs::permissions(unit.staged, access, fs::perm_options::replace);
+                copy_file_with_perms(self, unit.saved);
+                fs::permissions(unit.saved, access, fs::perm_options::replace);
+#endif
+            } else {
+                copy_dir_recursive(payload / unit.current.lexically_relative(prefix), unit.staged);
+            }
+        }
+        for (auto& unit : units) {
+            bool save_first = unit.existing;
+#ifndef _WIN32
+            // The old image was copied above. POSIX can rename over the running file atomically.
+            save_first = save_first && &unit != &units.back();
+#endif
+            if (save_first) {
+                if (auto ec = move_upgrade_file(unit.current, unit.saved)) {
+                    fail("PKG0003", "cannot save " + unit.current.string() + ": " + ec.message());
+                }
+                unit.moved = true;
+            }
+            if (!unit.staged.empty()) {
+                if (auto ec = move_upgrade_file(unit.staged, unit.current)) {
+                    fail("PKG0003", "cannot install " + unit.current.string() + ": " + ec.message());
+                }
+                unit.placed = true;
             }
         }
     } catch (...) {
-        return;
+        bool restored = true;
+        for (auto it = units.rbegin(); it != units.rend(); ++it) {
+            if (it->placed && move_upgrade_file(it->current, it->staged)) {
+                restored = false;
+                continue;
+            }
+            if (it->moved && move_upgrade_file(it->saved, it->current)) {
+                restored = false;
+            }
+        }
+        if (!restored) {
+            fail("PKG0003", "incomplete rollback, recover files from " + recovery.string());
+        }
+        std::error_code ec;
+        fs::remove_all(recovery, ec);
+        throw;
     }
+    // Retain the prior release, including a running Windows executable, outside PATH.
+    std::error_code ec;
+    fs::remove_all(recovery / "new", ec);
 }
 
 } // namespace
 
-void cleanup_stale_upgrade_files() noexcept {
-    try {
-        const fs::path self_exe = crux::executable_path();
-        remove_stale_old_files_in(self_exe.parent_path());
-    } catch (...) {
-        return;
-    }
-}
-
 UpgradeResult run_upgrade(const UpgradeOptions& options) {
-    cleanup_stale_upgrade_files();
-
     const std::string repo =
         options.repo.empty() ? std::string(default_upgrade_repo) : options.repo;
     if (!valid_repo_slug(repo)) {
@@ -963,7 +996,6 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     const fs::path self_exe = crux::executable_path();
     const fs::path exe_dir = self_exe.parent_path();
     const bool has_bin_dir = ascii_lower(exe_dir.filename().string()) == "bin";
-    const fs::path& bin_dir = exe_dir;
     const fs::path install_root = has_bin_dir ? exe_dir.parent_path() : exe_dir;
 
     TempDirGuard scratch(upgrade_scratch_parent(), "upgrade");
@@ -1139,36 +1171,13 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
     extract_archive_checked(archive_path, extract_dir);
     const fs::path payload_root = locate_payload_root(extract_dir);
 
-    const fs::path payload_bin = payload_root / "bin";
-    std::vector<fs::path> bin_files;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(payload_bin, ec)) {
-        if (ec) {
-            fail("PKG0007", "cannot list extracted bin directory");
-        }
-        const auto st = fs::symlink_status(entry.path(), ec);
-        if (!ec && st.type() == fs::file_type::regular) {
-            bin_files.push_back(entry.path());
-        }
+    if (!has_bin_dir) {
+        fail("PKG0003", "upgrade requires the installed tool in a bin directory");
     }
-    std::sort(bin_files.begin(), bin_files.end());
-    if (bin_files.empty()) {
-        fail("PKG0007", "release archive bin/ directory is empty");
-    }
-
-    // Update non-binary sibling directories first (stdlib/, lib/, share/).
-    for (const char* dir_name : {"stdlib", "lib", "share"}) {
-        const fs::path src_sub = payload_root / dir_name;
-        if (fs::is_directory(src_sub, ec)) {
-            replace_dir_atomic(src_sub, install_root / dir_name);
-        }
-    }
-
-    // Atomically replace binaries in bin_dir (renaming running agni.exe -> agni.exe.old on
-    // Windows).
-    for (const auto& src_bin : bin_files) {
-        const fs::path dst_bin = bin_dir / src_bin.filename();
-        replace_file_atomic(src_bin, dst_bin, self_exe, true);
+    try {
+        install_payload(payload_root, install_root, self_exe);
+    } catch (const fs::filesystem_error& error) {
+        fail("PKG0003", "cannot install release: " + std::string(error.what()));
     }
 
     result.upgraded = true;

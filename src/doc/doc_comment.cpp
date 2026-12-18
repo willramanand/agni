@@ -276,13 +276,12 @@ std::string_view fence_info(std::string_view line) {
                                              : trim_left(trim_right(line.substr(info_at)));
 }
 
-bool crux_info(std::string_view info) {
-    return info == "agni" || info.starts_with("agni ") || info == "crux" ||
-           info.starts_with("crux ");
+bool agni_info(std::string_view info) {
+    return info == "agni" || info.starts_with("agni ");
 }
 
 std::vector<DocExample> doc_examples(std::string_view text, Span span) {
-    // stage: 0 = after `@example`, waiting for ```crux; 1 = in it; 2 = waiting for ```output;
+    // stage: 0 = after `@example`, waiting for ```agni; 1 = in it; 2 = waiting for ```output;
     // 3 = in it; -1 = outside an example.
     std::vector<DocExample> out;
     std::vector<DocExample> pending;
@@ -313,7 +312,7 @@ std::vector<DocExample> doc_examples(std::string_view text, Span span) {
         if (stripped.starts_with("```")) {
             in_fence = !in_fence;
             auto info = fence_info(stripped);
-            if (stage == 0 && in_fence && crux_info(info)) {
+            if (stage == 0 && in_fence && agni_info(info)) {
                 auto extra = trim_left(info.substr(4));
                 auto& attrs = pending.back().attrs;
                 attrs += attrs.empty() || extra.empty() ? "" : " ";

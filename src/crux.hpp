@@ -152,16 +152,11 @@ struct Source {
 };
 // Value of an environment variable, or nullopt when unset; throws if it cannot be inspected.
 std::optional<std::string> environment_value(const char* name);
-// Value of `AGNI_<suffix>`, falling back to legacy `CRUX_<suffix>` when unset.
+// Read a canonical Agni setting.
 std::optional<std::string> agni_env(const char* suffix);
-// Program-invocation brand tracking (`agni`/`agnic` vs legacy `crux`/`cruxc`).
-void set_invoked_program(const char* argv0);
-bool invoked_as_legacy_crux();
-std::string_view invoked_brand_cli();
-std::string_view invoked_brand_compiler();
+inline constexpr std::string_view tool_name = "agni";
 bool stderr_is_terminal();
 void set_stderr_is_terminal_override(std::optional<bool> value);
-bool should_warn_legacy_binary();
 // `ceiling`, or a lower decimal count from the test-only variable `name`; garbage, empty or larger
 // values leave `ceiling`, so the override can only tighten a bound.
 size_t internal_lowered_limit(const char* name, size_t ceiling);
@@ -209,7 +204,7 @@ class CancellationScope {
     const std::atomic<bool>* previous;
 };
 void poll_cancellation();
-// Test-only observer of this thread's polls (the editor's CRUX_INTERNAL_ANALYSIS_STALL hold inside
+// Test-only observer of this thread's polls (the editor's AGNI_INTERNAL_ANALYSIS_STALL hold inside
 // a root recheck): while alive it runs at the start of every poll_cancellation(), itself unbound
 // for the call so it may poll in turn. A thread with none pays one null test per poll.
 class PollObserver {
@@ -288,19 +283,19 @@ std::string json_string(const std::string& value);
 // at most INT32_MAX - 1 bytes always fits.
 constexpr size_t source_size_representation_limit = size_t{INT32_MAX} - 1;
 // The per-file bound in effect: source_size_representation_limit, unless the test-only
-// CRUX_INTERNAL_SOURCE_LIMIT (decimal bytes) lowers it, so boundary tests need no 2 GiB files.
+// AGNI_INTERNAL_SOURCE_LIMIT (decimal bytes) lowers it, so boundary tests need no 2 GiB files.
 // The override can never raise the bound.
 size_t source_size_limit();
 // "the per-file source limit of N bytes", for diagnostics.
 std::string source_size_limit_text();
 // L4 (D-C231): bound on one `@build::embed` file. No policy cap (no-arbitrary-limits): the file
 // is held in memory and emitted as one constant, so the bound is a representation one, 4 GiB - 1
-// bytes. The test-only CRUX_INTERNAL_EMBED_LIMIT (decimal bytes) lowers it, never raises it.
+// bytes. The test-only AGNI_INTERNAL_EMBED_LIMIT (decimal bytes) lowers it, never raises it.
 constexpr size_t embed_size_representation_limit = size_t{UINT32_MAX};
 size_t embed_size_limit();
 // Bound on one `@build::embed_dir` directory: 64 MiB total bytes and 4096 files by default,
-// lowered (never raised) by test-only CRUX_INTERNAL_EMBED_DIR_LIMIT /
-// CRUX_INTERNAL_EMBED_DIR_MAX_FILES.
+// lowered (never raised) by test-only AGNI_INTERNAL_EMBED_DIR_LIMIT /
+// AGNI_INTERNAL_EMBED_DIR_MAX_FILES.
 constexpr size_t embed_dir_size_ceiling = size_t{64} * 1024 * 1024;
 size_t embed_dir_size_limit();
 constexpr size_t embed_dir_file_ceiling = 4096;
@@ -309,7 +304,7 @@ size_t embed_dir_file_limit();
 // are written by `crux` and grow with the package count (~250 B per package), so the bound sits
 // far above any real graph and is checked on write too: crux never writes what it would refuse.
 constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
-// metadata_size_ceiling, unless the test-only CRUX_INTERNAL_METADATA_LIMIT lowers it.
+// metadata_size_ceiling, unless the test-only AGNI_INTERNAL_METADATA_LIMIT lowers it.
 size_t metadata_size_limit();
 // "the N-byte metadata limit", for diagnostics.
 std::string metadata_size_limit_text();
@@ -427,6 +422,8 @@ std::string file_fingerprint(const std::filesystem::path& path);
 // Legacy variable-width spelling persisted in crux.lock (format_version 1); do not change.
 std::string lock_fingerprint(const std::string& text);
 std::filesystem::path executable_path();
+// Canonical stdlib directory of this executable. Empty if the distribution has no stdlib.
+const std::filesystem::path& shipped_std_root();
 
 struct Token {
     std::string text;
@@ -3722,7 +3719,7 @@ void async_transform(Program& program, bool root_only = false);
 // holding one by value) re-measured once the instance frames in `extra` have their fields.
 void async_transform_instance(Program& program, Source& source, Function& f);
 void remeasure_async_frames(Program& program, const std::vector<const Structure*>& extra);
-// D115 recheck (CRUX_INTERNAL_RECHECK_INSTANCES=1, codegen/instances.cpp): share the program's
+// D115 recheck (AGNI_INTERNAL_RECHECK_INSTANCES=1, codegen/instances.cpp): share the program's
 // receiver lookup across substituted bodies. An error absent in the generic becomes E9000.
 std::function<void(size_t, Function&)> instance_borrow_checker(Program& program,
                                                                uint64_t* work = nullptr);
@@ -3763,7 +3760,7 @@ std::string associated_bound_miss(const Program& program, const GenericParam& pa
                                   const Type& projected);
 // Test only (history.md#borrow-sparse sp6j, D424; the fuzz differential): this thread's borrow
 // checks run the dense oracle (true) or the sparse engine (false) whatever
-// CRUX_INTERNAL_BORROW_DENSE says; nullopt = the environment's choice again.
+// AGNI_INTERNAL_BORROW_DENSE says; nullopt = the environment's choice again.
 void set_borrow_engine_for_testing(std::optional<bool> dense);
 struct LoweringOptions {
     bool trace_resources = false;
@@ -3773,12 +3770,12 @@ struct LoweringOptions {
     // producer check in expression() must reject.
     bool width_fault = false;
     // Fault injection: lowering adds `@crux.fault` with an unterminated entry block, which the
-    // LLVM verifier must reject (CRUX_INTERNAL_IR_FAULT=ir-verify).
+    // LLVM verifier must reject (AGNI_INTERNAL_IR_FAULT=ir-verify).
     bool verify_fault = false;
     // Fault injection: lowering adds `@crux.fault.fatal`, which calls the AArch64-only
     // `llvm.aarch64.irg`: the verifier accepts it, x86 instruction selection reports a fatal
-    // error ("Cannot select"; CRUX_INTERNAL_IR_FAULT=llvm-fatal, D24). Set by the driver for the
-    // one CGU the fault goes to (the entry CGU, or CRUX_INTERNAL_IR_FAULT_CGU's index).
+    // error ("Cannot select"; AGNI_INTERNAL_IR_FAULT=llvm-fatal, D24). Set by the driver for the
+    // one CGU the fault goes to (the entry CGU, or AGNI_INTERNAL_IR_FAULT_CGU's index).
     bool fatal_fault = false;
     // H1.1 (history.md#debug-sanitizers step 1): `--debug=lines|full` builds line tables + scopes
     // (full adds types + variables at H1.2); none = no debug call at all, IR byte-identical.
@@ -3822,7 +3819,7 @@ struct Partition;
 // `ir/<cgu>.ll` and the sink check compares with the module LLVM built.
 std::string llvm_ir(const Program& program, const Partition& partition, size_t cgu,
                     const LoweringOptions& options = {});
-// Internal fault injection (src/ir_failure.cpp): CRUX_INTERNAL_IR_FAULT makes code generation
+// Internal fault injection (src/ir_failure.cpp): AGNI_INTERNAL_IR_FAULT makes code generation
 // fail on purpose, so every internal-error path is testable in every build type. ir-text
 // appends a parse error to the text LLVM parses (inject_ir_fault); ir-verify makes lowering add a
 // function the IR verifier rejects (LoweringOptions::verify_fault); ir-type makes lowering emit

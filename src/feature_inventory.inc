@@ -3,7 +3,7 @@
 #include <ostream>
 
 namespace crux::inventory {
-inline void common(std::ostream& out) {
+inline void write(std::ostream& out) {
     out << R"json("schema_version":"2.0")json";
     out << R"json(,"edition":null)json";
     out << R"json(,"minimum_compiler_version":null)json";
@@ -155,17 +155,10 @@ inline void common(std::ostream& out) {
     out << R"json(,"generators":{"title":"Generators using gen fn and yield","kind":"language","status":"removed","targets":["*"],"since":null,"limits":[{"code":"E0901","description":"Generators (`gen fn` / `yield`) were removed; implement `std::iter::Iterator` with `type Item = ...;` instead."}],"requires":[]})json";
     out << R"json(,"simd":{"title":"SIMD operations","kind":"language","status":"stable","targets":["*"],"since":null,"limits":[],"requires":[]})json";
     out << R"json(})json";
-}
-
-inline void compiler(std::ostream& out) {
-    out << R"json("commands":["check","doc","build","run","capabilities"])json";
+    out << R"json(,"commands":["new","add","fetch","check","lint","fix","build","run","test","bench","fuzz","clean","plan","doc","fmt","lsp","symbolize","explain","bind-c","update","login","logout","publish","yank","owner","upgrade","daemon","capabilities","help","ui"])json";
     out << R"json(,"supported_seed_cases":["scalar_arithmetic","constant_overflow","runtime_overflow","contextual_struct_literal","missing_field","null_requires_optional","optional_default","exclusive_borrow","conflicting_borrows","borrowed_return_forbidden","borrowed_field_forbidden","optional_reference_grouping","reference_to_optional_grouping","use_after_move","duplicate_ownership_argument","explicit_ownership_transfer","branch_dependent_move","deferred_call","defer_retains_borrow","raw_pointer_dereference_requires_unsafe","fallible_propagation","unhandled_result","error_type_mismatch","generic_cannot_hide_borrowed_storage"])json";
     out << R"json(,"supported_syntax_seed_cases":["inline_hint_preserves_overflow_checks","ordinary_function_also_valid_without_inline","inline_hint_preserves_results","named_assignment_requires_move","named_argument_requires_move","named_return_moves_implicitly","explicit_owner_transfer","fresh_temporary_needs_no_move","use_after_explicit_move_rejected","declared_interface_static_dispatch","mutable_interface_receiver","multiple_compatible_interfaces","matching_methods_do_not_imply_conformance","missing_interface_method","incompatible_receiver_capability","incompatible_shared_method_name","public_interface_method_visibility","duplicate_conformance","conformance_list_module_method","legacy_impl_block_rejected","interface_call_preserves_explicit_transfer","declared_interface_dynamic_borrow"])json";
     out << R"json(,"supported_c_interop_seed_cases":[])json";
-}
-
-inline void project(std::ostream& out) {
-    out << R"json("commands":["new","migrate","add","fetch","check","fix","build","run","test","bench","fuzz","clean","plan","doc","fmt","lsp","symbolize","explain","bind-c","update","daemon","capabilities"])json";
     out << R"json(,"sources":{"path":"supported","git":"supported","registry":"unsupported"})json";
     out << R"json(,"language_server":{"transport":"stdio","code_generation":false,"features":["diagnostics","document_symbols","hover","definition","type_definition","completion","signature_help","folding_ranges","selection_ranges","formatting","range_formatting","references","document_highlight","workspace_symbols","rename","semantic_tokens","inlay_hints","call_hierarchy","code_actions"]})json";
 }

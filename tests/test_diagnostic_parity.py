@@ -186,8 +186,8 @@ def repair(source, fix):
 
 
 class Runner:
-    def __init__(self, root, compiler, tool):
-        self.root, self.compiler, self.tool = root, compiler, tool
+    def __init__(self, root, tool):
+        self.root, self.tool = root, tool
         self.env = daemon_environment("parity-" + uuid.uuid4().hex)
         self.env.update(AGNI_DAEMON="off", AGNI_DAEMON_IDLE_SECS="300",
                         AGNI_STD_CACHE=str(root / "std"))
@@ -196,12 +196,12 @@ class Runner:
     def invoke(self, *args, success=True):
         # The resident process inherits the initial directory. On Windows it
         # may still be releasing that directory when the stop reply arrives.
-        run = subprocess.run(args, cwd=self.compiler.parent, env=self.env, capture_output=True, timeout=120 * SCALE)
+        run = subprocess.run(args, cwd=self.tool.parent, env=self.env, capture_output=True, timeout=120 * SCALE)
         assert run.returncode == (0 if success else 1), (args, run.returncode, run.stdout, run.stderr)
         return json.loads(run.stdout)
 
     def daemon_status(self, running):
-        status = self.invoke(self.compiler, "--daemon-status", "--format", "json", success=running)
+        status = self.invoke(self.tool, "--daemon-status", "--format", "json", success=running)
         assert status["status"] == ("running" if running else "stopped"), status
         if running:
             assert status["requests_served"] == self.requests, (self.requests, status)
@@ -220,7 +220,7 @@ class Runner:
         if project:
             args = [self.tool, cmd, *self.offline]
         else:
-            args = [self.compiler, cmd, self.source, "--module-root", self.source.parent,
+            args = [self.tool, cmd, self.source, "--module-root", self.source.parent,
                     "--cache-root", self.folder / mode]
             if mode == "direct":
                 args.append("--no-incremental")
@@ -426,7 +426,6 @@ def main():
     if not __debug__:
         raise SystemExit("Diagnostic parity requires Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("compiler", type=Path, nargs="?")
     parser.add_argument("tool", type=Path, nargs="?")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inventory", action="store_true", help="list rule coverage and producer references only")
@@ -437,8 +436,9 @@ def main():
     if args.inventory:
         inventory(examples)
         return
-    if not args.compiler or not args.tool:
-        parser.error("pass the compiler and project driver together")
+    if not args.tool:
+        parser.error("pass the Agni executable")
+    a7.select_standard_library(args.tool)
     if args.full:
         missing = {rule for _, code, kind, rule in declared_rules()
                    if code in TABLE | SPLITS and (code, kind, rule) not in examples}
@@ -456,7 +456,7 @@ def main():
                 parser.error(f"no examples for {code}")
         names = sorted(set.union(*by_code.values()))
     with tempfile.TemporaryDirectory(prefix="diagnostic-parity-") as directory:
-        runner = Runner(Path(directory).resolve(), args.compiler.resolve(), args.tool.resolve())
+        runner = Runner(Path(directory).resolve(), args.tool.resolve())
         runner.daemon_status(False)
         try:
             runner.edit_dependency()
@@ -466,7 +466,7 @@ def main():
                 runner.earlier_rejections(args.code)
             runner.daemon_status(True)
         finally:
-            subprocess.run([runner.compiler, "--daemon-stop"], cwd=runner.root, env=runner.env,
+            subprocess.run([runner.tool, "--daemon-stop"], cwd=runner.root, env=runner.env,
                            capture_output=True, timeout=30 * SCALE)
         runner.daemon_status(False)
         print(f"{len(names)} cases and a dependency edit. {runner.requests} requests served.")

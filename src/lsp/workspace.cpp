@@ -21,7 +21,7 @@ bool under(const fs::path& child, const fs::path& parent) {
 } // namespace
 ModulePath module_path(const std::string& text, const fs::path& file) {
     ModulePath out{keyword_path(text, {0, text.size()}, "module"), file.parent_path(), {}};
-    // module a::b in <root>/a/b.cx: the root is two levels up, and the path must agree.
+    // module a::b in <root>/a/b.agni: the root is two levels up, and the path must agree.
     for (size_t i = out.names.size(); i-- > 0;) {
         const auto& name = out.names[i];
         const auto expected = i + 1 == out.names.size() ? file.stem() : out.root.filename();
@@ -48,7 +48,7 @@ bool identifier(const std::string& text) {
         return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
     });
 }
-// Every manifest directory and `.cx` file under `folder` (D213): no count cap; hidden
+// Every manifest directory and `.agni` file under `folder` (D213): no count cap; hidden
 // directories (a leading '.') and symbolic links are skipped, so the walk never leaves the
 // folder; cancellable per entry.
 void scan(const fs::path& folder, std::vector<fs::path>& manifests, std::vector<fs::path>& sources,
@@ -82,10 +82,9 @@ void scan(const fs::path& folder, std::vector<fs::path>& manifests, std::vector<
         if (!entry.is_regular_file(kind)) {
             continue;
         }
-        if (name == "agni.toml" || name == "crux.toml") {
+        if (name == "agni.toml") {
             manifests.push_back(normal(entry.path().parent_path()));
-        } else if ((entry.path().extension() == ".agni" || entry.path().extension() == ".cx") &&
-                   name != workspace_entry_name) {
+        } else if (entry.path().extension() == ".agni" && name != workspace_entry_name) {
             sources.push_back(normal(entry.path()));
         }
     }
@@ -99,7 +98,7 @@ struct Root {
     fs::path entry{};                 // the package's own entry file (empty: standalone)
     std::vector<fs::path> files{};    // the file of each `modules` entry
 };
-// `file`'s logical name under `root` (`a/b.cx` -> `a.b`); empty when a part is no identifier.
+// `file`'s logical name under `root` (`a/b.agni` -> `a.b`); empty when a part is no identifier.
 std::string logical_name(const fs::path& file, const fs::path& root) {
     auto relative = file.lexically_relative(root);
     relative.replace_extension();
@@ -262,7 +261,7 @@ class Builder {
     void degraded(const Root& root, const std::optional<Program>& program) {
         for (size_t i = 0; i < root.modules.size() && i < root.files.size(); ++i) {
             if (program && !program->units.empty() &&
-                program->units[0]->imports.contains("__crux_w" + std::to_string(i))) {
+                program->units[0]->imports.contains("__agni_w" + std::to_string(i))) {
                 continue;
             }
             const auto& path = root.files[i];
@@ -282,13 +281,13 @@ class Builder {
         // part spelled like a keyword cannot break a parse), with a text whose lines the import
         // spans point into.
         const auto entry_path = root.path / std::string(workspace_entry_name);
-        std::string text = "module __crux_workspace__;\n";
+        std::string text = "module __agni_workspace__;\n";
         Module module;
-        module.name = "__crux_workspace__";
+        module.name = "__agni_workspace__";
         for (size_t i = 0; i < root.modules.size(); ++i) {
             Import import;
             import.path = root.modules[i];
-            import.alias = "__crux_w" + std::to_string(i);
+            import.alias = "__agni_w" + std::to_string(i);
             const auto start = text.size();
             text += "import " + import.path + " as " + import.alias + ";\n";
             import.span = {start, text.size() - 1};

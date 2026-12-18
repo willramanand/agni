@@ -189,8 +189,8 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path
             auto source_root = (*table)["source_root"].value_or(std::string{"src"});
             const auto entry = (*table)["entry"].value_or(std::string{});
             const auto entry_ext = fs::path(entry).extension();
-            if (!entry.empty() && entry_ext != ".agni" && entry_ext != ".cx") {
-                throw std::runtime_error("resolved entry sources must use .agni or .cx");
+            if (!entry.empty() && entry_ext != ".agni") {
+                throw std::runtime_error("resolved entry sources must use .agni");
             }
             if (fs::path(source_root).is_absolute() || fs::path(entry).is_absolute()) {
                 throw std::runtime_error(

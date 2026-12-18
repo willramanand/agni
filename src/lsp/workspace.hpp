@@ -1,7 +1,7 @@
 #pragma once
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249): one background Program per
 // package source root under the open folders (plus one per standalone module root), each entered
-// by a synthetic module that imports every `.cx` file of that root. Its references and
+// by a synthetic module that imports every `.agni` file of that root. Its references and
 // declarations serve textDocument/references and workspace/symbol. Built on the analysis worker
 // from an immutable job; the main thread only reads a finished index.
 #include "documents.hpp"
@@ -11,9 +11,9 @@
 
 namespace crux::lsp {
 // The synthetic entry's file name under each indexed root. It is never read from disk; a real
-// file of that name is not indexed (and CRUX_INTERNAL_ANALYSIS_STALL may name it to hold a
+// file of that name is not indexed (and AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a
 // build in tests).
-inline constexpr std::string_view workspace_entry_name = "__crux_workspace__.cx";
+inline constexpr std::string_view workspace_entry_name = "__agni_workspace__.agni";
 // Everything one build reads, copied at submission.
 struct WorkspaceJob {
     std::vector<fs::path> folders;
@@ -78,7 +78,7 @@ struct WorkspaceIndex {
 // What every reference to one declaration shares (D247): the defining file's path key and the
 // declaration name's bytes.
 std::string declaration_identity(const std::string& target_key, Span declaration);
-// A standalone file's `module a::b` against its path (<root>/a/b.cx): the name parts, the
+// A standalone file's `module a::b` against its path (<root>/a/b.agni): the name parts, the
 // module root they imply, and the first part that disagrees with the path (the index skips
 // that file; D361 publishes it as a warning).
 struct ModulePath {

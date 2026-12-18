@@ -1,4 +1,4 @@
-"""Compile the inventory evidence and compare both capability documents."""
+"""Compile the inventory evidence and verify the unified capability document."""
 import copy
 import json
 import os
@@ -85,21 +85,21 @@ def lsp_probe(cwd, tool, src, want):
         client.close()
 
 
-def profiles(cc, cwd):
-    return [t["name"] for t in report(cwd, cc, "capabilities")["targets"]]
+def profiles(tool, cwd):
+    return [t["name"] for t in report(cwd, tool, "capabilities")["targets"]]
 
 
-def llvm_objects(cc, cwd, src):
+def llvm_objects(tool, cwd, src):
     # Two independently compiled modules exercise the worker pool. Give each
     # invocation a fresh cache and compare the serial and parallel artifacts.
     src.write_text("module main; import alpha; fn main(): i32 { return alpha::answer(); }\n", encoding="utf-8")
     (cwd / "alpha.agni").write_text("module alpha; pub fn answer(): i32 { return 42; }\n", encoding="utf-8")
-    for target in profiles(cc, cwd):
+    for target in profiles(tool, cwd):
         objects = []
         for jobs in ("1", "2"):
             out = cwd / (target + jobs)
             timing = cwd / "timing.json"
-            report(cwd, cc, "build", src, "--target", target, "--backend=llvm", "--emit-obj", "-j", jobs,
+            report(cwd, tool, "build", src, "--target", target, "--backend=llvm", "--emit-obj", "-j", jobs,
                    "--cache-root", cwd / ("cache-" + out.name), "--timings", timing, "-o", out)
             counters = json.loads(timing.read_bytes())["counters"]
             require(counters["cgus_built"] == counters["llvm_cgus"] == 2, (target, jobs, counters))
@@ -116,6 +116,24 @@ def unique_fields(pairs):
 
 
 def validation_controls(data):
+    commands = data["cli"]["commands"]
+    for bad in ([*commands, "ui"], [*commands, "migrate"], [*commands, "self-update"], [*commands, "agnic"],
+                [*commands, "--daemon-serve"], [c for c in commands if c != "ui"]):
+        broken = copy.deepcopy(data)
+        broken["cli"]["commands"] = bad
+        try:
+            gen_features.validate(broken)
+        except ValueError:
+            continue
+        raise AssertionError(f"generator accepted invalid commands {bad}")
+    for section in ("compiler", "project"):
+        broken = copy.deepcopy(data)
+        broken[section] = {"commands": commands}
+        try:
+            gen_features.validate(broken)
+        except ValueError:
+            continue
+        raise AssertionError(f"generator accepted a second {section} command list")
     for field, value in (("stages", "unknown"), ("owner", "src/missing-owner.cpp"),
                          ("targets", ["invalid"]), ("evidence", ["manual::generators"]), ("status", "stable"),
                          ("negative", []), ("also", ["parallel_codegen"]), ("diagnostics", ["E9999"])):
@@ -137,38 +155,102 @@ def validation_controls(data):
         raise AssertionError(f"generator accepted {test} as a formatter rejection with {code}")
     for name, code in CLI_OUTCOMES.items():
         try:
-            cli_probe(name, "E0004" if code is None else None, None, None, None, None)
+            cli_probe(name, "E0004" if code is None else None, None, None, None)
         except AssertionError as error:
             require("CLI outcome" in str(error), error)
             continue
         raise AssertionError(f"accepted reversed outcome for {name}")
 
 
-def projections(inventory, cwd, cc, tool):
+def validate_report(doc, inventory, target):
     expected = gen_features.fields(inventory)
-    for target in (HOST, CROSS):
-        reports = []
-        for kind, binary in (("compiler", cc), ("project", tool)):
-            result = invoke(cwd, binary, "capabilities", "--format", "json", "--target", target)
-            doc = json.loads(result.stdout, object_pairs_hook=unique_fields)
-            for key, value in {**expected, **inventory[kind]}.items():
-                require(doc[key] == value, f"{kind}: stale field {key}")
-            require(doc["host"] == HOST and doc["target_model"]["name"] == target, "wrong profile")
-            require(doc["compiler_version"] and doc["language_version"], "missing version")
-            require(not {"stage", "unsupported", "unsupported_details", "scheduler"} & doc.keys(),
-                    "legacy capability flags remain")
-            require(doc["features"]["generators"]["status"] == "removed", "generator policy")
-            for feature in ("parallel_codegen", "inprocess_llvm", "object_generation", "binding_generation"):
-                require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
-            require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64"],
-                    "linking requires a matching native toolchain")
-            reports.append(doc)
-        for key in ("target_model", "compiler_version", "language_version", "diagnostics_versions", "sanitizers"):
-            require(reports[0][key] == reports[1][key], f"{target}: inconsistent {key}")
-        require("bind-c" not in reports[0]["commands"] and "bind-c" in reports[1]["commands"], "command scope")
+    require(expected.keys() == {"schema_version", "edition", "minimum_compiler_version", "features",
+                                "commands", "supported_seed_cases", "supported_syntax_seed_cases",
+                                "supported_c_interop_seed_cases", "sources", "language_server"},
+            "incomplete feature inventory")
+    require({"check", "build", "run", "doc", "bind-c", "fmt", "daemon", "lint", "upgrade", "help", "ui"}
+            <= set(doc["commands"]), "missing standalone or project commands")
+    constants = {
+        "component": "agni", "compiler": "agni", "host": HOST,
+        "formatter": {"command": "agni fmt", "engine": "shared_frontend",
+                      "syntax": "implemented_parser_subset", "semantic_checking": False},
+        "cross_target_checking": True, "cross_compilation": "native_builds_unsupported",
+        "debug_info": ["none", "lines", "full"], "diagnostics_versions": ["1.1", "1.2"],
+        "unsafe_checks": {"settings": ["on", "off"], "default": {"O0": "on", "O2": "off"},
+                          "checks": ["alignment", "zero_address", "address_overflow", "overlap", "slice_length"]},
+        "ownership_analysis": "intraprocedural_loans_resource_moves_and_cleanup",
+        "conservative_analysis_diagnostic": "E0902", "parser_recovery": "statements_and_declarations",
+        "semantic_recovery": "declarations", "cache_scope": "whole_local_module_graph",
+    }
+    versions = {"tool_version", "compiler_version", "language_version", "syntax_addendum_version", "llvm_version"}
+    dynamic = {"target_model", "builtin_annotations", "targets", "sanitizers"}
+    keys = expected.keys() | constants.keys() | versions | dynamic
+    require(doc.keys() == keys, f"{target}: unexpected or missing fields {doc.keys() ^ keys}")
+    for key, value in {**expected, **constants}.items():
+        require(json.dumps(doc[key], sort_keys=True) == json.dumps(value, sort_keys=True),
+                f"{target}: stale capability field {key}")
+    require(all(isinstance(doc[k], str) and doc[k] for k in versions), "missing version")
+    require(doc["tool_version"] == doc["compiler_version"], "tool and compiler differ")
+    require(doc["features"]["generators"]["status"] == "removed", "generator policy")
+    for feature in ("parallel_codegen", "inprocess_llvm", "object_generation", "binding_generation"):
+        require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
+    require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64"],
+            "linking requires a matching native toolchain")
+    profiles = doc["targets"]
+    names = [p["name"] for p in profiles]
+    require(names[0] == HOST and len(names) == len(set(names)) and
+            set(names) == {f"{os_name}-{arch}" for os_name in ("linux", "windows", "macos")
+                           for arch in ("x64", "arm64")}, names)
+    model = doc["target_model"]
+    require(model.keys() == {"name", "os", "arch", "abi", "environment", "llvm_triple", "pointer_bits", "families"}
+            and model["name"] == target, model)
+    profile = profiles[names.index(target)]
+    require(profile == {**model, "triple": model["llvm_triple"], "standard_library": "source_modules",
+                        "code_generation": "host_only" if target == HOST else "codegen_only",
+                        "native_execution": "available_requires_host_C_toolchain" if target == HOST else "unavailable"},
+            profile)
+    annotations = doc["builtin_annotations"]
+    require(annotations and all({"name", "argument", "attaches", "effective"} <= a.keys()
+                                and type(a["effective"]) is bool for a in annotations), "builtin annotations")
+    choices = ["address", "fuzzer", "address,fuzzer"] + (["thread"] if HOST == "linux-x64" else [])
+    if target != HOST:
+        choices = []
+    require(doc["sanitizers"] == [s for s in choices if s in doc["sanitizers"]], "sanitizer profile")
 
 
-def cli_probe(name, want, cwd, cc, tool, programs):
+def capabilities(inventory, cwd, tool):
+    def read(*args):
+        result = invoke(cwd, tool, "capabilities", *args)
+        require(not result.stderr, result.stderr)
+        return json.loads(result.stdout, object_pairs_hook=unique_fields)
+
+    host = read("--format", "json", "--target", HOST)
+    validate_report(host, inventory, HOST)
+    for args in ((), ("--json",), ("--format", "human")):
+        require(read(*args) == host, f"capabilities {args} changed the default report")
+    cross = read("--target", CROSS, "--format", "json")
+    validate_report(cross, inventory, CROSS)
+    for key in host.keys() - {"target_model", "sanitizers"}:
+        require(host[key] == cross[key], f"unexpected target-dependent field {key}")
+    for args, code, status in (
+        (("--target", "invalid-target", "--format", "json"), "E0901", "unsupported"),
+        (("--json", "--target", "invalid-target"), "E0901", "unsupported"),
+        (("unexpected.agni", "--format", "json"), "E0005", "error"),
+        (("--format", "json", "--target"), "E0005", "error"),
+        (("--format", "json", "--release"), "E0005", "error"),
+    ):
+        result = invoke(cwd, tool, "capabilities", *args, exit_code=1)
+        failure = json.loads(result.stdout, object_pairs_hook=unique_fields)
+        require(not result.stderr and failure["schema_version"] == "1.1" and
+                failure["command"] == "capabilities" and failure["status"] == status and
+                [d["code"] for d in failure["diagnostics"]] == [code], (args, failure))
+    for args, code in ((("--format",), b"E0005"), (("--format", "html"), b"E0005"),
+                       (("--format", "human", "--target", "invalid-target"), b"E0901")):
+        result = invoke(cwd, tool, "capabilities", *args, exit_code=1)
+        require(not result.stdout and code in result.stderr, (args, result))
+
+
+def cli_probe(name, want, cwd, tool, programs):
     require(name in CLI_OUTCOMES and CLI_OUTCOMES[name] == want, f"{name}: incompatible CLI outcome {want}")
     src = cwd / "main.agni"
     src.write_text("module main;\nfn main(): i32 { return 42; }\n", encoding="utf-8")
@@ -185,40 +267,40 @@ def cli_probe(name, want, cwd, cc, tool, programs):
             src.write_text("module main; fn main(){var x=1; let r=&mut x; x=2; discard r;}", encoding="utf-8")
         lsp_probe(cwd, tool, src, want)
     elif name == "@doc":
-        doc = report(cwd, cc, "doc", src)
+        doc = report(cwd, tool, "doc", src)
         require("modules" in doc, doc.keys())
     elif name == "@bad_doc":
         src.write_text("module main;\n/// F.\n/// @param y wrong\nfn f(x: i32) {}\nfn main() {}", encoding="utf-8")
-        failure = invoke(cwd, cc, "doc", src, "--format", "json", exit_code=1)
+        failure = invoke(cwd, tool, "doc", src, "--format", "json", exit_code=1)
         require(not failure.stdout and re.findall(rb"error (E\d{4}):", failure.stderr) == [want.encode()],
                 failure.stderr)
     elif name == "@cross_check":
-        report(cwd, cc, "check", src, "--target", CROSS)
+        report(cwd, tool, "check", src, "--target", CROSS)
     elif name == "@bad_target":
-        report(cwd, cc, "check", src, "--target", "invalid-target", want=want)
+        report(cwd, tool, "check", src, "--target", "invalid-target", want=want)
     elif name == "@llvm_objects":
-        llvm_objects(cc, cwd, src)
+        llvm_objects(tool, cwd, src)
     elif name == "@bad_jobs":
-        report(cwd, cc, "build", src, "--target", CROSS, "--emit-obj", "--backend=llvm", "-j", "0", want=want)
+        report(cwd, tool, "build", src, "--target", CROSS, "--emit-obj", "--backend=llvm", "-j", "0", want=want)
     elif name == "@cross_object":
         out = cwd / "objects"
-        report(cwd, cc, "build", src, "--target", CROSS, "--emit-obj", "-o", out)
+        report(cwd, tool, "build", src, "--target", CROSS, "--emit-obj", "-o", out)
         require(any(p.suffix in (".obj", ".o") and p.stat().st_size for p in out.iterdir()), "no object")
     elif name == "@cross_link":
-        report(cwd, cc, "build", src, "--target", CROSS, want=want)
+        report(cwd, tool, "build", src, "--target", CROSS, want=want)
     elif name == "@sources":
         plan = cwd / "plan.toml"
         plan.write_text('schema_version=2\nentry_package="p_main"\n[[packages]]\nid="p_main"\nroot='
                         + json.dumps(cwd.as_posix()) + '\nsource_root="."\nentry="main.agni"\n', encoding="utf-8")
-        report(cwd, cc, "check", src, "--source-plan", plan)
+        report(cwd, tool, "check", src, "--source-plan", plan)
     elif name == "@missing_plan":
-        report(cwd, cc, "check", src, "--source-plan", cwd / "missing.toml", want=want)
+        report(cwd, tool, "check", src, "--source-plan", cwd / "missing.toml", want=want)
     elif name == "@native":
         src.write_bytes((ROOT / "examples/ownership.agni").read_bytes())
         exe = cwd / ("main.exe" if os.name == "nt" else "main")
         timing = cwd / "build.json"
         for hit in (False, True):
-            report(cwd, cc, "build", src, "-o", exe, "-j", "2", "--backend=llvm", "--trace-resources",
+            report(cwd, tool, "build", src, "-o", exe, "-j", "2", "--backend=llvm", "--trace-resources",
                    "--cache-root", cwd / "cache", "--timings", timing)
             require(json.loads(timing.read_bytes())["cache_hit"] is hit, "unexpected build cache state")
         trace = invoke(cwd, exe, exit_code=42).stderr
@@ -227,22 +309,22 @@ def cli_probe(name, want, cwd, cc, tool, programs):
         src.write_text("module main; extern C fn no_link_inventory_1234(): c_int;\n"
                        "fn main(): i32 { var v=0; unsafe { v=no_link_inventory_1234(); } return v; }",
                        encoding="utf-8")
-        report(cwd, cc, "build", src, want=want)
+        report(cwd, tool, "build", src, want=want)
     elif name == "@host_c":
         entry = program("interop::abs", None, programs, cwd)
-        invoke(cwd, cc, "run", entry, exit_code=7)
+        invoke(cwd, tool, "run", entry, exit_code=7)
     elif name == "@unsafe_host_c":
         src.write_text("module main; extern C fn abs(v: c_int): c_int; fn main(): i32 { return abs(-7); }",
                        encoding="utf-8")
-        report(cwd, cc, "build", src, want=want)
+        report(cwd, tool, "build", src, want=want)
     elif name == "@bind":
         header = cwd / "demo.h"
         header.write_text("int sum(int a, int b);\n", encoding="utf-8")
-        for target in profiles(cc, cwd):
+        for target in profiles(tool, cwd):
             out = cwd / (target + ".agni")
             invoke(cwd, tool, "bind-c", "--header", header, "--module", "demo", "--target", target, "--out", out)
             require("sum(" in out.read_text(encoding="utf-8"), f"{target}: no generated function")
-            report(cwd, cc, "check", out, "--target", target)
+            report(cwd, tool, "check", out, "--target", target)
     elif name == "@binding_collision":
         header = cwd / "bad.h"
         header.write_text("int match(void);\nint match_(void);\n", encoding="utf-8")
@@ -253,15 +335,14 @@ def cli_probe(name, want, cwd, cc, tool, programs):
                 failure.stderr)
     elif name == "@project":
         report(cwd, tool, "new", "demo")
-        manifest = "demo/crux.toml" if tool.stem.lower().startswith("crux") else "demo/agni.toml"
-        report(cwd, tool, "check", "--offline", "--manifest-path", manifest)
+        report(cwd, tool, "check", "--offline", "--manifest-path", "demo/agni.toml")
     elif name == "@bad_project":
         report(cwd, tool, "check", "--offline", "--manifest-path", "missing.toml", want=want)
     else:
         raise AssertionError(f"unknown CLI evidence {name}")
 
 
-def evidence(inventory, root, cc, tool):
+def evidence(inventory, root, tool):
     programs = manual_programs()
     cases = {}
     if os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
@@ -269,7 +350,7 @@ def evidence(inventory, root, cc, tool):
         invoke(root, tool, "bind-c", "--help")
         src = root / "shapes.agni"
         src.write_bytes((ROOT / f"tests/bind_c/fixture/shapes.{HOST}.agni.golden").read_bytes())
-        report(root, cc, "check", src)
+        report(root, tool, "check", src)
         print("No libclang. Verified pre-generated bindings only. Skipping @bind and @binding_collision.")
     for key, feature in inventory["feature"].items():
         if key == "binding_generation" and os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
@@ -284,10 +365,10 @@ def evidence(inventory, root, cc, tool):
         cwd.mkdir()
         try:
             if name.startswith("@"):
-                cli_probe(name, want, cwd, cc, tool, programs)
+                cli_probe(name, want, cwd, tool, programs)
             else:
                 src = program(name, want, programs, cwd)
-                report(cwd, cc, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", want=want)
+                report(cwd, tool, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", want=want)
         except (AssertionError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
             print(f"{', '.join(keys)} ({name}): {error}", flush=True)
             failures += 1
@@ -297,12 +378,13 @@ def evidence(inventory, root, cc, tool):
 
 
 if __name__ == "__main__":
-    cc, tool = (Path(arg).resolve() for arg in sys.argv[1:3])
-    work = work_dir(sys.argv[3])
+    _, executable, work_path = sys.argv
+    tool = Path(executable).resolve()
+    work = work_dir(work_path)
     os.environ.setdefault("AGNI_DAEMON", "off")
     inventory = tomllib.loads((ROOT / "features.toml").read_text(encoding="utf-8"))
     gen_features.generate(inventory, check=True)
     validation_controls(inventory)
     with tempfile.TemporaryDirectory(dir=work) as temp:
-        projections(inventory, Path(temp), cc, tool)
-        evidence(inventory, Path(temp), cc, tool)
+        capabilities(inventory, Path(temp), tool)
+        evidence(inventory, Path(temp), tool)

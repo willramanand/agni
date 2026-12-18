@@ -326,7 +326,7 @@ struct CheckIndex {
 };
 namespace {
 bool verify_incremental_mode() {
-    return environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
+    return environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
 }
 
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
@@ -16100,9 +16100,6 @@ class Checker {
             std::string relative(std_module);
             std::replace(relative.begin(), relative.end(), '.', '/');
             text = shipped_std_text(relative + ".agni");
-            if (text.empty()) {
-                text = shipped_std_text(relative + ".cx");
-            }
         }
         std::string head = "fn ";
         head += owner;

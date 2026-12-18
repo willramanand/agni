@@ -655,7 +655,7 @@ class RefSet {
     // Checked off the meter under CROSSCHECK (an uncached walk per call).
     void verify() const {
         static const bool on =
-            environment_value("CRUX_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
         const RefRegions* table = ref_regions();
         if (on && region_ && table && !table->holds_loans(region_)) {
             throw std::logic_error("internal error: a non-null loan region holds no loans");
@@ -742,12 +742,12 @@ class RefSet {
 // region in the region -> holders index the C side reads (sparse engine only: no table else).
 // `site` names the call site for the test fault below.
 enum class NoteSite { none, join_deferred, join_local, reinstate, retain, store, defer, field };
-// Test hook (sp6g3): CRUX_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops every index note from
+// Test hook (sp6g3): AGNI_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops every index note from
 // that one call site, so CROSSCHECK's `check_holder_index` (E9000 'a live holder is missing')
 // is shown firing per site (test_sparse_holder_index_fault).
 NoteSite skipped_note_site() {
     static const NoteSite site = [] {
-        const auto value = environment_value("CRUX_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
+        const auto value = environment_value("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
         return value == "note_join_deferred" ? NoteSite::join_deferred
                : value == "note_join_local"  ? NoteSite::join_local
                : value == "note_reinstate"   ? NoteSite::reinstate
@@ -2118,7 +2118,7 @@ struct Access {
 };
 
 // Engine switch (history.md#borrow-sparse sp6b, D160). The sp6 region-dense engine decides by
-// default since the flip (sp6j); CRUX_INTERNAL_BORROW_DENSE=1 forces the dense path, the test-only
+// default since the flip (sp6j); AGNI_INTERNAL_BORROW_DENSE=1 forces the dense path, the test-only
 // oracle (D176) `tests/borrow_diff.py --oracle` and the fuzz differential compare against.
 enum class Engine : uint8_t { dense, sparse };
 // D424 (sp6j): the fuzz differential picks the engine per input on its thread.
@@ -2131,12 +2131,12 @@ Engine borrow_engine() {
         return *forced;
     }
     static const Engine engine = [] {
-        return environment_value("CRUX_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
+        return environment_value("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
                                                                                    : Engine::sparse;
     }();
     return engine;
 }
-// Test hook (sp6b): CRUX_INTERNAL_BORROW_SPARSE_FAULT=1 makes the sparse engine raise E9000 on
+// Test hook (sp6b): AGNI_INTERNAL_BORROW_SPARSE_FAULT=1 makes the sparse engine raise E9000 on
 // every body whose analyse() returned without an error, so a harness test can show
 // `borrow_diff --oracle` sees a difference. A body analyse() rejected (any error, E0002 included)
 // keeps its own first error. The fault is raised before the cross-function E0210 destructor pass,
@@ -2178,7 +2178,7 @@ enum class Fault {
 };
 Fault sparse_fault() {
     static const Fault fault = [] {
-        const auto value = environment_value("CRUX_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
+        const auto value = environment_value("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
         return value == "1"             ? Fault::on
                : value == "replay"      ? Fault::replay
                : value == "replay_stop" ? Fault::replay_stop
@@ -9934,37 +9934,37 @@ class BorrowChecker {
             sparse_fault() != Fault::oracle && sparse_fault() != Fault::lost) {
             source.fail("E9000",
                         "internal error: forced sparse borrow-engine fault in '" + function.name +
-                            "' (CRUX_INTERNAL_BORROW_SPARSE_FAULT=" + fault_name(sparse_fault()) +
+                            "' (AGNI_INTERNAL_BORROW_SPARSE_FAULT=" + fault_name(sparse_fault()) +
                             ")",
                         function.span);
         }
     }
 
   private:
-    // Test hook (history.md#r4-foundations a3): CRUX_INTERNAL_LIVENESS_WORK=1 prints the liveness
+    // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1 prints the liveness
     // work per function on stderr, so a test can show it stays linear in the body.
     static bool liveness_work_report() {
-        static const bool on = environment_value("CRUX_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        static const bool on = environment_value("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
         return on;
     }
-    // Test hook (a5): CRUX_INTERNAL_CLOSE_CHECK=1 makes close() verify its no-loan shortcut
+    // Test hook (a5): AGNI_INTERNAL_CLOSE_CHECK=1 makes close() verify its no-loan shortcut
     // with the full E0204 scan, prune() its death-list walk with a scan of every holder, and
     // the sparse liveness its own invariants (consistency checks for tests; no verdict changes).
-    // Test hook (history.md#borrow-sparse sp5, D410): CRUX_INTERNAL_SPARSE_CROSSCHECK=1 runs the
+    // Test hook (history.md#borrow-sparse sp5, D410): AGNI_INTERNAL_SPARSE_CROSSCHECK=1 runs the
     // dense oracle pass beside a sparse body and the consistency hooks (static defs, index,
     // permits, region invariants), all off the meter (mismatch -> E9000). Test / A-B hook (sp6i,
-    // D422): CRUX_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
+    // D422): AGNI_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
     static bool share_disabled() {
-        static const bool off = environment_value("CRUX_INTERNAL_BORROW_SHARE").value_or("") == "0";
+        static const bool off = environment_value("AGNI_INTERNAL_BORROW_SHARE").value_or("") == "0";
         return off;
     }
     static bool sparse_crosscheck() {
         static const bool on =
-            environment_value("CRUX_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
         return on;
     }
     static bool close_check() {
-        static const bool on = environment_value("CRUX_INTERNAL_CLOSE_CHECK").value_or("") == "1";
+        static const bool on = environment_value("AGNI_INTERNAL_CLOSE_CHECK").value_or("") == "1";
         return on;
     }
     // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155), charged as it
@@ -10151,12 +10151,12 @@ struct Replay {
 // the dense engine (the D176 oracle), which skips the sparse engine's fixed per-body cost (phase
 // 2 re-run, region tables) that dominates small bodies. Dense work on a small body is bounded
 // by its size and the same per-body budget; a dense E0002 reruns the body sparse with a fresh
-// budget (D403-like, total <= 2 budgets). CRUX_INTERNAL_BORROW_SMALL=<bytes> sets the cutoff
+// budget (D403-like, total <= 2 budgets). AGNI_INTERNAL_BORROW_SMALL=<bytes> sets the cutoff
 // (0 = off: every body sparse, what the sparse-engine tests pin). Off while a sparse test hook
 // runs (CROSSCHECK, SPARSE_FAULT) or an engine is forced (DENSE=1, the fuzz override).
 uint64_t small_body_bytes() {
     static const uint64_t bytes = [] {
-        const auto value = environment_value("CRUX_INTERNAL_BORROW_SMALL");
+        const auto value = environment_value("AGNI_INTERNAL_BORROW_SMALL");
         if (!value || value->empty()) {
             return uint64_t{2048};
         }
@@ -10173,7 +10173,7 @@ uint64_t small_body_bytes() {
 }
 bool small_dense(const Function& function) {
     static const bool hooks =
-        environment_value("CRUX_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
+        environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
         sparse_fault() != Fault::off;
     const uint64_t small_limit = small_body_bytes();
     return !hooks && !engine_override() && borrow_engine() == Engine::sparse && small_limit > 0 &&
@@ -10304,7 +10304,7 @@ void check_body(Source& source, Function& function, Program& program, Replay& re
 } // namespace
 
 namespace {
-// Test hook (history.md#borrow-sparse sp1): CRUX_INTERNAL_BORROW_LOG=<dir> appends one JSON line
+// Test hook (history.md#borrow-sparse sp1): AGNI_INTERNAL_BORROW_LOG=<dir> appends one JSON line
 // per checked body to <dir>/<pid>.jsonl, so tests/borrow_diff.py can compare two compilers body by
 // body: BLAKE3 of the source text, function name + start byte, verdict, number of errors, the
 // first error (code, primary span, message, related notes), the body's work units and the engine
@@ -10314,7 +10314,7 @@ class BorrowLog {
   public:
     static BorrowLog* instance() {
         static BorrowLog* log = []() -> BorrowLog* {
-            const auto directory = environment_value("CRUX_INTERNAL_BORROW_LOG");
+            const auto directory = environment_value("AGNI_INTERNAL_BORROW_LOG");
             if (!directory || directory->empty()) {
                 return nullptr;
             }
@@ -11107,7 +11107,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     // spellings). Any escape (error limit Stop, internal error) rolls the units back and the
     // serial loop reruns them, so the outcome is always the serial one.
     static const bool liveness_report =
-        environment_value("CRUX_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        environment_value("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
     const progress::Scope stage(progress::Stage::borrow, order.size());
     const size_t workers = frontend_workers(order.size());
     const bool parallel = workers > 1 && !log && !borrow_facts_sink() && !engine_override() &&

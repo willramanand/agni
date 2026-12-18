@@ -156,7 +156,7 @@ std::string explain_text_formatted(const DiagnosticExplanation& explanation, boo
 
 int run_explain(int argc, char** argv) {
     // argv[0] = "explain"
-    const auto cli = invoked_brand_cli();
+    const auto cli = tool_name;
     const auto usage = [cli]() {
         std::cerr << "usage: " << cli << " explain CODE [--color=auto|always|never]   (for example "
                   << cli << " explain E0202)\n";

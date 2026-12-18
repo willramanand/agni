@@ -237,9 +237,6 @@ class Loader final {
                                   const std::string& pkg_id, bool is_std = false) {
             std::replace(logical.begin(), logical.end(), '.', '/');
             out.push_back({base / (logical + ".agni"), pkg_id, is_std});
-            if (!is_std) {
-                out.push_back({base / (logical + ".cx"), pkg_id, false});
-            }
         };
         if (!source_plan) {
             push_rel(root, name, package);
@@ -336,11 +333,11 @@ class Loader final {
     // weakly_canonical is itself (canonical is idempotent), the entry's identity is read once.
     void fetch(Fetched& fetched) const {
         const auto& path = fetched.candidate.path;
-        // Test hook (P2 b6): CRUX_INTERNAL_PREFETCH_FAULT=<file name> throws from this guess's
+        // Test hook (P2 b6): AGNI_INTERNAL_PREFETCH_FAULT=<file name> throws from this guess's
         // task, so test_prefetch_fault_refetches shows the walk asks the filesystem itself.
-        static const auto fault = environment_value("CRUX_INTERNAL_PREFETCH_FAULT");
+        static const auto fault = environment_value("AGNI_INTERNAL_PREFETCH_FAULT");
         if (fault && path.filename().string() == *fault) {
-            throw std::runtime_error("CRUX_INTERNAL_PREFETCH_FAULT");
+            throw std::runtime_error("AGNI_INTERNAL_PREFETCH_FAULT");
         }
         const StdSnapshot* direct_bundle = nullptr;
         fs::path direct_root;
@@ -539,7 +536,7 @@ class Loader final {
                 }
             }
         }
-        static const auto fault = environment_value("CRUX_INTERNAL_PREFETCH_FAULT");
+        static const auto fault = environment_value("AGNI_INTERNAL_PREFETCH_FAULT");
         std::set<fs::path> seen;
         std::set<fs::path> full_wanted;
         std::unordered_map<std::string, std::set<std::string>> symbol_wanted;
@@ -547,7 +544,7 @@ class Loader final {
         std::vector<Candidate> wave;
         const auto definitely_absent_by_dir = [&](const fs::path& candidate_path) -> bool {
             // Keep long/edge paths and fault-hooked filenames on the direct fs::status path so
-            // OS filename errors and CRUX_INTERNAL_PREFETCH_FAULT behave identically.
+            // OS filename errors and AGNI_INTERNAL_PREFETCH_FAULT behave identically.
             if (candidate_path.native().size() >= 240) {
                 return false;
             }
@@ -965,7 +962,7 @@ class Loader final {
             source.fail("E0891", "'" + written + "' is not a regular file (" + spelled + ")",
                         e.span);
         }
-        internal_race_hook("CRUX_INTERNAL_EMBED_RACE");
+        internal_race_hook("AGNI_INTERNAL_EMBED_RACE");
         // HX1.7 (L1346 / L1348, D-C331): the read re-checks the opened handle, so a link
         // swapped in after the checks above is refused, and so is a hard link.
         auto read = read_bounded_confined(path, embed_size_limit(), allowed);
@@ -1173,7 +1170,7 @@ class Loader final {
     }
     struct Request {
         std::string package_id, logical_name, key;
-        fs::path module_root, path, fallback_path, allowed_root;
+        fs::path module_root, path, allowed_root;
         bool package_entry = false;
         bool shipped_std = false;
     };
@@ -1198,8 +1195,7 @@ class Loader final {
             std::optional<bool> local_exists;
             const auto local_probe = [&] {
                 if (!local_exists) {
-                    local_exists = probe(unit, import, result.module_root / (local + ".agni")) ||
-                                   probe(unit, import, result.module_root / (local + ".cx"));
+                    local_exists = probe(unit, import, result.module_root / (local + ".agni"));
                 }
                 return *local_exists;
             };
@@ -1231,7 +1227,6 @@ class Loader final {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.path = result.module_root / (relative + ".agni");
-            result.fallback_path = result.module_root / (relative + ".cx");
         }
         result.allowed_root = result.package_entry
                                   ? source_plan->packages.at(result.package_id).root
@@ -1241,9 +1236,7 @@ class Loader final {
         // so it is E0116 instead of a silent override. Inside stdlib/ the two paths coincide.
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
             const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
-            if (!inside_std &&
-                (probe(unit, import, result.path) ||
-                 (!result.fallback_path.empty() && probe(unit, import, result.fallback_path)))) {
+            if (!inside_std && probe(unit, import, result.path)) {
                 unit.source->fail("E0116",
                                   "local module '" + import_spelling(import.path) +
                                       "' is under the reserved root 'std'; the shipped std cannot "
@@ -1257,7 +1250,6 @@ class Loader final {
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.module_root = result.allowed_root = std_root();
             result.path = result.module_root / (relative + ".agni");
-            result.fallback_path = result.module_root / (relative + ".cx");
             result.logical_name = name;
             result.key = "std#" + name;
             result.shipped_std = true;
@@ -1279,13 +1271,7 @@ class Loader final {
         return !error && within_root(path, std_root());
     }
     static const fs::path& std_root() {
-        static const fs::path root = [] {
-            std::error_code error;
-            const fs::path configured{CRUX_STDLIB_DIR};
-            auto canonical = fs::weakly_canonical(configured, error);
-            return error || !fs::is_directory(canonical, error) ? fs::path{} : canonical;
-        }();
-        return root;
+        return shipped_std_root();
     }
     // Logged is_regular_file / equivalent (they throw on failure, like the unlogged calls did).
     // An open editor document counts as a regular file even before it is saved.
@@ -1347,8 +1333,8 @@ class Loader final {
         }
         return error ? std::nullopt : std::optional{stamp};
     }
-    // SO.1 (D-B3): on a case-insensitive filesystem (Windows, macOS default) `std/time/Duration.cx`
-    // exists when `std/time/duration.cx` does, so the symbol import `std::time::Duration` would
+    // SO.1 (D-B3): on case-insensitive systems (Windows, macOS by default) `std/time/Duration.agni`
+    // exists when `std/time/duration.agni` does, so the symbol import `std::time::Duration` would
     // pick the leaf module file. A module file counts only when its name matches exactly.
     // PF1.d (P-010): every OS runs the check; Linux mounts can fold case too (WSL DrvFs `/mnt/c`,
     // ext4 casefold, FAT / exFAT, SMB). It runs only after a probe hit, so misses cost nothing.
@@ -1395,19 +1381,9 @@ class Loader final {
         }
         return found;
     }
-    bool available(Unit& unit, const Import& import, Request& requested) {
-        if (names.contains(requested.key)) {
-            return true;
-        }
-        if (!requested.path.empty() && probe(unit, import, requested.path)) {
-            return true;
-        }
-        if (!requested.fallback_path.empty() && probe(unit, import, requested.fallback_path)) {
-            requested.path = std::move(requested.fallback_path);
-            requested.fallback_path.clear();
-            return true;
-        }
-        return false;
+    bool available(Unit& unit, const Import& import, const Request& requested) {
+        return names.contains(requested.key) ||
+               (!requested.path.empty() && probe(unit, import, requested.path));
     }
     // Loader::load's file part (shared with the Crux load walk's host, D-P3.60): `path` must
     // be a regular file whose canonical form (written back to `path`) lies within
@@ -1587,14 +1563,8 @@ class Loader final {
         }
         std::error_code error;
         size_t dependency = 0;
-        Opened opened = open_unit(path, requested.allowed_root, requested.shipped_std,
-                                  requested.package_id, dependency, error);
-        if (opened == Opened::Missing && !requested.fallback_path.empty()) {
-            path = requested.fallback_path;
-            error.clear();
-            opened = open_unit(path, requested.allowed_root, requested.shipped_std,
-                               requested.package_id, dependency, error);
-        }
+        const auto opened = open_unit(path, requested.allowed_root, requested.shipped_std,
+                                      requested.package_id, dependency, error);
         switch (opened) {
         case Opened::Ok:
             break;
@@ -1784,7 +1754,6 @@ class Loader final {
             if (auto found = owner.dependencies.find(alias); found != owner.dependencies.end()) {
                 std::error_code ec;
                 if (probe_path(result.module_root / (local + ".agni"), ec) || ec ||
-                    probe_path(result.module_root / (local + ".cx"), ec) || ec ||
                     names.contains(pkg_id + '.' + name)) {
                     return false;
                 }
@@ -1806,7 +1775,6 @@ class Loader final {
             auto relative = result.logical_name;
             std::replace(relative.begin(), relative.end(), '.', '/');
             result.path = result.module_root / (relative + ".agni");
-            result.fallback_path = result.module_root / (relative + ".cx");
         }
         result.allowed_root = result.package_entry
                                   ? source_plan->packages.at(result.package_id).root
@@ -1814,9 +1782,7 @@ class Loader final {
         if (!result.package_entry && (name == "std" || name.starts_with("std."))) {
             const bool inside_std = !std_root().empty() && within_root(result.path, std_root());
             std::error_code ec;
-            if (!inside_std &&
-                (probe_path(result.path, ec) || ec ||
-                 (!result.fallback_path.empty() && (probe_path(result.fallback_path, ec) || ec)))) {
+            if (!inside_std && (probe_path(result.path, ec) || ec)) {
                 return false;
             }
             if (!std_root().empty()) {
@@ -1824,7 +1790,6 @@ class Loader final {
                 std::replace(relative.begin(), relative.end(), '.', '/');
                 result.module_root = result.allowed_root = std_root();
                 result.path = result.module_root / (relative + ".agni");
-                result.fallback_path = result.module_root / (relative + ".cx");
                 result.logical_name = name;
                 result.key = "std#" + name;
                 result.shipped_std = true;
@@ -2557,8 +2522,6 @@ class Loader final {
             std::replace(relative.begin(), relative.end(), '.', '/');
             if (const auto* text = overlay(std_root() / (relative + ".agni"))) {
                 program.std_overlays.emplace(module, *text);
-            } else if (const auto* cx_text = overlay(std_root() / (relative + ".cx"))) {
-                program.std_overlays.emplace(module, *cx_text);
             }
         }
     }
@@ -2670,7 +2633,11 @@ Program load_program_partial(Source& entry, Module module, const fs::path& root,
 }
 
 std::string shipped_std_text(std::string_view relative) {
-    const auto read = read_bounded(fs::path(CRUX_STDLIB_DIR) / fs::path(relative), 1U << 20U);
+    const auto& root = shipped_std_root();
+    if (root.empty()) {
+        return {};
+    }
+    const auto read = read_bounded(root / fs::path(relative), 1U << 20U);
     return read.status == BoundedRead::Ok ? read.text : std::string{};
 }
 
@@ -2876,7 +2843,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
             record_from_annotations(unit_idx, gl->annotations);
         }
     }
-    if (const auto fixture = environment_value("CRUX_INTERNAL_VENDOR_LINKS");
+    if (const auto fixture = environment_value("AGNI_INTERNAL_VENDOR_LINKS");
         fixture && !fixture->empty()) {
         for (const auto& unit : program.units) {
             append_fixture_vendor_links(*fixture, unit->module.name, out.vendor_needed);

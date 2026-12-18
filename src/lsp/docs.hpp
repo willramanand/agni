@@ -1,7 +1,7 @@
 #pragma once
 // `///` documentation above a declaration, shared by completion, hover and signatureHelp. The
 // block is found by a live line scan of the (possibly unsaved) text and formatted through
-// src/doc/ (D310: body + tag sections, the same parse as `cruxc doc`).
+// src/doc/ (D310: body + tag sections, the same parse as `agni doc`).
 #include "bounds.hpp"
 #include "doc/doc_comment.hpp"
 

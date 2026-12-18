@@ -1,13 +1,13 @@
 """Root recheck equivalence (history.md#editor-tooling-r3 R3c.2, D241-D244).
 
-Seeded edit sequences against a real `crux lsp --stdio`: scripts/gen_project.py projects (its edit
+Seeded edit sequences against a real `agni lsp --stdio`: scripts/gen_project.py projects (its edit
 ops plus random in-body edits of the mid-DAG module) and a result-shape fixture (aliases and
 `Result` spellings shared with an import, D242). After every edit the document's analysis
-(`crux/dumpAnalysis`) must equal a fresh full analysis of the same text, and an edit that changes
+(`agni/dumpAnalysis`) must equal a fresh full analysis of the same text, and an edit that changes
 neither the document's imports nor an imported module must be a root recheck: one unit checked
-(`crux/stats` units_rechecked + 1).
+(`agni/stats` units_rechecked + 1).
 
-Usage: test_lsp_incremental.py <crux> <work dir> [--sequences N] [--seed N]
+Usage: test_lsp_incremental.py <agni> <work dir> [--sequences N] [--seed N]
 """
 import argparse
 import json
@@ -152,24 +152,24 @@ def uri(path):
     return lsp_bench.uri(path)
 
 
-def start_server(crux, root, env=None):
-    server = lsp_bench.Server(crux, root, env)
+def start_server(agni, root, env=None):
+    server = lsp_bench.Server(agni, root, env)
     server.request("initialize", {"processId": None, "rootUri": uri(root), "capabilities": {},
-                                  "initializationOptions": {"crux": {"testing": True}}})
+                                  "initializationOptions": {"agni": {"testing": True}}})
     server.notify("initialized", {})
     return server
 
 
 class Session:
-    """The server under test plus, unless `oracle` is False, a second `crux lsp` with the same
+    """The server under test plus, unless `oracle` is False, a second `agni lsp` with the same
     documents open whose full analyses are the reference. A full analysis on the server under
     test would reset its per-thread type table and its spend, so the rechecks compared would
     always start from a fresh table; with the oracle apart they run back to back over a live one
     (the common case while typing)."""
 
-    def __init__(self, crux, root, oracle=True, env=None):
-        self.server = start_server(crux, root, env)  # `env` only for the server under test
-        self.oracle = start_server(crux, root) if oracle else None
+    def __init__(self, agni, root, oracle=True, env=None):
+        self.server = start_server(agni, root, env)  # `env` only for the server under test
+        self.oracle = start_server(agni, root) if oracle else None
         self.versions = {}
         self.last_generation = {}
         self.rechecks_before = {}
@@ -183,7 +183,7 @@ class Session:
         self.versions[path] = 1
         self.last_generation[path] = 0
         self._both("textDocument/didOpen", {"textDocument": {
-            "uri": uri(path), "languageId": "crux", "version": 1, "text": text}})
+            "uri": uri(path), "languageId": "agni", "version": 1, "text": text}})
 
     def change(self, path, text):
         # The worker can finish a background analysis as soon as it sees didChange.
@@ -203,10 +203,10 @@ class Session:
 
     def dump(self, path, full=False):
         server = self.oracle if full else self.server
-        return server.request("crux/dumpAnalysis", {"textDocument": {"uri": uri(path)}, "full": full})
+        return server.request("agni/dumpAnalysis", {"textDocument": {"uri": uri(path)}, "full": full})
 
     def stats(self):
-        return self.server.request("crux/stats", {})
+        return self.server.request("agni/stats", {})
 
     def stop(self):
         self.server.stop()
@@ -271,32 +271,32 @@ class Checker:
 
 
 # ----- generated projects -----
-def write_project(seed, out, crux):
+def write_project(seed, out, agni):
     if out.exists():
         shutil.rmtree(out)
     files, _ = gen_project.generate(seed, "10k", lines=900, modules=7, packages=2)
     for name, data in files.items():
-        if name.startswith("crux/"):
+        if name.startswith("agni/"):
             target = out / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-    for manifest in sorted((out / "crux").glob("*/crux.toml")):
-        subprocess.run([str(crux), "fetch"], cwd=manifest.parent, check=True, stdout=subprocess.DEVNULL,
+    for manifest in sorted((out / "agni").glob("*/agni.toml")):
+        subprocess.run([str(agni), "fetch"], cwd=manifest.parent, check=True, stdout=subprocess.DEVNULL,
                        timeout=TIMEOUT_S)
     texts, imports = {}, {}
-    for path in sorted((out / "crux").glob("*/src/*.cx")):
+    for path in sorted((out / "agni").glob("*/src/*.agni")):
         text = path.read_text(encoding="utf-8")
         texts[path] = text
         if path.stem.startswith("unit"):
             imports[path.stem] = re.findall(r"^import (?:\w+::)?(unit\d+);", text, flags=re.M)
     active_name = lsp_bench.mid_dag_module(imports)
     active = next(path for path in texts if path.stem == active_name)
-    return out / "crux", active, texts
+    return out / "agni", active, texts
 
 
 def op_files(seed, op, salt):
     files, _ = gen_project.generate(seed, "10k", lines=900, modules=7, packages=2, edit=op, salt=salt)
-    return {name: data.decode() for name, data in files.items() if name.startswith("crux/") and name.endswith(".cx")}
+    return {name: data.decode() for name, data in files.items() if name.startswith("agni/") and name.endswith(".agni")}
 
 
 def import_lines(text):
@@ -365,11 +365,11 @@ def random_body_edit(rng, text, serial):
     return kind, text + tail
 
 
-def run_generated(crux, work, seed, sequences, rng, checker):
-    root, active, texts = write_project(seed, work / f"gen-{seed}", crux)
+def run_generated(agni, work, seed, sequences, rng, checker):
+    root, active, texts = write_project(seed, work / f"gen-{seed}", agni)
     original = texts[active]
-    active_name = "crux/" + active.relative_to(root).as_posix()
-    session = Session(crux, root)
+    active_name = "agni/" + active.relative_to(root).as_posix()
+    session = Session(agni, root)
     try:
         session.open(active, original)
         checker.check(session, active, f"gen seed {seed} open", root_only=False)
@@ -425,7 +425,7 @@ def run_generated(crux, work, seed, sequences, rng, checker):
 
 
 # ----- result-shape fixture -----
-def run_shapes(crux, work, sequences, rng, checker):
+def run_shapes(agni, work, sequences, rng, checker):
     root = work / "shapes"
     if root.exists():
         shutil.rmtree(root)
@@ -433,7 +433,7 @@ def run_shapes(crux, work, sequences, rng, checker):
     (root / "lib.agni").write_text(LIB, encoding="utf-8")
     main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
-    session = Session(crux, root)
+    session = Session(agni, root)
     try:
         session.open(main, MAIN)
         checker.check(session, main, "shapes open", root_only=False)
@@ -590,7 +590,7 @@ def wait_hold(session, started):
     return True
 
 
-def run_cancelled(crux, work, poll, checker):
+def run_cancelled(agni, work, poll, checker):
     """D241: a recheck cancelled by a newer edit after the new root was installed (the hold sits
     at the `poll`th cancellation poll of its checking) leaves its base reusable: forget_root_checking
     runs again first. The newer edit must still be a root recheck and equal a full analysis, and so
@@ -601,7 +601,7 @@ def run_cancelled(crux, work, poll, checker):
     root.mkdir(parents=True)
     (root / "lib.agni").write_text(LIB, encoding="utf-8")
     main = root / "main.agni"
-    session = Session(crux, root, env={"CRUX_INTERNAL_ANALYSIS_STALL": f"main.agni:{CANCEL_HOLD_MS}:{poll}"})
+    session = Session(agni, root, env={"AGNI_INTERNAL_ANALYSIS_STALL": f"main.agni:{CANCEL_HOLD_MS}:{poll}"})
     failures_before = checker.failures
     label = f"cancelled recheck at poll {poll}"
     try:
@@ -668,7 +668,7 @@ def same_size_rewrite(path, old, new):
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
 
-def run_refusals(crux, work, checker):
+def run_refusals(agni, work, checker):
     """Each D241 refusal rule, one edit at a time against the oracle: the edit must run full, with
     the rule's reason, and equal a full analysis (which shows what the recheck would have missed)."""
     failures_before = checker.failures
@@ -680,7 +680,7 @@ def run_refusals(crux, work, checker):
     lib.write_text(LIB, encoding="utf-8")
     main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
-    session = Session(crux, root)
+    session = Session(agni, root)
     edit = [0]
 
     def touch(text=MAIN):
@@ -700,11 +700,11 @@ def run_refusals(crux, work, checker):
             touch()
             expect_recheck(session, checker, main, f"refusals after alias clash {declaration!r}")
         # Another target profile: every document restales; the next edit must not reuse the base.
-        session._both("workspace/didChangeConfiguration", {"settings": {"crux": {"target": "linux-x64"}}})
+        session._both("workspace/didChangeConfiguration", {"settings": {"agni": {"target": "linux-x64"}}})
         session.dump(main)
         touch()
         expect_recheck(session, checker, main, "refusals after target change")
-        session._both("workspace/didChangeConfiguration", {"settings": {"crux": {"target": "macos-arm64"}}})
+        session._both("workspace/didChangeConfiguration", {"settings": {"agni": {"target": "macos-arm64"}}})
         touch()
         expect_fallback(session, checker, main, "refusals target changed before the edit", ("target",))
         # An import rewritten in place, same size, write time kept (the stamp cannot see it): a
@@ -729,12 +729,12 @@ def run_refusals(crux, work, checker):
     if root.exists():
         shutil.rmtree(root)
     (root / "src").mkdir(parents=True)
-    manifest = root / "crux.toml"
+    manifest = root / "agni.toml"
     manifest.write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
     (root / "src" / "lib.agni").write_text(LIB, encoding="utf-8")
     main = root / "src" / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
-    session = Session(crux, root)
+    session = Session(agni, root)
     try:
         session.open(main, MAIN)
         checker.check(session, main, "refusals project open", root_only=False)
@@ -771,7 +771,7 @@ def bounded_text(literal):
     return "\n".join(lines) + "\n"
 
 
-def run_bounded(crux, work):
+def run_bounded(agni, work):
     """Rechecks one after another, with no full analysis between (the live table, spend carried over):
     the interning table must not grow with the edit count. A server that kept every recheck's
     composites grew ~600 KB per edit on this fixture (a full check is what used to free them)."""
@@ -781,7 +781,7 @@ def run_bounded(crux, work):
     root.mkdir(parents=True)
     (root / "lib.agni").write_text(LIB, encoding="utf-8")
     main = root / "main.agni"
-    session = Session(crux, root, oracle=False)
+    session = Session(agni, root, oracle=False)
     failures = []
     try:
         session.open(main, bounded_text(0))
@@ -821,7 +821,7 @@ def run_bounded(crux, work):
     return not failures
 
 
-def run_version_generation_isolation(crux, work, checker):
+def run_version_generation_isolation(agni, work, checker):
     """L6.4: rapid superseded edits and same-version target invalidations must advance
     document generation cleanly and never report stale-version snapshots or corrupted counters."""
     root = work / "generation-isolation"
@@ -832,7 +832,7 @@ def run_version_generation_isolation(crux, work, checker):
     main = root / "main.agni"
     main.write_text(MAIN, encoding="utf-8")
     gate = root / "gate.agni"
-    session = Session(crux, root, env={"CRUX_INTERNAL_ANALYSIS_STALL": f"{gate.name}:{CANCEL_HOLD_MS}:1"})
+    session = Session(agni, root, env={"AGNI_INTERNAL_ANALYSIS_STALL": f"{gate.name}:{CANCEL_HOLD_MS}:1"})
     failures_before = checker.failures
     try:
         # Use an explicit target pair so neither assertion depends on the host.
@@ -897,20 +897,20 @@ def run_version_generation_isolation(crux, work, checker):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("crux")
+    parser.add_argument("agni")
     parser.add_argument("work")
     parser.add_argument("--sequences", type=int, default=300)
     parser.add_argument("--seed", type=int, default=241)
     parser.add_argument("--cancelled-only", action="store_true", help="only the cancelled-recheck runs")
     parser.add_argument("--refusals-only", action="store_true", help="only the refusal-rule runs")
     args = parser.parse_args(argv)
-    crux = Path(args.crux).resolve()
+    agni = Path(args.agni).resolve()
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     checker = Checker()
     bounded = True
-    run_refusals(crux, work, checker)
+    run_refusals(agni, work, checker)
     if args.refusals_only:
         print(f"{checker.edits} edits, {checker.failures} failures")
         return 1 if checker.failures else 0
@@ -920,12 +920,12 @@ def main(argv=None):
         per_project = (args.sequences - shapes) // len(projects)
         for index, seed in enumerate(projects):
             count = per_project + (1 if index < (args.sequences - shapes) % len(projects) else 0)
-            run_generated(crux, work, seed, count, rng, checker)
-        run_shapes(crux, work, shapes, rng, checker)
-        bounded = run_bounded(crux, work)
+            run_generated(agni, work, seed, count, rng, checker)
+        run_shapes(agni, work, shapes, rng, checker)
+        bounded = run_bounded(agni, work)
     for poll in CANCEL_POLLS:
-        run_cancelled(crux, work, poll, checker)
-    run_version_generation_isolation(crux, work, checker)
+        run_cancelled(agni, work, poll, checker)
+    run_version_generation_isolation(agni, work, checker)
     print(f"{checker.edits} edits, {checker.rechecks} root rechecks, fallbacks {checker.fallbacks}, "
           f"{checker.failures} failures")
     if checker.failures or not bounded:

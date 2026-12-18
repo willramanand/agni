@@ -55,8 +55,8 @@ std::string rjust_number(size_t n, size_t width) {
 
 struct LineView {
     std::string expanded;
-    // visual_col[byte_col_0_based] = 0-based visual column in `expanded`.
-    // Size = raw_line.size() + 1.
+    // Source::position counts Unicode scalars. Map each scalar boundary to its
+    // column after expanding tabs, including the boundary after the final scalar.
     std::vector<size_t> visual_col;
 };
 
@@ -96,6 +96,10 @@ LineView expand_line_tabs(std::string_view raw) {
     out.visual_col.reserve(raw.size() + 1);
     size_t col = 0;
     for (char c : raw) {
+        if ((static_cast<unsigned char>(c) & 0xc0) == 0x80) {
+            out.expanded.push_back(c);
+            continue;
+        }
         out.visual_col.push_back(col);
         if (c == '\t') {
             out.expanded.append(4, ' ');
@@ -143,18 +147,18 @@ struct VisualSpan {
 };
 
 VisualSpan compute_visual_span(const LineView& lv, const Location& loc) {
-    const size_t max_byte_col = lv.visual_col.empty() ? 0 : lv.visual_col.size() - 1;
+    const size_t max_scalar_col = lv.visual_col.empty() ? 0 : lv.visual_col.size() - 1;
     const size_t raw_start = loc.start.second > 0 ? loc.start.second - 1 : 0;
-    const size_t clamped_start = std::min(raw_start, max_byte_col);
+    const size_t clamped_start = std::min(raw_start, max_scalar_col);
     const size_t start_vis = lv.visual_col.empty() ? 0 : lv.visual_col[clamped_start];
 
     size_t raw_end = raw_start + 1;
     if (loc.end.first == loc.start.first && loc.end.second > loc.start.second) {
         raw_end = loc.end.second - 1;
     } else if (loc.end.first > loc.start.first) {
-        raw_end = std::max(raw_start + 1, max_byte_col);
+        raw_end = std::max(raw_start + 1, max_scalar_col);
     }
-    const size_t clamped_end = std::min(raw_end, max_byte_col);
+    const size_t clamped_end = std::min(raw_end, max_scalar_col);
     const size_t end_vis = lv.visual_col.empty() ? 0 : lv.visual_col[clamped_end];
     const size_t len = end_vis > start_vis ? (end_vis - start_vis) : 1;
     return {start_vis, len};
@@ -299,7 +303,8 @@ AnsiPalette ansi_palette(bool color) {
 
 void render_diagnostics_human(const Source& primary_source,
                               const std::vector<std::pair<const Diagnostic*, const char*>>& all,
-                              std::ostream& err, bool color, DiagnosticStyle style) {
+                              std::ostream& err, bool color, DiagnosticStyle style,
+                              bool deny_warnings) {
     const auto p = ansi_palette(color);
     if (style != DiagnosticStyle::Rich) {
         const bool plain = style == DiagnosticStyle::Plain;
@@ -345,9 +350,14 @@ void render_diagnostics_human(const Source& primary_source,
 
         if (!location.file.empty()) {
             err << pad << p.blue_bold << "-->" << p.reset << ' ' << location.file << ':' << line
-                << ':' << col << '\n';
+                << ':' << col;
+            if (location.end.first > line) {
+                err << ".." << location.end.first << ':' << location.end.second;
+            }
+            err << '\n';
         }
 
+        bool primary_visible = false;
         const bool has_primary_span =
             d->span.start != 0 || d->span.end != 0 || d->location.has_value();
         if (has_primary_span && line >= 1) {
@@ -361,6 +371,7 @@ void render_diagnostics_human(const Source& primary_source,
                     err << pad << ' ' << p.blue_bold << '|' << p.reset << ' '
                         << std::string(vs.start_col, ' ') << sev_color
                         << std::string(vs.length, '^') << p.reset << '\n';
+                    primary_visible = true;
                 }
             }
         }
@@ -382,12 +393,17 @@ void render_diagnostics_human(const Source& primary_source,
                 }
                 const auto lv = expand_line_tabs(*rel_raw);
                 const auto vs = compute_visual_span(lv, related);
-                err << p.blue_bold << rjust_number(rel_line, gutter_width) << " |" << p.reset << ' '
-                    << lv.expanded << '\n';
+                // Stack every related marker directly below a shared source line.
+                if (!primary_visible || rel_line != line || related.file != location.file) {
+                    primary_visible = false;
+                    err << p.blue_bold << rjust_number(rel_line, gutter_width) << " |" << p.reset
+                        << ' ' << lv.expanded << '\n';
+                }
                 err << pad << ' ' << p.blue_bold << '|' << p.reset << ' '
                     << std::string(vs.start_col, ' ') << p.blue_bold << std::string(vs.length, '-')
                     << ' ' << user_text(rel_msg) << p.reset << '\n';
             } else {
+                primary_visible = false;
                 err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.bold
                     << "note:" << p.reset << ' ';
                 if (!related.file.empty()) {
@@ -425,14 +441,18 @@ void render_diagnostics_human(const Source& primary_source,
                     << " emitted";
             }
             err << p.reset << '\n';
-            if (explain_diagnostic(primary_source.diagnostics[0].code)) {
-                err << p.cyan_bold << "For more information about this error, try `"
-                    << invoked_brand_cli() << " explain " << primary_source.diagnostics[0].code
-                    << "`." << p.reset << '\n';
-            }
         } else if (warning_count > 0) {
             err << p.yellow_bold << "warning" << p.reset << p.bold << ": " << warning_count
                 << (warning_count == 1 ? " warning" : " warnings") << " emitted" << p.reset << '\n';
+            if (deny_warnings) {
+                err << p.red_bold << "error:" << p.reset
+                    << " check failed because --deny-warnings is enabled\n";
+            }
+        }
+        const auto& first = *all.front().first;
+        if (explain_diagnostic(first.code)) {
+            err << p.cyan_bold << "help:" << p.reset << " Run `" << tool_name
+                << " explain " << first.code << "` for details.\n";
         }
     }
 }

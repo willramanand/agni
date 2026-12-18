@@ -176,7 +176,7 @@ bool reachability_enabled(const ReachabilityOptions& opts) {
     if (opts.disabled) {
         return false;
     }
-    const auto raw = environment_value("CRUX_INTERNAL_REACHABILITY");
+    const auto raw = environment_value("AGNI_INTERNAL_REACHABILITY");
     return !raw || *raw != "off";
 }
 

@@ -105,7 +105,7 @@ def links():
 def deep_hashes(project, edit):
     subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "gen_project.py"), "--size", "10k", "--seed", "1",
                     "--out", str(project), "--edit", edit], check=True, capture_output=True, timeout=600)
-    code, out = run("deep", project / "crux" / "app" / "src" / "main.cx")
+    code, out = run("deep", project / "agni" / "app" / "src" / "main.agni")
     check(code == 0, f"deep ({edit}): {out.strip()[-500:]}")
     hashes, imports = {}, {}
     for line in out.splitlines():
@@ -169,7 +169,7 @@ def main():
             code, out = run(mode, argument)
             print(out.strip())
             check(code == 0, f"{mode} failed")
-        # Dynamic non-starving jobserver: holder holds all 3 slots (CRUX_MAX_GLOBAL_JOBS=3) until
+        # Dynamic non-starving jobserver: holder holds all 3 slots (AGNI_MAX_GLOBAL_JOBS=3) until
         # stdin closes. While slots are held, jobserver-dynamic must make forward progress on 1
         # thread; once holder exits and `release` is signaled, remaining tasks must scale up.
         import time
@@ -178,8 +178,8 @@ def main():
         shutil.rmtree(dyn_dir, ignore_errors=True)
         shutil.rmtree(sig_dir, ignore_errors=True)
         env_dyn = os.environ.copy()
-        env_dyn["CRUX_INTERNAL_JOBSERVER_DIR"] = str(dyn_dir)
-        env_dyn["CRUX_MAX_GLOBAL_JOBS"] = "3"
+        env_dyn["AGNI_INTERNAL_JOBSERVER_DIR"] = str(dyn_dir)
+        env_dyn["AGNI_MAX_GLOBAL_JOBS"] = "3"
         holder = subprocess.Popen(
             [str(TOOL), "jobserver-hold", str(dyn_dir)],
             stdin=subprocess.PIPE,

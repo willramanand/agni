@@ -1,4 +1,4 @@
-# Public capabilities for both binaries. Run scripts/gen_features.py after edits.
+# Public capabilities for agni. Run scripts/gen_features.py after edits.
 # Each key and each ID in also gets a distinct record with the same scope and evidence.
 # The first ID names the shared entry in coverage. A module name selects the corresponding
 # checked manual example. Other witnesses are source files or named CLI probes in test_features.py.
@@ -9,8 +9,10 @@
 schema_version = "2.0"
 reserved_diagnostics = ["E0922"]
 
-[compiler]
-commands = ["check", "doc", "build", "run", "capabilities"]
+[cli]
+commands = ["new", "add", "fetch", "check", "lint", "fix", "build", "run", "test", "bench",
+    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "bind-c", "update",
+    "login", "logout", "publish", "yank", "owner", "upgrade", "daemon", "capabilities", "help", "ui"]
 # These lists describe the supplied historical fixtures. They do not define feature support.
 supported_seed_cases = ["scalar_arithmetic", "constant_overflow", "runtime_overflow", "contextual_struct_literal",
     "missing_field", "null_requires_optional", "optional_default", "exclusive_borrow",
@@ -32,14 +34,9 @@ supported_syntax_seed_cases = ["inline_hint_preserves_overflow_checks", "ordinar
     "conformance_list_module_method", "legacy_impl_block_rejected",
     "interface_call_preserves_explicit_transfer", "declared_interface_dynamic_borrow"]
 supported_c_interop_seed_cases = []
-
-[project]
-commands = ["new", "migrate", "add", "fetch", "check", "fix", "build", "run", "test", "bench",
-    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "bind-c", "update",
-    "daemon", "capabilities"]
 sources = { path = "supported", git = "supported", registry = "unsupported" }
 
-[project.language_server]
+[cli.language_server]
 transport = "stdio"
 code_generation = false
 features = ["diagnostics", "document_symbols", "hover", "definition", "type_definition",

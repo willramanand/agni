@@ -161,7 +161,7 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string& error
         error = "unsupported schema_version ";
         error += std::to_string(*version);
         error += " (this ";
-        error += invoked_brand_cli();
+        error += tool_name;
         error += " reads 1)";
         return std::nullopt;
     }

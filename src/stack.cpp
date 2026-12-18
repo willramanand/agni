@@ -62,14 +62,14 @@ thread_local size_t stack_budget = calling_thread_stack();
 size_t frontend_stack() {
     static const size_t size =
         std::max(smallest_frontend_stack,
-                 internal_lowered_limit("CRUX_INTERNAL_STACK_SIZE", frontend_stack_size));
+                 internal_lowered_limit("AGNI_INTERNAL_STACK_SIZE", frontend_stack_size));
     return size;
 }
 
-// Test-only fault injection: CRUX_INTERNAL_STACK_THREAD=fail (exact value) makes starting the
+// Test-only fault injection: AGNI_INTERNAL_STACK_THREAD=fail (exact value) makes starting the
 // worker/frontend thread fail, to exercise the calling-thread fallback.
 bool thread_start_fault() {
-    const auto value = environment_value("CRUX_INTERNAL_STACK_THREAD");
+    const auto value = environment_value("AGNI_INTERNAL_STACK_THREAD");
     return value && *value == "fail";
 }
 

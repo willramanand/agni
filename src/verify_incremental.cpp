@@ -212,8 +212,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     // The children must not verify again (nor take this process's kill switch: the first one
     // is the incremental build under test).
     set_variable("AGNI_VERIFY_INCREMENTAL", "");
-    set_variable("CRUX_VERIFY_INCREMENTAL", "");
-    const std::string brand(invoked_brand_compiler());
+    const std::string brand(tool_name);
     for (const char* refused : {"--emit-obj", "--emit-llvm", "--no-incremental"}) {
         if (has_argument(arguments, refused)) {
             std::fprintf(stderr, "%s: error: --verify-incremental does not combine with %s\n",
@@ -223,8 +222,8 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     }
     if (switched_on("NO_INCREMENTAL")) {
         std::fprintf(stderr,
-                     "%s: error: --verify-incremental with AGNI_NO_INCREMENTAL / "
-                     "CRUX_NO_INCREMENTAL set compares two clean builds; unset it\n",
+                     "%s: error: --verify-incremental with AGNI_NO_INCREMENTAL "
+                     "set compares two clean builds; unset it\n",
                      brand.c_str());
         return 1;
     }
@@ -237,20 +236,20 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     incremental.insert(incremental.end(), arguments.begin(), arguments.end());
     // Phase 3A: disable global stdlib cache and stat-index under --verify-incremental by default
     // so verification validates full fresh hashing and compilation cleanly. Setting
-    // `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1` keeps both fast caches enabled on the incremental
+    // `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` keeps both fast caches enabled on the incremental
     // leg while still comparing byte-for-byte against the pure clean shadow build.
-    const bool keep_fast_caches = environment_value("CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES") ==
+    const bool keep_fast_caches = environment_value("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES") ==
                                   std::optional<std::string>("1");
-    set_variable("CRUX_INTERNAL_VERIFY_INCREMENTAL", keep_fast_caches ? "" : "1");
-    set_variable("CRUX_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
-    set_variable("CRUX_INTERNAL_BUILD_RECORD", incremental_record.string());
+    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", keep_fast_caches ? "" : "1");
+    set_variable("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
+    set_variable("AGNI_INTERNAL_BUILD_RECORD", incremental_record.string());
     // A Windows debug executable cannot be compared (D-P2.57): skip the input-manifest no-op
     // (the driver's "checked to a miss" hint), so the CGU objects are compared instead.
     if (windows_debug_build(arguments)) {
-        set_variable("CRUX_INTERNAL_NOOP_CHECKED", "miss");
+        set_variable("AGNI_INTERNAL_NOOP_CHECKED", "miss");
     }
     const int incremental_code = process(incremental);
-    set_variable("CRUX_INTERNAL_NOOP_CHECKED", "");
+    set_variable("AGNI_INTERNAL_NOOP_CHECKED", "");
     const auto incremental_built = read_record(incremental_record);
 
     // The shadow: a clean-equivalent build of the same request into the temp directory, at the
@@ -261,11 +260,11 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                  {"--no-incremental", "--cache-root", (dir / "clean" / "cache").string(), "-o",
                   (dir / "clean" / name).string(), "--timings",
                   (dir / "clean" / "timings.json").string()});
-    set_variable("CRUX_INTERNAL_VERIFY_INCREMENTAL", "1");
-    set_variable("CRUX_INTERNAL_BUILD_RECORD", clean_record.string());
+    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "1");
+    set_variable("AGNI_INTERNAL_BUILD_RECORD", clean_record.string());
     const auto shadow = capture_process(clean);
-    set_variable("CRUX_INTERNAL_BUILD_RECORD", "");
-    set_variable("CRUX_INTERNAL_VERIFY_INCREMENTAL", "");
+    set_variable("AGNI_INTERNAL_BUILD_RECORD", "");
+    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
     write_file(dir / "clean" / "output.txt", shadow.out + shadow.err);
     const auto clean_built = read_record(clean_record);
 

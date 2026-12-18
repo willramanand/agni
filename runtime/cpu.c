@@ -5,7 +5,7 @@
 // later check is one atomic load of the word in the caller (lowering/expressions.cpp).
 //
 // Bit i = crux_cpu_feature_names[i], the order of src/target.cpp runtime_feature_bit.
-// `CRUX_CPU_FEATURES=-avx2,-fma` (hosted, read once at the first detection) removes features
+// `AGNI_CPU_FEATURES=-avx2,-fma` (hosted, read once at the first detection) removes features
 // for dispatch tests; it can never add one.
 
 #define CRUX_CPU_FILLED (UINT64_C(1) << 63)
@@ -321,18 +321,18 @@ static const uint8_t crux_cpu_requires[][2] = {{CRUX_NEON, CRUX_FP},      {CRUX_
 #endif
 
 #ifdef CRUX_CPU_DETECTS
-// D-H7.6: `-name` entries of CRUX_CPU_FEATURES clear their bit; anything else is ignored.
+// D-H7.6: `-name` entries of AGNI_CPU_FEATURES clear their bit; anything else is ignored.
 // Then every feature missing a prerequisite is cleared (to a fixed point).
 static uint64_t crux_cpu_override(uint64_t word) {
     char text[1024];
     const char* env = NULL;
 #ifdef _WIN32
-    const DWORD n = GetEnvironmentVariableA("CRUX_CPU_FEATURES", text, sizeof text);
+    const DWORD n = GetEnvironmentVariableA("AGNI_CPU_FEATURES", text, sizeof text);
     if (n > 0 && n < sizeof text) {
         env = text;
     }
 #else
-    env = getenv("CRUX_CPU_FEATURES");
+    env = getenv("AGNI_CPU_FEATURES");
     (void)text;
 #endif
     while (env && *env) {

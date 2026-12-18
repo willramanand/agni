@@ -43,7 +43,7 @@ std::string hash_hex(std::string_view bytes);
 
 // Where the per-user cache secret lives: %LOCALAPPDATA%\crux\cache-key on Windows,
 // $XDG_CACHE_HOME/crux/cache-key (absolute XDG_CACHE_HOME, else ~/.cache) elsewhere. The test-only
-// CRUX_INTERNAL_CACHE_SECRET_FILE (an absolute path) overrides it.
+// AGNI_INTERNAL_CACHE_SECRET_FILE (an absolute path) overrides it.
 std::filesystem::path cache_secret_path();
 // The 32-byte per-user secret that keys build-cache MACs (D39). Reads cache_secret_path() when it
 // holds exactly 32 bytes; otherwise (missing, or any other size) draws a fresh secret from the OS

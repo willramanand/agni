@@ -1,4 +1,4 @@
-"""`crux lsp` acceptance over real stdio pipes: framing, bounds, overlays, positions, features.
+"""`agni lsp` acceptance over real stdio pipes: framing, bounds, overlays, positions, features.
 
 Analysis never generates code; every test checks the server stays alive after bounded input.
 """
@@ -145,11 +145,11 @@ class Client:
         return result
 
     def open(self,path,text,version=1):
-        self.notify('textDocument/didOpen',{'textDocument':{'uri':uri(path),'languageId':'crux',
+        self.notify('textDocument/didOpen',{'textDocument':{'uri':uri(path),'languageId':'agni',
                                                             'version':version,'text':text}})
 
     def alive(self):
-        id,message=self.request_message('crux/ping',{})
+        id,message=self.request_message('agni/ping',{})
         self.send(message)
         response=self.response(id)
         assert response['error']['code']==-32601,response
@@ -179,7 +179,7 @@ def errors(params):
     return [d for d in params['diagnostics'] if d.get('severity')==1]
 
 # StringView slice 3: the type's hover is the std leaf's declaration (D780 lang item).
-STRING_VIEW_HOVER='```crux\nmodule std::string::view\npub ref struct StringView\n```'
+STRING_VIEW_HOVER='```agni\nmodule std::string::view\npub ref struct StringView\n```'
 
 def position(text,offset,utf8):
     """LSP position of a character offset in a Python string."""
@@ -246,7 +246,7 @@ class LspTests(unittest.TestCase):
                          {'workspaceFolders':{'supported':True,'changeNotifications':True}})
         self.assertEqual(client.request('initialize',{'capabilities':{}})['error']['code'],-32600)
         self.assertEqual(client.request('textDocument/codeLens',{})['error']['code'],-32601)
-        client.notify('crux/unknownNotification',{})
+        client.notify('agni/unknownNotification',{})
         client.notify('$/setTrace',{'value':'off'})
         self.assertIsNone(client.result('shutdown',None))
         self.assertEqual(client.request('textDocument/hover',{})['error']['code'],-32600)
@@ -309,7 +309,7 @@ class LspTests(unittest.TestCase):
                 response=client.wait(lambda m: 'error' in m and m.get('id') is None)
                 self.assertEqual(response['error']['code'],-32700,name)
                 client.alive()
-        ok_depth=b'{"jsonrpc":"2.0","method":"crux/nested","params":{"a":'+b'['*60+b']'*60+b'}}'
+        ok_depth=b'{"jsonrpc":"2.0","method":"agni/nested","params":{"a":'+b'['*60+b']'*60+b'}}'
         client.write(frame(ok_depth))
         client.alive()
         client.send({'jsonrpc':'2.0','id':{'bad':1},'method':'x'})
@@ -415,7 +415,7 @@ class LspTests(unittest.TestCase):
         self.assertTrue(errors(client.diagnostics(main)),'closing restores the disk text')
         self.assertEqual(client.stop(),0)
         self.assertEqual(self.snapshot(),before,'analysis writes no files')
-        for pattern in ('*.o','*.obj','*.ll','*.exe','*.lock','.crux'):
+        for pattern in ('*.o','*.obj','*.ll','*.exe','*.lock','.agni','.crux'):
             self.assertEqual(list(self.root.rglob(pattern)),[],pattern)
 
     def test_refused_import_is_not_read_from_disk(self):
@@ -448,7 +448,7 @@ class LspTests(unittest.TestCase):
 
     def test_repeated_analysis_with_persistent_pools(self):
         # Perf P1a M3: repeated analysis of the same multi-unit workspace across versions must not
-        # leak cached Crux tables or stale thread_local state across persistent pool waves.
+        # leak cached Agni tables or stale thread_local state across persistent pool waves.
         for idx in range(1, 5):
             self.write(f'dep{idx}.agni', f'module dep{idx};\npub fn v{idx}(): i32 {{ return {idx}; }}\n')
         path=self.root/'main.agni'
@@ -938,7 +938,7 @@ class LspTests(unittest.TestCase):
               'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    xs.push(1);\n    var s = String.new();\n'
               '    s.push(\'a\');\n    let n = (xs.len() as i32) + (s.len() as i32);\n    return n;\n}\n')
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(path,text)
         self.assertEqual(errors(client.diagnostics(path)),[])
         value=lambda needle,inside=2:(self.hover_at(client,path,text,needle,inside=inside) or {}).get('contents',{}).get('value','')
@@ -1123,7 +1123,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_formatting(self):
-        self.write('crux-fmt.toml','')
+        self.write('agni-fmt.toml','')
         text='module main;\nfn main(): i32 {\n  return 0;\n}\n\nfn other(): i32 {\n    return 1;\n}\n'
         path=self.write('main.agni',text)
         client=self.client()
@@ -1143,8 +1143,8 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_formatting_keeps_crlf_documents(self):
-        """R3b.3: a CRLF document gets CRLF edits (`auto`); `newline` in crux-fmt.toml overrides."""
-        self.write('crux-fmt.toml','')
+        """R3b.3: a CRLF document gets CRLF edits (`auto`); `newline` in agni-fmt.toml overrides."""
+        self.write('agni-fmt.toml','')
         text='module main;\nfn main(): i32 {\n  return 0;\n}\n\nfn other(): i32 {\n    return 1;\n}\n'.replace('\n','\r\n')
         path=self.write('main.agni',text)
         client=self.client()
@@ -1162,14 +1162,14 @@ class LspTests(unittest.TestCase):
                                   'newText':'    return 0;\r\n'}])
         self.assertEqual(path.read_bytes(),text.encode(),'formatting never writes the file')
         self.assertEqual(client.stop(),0)
-        self.write('crux-fmt.toml','newline="lf"\n')
+        self.write('agni-fmt.toml','newline="lf"\n')
         client=self.client()
         client.open(path,text)
         edits=client.result('textDocument/formatting',{'textDocument':{'uri':uri(path)},'options':options})
         self.assertEqual(len(edits),1)
         self.assertNotIn('\r',edits[0]['newText'])
         self.assertEqual(client.stop(),0)
-        self.write('crux-fmt.toml','newline="crlf"\n')
+        self.write('agni-fmt.toml','newline="crlf"\n')
         lf_text=text.replace('\r\n','\n')
         lf_path=self.write('lf.agni',lf_text)
         client=self.client()
@@ -1192,14 +1192,14 @@ class LspTests(unittest.TestCase):
               '        @target::os("linux") .vk { version } => version,\n'
               '        .none => 0,\n    };\n}\n')
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(path,text)
         windows=client.diagnostics(path)
         self.assertEqual(errors(windows),[])
         lines=sorted(d['range']['start']['line'] for d in windows['diagnostics']
                      if d.get('code')=='inactive-target')
         self.assertEqual(lines,[2,6,11])
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux':{'target':'linux-x64'}}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
         self.assertEqual(client.diagnostics(path)['diagnostics'],[])
         self.assertEqual(client.stop(),0)
 
@@ -1233,7 +1233,7 @@ class LspTests(unittest.TestCase):
         text=('module main;\n@target::os("linux") fn only_linux(): i32 { return 1; }\n'
               'fn main(): i32 { return only_linux(); }\n')
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(path,text)
         windows=client.diagnostics(path)
         self.assertTrue(errors(windows),'only_linux is inactive on windows')
@@ -1241,10 +1241,10 @@ class LspTests(unittest.TestCase):
         self.assertEqual(len(inactive),1)
         self.assertEqual(inactive[0]['tags'],[1])
         self.assertEqual(inactive[0]['range']['start']['line'],1)
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux':{'target':'linux-x64'}}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
         linux=client.diagnostics(path)
         self.assertEqual(linux['diagnostics'],[])
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux':{'target':'plan9'}}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'plan9'}}})
         message=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('plan9',message['params']['message'])
         client.alive()
@@ -1254,21 +1254,21 @@ class LspTests(unittest.TestCase):
                                                   'position':position(text,text.index('only_linux();'),False)})
         self.assertIn('fn only_linux',hover['contents']['value'])
         self.assertEqual(client.published(),[])
-        client.notify('workspace/didChangeConfiguration',{'settings':{'crux.target':'macos-arm64'}})
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni.target':'macos-arm64'}})
         self.assertTrue(errors(client.diagnostics(path)))
         self.assertEqual(client.stop(),0)
 
     def test_std_alias_cannot_enter_editor_package_plan(self):
-        self.write('common/crux.toml', '[package]\nname = "common"\nversion = "0.1.0"\n'
+        self.write('common/agni.toml', '[package]\nname = "common"\nversion = "0.1.0"\n'
                                        'entry = "src/lib.agni"\n')
         self.write('common/src/lib.agni', 'module lib; pub fn from_package(): i32 { return 1; }')
-        self.write('app/crux.toml', '[package]\nname = "app"\nversion = "0.1.0"\n'
+        self.write('app/agni.toml', '[package]\nname = "app"\nversion = "0.1.0"\n'
                                     '[dependencies]\nstd = { path = "../common" }\n')
         text = 'module app; import std; fn main(): i32 { return std::from_package(); }'
         path = self.write('app/src/main.agni', text)
         # A permissive tool would prepare a lock and make the shadowing alias
         # available to the editor. Exercise that path before opening the file.
-        fetched = subprocess.run([str(TOOL), 'fetch', '--manifest-path', str(self.root/'app/crux.toml'),
+        fetched = subprocess.run([str(TOOL), 'fetch', '--manifest-path', str(self.root/'app/agni.toml'),
                                   '--offline'], capture_output=True, timeout=60*SCALE)
         client = self.client(folders=[self.root])
         client.open(path, text)
@@ -1284,7 +1284,7 @@ class LspTests(unittest.TestCase):
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
         subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
-                        str(app/('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')),
+                        str(app/'agni.toml'),
                         '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         lib_text='module lib;\n\npub fn answer(): i32 {\n    return 42;\n}\n'
         (library/'src/lib.agni').write_text(lib_text)
@@ -1309,7 +1309,7 @@ class LspTests(unittest.TestCase):
         # main loads helper, so opening it re-analyzes main; consume that publish first.
         self.assertEqual(client.diagnostics(main)['diagnostics'],[])
         # Without a lock the project needs preparation: single-file analysis with a note.
-        lock_name='agni.lock' if (app/'agni.lock').is_file() else 'crux.lock'
+        lock_name='agni.lock'
         (app/lock_name).unlink()
         client.notify('textDocument/didSave',{'textDocument':{'uri':uri(main)}})
         degraded=client.diagnostics(main)
@@ -1327,7 +1327,7 @@ class LspTests(unittest.TestCase):
         # package name and the document's own package not at all (as in a single-file build).
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
-            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
+            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         lib_text=('module lib;\n\n/// The answer.\npub fn value(): i32 {\n    return 42;\n}\n\n'
                   'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
@@ -1339,7 +1339,7 @@ class LspTests(unittest.TestCase):
               '    }\n    //BODY\n    return 1;\n}\n')
         main=self.root/'vortex-packer/src/main.agni'
         main.write_text(text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,text)
         self.assertEqual(client.diagnostics(main)['diagnostics'],[])
         def hover(source,offset):
@@ -1391,7 +1391,7 @@ class LspTests(unittest.TestCase):
         # analysis alone; its details must still be spelled by the document's own plan.
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
-            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
+            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         lib_text=('module lib;\n\npub struct Point {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n')
         (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
@@ -1402,7 +1402,7 @@ class LspTests(unittest.TestCase):
                 text=('module main;\nimport vortex_common;\n\nfn main(): i32 {\n'
                       '    let at = vortex_common::origin();\n    '+fragment.replace('|','')+'\n    return 1;\n}\n')
                 main.write_text(text)
-                client=self.client(options={'crux':{'testing':True}})
+                client=self.client(options={'agni':{'testing':True}})
                 client.open(main,text) # no diagnostics wait: the document has no analysis yet
                 offset=text.index(fragment.replace('|',''),text.index('let at'))+fragment.index('|')
                 result=client.result('textDocument/completion',{'textDocument':{'uri':uri(main)},
@@ -1416,7 +1416,7 @@ class LspTests(unittest.TestCase):
         # No `module` line and no imports: the type-slot probe has no insertion point.
         text='fn main(): i32 {\n    let x: \n    return 1;\n}\n'
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(path,text)
         result=client.result('textDocument/completion',{'textDocument':{'uri':uri(path)},
                                                         'position':position(text,text.index(': ')+2,False)})
@@ -1430,7 +1430,7 @@ class LspTests(unittest.TestCase):
         # dependency's module must not pick up its own package name.
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
-            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
+            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         lib_text=('module lib;\n\npub fn value(): i32 {\n    return 42;\n}\n\n'
                   'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
@@ -1444,7 +1444,7 @@ class LspTests(unittest.TestCase):
               '    let at = vortex_common::origin();\n    return vortex_common::take(at, 1);\n}\n')
         main=self.root/'vortex-packer/src/main.agni'
         main.write_text(text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         def hover(path,source,needle):
             return client.result('textDocument/hover',{'textDocument':{'uri':uri(path)},
                                                        'position':position(source,source.index(needle),False)}
@@ -1954,9 +1954,9 @@ class LspTests(unittest.TestCase):
         path=self.write('main.agni',self.COMPLETION_MAIN)
         capabilities={'textDocument':{'completion':{'completionItem':{'snippetSupport':snippets}}}}
         client=self.raw_client(env)
-        crux={'testing':True} if prewarm is None else {'testing':True,'prewarm':prewarm}
+        agni={'testing':True} if prewarm is None else {'testing':True,'prewarm':prewarm}
         params={'processId':None,'rootUri':None,'capabilities':capabilities,
-                'initializationOptions':{'crux':crux}}
+                'initializationOptions':{'agni':agni}}
         if folders: params['workspaceFolders']=[{'uri':uri(self.root),'name':self.root.name}]
         result=client.result('initialize',params)
         client.notify('initialized',{})
@@ -2034,7 +2034,7 @@ class LspTests(unittest.TestCase):
         path=self.write('main.agni',main)
         client=self.raw_client()
         client.result('initialize',{'processId':None,'rootUri':None,'capabilities':{},
-                                    'initializationOptions':{'crux':{'testing':True}}})
+                                    'initializationOptions':{'agni':{'testing':True}}})
         client.notify('initialized',{})
         client.open(path,main)
         self.assertEqual(errors(client.diagnostics(path)),[])
@@ -2099,9 +2099,9 @@ class LspTests(unittest.TestCase):
         fragments=('    let r = |;','    let r = pt.|;','    let r = geo::|;','    let r = Kind.|;',
                    '    let x: |','    let r = Crate { | };','    let r = |;')
         chained,path=self.completion_client()
-        before=chained.result('crux/stats',{})
+        before=chained.result('agni/stats',{})
         got=[sorted(i['label'] for i in self.complete(chained,path,f)['items']) for f in fragments]
-        after=chained.result('crux/stats',{})
+        after=chained.result('agni/stats',{})
         self.assertGreaterEqual(after['probe_rechecks']-before['probe_rechecks'],len(fragments)-1)
         self.assertGreaterEqual(after['probe_body_rechecks']-before['probe_body_rechecks'],len(fragments)-1)
         self.assertEqual(chained.stop(),0)
@@ -2109,7 +2109,7 @@ class LspTests(unittest.TestCase):
             with self.subTest(fragment=fragment):
                 fresh,_=self.completion_client()
                 self.assertEqual(sorted(i['label'] for i in self.complete(fresh,path,fragment)['items']),labels)
-                stats=fresh.result('crux/stats',{})
+                stats=fresh.result('agni/stats',{})
                 self.assertLess(stats['probe_rechecks'],stats['probe_analyses'],'the first probe is full')
                 self.assertEqual(stats['probe_body_rechecks'],stats['probe_rechecks'])
                 self.assertEqual(fresh.stop(),0)
@@ -2127,12 +2127,12 @@ class LspTests(unittest.TestCase):
         path=self.write('main.agni',main)
         client=self.raw_client(None)
         client.result('initialize',{'processId':None,'rootUri':None,'capabilities':{},
-                                    'initializationOptions':{'crux':{'testing':True}}})
+                                    'initializationOptions':{'agni':{'testing':True}}})
         client.notify('initialized',{})
         client.open(path,main)
         self.assertEqual(errors(client.diagnostics(path)),[])
         client.version=1
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         for fragment in ('    let r = n;','    let r = gauge::bump(n);','    let r = n + 1;'):
             text=main.replace('//BODY',fragment)
             client.version+=1
@@ -2141,7 +2141,7 @@ class LspTests(unittest.TestCase):
             self.assertEqual(errors(client.diagnostics(path,client.version)),[],fragment)
             client.result('textDocument/completion',{'textDocument':{'uri':uri(path)},
                                                      'position':position(text,text.index(fragment)+len(fragment)-1,False)})
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertGreaterEqual(after['probe_rechecks']-before['probe_rechecks'],1)
         self.assertEqual(client.stop(),0)
 
@@ -2152,14 +2152,14 @@ class LspTests(unittest.TestCase):
         def at(offset):
             return client.result('textDocument/completion',{'textDocument':{'uri':uri(path)},
                                                             'position':position(self.COMPLETION_MAIN,offset,False)})
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         got=sorted(i['label'] for i in at(len('module ma'))['items'])
         self.assertEqual(got,sorted(['fn','pub','const','type','struct','enum','import','unsafe']))
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertEqual(stats['probe_analyses'],before['probe_analyses'])
         self.complete(client,path,'    let r = |;')
         self.complete(client,path,'    let r = pt.|;')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_fallbacks'].get('module name',0),0)
         self.assertGreaterEqual(after['probe_rechecks']-stats['probe_rechecks'],1)
         self.assertEqual(client.stop(),0)
@@ -2178,9 +2178,9 @@ class LspTests(unittest.TestCase):
         # `module` line (a body, after the declaration, in a block comment) is not its name slot.
         client,path=self.completion_client()
         for fragment in ('    module ma|','/*x*/ module ma|'):
-            before=client.result('crux/stats',{})
+            before=client.result('agni/stats',{})
             self.complete(client,path,fragment)
-            after=client.result('crux/stats',{})
+            after=client.result('agni/stats',{})
             self.assertGreater(after['probe_analyses'],before['probe_analyses'],fragment)
         self.assertEqual(self.complete(client,path,'/*\nmodule ma|\n*/')['items'],[])
         # A comment before the declaration keeps the slot: no probe.
@@ -2189,12 +2189,12 @@ class LspTests(unittest.TestCase):
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':client.version},
                                                 'contentChanges':[{'text':text}]})
         self.assertEqual(errors(client.diagnostics(path,client.version)),[])
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         got=client.result('textDocument/completion',{'textDocument':{'uri':uri(path)},
                                                      'position':position(text,text.index('module ma')+9,False)})
         self.assertEqual(sorted(i['label'] for i in got['items']),
                          sorted(['fn','pub','const','type','struct','enum','import','unsafe']))
-        self.assertEqual(client.result('crux/stats',{})['probe_analyses'],before['probe_analyses'])
+        self.assertEqual(client.result('agni/stats',{})['probe_analyses'],before['probe_analyses'])
         self.assertEqual(client.stop(),0)
 
     def test_completion_prewarm_makes_the_first_probe_a_recheck(self):
@@ -2212,15 +2212,15 @@ class LspTests(unittest.TestCase):
                 self.assertIsNotNone(hover)
                 self.assertLess(time.monotonic()-started,2.0*SCALE)
                 for _ in range(500):
-                    stats=client.result('crux/stats',{})
+                    stats=client.result('agni/stats',{})
                     if stats['prewarms_kept']:
                         break
                     time.sleep(0.01)
                 self.assertEqual((stats['prewarms'],stats['prewarms_kept']),(1,1))
-            before=client.result('crux/stats',{})
+            before=client.result('agni/stats',{})
             got=[sorted((i['label'],i.get('kind'),i.get('detail'),i.get('insertText'))
                         for i in self.complete(client,path,f)['items']) for f in fragments]
-            after=client.result('crux/stats',{})
+            after=client.result('agni/stats',{})
             self.assertEqual(client.stop(),0)
             return got,before,after
         off,off_before,off_after=run(False)
@@ -2240,14 +2240,14 @@ class LspTests(unittest.TestCase):
         small='module other;\nstruct P {\n    x: i32;\n}\nfn main() {\n    let p = P { x: 1 };\n    let r = p.x;\n}\n'
         other=self.write('warm/other.agni',small)
         main=self.write('warm/main.agni',big)
-        client=self.client(options={'crux':{'testing':True,'prewarm':True}})
+        client=self.client(options={'agni':{'testing':True,'prewarm':True}})
         client.open(other,small)
         self.assertEqual(errors(client.diagnostics(other)),[])
         self.prewarm_kept(client,0,'other.agni never prewarmed')
         client.open(main,big) # the active document now: its prewarm starts once its analysis is in
         self.assertEqual(errors(client.diagnostics(main)),[])
         for _ in range(int(1000*SCALE)):
-            stats=client.result('crux/stats',{})
+            stats=client.result('agni/stats',{})
             if stats['prewarms']>1: break
             time.sleep(0.005)
         self.assertEqual((stats['prewarms'],stats['prewarms_kept']),(2,1),'prewarm finished first: grow the doc')
@@ -2257,13 +2257,13 @@ class LspTests(unittest.TestCase):
         elapsed=time.monotonic()-started
         self.assertIn('x',[i['label'] for i in items['items']])
         self.assertLess(elapsed,2.0*SCALE)
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertEqual((stats['prewarms_cancelled'],stats['prewarms_kept']),(1,1),stats)
         self.assertEqual(client.stop(),0)
 
     def prewarm_kept(self,client,more_than,message):
         for _ in range(int(500*SCALE)):
-            stats=client.result('crux/stats',{})
+            stats=client.result('agni/stats',{})
             if stats['prewarms_kept']>more_than:
                 return stats
             time.sleep(0.01)
@@ -2283,7 +2283,7 @@ class LspTests(unittest.TestCase):
         client.notify('textDocument/didClose',{'textDocument':{'uri':uri(lib)}})
         before=self.prewarm_kept(client,kept,'main.agni never prewarmed after the close')
         self.complete(client,path,'    let r = pt.|;')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_rechecks']-before['probe_rechecks'],1)
         self.assertEqual(client.stop(),0)
 
@@ -2302,12 +2302,12 @@ class LspTests(unittest.TestCase):
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':client.version},
                                                 'contentChanges':[{'text':self.COMPLETION_MAIN}]})
         client.diagnostics(path,client.version)
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         at=position(self.COMPLETION_LIBRARY,self.COMPLETION_LIBRARY.index('b.width')+2,False)
         requests=12
         for _ in range(requests):
             client.result('textDocument/completion',{'textDocument':{'uri':uri(lib)},'position':at})
-        mid=client.result('crux/stats',{})
+        mid=client.result('agni/stats',{})
         self.assertLessEqual(mid['prewarms']-before['prewarms'],4,mid)
         self.prewarm_kept(client,kept,'main.agni never prewarmed after the requests')
         self.assertEqual(client.stop(),0)
@@ -2320,8 +2320,8 @@ class LspTests(unittest.TestCase):
         # the stream is cancelled and counted. Hold main's probes too so a fast prewarm
         # cannot finish before the first request for geometry.agni can cancel it.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500',
-                                                'CRUX_INTERNAL_PROBE_STALL':'main.agni:1500'})
+                                           env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500',
+                                                'AGNI_INTERNAL_PROBE_STALL':'main.agni:1500'})
         kept=self.prewarm_kept(client,0,'main.agni never prewarmed')['prewarms_kept']
         lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
@@ -2338,7 +2338,7 @@ class LspTests(unittest.TestCase):
         for _ in range(12): # idle gaps; the stream outlasts workspace_debounce (200 ms)
             client.result('textDocument/completion',{'textDocument':{'uri':uri(lib)},'position':at})
             time.sleep(0.04)
-        mid=client.result('crux/stats',{})
+        mid=client.result('agni/stats',{})
         # Load-proof bound: the backoff doubles from 250 ms per cancel, so k cancelled builds need
         # 250 ms * (2^(k-1) - 1) between the first and the last -> k <= 1 + log2(1 + stream/250 ms).
         # Nominal stream (~0.6 s) -> 2; a host-load-stretched stream allows the doublings it spans.
@@ -2359,7 +2359,7 @@ class LspTests(unittest.TestCase):
         # make_room set after cancelling a background build -> the build restarted early and
         # was cancelled again. Now the change only pushes the start later.
         client,path=self.completion_client(prewarm=True,folders=True,
-                                           env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'})
+                                           env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'})
         lib=self.root/'shapes'/'geometry.agni'
         client.open(lib,self.COMPLETION_LIBRARY)
         client.diagnostics(lib)
@@ -2368,7 +2368,7 @@ class LspTests(unittest.TestCase):
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':client.version},
                                                 'contentChanges':[{'text':self.COMPLETION_MAIN}]})
         client.diagnostics(path,client.version)
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         at=position(self.COMPLETION_LIBRARY,self.COMPLETION_LIBRARY.index('b.width')+2,False)
         extra=self.root/'extra_unopened.agni'
         for i in range(16):
@@ -2377,7 +2377,7 @@ class LspTests(unittest.TestCase):
                 extra.write_text(f'module extra_unopened;\n\npub const N: i32 = {i};\n',encoding='utf-8')
                 client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(extra),'type':2 if i>1 else 1}]})
             time.sleep(0.25)
-        mid=client.result('crux/stats',{})
+        mid=client.result('agni/stats',{})
         # Old 8 cancelled builds, new 4 (the backoff doubles past the 250 ms gaps).
         self.assertLessEqual(mid['cancelled_workspace_builds']-before['cancelled_workspace_builds'],5,mid)
         self.wait_stats(client,lambda s: s['workspace_fresh'])
@@ -2392,11 +2392,11 @@ class LspTests(unittest.TestCase):
             client,path=self.completion_client(env=env)
             got=[sorted((i['label'],i.get('kind'),i.get('detail'),i.get('insertText'))
                         for i in self.complete(client,path,f)['items']) for f in fragments]
-            stats=client.result('crux/stats',{})
+            stats=client.result('agni/stats',{})
             self.assertEqual(client.stop(),0)
             return got,stats
         scoped,scoped_stats=run(None)
-        unscoped,unscoped_stats=run({'CRUX_INTERNAL_PROBE_ALL_BODIES':'1'})
+        unscoped,unscoped_stats=run({'AGNI_INTERNAL_PROBE_ALL_BODIES':'1'})
         self.assertGreaterEqual(scoped_stats['probe_body_rechecks'],len(fragments)-1)
         self.assertGreaterEqual(unscoped_stats['probe_rechecks'],len(fragments)-1)
         self.assertEqual(unscoped_stats['probe_body_rechecks'],0,'no body skipped')
@@ -2419,16 +2419,16 @@ class LspTests(unittest.TestCase):
             return errors(client.diagnostics(path,client.version))
         self.assertNotEqual(check(uses),[],'fresh_limit does not exist yet')
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         self.complete(client,path,'    let r = |;')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_disk_trusted']-before['probe_disk_trusted'],1)
         lib.write_bytes((self.COMPLETION_LIBRARY+'pub const fresh_limit: i32 = 9;\n').encode())
         self.assertEqual(check(uses),[],'the edit analysis read the external write')
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(lib),'type':2}]})
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         got={i['label'] for i in self.complete(client,path,'    let r = geo::|;')['items']}
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertIn('fresh_limit',got)
         self.assertEqual(after['probe_disk_trusted'],before['probe_disk_trusted'],'the event ends the trust')
         self.assertEqual(client.stop(),0)
@@ -2503,22 +2503,22 @@ class LspTests(unittest.TestCase):
         text='module main;\n\nfn main(): i32 {\n    let flag: i32 = true;\n    return flag;\n}\n'
         path=self.write('mh/main.agni',text)
         supports={'textDocument':{'publishDiagnostics':{'codeDescriptionSupport':True}}}
-        client=self.client(extra={'capabilities':supports},options={'crux':{'testing':True}})
+        client=self.client(extra={'capabilities':supports},options={'agni':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
-        before=client.result('crux/stats',{})['manual_lookups']
+        before=client.result('agni/stats',{})['manual_lookups']
         at=text.index('true')
         for step in range(20):
             hover=client.result('textDocument/hover',{'textDocument':{'uri':uri(path)},
                                                       'position':position(text,at+step%4,False)})
             self.assertIn('**E0102**',hover['contents']['value'])
-        self.assertLessEqual(client.result('crux/stats',{})['manual_lookups']-before,1)
+        self.assertLessEqual(client.result('agni/stats',{})['manual_lookups']-before,1)
         self.assertEqual(client.stop(),0)
 
     def test_file_outside_package_source_roots_warns_it_is_not_indexed(self):
         # D365: a file under a manifest directory but outside its packages' source roots is
         # left out of the workspace index too: a workspace-index warning beside the context note.
-        self.write('pk/crux.toml','[package]\nname = "pk"\nversion = "0.1.0"\n')
+        self.write('pk/agni.toml','[package]\nname = "pk"\nversion = "0.1.0"\n')
         self.write('pk/src/main.agni','module main;\nfn main() {}\n')
         text='module tools;\nfn main() {}\n'
         path=self.write('pk/tools.agni',text)
@@ -2531,9 +2531,9 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_broken_manifest_does_not_claim_the_file_is_outside_source_roots(self):
-        # A half-typed crux.toml makes resolution throw: only the project-context note, no
+        # A half-typed agni.toml makes resolution throw: only the project-context note, no
         # 'outside source roots' index warning (the graph never said so).
-        self.write('pb/crux.toml','[package\nname = "pb"\n')
+        self.write('pb/agni.toml','[package\nname = "pb"\n')
         text='module main;\nfn main() {}\n'
         path=self.write('pb/src/main.agni',text)
         client=self.client(folders=[self.root])
@@ -2545,13 +2545,13 @@ class LspTests(unittest.TestCase):
     def test_only_the_docs_manual_chapter_is_the_manual(self):
         # D360: a `13-diagnostics.md` outside docs/manual is any other non-source file (full
         # restale, project graph resolved again); the real chapter keeps the resolved graph.
-        self.write('crux.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
+        self.write('agni.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
         text='module main;\nfn main() {}\n'
         main=self.write('src/main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main,1)),[])
-        resolutions=lambda: client.result('crux/stats',{})['project_resolutions']
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
         self.assertEqual(resolutions(),1)
         for name,expected in (('notes/13-diagnostics.md',2),('docs/manual/13-diagnostics.md',2),
                               ('manual/13-diagnostics.md',3),
@@ -2576,15 +2576,15 @@ class LspTests(unittest.TestCase):
         # locals) and the next probe still rechecks a base.
         client,path=self.completion_client()
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         got={i['label'] for i in self.complete(client,path,'    foo(|')['items']}
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_analyses']-before['probe_analyses'],2,after)
         self.assertEqual(after['probe_hits'],before['probe_hits'],after)
         self.assertTrue({'add','Point','local_limit','geo'}<=got,got)
         before=after
         got={i['label'] for i in self.complete(client,path,'    let r = |;')['items']}
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertIn('count',got)
         self.assertEqual(after['probe_hits']-before['probe_hits'],1,after)
         self.assertEqual(after['probe_rechecks']-before['probe_rechecks'],1,after)
@@ -2594,7 +2594,7 @@ class LspTests(unittest.TestCase):
         # D272 (documents.cpp probe()): a probe held while a watched-file event arrives may have
         # read the old file, so it never becomes the next probe's base: the next completion
         # reads the changed library instead of trusting a pre-event disk view.
-        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.agni:800:1'})
+        client,path=self.completion_client(env={'AGNI_INTERNAL_PROBE_STALL':'main.agni:800:1'})
         lib=self.root/'shapes'/'geometry.agni'
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
         text=self.COMPLETION_MAIN.replace('//BODY','    let r = geo::;')
@@ -2610,10 +2610,10 @@ class LspTests(unittest.TestCase):
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(lib),'type':2}]})
         held=client.response(id)
         self.assertNotIn('error',held)
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         self.assertEqual(before['analysis_holds'],1,'the probe recheck was held')
         got={i['label'] for i in self.complete(client,path,'    let r = geo::|;')['items']}
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertIn('fresh_limit',got)
         self.assertEqual(after['probe_disk_trusted'],before['probe_disk_trusted'],'no pre-event trust')
         self.assertEqual(client.stop(),0)
@@ -2622,9 +2622,9 @@ class LspTests(unittest.TestCase):
         # A probe recheck moves its base's references; one cancelled inside the recheck must put
         # them back (the root's too), so the next probe and the edit analysis's references /
         # rename still see everything. The hold is in the probe recheck only (PROBE_STALL).
-        client,path=self.completion_client(env={'CRUX_INTERNAL_PROBE_STALL':'main.agni:1500:1'})
+        client,path=self.completion_client(env={'AGNI_INTERNAL_PROBE_STALL':'main.agni:1500:1'})
         self.complete(client,path,'    let r = geo::|;') # full probe: the next one's base
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         text=self.COMPLETION_MAIN.replace('//BODY','    let r = ;')
         offset=self.COMPLETION_MAIN.index('//BODY')+len('    let r = ')
         client.version+=1
@@ -2636,7 +2636,7 @@ class LspTests(unittest.TestCase):
         time.sleep(0.4) # inside the 1500 ms hold, after the new root was installed
         client.send({'jsonrpc':'2.0','method':'$/cancelRequest','params':{'id':id}})
         self.assertEqual(client.response(id)['error']['code'],-32800)
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['analysis_holds']-before['analysis_holds'],1,'the probe recheck was held')
         got={i['label'] for i in self.complete(client,path,'    let r = |;')['items']}
         self.assertIn('count',got)
@@ -2651,7 +2651,7 @@ class LspTests(unittest.TestCase):
 
     def test_completion_details_docs_snippets_and_counters(self):
         client,path=self.completion_client()
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         items={i['label']:i for i in self.complete(client,path,'    let r = |;')['items']}
         self.assertEqual(items['add']['kind'],3)
         self.assertEqual(items['add']['detail'],'fn add(a: i32, b: i32): i32')
@@ -2666,7 +2666,7 @@ class LspTests(unittest.TestCase):
         self.assertLess(items['pt']['sortText'],items['add']['sortText'])
         self.assertLess(items['add']['sortText'],items['let']['sortText'])
         client.diagnostics(path,client.version) # the edit's own analysis, after the completion
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_analyses']-stats['probe_analyses'],1,'complete text: one probe analysis')
         self.assertEqual(after['probe_hits']-stats['probe_hits'],1)
         self.assertEqual(after['finished_analyses']-stats['finished_analyses'],1,'only the edit''s analysis; completion probes separately')
@@ -2685,9 +2685,9 @@ class LspTests(unittest.TestCase):
         self.assertEqual(fields['width']['documentation']['value'],'Width in cells.')
         variants={i['label']:i for i in self.complete(client,path,'    let r = Kind.|;')['items']}
         self.assertEqual(variants['large']['kind'],20)
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         self.complete(client,path,'    let r = pt.|')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_analyses']-before['probe_analyses'],2,'incomplete text: in place, then closed')
         self.assertEqual(after['probe_hits']-before['probe_hits'],1)
         self.assertEqual(after['requests']['textDocument/completion'],7)
@@ -2701,7 +2701,7 @@ class LspTests(unittest.TestCase):
         text='module main;\n\n'+''.join(f'const c{i}: i32 = {i};\n' for i in range(1500))
         text+='\nfn main(): i32 {\n    let r = c14;\n    return 0;\n}\n'
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
         at={'textDocument':{'uri':uri(path)},'position':position(text,text.index('c14;')+3,False)}
@@ -2711,7 +2711,7 @@ class LspTests(unittest.TestCase):
         labels=[i['label'] for i in result['items']]
         matching=[f'c{i}' for i in range(1500) if f'c{i}'.startswith('c14')]
         self.assertEqual(labels[:len(matching)],matching,'prefix matches are kept first')
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         small=text.replace(''.join(f'const c{i}: i32 = {i};\n' for i in range(10,1500)),'')
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(path),'version':2},
                                                 'contentChanges':[{'text':small}]})
@@ -2776,8 +2776,8 @@ class LspTests(unittest.TestCase):
         return [signature['label'][a:b] for a,b in (p['label'] for p in signature['parameters'])]
 
     def test_signature_help(self):
-        client,path=self.signature_client(options={'crux':{'testing':True}})
-        before=client.result('crux/stats',{})
+        client,path=self.signature_client(options={'agni':{'testing':True}})
+        before=client.result('agni/stats',{})
         add=['a: i32','b: i32']
         # (fragment with '|' = cursor, active parameter); the text is mid-edit in most of them
         cases=(
@@ -2816,7 +2816,7 @@ class LspTests(unittest.TestCase):
                 other,other_path=self.signature_client(encodings=encodings) if encodings else (client,path)
                 result=self.signature(other,other_path,fragment,utf8)
                 self.assertEqual((self.parameters(result),result['activeParameter']),(add,1))
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertGreater(stats['probe_analyses'],before['probe_analyses'])
         self.assertGreater(stats['probe_hits'],before['probe_hits'])
         self.assertLessEqual(stats['probe_hits'],stats['probe_analyses'])
@@ -2914,15 +2914,15 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_signature_help_uses_the_documents_own_analysis_for_a_complete_call(self):
-        client,path=self.signature_client(options={'crux':{'testing':True}})
-        before=client.result('crux/stats',{})
+        client,path=self.signature_client(options={'agni':{'testing':True}})
+        before=client.result('agni/stats',{})
         result=self.signature(client,path,'    let r = add(1, 2|);')
         self.assertEqual(result['activeParameter'],1)
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['probe_analyses'],before['probe_analyses'],'resolved by the edit analysis')
         result=self.signature(client,path,'    let r = add(1, |')
         self.assertEqual(result['activeParameter'],1)
-        again=client.result('crux/stats',{})
+        again=client.result('agni/stats',{})
         self.assertEqual(again['probe_analyses']-after['probe_analyses'],1,'one probe analysis of the closed call')
         self.assertEqual(again['probe_hits']-after['probe_hits'],1)
         self.assertEqual(client.stop(),0)
@@ -3053,7 +3053,7 @@ class LspTests(unittest.TestCase):
 
     def test_doc_hover_matches_doc_json(self):
         # history.md#crux-doc step 4 / D310: hover formats `///` through src/doc/; its body is the
-        # `cruxc doc --format json` body of the same fixture, then the tag sections.
+        # `agni doc --format json` body of the same fixture, then the tag sections.
         fixture=Path(__file__).resolve().parent/'doc'/'links'
         expected=json.loads((fixture/'expected.json').read_text())
         shift=next(item for module in expected['modules'] for item in module['items']
@@ -3071,7 +3071,7 @@ class LspTests(unittest.TestCase):
         docs=value[value.index('\n```\n\n')+len('\n```\n\n'):]
         body=self.link_text(shift['doc'])
         self.assertEqual(body,'Moves a point; see `Point.x` and the left side.\n\n'
-                              '```crux\n{@link not_a_link_in_a_fence}\n```')
+                              '```agni\n{@link not_a_link_in_a_fence}\n```')
         doc_body = (body + '\n\n**Parameters**\n\n- `p` the point\n- `by` how far'
                     '\n\n**Returns** the moved point\n\n**See** `width`')
         contract = 'Contract: `alloc=no` · `panics=no` · `blocks=no` · `thread=any`\n\n'
@@ -3123,7 +3123,7 @@ class LspTests(unittest.TestCase):
     def test_folding_ranges_are_capped(self):
         text=''.join(f'fn f{i}() {{\n    return;\n}}\n' for i in range(6000))
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
         ranges=client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
@@ -3131,14 +3131,14 @@ class LspTests(unittest.TestCase):
         self.assertEqual(ranges[0],{'startLine':0,'endLine':1})
         notice=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('6000 results, showing the first 5000',notice['params']['message'])
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         self.assertEqual(client.stop(),0)
 
     def test_folding_ranges_cap_the_work_not_just_the_response(self):
         depth=500000
         text='(\n'*depth+')'*depth
         path=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(path,text)
         client.diagnostics(path)
         ranges=client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
@@ -3147,7 +3147,7 @@ class LspTests(unittest.TestCase):
         notice=client.wait(lambda m: m.get('method')=='window/showMessage')['params']['message']
         self.assertRegex(notice,r'^textDocument/foldingRange: (\d+) results, showing the first 5000$')
         self.assertGreater(int(notice.split()[1]),400000)
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         self.assertEqual(client.stop(),0)
 
     SELECTION_TEXT='module main;\n\nfn main(): i32 {\n    let total = add(1, "é😀x");\n    return total;\n}\n'
@@ -3411,14 +3411,96 @@ class LspTests(unittest.TestCase):
         self.assertTrue(value.endswith('\n```'))
         self.assertEqual(client.stop(),0)
 
+    # The retired client namespace appears here only as a negative control.
+    def test_canonical_method_namespace(self):
+        text='module main;\nfn main(): i32 { return 0; }\n'
+        main=self.write('main.agni',text)
+        client=self.raw_client()
+        result=client.initialize(options={'agni.testing':True})
+        self.assertEqual(result['serverInfo']['name'],'agni-lsp')
+        client.open(main,text)
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        params={'textDocument':{'uri':uri(main)}}
+        self.assertEqual(client.result('agni/dumpAnalysis',params)['document_version'],1)
+        self.assertEqual(client.result('agni/stats',{})['open_documents'],1)
+        for method,arguments in (('crux/stats',{}),('crux/dumpAnalysis',params)):
+            with self.subTest(method=method):
+                self.assertEqual(client.request(method,arguments)['error']['code'],-32601)
+        self.assertEqual(client.stop(),0)
+
+    def test_retired_testing_settings_have_no_effect(self):
+        for options in ({'crux.testing':True},{'crux':{'testing':True}}):
+            with self.subTest(options=options):
+                client=self.client(options=options)
+                self.assertEqual(client.request('agni/stats',{})['error']['code'],-32601)
+                self.assertEqual(client.stop(),0)
+
+    def test_retired_target_settings_have_no_effect(self):
+        text=('module main;\n@target::os("linux") fn linux_only(): i32 { return 1; }\n'
+              'fn main(): i32 { return linux_only(); }\n')
+        main=self.write('main.agni',text)
+        client=self.client(options={'agni.target':'linux-x64'})
+        client.open(main,text)
+        self.assertEqual(client.diagnostics(main,1)['diagnostics'],[])
+        for version,settings in enumerate(({'crux.target':'windows-x64'},
+                                            {'crux':{'target':'windows-x64'}}),2):
+            client.notify('workspace/didChangeConfiguration',{'settings':settings})
+            self.change(client,main,version,text+'\n'*version)
+            self.assertEqual(client.diagnostics(main,version)['diagnostics'],[])
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'windows-x64'}}})
+        diagnostics=client.diagnostics(main,3)
+        self.assertTrue(errors(diagnostics))
+        self.assertEqual({d['source'] for d in diagnostics['diagnostics']},{'agni'})
+        self.assertEqual(client.stop(),0)
+
+    def test_retired_hint_and_token_settings_have_no_effect(self):
+        text=self.HINT_MAIN
+        main=self.write('main.agni',text)
+        client=self.client(options={'agni.testing':True,
+                                    'crux':{'semanticTokenCap':1,'inlayHints':{'parameterNames':False}},
+                                    'crux.inlayHints.bindingTypes':False})
+        client.open(main,text)
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        params={'textDocument':{'uri':uri(main)}}
+        self.assertGreater(len(client.result('textDocument/semanticTokens/full',params)['data']),5)
+        labels={hint[0] for hint in self.hints(client,main,text)}
+        self.assertIn(': i32',labels)
+        self.assertIn('left:',labels)
+        client.notify('workspace/didChangeConfiguration',{'settings':{
+            'agni.inlayHints.bindingTypes':False,'agni':{'inlayHints':{'parameterNames':False}}}})
+        self.assertEqual([h[0] for h in self.hints(client,main,text)],['from value'])
+        self.assertEqual(client.stop(),0)
+
+    def test_canonical_workspace_scan_and_overlay(self):
+        self.write('crux.toml','[package\n')
+        self.write('retired.cx','module retired;\npub fn old_name(): i32 { return 1; }\n')
+        source='module active;\npub fn current_name(): i32 { return 42; }\n'
+        self.write('active.agni',source)
+        text='module main;\nimport active;\nfn main(): i32 { return active::current_name(); }\n'
+        main=self.write('main.agni',text)
+        client=self.client(folders=[self.root])
+        client.open(main,text)
+        self.assertEqual(client.diagnostics(main,1)['diagnostics'],[])
+        names={item['name'] for item in client.result('workspace/symbol',{'query':''})}
+        self.assertIn('current_name',names)
+        self.assertNotIn('old_name',names)
+        client.open(self.root/'other.cx',source.replace('module active;', 'module other;'))
+        other=text.replace('active','other')
+        self.change(client,main,2,other)
+        self.assertIn('E0110',[d['code'] for d in errors(client.diagnostics(main,2))])
+        client.open(self.root/'other.agni',source.replace('module active;', 'module other;'))
+        self.change(client,main,3,other+'\n')
+        self.assertEqual(errors(client.diagnostics(main,3)),[])
+        self.assertEqual(client.stop(),0)
+
     def test_stats_request_only_in_testing_mode(self):
         text='module main;\n\nfn main(): i32 {\n    let value = 1;\n    return value;\n}\n'
         path=self.write('main.agni',text)
         plain=self.client()
-        self.assertEqual(plain.request('crux/stats',{})['error']['code'],-32601)
-        disabled=self.client(options={'crux':{'testing':False}})
-        self.assertEqual(disabled.request('crux/stats',{})['error']['code'],-32601)
-        for options in ({'crux':{'testing':True}},{'crux.testing':True}):
+        self.assertEqual(plain.request('agni/stats',{})['error']['code'],-32601)
+        disabled=self.client(options={'agni':{'testing':False}})
+        self.assertEqual(disabled.request('agni/stats',{})['error']['code'],-32601)
+        for options in ({'agni':{'testing':True}},{'agni.testing':True}):
             with self.subTest(options=options):
                 client=self.client(options=options)
                 client.open(path,text)
@@ -3430,11 +3512,11 @@ class LspTests(unittest.TestCase):
                 # Only dispatched requests count: not for a document that is not open.
                 closed={'textDocument':{'uri':uri(self.root/'closed.agni')},'position':{'line':0,'character':0}}
                 self.assertEqual(client.request('textDocument/hover',closed)['error']['code'],-32602)
-                stats=client.result('crux/stats',{})
+                stats=client.result('agni/stats',{})
                 self.assertEqual(stats['finished_analyses'],1)
                 self.assertEqual(stats['position_indexes'],1,'one interval index per analysis')
                 self.assertEqual(stats['requests'],{'textDocument/hover':3,'textDocument/definition':1,
-                                                    'crux/stats':1})
+                                                    'agni/stats':1})
                 self.assertEqual((stats['open_documents'],stats['analyzed_documents']),(1,1))
                 self.assertEqual(stats['open_bytes'],len(text))
                 self.assertEqual(stats['truncated_responses'],0)
@@ -3448,10 +3530,10 @@ class LspTests(unittest.TestCase):
     STALL_MS=2000
 
     def stalled(self,name='main.agni',**options):
-        """A client whose analysis of `name` is held for STALL_MS (CRUX_INTERNAL_ANALYSIS_STALL),
+        """A client whose analysis of `name` is held for STALL_MS (AGNI_INTERNAL_ANALYSIS_STALL),
         stopping early on cancellation: the analysis outlasts any request round trip whatever the
         build configuration or machine speed."""
-        return self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':f'{name}:{self.STALL_MS}'},**options)
+        return self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':f'{name}:{self.STALL_MS}'},**options)
 
     def long_text(self,count=20):
         """A document with many declarations (the analysis duration comes from the stall)."""
@@ -3463,7 +3545,7 @@ class LspTests(unittest.TestCase):
     def wait_stats(self,client,predicate):
         deadline=time.time()+TIMEOUT
         while True:
-            stats=client.result('crux/stats',{})
+            stats=client.result('agni/stats',{})
             if predicate(stats): return stats
             if time.time()>deadline: raise AssertionError(f'stats never matched: {stats}')
             time.sleep(0.005)
@@ -3586,12 +3668,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D212: the worker analyzes; the main thread answers from finished snapshots meanwhile.
         util=self.write('util.agni',self.UTIL_TEXT)
         main=self.root/'main.agni'
-        client=self.stalled(options={'crux':{'testing':True}})
+        client=self.stalled(options={'agni':{'testing':True}})
         client.open(util,self.UTIL_TEXT)
         client.diagnostics(util,1)
         client.open(main,self.long_text())
         self.assertEqual(errors(client.diagnostics(main,1)),[])
-        base=client.result('crux/stats',{})
+        base=client.result('agni/stats',{})
         edited='module util;\n/// Edited.\npub fn value(): i32 { return 1; }\n'
         self.change(client,util,2,edited)
         client.diagnostics(util,2)
@@ -3600,11 +3682,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         hover=client.result('textDocument/hover',{'textDocument':{'uri':uri(util)},
                                                   'position':position(edited,edited.index('value'),False)})
         self.assertIn('Edited.',hover['contents']['value'])
-        during=client.result('crux/stats',{})
+        during=client.result('agni/stats',{})
         self.assertTrue(during['analyzing'],'answered while the dependent analysis still ran')
         self.assertEqual(during['finished_analyses']-base['finished_analyses'],1,'only util finished so far')
         self.assertEqual(errors(client.diagnostics(main,1)),[],'the dependent republishes after')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['finished_analyses']-base['finished_analyses'],2)
         self.assertEqual(after['cancelled_analyses'],base['cancelled_analyses'])
         self.assertEqual(client.stop(),0)
@@ -3614,12 +3696,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # document Y and leaves Y stale; Y's analysis runs again afterwards and republishes.
         util=self.write('util.agni',self.UTIL_TEXT)
         main=self.root/'main.agni'
-        client=self.stalled(options={'crux':{'testing':True}})
+        client=self.stalled(options={'agni':{'testing':True}})
         client.open(util,self.UTIL_TEXT)
         client.diagnostics(util,1)
         client.open(main,self.long_text())
         self.assertEqual(errors(client.diagnostics(main,1)),[])
-        base=client.result('crux/stats',{})
+        base=client.result('agni/stats',{})
         edited='module util;\npub fn value(): i32 {\n    let x = 1;\n    return x;\n}\n'
         self.change(client,util,2,edited)
         client.diagnostics(util,2)
@@ -3629,13 +3711,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         result=client.result('textDocument/completion',{'textDocument':{'uri':uri(util)},
                                                         'position':position(edited,offset,False)})
         self.assertIn('items',result)
-        mid=client.result('crux/stats',{})
+        mid=client.result('agni/stats',{})
         self.assertGreaterEqual(mid['probe_analyses']-base['probe_analyses'],1,'the request used the worker')
         self.assertEqual(mid['cancelled_analyses']-base['cancelled_analyses'],1,'main preempted')
         self.assertEqual(mid['finished_analyses']-base['finished_analyses'],1,'only util finished so far')
         # main was left stale: it analyzes again and republishes.
         self.assertEqual(errors(client.diagnostics(main,1)),[],'the preempted dependent republishes')
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertEqual(after['finished_analyses']-mid['finished_analyses'],1,'main re-analyzed once')
         self.assertEqual(after['cancelled_analyses'],mid['cancelled_analyses'])
         self.assertEqual(client.stop(),0)
@@ -3646,15 +3728,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.write('util.agni',self.UTIL_TEXT)
         main=self.root/'main.agni'
         text=self.long_text()
-        client=self.stalled(options={'crux':{'testing':True}})
+        client=self.stalled(options={'agni':{'testing':True}})
         client.open(main,text)
         client.diagnostics(main,1)
-        base=client.result('crux/stats',{})
+        base=client.result('agni/stats',{})
         self.change(client,main,2,text.replace('return work0(1);','return work0(2);'))
         self.wait_stats(client,lambda s: s['analyzing'] and s['analyses_started']==base['analyses_started']+1)
         self.change(client,main,3,text.replace('return work0(1);','return work0(3);'))
         self.assertEqual(errors(client.diagnostics(main,3)),[])
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertEqual(stats['cancelled_analyses']-base['cancelled_analyses'],1,'version 2 stopped early')
         self.assertEqual(stats['finished_analyses']-base['finished_analyses'],1,'only version 3 finished')
         self.assertEqual(stats['analyses_started']-base['analyses_started'],2)
@@ -3691,13 +3773,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # on disk or workspace/didChangeWatchedFiles.
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
-            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
+            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         main=self.root/'vortex-packer/src/main.agni'
         text=main.read_text()
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main,1)),[])
-        resolutions=lambda: client.result('crux/stats',{})['project_resolutions']
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
         self.assertEqual(resolutions(),1)
         version=1
         def edit():
@@ -3708,11 +3790,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         edit()
         edit()
         self.assertEqual(resolutions(),1,'edits reuse the resolved graph')
-        for manifest,expected in (('vortex-packer/crux.toml',2),('vortex-common/crux.toml',3)):
+        for manifest,expected in (('vortex-packer/agni.toml',2),('vortex-common/agni.toml',3)):
             with open(self.root/manifest,'a') as stream: stream.write('\n# edited\n')
             edit()
             self.assertEqual(resolutions(),expected,manifest)
-        lock=uri(self.root/'vortex-packer/crux.lock')
+        lock=uri(self.root/'vortex-packer/agni.lock')
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':lock,'type':2}]})
         self.assertEqual(errors(client.diagnostics(main,version)),[],'a lock change restales')
         self.assertEqual(resolutions(),4)
@@ -3728,13 +3810,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_context_cache_sees_entry_changes_without_watchers(self):
         # D239: resolution also reads which default entry exists (src/main.agni over src/lib.agni);
         # the cache stamps that, and didSave (the fallback for clients without watchers) forgets it.
-        self.write('crux.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
+        self.write('agni.toml','[package]\nname = "demo"\nversion = "0.1.0"\n')
         lib=self.write('src/lib.agni','module lib;\npub fn value(): i32 { return 1; }\n')
         text=lib.read_text()
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(lib,text)
         self.assertEqual(errors(client.diagnostics(lib,1)),[])
-        resolutions=lambda: client.result('crux/stats',{})['project_resolutions']
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
         self.assertEqual(resolutions(),1)
         self.change(client,lib,2,text+'\n')
         client.diagnostics(lib,2)
@@ -3759,16 +3841,16 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         util=self.write('util.agni',self.UTIL_TEXT)
         main=self.write('main.agni','module main;\nimport util;\nfn main(): i32 { return util::value(); }\n')
         other=self.write('other.agni','module other;\nfn main(): i32 { return 0; }\n')
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,main.read_text())
         client.open(other,other.read_text())
         self.assertEqual(errors(client.diagnostics(main,1)),[])
         client.diagnostics(other,1)
-        base=client.result('crux/stats',{})
+        base=client.result('agni/stats',{})
         util.write_text('module util;\npub fn other(): i32 { return 1; }\n')
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(util),'type':2}]})
         self.assertTrue(errors(client.diagnostics(main,1)),'main reads the changed util')
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertEqual(stats['finished_analyses']-base['finished_analyses'],1,'other does not import util')
         self.assertEqual(client.stop(),0)
 
@@ -3777,18 +3859,18 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # contents, so the cached package graph stays. A manifest change still re-resolves.
         examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
         for name in ('vortex-common','vortex-packer'):
-            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
+            shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         main=self.root/'vortex-packer/src/main.agni'
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,main.read_text())
         self.assertEqual(errors(client.diagnostics(main,1)),[])
-        resolutions=lambda: client.result('crux/stats',{})['project_resolutions']
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
         self.assertEqual(resolutions(),1)
         source=next(p for p in (self.root/'vortex-common').rglob('*.agni'))
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(source),'type':2}]})
         self.assertEqual(errors(client.diagnostics(main,1)),[],'the importer re-analyzes')
         self.assertEqual(resolutions(),1,'a source change keeps the resolved graph')
-        manifest=uri(self.root/'vortex-common/crux.toml')
+        manifest=uri(self.root/'vortex-common/agni.toml')
         client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(source),'type':2},
                                                                     {'uri':manifest,'type':2}]})
         client.diagnostics(main,1)
@@ -3802,19 +3884,19 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         main=self.write('main.agni',self.long_text())
         other_text='module other;\nfn main(): i32 { return 0; }\n'
         other=self.write('other.agni',other_text)
-        client=self.stalled(options={'crux':{'testing':True}})
+        client=self.stalled(options={'agni':{'testing':True}})
         client.open(main,main.read_text())
         client.open(other,other_text)
         self.assertEqual(errors(client.diagnostics(main,1)),[])
         client.diagnostics(other,1)
-        base=client.result('crux/stats',{})
+        base=client.result('agni/stats',{})
         # A manifest-like change restales every document in the background (main first).
         client.notify('workspace/didChangeWatchedFiles',
-                      {'changes':[{'uri':uri(self.root/'crux.toml'),'type':1}]})
+                      {'changes':[{'uri':uri(self.root/'agni.toml'),'type':1}]})
         self.wait_stats(client,lambda s: s['analyzing'] and s['analyses_started']==base['analyses_started']+1)
         self.change(client,other,2,other_text.replace('return 0;','return 1;'))
         client.diagnostics(other,2)
-        mid=client.result('crux/stats',{})
+        mid=client.result('agni/stats',{})
         self.assertEqual(mid['cancelled_analyses']-base['cancelled_analyses'],1,
                          'the edit preempted main without waiting for its stall')
         self.assertEqual(errors(client.diagnostics(main,1)),[],'main runs again and republishes')
@@ -3829,7 +3911,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         registration=request['params']['registrations'][0]
         self.assertEqual(registration['method'],'workspace/didChangeWatchedFiles')
         self.assertEqual([w['globPattern'] for w in registration['registerOptions']['watchers']],
-                         ['**/*.agni','**/*.cx','**/agni.toml','**/agni.lock','**/crux.toml','**/crux.lock','**/docs/manual/13-diagnostics.md'])
+                         ['**/*.agni','**/agni.toml','**/agni.lock','**/docs/manual/13-diagnostics.md'])
         client.send({'jsonrpc':'2.0','id':request['id'],'result':None})
         client.alive()
         plain=self.client()
@@ -3867,7 +3949,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
         subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
-                        str(app/('agni.toml' if (app/'agni.toml').is_file() else 'crux.toml')),
+                        str(app/'agni.toml'),
                         '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         files={
             library/'src/lib.agni':'module lib;\n\npub fn answer(): i32 {\n    return helper();\n}\n'
@@ -3884,7 +3966,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_references_cross_packages_with_alias_identities(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         client.open(lib,files[lib])
         self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
         # Only lib is open: its uses in app's modules come from the workspace index.
@@ -3906,7 +3988,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                          {self.at(lib,files[lib],'helper'),self.at(lib,files[lib],'helper',1)})
         self.assertEqual(self.sites(self.references(client,helper,files[helper],'fn helper',delta=3)),
                          {self.at(helper,files[helper],'helper',1)})
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertGreaterEqual(stats['workspace_programs'],2,stats)
         self.assertTrue(stats['workspace_fresh'],stats)
         self.assertEqual(client.stop(),0)
@@ -3938,7 +4020,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # dependency by the synthetic workspace import, so the local module was never indexed.
         app,library,files=self.packages()
         self.write('app/src/shared.agni','module shared;\npub fn local_only(): i32 { return 3; }\n')
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         names=lambda query: {s['name'] for s in client.result('workspace/symbol',{'query':query})}
         self.assertEqual(names('local_only'),{'local_only'})
         self.assertEqual(names('answer'),{'answer'},'the dependency stays indexed too')
@@ -3949,7 +4031,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # file whose disk text differs from its last overlay, rebuild the index from disk.
         app,library,files=self.packages()
         extra=self.write('app/src/extra.agni','module extra;\npub fn first_name(): i32 { return 1; }\n')
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         names=lambda query: {s['name'] for s in client.result('workspace/symbol',{'query':query})}
         self.assertEqual(names('first_name'),{'first_name'})
         self.write('app/src/extra.agni','module extra;\npub fn saved_name(): i32 { return 1; }\n')
@@ -3971,7 +4053,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # needs no privilege) under the folder must not pull outside files into the index, nor
         # make them rename targets.
         app,library,files=self.packages()
-        outside=Path(tempfile.mkdtemp(prefix='crux-lsp-outside-'))
+        outside=Path(tempfile.mkdtemp(prefix='agni-lsp-outside-'))
         self.addCleanup(shutil.rmtree,outside,True)
         (outside/'leak.agni').write_text('module leak;\npub fn answer_outside(): i32 { return 0; }\n')
         link=self.root/'linked'
@@ -3982,7 +4064,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             os.symlink(outside,link,target_is_directory=True)
         self.addCleanup(os.rmdir if os.name=='nt' else os.unlink,link) # runs before the rmtree
         self.assertTrue((link/'leak.agni').exists())
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         names={s['name'] for s in client.result('workspace/symbol',{'query':'answer'})}
         self.assertIn('answer',names)
         self.assertNotIn('answer_outside',names)
@@ -3994,7 +4076,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                                     'pub enum Mode { Answering, Idle }\n')
         self.write('.hidden/secret.agni','module secret;\npub fn answer_hidden(): i32 { return 0; }\n')
         self.write('loose/broken.agni','module broken;\nfn answer_broken( {\n')
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         result=client.result('workspace/symbol',{'query':'answer'})
         names=[(s['name'],s['containerName'],s['kind']) for s in result]
         # exact first, then prefix (by name), then substring; containers name the module.
@@ -4021,27 +4103,27 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_workspace_symbols_are_capped(self):
         self.write('many.agni','module many;\n'+''.join(f'fn f{i}(): i32 {{ return {i}; }}\n' for i in range(1100)))
-        client=self.client(folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(folders=[self.root],options={'agni':{'testing':True}})
         result=client.result('workspace/symbol',{'query':'f'})
         self.assertEqual(len(result),1000)
         self.assertEqual(result[0]['name'],'f0')
         note=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('1100 results, showing the first 1000',note['params']['message'])
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         self.assertEqual(client.stop(),0)
 
     def test_references_are_capped(self):
         count=100001
         text='module many;\nfn f(): i32 { return 0; }\nfn main(): i32 {\n'+'    f();\n'*count+'    return 0;\n}\n'
         path=self.write('many.agni',text)
-        client=self.client(options={'crux':{'testing':True}})   # no folders: the document alone
+        client=self.client(options={'agni':{'testing':True}})   # no folders: the document alone
         client.open(path,text)
         client.diagnostics(path)
         result=self.references(client,path,text,'fn f',delta=3)
         self.assertEqual(len(result),100000)
         note=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn(f'{count+1} results, showing the first 100000',note['params']['message'])
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         self.assertEqual(client.stop(),0)
 
     def test_document_highlight_is_the_documents_own_sites(self):
@@ -4075,8 +4157,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         util=self.write('util.agni',util_text)
         text='module main;\nimport util;\n\nfn main(): i32 {\n    return util::value() + util::value();\n}\n'
         path=self.write('main.agni',text)
-        client=self.client(env={'CRUX_INTERNAL_ANALYSIS_STALL':'__crux_workspace__.cx:1500'},
-                           folders=[self.root],options={'crux':{'testing':True}})
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'},
+                           folders=[self.root],options={'agni':{'testing':True}})
         client.open(util,util_text)
         client.diagnostics(util)
         first=self.sites(self.references(client,util,util_text,'value'))
@@ -4092,7 +4174,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         got=self.sites(self.references(client,util,shifted_again,'value'))
         self.assertEqual(got,{self.at(util,shifted_again,'value'),self.at(path,text,'value'),
                               self.at(path,text,'value',1)})
-        stats=client.result('crux/stats',{})
+        stats=client.result('agni/stats',{})
         self.assertGreaterEqual(stats['cancelled_workspace_builds'],1,stats)
         self.assertTrue(stats['workspace_fresh'],stats)
         self.assertEqual(client.stop(),0)
@@ -4100,10 +4182,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_workspace_folders_null_indexes_nothing(self):
         # Bug carry R3c.3: `workspaceFolders: null` (no folder open) fell back to rootUri.
         self.write('a/alpha.agni','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
-        none=self.client(options={'crux':{'testing':True}},
+        none=self.client(options={'agni':{'testing':True}},
                          extra={'workspaceFolders':None,'rootUri':uri(self.root/'a')})
         self.assertEqual(none.result('workspace/symbol',{'query':'alpha'}),[])
-        legacy=self.client(options={'crux':{'testing':True}},extra={'rootUri':uri(self.root/'a')})
+        legacy=self.client(options={'agni':{'testing':True}},extra={'rootUri':uri(self.root/'a')})
         self.assertEqual([s['name'] for s in legacy.result('workspace/symbol',{'query':'alpha'})],
                          ['alpha_value'],'absent workspaceFolders still falls back to rootUri')
         self.assertEqual(none.stop(),0)
@@ -4113,7 +4195,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.write('a/alpha.agni','module alpha;\npub fn alpha_value(): i32 { return 1; }\n')
         many=[self.root/f'f{i}' for i in range(70)]
         for folder in many: folder.mkdir()
-        client=self.client(folders=many,options={'crux':{'testing':True}})
+        client=self.client(folders=many,options={'agni':{'testing':True}})
         note=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn('first 64 workspace folders; 6 more',note['params']['message'])
         self.assertEqual(client.result('workspace/symbol',{'query':'alpha'}),[])
@@ -4712,8 +4794,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
         main=self.write('main.agni',text)
-        crux={'testing':True} if cap is None else {'testing':True,'semanticTokenCap':cap}
-        client=self.client(options={'crux':crux})
+        agni={'testing':True} if cap is None else {'testing':True,'semanticTokenCap':cap}
+        client=self.client(options={'agni':agni})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         expected=bound('max_semantic_tokens') if cap is None else cap
@@ -4723,21 +4805,21 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertLess(last_line,text.count('\n')-100,'cut before the end of the document')
         notice=client.wait(lambda m: m.get('method')=='window/showMessage')
         self.assertIn(f'cut at {expected} ',notice['params']['message'])
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],1)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],1)
         # A range past the cut still answers: the cap counts tokens inside the range only.
         tail={'start':{'line':last_line+10,'character':0},'end':{'line':last_line+20,'character':0}}
         ranged=client.result('textDocument/semanticTokens/range',{'textDocument':{'uri':uri(main)},'range':tail})
         self.assertGreater(len(ranged['data']),0)
         # D368: a repeated cut of the same version counts but announces nothing new.
         client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
-        self.assertEqual(client.result('crux/stats',{})['truncated_responses'],2)
+        self.assertEqual(client.result('agni/stats',{})['truncated_responses'],2)
         notices=[m for m in client.seen if m.get('method')=='window/showMessage']
         self.assertEqual(notices,[]) # the first one was taken by wait() above
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
         # bounds.hpp max_semantic_tokens (200000), lowered to 2000 by the test-only
-        # crux.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
+        # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)
 
@@ -4880,10 +4962,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nfn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
               'fn main(): i32 {\n'+body+'    return add(\n        1,\n        2);\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'testing':True}})
+        client=self.client(options={'agni':{'testing':True}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        visited=lambda: client.result('crux/stats',{})['hint_references']
+        visited=lambda: client.result('agni/stats',{})['hint_references']
         before=visited()
         start=text.index('        2);')
         # The callee `add(` sits on the line above the range: its argument still gets a label.
@@ -4947,7 +5029,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         properties=package['contributes']['configuration']['properties']
         for key in ('bindingTypes','parameterNames','borrowSources','moves'):
             self.assertIs(properties['agni.inlayHints.'+key]['default'],True)
-        # initializationOptions as the extensions send them: nested `crux.inlayHints`.
+        # initializationOptions as the extensions send them: nested `agni.inlayHints`.
         client=self.client(options={'agni':{'inlayHints':{'parameterNames':False,'borrowSources':False}}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
@@ -6907,7 +6989,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn main(): i32 {\n    let m = new Mixed { flag: 1, big: 2, small: 3 };\n'
               '    let s: Shape = .dot;\n    return LIMIT;\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: self.hover_at(client,main,text,*args,**kw)['contents']['value']
@@ -6940,7 +7022,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: self.hover_at(client,main,text,*args,**kw)['contents']['value']
-        self.assertEqual(value("'A'",inside=1),"```crux\n'A': char\n```\n\nUnicode scalar U+0041 (65).")
+        self.assertEqual(value("'A'",inside=1),"```agni\n'A': char\n```\n\nUnicode scalar U+0041 (65).")
         self.assertIn('U+1F600 (128512)',value("'\\u{",inside=1))
         self.assertIn("b'z': u8",value("b'z'",inside=2))
         self.assertIn('Byte value 122 (0x7A)',value("b'z'",inside=2))
@@ -6950,7 +7032,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('byte_len 4 ',site['contents']['value'])  # h + 2-byte U+00E9 + !
         self.assertEqual(site['range']['end']['character']-site['range']['start']['character'],10)
         # R6a.9g: byte string + `\xNN` byte literal.
-        self.assertEqual(value('b"G',inside=2),'```crux\nb"G\\xFF": Slice<u8>\n```\n\nlen 2 (bytes, static).')
+        self.assertEqual(value('b"G',inside=2),'```agni\nb"G\\xFF": Slice<u8>\n```\n\nlen 2 (bytes, static).')
         self.assertIn('Byte value 255 (0xFF)',value("b'\\xFF'",inside=2))
         self.assertEqual(client.stop(),0)
 
@@ -6997,7 +7079,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             got=self.hover_at(client,main,text,*args,**kw)
             return got['contents']['value'] if got else ''
         # sv-std3: the import alias links like any symbol import (`import alias Text =`).
-        self.assertTrue(value('Text;',inside=1).startswith('```crux\nimport alias Text =\nmodule std::string::view'))
+        self.assertTrue(value('Text;',inside=1).startswith('```agni\nimport alias Text =\nmodule std::string::view'))
         self.assertNotIn('Read-only view',value('StringView: i32',inside=2))
         self.assertNotIn('Read-only view',value('StringView: 1',inside=2))
         self.assertTrue(value('Text =',inside=1).startswith(STRING_VIEW_HOVER))
@@ -7049,7 +7131,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('"""a "q" \\n""": StringView',value('"""a',inside=1))
         self.assertIn('byte_len 8 (UTF-8, static, raw).',value('"""a',inside=1))  # no escapes
         multi=value('"""\n',inside=1)
-        self.assertIn('```crux\n"""...""": StringView',multi)
+        self.assertIn('```agni\n"""...""": StringView',multi)
         self.assertIn('byte_len 7 ',multi)  # "one\ntwo": indentation + closing line stripped
         full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
         strings=[(line,word) for line,_,word,kind,_ in self.decoded(client,text,full['data'])
@@ -7081,12 +7163,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         value=lambda *args,**kw: self.hover_at(client,main,text,*args,**kw)['contents']['value']
         single=value('$"he',inside=1)
         self.assertIn('$"he{"ll"}o {{x}}": StringView',single)
-        self.assertIn('Interpolated text, folded: byte_len 9 (UTF-8, static).\n\n```crux\n"hello {x}"\n```',single)
+        self.assertIn('Interpolated text, folded: byte_len 9 (UTF-8, static).\n\n```agni\n"hello {x}"\n```',single)
         hole=value('"ll"',inside=1)
-        self.assertIn('```crux\n"ll": StringView\n```',hole)
+        self.assertIn('```agni\n"ll": StringView\n```',hole)
         self.assertIn('byte_len 2',hole)
         multi=value('$"""\n',inside=1)
-        self.assertIn('```crux\n$"""...""": StringView',multi)
+        self.assertIn('```agni\n$"""...""": StringView',multi)
         self.assertIn('Interpolated text (raw), folded: byte_len 2',multi)
         self.assertIn('"ab"',multi)
         self.assertIn('folded: byte_len 3',value('$"x',inside=1))
@@ -7116,18 +7198,18 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         hover=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
-        self.assertIn('```crux\ni32\n```\n\nSigned 32-bit integer: 4 bytes, align 4; -2147483648 to 2147483647.',
+        self.assertIn('```agni\ni32\n```\n\nSigned 32-bit integer: 4 bytes, align 4; -2147483648 to 2147483647.',
                       hover('i32 {',inside=0))
         self.assertIn('One Unicode scalar value: 4 bytes',hover('char =',inside=0))
         self.assertIn('Unsigned 8-bit integer',hover('u8)',inside=0))
-        self.assertIn('```crux\nu8*\n```\n\nRaw pointer to `u8`: 8 bytes, align 8',hover('u8*',inside=2))
-        self.assertIn('```crux\nconst i32*\n```',hover('i32* =',inside=3))
+        self.assertIn('```agni\nu8*\n```\n\nRaw pointer to `u8`: 8 bytes, align 8',hover('u8*',inside=2))
+        self.assertIn('```agni\nconst i32*\n```',hover('i32* =',inside=3))
         self.assertIn('the pointee is read-only',hover('i32* =',inside=3))
         self.assertEqual(hover('*p =',inside=0),'')
         self.assertIn('does not return',hover('never',inside=0))
         # c-unsafe-ed: the fn and block forms hover their own text (was one keyword line).
-        self.assertIn('```crux\nunsafe fn\n```\n\nDeclares a contract',hover('unsafe fn',inside=0))
-        self.assertIn('```crux\nunsafe { }\n```\n\nBlock: the caller vouches',hover('unsafe {',inside=0))
+        self.assertIn('```agni\nunsafe fn\n```\n\nDeclares a contract',hover('unsafe fn',inside=0))
+        self.assertIn('```agni\nunsafe { }\n```\n\nBlock: the caller vouches',hover('unsafe {',inside=0))
         self.assertIn('the place\'s address as a raw pointer',hover('raw x',inside=0))
         self.assertEqual(client.stop(),0)
         # `&raw;` / `&raw as T` / `&raw else` borrow a name `raw`: no keyword hover (D595).
@@ -7151,9 +7233,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client.open(main,text)
         hover=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
         star=hover('*?',inside=0)
-        self.assertIn('```crux\nu8*?\n```\n\nOptional raw pointer to `u8`',star)
+        self.assertIn('```agni\nu8*?\n```\n\nOptional raw pointer to `u8`',star)
         self.assertNotIn('never null',star)
-        self.assertIn('```crux\ni32\n```\n\nSigned 32-bit integer',hover('i32}',inside=1))
+        self.assertIn('```agni\ni32\n```\n\nSigned 32-bit integer',hover('i32}',inside=1))
         self.assertEqual(client.stop(),0)
 
     def test_interpolated_text_folded_in_global(self):
@@ -7206,7 +7288,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(codes,['E0102'])
         value=lambda *args,**kw: self.hover_at(client,main,text,*args,**kw)['contents']['value']
         first=value('T:',inside=0)
-        self.assertIn('```crux\nT: Hash + Eq\n```',first)
+        self.assertIn('```agni\nT: Hash + Eq\n```',first)
         self.assertIn('Type parameter of `pick`',first)
         self.assertIn('Const parameter of `pick`',value('N:',inside=0))
         self.assertIn('const N: usize',value('N:',inside=0))
@@ -7255,7 +7337,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('Type parameter of `Pair`.',value('A; b',inside=0))
         self.assertIn('Type parameter of `Opt`.',value('T }',inside=0))
         instance=value('Pair<u8, u64>)',inside=1)
-        self.assertIn('```crux\nmodule main\nstruct Pair<u8, u64>\n```',instance)
+        self.assertIn('```agni\nmodule main\nstruct Pair<u8, u64>\n```',instance)
         self.assertIn('Instance `Pair<u8, u64>`: size 16, align 8',instance)
         self.assertIn('Instance `Pair<u8, u64>`: size 16',value('Pair<u8, u64> {',inside=1))
         self.assertIn('Instance `Opt<u8>`',value('Opt<u8> =',inside=1))
@@ -7315,7 +7397,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
         item=value('Item {',inside=0)
-        self.assertIn('```crux\nT.Item\n```',item)
+        self.assertIn('```agni\nT.Item\n```',item)
         self.assertIn('declared by bound `Source`',item)
         self.assertIn('- `Bytes`: `u8`',item)
         self.assertIn('Type parameter of `pull`.',value('T.Item',inside=0))
@@ -7705,7 +7787,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '    static_assert(memory::offset_of<Outer>(.c) == 8, "c offset");\n'
               '    return (n + o + sz<Pair>()) as i32;\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda needle,occurrence=0:(self.hover_at(client,main,text,needle,occurrence=occurrence) or {}).get('contents',{}).get('value','')
@@ -8198,7 +8280,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for needle,shown in (('Item = i32','type Holder.Item = i32\n'),('Item = u8','type u32.Show.Item = u8\n')):
             with self.subTest(needle=needle):
                 got=(self.hover_at(client,main,text,needle) or {}).get('contents',{}).get('value','')
-                self.assertIn('```crux\n'+shown,got)
+                self.assertIn('```agni\n'+shown,got)
                 self.assertIn('for `Show`.',got)
                 self.assertEqual(definition(needle)['range']['start'],item)
         projection=(self.hover_at(client,main,text,'Item {',inside=0) or {}).get('contents',{}).get('value','')
@@ -8619,7 +8701,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn other(n: i32): i32 {\n    static_assert(n == 1, "n fixed");\n    return n;\n}\n\n'
               'fn main(): i32 {\n    let total = 1;\n    return total;\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64','testing':True}})
+        client=self.client(options={'agni':{'target':'windows-x64','testing':True}})
         client.open(main,text)
         codes=sorted(d.get('code') for d in errors(client.diagnostics(main)))
         self.assertEqual(codes,['E0835','E0835'])
@@ -8636,7 +8718,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         constant=value('== 1')
         self.assertNotIn('holds',constant)
         self.assertIn('E0835',constant)
-        before=client.result('crux/stats',{})
+        before=client.result('agni/stats',{})
         anchor=text.index('return total;')
         for typed in ('t','to'):
             client.version=getattr(client,'version',1)+1
@@ -8647,7 +8729,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             items=client.result('textDocument/completion',{'textDocument':{'uri':uri(main)},
                                                            'position':position(edited,offset,False)})['items']
             self.assertIn('total',{i['label'] for i in items})
-        after=client.result('crux/stats',{})
+        after=client.result('agni/stats',{})
         self.assertGreaterEqual(after['probe_body_rechecks']-before['probe_body_rechecks'],1)
         self.assertEqual(client.stop(),0)
 
@@ -8670,7 +8752,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               '@target::os("windows") const FLAG: i32 = 3;\n'
               'fn main(): i32 { return pick() + FLAG; }\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         # The active branch says so; the compiled-out one explains itself.
@@ -8691,7 +8773,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn first(p: &geo::Pair): i32 {\n    return p.a;\n}\n\nfn main(): i32 {\n    // new geo::Pair here is a comment\n'
               '    let p = new geo::Pair { a: 1, b: 2 };\n    return LOW;\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: self.hover_at(client,main,text,*args,**kw)['contents']['value']
@@ -8714,7 +8796,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'fn take(c: own Counter): i32 {\n    return c.value;\n}\n\n'
               'fn main(): i32 {\n    return take(new Counter { value: 1 });\n}\n')
         main=self.write('main.agni',text)
-        client=self.client(options={'crux':{'target':'windows-x64'}})
+        client=self.client(options={'agni':{'target':'windows-x64'}})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
         for inside in (0,1,2):

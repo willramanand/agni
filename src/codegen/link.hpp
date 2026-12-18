@@ -204,7 +204,7 @@ std::vector<std::string> thinlto_cache_arguments(std::string_view os,
                                                  bool incremental = true);
 // H1.5 (D510): the configured ASan runtime DLL (absolute; empty off Windows / without ASan).
 std::filesystem::path asan_runtime_dll();
-// 30000 (headroom under Windows' 32767); test-only CRUX_INTERNAL_LINK_RSP_THRESHOLD=N
+// 30000 (headroom under Windows' 32767); test-only AGNI_INTERNAL_LINK_RSP_THRESHOLD=N
 // overrides it (0 = always use a response file).
 std::size_t link_response_threshold();
 // One argument as the host linker's response-file tokenizer reads it back: lld-link (Windows
@@ -248,7 +248,7 @@ struct ProgramLinkDemands {
 };
 
 // L5.1b: derive vendor archives and system libraries from reached `extern C` declarations in
-// `cgus` (plus test-only `CRUX_INTERNAL_VENDOR_LINKS` fixture overrides on loaded units).
+// `cgus` (plus test-only `AGNI_INTERNAL_VENDOR_LINKS` fixture overrides on loaded units).
 // `resolve_vendor_root` (optional) supplies `vendor_root()` lazily without coupling `crux_frontend`
 // to `crux_codegen`.
 ProgramLinkDemands
@@ -259,7 +259,7 @@ collect_program_link_demands(const Program& program, const Partition& cgus,
 std::vector<std::string_view> vendor_archive_system_links(std::string_view vendor_lib,
                                                           std::string_view os);
 // The toolchain's vendor root (vendor_root_for the running compiler); test-only
-// CRUX_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
+// AGNI_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
 std::filesystem::path vendor_root();
 // D-C34: `<output file name>.THIRD_PARTY_NOTICES.txt` beside `output` (one per output, so two
 // programs in one directory never overwrite each other's notices).

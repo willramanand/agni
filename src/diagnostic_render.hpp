@@ -45,7 +45,8 @@ AnsiPalette ansi_palette(bool color);
 
 void render_diagnostics_human(const Source& primary_source,
                               const std::vector<std::pair<const Diagnostic*, const char*>>& all,
-                              std::ostream& err, bool color, DiagnosticStyle style);
+                              std::ostream& err, bool color, DiagnosticStyle style,
+                              bool deny_warnings);
 
 std::string sha256_hex(std::string_view data);
 

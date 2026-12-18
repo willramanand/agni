@@ -1,6 +1,6 @@
 """scripts/lsp_bench.py: pure helpers (percentiles, positions, identifier picks, mid-DAG choice) and
-smoke runs against a real `crux lsp` on the std and 10k cases (schema, counters, no errors).
-Usage: test_lsp_bench.py <crux> <work dir> [unittest args]"""
+smoke runs against a real `agni lsp` on the std and 10k cases (schema, counters, no errors).
+Usage: test_lsp_bench.py <agni> <work dir> [unittest args]"""
 import json
 from pathlib import Path
 import sys
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import lsp_bench as bench  # noqa: E402
 
-CRUX = Path(sys.argv[1]).resolve()
+AGNI = Path(sys.argv[1]).resolve()
 WORK = Path(sys.argv[2]).resolve()
 WORK.mkdir(parents=True, exist_ok=True)
 sys.argv[1:] = sys.argv[3:]
@@ -115,7 +115,7 @@ class Helpers(unittest.TestCase):
 class Smoke(unittest.TestCase):
     def run_bench(self, case, samples=3, edits=2):
         out = Path(tempfile.mkdtemp(dir=WORK)) / "bench.json"
-        code = bench.main(["--crux", str(CRUX), "--cases", case, "--work", str(WORK), "--samples", str(samples),
+        code = bench.main(["--agni", str(AGNI), "--cases", case, "--work", str(WORK), "--samples", str(samples),
                            "--edits", str(edits), "--starts", "1", "--build", "test", "--out", str(out)])
         self.assertEqual(code, 0)
         report = json.loads(out.read_text(encoding="utf-8"))
@@ -166,7 +166,7 @@ class Smoke(unittest.TestCase):
 
     def test_generated_10k_case_opens_mid_dag_module_without_errors(self):
         result = self.run_bench("10k", samples=2, edits=2)
-        self.assertRegex(result["active"], r"^unit\d+\.(?:agni|cx)$")
+        self.assertRegex(result["active"], r"^unit\d+\.agni$")
         self.assertGreater(result["active_lines"], 100)
 
     def test_lease_is_renewed_before_each_later_case_and_yields_when_refused(self):
@@ -181,7 +181,7 @@ class Smoke(unittest.TestCase):
         # renew refused (another owner waits) -> release, then queue again with acquire.
         with mock.patch.object(host_lease, "renew", return_value=None) as renew, \
                 mock.patch.object(host_lease, "acquire", side_effect=acquire):
-            code = bench.main(["--crux", str(CRUX), "--cases", "std,std", "--work", str(WORK), "--samples", "1",
+            code = bench.main(["--agni", str(AGNI), "--cases", "std,std", "--work", str(WORK), "--samples", "1",
                                "--edits", "0", "--starts", "1", "--lease", str(lease), "--lease-owner", "bench-test"])
         self.assertEqual(code, 0)
         self.assertEqual(renew.call_count, 1, "renewed before the second case only")

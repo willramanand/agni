@@ -1,16 +1,30 @@
+#include "agni_fmt.h"
 #include "config.hpp"
 #include "formatter.hpp"
 #include "project.hpp"
 #include "utf8.h"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string_view>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#else
+#include <csignal>
 #endif
 
 namespace crux {
@@ -47,7 +61,7 @@ void replace(FileEdit& edit) {
     std::random_device random;
     for (size_t attempt = 0; attempt < 16; ++attempt) {
         auto candidate =
-            edit.target.parent_path() / ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".agni-fmt-") +
+            edit.target.parent_path() / (".agni-fmt-" +
                                          std::to_string(random()) + '-' + std::to_string(random()));
         if (fs::create_directory(candidate)) {
             directory = std::move(candidate);
@@ -83,39 +97,69 @@ void replace(FileEdit& edit) {
         throw;
     }
 }
-// D-C261 (S1 slice 9b): the Crux formatter `fmt-cx` beside this executable serves the human
-// CLI; its output and exit code 0 / 1 pass through. Anything else (exit 2, a crash, a spawn
-// failure, no `fmt-cx`, or `CRUX_FMT_ENGINE=cxx`) returns nullopt and the C++ path runs on the
-// same arguments and the same standard input bytes, so refusals keep C++ line:col diagnostics
-// (fmt-cx applies no edits before a refusal).
-std::optional<int> run_fmt_cx(int argc, char** argv, const std::string* standard_input) {
-    if (agni_env("FMT_ENGINE") == "cxx") {
-        return std::nullopt;
-    }
-    try {
-        auto tool = executable_path().parent_path() / "fmt-cx";
+// The executable owns the argument vector, stdin and engine selection.
+// No pointer passed to Agni outlives this call. Windows OsString uses WTF-8,
+// including unpaired UTF-16 surrogates. Narrow CRT argv would lose them.
 #ifdef _WIN32
-        tool += ".exe";
-#endif
-        std::error_code error;
-        if (!fs::is_regular_file(tool, error)) {
-            return std::nullopt;
+void append_windows_arg(std::string& packed, const wchar_t* arg) {
+    for (; *arg; ++arg) {
+        uint32_t c = *arg;
+        if (c >= 0xd800 && c <= 0xdbff && arg[1] >= 0xdc00 && arg[1] <= 0xdfff) {
+            c = 0x10000u + ((c - 0xd800u) << 10) + (arg[1] - 0xdc00u);
+            ++arg;
         }
-        std::vector<std::string> arguments{tool.string()};
-        for (int i = 1; i < argc; ++i) {
-            arguments.emplace_back(argv[i]);
+        if (c < 0x80) {
+            packed.push_back(static_cast<char>(c));
+            continue;
         }
-        auto result = capture_process(arguments, SIZE_MAX, false, 0, standard_input);
-        if (result.exit_code != 0 && result.exit_code != 1) {
-            return std::nullopt;
+        if (c < 0x800) {
+            packed.push_back(static_cast<char>(0xc0u | (c >> 6)));
+        } else {
+            if (c < 0x10000) {
+                packed.push_back(static_cast<char>(0xe0u | (c >> 12)));
+            } else {
+                packed.push_back(static_cast<char>(0xf0u | (c >> 18)));
+                packed.push_back(static_cast<char>(0x80u | ((c >> 12) & 63)));
+            }
+            packed.push_back(static_cast<char>(0x80u | ((c >> 6) & 63)));
         }
-        std::cout << result.out << std::flush;
-        std::cerr << result.err << std::flush;
-        return result.exit_code;
-    } catch (const std::exception&) {
-        return std::nullopt;
+        packed.push_back(static_cast<char>(0x80u | (c & 63)));
     }
+    packed.push_back('\0');
 }
+#endif
+
+int run_agni_formatter(int argc, char** argv, const std::string* standard_input) {
+    std::string packed;
+#ifdef _WIN32
+    int count = 0;
+    auto* args = CommandLineToArgvW(GetCommandLineW(), &count);
+    auto free_args = [](wchar_t** p) { LocalFree(reinterpret_cast<HLOCAL>(p)); };
+    std::unique_ptr<wchar_t*, decltype(free_args)> release(args, free_args);
+    if (!args || count != argc + 1 || std::wstring_view(args[1]) != L"fmt") {
+        throw FormatError("FMT0002", "cannot read native formatter arguments");
+    }
+    for (int i = 1; i < count; ++i) {
+        append_windows_arg(packed, args[i]);
+    }
+    (void)argv;
+#else
+    // The Agni library has no executable startup hook to turn SIGPIPE into EPIPE.
+    if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        throw FormatError("FMT0002", "cannot configure output stream");
+    }
+    for (int i = 0; i < argc; ++i) {
+        packed.append(argv[i]);
+        packed.push_back('\0');
+    }
+#endif
+    const auto* data = standard_input
+                           ? reinterpret_cast<const uint8_t*>(standard_input->c_str())
+                           : nullptr;
+    return agni_fmt_run(reinterpret_cast<const uint8_t*>(packed.data()), packed.size(),
+                        data, standard_input ? standard_input->size() : 0);
+}
+
 std::string input() {
     std::string text;
     std::array<char, 8192> buffer;
@@ -180,7 +224,7 @@ void report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {}, bool stdin_mode = false) {
     std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-              << json_string(std::string(invoked_brand_cli()))
+              << json_string(std::string(tool_name))
               << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << json_string(code == 0   ? "success"
@@ -223,9 +267,63 @@ void report(int code, bool check, const std::vector<FileEdit>& files,
     std::cout << "]}\n";
 }
 } // namespace
+// Called synchronously before any edit. Reuse the parser's locations on the
+// exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
+extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len, const uint8_t* data,
+                                 size_t len, uint32_t reason) noexcept {
+    try {
+        std::cerr << "FMT0003: source cannot be formatted safely; no edits applied\n";
+        const std::string path = name ? std::string(reinterpret_cast<const char*>(name), name_len)
+                                      : std::string("<input>");
+        if (reason == 5) {
+            std::cerr << path << ":1:1: E0002: formatter interpolation nesting limit exceeded\n";
+            return;
+        }
+        if (reason == 3) {
+            std::cerr << path << ":1:1: F0001: formatter nesting limit exceeded\n";
+            return;
+        }
+        if (reason == 7) {
+            std::cerr << path << ":1:1: E0005: invalid formatter options\n";
+            return;
+        }
+        if (reason == 1) {
+            Source source{path, data ? std::string(reinterpret_cast<const char*>(data), len)
+                                     : std::string(), {}};
+            try {
+                source.validate();
+                const auto tokens = lex(source);
+                (void)parse(source, tokens);
+            } catch (const Stop&) {
+                // Validation and parsing record diagnostics on the source.
+            }
+            for (const auto& diagnostic : source.diagnostics) {
+                if (diagnostic.location) {
+                    const auto& loc = *diagnostic.location;
+                    std::cerr << loc.file << ':' << loc.start.first << ':' << loc.start.second
+                              << ": " << diagnostic.code << ": " << diagnostic.message << '\n';
+                } else {
+                    std::cerr << path << ": " << diagnostic.code << ": " << diagnostic.message
+                              << '\n';
+                }
+            }
+            if (!source.diagnostics.empty()) {
+                return;
+            }
+        }
+        std::cerr << path << ":1:1: F0001: formatter cannot safely preserve this syntax; source unchanged\n";
+    } catch (...) {
+        // No C++ exception may unwind through the Agni call.
+        std::fputs("FMT0003: cannot report formatter diagnostic\n", stderr);
+    }
+}
+
 int run_formatter(int argc, char** argv) {
     bool json = false, check = false, stdin_mode = false;
     fs::path stdin_path, config;
+    // Explicit lists remain operands even when they contain no paths.
+    // Only an omitted operand selects the current package.
+    bool has_operand = false;
     std::vector<fs::path> operands;
     std::vector<FileEdit> edits;
     std::vector<Diagnostic> diagnostics;
@@ -264,16 +362,16 @@ int run_formatter(int argc, char** argv) {
                 }
                 json = format == "json";
             } else if (argument == "--help" || argument == "-h") {
-                const auto cli = invoked_brand_cli();
+                constexpr std::string_view cli = "agni";
                 std::cout
                     << cli
                     << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
                        "[--format human|json]\n"
                     << cli
                     << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
-                       "No operand: every .agni (or legacy .cx) source of the package around the "
+                       "No operand: every .agni source of the package around the "
                        "current directory.\n"
-                       "DIR: every .agni (or legacy .cx) file below it (links skipped). @LIST: one "
+                       "DIR: every .agni file below it (links skipped). @LIST: one "
                        "UTF-8 path per "
                        "line, relative to the current directory.\n"
                        "Files are replaced only after all inputs pass syntax/preservation checks.\n"
@@ -284,42 +382,40 @@ int run_formatter(int argc, char** argv) {
             } else if (argument.starts_with('-')) {
                 throw FormatError("FMT0001", "unknown formatter option: " + argument);
             } else if (argument.starts_with('@')) {
+                has_operand = true;
                 for (auto& listed : response_file(argument.substr(1))) {
                     operands.push_back(std::move(listed));
                 }
             } else {
+                has_operand = true;
                 operands.emplace_back(argument);
             }
         }
-        if ((stdin_mode && (!operands.empty() || stdin_path.empty())) ||
+        if ((stdin_mode && (has_operand || stdin_path.empty())) ||
             (!stdin_mode && !stdin_path.empty())) {
             throw FormatError("FMT0001", "provide files, directories or @FILE lists, or --stdin "
                                          "--stdin-filepath PATH without file arguments");
         }
-        // Standard input is read once: fmt-cx gets it through a file, and the C++ re-run (after
-        // a fmt-cx refusal) formats the same bytes.
         std::optional<std::string> standard_input;
         if (stdin_mode) {
             standard_input = input();
         }
-        // fmt-cx lacks `--format json` and no-operand package discovery: C++ only (D-C261).
-        if (!json && (stdin_mode || !operands.empty())) {
-            if (auto code = run_fmt_cx(argc, argv, standard_input ? &*standard_input : nullptr)) {
-                return *code;
-            }
-            // CRUX_FMT_ENGINE=crux (stage-install): a fallback to the C++ path is an error, so a
-            // missing or failing fmt-cx cannot pass for the Crux engine.
-            if (const auto engine = agni_env("FMT_ENGINE");
-                engine && (*engine == "crux" || *engine == "agni")) {
-                throw FormatError("FMT0002", "AGNI_FMT_ENGINE: fmt-cx did not run or refused");
-            }
+        // D-C261: the C++ engine owns JSON and no-operand package discovery.
+        // An explicit differential oracle never changes the default route.
+        const char* selected = std::getenv("AGNI_FMT_ENGINE");
+        const std::string_view engine = selected ? selected : "";
+        if (!engine.empty() && engine != "agni" && engine != "cxx") {
+            throw FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx");
+        }
+        if (!json && (stdin_mode || has_operand) && engine != "cxx") {
+            return run_agni_formatter(argc, argv, standard_input ? &*standard_input : nullptr);
         }
         // Operands: a file is formatted as given (twice is an error); a directory, or no operand
-        // at all (the current package), expands to its .cx sources, which may overlap others.
+        // at all (the current package), expands to its .agni sources, which may overlap others.
         std::vector<std::pair<fs::path, bool>> paths;
         if (stdin_mode) {
             paths.emplace_back(stdin_path, true);
-        } else if (operands.empty()) {
+        } else if (!has_operand) {
             std::vector<fs::path> sources;
             try {
                 sources = project::package_sources(project::discover(fs::current_path()));

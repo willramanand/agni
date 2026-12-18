@@ -110,7 +110,7 @@ std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch) {
         return "";
     }
     return "LLVM library is " + std::to_string(major) + "." + std::to_string(minor) + "." +
-           std::to_string(patch) + ", " + std::string(invoked_brand_compiler()) + " needs 23.x";
+           std::to_string(patch) + ", " + std::string(tool_name) + " needs 23.x";
 }
 
 const LlvmApi& llvm_api() {

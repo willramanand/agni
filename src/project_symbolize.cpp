@@ -386,16 +386,16 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
             return log;
         }
     }
-    // Test-only (D528): CRUX_INTERNAL_SYMBOLIZER names a fake symbolizer (hanging, chatty,
-    // failing) and CRUX_INTERNAL_SYMBOLIZER_TIMEOUT_MS can only lower the wall-time bound, so
+    // Test-only (D528): AGNI_INTERNAL_SYMBOLIZER names a fake symbolizer (hanging, chatty,
+    // failing) and AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS can only lower the wall-time bound, so
     // the timeout and output bounds are testable without a 30 s wait. The override is clamped
     // to >= 1 ms: process() reads 0 as "no timeout", so a 0 override would remove the bound (D529).
     std::string symbolizer = CRUX_LLVM_SYMBOLIZER_PATH;
-    if (auto fake = environment_value("CRUX_INTERNAL_SYMBOLIZER")) {
+    if (auto fake = environment_value("AGNI_INTERNAL_SYMBOLIZER")) {
         symbolizer = *fake;
     }
     const auto timeout_ms = static_cast<unsigned>(
-        std::max<size_t>(1, internal_lowered_limit("CRUX_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
+        std::max<size_t>(1, internal_lowered_limit("AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS",
                                                    symbolize_limits::timeout_ms)));
     if (symbolizer.empty() || symbolizer.ends_with("-NOTFOUND") ||
         !fs::is_regular_file(symbolizer)) {

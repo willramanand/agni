@@ -1223,7 +1223,7 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(Analysis& analy
                 // start, and the quoted line starts with `"`).
                 note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
                        ", folded: byte_len " + std::to_string(folded->text.size()) +
-                       " (UTF-8, static).\n\n```crux\n" + quoted_value(folded->text) + "\n```";
+                       " (UTF-8, static).\n\n```agni\n" + quoted_value(folded->text) + "\n```";
             } else if (interpolated) {
                 note = std::string("Interpolated text") + (raw ? " (raw)" : "") +
                        ": constant holes fold to one static literal; runtime holes need a handler "
@@ -1239,7 +1239,7 @@ std::optional<std::pair<Span, std::string>> Server::literal_site(Analysis& analy
     } catch (...) {
         return std::nullopt;
     }
-    return std::make_pair(at->span, "```crux\n" + code + "\n```\n\n" + note);
+    return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" + note);
 }
 namespace {
 // End of the declaration whose generic parameters start at `from`: the `}` closing its first
@@ -1692,7 +1692,7 @@ struct ConformanceSite {
 };
 std::string interface_summary(const Interface& interface) {
     // R5.7b (D840): an `unsafe interface` says so (implementing it is the unsafe act).
-    std::string text = std::string("```crux\n") + (interface.unsafe_interface ? "unsafe " : "") +
+    std::string text = std::string("```agni\n") + (interface.unsafe_interface ? "unsafe " : "") +
                        "interface " + interface.name + "\n```";
     std::string needs;
     for (const auto& type : interface.types) {
@@ -1762,7 +1762,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis, size_t
             head = text.substr(from, name.end - from);
         }
         ConformanceSite site{
-            name, "```crux\ntype " + head + " = " + display_type(*resolved) + "\n```", {}};
+            name, "```agni\ntype " + head + " = " + display_type(*resolved) + "\n```", {}};
         if (!interface) {
             site.note += "\n\nNo conformance of `" + display_type(definition.owner) +
                          "` declares `" + definition.name + "`.";
@@ -1789,7 +1789,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis, size_t
             }
             const auto methods = requirement_methods(program, interface, requirement);
             ConformanceSite site{at,
-                                 "```crux\n" + interface.name + "." + requirement.name +
+                                 "```agni\n" + interface.name + "." + requirement.name +
                                      "\n```\n\nRequirement `" + requirement.name +
                                      "` of interface `" + interface.name + "`, met by " +
                                      std::to_string(methods.size()) +
@@ -1812,7 +1812,7 @@ std::optional<ConformanceSite> conformance_site(const Analysis& analysis, size_t
 std::string projection_hover(const Program& program, const Unit& declaring,
                              const GenericParam& param, std::string_view owner,
                              const std::string& name) {
-    const std::string code = "```crux\n" + param.name + "." + name + "\n```\n\n";
+    const std::string code = "```agni\n" + param.name + "." + name + "\n```\n\n";
     const auto bound = bound_declaring(program, declaring, param, name).interface;
     if (!bound) {
         return code + "Unknown associated type `" + name + "`: no bound of type parameter `" +
@@ -1883,7 +1883,7 @@ std::optional<std::pair<Span, std::string>> Server::generic_site(Analysis& analy
             }
         }
         const bool checked = site.scope_end != 0 && (!param.const_type || site.const_checked);
-        return std::make_pair(at, "```crux\n" + code + "\n```\n\n" +
+        return std::make_pair(at, "```agni\n" + code + "\n```\n\n" +
                                       (param.const_type ? "Const parameter" : "Type parameter") +
                                       " of `" + std::string(site.owner) +
                                       (checked ? "`." : "`. Not checked yet (E0901)."));
@@ -2083,7 +2083,7 @@ std::optional<std::pair<Span, std::string>> Server::layout_site(Analysis& analys
         note = "`usize`: answered per instance (the type is a generic parameter; each "
                "instance is laid out when lowered).";
     }
-    return std::make_pair(best->span, "```crux\n" + code + "\n```\n\n" + note);
+    return std::make_pair(best->span, "```agni\n" + code + "\n```\n\n" + note);
 }
 Json Server::hover(Document& document, const Json& params) {
     auto* analysis = current(document);
@@ -2308,14 +2308,11 @@ Json Server::hover(Document& document, const Json& params) {
                 continue;
             }
             const auto& text = unit->source->text;
-            const auto cli = invoked_brand_cli();
+            const auto cli = tool_name;
             std::string marker = "C import (" + std::string(cli) + " bind-c).";
-            const std::string_view prefix =
-                text.starts_with(bind_c::banner_agni)   ? bind_c::banner_agni
-                : text.starts_with(bind_c::banner_crux) ? bind_c::banner_crux
-                                                        : std::string_view{};
+            constexpr auto prefix = bind_c::banner_agni;
             const auto start = prefix.size() + bind_c::banner_from.size();
-            if (!prefix.empty() &&
+            if (text.starts_with(prefix) &&
                 text.compare(prefix.size(), bind_c::banner_from.size(), bind_c::banner_from) == 0) {
                 const auto end = text.find(bind_c::banner_end, start);
                 if (end != std::string::npos && end - start <= 256) {
@@ -2356,7 +2353,7 @@ Json Server::hover(Document& document, const Json& params) {
         .set("contents",
              Json::object()
                  .set("kind", Json::string("markdown"))
-                 .set("value", Json::string("```crux\n" + detail + "\n```" +
+                 .set("value", Json::string("```agni\n" + detail + "\n```" +
                                             (documentation.empty() ? "" : "\n\n" + documentation))))
         .set("range", lines.range(found->span, utf8));
 }

@@ -100,11 +100,11 @@ std::optional<fs::path> environment_path(const char* name) {
 #endif
 }
 SecretLocation secret_location() {
-    if (const auto file = environment_path("CRUX_INTERNAL_CACHE_SECRET_FILE")) {
+    if (const auto file = environment_path("AGNI_INTERNAL_CACHE_SECRET_FILE")) {
         const fs::path& path = *file;
         if (!path.is_absolute() || !path.has_filename()) {
             throw std::runtime_error(
-                "CRUX_INTERNAL_CACHE_SECRET_FILE must be an absolute file path");
+                "AGNI_INTERNAL_CACHE_SECRET_FILE must be an absolute file path");
         }
         const auto parent = path.parent_path();
         return {parent.parent_path(), parent.filename() / path.filename()};

@@ -28,10 +28,7 @@ struct UpgradeResult {
     bool forced = false;
 };
 
-// Best-effort cleanup of stale *.old files left beside the running executable after self-upgrade.
-void cleanup_stale_upgrade_files() noexcept;
-
-// Executes `agni upgrade` / `agni self-update`. Throws cp::Error on invalid input or failure.
+// Executes agni upgrade. Throws cp::Error on invalid input or failure.
 UpgradeResult run_upgrade(const UpgradeOptions& options);
 
 } // namespace crux::project

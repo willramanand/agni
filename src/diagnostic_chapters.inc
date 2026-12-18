@@ -42,7 +42,7 @@ static constexpr DiagnosticChapter links_E0103[] = {
     {"04-structs-methods.md", "Structs and methods", "Declaring and initializing", "declaring-and-initializing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0104[] = {
-    {"01-tour.md", "A tour of Crux", "`let` and `var`", "let-and-var"},
+    {"01-tour.md", "A tour of Agni", "`let` and `var`", "let-and-var"},
     {"11-arrays-views.md", "Arrays and views", "Views", "views"},
     {"16-operators.md", "Operators on your own types", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Borrowing closures", "borrowing-closures"},
@@ -280,10 +280,10 @@ static constexpr DiagnosticChapter links_E0810[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0815[] = {
-    {"01-tour.md", "A tour of Crux", "Control flow", "control-flow"},
+    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0816[] = {
-    {"02-toolchain.md", "The toolchain", "`cruxc`: one file in", "cruxc-one-file-in"},
+    {"02-toolchain.md", "The toolchain", "Standalone files", "standalone-files"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0830[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "`unsafe` blocks and functions", "unsafe-blocks-and-functions"},
@@ -352,7 +352,7 @@ static constexpr DiagnosticChapter links_E0872[] = {
     {"17-c-interop.md", "C interop", "Loading libraries at run time: `std::dylib`", "loading-libraries-at-run-time-stddylib"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0880[] = {
-    {"02-toolchain.md", "The toolchain", "`crux`: projects", "crux-projects"},
+    {"02-toolchain.md", "The toolchain", "Projects", "projects"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0881[] = {
     {"17-c-interop.md", "C interop", "", ""},
@@ -380,16 +380,16 @@ static constexpr DiagnosticChapter links_E0902[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0910[] = {
-    {"01-tour.md", "A tour of Crux", "Control flow", "control-flow"},
+    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0911[] = {
-    {"01-tour.md", "A tour of Crux", "Control flow", "control-flow"},
+    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0912[] = {
-    {"01-tour.md", "A tour of Crux", "Control flow", "control-flow"},
+    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0913[] = {
-    {"01-tour.md", "A tour of Crux", "Control flow", "control-flow"},
+    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0920[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
@@ -403,7 +403,7 @@ static constexpr DiagnosticChapter links_E0923[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_F0001[] = {
-    {"02-toolchain.md", "The toolchain", "`crux fmt`", "crux-fmt"},
+    {"02-toolchain.md", "The toolchain", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0920[] = {
     {"11-arrays-views.md", "Arrays and views", "Loops over ranges and views", "loops-over-ranges-and-views"},
@@ -534,7 +534,7 @@ static constexpr DiagnosticChapter links_P0008[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "Unsafe checks", "unsafe-checks"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_P0009[] = {
-    {"02-toolchain.md", "The toolchain", "`crux`: projects", "crux-projects"},
+    {"02-toolchain.md", "The toolchain", "Projects", "projects"},
     {"19-collections.md", "Collections: `ArrayList`", "Mental Model", "mental-model"},
     {"03-types.md", "Types and numeric checks", "Owned text: `String`", "owned-text-string"},
     {nullptr, nullptr, nullptr, nullptr}};

@@ -27,7 +27,7 @@ bool word(char c) {
 // Comments and text literals come from one lexer-order scan per text per request (text_scan.hpp,
 // c-debt-batch3: was a forward scan from byte 0 per probe, O(sites x n)): block comments do not
 // nest, `\` escapes in text, char literals ('"') are skipped, so a `/*` inside a line comment or
-// a text (`// src/*.cx`) opens nothing (batch 19 review).
+// a text (`// src/*.agni`) opens nothing (batch 19 review).
 // The last token starting at or before `at`, or null.
 const ScanToken* token_from(const TextScan& scan, size_t at) {
     auto after =

@@ -16,7 +16,7 @@ namespace crux {
 // lines dropped; each `#N` attribute group inlined at its use; entities (a whole `define`
 // block, or one line) sorted.
 std::string sink_mismatch(const LlvmApi& api, const std::string& text, LLVMModuleRef built);
-// The driver's sink check (CRUX_INTERNAL_SINK_CHECK=1, 10b; per CGU since P1c 12a): lowers CGU
+// The driver's sink check (AGNI_INTERNAL_SINK_CHECK=1, 10b; per CGU since P1c 12a): lowers CGU
 // `cgu` of `partition` again through an LlvmSink (names kept, a context of its own, freed on
 // every path) and compares it with `text`, the TextSink output for the same CGU and options. ""
 // or the sink_mismatch message.

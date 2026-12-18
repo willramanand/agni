@@ -568,7 +568,7 @@ static size_t crux_header_size(size_t align) {
 static void crux_asan_fault(const void* block, size_t bytes) {
     static int fault = -1;
     if (fault < 0) {
-        const char* value = getenv("CRUX_INTERNAL_RUNTIME_FAULT");
+        const char* value = getenv("AGNI_INTERNAL_RUNTIME_FAULT");
         fault = value && value[0] == 'h' && !strcmp(value, "heap-overflow");
     }
     if (fault) {
@@ -591,13 +591,13 @@ const char* __asan_default_options(void) {
 #endif
 // RF1.l (spec 6 `try new`): crux_allocate's block, but NULL on failure instead of P0005, so
 // the caller returns `AllocError.out_of_memory`. Freed by crux_deallocate like any owner.
-// CRUX_INTERNAL_RUNTIME_FAULT=try-alloc fails every call (tests reach the error path).
+// AGNI_INTERNAL_RUNTIME_FAULT=try-alloc fails every call (tests reach the error path).
 void* crux_try_allocate(size_t bytes, size_t align, const char* type) {
     // Relaxed atomics: threads may race on the first read; each computes the same answer.
     static int fault = -1;
     int seen = __atomic_load_n(&fault, __ATOMIC_RELAXED);
     if (seen < 0) {
-        const char* value = getenv("CRUX_INTERNAL_RUNTIME_FAULT");
+        const char* value = getenv("AGNI_INTERNAL_RUNTIME_FAULT");
         seen = value && !strcmp(value, "try-alloc");
         __atomic_store_n(&fault, seen, __ATOMIC_RELAXED);
     }

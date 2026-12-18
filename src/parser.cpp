@@ -1030,7 +1030,7 @@ class Parser {
     bool statement_word(size_t k) const {
         return k < ts.size() && ts[k].kind == Token::Word && !reserved_word(ts[k].text);
     }
-    // Tokens the statement-head scans visited (CRUX_INTERNAL_TYPE_SCAN hook, `statement-scan`).
+    // Tokens the statement-head scans visited (AGNI_INTERNAL_TYPE_SCAN hook, `statement-scan`).
     mutable uint64_t statement_scanned = 0;
     // Index after the path `Word {:: Word}` starting at word k; memoized per chain.
     mutable std::vector<size_t> path_ends;
@@ -2380,7 +2380,7 @@ class Parser {
     }
     // Verdicts per `<` token index: 0 unknown, 1 type arguments, 2 less-than.
     mutable std::vector<int8_t> verdicts;
-    // Tokens the scans visited (CRUX_INTERNAL_TYPE_SCAN test hook in parse()).
+    // Tokens the scans visited (AGNI_INTERNAL_TYPE_SCAN test hook in parse()).
     mutable uint64_t scanned = 0;
     void scan_type_arguments(size_t from) const {
         struct Open {
@@ -7055,10 +7055,10 @@ void finish_module(Module& m, const std::vector<Token>& tokens, bool text_litera
     }
 }
 } // namespace
-// Test hook (c1 review): CRUX_INTERNAL_TYPE_SCAN=1 prints the tokens the type-argument scans
+// Test hook (c1 review): AGNI_INTERNAL_TYPE_SCAN=1 prints the tokens the type-argument scans
 // visited, so a test can show the scan stays linear in the source (C++ parser only).
 static bool type_scan_report() {
-    static const bool report = environment_value("CRUX_INTERNAL_TYPE_SCAN").value_or("") == "1";
+    static const bool report = environment_value("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
     return report;
 }
 namespace {

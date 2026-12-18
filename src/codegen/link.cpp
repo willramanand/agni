@@ -71,7 +71,7 @@ std::string response_file_bytes(const std::string& text) {
 
 std::size_t link_response_threshold() {
     constexpr std::size_t fallback = 30000;
-    const auto raw = environment_value("CRUX_INTERNAL_LINK_RSP_THRESHOLD");
+    const auto raw = environment_value("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
     if (!raw || raw->empty()) {
         return fallback;
     }
@@ -645,11 +645,11 @@ VendorLink vendor_link_inputs(const std::vector<std::string>& needed, const fs::
 }
 
 fs::path vendor_root_for(const fs::path& compiler) {
-    return compiler.parent_path().parent_path() / "lib" / "crux" / "vendor";
+    return compiler.parent_path().parent_path() / "lib" / "agni" / "vendor";
 }
 
 fs::path vendor_root() {
-    if (const auto root = environment_value("CRUX_INTERNAL_VENDOR_ROOT"); root && !root->empty()) {
+    if (const auto root = environment_value("AGNI_INTERNAL_VENDOR_ROOT"); root && !root->empty()) {
         return fs::path(*root);
     }
     const fs::path exe = executable_path();
@@ -1134,7 +1134,7 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
     if (members.size() < std_bundle_min_objects) {
         return std::nullopt;
     }
-    if (environment_value("CRUX_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
+    if (environment_value("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
         return std::nullopt;
     }
     std::sort(members.begin(), members.end(),

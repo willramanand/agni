@@ -46,8 +46,7 @@ Stamp stamp(const fs::path& path, bool existence_only = false) {
 }
 // The manifest root's manifest and lock, then every package manifest the graph read.
 std::vector<Stamp> root_stamps(const fs::path& root) {
-    return {stamp(root / "agni.toml"), stamp(root / "agni.lock"), stamp(root / "crux.toml"),
-            stamp(root / "crux.lock")};
+    return {stamp(root / "agni.toml"), stamp(root / "agni.lock")};
 }
 struct CachedGraph {
     cp::Graph graph;
@@ -89,36 +88,34 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
         return entry; // the manifest or lock changed while resolving: use it once, never cache
     }
     // What cp::package_at reads besides the manifest: the entry
-    // (PKG0002) and, without an explicit entry, which of src/main.cx and src/lib.cx exists
+    // (PKG0002) and, without an explicit entry, which of src/main.agni and src/lib.agni exists
     // (the lock's declaration fingerprint includes the entry). No watcher is needed for these.
     for (const auto& [id, package] : entry->graph.packages) {
         (void)id;
         entry->stamps.push_back(stamp(package.root / "agni.toml"));
-        entry->stamps.push_back(stamp(package.root / "crux.toml"));
-        for (const auto* candidate :
-             {"src/main.agni", "src/lib.agni", "src/main.cx", "src/lib.cx"}) {
+        for (const auto* candidate : {"src/main.agni", "src/lib.agni"}) {
             entry->stamps.push_back(stamp(package.root / candidate, true));
         }
         entry->stamps.push_back(stamp(package.entry, true));
-        // R6a.9e: a `crux build` that generates a c-import module refreshes the graph.
+        // R6a.9e: a `agni build` that generates a c-import module refreshes the graph.
         for (const auto& [name, import] : package.c_imports) {
             (void)name;
             entry->stamps.push_back(stamp(cp::c_import_output(package.root, import), true));
         }
     }
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
-    // one PKG0002 "run crux build" project diagnostic.
+    // one PKG0002 "run agni build" project diagnostic.
     cp::attach_c_imports(entry->graph);
     std::lock_guard guard(cache.lock);
     cache.graphs[root] = entry;
     return entry;
 }
-// Test-only hold (history.md#lsp): CRUX_INTERNAL_ANALYSIS_STALL="<file name>:<ms>[:<poll>]" keeps
+// Test-only hold (history.md#lsp): AGNI_INTERNAL_ANALYSIS_STALL="<file name>:<ms>[:<poll>]" keeps
 // the analysis of that document running for at least <ms> (it still stops at once on cancellation),
 // so the cancellation tests need no build-speed-dependent fixture. Without <poll> the hold is at
 // the start of every analysis; with it, once per process at the <poll>th cancellation poll of the
 // first root recheck after the new root is installed (1 = its first declaration), which puts a
-// cancel inside a recheck. CRUX_INTERNAL_PROBE_STALL uses the same forms for probes, including
+// cancel inside a recheck. AGNI_INTERNAL_PROBE_STALL uses the same forms for probes, including
 // prewarms. Its optional poll applies only to the first probe recheck. Unset in normal use.
 struct StallSpec {
     long millis = 0;
@@ -126,9 +123,9 @@ struct StallSpec {
 };
 std::optional<StallSpec> stall_spec(const fs::path& path, bool probing) {
     static const std::string analysis =
-        environment_value("CRUX_INTERNAL_ANALYSIS_STALL").value_or(std::string());
+        environment_value("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
     static const std::string probe =
-        environment_value("CRUX_INTERNAL_PROBE_STALL").value_or(std::string());
+        environment_value("AGNI_INTERNAL_PROBE_STALL").value_or(std::string());
     const std::string& spec = probing ? probe : analysis;
     const auto first = spec.find(':');
     const auto last = spec.rfind(':');
@@ -207,7 +204,7 @@ fs::path normal(const fs::path& path) {
     auto result = fs::weakly_canonical(path, error);
     return error ? path.lexically_normal() : result;
 }
-// Mirrors `crux check`: offline local resolution without writing a lock. A project that
+// Mirrors `agni check`: offline local resolution without writing a lock. A project that
 // needs preparation degrades to single-file analysis with an explicit note.
 ProjectContext project_context(const fs::path& file) {
     ProjectContext context;
@@ -215,8 +212,7 @@ ProjectContext project_context(const fs::path& file) {
     std::optional<fs::path> manifest_root;
     for (auto directory = file.parent_path();; directory = directory.parent_path()) {
         std::error_code error;
-        if (fs::is_regular_file(directory / "agni.toml", error) ||
-            fs::is_regular_file(directory / "crux.toml", error)) {
+        if (fs::is_regular_file(directory / "agni.toml", error)) {
             manifest_root = directory;
             break;
         }
@@ -452,8 +448,8 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module, const ProjectC
     } catch (const Stop&) {
         return again("stopped");
     } catch (const std::exception& error) {
-        // One counter key for every exception (crux/stats `fallbacks`); the text goes to the log.
-        const auto cli = invoked_brand_cli();
+        // One counter key for every exception (agni/stats `fallbacks`); the text goes to the log.
+        const auto cli = tool_name;
         std::fprintf(stderr, "%.*s lsp: root recheck threw, rerunning full: %s\n",
                      static_cast<int>(cli.size()), cli.data(), error.what());
         return again("error");
@@ -532,7 +528,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         // checks every body (it is the reference a recheck must match). Tests turn the body
         // scope off to compare a scoped recheck with an unscoped one.
         static const bool all_bodies =
-            environment_value("CRUX_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
+            environment_value("AGNI_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
         if (base && probing && !all_bodies) {
             result->index.probe_focus = focus;
         }
@@ -568,7 +564,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
             }
             result->complete = true;
         }
-        // D347: the open file's doc checks (`cruxc check --doc-check`) as warnings, once the
+        // D347: the open file's doc checks (`agni check --doc-check`) as warnings, once the
         // program checked clean; W0700 (missing docs) stays a CI lint, not an as-you-type one.
         if (!probing && result->complete && source.diagnostics.empty() && result->program) {
             // D-C219: lints of the open file (W0920 counting `for`, with a quick fix).
@@ -1209,13 +1205,13 @@ void Server::did_change_configuration(const Json& params) {
         mark_all_stale();
     }
 }
-// Files changed on disk (D239). A `.cx` file restales the documents that read it (an open
+// Files changed on disk (D239). A `.agni` file restales the documents that read it (an open
 // document's own text stays authoritative) and keeps the project contexts: resolution reads no
 // source contents (the entries it checks for are stamped). Anything else (a manifest, a lock)
 // can change every project context, so the contexts are resolved again on next use and every
 // document goes stale, as for more than max_watched_changes changes or a malformed list.
 // The manual chapter (docs/manual/13-diagnostics.md, watched for its D264 links) changing only
-// drops the manual lookups and republishes; any non-`.cx` event drops them too (D357).
+// drops the manual lookups and republishes; any non-`.agni` event drops them too (D357).
 void Server::did_change_watched_files(const Json& params) {
     const auto* changes = params.get("changes");
     if (!changes || !changes->is_array() || changes->items().size() > max_watched_changes) {
@@ -1248,7 +1244,7 @@ void Server::did_change_watched_files(const Json& params) {
             manual = true;
             continue;
         }
-        if (path->extension() != ".agni" && path->extension() != ".cx") {
+        if (path->extension() != ".agni") {
             forget_manual_uris();
             forget_project_contexts();
             forget_bases();
@@ -1269,8 +1265,7 @@ void Server::register_watchers() {
     }
     auto watchers = Json::array();
     for (const auto* pattern :
-         {"**/*.agni", "**/*.cx", "**/agni.toml", "**/agni.lock", "**/crux.toml", "**/crux.lock",
-          "**/docs/manual/13-diagnostics.md"}) {
+         {"**/*.agni", "**/agni.toml", "**/agni.lock", "**/docs/manual/13-diagnostics.md"}) {
         watchers.push(Json::object().set("globPattern", Json::string(pattern)));
     }
     auto registration =

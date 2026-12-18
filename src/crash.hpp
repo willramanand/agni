@@ -21,7 +21,7 @@ struct CrashEnvelope {
     // The reason is written as the body of a JSON string (escaped), else with bytes outside
     // printable ASCII replaced by '?'.
     bool json = false;
-    // Test-only (CRUX_INTERNAL_IR_FAULT=llvm-fatal-refault): crash_fatal_error faults after its
+    // Test-only (AGNI_INTERNAL_IR_FAULT=llvm-fatal-refault): crash_fatal_error faults after its
     // prefix, as if writing the report crashed.
     bool refault_for_test = false;
 };
@@ -87,9 +87,9 @@ class CrashGuard {
 // Calls `write` with chunks of at most 256 bytes; allocates nothing.
 using FatalReasonWriter = void (*)(void* context, const char* data, std::size_t size);
 void escape_fatal_reason(const char* reason, bool json, FatalReasonWriter write, void* context);
-// Test-only fault (CRUX_INTERNAL_IR_FAULT=llvm-crash): Windows RaiseException(ACCESS_VIOLATION),
+// Test-only fault (AGNI_INTERNAL_IR_FAULT=llvm-crash): Windows RaiseException(ACCESS_VIOLATION),
 // POSIX raise(SIGSEGV). Returns only if no handler ends the process.
 void raise_crash_for_test();
-// Test-only abort (CRUX_INTERNAL_IR_FAULT=llvm-abort): std::abort() inside the guard.
+// Test-only abort (AGNI_INTERNAL_IR_FAULT=llvm-abort): std::abort() inside the guard.
 [[noreturn]] void abort_for_test();
 } // namespace crux

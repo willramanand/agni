@@ -6083,7 +6083,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
 
     auto abort_all = [&](const char* why = nullptr) -> size_t {
         if (why &&
-            environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+            environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
             std::fprintf(stderr, "[pkg-snap] abort_all: %s\n", why);
         }
         for (auto it = undo_steps.rbegin(); it != undo_steps.rend(); ++it) {
@@ -7038,7 +7038,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         const fs::path& root_dir, const PtrLookup& ptrs,
                         const std::vector<size_t>& owned_unit_indices,
                         const StdSnapshot* existing_to_merge, bool is_pkg_mode) {
-    const bool trace_pkg = is_pkg_mode && environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+    const bool trace_pkg = is_pkg_mode && environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                                               std::optional<std::string>("1");
     auto fail_snap = [&](const char* why) -> std::optional<std::string> {
         if (trace_pkg) {
@@ -7053,7 +7053,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
 
     const bool strict_std_audit =
         !is_pkg_mode &&
-        environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1");
+        environment_value("AGNI_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1");
 
     // Refuse if any owned unit had diagnostics, warnings, summary-skipped bodies or embeds â€”
     // a snapshot must be 100% clean, complete, and self-contained.
@@ -7138,7 +7138,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         AstWriter aw{bw, ptrs, true};
         aw.write_unit_blob(u, is_pkg_mode);
         if (!aw.ok || bw.failed) {
-            if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+            if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                 std::optional<std::string>("1")) {
                 std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n", u.module.name.c_str());
             }
@@ -7710,7 +7710,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                             })) {
                             continue;
                         }
-                        if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                        if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                             std::optional<std::string>("1")) {
                             std::fprintf(stderr, "[pkg-snap] drop conf head missing owner: %s|%s\n",
                                          target.c_str(), head.first.c_str());
@@ -7739,7 +7739,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         for (const auto& argument : arguments) {
                             if (!collect_type_std_modules(argument, program, ptrs, pure_nominals,
                                                           instance_deps, deps)) {
-                                if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                                if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                                     std::optional<std::string>("1")) {
                                     std::fprintf(stderr, "[pkg-snap] drop conf arg collect: %s\n",
                                                  target.c_str());
@@ -7752,7 +7752,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 }
             }
             if (!aw.ok || bw.failed) {
-                if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                     std::optional<std::string>("1")) {
                     std::fprintf(stderr, "[pkg-snap] drop conf aw: %s\n", target.c_str());
                 }
@@ -8477,7 +8477,7 @@ std::optional<std::string> serialize_package_snapshot(
     const auto inner_bundle = serialize_snapshot_impl(secret, context_digest, program, package_root,
                                                       ptrs, owned_indices, nullptr, true);
     if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
-        if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+        if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
             std::fprintf(stderr, "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",
                          static_cast<int>(package_id.size()), package_id.data(),
                          inner_bundle ? 1 : 0);
@@ -8488,9 +8488,8 @@ std::optional<std::string> serialize_package_snapshot(
     // A cached package can carry a concrete enum whose generic parameter
     // refers to a byte offset in a std unit. Even a private edit can shift
     // that offset. Include transitively loaded sources and bypassed facades.
-    std::error_code ec;
-    const auto std_root = fs::weakly_canonical(fs::path(CRUX_STDLIB_DIR), ec);
-    if (ec || std_root.empty()) {
+    const auto& std_root = shipped_std_root();
+    if (std_root.empty()) {
         return std::nullopt;
     }
     std::map<std::string, PackageSourceInput> std_inputs, facade_inputs;
@@ -8755,8 +8754,9 @@ bool hydrate_package_snapshot_units(
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states,
     bool require_surface_match, int64_t now_ns) {
     std::unordered_map<std::string, Digest> verified_std;
-    if (snapshot.package_id.empty() || snapshot.bundle.units.empty() ||
-        !package_inputs_fresh(snapshot, CRUX_STDLIB_DIR, package_root, now_ns, verified_std)) {
+    const auto& std_root = shipped_std_root();
+    if (snapshot.package_id.empty() || snapshot.bundle.units.empty() || std_root.empty() ||
+        !package_inputs_fresh(snapshot, std_root, package_root, now_ns, verified_std)) {
         return false;
     }
     const size_t base_units = program.units.size();

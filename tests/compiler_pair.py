@@ -1,4 +1,4 @@
-"""Fixtures for swapping only the compiler while a driver or worker stays on build A."""
+"""Fixtures for replacing the Agni executable while a daemon stays on build A."""
 import mmap
 import os
 import shutil
@@ -26,7 +26,5 @@ def alternate_compiler(source, destination, build_id):
 
 def daemon_environment(name):
     env = {**os.environ, "AGNI_DAEMON_ID": name, "AGNI_DAEMON_IDLE_SECS": "60",
-           "CRUX_INTERNAL_BORROW_SMALL": "", "AGNI_DAEMON_SOCKET": "", "CRUX_DAEMON_SOCKET": ""}
-    for key in ("AGNI_COMPILER", "CRUX_COMPILER"):
-        env.pop(key, None)
+           "AGNI_INTERNAL_BORROW_SMALL": "", "AGNI_DAEMON_SOCKET": ""}
     return env

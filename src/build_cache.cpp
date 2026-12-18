@@ -1322,6 +1322,11 @@ std::optional<FileDigest> file_product_digest(const Digest& secret, const fs::pa
     }
     return FileDigest{hasher.digest(), streamed->size};
 }
+bool matches_dev_runtime(const Digest& secret, const fs::path& file, const FileDigest& expected) {
+    constexpr uint64_t max_bytes = uint64_t{512} << 20;
+    const auto actual = file_product_digest(secret, file, max_bytes);
+    return actual && actual->size == expected.size && digest_equal(actual->digest, expected.digest);
+}
 std::optional<Digest> executable_record(const Digest& secret, std::string_view link_identity,
                                         const std::vector<Digest>& keys, const fs::path& executable,
                                         FileDigest* product) {
@@ -2037,9 +2042,9 @@ std::optional<std::string_view> stat_next_word(std::string_view& line) {
 } // namespace
 
 bool stat_index_bypassed() {
-    return environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL") ==
+    return environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") ==
                std::optional<std::string>("1") ||
-           environment_value("CRUX_INTERNAL_NO_STAT_CACHE") == std::optional<std::string>("1");
+           environment_value("AGNI_INTERNAL_NO_STAT_CACHE") == std::optional<std::string>("1");
 }
 
 std::optional<FileStatMeta> query_file_stat(const fs::path& file) {
@@ -2514,8 +2519,8 @@ bool ObjectStore::get(const Digest& key, const Digest& digest, uint64_t size, St
     const auto file = path(key);
     auto* bytes = reads ? &reads->bytes_streamed : nullptr;
     // Stat-index fast path (Phase 3A): when `stat_index` is active (disabled under
-    // `--verify-incremental` unless `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1`, or under
-    // `CRUX_INTERNAL_NO_STAT_CACHE=1`), unchanged objects whose `(dev, file_id, size, mtime,
+    // `--verify-incremental` unless `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1`, or under
+    // `AGNI_INTERNAL_NO_STAT_CACHE=1`), unchanged objects whose `(dev, file_id, size, mtime,
     // ctime)` matches a MAC'd entry outside the 2-second racily-clean window skip re-reading the
     // file.
     if (stat_index && !stat_index->bypassed()) {
@@ -3381,7 +3386,7 @@ size_t partition_memo_size_bound(size_t units) {
 }
 
 bool partition_memo_enabled() {
-    if (const auto val = environment_value("CRUX_INTERNAL_PARTITION_MEMO")) {
+    if (const auto val = environment_value("AGNI_INTERNAL_PARTITION_MEMO")) {
         if (*val == "off" || *val == "0" || *val == "false") {
             return false;
         }
@@ -3426,9 +3431,9 @@ Digest compute_partition_slot_key(const Digest& secret, const Program& program, 
     hasher.update("crux-partition-slot-1\n");
     field(hasher, partition_compiler_fingerprint(program));
     field(hasher, std::to_string(opt_level));
-    const auto o2_env = environment_value("CRUX_INTERNAL_O2_CGUS");
+    const auto o2_env = environment_value("AGNI_INTERNAL_O2_CGUS");
     field(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
-    const auto inst_env = environment_value("CRUX_INTERNAL_INSTANCES");
+    const auto inst_env = environment_value("AGNI_INTERNAL_INSTANCES");
     field(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
     field(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
     field(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
@@ -4047,7 +4052,7 @@ size_t instance_verdict_size_bound(size_t entries) {
 }
 
 bool instance_verdict_cache_enabled() {
-    if (const auto val = environment_value("CRUX_INTERNAL_INSTANCE_VERDICT_CACHE")) {
+    if (const auto val = environment_value("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE")) {
         if (*val == "off" || *val == "0" || *val == "false") {
             return false;
         }

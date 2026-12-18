@@ -157,7 +157,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                          });
         item.set("severity", Json::number(1))
             .set("code", Json::string(diagnostic.code))
-            .set("source", Json::string(std::string(invoked_brand_cli())))
+            .set("source", Json::string(std::string(tool_name)))
             .set("message", Json::string(message));
         if (!related.items().empty()) {
             item.set("relatedInformation", std::move(related));
@@ -181,7 +181,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                         .set("range", lines.range(warning.span, utf8))
                         .set("severity", Json::number(2))
                         .set("code", Json::string(warning.code))
-                        .set("source", Json::string(std::string(invoked_brand_cli())))
+                        .set("source", Json::string(std::string(tool_name)))
                         .set("message", Json::string(user_text(warning.message)));
         if (warning.code == diagnostic_rules::deprecated_use.code) {
             item.set("tags", Json::array().push(Json::number(2)));
@@ -205,7 +205,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                              .set("range", lines.range({0, 0}, utf8))
                              .set("severity", Json::number(2))
                              .set("code", Json::string("project-context"))
-                             .set("source", Json::string(std::string(invoked_brand_cli())))
+                             .set("source", Json::string(std::string(tool_name)))
                              .set("message", Json::string(analysis.context_note)));
     }
     // D361: a standalone file under a workspace folder whose module name disagrees with its
@@ -220,7 +220,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                     .set("range", lines.range({0, 0}, utf8))
                     .set("severity", Json::number(2))
                     .set("code", Json::string("workspace-index"))
-                    .set("source", Json::string(std::string(invoked_brand_cli())))
+                    .set("source", Json::string(std::string(tool_name)))
                     .set("message",
                          Json::string("file is under a package manifest's directory but outside "
                                       "its package source roots, so the workspace index "
@@ -233,7 +233,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                         .set("range", lines.range(*bad, utf8))
                         .set("severity", Json::number(2))
                         .set("code", Json::string("workspace-index"))
-                        .set("source", Json::string(std::string(invoked_brand_cli())))
+                        .set("source", Json::string(std::string(tool_name)))
                         .set("message",
                              Json::string("module name does not match the file's path, so the "
                                           "workspace index (references, rename, workspace "
@@ -247,7 +247,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 .set("range", lines.range(span, utf8))
                 .set("severity", Json::number(4))
                 .set("code", Json::string("inactive-target"))
-                .set("source", Json::string(std::string(invoked_brand_cli())))
+                .set("source", Json::string(std::string(tool_name)))
                 .set("message", Json::string("inactive for target '" + analysis.target + "'"))
                 .set("tags", Json::array().push(Json::number(1))));
     }
@@ -319,7 +319,7 @@ void Server::publish_refused(Document& document) {
                                       .set("range", LineIndex(document.text).range({0, 0}, utf8))
                                       .set("severity", Json::number(1))
                                       .set("code", Json::string("E0002"))
-                                      .set("source", Json::string(std::string(invoked_brand_cli())))
+                                      .set("source", Json::string(std::string(tool_name)))
                                       .set("message", Json::string(document.refused))))));
 }
 } // namespace crux::lsp

@@ -135,7 +135,7 @@ void log(const std::string& message) {
         transport_hooks.log(message);
         return;
     }
-    const auto cli = invoked_brand_cli();
+    const auto cli = tool_name;
     std::fprintf(stderr, "%.*s lsp: %s\n", static_cast<int>(cli.size()), cli.data(),
                  message.c_str());
     std::fflush(stderr);

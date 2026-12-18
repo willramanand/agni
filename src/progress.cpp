@@ -112,8 +112,6 @@ std::string display_item(const std::string& item) {
     auto name = item.substr(slash + 1);
     if (name.ends_with(".agni")) {
         name.resize(name.size() - 5);
-    } else if (name.ends_with(".cx")) {
-        name.resize(name.size() - 3);
     }
     return name;
 }

@@ -17,9 +17,9 @@ enum : int {
     RequestFailed = -32803,
 };
 const std::string* target_setting(const Json* settings);
-// `crux.testing: true` (flat or nested): enables the test-only requests (D216).
+// `agni.testing: true` (flat or nested): enables the test-only requests (D216).
 bool testing_setting(const Json* settings);
-// One inlay hint switch (D221): `crux.inlayHints.<key>` flat, nested under `crux`, or a bare
+// One inlay hint switch (D221): `agni.inlayHints.<key>` flat, nested under `agni`, or a bare
 // `inlayHints` object. Empty when the settings do not name it (the current value stays).
 std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& key);
 } // namespace crux::lsp

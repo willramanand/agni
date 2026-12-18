@@ -418,7 +418,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
     const auto& entry = graph.packages.at(graph.entry);
     const auto sys_roots = host_system_include_roots();
     const bool custom_cache = cache_dir != nullptr && !cache_dir->empty();
-    const auto state_dir = state_dir_name(entry.root);
+    const auto state_dir = std::string(".agni");
     const fs::path cache_root =
         custom_cache ? (*cache_dir / "c-source") : (entry.root / state_dir / "c-source");
 

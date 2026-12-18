@@ -351,27 +351,27 @@ std::optional<size_t> parse_count(const std::string& text) {
 }
 size_t source_size_limit() {
     static const size_t limit =
-        internal_lowered_limit("CRUX_INTERNAL_SOURCE_LIMIT", source_size_representation_limit);
+        internal_lowered_limit("AGNI_INTERNAL_SOURCE_LIMIT", source_size_representation_limit);
     return limit;
 }
 size_t embed_size_limit() {
     static const size_t limit =
-        internal_lowered_limit("CRUX_INTERNAL_EMBED_LIMIT", embed_size_representation_limit);
+        internal_lowered_limit("AGNI_INTERNAL_EMBED_LIMIT", embed_size_representation_limit);
     return limit;
 }
 size_t embed_dir_size_limit() {
     static const size_t limit =
-        internal_lowered_limit("CRUX_INTERNAL_EMBED_DIR_LIMIT", embed_dir_size_ceiling);
+        internal_lowered_limit("AGNI_INTERNAL_EMBED_DIR_LIMIT", embed_dir_size_ceiling);
     return limit;
 }
 size_t embed_dir_file_limit() {
     static const size_t limit =
-        internal_lowered_limit("CRUX_INTERNAL_EMBED_DIR_MAX_FILES", embed_dir_file_ceiling);
+        internal_lowered_limit("AGNI_INTERNAL_EMBED_DIR_MAX_FILES", embed_dir_file_ceiling);
     return limit;
 }
 size_t metadata_size_limit() {
     static const size_t limit =
-        internal_lowered_limit("CRUX_INTERNAL_METADATA_LIMIT", metadata_size_ceiling);
+        internal_lowered_limit("AGNI_INTERNAL_METADATA_LIMIT", metadata_size_ceiling);
     return limit;
 }
 std::string metadata_size_limit_text() {
@@ -824,7 +824,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     if (!json) {
         const bool to_cerr = &err == &std::cerr;
         render_diagnostics_human(*this, all, err, to_cerr && diagnostic_color(),
-                                 to_cerr ? diagnostic_style() : DiagnosticStyle::Short);
+                                 to_cerr ? diagnostic_style() : DiagnosticStyle::Short,
+                                 deny_warnings);
         return;
     }
     bool unsupported = std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& d) {
@@ -1170,6 +1171,46 @@ std::filesystem::path executable_path() {
     return std::filesystem::read_symlink("/proc/self/exe");
 #endif
 }
+
+const std::filesystem::path& shipped_std_root() {
+    namespace fs = std::filesystem;
+    static const fs::path root = []() -> fs::path {
+        const auto dir = executable_path().parent_path();
+        if (!dir.is_absolute()) {
+            return {};
+        }
+
+        // Match the actual build directory, including a multi-config generator's
+        // configuration subdirectory. A copied binary must use its own installation.
+        const fs::path build{AGNI_DEVELOPMENT_BINARY_DIR};
+        std::error_code ec;
+        bool development = build.is_absolute() && fs::equivalent(dir, build, ec);
+        std::string_view configs = AGNI_DEVELOPMENT_CONFIGS;
+        while (!development && !configs.empty() && build.is_absolute()) {
+            const auto sep = configs.find(';');
+            const auto config = configs.substr(0, sep);
+            if (!config.empty() && config == dir.filename().string()) {
+                development = fs::equivalent(dir.parent_path(), build, ec);
+            }
+            if (sep == std::string_view::npos) {
+                break;
+            }
+            configs.remove_prefix(sep + 1);
+        }
+        const fs::path candidate = development ? fs::path(CRUX_STDLIB_DIR)
+                                               : dir.parent_path() / "share" / "agni" / "stdlib";
+        if (!candidate.is_absolute()) {
+            return {};
+        }
+        auto canonical = fs::canonical(candidate, ec);
+        if (ec || !fs::is_directory(canonical / "std", ec)) {
+            return {};
+        }
+        return canonical;
+    }();
+    return root;
+}
+
 namespace {
 // Composite types interned by the identity of their parts' names: building `Result<A, B>`,
 // `A[4]`, `A?` or `&A` again from the same parts returns the first Type (sharing its name and

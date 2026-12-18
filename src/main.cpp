@@ -5,6 +5,7 @@
 #include "build_cache.hpp"
 #include "build_id.hpp"
 #include "c_header.hpp"
+#include "cli_help.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
 #include "codegen/fast_x64.hpp"
@@ -187,90 +188,6 @@ bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uin
 }
 
 const char* const host = host_target().name;
-void help() {
-    const std::string cc(crux::invoked_brand_compiler());
-    const std::string cli(crux::invoked_brand_cli());
-    const std::string title = crux::invoked_as_legacy_crux() ? "Crux" : "Agni";
-    std::cout << title << " " CRUX_COMPILER_VERSION " (LLVM " CRUX_LLVM_VERSION ")\n"
-              << "  " << cc
-              << " check FILE.agni [--format json] [--doc-check] [--check-conventions] [--lint] "
-                 "[--deny-warnings] [--std-root DIR]\n"
-              << "  " << cc
-              << " doc FILE.agni [--format json] [--out PATH.json] [--check-conventions] "
-                 "[--std-root DIR]\n"
-              << "  " << cc
-              << " doc FILE.agni --format html --out DIR [--check-conventions] [--std-root DIR]\n"
-              << "  " << cc << " build FILE.agni [-o PATH] [--release] [--format json]\n"
-              << "  " << cc
-              << " check|build FILE.agni --format json --diagnostics-version 1.1|1.2\n"
-              << "  " << cc << " run FILE.agni [--release]\n"
-              << "  " << cc
-              << " build|run FILE.agni [--opt-level=0|1|2|3] (default 0, 2 with --release; "
-                 "1 = fast-dev, 3 = O3)\n"
-              << "  " << cc
-              << " build|run FILE.agni [--lto=off|full] (whole-program LLVM bitcode LTO; "
-                 "--lto=thin accepted as alias until true ThinLTO ships; optimizing builds)\n"
-              << "  " << cc
-              << " build|run FILE.agni [--backend=auto|fast|llvm] (O0 codegen backend; default "
-                 "auto = fast x86_64 with LLVM fallback; AGNI_BACKEND)\n"
-              << "  " << cc
-              << " build|run FILE.agni [--dev-shared-deps|--no-dev-shared-deps] (opt-in O0 dev "
-                 "builds: cache unchanged stdlib + vendored C in a shared library; "
-                 "AGNI_DEV_SHARED_DEPS=1|0)\n"
-              << "  " << cc
-              << " build|run FILE.agni [--debug=none|lines|full] "
-                 "[--remap-path-prefix=FROM=TO]...\n"
-              << "  " << cc
-              << " build|run FILE.agni [--sanitize=address|fuzzer|address,fuzzer|thread] "
-                 "[--fuzz-target=FN]\n"
-              << "  " << cc
-              << " build|run FILE.agni [--unsafe-checks=on|off] (P0008 raw pointer checks; "
-                 "default on, off with --release)\n"
-              << "  " << cc
-              << " check|build|run FILE.agni [--deny-panic-from=SYM,..]... "
-                 "[--panic-allowlist=FILE] (export C fns that must not panic)\n"
-              << "  " << cc
-              << " check|build|run FILE.agni [--profile=NAME] [--feature=NAME]... "
-                 "[--declare-feature=NAME]... (@build::profile / @build::feature)\n"
-              << "  " << cc
-              << " check|build|run FILE.agni [--cpu=x86-64-v3|native] [--target-feature=+a,-b]... "
-                 "(@target::feature; target-cpu / target-features)\n"
-              << "  " << cc << " capabilities [--format json]\n"
-              << "Options: --module-root DIRECTORY or --source-plan INPUTS.toml, --cache-root "
-                 "DIRECTORY, --target "
-              << host
-              << ", --timings PATH.json, --emit-layout PATH.json (record layouts), "
-                 "--trace-resources, --error-traces, --emit-llvm (keep the cache slot's "
-                 "ir/<cgu>.ll), --emit-obj (build: one object per CGU into the -o directory, "
-                 "no link; any --target), --lib shared|static (build: a library of the "
-                 "`export C fn`s, no main), --emit-header PATH.h (with --lib: their C "
-                 "header), --error-limit N (per-file parser "
-                 "errors, default "
-              << default_error_limit
-              << ", 0 = unlimited), --borrow-work-scale N (borrow-check work budget per "
-                 "function x N, default "
-              << default_borrow_work_scale
-              << ", 0 = unlimited), -j N (codegen threads, default: one per hardware "
-                 "thread), --no-incremental (build: read no cache, like a clean build; "
-                 "AGNI_NO_INCREMENTAL=1), --verify-incremental (build: then a clean shadow "
-                 "build in a temp dir, objects + executable compared; AGNI_VERIFY_INCREMENTAL=1), "
-                 "--explain-cache (build/run: print cache hit/miss reasons to stderr), "
-                 "--progress=auto|always|never (stage progress on stderr; default auto = a "
-                 "terminal only; AGNI_PROGRESS), "
-                 "--color=auto|always|never (ANSI colors on stderr; default auto; AGNI_COLOR, "
-                 "NO_COLOR), "
-                 "--diagnostic-style=auto|short|plain|rich (snippet style on stderr; default auto; "
-                 "AGNI_DIAGNOSTIC_STYLE), "
-                 "--priority=below-normal|normal|high (OS scheduling priority; default "
-                 "below-normal on >2 CPUs: clears EcoQoS and lowers workers/linker; normal leaves "
-                 "OS defaults untouched; high opts out of OS EcoQoS without altering an inherited "
-                 "lower priority class; AGNI_PRIORITY), "
-                 "--daemon / --no-daemon (use or bypass the resident compiler daemon; "
-                 "AGNI_DAEMON=1|0), --daemon-serve [--idle-timeout=N] [--max-rss-mib=M], "
-                 "--daemon-status, --daemon-stop, "
-                 "-v/--verbose (CLI: "
-              << cli << ")\n";
-}
 std::string target_capabilities() {
     std::string result = "[";
     std::vector<const TargetDescription*> ordered{&host_target()};
@@ -298,18 +215,18 @@ std::string target_capabilities() {
 }
 void capabilities(const TargetDescription& selected) {
     std::cout << '{';
-    inventory::common(std::cout);
-    std::cout << ',';
-    inventory::compiler(std::cout);
+    inventory::write(std::cout);
     std::cout
-        << ",\"component\":" << json_string(std::string(invoked_brand_compiler()))
-        << ",\"compiler_version\":\"" CRUX_COMPILER_VERSION
+        << ",\"component\":\"agni\",\"compiler\":\"agni\""
+           ",\"tool_version\":\"" CRUX_COMPILER_VERSION
+           "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION
            "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
            "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
            "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
         << json_string(host)
-        << ",\"formatter\":{\"command\":" << json_string(std::string(invoked_brand_cli()) + " fmt")
-        << ",\"engine\":\"shared_frontend\",\"syntax\":\"implemented_parser_subset\"},"
+        << ",\"formatter\":{\"command\":\"agni fmt\",\"engine\":\"shared_frontend\","
+           "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":false},"
+           "\"cross_target_checking\":true,\"cross_compilation\":\"native_builds_unsupported\","
            "\"target_model\":"
         << target_description_json(selected)
         << ",\"builtin_annotations\":" << annotations::capabilities_json() << ",\"targets\":"
@@ -341,7 +258,7 @@ struct ScratchDirectory {
             (void)remove_tree_or_warn(path);
         } catch (...) {
             // Best-effort cleanup; the next lock holder empties the directory again.
-            const std::string_view brand = invoked_brand_compiler();
+            const std::string_view brand = tool_name;
             std::fprintf(stderr, "%.*s: warning: could not remove cache staging directory\n",
                          static_cast<int>(brand.size()), brand.empty() ? "" : brand.data());
         }
@@ -387,7 +304,7 @@ StagedLink staged_link_output(const fs::path& output) {
     const auto parent = output.parent_path();
     const auto ext = output.extension().string();
     const auto stem = "." + output.filename().string() +
-                      (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-");
+                      (".agni-staged-");
     StagedLink fixed{parent / (stem + "link" + ext), parent / (stem + "link.pdb")};
     const auto clear = [](const fs::path& path) {
         std::error_code error;
@@ -404,7 +321,7 @@ StagedLink staged_link_output(const fs::path& output) {
     std::fprintf(stderr,
                  "%s: note: %s is occupied; linking under a per-process name, so this build "
                  "is not reproducible\n",
-                 std::string(invoked_brand_compiler()).c_str(),
+                 std::string(tool_name).c_str(),
                  fixed.executable.filename().string().c_str());
     const auto unique = stem + unique_suffix();
     return {parent / (unique + ext), parent / (unique + ".pdb")};
@@ -485,12 +402,12 @@ std::string take_llvm_message(const LlvmApi& api, char* message) {
     }
     return text;
 }
-// Test-only (perf gate tests): CRUX_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
+// Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <= 600000) makes the
 // llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate compares child-tree CPU time, which
 // a sleeping process would not raise. Anything else (empty, non-digits, too large) is ignored.
 uint64_t slow_llvm_ir_ms() {
     constexpr uint64_t ceiling = 600000;
-    const auto raw = environment_value("CRUX_INTERNAL_SLOW_LLVM_IR_MS");
+    const auto raw = environment_value("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
     if (!raw || raw->empty() || raw->size() > 6) {
         return 0;
     }
@@ -611,7 +528,7 @@ static int run_compiler(int argc, char** argv) {
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
         std_root, layout_path;
     bool human_format = false, html_format = false, doc_command = false;
-    fs::path cache_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni") / "compiler";
+    fs::path cache_root = fs::path(".agni") / "compiler";
     Source source{"<command>", "", {}};
     DiagnosticVersion version = DiagnosticVersion::v11;
     bool version_seen = false;
@@ -693,7 +610,8 @@ static int run_compiler(int argc, char** argv) {
     // Detect JSON/color/style preferences even if an earlier argument is invalid.
     for (int i = 2; i < argc; ++i) {
         const std::string_view opt(argv[i]);
-        if (opt == "--format" && i + 1 < argc && std::string_view(argv[i + 1]) == "json") {
+        if ((opt == "--format" && i + 1 < argc && std::string_view(argv[i + 1]) == "json") ||
+            (command == "capabilities" && opt == "--json")) {
             json = true;
         } else if (opt == "--diagnostics-version" && i + 1 < argc) {
             version = diagnostic_version(argv[i + 1]).value_or(DiagnosticVersion::v11);
@@ -706,10 +624,6 @@ static int run_compiler(int argc, char** argv) {
     }
     set_diagnostic_color(resolve_color(color_flag, json));
     set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
-    if (!json && should_warn_legacy_binary()) {
-        std::cerr << "warning: 'cruxc' is deprecated; use 'agnic' instead (set "
-                     "AGNI_NO_DEPRECATION_WARNINGS=1 to silence)\n";
-    }
     try {
         static const std::set<std::string> known_commands = {
             "help", "--help", "-h", "--version", "capabilities", "check", "build", "run", "doc"};
@@ -725,8 +639,20 @@ static int run_compiler(int argc, char** argv) {
                 }
                 return argv[++i];
             };
+            if (command == "capabilities" && arg == "--json") {
+                json = true;
+                continue;
+            }
+            if (command == "capabilities" && arg.starts_with('-') && arg != "--format" &&
+                arg != "--target" && arg != "--daemon" && arg != "--no-daemon" &&
+                !arg.starts_with("--color=") && !arg.starts_with("--diagnostic-style=")) {
+                source.fail("E0005", "unknown capabilities option '" + arg + "'", {0, 0});
+            }
             if (arg == "--format") {
                 auto f = value();
+                if (command == "capabilities" && f != "json" && f != "human") {
+                    source.fail("E0005", "capabilities format must be json or human", {0, 0});
+                }
                 if (f != "json" && f != "human" && f != "html") {
                     source.fail("E0005", "format must be json, human or html", {0, 0});
                 }
@@ -1025,15 +951,11 @@ static int run_compiler(int argc, char** argv) {
                         {0, 0});
         }
         if (command == "help" || command == "--help" || command == "-h") {
-            help();
+            crux::print_cli_help(json ? "never" : color_flag);
             return 0;
         }
         if (command == "--version") {
-            if (invoked_as_legacy_crux()) {
-                std::cout << "cruxc " CRUX_COMPILER_VERSION "\n";
-            } else {
-                std::cout << "agnic " CRUX_COMPILER_VERSION "\n";
-            }
+            std::cout << "agni " CRUX_COMPILER_VERSION "\n";
             return 0;
         }
         if (command == "capabilities") {
@@ -1066,12 +988,12 @@ static int run_compiler(int argc, char** argv) {
             command = "check";
         } else if (!doc_out.empty()) {
             source.fail("E0005",
-                        "--out is a doc option (" + std::string(invoked_brand_compiler()) +
+                        "--out is a doc option (" + std::string(tool_name) +
                             " doc FILE --out PATH.json)",
                         {0, 0});
         } else if (html_format) {
             source.fail("E0005",
-                        "--format html is a doc option (" + std::string(invoked_brand_compiler()) +
+                        "--format html is a doc option (" + std::string(tool_name) +
                             " doc FILE --format html)",
                         {0, 0});
         }
@@ -1081,27 +1003,27 @@ static int run_compiler(int argc, char** argv) {
         }
         if (doc_check && command != "check") {
             source.fail("E0005",
-                        "--doc-check is a check option (" + std::string(invoked_brand_compiler()) +
+                        "--doc-check is a check option (" + std::string(tool_name) +
                             " check FILE --doc-check)",
                         {0, 0});
         }
         if (check_conventions && command != "check") {
             source.fail("E0005",
                         "--check-conventions is a doc/check option (" +
-                            std::string(invoked_brand_compiler()) +
+                            std::string(tool_name) +
                             " doc|check FILE --check-conventions)",
                         {0, 0});
         }
         if (lint_check && command != "check") {
             source.fail("E0005",
-                        "--lint is a check option (" + std::string(invoked_brand_compiler()) +
+                        "--lint is a check option (" + std::string(tool_name) +
                             " check FILE --lint)",
                         {0, 0});
         }
         if (deny_warnings && command != "check") {
             source.fail("E0005",
                         "--deny-warnings is a check option (" +
-                            std::string(invoked_brand_compiler()) + " check FILE --deny-warnings)",
+                            std::string(tool_name) + " check FILE --deny-warnings)",
                         {0, 0});
         }
         if (explain_cache && command != "build" && command != "run") {
@@ -1171,15 +1093,18 @@ static int run_compiler(int argc, char** argv) {
         }
         if (input.empty()) {
             source.fail("E0005",
-                        "provide a .agni (or legacy .cx) source file; use " +
-                            std::string(invoked_brand_cli()) + " for manifest builds",
+                        "provide an .agni source file; use " +
+                            std::string(tool_name) + " for manifest builds",
                         {0, 0});
         }
-        // Under `crux` (stderr captured) the driver decides: CRUX_PROGRESS=always plus
-        // CRUX_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
+        if (fs::path(input).extension() == ".cx") {
+            source.fail("E0005", "rename the source to use the .agni extension", {0, 0});
+        }
+        // Under the project driver (stderr captured) the driver decides: CRUX_PROGRESS=always plus
+        // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
         // draw the terminal line on stderr anyway, at every stage start.
         if (const auto mode = progress::resolve(progress_flag, json)) {
-            const auto console_value = environment_value("CRUX_INTERNAL_PROGRESS_CONSOLE");
+            const auto console_value = environment_value("AGNI_INTERNAL_PROGRESS_CONSOLE");
             const bool plain = *mode == progress::Mode::plain;
             const bool console = plain && console_value.value_or("") == "1";
             const bool on_stderr = plain && console_value.value_or("") == "stderr";
@@ -1381,7 +1306,7 @@ static int run_compiler(int argc, char** argv) {
             remap_text += to;
             remap_text += '\n';
         }
-        const auto fault = ir_fault(environment_value("CRUX_INTERNAL_IR_FAULT"));
+        const auto fault = ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"));
         std::string llvm_identity, toolchain, runtime_fp, int128_fp, runtime_context, link_identity;
         const std::string compiler_identity = CRUX_BUILD_ID;
         // The build environment as crux reads it before spawning this compiler (D70 / D71).
@@ -1416,7 +1341,7 @@ static int run_compiler(int argc, char** argv) {
             // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
             link_identity = "crux-link-7\n" + toolchain + "\n" + triple + "\n" + option + "\n" +
                             runtime_context + "\ndebug=" + debug_name + "\nbackend=" + backend_key;
-            if (environment_value("CRUX_INTERNAL_STD_BUNDLE") ==
+            if (environment_value("AGNI_INTERNAL_STD_BUNDLE") ==
                 std::optional<std::string>("off")) {
                 link_identity += "\nstd_bundle=off";
             }
@@ -1424,7 +1349,7 @@ static int run_compiler(int argc, char** argv) {
                 link_identity += "\nlibrary=" + library_kind; // RF2.a1: another link line
             }
             // D-C37: the test-only vendored metadata / root overrides change what is linked.
-            for (const char* name : {"CRUX_INTERNAL_VENDOR_LINKS", "CRUX_INTERNAL_VENDOR_ROOT"}) {
+            for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
                 if (const auto value = environment_value(name); value && !value->empty()) {
                     link_identity += std::string("\n") + name + "=" + *value;
                 }
@@ -1503,12 +1428,12 @@ static int run_compiler(int argc, char** argv) {
         // P2 b1: `crux build` ran this same check in its own process to a miss just before
         // spawning cruxc: not repeated here. Removed, so nothing cruxc spawns inherits it.
         const bool noop_checked =
-            environment_value("CRUX_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
+            environment_value("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
         if (noop_checked) {
 #ifdef _WIN32
-            _putenv_s("CRUX_INTERNAL_NOOP_CHECKED", "");
+            _putenv_s("AGNI_INTERNAL_NOOP_CHECKED", "");
 #else
-            ::unsetenv("CRUX_INTERNAL_NOOP_CHECKED");
+            ::unsetenv("AGNI_INTERNAL_NOOP_CHECKED");
 #endif
         }
         const bool input_fast_path =
@@ -1548,7 +1473,7 @@ static int run_compiler(int argc, char** argv) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }
             write_depfile(input_hit->output.string(), input_hit->dep_inputs);
-            if (const auto record = environment_value("CRUX_INTERNAL_BUILD_RECORD");
+            if (const auto record = environment_value("AGNI_INTERNAL_BUILD_RECORD");
                 record && !record->empty()) {
                 write_file(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
@@ -1639,11 +1564,11 @@ static int run_compiler(int argc, char** argv) {
                    (instance_placement() == InstancePlacement::owned ? "owned" : "copies") +
                    "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale);
             for (const auto* name :
-                 {"CRUX_INTERNAL_SOURCE_LIMIT", "CRUX_INTERNAL_METADATA_LIMIT",
-                  "CRUX_INTERNAL_EMBED_LIMIT", "CRUX_INTERNAL_LINK_RSP_THRESHOLD",
-                  "CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT", "CRUX_INTERNAL_STACK_SIZE",
-                  "CRUX_INTERNAL_STACK_THREAD", "CRUX_INTERNAL_VENDOR_LINKS",
-                  "CRUX_INTERNAL_VENDOR_ROOT", "CRUX_INTERNAL_BORROW_SMALL"}) {
+                 {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
+                  "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",
+                  "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
+                  "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
+                  "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
                 const auto val = environment_value(name).value_or("\x01unset");
                 ctx += '\n' + std::to_string(val.size()) + ':' + val;
             }
@@ -1663,7 +1588,7 @@ static int run_compiler(int argc, char** argv) {
             layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
             !doc_command && !fuzzer && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("CRUX_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
+            !environment_value("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
             !root_has_async && !root_has_conds;
         std::string warm_program_key;
         if (warm_program_eligible) {
@@ -1702,8 +1627,8 @@ static int run_compiler(int argc, char** argv) {
             add_field(lto_key);
             add_field(fs::absolute(cache_root).lexically_normal().string());
             add_field(agni_env("STD_CACHE").value_or(""));
-            add_field(environment_value("CRUX_INTERNAL_SUMMARIES").value_or(""));
-            add_field(environment_value("CRUX_INTERNAL_BORROW_SMALL").value_or(""));
+            add_field(environment_value("AGNI_INTERNAL_SUMMARIES").value_or(""));
+            add_field(environment_value("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
             add_field(dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
             warm_program_key = kh.hex_digest();
         }
@@ -2056,37 +1981,30 @@ static int run_compiler(int argc, char** argv) {
             !used_warm_program && std_snapshot_enabled() && !no_incremental && !summaries_retry() &&
             !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
             !doc_check && !check_conventions && !doc_command &&
-            !environment_value("CRUX_INTERNAL_BORROW_FACTS");
-        fs::path std_root_canon;
+            !environment_value("AGNI_INTERNAL_BORROW_FACTS");
+        const auto& std_root_canon = shipped_std_root();
         Digest std_snap_ctx_digest{};
         Digest std_snap_key{};
         std::optional<StdSnapshot> std_snapshot;
-        if (std_snapshot_want) {
-            std::error_code std_ec;
-            auto canon = fs::weakly_canonical(fs::path(CRUX_STDLIB_DIR), std_ec);
-            if (!std_ec && fs::is_directory(canon, std_ec)) {
-                std_root_canon = std::move(canon);
-            }
-            if (!std_root_canon.empty()) {
-                const Digest sec = secret_value ? *secret_value : cache_secret();
-                secret_value = sec;
-                ensure_std_cache(sec);
-                const std::string std_ctx_str = make_std_summary_context();
-                std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
-                std_snap_ctx_digest = std_snapshot_context_digest(std_ctx_str, std_root_canon);
-                // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds `std_root_canon`) so
-                // distinct worktrees sharing `AGNI_STD_CACHE` never overwrite each other's
-                // snapshot.
-                std_snap_key = StdlibCache::summary_context_key(
-                    sec, std::string_view(reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
-                                          hash_size));
-                if (std_cache && std_cache->enabled()) {
-                    // The main loader starts later. Include this lookup in its total too.
-                    StageScope load_scope("load_modules");
-                    timings.measure("load_modules.std_snapshot", [&] {
-                        std_snapshot = std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
-                    });
-                }
+        if (std_snapshot_want && !std_root_canon.empty()) {
+            const Digest sec = secret_value ? *secret_value : cache_secret();
+            secret_value = sec;
+            ensure_std_cache(sec);
+            const std::string std_ctx_str = make_std_summary_context();
+            std_ctx_key = StdlibCache::summary_context_key(sec, std_ctx_str);
+            std_snap_ctx_digest = std_snapshot_context_digest(std_ctx_str, std_root_canon);
+            // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds `std_root_canon`) so
+            // distinct worktrees sharing `AGNI_STD_CACHE` never overwrite each other's
+            // snapshot.
+            std_snap_key = StdlibCache::summary_context_key(
+                sec, std::string_view(reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
+                                      hash_size));
+            if (std_cache && std_cache->enabled()) {
+                // The main loader starts later. Include this lookup in its total too.
+                StageScope load_scope("load_modules");
+                timings.measure("load_modules.std_snapshot", [&] {
+                    std_snapshot = std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
+                });
             }
         }
         // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in topological
@@ -2099,11 +2017,12 @@ static int run_compiler(int argc, char** argv) {
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
             source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
-            std_root.empty() && !used_warm_program && !no_incremental && !summaries_retry() &&
+            std_root.empty() && !std_root_canon.empty() && !used_warm_program &&
+            !no_incremental && !summaries_retry() &&
             !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
             !doc_check && !check_conventions && !doc_command && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("CRUX_INTERNAL_BORROW_FACTS");
+            !environment_value("AGNI_INTERNAL_BORROW_FACTS");
         if (pkg_snapshot_want) {
             StageScope load_scope("load_modules");
             timings.measure("load_modules.pkg_snapshot", [&] {
@@ -2112,19 +2031,8 @@ static int run_compiler(int argc, char** argv) {
                 const fs::path pkg_cache_dir = fs::absolute(cache_root / "packages");
                 pkg_topo_order = compute_pkg_topo_order(*source_plan);
                 const int64_t now_ns = std_snapshot_now_ns();
-                fs::path effective_std_root = std_root_canon;
-                if (effective_std_root.empty()) {
-                    std::error_code std_ec;
-                    const fs::path base = std_root.empty() ? fs::path(CRUX_STDLIB_DIR) : std_root;
-                    auto canon = fs::weakly_canonical(base, std_ec);
-                    if (!std_ec && !canon.empty()) {
-                        effective_std_root = std::move(canon);
-                    } else {
-                        effective_std_root = base;
-                    }
-                }
                 std::unordered_map<std::string, Digest> verified_package_std;
-                const std::string std_root_str = effective_std_root.string();
+                const std::string std_root_str = std_root_canon.string();
 
                 std::string common_pkg_ctx =
                     "crux-pkg-snapshot-2\n" + compiler_identity + "\n" +
@@ -2144,11 +2052,11 @@ static int run_compiler(int argc, char** argv) {
                     "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale) +
                     "\nstd_root=" + std::to_string(std_root_str.size()) + ':' + std_root_str;
                 for (const auto* name :
-                     {"CRUX_INTERNAL_SOURCE_LIMIT", "CRUX_INTERNAL_METADATA_LIMIT",
-                      "CRUX_INTERNAL_EMBED_LIMIT", "CRUX_INTERNAL_LINK_RSP_THRESHOLD",
-                      "CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT", "CRUX_INTERNAL_STACK_SIZE",
-                      "CRUX_INTERNAL_STACK_THREAD", "CRUX_INTERNAL_VENDOR_LINKS",
-                      "CRUX_INTERNAL_VENDOR_ROOT", "CRUX_INTERNAL_BORROW_SMALL"}) {
+                     {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
+                      "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",
+                      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
+                      "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
+                      "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
                     const auto val = environment_value(name).value_or("\x01unset");
                     common_pkg_ctx += '\n' + std::to_string(val.size()) + ':' + val;
                 }
@@ -2205,7 +2113,7 @@ static int run_compiler(int argc, char** argv) {
                     if (auto snap = read_package_snapshot(sec, dep_id, base_ctx_digest, slot_path);
                         snap && !snap->bundle.units.empty() &&
                         package_snapshot_deps_match(snap->upstream_deps, pkg_upstream_states) &&
-                        package_inputs_fresh(*snap, effective_std_root, dep_canon_root, now_ns,
+                        package_inputs_fresh(*snap, std_root_canon, dep_canon_root, now_ns,
                                              verified_package_std)) {
                         bool files_fresh = true;
                         for (const auto& u_idx : snap->bundle.units) {
@@ -2371,8 +2279,8 @@ static int run_compiler(int argc, char** argv) {
             layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
             !doc_command && !fuzzer && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("CRUX_INTERNAL_BORROW_FACTS") &&
-            environment_value("CRUX_INTERNAL_SUMMARIES") != "off") {
+            !environment_value("AGNI_INTERNAL_BORROW_FACTS") &&
+            environment_value("AGNI_INTERNAL_SUMMARIES") != "off") {
             summaries.emplace();
             summaries->read = !summaries_retry() && !no_incremental; // still recorded
             summaries->trace = explain_cache || !timings_path.empty();
@@ -2695,7 +2603,7 @@ static int run_compiler(int argc, char** argv) {
             program.library_build = library;
             program.executable_build = is_exec;
             const auto recheck_val =
-                environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
+                environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
             if (summaries && summaries->read && instance_verdict_cache_enabled() &&
                 recheck_val != "fault" && !program.units.empty()) {
                 if (const auto dir = instance_verdict_cache_directory()) {
@@ -2834,9 +2742,9 @@ static int run_compiler(int argc, char** argv) {
             checks[active] = "passed";
             active = "ownership";
             timings.measure("reference_loans", [&] {
-                // Test-only (R3d.5 contract test): CRUX_INTERNAL_BORROW_FACTS=<file> writes the
+                // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes the
                 // borrow facts (borrow_facts.hpp) as JSON lines, also when the check fails.
-                const auto facts_file = environment_value("CRUX_INTERNAL_BORROW_FACTS");
+                const auto facts_file = environment_value("AGNI_INTERNAL_BORROW_FACTS");
                 if (!facts_file) {
                     check_borrows(program, timings.counters.borrow_work);
                     return;
@@ -3068,7 +2976,7 @@ static int run_compiler(int argc, char** argv) {
         }
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";
-        const auto state_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".agni");
+        const auto state_root = fs::path(".agni");
         if (emit_obj && output.empty()) {
             // D919: a directory of objects, one per CGU, beside the default executables.
             output = state_root / "build" / (program.units[0]->module.name + "-" + target + "-obj");
@@ -3147,7 +3055,7 @@ static int run_compiler(int argc, char** argv) {
             // Same backend choice as the linking build, which sends every CGU through LLVM
             // under the sink check: the emitted objects stay byte-identical to the stored ones.
             const bool check_sinks_obj =
-                environment_value("CRUX_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
+                environment_value("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
             std::optional<LlvmFatalScope> emit_obj_fatal;
             bool llvm_ready = false;
             auto ensure_llvm_ready = [&]() {
@@ -3236,7 +3144,7 @@ static int run_compiler(int argc, char** argv) {
         check_cache_links(cache_root, slot);
         output_lock.emplace(fs::absolute(output).parent_path() /
                             ("." + output.filename().string() +
-                             (invoked_as_legacy_crux() ? ".crux-lock" : ".agni-lock")));
+                             (".agni-lock")));
         auto cache = fs::absolute(cache_root / slot);
         fs::create_directories(cache);
         const auto object_directory = fs::absolute(cache_root / "objects");
@@ -3587,9 +3495,9 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
             // Test-only stale-cache mutant (P2 b8, --verify-incremental's RED proof):
-            // CRUX_INTERNAL_CACHE_FAULT=stale-object reuses a missing CGU's object from the
+            // AGNI_INTERNAL_CACHE_FAULT=stale-object reuses a missing CGU's object from the
             // previous build's entry at the same CGU index, as if its key had missed the edit.
-            const bool stale_fault = environment_value("CRUX_INTERNAL_CACHE_FAULT") ==
+            const bool stale_fault = environment_value("AGNI_INTERNAL_CACHE_FAULT") ==
                                      std::optional<std::string>("stale-object");
             for (size_t i = 0; i < cgu_count; ++i) {
                 const auto found = recorded.find(keys[i]);
@@ -3764,7 +3672,7 @@ static int run_compiler(int argc, char** argv) {
         std::optional<FileDigest> linked_product;
         if (verbose && !json) {
             const progress::Hold quiet;
-            std::cerr << '[' << invoked_brand_compiler() << "] target=" << target
+            std::cerr << '[' << tool_name << "] target=" << target
                       << " opt=" << opt_level << " debug=" << debug_name
                       << " lto=" << (lto_key.empty() ? "off" : lto_key) << " cgus=" << misses.size()
                       << '/' << cgu_count << " rebuilt\n";
@@ -3810,7 +3718,7 @@ static int run_compiler(int argc, char** argv) {
                     std::string_view(selected->os) == "windows",
                 header_abi_symbol};
             const bool check_sinks_enabled =
-                environment_value("CRUX_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
+                environment_value("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
             // A module LLVM rejects is a compiler bug (E9000): reported with a bounded excerpt,
             // its text (TextSink: the built module discards local names) kept, bounded, as the
             // slot's one failed-module.ll.
@@ -3865,7 +3773,7 @@ static int run_compiler(int argc, char** argv) {
                 crash_guard.emplace(std::move(envelope));
                 settle_lowering_memos(program);
             }
-            // Test-only: CRUX_INTERNAL_IR_FAULT_CGU=k moves the llvm-fatal / llvm-crash /
+            // Test-only: AGNI_INTERNAL_IR_FAULT_CGU=k moves the llvm-fatal / llvm-crash /
             // llvm-abort fault into CGU k (an index past the last injects nothing). Default:
             // llvm-fatal in the entry CGU, crash and abort in CGU 0.
             size_t crash_cgu = 0;
@@ -3873,7 +3781,7 @@ static int run_compiler(int argc, char** argv) {
                 static_cast<size_t>(std::find_if(cgus.cgus.begin(), cgus.cgus.end(),
                                                  [](const Cgu& unit) { return unit.entry; }) -
                                     cgus.cgus.begin());
-            if (const auto chosen = environment_value("CRUX_INTERNAL_IR_FAULT_CGU")) {
+            if (const auto chosen = environment_value("AGNI_INTERNAL_IR_FAULT_CGU")) {
                 if (const auto index = parse_count(*chosen)) {
                     crash_cgu = fatal_cgu = *index;
                 }
@@ -4713,9 +4621,9 @@ static int run_compiler(int argc, char** argv) {
                               // against the link's cwd, naming a file that does not exist.
                               "/PDBSOURCEPATH:."};
             }
-            // Test-only (link-size ctest, D-C39): CRUX_INTERNAL_LINK_MAP=<file> asks the linker
+            // Test-only (link-size ctest, D-C39): AGNI_INTERNAL_LINK_MAP=<file> asks the linker
             // for its map (which input sections survived GC); the output bytes do not change.
-            if (const auto map_file = environment_value("CRUX_INTERNAL_LINK_MAP");
+            if (const auto map_file = environment_value("AGNI_INTERNAL_LINK_MAP");
                 map_file && !map_file->empty()) {
                 link_extra.push_back(std::string_view(selected->os) == "windows"
                                          ? "/MAP:" + *map_file
@@ -4866,9 +4774,9 @@ static int run_compiler(int argc, char** argv) {
                                           staging.path / "link.rsp", link_extra)
                     : link_command(link_inputs, staged_output.path, staging.path / "link.rsp",
                                    link_extra);
-            // Test-only (vendor-cruxc-link ctest): CRUX_INTERNAL_LINK_LINE=<file> records the
+            // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records the
             // link arguments, one per line.
-            if (const auto line_file = environment_value("CRUX_INTERNAL_LINK_LINE")) {
+            if (const auto line_file = environment_value("AGNI_INTERNAL_LINK_LINE")) {
                 std::string line;
                 for (const auto& argument : link_args) {
                     line += argument + "\n";
@@ -4877,7 +4785,7 @@ static int run_compiler(int argc, char** argv) {
             }
             if (verbose && !json) {
                 const progress::Hold quiet;
-                std::cerr << '[' << invoked_brand_compiler() << "] link:";
+                std::cerr << '[' << tool_name << "] link:";
                 for (const auto& argument : link_args) {
                     std::cerr << ' ' << argument;
                 }
@@ -5000,14 +4908,14 @@ static int run_compiler(int argc, char** argv) {
                 const RemoveOnExit staged_dll(
                     output.parent_path() /
                     ("." + dll.filename().string() +
-                     (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-") +
+                     (".agni-staged-") +
                      unique_suffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = output.parent_path() / dll.filename();
                 try {
                     publish_file(staged_dll.path, dst_dll);
                 } catch (const std::runtime_error&) {
-                    // A concurrent sibling build (e.g. parallel `tests/*.cx`) may have already
+                    // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have already
                     // published the identical DLL and started a test process holding it open.
                     // Verify exact BLAKE3 content match before accepting the existing DLL.
                     if (sanitizer_runtime_missing(*selected, sanitize, output)) {
@@ -5045,7 +4953,7 @@ static int run_compiler(int argc, char** argv) {
                     const RemoveOnExit staged_rt_lib(
                         output.parent_path() /
                         ("." + dst_rt.filename().string() +
-                         (invoked_as_legacy_crux() ? ".crux-staged-" : ".agni-staged-") +
+                         (".agni-staged-") +
                          unique_suffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
@@ -5107,7 +5015,7 @@ static int run_compiler(int argc, char** argv) {
         // metadata.json, the CGU manifest and the input manifest (stage `metadata`).
         StageScope records("metadata");
         // P2 b8: the build record --verify-incremental compares (verify_incremental.hpp).
-        const auto build_record_file = environment_value("CRUX_INTERNAL_BUILD_RECORD");
+        const auto build_record_file = environment_value("AGNI_INTERNAL_BUILD_RECORD");
         std::optional<std::string> build_record;
         if (build_record_file && !build_record_file->empty()) {
             build_record = build_record_header(fs::absolute(output), false);
@@ -5265,7 +5173,7 @@ static int run_compiler(int argc, char** argv) {
             // records then fail verification and only cause rebuilds.
             // Test hook (P1c 14c): die here like a killed build, no cleanup (staging stays).
             if (!daemon_is_server_process() &&
-                environment_value("CRUX_INTERNAL_CACHE_FAULT") == "before-manifest") {
+                environment_value("AGNI_INTERNAL_CACHE_FAULT") == "before-manifest") {
                 std::fflush(nullptr);
                 std::_Exit(75);
             }
@@ -5286,7 +5194,7 @@ static int run_compiler(int argc, char** argv) {
                 } else {
                     std::error_code ignored;
                     fs::remove(copies_file, ignored);
-                    std::cerr << invoked_brand_compiler()
+                    std::cerr << tool_name
                               << ": note: the build cache copy records of " << cgu_count
                               << " code generation units exceed " << copies_size_bound(cgu_count)
                               << " bytes; their objects are not reused\n";
@@ -5297,10 +5205,10 @@ static int run_compiler(int argc, char** argv) {
             for (size_t i = 0; i < cgu_count; ++i) {
                 current.push_back({keys[i], digests[i], sizes[i]});
             }
-            // The test-only CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
+            // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
             // not-written branch below runs on a small program.
             static const size_t entry_limit =
-                internal_lowered_limit("CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT", manifest_entry_limit);
+                internal_lowered_limit("AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", manifest_entry_limit);
             const auto text =
                 cgu_count > entry_limit
                     ? std::nullopt
@@ -5316,7 +5224,7 @@ static int run_compiler(int argc, char** argv) {
                 std::fprintf(stderr,
                              "%s: note: %zu code generation units exceed the build cache "
                              "manifest limit (%zu); no objects are reused for this program\n",
-                             std::string(invoked_brand_compiler()).c_str(), cgu_count, entry_limit);
+                             std::string(tool_name).c_str(), cgu_count, entry_limit);
             }
         }
         // RF2.b1: the header after the library it describes (CGU-hit builds too); unchanged
@@ -5675,8 +5583,8 @@ static int run_compiler(int argc, char** argv) {
             checks[active] = "failed";
         }
     }
-    source.report(json, checks, command == "check" ? "check" : "build", target, std::cout,
-                  std::cerr, false, version);
+    source.report(json, checks, command == "check" || command == "capabilities" ? command : "build",
+                  target, std::cout, std::cerr, false, version);
     return 1;
 }
 
@@ -5748,9 +5656,9 @@ using BaselineEnvMap = std::unordered_map<std::string, std::pair<std::string, st
 class DaemonRequestGuard {
   public:
     DaemonRequestGuard(const DaemonCompileReq& req, const BaselineEnvMap& baseline_env,
-                       const std::string& daemon_argv0, ProcessPriority daemon_priority,
+                       ProcessPriority daemon_priority,
                        std::ostringstream& out_buf, std::ostringstream& err_buf)
-        : baseline_env_(baseline_env), daemon_argv0_(daemon_argv0),
+        : baseline_env_(baseline_env),
           daemon_priority_(daemon_priority), saved_cout_(std::cout.rdbuf(out_buf.rdbuf())),
           saved_cerr_(std::cerr.rdbuf(err_buf.rdbuf())) {
         std::error_code ec;
@@ -5784,9 +5692,6 @@ class DaemonRequestGuard {
             touched_keys_.insert(canon);
         }
         reset_compiler_globals();
-        if (!req.argv.empty()) {
-            set_invoked_program(req.argv[0].c_str());
-        }
         set_stderr_is_terminal_override(req.stderr_tty);
         progress::set_capture_stderr(true);
         (void)daemon_consume_cache_hit();
@@ -5802,7 +5707,6 @@ class DaemonRequestGuard {
             std::cerr.rdbuf(saved_cerr_);
             reset_compiler_globals();
             set_stderr_is_terminal_override(std::nullopt);
-            set_invoked_program(daemon_argv0_.c_str());
             set_process_priority(daemon_priority_);
             for (const auto& canon : touched_keys_) {
                 if (const auto it = baseline_env_.find(canon); it != baseline_env_.end()) {
@@ -5828,7 +5732,6 @@ class DaemonRequestGuard {
 
   private:
     const BaselineEnvMap& baseline_env_;
-    std::string daemon_argv0_;
     ProcessPriority daemon_priority_;
     std::streambuf* saved_cout_ = nullptr;
     std::streambuf* saved_cerr_ = nullptr;
@@ -5886,10 +5789,10 @@ int run_daemon_serve_cli(int argc, char** argv) {
         std::ostringstream err_buf;
         DaemonCompileResp resp;
         {
-            DaemonRequestGuard guard(req, baseline_env, daemon_argv0, daemon_priority, out_buf,
+            DaemonRequestGuard guard(req, baseline_env, daemon_priority, out_buf,
                                      err_buf);
             if (!guard.cwd_error().empty()) {
-                std::cerr << invoked_brand_compiler()
+                std::cerr << tool_name
                           << ": error: cannot change working directory to '" << req.cwd
                           << "': " << guard.cwd_error() << '\n';
                 resp.exit_code = 1;
@@ -5917,20 +5820,17 @@ int run_daemon_serve_cli(int argc, char** argv) {
                             err_buf.str("");
                             err_buf.clear();
                             reset_compiler_globals();
-                            if (!args_copy.empty()) {
-                                set_invoked_program(args_copy[0].c_str());
-                            }
                             set_stderr_is_terminal_override(req.stderr_tty);
                             summaries_retry() = true;
                             return run_compiler(static_cast<int>(args_copy.size()), cargv.data());
                         }
                     });
                 } catch (const std::exception& error) {
-                    std::cerr << invoked_brand_compiler() << ": fatal error: " << error.what()
+                    std::cerr << tool_name << ": fatal error: " << error.what()
                               << '\n';
                     resp.exit_code = 1;
                 } catch (...) {
-                    std::cerr << invoked_brand_compiler() << ": unknown fatal error\n";
+                    std::cerr << tool_name << ": unknown fatal error\n";
                     resp.exit_code = 1;
                 }
             }
@@ -5977,9 +5877,8 @@ int run_daemon_stop_cli() {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int run_compiler_cli(int argc, char** argv) {
     try {
-        crux::set_invoked_program(argc > 0 ? argv[0] : "");
         crux::tune_process();
         if (argc >= 2) {
             const std::string_view cmd(argv[1]);
@@ -6042,11 +5941,11 @@ int main(int argc, char** argv) {
             }
         });
     } catch (const std::exception& error) {
-        const std::string_view brand = crux::invoked_brand_compiler();
+        const std::string_view brand = crux::tool_name;
         std::fprintf(stderr, "%.*s: fatal error: %s\n", static_cast<int>(brand.size()),
                      brand.empty() ? "" : brand.data(), error.what());
     } catch (...) {
-        const std::string_view brand = crux::invoked_brand_compiler();
+        const std::string_view brand = crux::tool_name;
         std::fprintf(stderr, "%.*s: unknown fatal error\n", static_cast<int>(brand.size()),
                      brand.empty() ? "" : brand.data());
     }

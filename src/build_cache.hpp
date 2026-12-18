@@ -178,6 +178,9 @@ struct FileDigest {
 };
 std::optional<FileDigest> file_product_digest(const Digest& secret,
                                               const std::filesystem::path& file, uint64_t limit);
+// Verify the runtime bytes at their final or staging path before publishing a copied program.
+bool matches_dev_runtime(const Digest& secret, const std::filesystem::path& file,
+                         const FileDigest& expected);
 // The record the manifest keeps for an executable: keyed BLAKE3 of "crux-exe-1\n", the link
 // identity (linker, environment, runtime, options), the CGU keys in link order and the
 // executable's bytes. Any change to how or from what it would be linked changes the record, so
@@ -279,7 +282,7 @@ struct InputManifest {
     bool operator==(const InputManifest&) const = default;
 };
 // D64: the input manifest read / write bound: the metadata limit (256 MiB; the test-only
-// CRUX_INTERNAL_METADATA_LIMIT lowers it). A manifest grows with the program (one line per source
+// AGNI_INTERNAL_METADATA_LIMIT lowers it). A manifest grows with the program (one line per source
 // and probe, ~3 probes per import), so a fixed small bound would end no-op builds for large
 // programs; memory stays proportional to the file actually read (read_bounded), and the MAC is
 // checked before any parsing. A program whose manifest would exceed it writes none.
@@ -298,7 +301,7 @@ read_input_manifest(const Digest& secret, const std::filesystem::path& file, siz
 
 // Phase 3A: persisted, MAC-verified stat-index (`<cache_root>/stat-index.v1`) for fast
 // unchanged-file digest validation. Strictly bypassed under `--verify-incremental` or
-// `CRUX_INTERNAL_NO_STAT_CACHE=1`, and guarded by a 2-second racily-clean window on both
+// `AGNI_INTERNAL_NO_STAT_CACHE=1`, and guarded by a 2-second racily-clean window on both
 // record and lookup.
 constexpr size_t stat_index_entry_limit = 65536;
 constexpr size_t stat_index_max_bytes = size_t{8} << 20;        // 8 MiB
@@ -323,7 +326,7 @@ struct StatIndexEntry {
 };
 
 // Returns true when stat caching must be bypassed (`--verify-incremental` or
-// `CRUX_INTERNAL_NO_STAT_CACHE=1`).
+// `AGNI_INTERNAL_NO_STAT_CACHE=1`).
 bool stat_index_bypassed();
 
 // Queries regular-file metadata (refusing symlinks, directories, and mount points).
@@ -401,7 +404,7 @@ class ObjectStore {
     // objects whose metadata (device, file ID, size, mtime, ctime) matches a persisted MAC'd entry
     // outside the 2-second racily-clean mtime window are validated via `stat_index` without
     // re-reading the file; `--verify-incremental` (unless
-    // `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1`) and `CRUX_INTERNAL_NO_STAT_CACHE=1` bypass
+    // `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1`) and `AGNI_INTERNAL_NO_STAT_CACHE=1` bypass
     // `stat_index` and force a full streaming BLAKE3 re-hash.
     [[nodiscard]] bool get(const Digest& key, const Digest& digest, uint64_t size,
                            StatIndex* stat_index = nullptr, ObjectReads* reads = nullptr) const;

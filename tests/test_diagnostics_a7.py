@@ -17,10 +17,16 @@ from schema_check import validate
 
 ROOT = TESTS.parent
 CASES = TESTS / "fixtures/diagnostics_a7"
-# CMake configures CRUX_STDLIB_DIR from this checkout. Never infer the
-# trusted directory from a path reported by the compiler under test.
+# Select the source tree or installation from the test input, never a reported span.
 STD = (ROOT / "stdlib/std").resolve(strict=True)
 SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
+
+
+def select_standard_library(tool):
+    global STD
+    binary_dir = tool.resolve(strict=True).parent
+    root = binary_dir.parent / "share/agni" if binary_dir.name == "bin" else ROOT
+    STD = (root / "stdlib/std").resolve(strict=True)
 
 
 def run(compiler, command, source, cache):
@@ -211,6 +217,7 @@ def main():
     parser.add_argument("--require-complete", action="store_true", help="apply the full L3.3 acceptance criteria")
     args = parser.parse_args()
     compiler = args.compiler.resolve()
+    select_standard_library(compiler)
     expected = json.loads((CASES / "expected.json").read_text(encoding="utf-8"))
     # p09 (`gen fn` E0209) and p17 (`E0212`) were retired in AS-03 and L-OWN.7.
     ids = [f"p{i:02}" for i in (*range(1, 9), *range(10, 15), 18)]

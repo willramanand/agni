@@ -33,7 +33,7 @@
 
 namespace crux {
 
-// Kill switch (`AGNI_PARALLEL_BODIES=off|0|false`, fallback `CRUX_PARALLEL_BODIES`).
+// Kill switch (`AGNI_PARALLEL_BODIES=off|0|false`).
 inline bool parallel_bodies_enabled() {
     if (const auto val = agni_env("PARALLEL_BODIES")) {
         std::string low = *val;

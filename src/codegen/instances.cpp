@@ -122,19 +122,19 @@ static std::optional<bool> eval_meta_const_bool(const Expr& e) {
     }
     return std::nullopt;
 }
-// CRUX_INTERNAL_RECHECK_INSTANCES: default = on (L4.3 verdict-cache gated); "off"/"0" = disable
+// AGNI_INTERNAL_RECHECK_INSTANCES: default = on (L4.3 verdict-cache gated); "off"/"0" = disable
 // recheck; "1"/"fault" = force recheck bypassing partition memo/noop ("fault" also breaks the
 // first instance's substitution so tests see the recheck fire).
 const std::string& recheck_mode() {
     static const std::string mode = [] {
-        auto value = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
+        auto value = environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
         return value == "1" || value == "fault" ? value : std::string();
     }();
     return mode;
 }
 bool recheck_disabled() {
     static const bool disabled = [] {
-        auto value = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
+        auto value = environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
         return value == "off" || value == "0";
     }();
     return disabled;
@@ -4533,7 +4533,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         } else {
             if (existed) {
                 stats.tamper_fallback = true;
-                if (environment_value("CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+                if (environment_value("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
                     std::cerr << "[instance-verdict] invalid_or_tampered " << file.string() << "\n";
                 }
             }
@@ -5057,7 +5057,7 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
             }
         }
     }
-    if (environment_value("CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+    if (environment_value("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
         std::cerr << "[instance-verdict] total=" << stats.total_instances
                   << " new=" << stats.new_count << " reused=" << stats.reused_count
                   << " invalidated=" << stats.invalidated_count
@@ -5068,7 +5068,7 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
                   << " tamper=" << (stats.tamper_fallback ? 1 : 0)
                   << " written=" << (stats.written ? 1 : 0) << "\n";
     }
-    if (const auto report = environment_value("CRUX_INTERNAL_INSTANCE_VERDICT_REPORT");
+    if (const auto report = environment_value("AGNI_INTERNAL_INSTANCE_VERDICT_REPORT");
         report && !report->empty()) {
         write_verdict_json_report(fs::path(*report), stats, next_cache ? &*next_cache : nullptr,
                                   labels);
@@ -5824,7 +5824,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             }
         }
 
-        const bool trace_mat = environment_value("CRUX_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+        const bool trace_mat = environment_value("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
         const size_t k = memo.instances.size();
         const auto mt0 =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};

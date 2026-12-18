@@ -54,7 +54,7 @@ struct Counters {
     // P2 b4 slice 2: plain bodies never lexed or parsed (lazy, their unit skipped).
     uint64_t bodies_unparsed = 0;
     // P2 b7: instance definitions the partition placed across all CGUs (= instances when each
-    // has one owner CGU; more with CRUX_INTERNAL_INSTANCES=copies, one per using CGU).
+    // has one owner CGU; more with AGNI_INTERNAL_INSTANCES=copies, one per using CGU).
     uint64_t instances_placed = 0;
     // Phase 5A: CGUs emitted via the fast non-LLVM x86_64 backend vs LLVM this build.
     uint64_t fast_cgus = 0;
@@ -95,11 +95,11 @@ struct Timings {
     bool hit = false;
     // Where `total_ms` starts: construction, or the crux driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point origin = std::chrono::steady_clock::now();
-    // cruxc under the crux driver: CRUX_INTERNAL_TIMINGS_ORIGIN=<steady ns>:<driver ms> (set
+    // cruxc under the crux driver: AGNI_INTERNAL_TIMINGS_ORIGIN=<steady ns>:<driver ms> (set
     // by the driver with --timings only) moves `origin` to the driver's start and records the
     // driver's work before the spawn as stage `driver`; the spawn itself lands in untimed_ms.
     void adopt_driver_origin();
-    // The value the driver puts in CRUX_INTERNAL_TIMINGS_ORIGIN for a build started at `start`.
+    // The value the driver puts in AGNI_INTERNAL_TIMINGS_ORIGIN for a build started at `start`.
     static std::string driver_origin(std::chrono::steady_clock::time_point start);
     // Nested stages include `<parent>.<part>`, the per-CGU codegen parts and summary_write
     // inside metadata. Everything else is top-level and counts against untimed_ms.
@@ -128,7 +128,7 @@ bool llvm_library_mapped();
 // The build environment cruxc would compile with, read without running it: the configured LLVM
 // library and linker (path, size / mtime), the toolchain environment variables, and the cruxc
 // executable itself (build ID, resolved path, size and modification time).
-// CRUX_INTERNAL_MISSING_TOOL=llvm|linker (test-only) reports that tool missing.
+// AGNI_INTERNAL_MISSING_TOOL=llvm|linker (test-only) reports that tool missing.
 struct NoopToolchain {
     std::string llvm;        // LLVM version, library path, size, mtime (D19 / D41)
     std::string environment; // fingerprint of the toolchain environment variables
@@ -143,10 +143,10 @@ NoopToolchain noop_toolchain(const std::filesystem::path& compiler, std::string_
 
 // P2 a6 (D-P2.35): an optimization level (0 / 1 / 2 / 3) as cache slots, CGU keys, input manifests
 // and the link identity spell it: "-O0" / "-O1" / "-O2" / "-O3". At level 1 the A/B hook
-// CRUX_INTERNAL_O1_PIPELINE (codegen/emit.cpp) is appended, so a measured recipe never reuses
+// AGNI_INTERNAL_O1_PIPELINE (codegen/emit.cpp) is appended, so a measured recipe never reuses
 // another recipe's objects or executable.
 std::string opt_option(int level);
-// The CRUX_INTERNAL_O1_PIPELINE text (empty = the shipped O1 recipe).
+// The AGNI_INTERNAL_O1_PIPELINE text (empty = the shipped O1 recipe).
 std::string o1_pipeline_override();
 // P2 a7: a recipe is printable ASCII without spaces, <= 1 KiB (it reaches newline-joined
 // fingerprints: cache_slot, the link identity); anything else is malformed.

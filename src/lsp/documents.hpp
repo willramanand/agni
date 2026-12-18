@@ -84,7 +84,7 @@ struct Analysis {
     uint64_t disk_checked = 0;
     std::vector<std::string> overlay_keys;
     // Bytes of composite type names the worker thread's interning table held when this analysis
-    // finished (crux/stats, testing): a recheck must not let it grow edit after edit.
+    // finished (agni/stats, testing): a recheck must not let it grow edit after edit.
     size_t interned_type_name_bytes = 0;
 };
 struct Document {
@@ -147,7 +147,7 @@ struct ProjectContext {
     bool outside_roots = false;
 };
 fs::path normal(const fs::path& path);
-// Mirrors `crux check`: offline local resolution without writing a lock. A project that
+// Mirrors `agni check`: offline local resolution without writing a lock. A project that
 // needs preparation degrades to single-file analysis with an explicit note. Resolved package
 // graphs are cached per manifest root (D239) and reused until a manifest or lock the
 // resolution read changes on disk (re-checked on every use) or forget_project_contexts() runs
@@ -168,8 +168,8 @@ std::vector<WorkspacePackage> workspace_packages(const fs::path& manifest_root,
                                                  const std::string& entry_name, std::string& note);
 // Cancellable test hold at the start of an analysis or probe of `path`.
 void stall_for_tests(const fs::path& path, bool probing = false);
-int64_t project_resolutions(); // cp::resolve calls so far (crux/stats)
-int64_t analysis_holds();      // test holds begun inside a root recheck so far (crux/stats)
+int64_t project_resolutions(); // cp::resolve calls so far (agni/stats)
+int64_t analysis_holds();      // test holds begun inside a root recheck so far (agni/stats)
 // `name` spells a builtin type (i32, bool, void, ...). Uses the checker's own builtin list: the
 // interner pre-seeds the builtin spellings as SymbolIds 1..kBuiltinSymbolCount. (Every short name
 // interns, so two TypeNames sharing an id says nothing about builtin-ness.)

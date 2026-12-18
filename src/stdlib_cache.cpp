@@ -585,7 +585,7 @@ uint64_t resolve_stdlib_cache_max_bytes() {
 
 std::optional<fs::path> resolve_stdlib_cache_dir(bool no_incremental, bool verify_incremental) {
     if (no_incremental || verify_incremental ||
-        environment_value("CRUX_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1")) {
+        environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1")) {
         return std::nullopt;
     }
     if (const auto raw = agni_env("STD_CACHE"); raw && !raw->empty()) {
@@ -593,10 +593,7 @@ std::optional<fs::path> resolve_stdlib_cache_dir(bool no_incremental, bool verif
             return std::nullopt;
         }
         // Prefer wide path on Windows for non-ASCII paths.
-        std::optional<fs::path> configured = env_path("AGNI_STD_CACHE");
-        if (!configured) {
-            configured = env_path("CRUX_STD_CACHE");
-        }
+        const auto configured = env_path("AGNI_STD_CACHE");
         const fs::path chosen = configured ? *configured : fs::path(*raw);
         std::error_code ec;
         const auto abs = fs::absolute(chosen, ec);
@@ -1085,7 +1082,7 @@ void StdlibCache::publish_summaries(const Digest& ctx_key, const SummaryFile& fr
         }
         bool updated = false;
         {
-            // Serialize concurrent load-merge-write across parallel `tests/*.cx` builds so they
+            // Serialize concurrent load-merge-write across parallel `tests/*.agni` builds so they
             // never drop each other's newly published stdlib unit summaries.
             const StdCacheLock merge_lock(root_ / "summary" / "merge.lock", 250);
             if (!merge_lock.locked()) {

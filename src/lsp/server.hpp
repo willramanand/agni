@@ -23,13 +23,13 @@ class Server {
     // By parent directory: the link and when it was looked up (D366 lifetime without watchers).
     mutable std::map<std::string, std::pair<std::string, std::chrono::steady_clock::time_point>>
         manual_uris;
-    mutable int64_t manual_lookups = 0; // manual_directory_uri walks (crux/stats; manual_lock)
+    mutable int64_t manual_lookups = 0; // manual_directory_uri walks (agni/stats; manual_lock)
     const TargetDescription* target = &host_target();
     bool test_build = true;
     bool utf8 = false, initialized = false, shutting_down = false;
     std::optional<int> exit_code;
-    // `crux/stats` (D216): deterministic work counters, answered only when the client set
-    // initializationOptions `crux.testing: true`.
+    // `agni/stats` (D216): deterministic work counters, answered only when the client set
+    // initializationOptions `agni.testing: true`.
     bool testing = false;
     bool snippets = false;    // client completionItem.snippetSupport: call snippets
     bool watch_files = false; // client can register workspace/didChangeWatchedFiles watchers
@@ -125,7 +125,7 @@ class Server {
     // one opened or edited) gets one background probe of its current text, so its first
     // completion rechecks a probe base instead of loading the program. Cancelled by any
     // invalidation and by a request needing the worker (make_room); at most one document holds
-    // a prewarmed base. On unless crux.testing, then only with crux.prewarm: true.
+    // a prewarmed base. On unless agni.testing, then only with agni.prewarm: true.
     // D342: closing the active document hands the role to the open document active most
     // recently; a request for the prewarming document awaits the prewarm (it becomes the
     // request's base); a request for another document cancels it and backs the next prewarm
@@ -135,7 +135,7 @@ class Server {
     // would cancel it), then runs after the prewarm; `backed_off` reports the wait. A request
     // cancelling a background workspace build backs the next build off the same way.
     bool prewarm = true;
-    size_t semantic_token_cap = max_semantic_tokens; // lower only under crux.testing (D343)
+    size_t semantic_token_cap = max_semantic_tokens; // lower only under agni.testing (D343)
     std::string active_key;
     uint64_t activity = 0;                 // the last Document::active_tick handed out
     std::weak_ptr<Analysis> prewarmed;     // the prewarm base installed last
@@ -272,7 +272,7 @@ class Server {
     Json prepare_call_hierarchy(Document& document, const Json& params);
     Json call_hierarchy(const Json& params, bool incoming);
     Json stats_result(const Json& params);
-    // crux/dumpAnalysis (testing only, D244): the document's analysis as comparable state; with
+    // agni/dumpAnalysis (testing only, D244): the document's analysis as comparable state; with
     // `full`, a fresh full analysis of its current text that is never installed.
     Json dump_analysis(Document& document, const Json& params);
     // ----- dispatch -----

@@ -77,7 +77,7 @@ void check_lock_format(const toml::table& data, const fs::path& lock_file) {
     if (ver != lock_format_version && ver != lock_registry_format_version) {
         const std::string name = lock_file.filename().string();
         fail("PKG0007", name + " is not format 3 or 4 (earlier locks are no longer read); delete " +
-                            name + " and run " + std::string(invoked_brand_cli()) + " fetch");
+                            name + " and run " + std::string(tool_name) + " fetch");
     }
 }
 // Whether any entry occupies `path`. Unlike fs::exists this does not follow symlinks, so a
@@ -96,26 +96,16 @@ bool occupied(const fs::path& path) {
     return true;
 }
 std::optional<fs::path> manifest_in(const fs::path& directory) {
-    std::error_code err_agni, err_crux;
-    fs::path agni = directory / "agni.toml";
-    fs::path crux = directory / "crux.toml";
-    const bool has_agni = fs::is_regular_file(agni, err_agni);
-    const bool has_crux = fs::is_regular_file(crux, err_crux);
-    if (has_agni && has_crux) {
-        fail("PKG0001", "found both agni.toml and crux.toml in " + directory.string() +
-                            "; remove crux.toml or finish migrating");
-    }
-    if (has_agni) {
-        return agni;
-    }
-    if (has_crux) {
-        return crux;
+    const auto path = directory / "agni.toml";
+    std::error_code ec;
+    if (fs::is_regular_file(path, ec)) {
+        return path;
     }
     return std::nullopt;
 }
 // A directory holding a manifest entry, a dangling symlink included, is its own package.
 bool has_manifest(const fs::path& directory) {
-    return occupied(directory / "agni.toml") || occupied(directory / "crux.toml");
+    return occupied(directory / "agni.toml");
 }
 fs::path required_manifest_in(const fs::path& directory) {
     if (auto found = manifest_in(directory)) {
@@ -151,7 +141,7 @@ toml::table document(const fs::path& path) {
     if (!fs::is_regular_file(path)) {
         fail("PKG0002", "missing input: " + path.string() +
                             "; prepare declared dependencies with " +
-                            std::string(invoked_brand_cli()) + " fetch");
+                            std::string(tool_name) + " fetch");
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
@@ -347,7 +337,7 @@ fs::path resolve_build_path(const fs::path& root, const std::string& raw, const 
     if (!raw.starts_with("${")) {
         return resolve_relative_manifest_path(
             root, raw, where, false, true,
-            where + " in " + std::string(is_agni_project(root) ? "agni.toml" : "crux.toml") +
+            where + " in " + "agni.toml" +
                 " must be a relative path or ${ENV_VAR}/...; use --build-dir / "
                 "--copy-to or AGNI_BUILD_DIR for absolute paths");
     }
@@ -1098,6 +1088,16 @@ using RegistryResolverFn = std::function<std::optional<RegistryResolvedChoice>(
 fs::path locate_git_package(const fs::path& checkout, const std::string& package_name,
                             const std::string& url);
 
+void check_package_name(std::string_view name) {
+    if (!std::all_of(name.begin(), name.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                   c == '_' || c == '-';
+        })) {
+        fail("PKG0001", "package names use ASCII letters, digits, '_' or '-'; import aliases are "
+                        "explicit dependency keys");
+    }
+}
+
 Package package_at(const fs::path& root, const fs::path& workspace,
                    const fs::path& logical_root = {}, const fs::path& workspace_logical = {},
                    const toml::table* replacement = nullptr,
@@ -1346,13 +1346,7 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                                                           : normalize_logical(workspace_logical);
     package.name = required(*declaration, "name");
     package.version = required(*declaration, "version");
-    if (!std::all_of(package.name.begin(), package.name.end(), [](char c) {
-            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                   c == '_' || c == '-';
-        })) {
-        fail("PKG0001", "package names use ASCII letters, digits, '_' or '-'; import aliases are "
-                        "explicit dependency keys");
-    }
+    check_package_name(package.name);
     // H1.3a: `[profile.dev|release] debug = "none|lines|full"`. Untrusted input: only the two
     // profile names and the one key are accepted, the value is one of three fixed spellings (the
     // value itself is never echoed: the diagnostic names the profile only).
@@ -1502,10 +1496,6 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                 entry = stem + ".agni";
                 break;
             }
-            if (fs::is_regular_file(root / (stem + ".cx"))) {
-                entry = stem + ".cx";
-                break;
-            }
         }
     }
     package.entry = contained(root, entry);
@@ -1513,8 +1503,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
     if (!fs::is_regular_file(package.entry, entry_error)) {
         fail("PKG0002", "missing package entry: " + package.entry.string());
     }
-    if (package.entry.extension() != ".agni" && package.entry.extension() != ".cx") {
-        fail("PKG0003", "package entries require .agni (or legacy .cx) sources");
+    if (package.entry.extension() != ".agni") {
+        fail("PKG0003", "package entries require .agni sources");
     }
     if (data.contains("native")) {
         fail("PKG0901", "native recipes are being integrated; foreign-call/binding execution "
@@ -2233,7 +2223,7 @@ void write_changed(const std::vector<std::pair<fs::path, std::string>>& files) {
                 replaced += (j ? ", " : "") + staged[j].second.string();
             }
             throw std::runtime_error(std::string(error.what()) + "; already replaced: " + replaced +
-                                     " (run `" + std::string(invoked_brand_cli()) +
+                                     " (run `" + std::string(tool_name) +
                                      " fetch` to re-resolve the lock)");
         }
     }
@@ -3979,7 +3969,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                         if (err.code == "PKG0002") {
                             fail("PKG0007", "git tag '" + tag_name + "' for " + req.git +
                                                 " no longer resolves to locked rev " + target.rev +
-                                                "; run " + std::string(invoked_brand_cli()) +
+                                                "; run " + std::string(tool_name) +
                                                 " update");
                         }
                         throw;
@@ -3989,7 +3979,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
                 if (it->second != target.rev) {
                     fail("PKG0007", "git tag '" + tag_name + "' for " + req.git + " moved from " +
                                         target.rev + " to " + it->second + "; run " +
-                                        std::string(invoked_brand_cli()) + " update to refresh " +
+                                        std::string(tool_name) + " update to refresh " +
                                         lock_path(graph.root).filename().string());
                 }
             }
@@ -4104,15 +4094,8 @@ bool valid_alias(const std::string& value) {
 std::optional<fs::path> find_manifest_file(const fs::path& directory) {
     return manifest_in(directory);
 }
-bool is_agni_project(const fs::path& directory) {
-    const auto found = manifest_in(directory);
-    return found && found->filename() == "agni.toml";
-}
-std::string state_dir_name(const fs::path& root) {
-    return is_agni_project(root) ? ".agni" : ".crux";
-}
 fs::path lock_path(const fs::path& scope_root) {
-    return scope_root / (is_agni_project(scope_root) ? "agni.lock" : "crux.lock");
+    return scope_root / "agni.lock";
 }
 fs::path discover(const fs::path& start, fs::path* logical_out) {
     auto root = normalize_logical(start);
@@ -4121,9 +4104,9 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
     }
     if (fs::is_regular_file(root)) {
         const auto name = root.filename().string();
-        if (name != "agni.toml" && name != "crux.toml") {
+        if (name != "agni.toml") {
             fail("PKG0001",
-                 "--manifest-path must name agni.toml, crux.toml, or their containing directory");
+                 "--manifest-path must name agni.toml or its containing directory");
         }
         root = root.parent_path();
     }
@@ -4134,9 +4117,12 @@ fs::path discover(const fs::path& start, fs::path* logical_out) {
             }
             return fs::canonical(root);
         }
+        if (occupied(root / "crux.toml")) {
+            fail("PKG0002", "legacy project found. Convert it to agni.toml before using Agni");
+        }
         if (root == root.parent_path()) {
-            fail("PKG0002", "no agni.toml or crux.toml found; create a project with " +
-                                std::string(invoked_brand_cli()) + " new NAME");
+            fail("PKG0002", "no agni.toml found; create a project with " +
+                                std::string(tool_name) + " new NAME");
         }
         root = root.parent_path();
     }
@@ -4169,7 +4155,7 @@ void collect_sources(const fs::path& directory, const fs::path* package_root,
             continue;
         }
         if (own == fs::file_type::regular &&
-            (entry.path().extension() == ".agni" || entry.path().extension() == ".cx")) {
+            entry.path().extension() == ".agni") {
             sources.insert(entry.path().lexically_normal());
         }
     }
@@ -4182,7 +4168,7 @@ std::vector<fs::path> package_sources(const fs::path& root) {
         collect_sources(directory, &root, sources);
     }
     if (fs::is_regular_file(package.entry) &&
-        (package.entry.extension() == ".agni" || package.entry.extension() == ".cx")) {
+        package.entry.extension() == ".agni") {
         sources.insert(package.entry.lexically_normal());
     }
     return {sources.begin(), sources.end()};
@@ -4259,7 +4245,7 @@ std::optional<Workspace> workspace_at(const fs::path& directory) {
         auto member = contained(workspace.root, *relative);
         const auto member_manifest = manifest_in(member);
         if (!member_manifest) {
-            fail("PKG0002", where + " has no agni.toml or crux.toml");
+            fail("PKG0002", where + " has no agni.toml");
         }
         member = fs::canonical(member);
         if (!seen.insert(member).second) {
@@ -4620,6 +4606,17 @@ void refuse_virtual_root(const LockScope& scope, const fs::path& root, const cha
 }
 } // namespace
 
+std::string manifest_package_name(const fs::path& root) {
+    const auto data = document(required_manifest_in(root));
+    const auto* declaration = data["package"].as_table();
+    if (!declaration) {
+        fail("PKG0001", "manifest requires [package]");
+    }
+    auto name = required(*declaration, "name");
+    check_package_name(name);
+    return name;
+}
+
 bool virtual_workspace_root(const fs::path& root) {
     const auto workspace = workspace_of(root);
     return workspace && workspace->virtual_root && root == workspace->root;
@@ -4643,11 +4640,6 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
     git_fetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
     const auto scope = lock_scope(root, logical_root);
     const auto lock = lock_path(scope.root);
-    if (is_agni_project(scope.root) && !fs::is_regular_file(lock) &&
-        fs::is_regular_file(scope.root / "crux.lock") && (locked || !prepare)) {
-        fail("PKG0007", "missing agni.lock (legacy crux.lock found); run agni migrate or "
-                        "agni fetch");
-    }
     if (fs::is_regular_file(lock)) {
         auto data = document(lock);
         check_lock_format(data, lock);
@@ -4663,7 +4655,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
             return *graph;
         }
         if (locked || !prepare) {
-            fail("PKG0007", "lockfile is stale; run " + std::string(invoked_brand_cli()) +
+            fail("PKG0007", "lockfile is stale; run " + std::string(tool_name) +
                                 " fetch without --locked to resolve the declaration change");
         }
         std::map<std::pair<std::string, std::string>, RegistryKeepPin> kept_reg_pins;
@@ -4677,12 +4669,12 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
     }
     if (locked) {
         fail("PKG0007", "missing " + lock.filename().string() + "; run " +
-                            std::string(invoked_brand_cli()) + " fetch before using --locked");
+                            std::string(tool_name) + " fetch before using --locked");
     }
     auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
                              scope.logical_members);
     if (!prepare && graph.packages.size() > 1) {
-        fail("PKG0007", "dependencies are not prepared; run " + std::string(invoked_brand_cli()) +
+        fail("PKG0007", "dependencies are not prepared; run " + std::string(tool_name) +
                             " fetch explicitly before checking");
     }
     if (prepare) {
@@ -4692,7 +4684,7 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
     return graph;
 }
 fs::path c_import_output(const fs::path& root, const CImport& import) {
-    auto path = root / state_dir_name(root) / "c-import";
+    auto path = root / std::string(".agni") / "c-import";
     const auto segments = c_import_segments(import.module);
     for (const auto& segment : segments) {
         path /= segment;
@@ -4712,18 +4704,8 @@ fs::path c_import_vendored(const fs::path& root, const CImport& import) {
     for (const auto& segment : c_import_segments(import.module)) {
         path /= segment;
     }
-    auto agni_path = path;
-    agni_path += ".agni";
-    std::error_code ec;
-    if (fs::is_regular_file(agni_path, ec)) {
-        return agni_path;
-    }
-    auto cx_path = path;
-    cx_path += ".cx";
-    if (fs::is_regular_file(cx_path, ec)) {
-        return cx_path;
-    }
-    return agni_path;
+    path += ".agni";
+    return path;
 }
 bool c_import_is_vendored(const fs::path& root, const CImport& import) {
     std::error_code error;
@@ -4818,7 +4800,7 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
     if (!fs::is_regular_file(lock)) {
         if (locked) {
             fail("PKG0007", "missing " + lock.filename().string() + "; run " +
-                                std::string(invoked_brand_cli()) + " fetch before using --locked");
+                                std::string(tool_name) + " fetch before using --locked");
         }
         return; // resolve writes the lock first; nothing to record into
     }
@@ -4839,7 +4821,7 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
                 // (`check --locked` reads the cached output and never runs bind-c).
                 message += "] drifted from " + lock.filename().string() + " (" + row.stale +
                            "): its [c-import] options changed since the last build; run " +
-                           std::string(invoked_brand_cli()) + " build";
+                           std::string(tool_name) + " build";
                 fail("PKG0007", message);
             } else if (!row.stale.empty()) {
                 // CI.1: the vendored output was bound from other header bytes or other
@@ -4848,7 +4830,7 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
                            (row.stale == "options"
                                 ? "): its [c-import] options changed since it was vendored"
                                 : "): a header changed since it was vendored") +
-                           "; run " + std::string(invoked_brand_cli()) + " bind-c --vendor";
+                           "; run " + std::string(tool_name) + " bind-c --vendor";
                 fail("PKG0007", message);
             } else if (found->generator != row.generator || found->headers != row.headers ||
                        found->output != row.output) {
@@ -4860,7 +4842,7 @@ void record_c_import_lock(const fs::path& root, const Package& package, const st
             } else {
                 continue;
             }
-            message += "; run " + std::string(invoked_brand_cli()) +
+            message += "; run " + std::string(tool_name) +
                        " build without --locked to update the lock";
             fail("PKG0007", message);
         }
@@ -4918,7 +4900,7 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
             const bool vendored = dep_subdir.empty() && c_import_is_vendored(owner.root, import);
             fs::path output;
             if (!dep_subdir.empty()) {
-                output = entry.root / state_dir_name(entry.root) / "c-import" / dep_subdir;
+                output = entry.root / std::string(".agni") / "c-import" / dep_subdir;
                 for (const auto& seg : segments) {
                     output /= seg;
                 }
@@ -4934,17 +4916,17 @@ void attach_c_imports(Graph& graph, const std::vector<CImport>& extra,
             if (!fs::is_regular_file(output, error)) {
                 fail("PKG0002",
                      "[c-import." + name +
-                         (vendored ? "] is not vendored; run " + std::string(invoked_brand_cli()) +
+                         (vendored ? "] is not vendored; run " + std::string(tool_name) +
                                          " bind-c --vendor"
                                    : "] is not generated yet; run " +
-                                         std::string(invoked_brand_cli()) + " build"));
+                                         std::string(tool_name) + " build"));
             }
             if (!graph.packages.contains(id)) {
                 Package synthetic;
                 synthetic.id = id;
                 synthetic.name = alias;
                 synthetic.version = "0.0.0";
-                const auto state_dir = state_dir_name(entry.root);
+                const auto state_dir = std::string(".agni");
                 fs::path mod_root =
                     dep_subdir.empty()
                         ? (owner.root / (vendored ? std::string("vendor") : state_dir) /
@@ -5051,7 +5033,7 @@ void record_c_source_lock(const fs::path& root, const std::vector<CSourceLock>& 
     if (!fs::is_regular_file(lock)) {
         if (locked && !current.empty()) {
             fail("PKG0007", "missing " + lock.filename().string() + "; run " +
-                                std::string(invoked_brand_cli()) + " fetch before using --locked");
+                                std::string(tool_name) + " fetch before using --locked");
         }
         return;
     }
@@ -6123,7 +6105,7 @@ LinkInputs resolve_link_inputs(const Graph& graph, const TargetDescription& targ
     const std::string target_name(target.name);
     // CI.2 review (no-op cost): with a cache root, an unchanged library's digest comes from a
     // MAC'd stat index (device, file id, size, mtime, ctime; 2 s racily-clean guard; bypassed
-    // by --verify-incremental / CRUX_INTERNAL_NO_STAT_CACHE, like cruxc's own) and its CRT scan
+    // by --verify-incremental / AGNI_INTERNAL_NO_STAT_CACHE, like cruxc's own) and its CRT scan
     // from link-libraries-crt.v2 keyed by that digest: a no-op build reads no library bytes.
     std::optional<StatIndex> index;
     std::vector<std::pair<std::string, bool>> crt_rows;
@@ -6315,7 +6297,7 @@ void record_link_library_lock(const fs::path& root, const Graph& graph, const st
     if (!fs::is_regular_file(lock)) {
         if (locked && !current.empty()) {
             fail("PKG0007", "missing " + lock.filename().string() + "; run " +
-                                std::string(invoked_brand_cli()) + " fetch before using --locked");
+                                std::string(tool_name) + " fetch before using --locked");
         }
         return;
     }
@@ -6361,7 +6343,7 @@ void record_link_library_lock(const fs::path& root, const Graph& graph, const st
                                     lock.filename().string() +
                                     ") but no library-dirs holds it now; build the library, or "
                                     "run " +
-                                    std::string(invoked_brand_cli()) +
+                                    std::string(tool_name) +
                                     " build without --locked to update the lock");
             }
         }
@@ -6375,7 +6357,7 @@ void record_link_library_lock(const fs::path& root, const Graph& graph, const st
                          (found == old.end() ? " has no " + lock.filename().string() + " row"
                                              : " drifted from " + lock.filename().string() +
                                                    " (digest): the library file changed") +
-                         "; run " + std::string(invoked_brand_cli()) +
+                         "; run " + std::string(tool_name) +
                          " build without --locked to update the lock");
             }
         }
@@ -7190,7 +7172,7 @@ std::string graph_json(const Graph& graph) {
     }
     return result + ']';
 }
-void create(const fs::path& destination, bool library, bool agni_mode) {
+void create(const fs::path& destination, bool library) {
     if (fs::exists(destination)) {
         fail("PKG0003", "new project destination already exists: " + destination.string());
     }
@@ -7201,130 +7183,13 @@ void create(const fs::path& destination, bool library, bool agni_mode) {
         })) {
         fail("PKG0001", "new project requires a directory name");
     }
-    const auto entry = agni_mode ? (library ? "src/lib.agni" : "src/main.agni")
-                                 : (library ? "src/lib.cx" : "src/main.cx");
+    const auto entry = library ? "src/lib.agni" : "src/main.agni";
     const auto manifest = text(toml::table{
         {"package", toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
-    write_file(destination / (agni_mode ? "agni.toml" : "crux.toml"), manifest);
+    write_file(destination / "agni.toml", manifest);
     write_file(destination / entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
-    write_file(destination / ".gitignore", agni_mode ? "/.agni/\n" : "/.crux/\n");
+    write_file(destination / ".gitignore", "/.agni/\n");
     resolve(fs::canonical(destination), false, true);
-}
-
-MigrationReport migrate(const fs::path& root, bool dry_run) {
-    const auto scope = lock_scope(root);
-    MigrationReport report;
-    report.root = scope.root;
-    report.dry_run = dry_run;
-
-    std::vector<fs::path> directories{scope.root};
-    for (const auto& member : scope.members) {
-        if (std::find(directories.begin(), directories.end(), member) == directories.end()) {
-            directories.push_back(member);
-        }
-    }
-
-    const auto migrate_gitignore = [&](const fs::path& dir) {
-        const auto gi = dir / ".gitignore";
-        std::error_code ec;
-        if (!fs::is_regular_file(gi, ec)) {
-            return;
-        }
-        auto read = read_bounded(gi, metadata_size_limit());
-        if (read.status != BoundedRead::Ok) {
-            return;
-        }
-        std::string updated = read.text;
-        bool changed = false;
-        for (const auto& [from_pat, to_pat] :
-             {std::pair<std::string_view, std::string_view>{"/.crux/", "/.agni/"},
-              std::pair<std::string_view, std::string_view>{".crux/", ".agni/"},
-              std::pair<std::string_view, std::string_view>{"/.crux", "/.agni"}}) {
-            size_t pos = 0;
-            while ((pos = updated.find(from_pat, pos)) != std::string::npos) {
-                // Only replace the line/token if it isn't already `.agni` or `.crux-fmt.toml`
-                if (updated.compare(pos, from_pat.size(), from_pat) == 0 &&
-                    (pos + from_pat.size() >= updated.size() ||
-                     updated[pos + from_pat.size()] == '\n' ||
-                     updated[pos + from_pat.size()] == '\r' ||
-                     updated[pos + from_pat.size()] == ' ' ||
-                     updated[pos + from_pat.size()] == '\t')) {
-                    updated.replace(pos, from_pat.size(), to_pat);
-                    pos += to_pat.size();
-                    changed = true;
-                } else {
-                    pos += from_pat.size();
-                }
-            }
-        }
-        if (changed) {
-            if (!dry_run) {
-                write_file(gi, updated);
-            }
-            report.steps.push_back({"update_gitignore", gi.string(), gi.string(),
-                                    "updated .gitignore /.crux -> /.agni"});
-        }
-    };
-
-    const auto rename_entry = [&](const std::string& kind, const fs::path& src, const fs::path& dst,
-                                  const std::string& note) {
-        if (!dry_run) {
-            std::error_code ec;
-            fs::rename(src, dst, ec);
-            if (ec) {
-                fail("PKG0003",
-                     "cannot rename " + src.string() + " to " + dst.string() + ": " + ec.message());
-            }
-        }
-        report.steps.push_back({kind, src.string(), dst.string(), note});
-    };
-
-    for (const auto& dir : directories) {
-        std::error_code ec;
-        const auto legacy_manifest = dir / "crux.toml";
-        const auto new_manifest = dir / "agni.toml";
-        const bool has_legacy_manifest = fs::is_regular_file(legacy_manifest, ec);
-        const bool has_new_manifest = fs::is_regular_file(new_manifest, ec);
-        if (has_legacy_manifest && has_new_manifest) {
-            fail("PKG0001", "both agni.toml and crux.toml exist in " + dir.string() +
-                                "; remove crux.toml or resolve before migrating");
-        }
-        if (has_legacy_manifest) {
-            rename_entry("rename_manifest", legacy_manifest, new_manifest,
-                         "crux.toml -> agni.toml");
-        }
-
-        const auto legacy_lock = dir / "crux.lock";
-        const auto new_lock = dir / "agni.lock";
-        const bool has_legacy_lock = fs::is_regular_file(legacy_lock, ec);
-        const bool has_new_lock = fs::is_regular_file(new_lock, ec);
-        if (has_legacy_lock && has_new_lock) {
-            report.warnings.push_back("skipped lock rename in " + dir.string() +
-                                      ": both crux.lock and agni.lock exist");
-        } else if (has_legacy_lock) {
-            rename_entry("rename_lock", legacy_lock, new_lock, "crux.lock -> agni.lock");
-            if (!dry_run && fs::is_regular_file(new_lock, ec)) {
-                const auto raw = read_bounded(new_lock, metadata_size_limit());
-                if (raw.status == BoundedRead::Ok && raw.text.find('\r') != std::string::npos) {
-                    write_metadata(new_lock, normalize_lf(raw.text));
-                }
-            }
-        }
-
-        const auto legacy_state = dir / ".crux";
-        const auto new_state = dir / ".agni";
-        const bool has_legacy_state = fs::exists(legacy_state, ec);
-        const bool has_new_state = fs::exists(new_state, ec);
-        if (has_legacy_state && has_new_state) {
-            report.warnings.push_back("skipped state dir rename in " + dir.string() +
-                                      ": both .crux and .agni exist");
-        } else if (has_legacy_state) {
-            rename_entry("rename_state_dir", legacy_state, new_state, ".crux -> .agni");
-        }
-
-        migrate_gitignore(dir);
-    }
-    return report;
 }
 } // namespace crux::project

@@ -16,7 +16,7 @@ struct EmitOptions {
     std::string triple;    // set on the module, with the target machine's data layout
     bool optimize = false; // false: default<O0> + CodeGenLevelNone; true: default<O2> + Default
     bool pic = true;
-    // CRUX_INTERNAL_SINK_CHECK: run the LLVM verifier after the pass pipeline too (H1.2a: inlined
+    // AGNI_INTERNAL_SINK_CHECK: run the LLVM verifier after the pass pipeline too (H1.2a: inlined
     // call sites in functions with debug info must keep `!dbg`); failure -> `error`.
     bool verify_after_passes = false;
     // H1.5 (D81): append the `asan` module pass after default<Ox> (clang's OptimizerLast slot).
@@ -43,7 +43,7 @@ struct OptRecipe {
     LLVMCodeGenOptLevel codegen = LLVMCodeGenLevelNone;
     bool loop_vectorize = false, slp_vectorize = false, interleave = false, unroll = false;
 };
-// The recipe `emit_object` runs for `options` (the CRUX_INTERNAL_O1_PIPELINE A/B hook at level 1:
+// The recipe `emit_object` runs for `options` (the AGNI_INTERNAL_O1_PIPELINE A/B hook at level 1:
 // `<pipeline>[;cg=none|less|default|aggressive][;vec][;slp][;interleave][;unroll]`). Empty
 // pipeline -> the hook text is malformed (emit_object reports it).
 OptRecipe opt_recipe(const EmitOptions& options);

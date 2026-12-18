@@ -1,4 +1,4 @@
-// Crux language server: bounded stdio transport, document store with overlays, frontend
+// Agni language server: bounded stdio transport, document store with overlays, frontend
 // analysis without code generation, and editor requests answered from checker data.
 #include "server.hpp"
 
@@ -119,12 +119,11 @@ Json Server::initialize(const Json& params) {
         }
     }
     testing = testing_setting(params.get("initializationOptions"));
-    // D341: initializationOptions `agni.prewarm` (legacy `crux.prewarm`) overrides the default
+    // D341: initializationOptions `agni.prewarm` overrides the default
     // (off when testing).
     {
         const auto* options = params.get("initializationOptions");
         const auto* agni = options && options->is_object() ? options->get("agni") : nullptr;
-        const auto* crux = options && options->is_object() ? options->get("crux") : nullptr;
         const Json* value = nullptr;
         if (options && options->is_object()) {
             value = options->get("agni.prewarm");
@@ -132,11 +131,8 @@ Json Server::initialize(const Json& params) {
         if (!value && agni && agni->is_object()) {
             value = agni->get("prewarm");
         }
-        if (!value && crux && crux->is_object()) {
-            value = crux->get("prewarm");
-        }
         prewarm = value && value->is_boolean() ? value->as_boolean() : !testing;
-        // D343: test-only lower semantic token cap, agni.semanticTokenCap / crux.semanticTokenCap
+        // D343: test-only lower semantic token cap, agni.semanticTokenCap
         // in [1, max_semantic_tokens], read only with testing enabled.
         std::optional<int64_t> cap;
         if (testing) {
@@ -145,9 +141,6 @@ Json Server::initialize(const Json& params) {
             }
             if (!cap && agni && agni->is_object()) {
                 cap = agni->integer_at("semanticTokenCap");
-            }
-            if (!cap && crux && crux->is_object()) {
-                cap = crux->integer_at("semanticTokenCap");
             }
         }
         semantic_token_cap = cap && *cap >= 1 && static_cast<uint64_t>(*cap) <= max_semantic_tokens
@@ -203,10 +196,9 @@ Json Server::initialize(const Json& params) {
                                         .set("changeNotifications", Json::boolean(true))));
     return Json::object()
         .set("capabilities", std::move(capabilities))
-        .set("serverInfo",
-             Json::object()
-                 .set("name", Json::string(invoked_as_legacy_crux() ? "crux-lsp" : "agni-lsp"))
-                 .set("version", Json::string(CRUX_COMPILER_VERSION)));
+        .set("serverInfo", Json::object()
+                               .set("name", Json::string("agni-lsp"))
+                               .set("version", Json::string(CRUX_COMPILER_VERSION)));
 }
 namespace {
 // What a request's params must hold before its handler runs (security: every method declares
@@ -340,7 +332,7 @@ struct Server::RequestSpec {
     ParamShape params = ParamShape::None;
     size_t max_symbols = 0;       // response cap on a DocumentSymbol tree; 0 = not a list
     bool answers_refused = false; // false: a refused document answers null
-    bool testing_only = false;    // D216: unknown (-32601) unless crux.testing was set
+    bool testing_only = false;    // D216: unknown (-32601) unless agni.testing was set
     Json (*document_handler)(Server&, Document&, const Json&) = nullptr;
     Json (*handler)(Server&, const Json&) = nullptr; // no document
 };
@@ -474,17 +466,6 @@ const std::vector<Server::RequestSpec>& Server::request_table() {
          .testing_only = true,
          .handler = [](Server& server, const Json& params) { return server.stats_result(params); }},
         {.method = "agni/dumpAnalysis",
-         .params = ParamShape::Document,
-         .testing_only = true,
-         .document_handler =
-             [](Server& server, Document& document, const Json& params) {
-                 return server.dump_analysis(document, params);
-             }},
-        // Legacy Crux LSP method aliases kept for backwards compatibility.
-        {.method = "crux/stats",
-         .testing_only = true,
-         .handler = [](Server& server, const Json& params) { return server.stats_result(params); }},
-        {.method = "crux/dumpAnalysis",
          .params = ParamShape::Document,
          .testing_only = true,
          .document_handler =
@@ -784,7 +765,7 @@ int run_language_server(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
         if (argument != "--stdio") {
-            const auto cli = invoked_brand_cli();
+            const auto cli = tool_name;
             std::fprintf(stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio]\n",
                          static_cast<int>(cli.size()), cli.data(), argv[i],
                          static_cast<int>(cli.size()), cli.data());
