@@ -173,6 +173,7 @@ extern C fn __errno_location(): i32*?;
 @target::os("macos")
 extern C fn __error(): i32*?;
 
+/// Returns the calling thread's current errno, or zero if its address is unavailable.
 @target::family("posix")
 pub(pkg) fn posix_errno(): i32 {
     @target::os("linux") {
@@ -202,6 +203,8 @@ fn posix_adopt(fd: i32): wait::WaitHandle {
     }
 }
 
+/// Sets or clears `O_NONBLOCK` while preserving the other file status flags.
+/// @fails Returns the OS error if reading or updating the flags fails.
 @target::family("posix")
 pub(pkg) fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_error::IoError {
     /// SAFETY(ffi): `fd` is a valid socket descriptor updated via `fcntl(F_GETFL)` / `fcntl(F_SETFL)`.
@@ -246,6 +249,8 @@ fn socket_flags(nonblocking: bool): c_int {
     return if (nonblocking) { SOCK_CLOEXEC | SOCK_NONBLOCK } else { SOCK_CLOEXEC };
 }
 
+/// Creates an owned socket with close-on-exec and the requested blocking mode.
+/// @fails Returns the OS error if socket creation or descriptor setup fails.
 @target::family("posix")
 pub(pkg) fn open_socket(
     af: c_int,
@@ -270,6 +275,9 @@ extern C fn sys_accept4(fd: c_int, addr: u8*?, addrlen: u32*?, flags: c_int): c_
 @link::name("accept")
 extern C fn sys_accept(fd: c_int, addr: u8*?, addrlen: u32*?): c_int;
 
+/// Accepts a connection, retrying interrupted calls. Writes the peer address to `addr`
+/// and returns the owned socket and the address length in bytes.
+/// @fails Returns the OS error if accepting or configuring the new socket fails.
 @target::family("posix")
 pub(pkg) fn accept_socket(
     listener: &wait::WaitHandle,
