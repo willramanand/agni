@@ -28,6 +28,7 @@ Use the arrow keys or mouse wheel to select an action, then press Enter or click
 Press **?** for the selected action's guide or **Esc** to return. Use `agni --help` for plain command help.
 
 Have a single source file? Run `agni check hello.agni` or `agni run hello.agni`.
+For native builds, install the [host LLVM and SDK prerequisites](docs/manual/02-toolchain.md#native-build-requirements).
 Omit the file to use the current package. See `agni help files` and `agni help projects` for the options.
 
 Use [`agni fmt --check`](docs/manual/02-toolchain.md#agni-fmt) to check formatting without writing files.

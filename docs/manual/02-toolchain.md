@@ -15,7 +15,36 @@ into a dedicated directory. Add its `bin` directory to `PATH`.
 Keep `bin/agni` (`bin/agni.exe` on Windows) together with `share/agni/stdlib`,
 `share/agni/debug`, `lib/agni/vendor` and `share/licenses/agni`. Moving just the
 executable separates the compiler from the matching standard library and link inputs.
-For native builds on Windows install the Visual Studio C++ Build Tools and Windows SDK.
+
+### Native build requirements
+
+Install LLVM 23 on the host where you build programs. The Agni archive includes the
+standard library and vendored libraries. The host supplies LLVM, Clang, the linker
+and the system development files.
+
+- On Windows x64, install LLVM in the default Program Files location and install
+  Visual Studio C++ Build Tools with the Windows SDK. Agni uses LLVM's `lld-link`
+  with the MSVC runtime and SDK libraries. A regular terminal works with a standard
+  installation. For custom SDK layouts, open an x64 Developer Command Prompt.
+- On Linux x64, install LLVM 23, Clang 23, LLD 23 and the native GCC and libc
+  development files. Install libclang 23 and its resource headers for C bindings.
+  Agni checks the versioned LLVM installation under `/usr/lib/llvm-23` and the
+  system locations for versioned tools and libraries.
+
+For nonstandard LLVM locations, set absolute file paths in the environment.
+
+| Setting | File |
+| --- | --- |
+| `AGNI_LLVM_LIBRARY` | LLVM shared library for code generation |
+| `AGNI_LIBCLANG` | libclang shared library for C bindings |
+| `AGNI_CLANG` | Clang driver |
+| `AGNI_LLD` | `lld-link.exe` on Windows or `ld.lld` on Linux |
+| `AGNI_LLVM_AR` | `llvm-ar` on Linux |
+| `AGNI_LLVM_SYMBOLIZER` | `llvm-symbolizer` for symbolized traces |
+
+Keep executable names intact when a tool is a symlink. For example, point
+`AGNI_LLD` at `ld.lld` so LLVM selects the correct linker mode.
+
 For development from a checkout, follow [Build the toolchain](https://github.com/willramanand/agni#build-the-toolchain).
 
 Open a new terminal and create a small project in a directory you can write to.

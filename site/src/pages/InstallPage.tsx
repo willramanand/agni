@@ -230,9 +230,10 @@ export function InstallPage() {
                 </div>
 
                 <div className="rounded-xl border border-border-subtle bg-surface px-4 py-3 text-xs text-text-secondary">
-                  <strong className="text-text-primary">Native linking prerequisite:</strong>{" "}
-                  Building native binaries on Windows uses the MSVC linker and Windows SDK
-                  (Visual Studio Build Tools with &ldquo;Desktop development with C++&rdquo;).
+                  <strong className="text-text-primary">For native builds</strong>{" "}
+                  install LLVM 23, Visual Studio C++ Build Tools and a Windows SDK. Agni links
+                  with LLVM’s lld-link and the MSVC runtime. For custom SDK layouts, use an
+                  x64 Developer Command Prompt.
                 </div>
               </div>
             ) : null}
@@ -250,6 +251,8 @@ export function InstallPage() {
                     <code className="font-mono text-xs">agni</code> in{" "}
                     <code className="font-mono text-xs">~/.local/bin</code>.
                     Check that your release includes the archive for your platform.
+                    Linux x64 native builds require LLVM 23, Clang 23, LLD 23 and GCC and libc
+                    development files. Install libclang 23 with resource headers for C bindings.
                   </p>
                 </div>
 
