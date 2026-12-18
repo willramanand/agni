@@ -11,10 +11,11 @@ import std::context::DoneHook;
 import std::io::error as io_error;
 import std::io::stream as io_stream;
 import std::memory::core as memory_core;
-import std::net::addr::IpAddr;
-import std::net::addr::Ipv4Addr;
-import std::net::addr::Ipv6Addr;
 import std::net::addr::SocketAddr;
+import std::net::socket_abi::SockAddrRaw;
+import std::net::socket_abi::fill_sockaddr;
+import std::net::socket_abi::read_sockaddr;
+import std::net::socket_abi::read_sockaddr_raw;
 import std::net::wait as net_wait;
 import std::ops::Eq;
 import std::os::wait;
@@ -77,128 +78,6 @@ pub fn TcpOptions.default(): Self {
         backlog: 128,
         nonblocking: false,
     };
-}
-
-c struct SockAddrRaw {
-    pub data: u8[28];
-}
-
-fn fill_sockaddr(addr: SocketAddr, is_v6_socket: bool, out: &mut SockAddrRaw): c_int {
-    *out = memory_core::c_zeroed<SockAddrRaw>();
-    var v4_opt: Ipv4Addr? = null;
-    var v6_addr = Ipv6Addr.unspecified();
-    var use_v6 = is_v6_socket;
-    match addr.ip {
-        .v4 { addr: a } => {
-            if (is_v6_socket) {
-                v6_addr = Ipv6Addr.from_ipv4_mapped(a);
-            } else {
-                v4_opt = a;
-            }
-        },
-        .v6 { addr: a6 } => {
-            use_v6 = true;
-            v6_addr = a6;
-        },
-    }
-    let port_hi = ((addr.port >> 8) & 0xFF) as u8;
-    let port_lo = (addr.port & 0xFF) as u8;
-    if (!use_v6) {
-        let af: u16 = 2;
-        out.data[0] = (af & 0xFF) as u8;
-        out.data[1] = ((af >> 8) & 0xFF) as u8;
-        out.data[2] = port_hi;
-        out.data[3] = port_lo;
-        if let v4 = v4_opt {
-            let o = v4.octets();
-            out.data[4] = o[0];
-            out.data[5] = o[1];
-            out.data[6] = o[2];
-            out.data[7] = o[3];
-        }
-        return 16;
-    }
-    var af6: u16 = 10;
-    @target::os("windows") {
-        af6 = 23;
-    }
-    @target::os("macos") {
-        af6 = 30;
-    }
-    out.data[0] = (af6 & 0xFF) as u8;
-    out.data[1] = ((af6 >> 8) & 0xFF) as u8;
-    out.data[2] = port_hi;
-    out.data[3] = port_lo;
-    let o6 = v6_addr.octets();
-    var i: usize = 0;
-    while (i < 16) {
-        out.data[8 + i] = o6[i];
-        i += 1;
-    }
-    return 28;
-}
-
-fn read_sockaddr_raw(ptr: const u8*, namelen: c_int, dual_stack: bool): SocketAddr? {
-    if (namelen < 8) {
-        return null;
-    }
-    var raw = memory_core::c_zeroed<SockAddrRaw>();
-    var copy_len = namelen as usize; // ffi: range checked for C ABI / wire boundary
-    if (copy_len > 28) {
-        copy_len = 28;
-    }
-    /// SAFETY(raw-rw): caller guarantees `ptr` is readable for at least `namelen` bytes (`copy_len <= 28`).
-    unsafe {
-        var i: usize = 0;
-        while (i < copy_len) {
-            raw.data[i] = *ptr.add(i);
-            i += 1;
-        }
-    }
-    var af: u16 = (raw.data[0] as u16) | ((raw.data[1] as u16) << 8);
-    @target::os("macos") {
-        // BSD/macOS stores sa_len in byte 0 and sa_family in byte 1.
-        af = raw.data[1] as u16;
-    }
-    let port = ((raw.data[2] as u16) << 8) | (raw.data[3] as u16);
-    if (af == 2 || namelen == 16) {
-        if (copy_len < 8) {
-            return null;
-        }
-        let v4 = Ipv4Addr.new(
-            raw.data[4],
-            raw.data[5],
-            raw.data[6],
-            raw.data[7]
-        );
-        return SocketAddr { ip: IpAddr.v4 { addr: v4 }, port: port };
-    }
-    if (copy_len < 24) {
-        return null;
-    }
-    var octs: u8[16] = [0; 16];
-    var i: usize = 0;
-    while (i < 16) {
-        octs[i] = raw.data[8 + i];
-        i += 1;
-    }
-    let v6 = Ipv6Addr.from_octets(octs);
-    if (dual_stack) {
-        if let mapped = v6.to_ipv4_mapped() {
-            return SocketAddr { ip: IpAddr.v4 { addr: mapped }, port: port };
-        }
-    }
-    return SocketAddr.v6(v6, port);
-}
-
-fn read_sockaddr(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr {
-    /// SAFETY(raw-rw): `raw.data` is a stack `u8[28]` and `read_sockaddr_raw` clamps `copy_len` to `<= 28`.
-    unsafe {
-        if let sa = read_sockaddr_raw(&raw raw.data[0], namelen, dual_stack) {
-            return sa;
-        }
-    }
-    return SocketAddr.v4(0, 0, 0, 0, 0);
 }
 
 fn payload_ptr_const(bytes: Slice<u8>): const u8* {
@@ -709,7 +588,7 @@ c struct PosixPollFd {
     pub revents: i16;
 }
 
-@target::family("posix")
+@target::os("linux")
 c struct PosixAddrInfo {
     pub ai_flags: c_int;
     pub ai_family: c_int;
@@ -718,6 +597,18 @@ c struct PosixAddrInfo {
     pub ai_addrlen: u32;
     pub ai_addr: u8*?;
     pub ai_canonname: u8*?;
+    pub ai_next: PosixAddrInfo*?;
+}
+
+@target::os("macos")
+c struct PosixAddrInfo {
+    pub ai_flags: c_int;
+    pub ai_family: c_int;
+    pub ai_socktype: c_int;
+    pub ai_protocol: c_int;
+    pub ai_addrlen: u32;
+    pub ai_canonname: u8*?;
+    pub ai_addr: u8*?;
     pub ai_next: PosixAddrInfo*?;
 }
 

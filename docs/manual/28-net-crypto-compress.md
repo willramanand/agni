@@ -191,6 +191,9 @@ the one call that needs them; copies made from it are yours to wipe.
 
 `UdpSocket.bind` binds a non-blocking socket with `UdpOptions.default()` (DF enabled for path MTU, ECN enabled where supported, dual-stack configurable).
 
+TCP and UDP use native IPv4 and IPv6 addresses. Bind port zero to let the OS
+choose a free port, then call `local_addr` to retrieve it.
+
 ```crux run
 module udp_demo;
 

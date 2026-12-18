@@ -1,0 +1,90 @@
+module main;
+
+import std::context::Context;
+import std::io::IoError;
+import std::net;
+import std::time::Duration;
+
+fn ready(s: &net::UdpSocket) fails IoError {
+    match try s.wait_readable(&Context.timeout(Duration.from_secs(3))) {
+        .ready => {
+            return ok();
+        },
+        _ => {
+            return err(IoError { kind: .timed_out, code: 0 });
+        },
+    }
+}
+
+fn tcp(addr: net::SocketAddr) fails IoError {
+    let listener = try net::TcpListener.bind(addr);
+    let bound = try listener.local_addr();
+    assert(bound.port != 0 && bound.ip == addr.ip);
+    let client = try net::TcpStream.connect(
+        &Context.timeout(Duration.from_secs(3)),
+        bound
+    );
+    let connection = try listener.accept();
+    assert(try client.peer_addr() == bound);
+    assert(try client.local_addr() == connection.1);
+    assert(try connection.0.local_addr() == bound);
+    return ok();
+}
+
+fn udp(addr: net::SocketAddr, dual: bool) fails IoError {
+    var options = net::UdpOptions.default();
+    options.dual_stack = dual;
+    options.enable_gro = false;
+    options.send_buf_bytes = 65536;
+    options.recv_buf_bytes = 65536;
+    let rx = try net::UdpSocket.bind(addr, options);
+    let bound = try rx.local_addr();
+    assert(bound.ip == addr.ip && bound.port != 0);
+    let loop = net::SocketAddr.v4(127, 0, 0, 1, 0);
+    let tx = try net::UdpSocket.bind(if (dual) { loop } else { addr }, options);
+    let peer = try tx.local_addr();
+    let target = if (dual) { net::SocketAddr.new(loop.ip, bound.port) } else { bound };
+    var buf: u8[16] = [0; 16];
+    match rx.recv_from(&mut buf[..]) {
+        ok(_) => {
+            assert(false, "quiet socket yielded data");
+        },
+        err(e) => {
+            match e.kind {
+                .would_block => {},
+                _ => {
+                    return err(e);
+                },
+            }
+        },
+    }
+    assert(try tx.send_to("".bytes(), target) == 0);
+    try ready(&rx);
+    let empty = try rx.recv_from(&mut buf[..]);
+    assert(empty.len == 0 && empty.from == peer);
+    assert(try tx.send_to_ecn("ok".bytes(), target, .ect0) == 2);
+    try ready(&rx);
+    let data = try rx.recv_from(&mut buf[..]);
+    assert(data.len == 2 && buf[0] == 111 && buf[1] == 107 && data.from == peer);
+    @target::os("linux") {
+        if (!dual && rx.ecn_enabled()) {
+            assert(data.ecn.as_u8() == 2);
+        }
+    }
+    assert(try rx.send_to("r".bytes(), peer) == 1);
+    try ready(&tx);
+    let reply = try tx.recv_from(&mut buf[..]);
+    assert(reply.len == 1 && buf[0] == 114 && reply.from == target);
+    return ok();
+}
+
+fn main(): i32 fails IoError {
+    let v4 = net::SocketAddr.v4(127, 0, 0, 1, 0);
+    let v6 = net::SocketAddr.v6(net::Ipv6Addr.localhost(), 0);
+    try tcp(v4);
+    try tcp(v6);
+    try udp(v4, false);
+    try udp(v6, false);
+    try udp(net::SocketAddr.v6(net::Ipv6Addr.unspecified(), 0), true);
+    return ok(0);
+}
