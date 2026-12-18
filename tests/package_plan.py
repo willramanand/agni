@@ -24,14 +24,12 @@ _L57_PACKAGES = {
 
 
 def find_packages_root():
+    if raw := os.environ.get("AGNI_PACKAGES_DIR", "").strip():
+        path = Path(raw).expanduser().resolve()
+        if not (path / "sql-sqlite/agni.toml").is_file():
+            raise FileNotFoundError(f"AGNI_PACKAGES_DIR does not point at agni-packages/packages: {path}")
+        return path
     cands = []
-    for key in ("AGNI_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
-        raw = os.environ.get(key, "").strip()
-        if raw:
-            path = Path(raw).expanduser().resolve()
-            if not (path / "sql-sqlite/agni.toml").is_file():
-                raise FileNotFoundError(f"{key} does not point at agni-packages/packages: {path}")
-            return path
     cands.append(ROOT.parent / "agni-packages" / "packages")
     cands.append(ROOT.parents[1] / "agni-packages" / "packages")
     cands.append(ROOT.parent / "clynx-packages" / "packages")

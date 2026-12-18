@@ -12,7 +12,7 @@ Verifies:
    (`sql_sqlite::open_memory_pool` + `jobs::scope` S1-S2 borrow + `http_conditional` + `validate`).
 
 Usage:
-  python -I tests/test_l5_7_driver_decoupling.py [<agnic>] [<work_dir>]
+  python -I tests/test_l5_7_driver_decoupling.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -23,6 +23,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+from package_plan import find_packages_root  # noqa: E402
+
 EXE = ".exe" if os.name == "nt" else ""
 
 FORBIDDEN_SQL_DRIVER_FRAGMENTS = (
@@ -39,31 +42,30 @@ FORBIDDEN_SQL_DRIVER_FRAGMENTS = (
 )
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     cands: list[Path] = []
     if explicit:
         cands.append(Path(explicit).resolve())
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if raw := os.environ.get(key, "").strip():
-            cands.append(Path(raw).expanduser().resolve())
+    if raw := os.environ.get("AGNI_CLI", "").strip():
+        cands.append(Path(raw).expanduser().resolve())
     cands.extend((
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ))
     for cand in cands:
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
-def find_vendor_stage(agnic):
+def find_vendor_stage(agni):
     cands: list[Path] = []
-    if raw := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT", "").strip():
+    if raw := os.environ.get("AGNI_INTERNAL_VENDOR_ROOT", "").strip():
         cands.append(Path(raw).expanduser().resolve())
     cands.extend((
-        agnic.parent / "vendor-stage",
-        agnic.parent.parent / "vendor-stage",
+        agni.parent / "vendor-stage",
+        agni.parent.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
     ))
     if len(REPO.parents) > 1:
@@ -74,19 +76,19 @@ def find_vendor_stage(agnic):
     return None
 
 
-def run_agnic(agnic, args, env_extra=None, cwd=None):
+def run_agni(agni, args, env_extra=None, cwd=None):
     env = dict(os.environ)
     for key in (
-        "CRUX_INTERNAL_VENDOR_LINKS",
-        "CRUX_INTERNAL_VENDOR_ROOT",
-        "CRUX_INTERNAL_LINK_LINE",
+        "AGNI_INTERNAL_VENDOR_LINKS",
+        "AGNI_INTERNAL_VENDOR_ROOT",
+        "AGNI_INTERNAL_LINK_LINE",
     ):
         env.pop(key, None)
     env["AGNI_STD_CACHE"] = "off"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -109,14 +111,14 @@ def parse_depfile(dep_path: Path) -> list[str]:
     return paths
 
 
-def check_sql_deps(agnic: Path, work: Path, label: str, code: str) -> int:
+def check_sql_deps(agni: Path, work: Path, label: str, code: str) -> int:
     case_dir = work / label
     case_dir.mkdir(parents=True, exist_ok=True)
     src = case_dir / "main.agni"
     dep = case_dir / f"{label}.d"
     src.write_text(code, encoding="utf-8")
-    res = run_agnic(
-        agnic,
+    res = run_agni(
+        agni,
         [
             "check",
             str(src),
@@ -138,23 +140,8 @@ def check_sql_deps(agnic: Path, work: Path, label: str, code: str) -> int:
     return len(deps)
 
 
-def find_packages_root() -> Path | None:
-    cands: list[Path] = []
-    for key in ("AGNI_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
-        raw = os.environ.get(key, "").strip()
-        if raw:
-            cands.append(Path(raw).expanduser().resolve())
-    cands.append(REPO.parent / "agni-packages" / "packages")
-    if len(REPO.parents) > 1:
-        cands.append(REPO.parents[1] / "agni-packages" / "packages")
-    for cand in cands:
-        if (cand / "sql-sqlite" / "agni.toml").is_file() and (cand / "http3" / "agni.toml").is_file():
-            return cand
-    return None
-
-
 def main():
-    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
+    agni = find_agni(sys.argv[1] if len(sys.argv) > 1 else None)
     work = (
         Path(sys.argv[2]).resolve()
         if len(sys.argv) > 2
@@ -189,7 +176,7 @@ def main():
 
     # 1. std::sql::{..., pool, async_sql, conn} check with ZERO concrete driver deps.
     sql_n = check_sql_deps(
-        agnic,
+        agni,
         work,
         "sql_root",
         "module app;\n"
@@ -198,7 +185,7 @@ def main():
         "fn main(): i32 { return 0; }\n",
     )
     pool_n = check_sql_deps(
-        agnic,
+        agni,
         work,
         "sql_pool",
         "module app;\n"
@@ -210,7 +197,7 @@ def main():
         "}\n",
     )
     async_n = check_sql_deps(
-        agnic,
+        agni,
         work,
         "sql_async",
         "module app;\n"
@@ -220,7 +207,7 @@ def main():
         "fn main(): i32 { return 0; }\n",
     )
     conn_n = check_sql_deps(
-        agnic,
+        agni,
         work,
         "sql_conn",
         "module app;\n"
@@ -251,8 +238,8 @@ def main():
         "}\n",
         encoding="utf-8",
     )
-    chk_http = run_agnic(
-        agnic,
+    chk_http = run_agni(
+        agni,
         [
             "check",
             str(http_src),
@@ -272,8 +259,8 @@ def main():
     ]
     assert not bad_http, f"http::message unexpectedly pulled QUIC/H3 deps:\n{bad_http}"
 
-    bld_http = run_agnic(
-        agnic,
+    bld_http = run_agni(
+        agni,
         [
             "build",
             str(http_src),
@@ -285,8 +272,8 @@ def main():
             str(http_cache),
         ],
         env_extra={
-            "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
-            "CRUX_INTERNAL_LINK_LINE": str(http_link),
+            "AGNI_INTERNAL_VENDOR_ROOT": str(empty_vendor),
+            "AGNI_INTERNAL_LINK_LINE": str(http_link),
         },
         cwd=http_dir,
     )
@@ -313,8 +300,8 @@ def main():
         encoding="utf-8",
     )
     http_root_dep = work / "http_root.d"
-    chk_h = run_agnic(
-        agnic,
+    chk_h = run_agni(
+        agni,
         ["check", str(http_root_src), "--std-root", str(REPO / "stdlib"), "--emit-deps", str(http_root_dep), "--no-daemon"],
     )
     assert chk_h.returncode == 0, f"std::http check failed:\n{chk_h.stdout}\n{chk_h.stderr}"
@@ -337,7 +324,7 @@ def main():
         "http-conditional",
     )
     pkgs_root = find_packages_root()
-    vendor_stage = find_vendor_stage(agnic)
+    vendor_stage = find_vendor_stage(agni)
     if pkgs_root is None or vendor_stage is None:
         if os.environ.get("AGNI_ALLOW_MISSING_PACKAGES") != "1":
             raise AssertionError(
@@ -345,15 +332,12 @@ def main():
                 "set AGNI_ALLOW_MISSING_PACKAGES=1 only outside gate runs"
             )
     if pkgs_root is not None and vendor_stage is not None:
-        agni_bin = agnic.parent / f"agni{EXE}"
-        assert agni_bin.is_file(), f"expected agni alongside {agnic}"
         pkg_cache_dir = work / "pkg_check_cache"
         pkg_env = dict(
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE="off",
-            AGNI_STDLIB_DIR=str(REPO / "stdlib"),
-            CRUX_INTERNAL_VENDOR_ROOT=str(vendor_stage),
+            AGNI_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
         for pkg_name in EXTRACTED_PACKAGES:
             pkg_toml = pkgs_root / pkg_name / "agni.toml"
@@ -361,7 +345,7 @@ def main():
             for target in ("windows-x64", "linux-x64"):
                 chk = subprocess.run(
                     [
-                        str(agni_bin),
+                        str(agni),
                         "check",
                         "--manifest-path",
                         str(pkg_toml),
@@ -447,7 +431,7 @@ def main():
             newline="\n",
         )
         f_res = subprocess.run(
-            [str(agni_bin), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
+            [str(agni), "fetch", "--manifest-path", str(app_dir / "agni.toml")],
             capture_output=True,
             text=True,
             env=pkg_env,
@@ -455,7 +439,7 @@ def main():
         )
         assert f_res.returncode == 0, f"pkg consumer fetch failed:\n{f_res.stdout}\n{f_res.stderr}"
         b_res = subprocess.run(
-            [str(agni_bin), "build", "--manifest-path", str(app_dir / "agni.toml")],
+            [str(agni), "build", "--manifest-path", str(app_dir / "agni.toml")],
             capture_output=True,
             text=True,
             env=pkg_env,
@@ -475,8 +459,8 @@ def main():
         case_dir.mkdir(parents=True, exist_ok=True)
         src = case_dir / "main.agni"
         src.write_text(code, encoding="utf-8", newline="\n")
-        res = run_agnic(
-            agnic,
+        res = run_agni(
+            agni,
             [
                 "check",
                 str(src),
