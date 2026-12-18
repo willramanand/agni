@@ -7,10 +7,14 @@ import std::io;
 struct Input impl io::Read {
     data: ArrayList<u8>;
     pos: usize;
+    width: usize;
 }
 
 fn Input.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {
     var take = self.data.len() - self.pos;
+    if (take > self.width) {
+        take = self.width;
+    }
     if (take > buf.len()) {
         take = buf.len();
     }
@@ -31,7 +35,7 @@ fn check(cap: usize, header_bytes: usize, accepted: bool) {
     data.extend_from_slice("Content-Disposition: form-data; name=\"x\"\r\nX-Test: ".bytes());
     data.resize(start + header_bytes - 2, 97);
     data.extend_from_slice("\r\n\r\n123\r\n--b--\r\n".bytes());
-    var input = Input { data: move data, pos: 0 };
+    var input = Input { data: move data, pos: 0, width: 32768 };
     var reader = http::MultipartReader.new(&mut input, "b", limits);
     match reader.next_part() {
         ok(p) => {
@@ -71,7 +75,7 @@ fn preamble(n: usize, accepted: bool) {
     var data = ArrayList<u8>.new();
     data.resize(n, 97);
     data.extend_from_slice("\r\n--b--\r\n".bytes());
-    var input = Input { data: move data, pos: 0 };
+    var input = Input { data: move data, pos: 0, width: 32768 };
     var reader = http::MultipartReader.new(&mut input, "b", limits);
     match reader.next_part() {
         ok(end) => {
@@ -83,7 +87,98 @@ fn preamble(n: usize, accepted: bool) {
     }
 }
 
-fn main(): i32 {
+fn payload(
+    width: usize,
+    parts: usize,
+    total: usize,
+    field: usize,
+    caller: usize,
+    streaming: bool
+) fails http::HttpError {
+    var limits = http::MultipartLimits.default();
+    limits.max_total_bytes = total;
+    limits.max_field_bytes = field;
+    limits.max_parts = parts;
+    let empty = total == 0;
+    var data = ArrayList<u8>.new();
+    let head = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n";
+    data.extend_from_slice(head.bytes());
+    if (!empty) {
+        data.extend_from_slice("12\r\n".bytes());
+        data.extend_from_slice(head.bytes());
+        data.extend_from_slice("34".bytes());
+    }
+    data.extend_from_slice("\r\n--b--\r\n".bytes());
+    var input = Input { data: move data, pos: 0, width: width };
+    var reader = http::MultipartReader.new(&mut input, "b", limits);
+    if (!empty) {
+        // Leaving the first part unread still charges its two payload bytes.
+        let first = try reader.next_part();
+        assert(first != null);
+    }
+    if let item = try reader.next_part() {
+        var part = move item;
+        if (streaming) {
+            var buf: u8[1] = [0];
+            assert((try part.read_chunk(&mut buf[..])) == 1 && buf[0] == b'3');
+            assert((try part.read_chunk(&mut buf[..])) == 1 && buf[0] == b'4');
+            assert((try part.read_chunk(&mut buf[..])) == 0);
+        } else {
+            let s = try part.read_to_string(caller);
+            if (empty) {
+                assert(s.view().is_empty());
+            } else {
+                assert(s.view() == "34");
+            }
+        }
+    } else {
+        assert(false);
+    }
+    let end = try reader.next_part();
+    assert(end == null);
+    return ok();
+}
+
+fn payloads(width: usize) fails http::HttpError {
+    try payload(width, 2, 4, 2, 2, false);
+    try payload(width, 2, 4, 0, 0, true);
+    try payload(width, 1, 0, 0, 0, false);
+    match payload(width, 1, 4, 2, 2, false) {
+        ok() => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .invalid_request);
+        },
+    }
+    match payload(width, 2, 3, 2, 2, false) {
+        ok() => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .body_too_large);
+        },
+    }
+    match payload(width, 2, 4, 1, 2, false) {
+        ok() => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .body_too_large);
+        },
+    }
+    match payload(width, 2, 4, 2, 1, false) {
+        ok() => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .body_too_large);
+        },
+    }
+    return ok();
+}
+
+fn main() fails http::HttpError {
     let d = http::MultipartLimits.default();
     assert(d.max_parts == 64 && d.max_part_header_bytes == 16384);
     assert(d.max_total_bytes == 67108864 && d.max_field_bytes == 1048576);
@@ -96,5 +191,7 @@ fn main(): i32 {
     check(~(0 as usize), 64, true);
     preamble(65600, true);
     preamble(65601, false);
-    return 0;
+    try payloads(1);
+    try payloads(32768);
+    return ok();
 }
