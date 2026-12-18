@@ -455,6 +455,11 @@ let ev = match try rx.block_on(ep.next()) {
 
 ## Synchronous TCP and URL parsing (`std::net::tcp`, `std::net::url`)
 
+`Url.parse` preserves literal dot segments in the path. `base.join` removes them
+during reference resolution, including when the reference has its own scheme.
+For example, joining `https://other.test/a/../b` now yields `https://other.test/b`.
+Percent-encoded segments, queries and fragments keep their original bytes.
+
 Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
 Write, Flush}`:

@@ -74548,6 +74548,18 @@ fn main(): i32 {
     let base_frag = match url::Url.parse("http://a/b/c/d;p?q#old") { ok(u) => move u, err(_) => { return 223; } };
     jr = check_join(&base_frag, "", "http://a/b/c/d;p?q", 224);
     if (jr != 0) { return jr; }
+    // Resolution removes literal dot segments in absolute references, parsing preserves them.
+    let absolute = "https://other.test/a/../b";
+    let direct = match url::Url.parse(absolute) { ok(u) => move u, err(_) => { return 225; } };
+    if (direct.as_str() != absolute || (direct.port_or_known_default() ?? 0) != 443) { return 225; }
+    jr = check_join(&base, absolute, "https://other.test/b", 226);
+    if (jr != 0) { return jr; }
+    jr = check_join(&base, "https://[::1]:8443/a/./b/../?x#z", "https://[::1]:8443/a/?x#z", 227);
+    if (jr != 0) { return jr; }
+    jr = check_join(&base, "x:a/./b?./q#../h", "x:a/b?./q#../h", 228);
+    if (jr != 0) { return jr; }
+    jr = check_join(&base, "https://other.test/%2e%2e/b", "https://other.test/%2e%2e/b", 229);
+    if (jr != 0) { return jr; }
 
     // ---- Negative URL error cases ----
     if (match url::Url.parse("") { ok(_) => 0, err(e) => url_err_code(e), } != 1) { return 230; }

@@ -236,7 +236,7 @@ fn has_valid_controls(bytes: Slice<u8>): bool {
     return true;
 }
 
-fn parse_view(input: StringView): Url fails UrlError {
+fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
     let bytes = input.bytes();
     let n = bytes.len();
     if (n == 0) {
@@ -479,7 +479,15 @@ fn parse_view(input: StringView): Url fails UrlError {
         i += 1;
     }
     let path_start = raw_buf.len();
-    raw_buf.extend_from_slice(bytes[pos..raw_path_end]);
+    // RFC 3986 section 5.2.2 also removes dot segments for a reference
+    // carrying its own scheme. Direct parsing preserves the path as written.
+    let path = bytes[pos..raw_path_end];
+    if (resolve_absolute) {
+        let normalized = remove_dot_segments(path);
+        raw_buf.extend_from_slice(normalized.as_slice());
+    } else {
+        raw_buf.extend_from_slice(path);
+    }
     let path_end = raw_buf.len();
     pos = raw_path_end;
 
@@ -675,9 +683,8 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
         return err(UrlError.invalid_scheme);
     }
 
-    // If reference carries a scheme (or invalid scheme before `:`): delegate to `Url.parse`.
     if (has_scheme_separator(rb)) {
-        return parse_view(relative);
+        return parse_view(relative, true);
     }
 
     // Parse relative reference components per RFC 3986 section 5.2.
@@ -796,7 +803,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
 
     match String.from_utf8(move out) {
         ok(s) => {
-            return parse_view(s.view());
+            return parse_view(s.view(), false);
         },
         err(_) => {
             return err(UrlError.invalid_utf8);
@@ -814,7 +821,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
 pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
-    return parse_view(input.view());
+    return parse_view(input.view(), false);
 }
 
 /// Resolves `relative` (an RFC 3986 relative reference or absolute URL) against `self` per RFC 3986 section 5.2.
