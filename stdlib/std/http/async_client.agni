@@ -1329,15 +1329,13 @@ async fn AsyncClient.send_with_scope(
     sc: task::Scope
 ): ClientResponse fails HttpError {
     var dl: Instant? = sc.deadline();
-    if (self.config.total_timeout.as_micros() > 0) {
-        if let tot = Instant.now().checked_add(self.config.total_timeout) {
-            if let cur = dl {
-                if (tot < cur) {
-                    dl = tot;
-                }
-            } else {
+    if let tot = Instant.now().checked_add(self.config.total_timeout) {
+        if let cur = dl {
+            if (tot < cur) {
                 dl = tot;
             }
+        } else {
+            dl = tot;
         }
     }
     try check_deadline_and_scope(dl, &sc);

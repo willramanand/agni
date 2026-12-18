@@ -69,7 +69,7 @@ pub struct ClientConfig impl Copy {
     pub connect_timeout: Duration;
     /// Per-operation socket read/write timeout (default 30s).
     pub read_timeout: Duration;
-    /// Overall wall-clock deadline across handshake, redirects, request write, and response read (default 60s).
+    /// Overall wall-clock deadline across handshake, redirects, request write, and response read (default 60s, zero expires immediately).
     pub total_timeout: Duration;
     /// Maximum response body size accepted in memory (default 16 MiB).
     pub max_response_bytes: usize;

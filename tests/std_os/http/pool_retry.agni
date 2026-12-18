@@ -72,6 +72,9 @@ fn main(): i32 {
     let url = target.view();
     var cfg = http::ClientConfig.default();
     cfg.total_timeout = Duration.from_secs(10);
+    if (mode == "zero") {
+        cfg.total_timeout = Duration.from_millis(0);
+    }
     if (mode == "body") {
         cfg.max_response_bytes = 2;
     }

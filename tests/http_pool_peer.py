@@ -32,7 +32,7 @@ def exercise(exe):
     failures = []
     for api in ("sync", "async", "ctx"):
         for mode, body, allowed in (("get", b"OK", (0,)), ("post", b"OK", (2, 3)),
-                                    ("body", b"OK", (0,)),
+                                    ("zero", b"OK", (4,)), ("body", b"OK", (0,)),
                                     ("body", b"OK!", (5,))):
             with ThreadingHTTPServer(("127.0.0.1", 0), Peer) as server:
                 server.seen = []
@@ -54,6 +54,8 @@ def exercise(exe):
                     reuse = len(seen) >= 2 and seen[0][2] == seen[1][2]
                     if mode == "get":
                         reuse = reuse and len(seen) == 3 and seen[2][2] != seen[1][2]
+                elif mode == "zero":
+                    expected = []
                 if child.returncode not in allowed or calls != expected or not reuse:
                     failures.append((api, mode, len(body), child.returncode, calls, reuse))
                 count += 1
