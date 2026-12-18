@@ -210,7 +210,7 @@ pub fn SipHash13.write_str<ref T: Text>(self: &mut Self, text: T) {
 /// The SipHash-1-3 hash of `value` under key (`k0`, `k1`) (Rust `BuildHasher::hash_one`).
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::hash;

@@ -1448,7 +1448,7 @@ drop fn TcpStream(self: &mut TcpStream) {
 /// already done fails before any socket exists. `&Context.none()` is a plain blocking connect
 /// (the OS handshake timeout applies); a timeout alone is `&Context.timeout(d)`.
 ///
-/// ```crux
+/// ```agni
 /// let s = try TcpStream.connect(&Context.timeout(Duration.from_secs(5)), addr);
 /// ```
 ///

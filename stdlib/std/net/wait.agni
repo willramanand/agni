@@ -221,7 +221,7 @@ fn outcome_of(r: Reason): WaitOutcome {
 /// socket counts as ready. The first wait on a cancellable scope creates its wake object (one
 /// per scope, reused by every later wait).
 ///
-/// ```crux
+/// ```agni
 /// let src = CancelSource.new();
 /// let ctx = src.context().with_timeout(Duration.from_secs(5));
 /// match try wait::wait(stream.raw_socket(), .readable, &ctx) { .ready => {}, _ => { return; } }

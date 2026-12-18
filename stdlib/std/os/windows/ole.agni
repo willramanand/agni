@@ -3,7 +3,7 @@
 /// Split from `std::os::windows::com` so only programs that create objects link `ole32`: importing this
 /// module links it (no `--link-lib` needed). `Com<T>` itself needs no library.
 ///
-/// ```crux
+/// ```agni
 /// let apartment = try ole::initialize();
 /// let factory = try ole::create_instance<IWICImagingFactory>(&clsid_wic_imaging_factory());
 /// ```

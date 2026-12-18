@@ -7,7 +7,7 @@
 /// Every call is a no-op answering `false` (or null) when the process is not under systemd
 /// (`NOTIFY_SOCKET` unset) and on every OS but Linux, so a server calls them unconditionally.
 ///
-/// ```crux
+/// ```agni
 /// import std::os::systemd;
 ///
 /// fn serve_ready() {

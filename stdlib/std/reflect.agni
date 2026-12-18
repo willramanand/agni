@@ -2,7 +2,7 @@
 /// `reflect struct T { .. }` lets a program list `T`'s public fields at run time and read or
 /// write them by name, for editor property panels and serializers.
 ///
-/// ```crux
+/// ```agni
 /// reflect struct Params { pub gain: f32; pub taps: i32; secret: i32; }
 ///
 /// var p = Params { gain: 1.5, taps: 4, secret: 0 };

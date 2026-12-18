@@ -12,7 +12,7 @@
 ///   store is always rejected even if slot index and generation happen to match.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module ex::store_basic;
 ///
 /// import std::collection::{Store, Handle};

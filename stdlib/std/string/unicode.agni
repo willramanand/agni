@@ -265,7 +265,7 @@ fn fail_alloc(): String {
 /// `text` in NFC (canonical composition) on the global heap.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::string::unicode;
@@ -291,7 +291,7 @@ pub fn nfd(text: StringView): String {
 /// `text` in NFKC (compatibility decomposition, canonical composition) on the global heap.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::string::unicode;

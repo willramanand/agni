@@ -1,7 +1,7 @@
 /// Dynamic libraries (spec §14, history.md#native-interop `std::dylib`, H9.2): load a shared library at
 /// run time and look up its symbols.
 ///
-/// ```crux
+/// ```agni
 /// // SAFETY: the library's initializers run here; `cl_add` has this C signature.
 /// unsafe {
 ///     let lib = try Library.open("/opt/plugin/libcl.so");

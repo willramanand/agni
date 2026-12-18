@@ -102,7 +102,7 @@ pub fn String.try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError {
 /// `try_from_utf8_lossy`; stops the program when the allocator fails.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::string::String;

@@ -90,7 +90,7 @@ pub fn SaslprepError.description(self: &Self): StringView {
 /// @fails out_of_memory when the allocator cannot hold the result or a working buffer.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::crypto::saslprep;

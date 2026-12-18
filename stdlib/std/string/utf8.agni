@@ -144,7 +144,7 @@ pub fn first_error(bytes: Slice<u8>): Utf8Error? {
 /// True when all of `bytes` is well-formed UTF-8.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::string::utf8;
@@ -275,7 +275,7 @@ pub fn scalar_count(bytes: Slice<u8>): usize? {
 /// The view carries `bytes`' loans (D776): bind it or return it with their lifetime.
 ///
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import std::string::StringView;

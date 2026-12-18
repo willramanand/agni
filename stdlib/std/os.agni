@@ -11,7 +11,7 @@
 /// socket). `wait` blocks until it is signalled (ready to read) or the timeout runs out;
 /// dropping the handle closes it.
 ///
-/// ```crux
+/// ```agni
 /// import std::os::WaitHandle;
 /// import std::os::WaitResult;
 /// import std::time::Duration;

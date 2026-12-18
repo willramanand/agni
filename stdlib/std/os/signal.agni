@@ -1,7 +1,7 @@
 /// OS termination / console signal listener (`docs/history.md#vortex-mid-gaps`, RO.5) and
 /// `cancel_on`, which cancels a `context` scope on a signal (std-context step 1.4).
 ///
-/// ```crux
+/// ```agni
 /// let src = CancelSource.new();
 /// let signals: Signal[2] = [.interrupt, .terminate];
 /// let hook = try signal::cancel_on(&signals, src.canceller());

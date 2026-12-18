@@ -5,7 +5,7 @@
 /// `CancellationTokenSource`). Cancel is permanent (one-shot). The deadline lives in the `Context`
 /// value, so narrowing (`with_timeout`) allocates nothing and shares the parent's cancel state.
 ///
-/// ```crux
+/// ```agni
 /// let src = CancelSource.new();
 /// let ctx = src.context();
 /// let c = src.canceller(); // give to another thread

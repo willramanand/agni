@@ -10,7 +10,7 @@
 /// (values, references from SAL `_In_` / `_Out_`, `Com<T>` / `Bstr` results) are safe `fn`s;
 /// the rest (raw buffers, `void*`) stay `unsafe fn`s (H9.3e).
 ///
-/// ```crux
+/// ```agni
 /// let scope = try ole::initialize();
 /// let factory = try ole::create_instance<IWICImagingFactory>(&CLSID_WICImagingFactory);
 /// let stream = try factory.get().CreateStream();
