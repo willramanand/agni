@@ -65,9 +65,9 @@ pub enum RedirectPolicy impl Copy {
 
 /// Configuration knobs and safety limits for `Client`.
 pub struct ClientConfig impl Copy {
-    /// Timeout for DNS-resolved TCP connection establishment (default 10s).
+    /// Timeout for DNS-resolved TCP connection establishment (default 10s, zero expires before a new connection).
     pub connect_timeout: Duration;
-    /// Per-operation socket read/write timeout (default 30s).
+    /// Per-operation socket read/write timeout (default 30s, zero uses a 1 ms minimum).
     pub read_timeout: Duration;
     /// Overall wall-clock deadline across handshake, redirects, request write, and response read (default 60s, zero expires immediately).
     pub total_timeout: Duration;

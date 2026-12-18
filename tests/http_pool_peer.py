@@ -20,6 +20,19 @@ class Peer(BaseHTTPRequestHandler):
             # The complete request has been received. Close before sending a response.
             self.close_connection = True
             return
+        if self.server.mode == "zero-read":
+            # A client that expires must close the connection while the peer is silent.
+            # Release a valid response before the overall timeout for an unbounded read.
+            self.connection.settimeout(2)
+            try:
+                if not self.connection.recv(1):
+                    self.close_connection = True
+                    return
+            except TimeoutError:
+                pass
+            except (ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
+                return
         body = self.server.body
         self.send_response_only(200)
         self.send_header("Content-Length", str(len(body)))
@@ -39,7 +52,11 @@ def exercise(exe):
                                     ("host", b"OK", (0,)), ("zero", b"OK", (4,)), ("body", b"OK", (0,)),
                                     ("body", b"OK!", (5,)),
                                     ("header-exact", b"OK", (0,)), ("header-over", b"OK", (6,)),
-                                    ("empty-body", b"", (0,)), ("empty-body", b"!", (5,))):
+                                    ("empty-body", b"", (0,)), ("empty-body", b"!", (5,)),
+                                    ("zero-connect", b"OK", (4,)), ("zero-read", b"OK", (4,)),
+                                    ("cancelled", b"OK", (8,)), ("expired", b"OK", (4,))):
+            if api == "async" and mode in ("cancelled", "expired"):
+                continue
             with ThreadingHTTPServer(("127.0.0.1", 0), Peer) as server:
                 server.seen = []
                 server.mode, server.body = mode, body
@@ -64,7 +81,7 @@ def exercise(exe):
                     expected = [("POST", b"once")]
                     if getattr(server, "override", None) != (["service.test"], ["4"]):
                         failures.append((api, mode, "wrong Host or Content-Length"))
-                elif mode == "zero":
+                elif mode in ("zero", "zero-connect", "cancelled", "expired"):
                     expected = []
                 if child.returncode not in allowed or calls != expected or not reuse:
                     failures.append((api, mode, len(body), child.returncode, calls, reuse))

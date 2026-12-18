@@ -86,14 +86,16 @@ fn check_deadline_and_scope(dl: Instant?, sc: &task::Scope): void fails HttpErro
 }
 
 fn effective_step_timeout(step: Duration, dl: Instant?): Duration {
-    var eff = step;
+    // Match the blocking socket timeout floor. A zero connect timeout
+    // expires before opening a new transport.
+    var eff = if (step.is_zero()) { Duration.from_millis(1) } else { step };
     if let at = dl {
         let now = Instant.now();
         if (now >= at) {
             return Duration.from_millis(1);
         }
         let rem = at.duration_since(now);
-        if (eff.as_micros() == 0 || rem < eff) {
+        if (rem < eff) {
             eff = rem;
         }
     }
@@ -253,12 +255,6 @@ async fn read_wire_timed(
     buf: SliceMut<u8>,
     to: Duration
 ): usize fails HttpError {
-    if (to.as_micros() == 0) {
-        match await async_tcp::read(wire, buf) {
-            ok(n) => { return ok(n); },
-            err(e) => { return err(io_err_to_http(e)); },
-        }
-    }
     let rop = async_tcp::read(wire, buf);
     match await task::select(move rop, timer::sleep(to)) {
         .left { value } => {
@@ -281,12 +277,6 @@ async fn write_all_wire_timed(
     bytes: Slice<u8>,
     to: Duration
 ): HttpError? {
-    if (to.as_micros() == 0) {
-        match await async_tcp::write_all(wire, bytes) {
-            ok() => { return null; },
-            err(e) => { return io_err_to_http(e); },
-        }
-    }
     let wop = async_tcp::write_all(wire, bytes);
     match await task::select(move wop, timer::sleep(to)) {
         .left { value } => {
@@ -305,12 +295,6 @@ async fn write_all_wire_timed(
 }
 
 async fn flush_wire_timed(wire: &mut ClientWire, to: Duration): HttpError? {
-    if (to.as_micros() == 0) {
-        match await async_tcp::flush(wire) {
-            ok() => { return null; },
-            err(e) => { return io_err_to_http(e); },
-        }
-    }
     let fop = async_tcp::flush(wire);
     match await task::select(move fop, timer::sleep(to)) {
         .left { value } => {
@@ -1103,6 +1087,9 @@ async fn AsyncClient.open_transport(
     sc: &task::Scope
 ): AsyncPooledTransport fails HttpError {
     try check_deadline_and_scope(dl, sc);
+    if (self.config.connect_timeout.is_zero()) {
+        return err(HttpError.of(.timeout));
+    }
     let cto = effective_step_timeout(self.config.connect_timeout, dl);
     let cs = CancelSource.new();
     let cctx = if let d = dl { cs.context().with_deadline(d) } else { cs.context() };
@@ -1114,18 +1101,14 @@ async fn AsyncClient.open_transport(
         cx_hook: null,
     };
     var tcp_res: Result<async_tcp::AsyncTcpStream, io_error::IoError>? = null;
-    if (cto.as_micros() > 0) {
-        match await task::select(move cop, timer::sleep(cto)) {
-            .left { value } => { tcp_res = move value; },
-            .right { value } => {
-                if let e = value {
-                    return err(io_err_to_http(e));
-                }
-                return err(HttpError.with_detail(.timeout, "TCP connect timed out"));
-            },
-        }
-    } else {
-        tcp_res = await move cop;
+    match await task::select(move cop, timer::sleep(cto)) {
+        .left { value } => { tcp_res = move value; },
+        .right { value } => {
+            if let e = value {
+                return err(io_err_to_http(e));
+            }
+            return err(HttpError.with_detail(.timeout, "TCP connect timed out"));
+        },
     }
     var tcp_opt: async_tcp::AsyncTcpStream? = null;
     if let r = move tcp_res {
@@ -1154,18 +1137,14 @@ async fn AsyncClient.open_transport(
     let tls_op = if let o = move tls_op_opt { move o } else { return err(HttpError.of(.protocol)); };
     let hto = effective_step_timeout(self.config.connect_timeout, dl);
     var hs_res: Result<async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>, tls::TlsError>? = null;
-    if (hto.as_micros() > 0) {
-        match await task::select(move tls_op, timer::sleep(hto)) {
-            .left { value } => { hs_res = move value; },
-            .right { value } => {
-                if let e = value {
-                    return err(io_err_to_http(e));
-                }
-                return err(HttpError.with_detail(.timeout, "TLS handshake timed out"));
-            },
-        }
-    } else {
-        hs_res = await move tls_op;
+    match await task::select(move tls_op, timer::sleep(hto)) {
+        .left { value } => { hs_res = move value; },
+        .right { value } => {
+            if let e = value {
+                return err(io_err_to_http(e));
+            }
+            return err(HttpError.with_detail(.timeout, "TLS handshake timed out"));
+        },
     }
     var tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
     if let hr = move hs_res {
