@@ -1,11 +1,11 @@
 """Differential borrow-model test (history.md#r4-foundations R4a a2, D108).
 
-    python -I tests/test_borrow_model.py <cruxc> <work dir> [--seeds N] [--start S] [--jobs J]
+    python -I tests/test_borrow_model.py <agni> <work dir> [--seeds N] [--start S] [--jobs J]
                                          [--tier fast|slow] [--record]
 
 1. Self-test: the model's verdict on hand cases and the modelled adversarial seeds
    (history.md#generics-borrowing "Adversarial catalogue" K1-K8) must equal the expected verdict.
-2. Generated programs (seeds S..S+N-1) are checked by the model and by `cruxc check`; each is
+2. Generated programs (seeds S..S+N-1) are checked by the model and by `agni check`; each is
    classified:
      agree       both accept, or both reject
      imprecise   model accepts, compiler E0902 (conservative analysis)

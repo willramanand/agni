@@ -1,6 +1,6 @@
 """P2 a2 gate: one-body rebuild CPU scales ~linearly from 100k to 1M lines (slow label).
 
-usage: python -I tests/test_frontend_scaling.py CRUX WORK [--max-ratio 11] [--samples N]
+usage: python -I tests/test_frontend_scaling.py AGNI WORK [--max-ratio 11] [--samples N]
 
 Generates the classic 100k and 1M projects (scripts/gen_project.py, seed 1), builds each once
 (untimed), then times `--edit body --salt s` rebuilds (whole process tree CPU, as
@@ -29,9 +29,9 @@ def generate(out, size, edit="none", salt=1):
     subprocess.run(command, check=True, capture_output=True)
 
 
-def build(crux, project, timings=None):
-    app = project / "crux" / "app"
-    command = [str(crux), "build", "--manifest-path", str(app / "crux.toml"), "--offline", "--debug=none"]
+def build(agni, project, timings=None):
+    app = project / "agni" / "app"
+    command = [str(agni), "build", "--manifest-path", str(app / "agni.toml"), "--offline", "--debug=none"]
     if timings:
         command += ["--timings", str(timings)]
     done = bench.execute(command, str(app), None, 3600)
@@ -42,21 +42,21 @@ def build(crux, project, timings=None):
     return done.cpu_ms
 
 
-def one_body_cpu(crux, work, size, samples):
+def one_body_cpu(agni, work, size, samples):
     project = work / size
     generate(project, size)
-    build(crux, project)
+    build(agni, project)
     cpu = []
     for salt in range(1, samples + 1):
         generate(project, size, "body", salt)
         report = work / f"{size}-timings.json"
-        cpu.append(build(crux, project, report))
+        cpu.append(build(agni, project, report))
         stages = json.loads(report.read_text())["milliseconds"]
         top = sorted(((ms, name) for name, ms in stages.items() if ms >= 50), reverse=True)[:6]
         print(f"{size} salt {salt}: cpu {cpu[-1]:.0f} ms; " + ", ".join(f"{n} {ms:.0f}" for ms, n in top),
               flush=True)
         generate(project, size)
-        build(crux, project)
+        build(agni, project)
     return statistics.median(cpu)
 
 
@@ -75,11 +75,11 @@ def main():
         print(__doc__)
         return 2
     job_guard.die_with_me()
-    crux, work = pathlib.Path(args[0]).resolve(), pathlib.Path(args[1])
+    agni, work = pathlib.Path(args[0]).resolve(), pathlib.Path(args[1])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    small = one_body_cpu(crux, work, "100k", samples)
-    large = one_body_cpu(crux, work, "1M", samples)
+    small = one_body_cpu(agni, work, "100k", samples)
+    large = one_body_cpu(agni, work, "1M", samples)
     ratio = large / small
     verdict = "PASS" if ratio <= max_ratio else "FAIL"
     print(f"frontend scaling: one-body CPU 100k {small:.0f} ms, 1M {large:.0f} ms, "

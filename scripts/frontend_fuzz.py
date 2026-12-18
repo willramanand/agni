@@ -1,10 +1,10 @@
-"""Mutation fuzz of the compiler frontend through `cruxc check` (crash / ICE finder).
+"""Mutation fuzz of the compiler frontend through `agni check` (crash / ICE finder).
 
-  frontend_fuzz.py CRUXC [--runs N] [--seed S] [--jobs N] [--scratch DIR]
+  frontend_fuzz.py AGNI [--runs N] [--seed S] [--jobs N] [--scratch DIR]
                    [--max-bytes N] [--seeds DIR ...]
 
 The libFuzzer harnesses (tests/fuzz/fuzz_frontend.cpp) drive the parser in process; this driver
-covers the whole `cruxc check` pipeline (lex, parse, resolve, check, borrow) on mutated seed
+covers the whole `agni check` pipeline (lex, parse, resolve, check, borrow) on mutated seed
 sources. Each input = a seed with 1..4 seeded mutations (span delete / duplicate, a token from
 the dictionary inserted, two lines swapped, a span spliced in from another seed), at most
 --max-bytes (16 KiB, the libFuzzer frontend cap D151). A finding = a run that crashed (exit not
@@ -51,7 +51,7 @@ def seeds_of(dirs, max_bytes):
     found = []
     for d in dirs:
         for p in sorted(Path(d).rglob("*.agni")):
-            if ".crux" in p.parts:
+            if ".agni" in p.parts:
                 continue
             data = p.read_bytes()
             if 0 < len(data) <= max_bytes:
@@ -88,9 +88,9 @@ def mutate(rng, data, seeds, max_bytes):
     return bytes(out[:max_bytes])
 
 
-def run(cruxc, path, work):
+def run(agni, path, work):
     try:
-        r = subprocess.run([cruxc, "check", str(path), "--format", "json",
+        r = subprocess.run([agni, "check", str(path), "--format", "json",
                             "--cache-root", str(work / "cache")],
                            cwd=path.parent, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
@@ -100,7 +100,7 @@ def run(cruxc, path, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("cruxc")
+    parser.add_argument("agni")
     parser.add_argument("--runs", type=int, default=200)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
@@ -131,7 +131,7 @@ def main():
         work.mkdir(parents=True, exist_ok=True)
         src = work / "main.agni"
         src.write_bytes(data)
-        code, out, err = run(args.cruxc, src, work)
+        code, out, err = run(args.agni, src, work)
         note = ""
         if code not in (0, 1):
             tail = err.decode("utf-8", "replace").strip().splitlines()[-1:]

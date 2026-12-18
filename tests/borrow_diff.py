@@ -1,9 +1,9 @@
 """Borrow verdict differential between two compilers (history.md#borrow-sparse sp1, D171).
 
-    python -I tests/borrow_diff.py --reference <cruxc> --candidate <cruxc> --work <dir>
+    python -I tests/borrow_diff.py --reference <agni> --candidate <agni> --work <dir>
                                    [--tier fast|slow] [--seeds N] [--jobs J] [--only a,b]
                                    [--reference-env K=V ...] [--candidate-env K=V ...]
-    python -I tests/borrow_diff.py --oracle <cruxc> --work <dir> [same options]
+    python -I tests/borrow_diff.py --oracle <agni> --work <dir> [same options]
     python -I tests/borrow_diff.py --logs <dir A> <dir B>
 
 Both compilers check the same programs with AGNI_INTERNAL_BORROW_LOG=<dir> set (one JSON line per borrow-checked
@@ -15,7 +15,7 @@ function start). Corpora (--only picks by name, default all):
   shapes     borrow_shapes.scaling_probes at n = 15 and 60 (budget lifted), the loan chain with a rejecting tail,
              the nested-loop depth cases
   budget     borrow_shapes.budget_cases at the default budget (the E0002 refusals)
-`--oracle <cruxc>` (sp6b) runs one compiler on both sides: reference AGNI_INTERNAL_BORROW_DENSE=1 (the dense
+`--oracle <agni>` (sp6b) runs one compiler on both sides: reference AGNI_INTERNAL_BORROW_DENSE=1 (the dense
 oracle, D176), candidate the default (the sp6 sparse engine); --*-env adds to either side. Every log record
 must name the engine its side asked for (`engine`), else a hard `engine` difference: the switch never reached it.
 The sparse engine replays a body it rejects with the dense engine for the diagnostic (D182); the `info:` line counts
@@ -307,7 +307,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reference")
     ap.add_argument("--candidate")
-    ap.add_argument("--oracle", metavar="CRUXC", help="one compiler: dense engine (reference) vs sparse (candidate)")
+    ap.add_argument("--oracle", metavar="AGNI", help="one compiler: dense engine (reference) vs sparse (candidate)")
     ap.add_argument("--logs", nargs=2, metavar=("A", "B"), help="compare two existing log directories")
     ap.add_argument("--work", help="scratch directory (C:\\repos\\tmp\\<short>): corpus + logs, recreated")
     ap.add_argument("--tier", choices=["fast", "slow"], default="fast")
@@ -327,7 +327,7 @@ def main(argv=None):
             ap.error("--oracle replaces --reference / --candidate")
         args.reference = args.candidate = args.oracle
     if not (args.reference and args.candidate and args.work):
-        ap.error("--reference, --candidate and --work are required (or --oracle CRUXC, or --logs A B)")
+        ap.error("--reference, --candidate and --work are required (or --oracle AGNI, or --logs A B)")
     names = args.only.split(",") if args.only else list(CORPORA)
     unknown = [n for n in names if n not in CORPORA]
     if unknown:
