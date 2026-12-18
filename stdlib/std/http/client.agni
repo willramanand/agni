@@ -73,7 +73,9 @@ pub struct ClientConfig impl Copy {
     pub total_timeout: Duration;
     /// Maximum response body size accepted in memory (default 16 MiB).
     pub max_response_bytes: usize;
-    /// Maximum response status line + headers byte budget (default 64 KiB).
+    /// Maximum response header bytes (default 64 KiB). Counts decoded field names
+    /// and values plus HTTP/1 reason bytes or HTTP/2 pseudo-fields. The async
+    /// HTTP/1 parser also limits the reason phrase to 256 bytes.
     pub max_header_bytes: usize;
     /// Maximum number of response headers accepted per message (default 128).
     pub max_header_count: usize;

@@ -25,6 +25,8 @@ class Peer(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        if self.server.mode in ("header-over", "empty-body"):
+            self.close_connection = True
 
     do_POST = do_GET
 
@@ -35,7 +37,9 @@ def exercise(exe):
     for api in ("sync", "async", "ctx"):
         for mode, body, allowed in (("get", b"OK", (0,)), ("post", b"OK", (2, 3)),
                                     ("host", b"OK", (0,)), ("zero", b"OK", (4,)), ("body", b"OK", (0,)),
-                                    ("body", b"OK!", (5,))):
+                                    ("body", b"OK!", (5,)),
+                                    ("header-exact", b"OK", (0,)), ("header-over", b"OK", (6,)),
+                                    ("empty-body", b"", (0,)), ("empty-body", b"!", (5,))):
             with ThreadingHTTPServer(("127.0.0.1", 0), Peer) as server:
                 server.seen = []
                 server.mode, server.body = mode, body

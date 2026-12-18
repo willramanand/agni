@@ -496,6 +496,7 @@ async fn run_h1_async_exchange(
         (*cfg).max_header_count,
         (*cfg).max_response_bytes
     );
+    core.charge_reason_bytes();
     var rx_buf = ArrayList<u8>.new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
     var chunk_out = ArrayList<u8>.new();

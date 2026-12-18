@@ -315,6 +315,7 @@ struct RespParseState {
     max_header_count: usize;
     max_body_bytes: usize;
     is_head: bool;
+    charge_reason: bool;
     header_bytes: usize;
     header_count: usize;
     in_header_value: bool;
@@ -347,6 +348,7 @@ fn RespParseState.new(
         max_header_count: max_header_count,
         max_body_bytes: max_body_bytes,
         is_head: is_head,
+        charge_reason: false,
         header_bytes: 0,
         header_count: 0,
         in_header_value: false,
@@ -445,7 +447,13 @@ extern C fn resp_cb_status(
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
-            if (st.reason_buf.len() + n > 256) {
+            if (st.charge_reason) {
+                if (n > st.max_header_bytes - st.header_bytes) {
+                    return resp_fail(st, .header_too_large, "HTTP response reason exceeds max_header_bytes");
+                }
+                st.header_bytes += n;
+            }
+            if (n > 256 - st.reason_buf.len()) {
                 return resp_fail(st, .invalid_request, "HTTP reason phrase too long");
             }
             resp_append_c_bytes(&mut st.reason_buf, at, n);
@@ -708,6 +716,12 @@ pub fn H1ClientCore.new(
         max_header_count: max_header_count,
         max_body_bytes: max_body_bytes,
     };
+}
+
+/// Includes reason bytes in the shared ClientConfig budget before parsing a response.
+/// The standalone streaming parser keeps its separate 256-byte reason bound.
+pub(pkg) fn H1ClientCore.charge_reason_bytes(self: &mut Self) {
+    self.state.charge_reason = true;
 }
 
 fn H1ClientCore.sync_ptrs(self: &mut Self) {

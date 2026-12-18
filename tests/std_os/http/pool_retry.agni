@@ -84,6 +84,14 @@ fn main(): i32 {
     if (mode == "body") {
         cfg.max_response_bytes = 2;
     }
+    if (mode == "empty-body") {
+        cfg.max_response_bytes = 0;
+    }
+    // The high-level HTTP/1 clients charge OK, Content-Length and a single digit.
+    if (mode == "header-exact" || mode == "header-over") {
+        cfg.max_header_bytes = if (mode == "header-exact") { 17 } else { 16 };
+        cfg.max_header_count = 1;
+    }
     if (client_type.view() == "sync") {
         let client = match http::Client.with_config(cfg) {
             ok(c) => move c,
