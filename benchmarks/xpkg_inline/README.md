@@ -7,8 +7,8 @@ SipHash13) called from user code.
 
 Run (paired A/B on one host minute, min of 15; the host is shared, compare ratios only):
 
-    crux build --manifest-path benchmarks/xpkg_inline/app/crux.toml --release --offline
-    for i in $(seq 1 15); do benchmarks/xpkg_inline/app/.crux/build/release/app.exe; done \
+    agni build --manifest-path benchmarks/xpkg_inline/app/agni.toml --release --offline
+    for i in $(seq 1 15); do benchmarks/xpkg_inline/app/.agni/build/release/app.exe; done \
       | awk '{if(!($1 in m)||$2<m[$1])m[$1]=$2} END{for(k in m)print k,m[k]}'
 
 Each line prints `<case> <µs> us <checksum>`. Gates (§7): `scan_p / scan_m <= 1.05`, `std_*` within
