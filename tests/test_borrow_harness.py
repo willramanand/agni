@@ -1,7 +1,7 @@
-"""Borrow harness units (history.md#borrow-sparse sp1): the CRUX_INTERNAL_BORROW_LOG hook, tests/borrow_diff.py,
+"""Borrow harness units (history.md#borrow-sparse sp1): the AGNI_INTERNAL_BORROW_LOG hook, tests/borrow_diff.py,
 tests/borrow_shapes.py and scripts/borrow_bench.py.
 
-Usage: test_borrow_harness.py <cruxc> <work dir> [unittest args]
+Usage: test_borrow_harness.py <agni> <work dir> [unittest args]
 """
 import contextlib
 import io
@@ -29,10 +29,10 @@ WORK = work_dir(sys.argv[2])
 sys.argv[1:] = sys.argv[3:]
 
 # sp6j: the sparse engine is the default; the dense oracle (D176) is asked for by name.
-DENSE = {"CRUX_INTERNAL_BORROW_DENSE": "1"}
+DENSE = {"AGNI_INTERNAL_BORROW_DENSE": "1"}
 # D452: the sparse-engine pins below run every body sparse (cutoff off); SmallBodyTests runs the
 # shipped default (small bodies dense).
-os.environ.setdefault("CRUX_INTERNAL_BORROW_SMALL", "0")
+os.environ.setdefault("AGNI_INTERNAL_BORROW_SMALL", "0")
 REJECTED = "module hook; fn bad(): i32 { var x: i32 = 0; let r: &i32 = &x; x = 1; return *r; } fn good(): i32 { return 1; } fn main() {}"
 
 
@@ -60,13 +60,13 @@ class HookTests(unittest.TestCase):
         source = self.root / "main.agni"
         source.write_text(text, encoding="utf-8")
         env = dict(os.environ)
-        env.pop("CRUX_INTERNAL_BORROW_LOG", None)
+        env.pop("AGNI_INTERNAL_BORROW_LOG", None)
         if engine_env is not None:
-            for name in ("CRUX_INTERNAL_BORROW_DENSE", "CRUX_INTERNAL_BORROW_SPARSE_FAULT"):
+            for name in ("AGNI_INTERNAL_BORROW_DENSE", "AGNI_INTERNAL_BORROW_SPARSE_FAULT"):
                 env.pop(name, None)
             env |= engine_env
         if log:
-            env["CRUX_INTERNAL_BORROW_LOG"] = str(self.root / log)
+            env["AGNI_INTERNAL_BORROW_LOG"] = str(self.root / log)
         run = subprocess.run([str(COMPILER), "check", str(source), "--timings", str(self.root / "timings.json"),
                               "--format", "json", *extra], capture_output=True, text=True, encoding="utf-8", env=env,
                              cwd=self.root, timeout=120)
@@ -117,26 +117,26 @@ class HookTests(unittest.TestCase):
         # sp6j: default sparse (the flip), DENSE=1 = the oracle; the fault hook only touches the sparse
         # engine.
         cases = (({}, "sparse"),
-                 ({"CRUX_INTERNAL_BORROW_DENSE": "1"}, "dense"),
-                 ({"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "1", "CRUX_INTERNAL_BORROW_DENSE": "1"}, "dense"))
+                 ({"AGNI_INTERNAL_BORROW_DENSE": "1"}, "dense"),
+                 ({"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "1", "AGNI_INTERNAL_BORROW_DENSE": "1"}, "dense"))
         for i, (env, want) in enumerate(cases):
             _, run = self.check(REJECTED, f"log{i}", engine_env=env)
             self.assertEqual(run.returncode, 1, run.stdout[:1500])
             lines = self.lines(f"log{i}")
             self.assertEqual({l["engine"] for l in lines}, {want}, env)
             self.assertEqual([l["verdict"] for l in lines], ["reject", "accept", "accept"], env)
-        _, run = self.check(REJECTED, "fault", engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "1"})
+        _, run = self.check(REJECTED, "fault", engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "1"})
         # Accepted bodies flip to E9000; `bad` keeps its own first error.
         self.assertEqual([l["code"] for l in self.lines("fault")], [self.lines("log0")[0]["code"], "E9000", "E9000"])
 
     def test_dense_accepts_a_sparse_reject(self):
         # D182 / D183: FAULT=replay replays the fault dense; dense accepts, so the sparse diagnostic stays.
-        _, run = self.check(REJECTED, "rep", engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "replay"})
+        _, run = self.check(REJECTED, "rep", engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "replay"})
         self.assertEqual(run.returncode, 1, run.stdout[:1500])
         codes = [d["code"] for d in json.loads(run.stdout)["diagnostics"]]
         self.assertEqual(codes.count("E9000"), 2, codes)
         faults = [d["message"] for d in json.loads(run.stdout)["diagnostics"] if d["code"] == "E9000"]
-        self.assertTrue(all(m.endswith("(CRUX_INTERNAL_BORROW_SPARSE_FAULT=replay)") for m in faults), faults)
+        self.assertTrue(all(m.endswith("(AGNI_INTERNAL_BORROW_SPARSE_FAULT=replay)") for m in faults), faults)
         bad, good, main = self.lines("rep")
         self.assertEqual([good["verdict"], good["code"], main["code"]], ["reject", "E9000", "E9000"])
         self.assertEqual(good["replay"]["code"], "E9000")
@@ -146,7 +146,7 @@ class HookTests(unittest.TestCase):
     def test_replay_bare_stop_keeps_sparse_diagnostics(self):
         # sp6d3 review carry: a dense replay that throws a Stop adding nothing (FAULT=replay_stop) leaves
         # every rejected body its sparse diagnostics (before: erased, the body rejected with none).
-        _, run = self.check(REJECTED, "stop", engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "replay_stop"})
+        _, run = self.check(REJECTED, "stop", engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "replay_stop"})
         self.assertEqual(run.returncode, 1, run.stdout[:1500])
         codes = [d["code"] for d in json.loads(run.stdout)["diagnostics"]]
         self.assertEqual(codes.count("E9000"), 2, codes)
@@ -163,8 +163,8 @@ class HookTests(unittest.TestCase):
                 .replace(" fn main() {}", " ") + borrow_shapes.breaks(3) + " fn main() {}")
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code"), l.get("span")) for l in lines]
         _, dense = self.check(text, "dense", engine_env=DENSE)
-        _, fault = self.check(text, "fault", engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "addressed",
-                                                         "CRUX_INTERNAL_CLOSE_CHECK": "0"})  # (E9000 first)
+        _, fault = self.check(text, "fault", engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "addressed",
+                                                         "AGNI_INTERNAL_CLOSE_CHECK": "0"})  # (E9000 first)
         _, real = self.check(text, "real", engine_env={})
         self.assertEqual(fault.returncode, 1, fault.stdout[:1500])
         self.assertEqual(json.loads(fault.stdout)["diagnostics"], json.loads(dense.stdout)["diagnostics"])
@@ -193,8 +193,8 @@ class HookTests(unittest.TestCase):
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code")) for l in lines]
         _, dense = self.check(text, "dense", "--borrow-work-scale", "1", engine_env=DENSE)
         _, fault = self.check(text, "fault", "--borrow-work-scale", "1",
-                              engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "addressed",
-                                          "CRUX_INTERNAL_CLOSE_CHECK": "0"})
+                              engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "addressed",
+                                          "AGNI_INTERNAL_CLOSE_CHECK": "0"})
         self.assertEqual(dense.returncode, 0, dense.stdout[:1500])
         self.assertEqual(fault.returncode, 0, fault.stdout[:1500])
         self.assertEqual(pick(self.lines("fault")), pick(self.lines("dense")))
@@ -210,7 +210,7 @@ class HookTests(unittest.TestCase):
                 + "var a: i32 = 0; let r: &i32 = &a; discard r; } fn main() {}")
         source = self.root / "main.agni"
         source.write_text(text, encoding="utf-8")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_")}
         def codes(*extra):
             run = subprocess.run([str(COMPILER), "check", str(source), "--format", "json", *extra],
                                  capture_output=True, text=True, encoding="utf-8", env=env, cwd=self.root, timeout=120)
@@ -227,10 +227,10 @@ class HookTests(unittest.TestCase):
                 + prefix + "a = 1; discard r; } fn main() {}")
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code")) for l in lines]
         # Both sides pin the hooks that charge extra units (CLOSE_CHECK) or run a shadow, so units compare exactly.
-        hooks = {"CRUX_INTERNAL_CLOSE_CHECK": "0", "CRUX_INTERNAL_SPARSE_CROSSCHECK": "0"}
+        hooks = {"AGNI_INTERNAL_CLOSE_CHECK": "0", "AGNI_INTERNAL_SPARSE_CROSSCHECK": "0"}
         _, dense = self.check(text, "dense", "--borrow-work-scale", "1", engine_env=DENSE | hooks)
         _, fault = self.check(text, "fault", "--borrow-work-scale", "1",
-                              engine_env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "addressed", **hooks})
+                              engine_env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "addressed", **hooks})
         self.assertEqual(fault.returncode, 1, fault.stdout[:1500])
         self.assertEqual(json.loads(fault.stdout)["diagnostics"], json.loads(dense.stdout)["diagnostics"])
         self.assertEqual(pick(self.lines("fault")), pick(self.lines("dense")))
@@ -252,9 +252,9 @@ class HookTests(unittest.TestCase):
         pick = lambda lines: [(l["function"], l["verdict"], l.get("code"), l.get("span")) for l in lines]
         for name, body in shapes.items():
             text = "module hook; struct P { v: i32; } " + body + " fn main() {}"
-            _, dense = self.check(text, f"{name}-d", engine_env=DENSE | {"CRUX_INTERNAL_CLOSE_CHECK": "1"})
+            _, dense = self.check(text, f"{name}-d", engine_env=DENSE | {"AGNI_INTERNAL_CLOSE_CHECK": "1"})
             _, sparse = self.check(text, f"{name}-s", engine_env={
-                                                                   "CRUX_INTERNAL_CLOSE_CHECK": "1"})
+                                                                   "AGNI_INTERNAL_CLOSE_CHECK": "1"})
             self.assertEqual(sparse.returncode, dense.returncode, (name, sparse.stdout[:1500]))
             self.assertEqual(json.loads(sparse.stdout)["diagnostics"], json.loads(dense.stdout)["diagnostics"], name)
             self.assertEqual(pick(self.lines(f"{name}-s")), pick(self.lines(f"{name}-d")), name)
@@ -296,7 +296,7 @@ class HookTests(unittest.TestCase):
                                 "while (i < n) { let r: &i32 = &s; i = i + *r; } return i; } ")
 
         def work(env, log):
-            _, run = self.check(text, log, engine_env=env | {"CRUX_INTERNAL_LIVENESS_WORK": "1"})
+            _, run = self.check(text, log, engine_env=env | {"AGNI_INTERNAL_LIVENESS_WORK": "1"})
             self.assertEqual(run.returncode, 1, run.stdout[:1500])
             line = next(l for l in run.stderr.splitlines() if l.startswith("forward-work spin "))
             return {k: int(v) for k, v in (item.split("=") for item in line.split()[2:])}, self.lines(log)
@@ -362,8 +362,8 @@ class HookTests(unittest.TestCase):
         own = text.replace("if (c) { break; } ", "if (c) { discard b0; break; } ", 1)
 
         def rows(source, log):
-            _, run = self.check(source, log, engine_env={"CRUX_INTERNAL_LIVENESS_WORK": "1",
-                                                         "CRUX_INTERNAL_CLOSE_CHECK": "1"})
+            _, run = self.check(source, log, engine_env={"AGNI_INTERNAL_LIVENESS_WORK": "1",
+                                                         "AGNI_INTERNAL_CLOSE_CHECK": "1"})
             self.assertEqual(run.returncode, 0, run.stdout[:1500])
             line = next(l for l in run.stderr.splitlines() if l.startswith("liveness-work g "))
             work = {k: int(v) for k, v in (item.split("=") for item in line.split()[2:])}
@@ -393,8 +393,8 @@ class HookTests(unittest.TestCase):
         }
         for close in ("0", "1"):
             for name, (source, points) in shapes.items():
-                _, run = self.check(source, f"{name}{close}", engine_env={"CRUX_INTERNAL_LIVENESS_WORK": "1",
-                                                                          "CRUX_INTERNAL_CLOSE_CHECK": close})
+                _, run = self.check(source, f"{name}{close}", engine_env={"AGNI_INTERNAL_LIVENESS_WORK": "1",
+                                                                          "AGNI_INTERNAL_CLOSE_CHECK": close})
                 self.assertEqual(run.returncode, 0, (name, run.stdout[:1500]))
                 line = next(l for l in run.stderr.splitlines() if l.startswith("liveness-work g "))
                 work = {k: int(v) for k, v in (item.split("=") for item in line.split()[2:])}
@@ -412,13 +412,13 @@ class HookTests(unittest.TestCase):
 
 
 class SmallBodyTests(unittest.TestCase):
-    """D452: the shipped default checks bodies of <= CRUX_INTERNAL_BORROW_SMALL (2048) source bytes dense."""
+    """D452: the shipped default checks bodies of <= AGNI_INTERNAL_BORROW_SMALL (2048) source bytes dense."""
     setUp, check, lines = HookTests.setUp, HookTests.check, HookTests.lines
 
     def shipped(self, text, log, **env):
         with unittest.mock.patch.dict(os.environ):
-            os.environ.pop("CRUX_INTERNAL_BORROW_SMALL", None)
-            os.environ.pop("CRUX_INTERNAL_SPARSE_CROSSCHECK", None)
+            os.environ.pop("AGNI_INTERNAL_BORROW_SMALL", None)
+            os.environ.pop("AGNI_INTERNAL_SPARSE_CROSSCHECK", None)
             os.environ |= env
             return self.check(text, log, engine_env={})
 
@@ -443,7 +443,7 @@ class SmallBodyTests(unittest.TestCase):
         self.assertEqual(engines, {"g": ("sparse", None), "h": ("dense", True), "main": ("dense", True)})
 
     def test_cutoff_and_hooks_turn_it_off(self):
-        for i, env in enumerate(({"CRUX_INTERNAL_BORROW_SMALL": "1"}, {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1"})):
+        for i, env in enumerate(({"AGNI_INTERNAL_BORROW_SMALL": "1"}, {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1"})):
             _, run = self.shipped(REJECTED, f"off{i}", **env)
             self.assertEqual(run.returncode, 1, run.stdout[:1500])
             self.assertEqual({l["engine"] for l in self.lines(f"off{i}")}, {"sparse"}, env)
@@ -545,7 +545,7 @@ class ShapeTests(unittest.TestCase):
         work = Path(tempfile.mkdtemp(prefix="bench-", dir=WORK))
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(borrow_bench.main(["--cruxc", str(COMPILER), "--work", str(work), "--shapes", "defers,breaks",
+            self.assertEqual(borrow_bench.main(["--agni", str(COMPILER), "--work", str(work), "--shapes", "defers,breaks",
                                                 "--sizes", "defers=3,breaks=3"]), 0)
         text = out.getvalue()
         self.assertEqual(text.count("\n"), 2 + 2 * 4)
@@ -580,7 +580,7 @@ class EndToEnd(unittest.TestCase):
         self.assertRegex(text, r"compared \d{3,}")
 
     def test_oracle_sees_a_forced_difference(self):
-        code, text = self.oracle("--candidate-env", "CRUX_INTERNAL_BORROW_SPARSE_FAULT=1")
+        code, text = self.oracle("--candidate-env", "AGNI_INTERNAL_BORROW_SPARSE_FAULT=1")
         self.assertEqual(code, 1, text)
         hard = int(re.search(r"diffs: hard (\d+)", text).group(1))
         self.assertGreater(hard, 0, text)
@@ -588,7 +588,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_oracle_sees_a_wrong_engine(self):
         # The candidate forced back to dense: verdicts agree, but the records prove the switch never took.
-        code, text = self.oracle("--candidate-env", "CRUX_INTERNAL_BORROW_DENSE=1")
+        code, text = self.oracle("--candidate-env", "AGNI_INTERNAL_BORROW_DENSE=1")
         self.assertEqual(code, 1, text)
         self.assertRegex(text, r"diffs: hard \d+ \(engine \d+\)")
 
@@ -609,7 +609,7 @@ class EndToEnd(unittest.TestCase):
 
 
 class CrosscheckTests(unittest.TestCase):
-    """CRUX_INTERNAL_SPARSE_CROSSCHECK=1 on the sparse default: the D410 oracle pass + consistency hooks, no
+    """AGNI_INTERNAL_SPARSE_CROSSCHECK=1 on the sparse default: the D410 oracle pass + consistency hooks, no
     verdict change (the sp5 shadow itself died at sp6j)."""
 
     SAMPLES = {
@@ -629,9 +629,9 @@ class CrosscheckTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp(prefix="shadow-", dir=WORK))
         source = root / "main.agni"
         source.write_text(text, encoding="utf-8")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_")}
         if crosscheck:
-            env |= {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1", "CRUX_INTERNAL_LIVENESS_WORK": "1"}
+            env |= {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1", "AGNI_INTERNAL_LIVENESS_WORK": "1"}
         return subprocess.run([str(COMPILER), "check", str(source)], capture_output=True, text=True,
                               encoding="utf-8", env=env, cwd=root, timeout=120)
 
@@ -701,15 +701,15 @@ class CrosscheckTests(unittest.TestCase):
         text = "module defs; " + cases["indirect"] + " fn main() {}"
         for extra in (DENSE, sparse):
             with self.subTest(fault="static_m", sparse=bool(extra)):
-                run = self.run_check_env(text, extra | {"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "static_m"})
+                run = self.run_check_env(text, extra | {"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "static_m"})
                 self.assertIn("static defs miss", run.stdout + run.stderr)
 
     def run_check_env(self, text, extra):
         root = Path(tempfile.mkdtemp(prefix="defs-", dir=WORK))
         source = root / "main.agni"
         source.write_text(text, encoding="utf-8")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
-        env |= {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1", "CRUX_INTERNAL_LIVENESS_WORK": "1"} | extra
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_")}
+        env |= {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1", "AGNI_INTERNAL_LIVENESS_WORK": "1"} | extra
         return subprocess.run([str(COMPILER), "check", str(source)], capture_output=True, text=True,
                               encoding="utf-8", env=env, cwd=root, timeout=120)
 
@@ -747,8 +747,8 @@ class FactsTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp(prefix="facts-", dir=WORK))
         source = root / "main.agni"
         source.write_text(text, encoding="utf-8", newline="\n")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
-        env |= {"CRUX_INTERNAL_BORROW_FACTS": str(root / "facts.jsonl")} | (env_extra or {})
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_")}
+        env |= {"AGNI_INTERNAL_BORROW_FACTS": str(root / "facts.jsonl")} | (env_extra or {})
         run = subprocess.run([str(COMPILER), "check", str(source), "--format", "json"], capture_output=True,
                              text=True, encoding="utf-8", env=env, cwd=root, timeout=120)
         facts = [json.loads(line) for line in (root / "facts.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -775,15 +775,15 @@ class FactsTests(unittest.TestCase):
         # sp6 contract: the sparse engine (default since sp6j), with and without CROSSCHECK, reports
         # the same facts as the dense oracle.
         strip = lambda facts: [{k: v for k, v in f.items() if k != "file"} for f in facts]  # noqa: E731
-        plain = strip(self.check(self.PROGRAM, {"CRUX_INTERNAL_BORROW_DENSE": "1"})[1])
+        plain = strip(self.check(self.PROGRAM, {"AGNI_INTERNAL_BORROW_DENSE": "1"})[1])
         self.assertTrue(plain)
         # sp6e3 slice 3 carry: the D410 oracle pass restores returned_origins and leaves the exit
         # memo (it throws E9000 if the dense pass wrote it), so SPARSE + CROSSCHECK keeps the facts.
-        for env in ({}, {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1"}):
+        for env in ({}, {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1"}):
             with self.subTest(env=env):
                 self.assertEqual(plain, strip(self.check(self.PROGRAM, env)[1]))
         # D182: a sparse reject replayed dense drops the sparse run's facts; the replay's stay.
-        dense = strip(self.check(TWO_ERRORS, {"CRUX_INTERNAL_BORROW_DENSE": "1"})[1])
+        dense = strip(self.check(TWO_ERRORS, {"AGNI_INTERNAL_BORROW_DENSE": "1"})[1])
         self.assertTrue(dense)
         self.assertEqual(dense, strip(self.check(TWO_ERRORS, {})[1]))
 
@@ -792,7 +792,7 @@ class FactsTests(unittest.TestCase):
         # holder read too, so `live` of `&n` matches dense (0, not 1).
         text = TWO_ERRORS.replace("n = 2; ", "n = 2; let d = *r; ")
         strip = lambda facts: [{k: v for k, v in f.items() if k != "file"} for f in facts]  # noqa: E731
-        dense = strip(self.check(text, {"CRUX_INTERNAL_BORROW_DENSE": "1"})[1])
+        dense = strip(self.check(text, {"AGNI_INTERNAL_BORROW_DENSE": "1"})[1])
         live = [f["live"] for f in dense if f["kind"] == "loan" and text[f["taken"][0]:f["taken"][1]] == "&n"]
         self.assertEqual(live, [0])
         self.assertEqual(dense, strip(self.check(text, {})[1]))

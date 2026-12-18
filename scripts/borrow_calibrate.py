@@ -1,12 +1,12 @@
 """Borrow work budget calibration (D52 / D87, D441).
 
-    python -I scripts/borrow_calibrate.py --cruxc <build>/cruxc.exe --work <dir> [--gen 10k,100k]
+    python -I scripts/borrow_calibrate.py --agni <build>/agni.exe --work <dir> [--gen 10k,100k]
                                           [--mix 100000,1000000] [--no-refusals] [--repeat R]
                                           [--floor F --per-byte K] [--json out.json]
 
 Legit corpus (budget lifted, `--borrow-work-scale 0`): examples/*.agni, `lowering_mix` (scripts/benchmark_compile.py)
-at the --mix sizes, `gen_project.py` projects at the --gen sizes (`crux check` with crux beside cruxc). Each row:
-source bytes, total units, u/B, the largest body's units (CRUX_INTERNAL_BORROW_LOG lines) and its headroom
+at the --mix sizes, `gen_project.py` projects at the --gen sizes (`agni check`). Each row:
+source bytes, total units, u/B, the largest body's units (AGNI_INTERNAL_BORROW_LOG lines) and its headroom
 F / max body units (a lower bound: a body's budget is max(F, k x its bytes) >= F). D52: k = 16 x max u/B over
 the corpus; every legit body should fit with >= 2x headroom.
 
@@ -56,13 +56,11 @@ def compiler_constant(name):
 
 
 def clean_env(log=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_")}
-    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["AGNI_STD_CACHE"] = "off"
-    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["AGNI_DAEMON"] = "off"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_")}
+    env.setdefault("AGNI_STD_CACHE", "off")
+    env.setdefault("AGNI_DAEMON", "off")
     if log is not None:
-        env["CRUX_INTERNAL_BORROW_LOG"] = str(log)
+        env["AGNI_INTERNAL_BORROW_LOG"] = str(log)
     return env
 
 
@@ -104,7 +102,7 @@ def legit_row(name, command, cwd, folder, nbytes):
             "max_body_fn": top.get("function"), "cpu": cpu}
 
 
-def legit_corpus(cruxc, work, gens, mixes):
+def legit_corpus(agni, work, gens, mixes):
     import benchmark_compile
     rows = []
     for source in sorted((ROOT / "examples").glob("*.agni")):
@@ -112,7 +110,7 @@ def legit_corpus(cruxc, work, gens, mixes):
         folder.mkdir(parents=True, exist_ok=True)
         copy = folder / source.name
         shutil.copyfile(source, copy)
-        row = legit_row(f"examples/{source.name}", [cruxc, "check", copy, "--borrow-work-scale", "0"], folder,
+        row = legit_row(f"examples/{source.name}", [agni, "check", copy, "--borrow-work-scale", "0"], folder,
                         folder, copy.stat().st_size)
         if "error" not in row:
             rows.append(row)
@@ -122,19 +120,18 @@ def legit_corpus(cruxc, work, gens, mixes):
         text, _, _ = benchmark_compile.mix_program(size)
         source = folder / "main.agni"
         source.write_bytes(text.encode())
-        rows.append(legit_row(f"lowering_mix {size}", [cruxc, "check", source, "--borrow-work-scale", "0"], folder,
+        rows.append(legit_row(f"lowering_mix {size}", [agni, "check", source, "--borrow-work-scale", "0"], folder,
                               folder, source.stat().st_size))
-    crux = Path(cruxc).with_name("crux" + Path(cruxc).suffix)
     for size in gens:
         folder = work / f"gen-{size}"
         if not (folder / "project.json").exists():
             subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "gen_project.py"), "--size", size,
                             "--out", str(folder)], check=True, capture_output=True)
-        meta = json.loads((folder / "project.json").read_text(encoding="utf-8"))["crux"]
+        meta = json.loads((folder / "project.json").read_text(encoding="utf-8"))["agni"]
         app = folder / Path(meta["manifest"]).parent
-        # `crux check` needs prepared (path) dependencies: PKG0007 otherwise.
-        subprocess.run([str(crux), "fetch"], cwd=str(app), env=clean_env(), check=True, capture_output=True)
-        rows.append(legit_row(f"gen {size}", [crux, "check", "--borrow-work-scale", "0"], app, folder,
+        # `agni check` needs prepared (path) dependencies: PKG0007 otherwise.
+        subprocess.run([str(agni), "fetch"], cwd=str(app), env=clean_env(), check=True, capture_output=True)
+        rows.append(legit_row(f"gen {size}", [agni, "check", "--borrow-work-scale", "0"], app, folder,
                               meta["bytes"]))
     return rows
 
@@ -150,7 +147,7 @@ def large_cases(sizes):
     return cases
 
 
-def refusals(cruxc, work, repeat, cases=None):
+def refusals(agni, work, repeat, cases=None):
     rows = []
     cases = borrow_shapes.budget_cases() if cases is None else cases
     for name, (function, text) in cases.items():
@@ -162,7 +159,7 @@ def refusals(cruxc, work, repeat, cases=None):
         for _ in range(max(1, repeat)):
             log = folder / "log"
             shutil.rmtree(log, ignore_errors=True)
-            rc, out, cpu = run([cruxc, "check", source, "--format", "json"], folder, clean_env(log))
+            rc, out, cpu = run([agni, "check", source, "--format", "json"], folder, clean_env(log))
             line = next((l for l in log_lines(log) if l.get("function") == function), {})
             verdict = line.get("code") or ("accept" if rc == 0 else f"exit {rc}")
             units = line.get("units")
@@ -200,7 +197,7 @@ def report(legit, refused, floor, per_byte, ceiling):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--cruxc", required=True, type=Path)
+    ap.add_argument("--agni", required=True, type=Path)
     ap.add_argument("--work", required=True, type=Path, help="scratch directory (C:\\repos\\tmp\\<short>)")
     ap.add_argument("--gen", default="10k,100k", help="gen_project sizes, comma-separated ('' = none)")
     ap.add_argument("--mix", default="100000,1000000", help="lowering_mix byte sizes ('' = none)")
@@ -218,10 +215,10 @@ def main(argv=None):
     gens = [s for s in args.gen.split(",") if s]
     mixes = [int(s) for s in args.mix.split(",") if s]
     large = [int(s) for s in args.large.split(",") if s]
-    legit = legit_corpus(args.cruxc.resolve(), work, gens, mixes)
-    refused = [] if args.no_refusals else refusals(args.cruxc.resolve(), work, args.repeat)
+    legit = legit_corpus(args.agni.resolve(), work, gens, mixes)
+    refused = [] if args.no_refusals else refusals(args.agni.resolve(), work, args.repeat)
     if large:
-        refused += refusals(args.cruxc.resolve(), work, args.repeat, large_cases(large))
+        refused += refusals(args.agni.resolve(), work, args.repeat, large_cases(large))
     print(report(legit, refused, floor, per_byte, compiler_constant("borrow_work_ceiling")))
     if args.json:
         args.json.write_text(json.dumps({"legit": legit, "refusals": refused}, indent=1), encoding="utf-8")

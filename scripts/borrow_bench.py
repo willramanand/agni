@@ -1,7 +1,7 @@
 """Borrow-pass scaling table (history.md#borrow-sparse sp1): probe shape x size (n, 2n, 4n, 8n) -> work units, source
-bytes, units per byte, ratios and CPU time of `cruxc check`.
+bytes, units per byte, ratios and CPU time of `agni check`.
 
-    python -I scripts/borrow_bench.py --cruxc <cruxc> --work <dir> [--tier fast|slow] [--shapes a,b]
+    python -I scripts/borrow_bench.py --agni <agni> --work <dir> [--tier fast|slow] [--shapes a,b]
                                       [--sizes name=n,...] [--repeat R] [--cpu] [--json out.json]
                                       [--lease PATH --lease-owner NAME]
 
@@ -63,7 +63,7 @@ def cpu_seconds(process):
     return usage.ru_utime + usage.ru_stime
 
 
-def measure(cruxc, work, shape, n, repeat=1, want_cpu=False):
+def measure(agni, work, shape, n, repeat=1, want_cpu=False):
     """-> {"n", "bytes", "units", "cpu"} for `shape` at size n (budget lifted)."""
     folder = work / f"{shape}-{n}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -77,7 +77,7 @@ def measure(cruxc, work, shape, n, repeat=1, want_cpu=False):
             import resource
             before = resource.getrusage(resource.RUSAGE_CHILDREN)
             before = before.ru_utime + before.ru_stime
-        with subprocess.Popen([str(cruxc), "check", str(source), "--timings", str(timing), "--format", "json",
+        with subprocess.Popen([str(agni), "check", str(source), "--timings", str(timing), "--format", "json",
                                "--borrow-work-scale", "0"], cwd=str(folder), stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") as process:
             try:
@@ -88,7 +88,7 @@ def measure(cruxc, work, shape, n, repeat=1, want_cpu=False):
                 raise SystemExit(f"{shape} n={n}: timeout after {TIMEOUT_S} s")
             cpu = cpu_seconds(process) - before if want_cpu else None
         if process.returncode != 0:
-            raise SystemExit(f"{shape} n={n}: cruxc exit {process.returncode}\n{stdout[:1500]}{stderr[:500]}")
+            raise SystemExit(f"{shape} n={n}: agni exit {process.returncode}\n{stdout[:1500]}{stderr[:500]}")
         if want_cpu and (best is None or cpu < best):
             best = cpu
     units = json.loads(timing.read_text(encoding="utf-8"))["counters"]["borrow_work"]
@@ -112,7 +112,7 @@ def table(rows):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--cruxc", required=True, type=Path)
+    ap.add_argument("--agni", required=True, type=Path)
     ap.add_argument("--work", required=True, type=Path, help="scratch directory (C:\\repos\\tmp\\<short>)")
     ap.add_argument("--tier", choices=["fast", "slow"], default="fast", help="base sizes (default fast)")
     ap.add_argument("--shapes", help="comma-separated shape names (default all)")
@@ -121,7 +121,7 @@ def main(argv=None):
     ap.add_argument("--cpu", action="store_true", help="measure CPU time (Release build, under --lease)")
     ap.add_argument("--json", type=Path, help="write the rows as JSON")
     ap.add_argument("--lease", type=Path, help="shared host lease file (scripts/host_lease.py)")
-    ap.add_argument("--lease-owner", default=f"crux-{sys.platform}-{platform.node()}-{os.getpid()}")
+    ap.add_argument("--lease-owner", default=f"agni-{sys.platform}-{platform.node()}-{os.getpid()}")
     args = ap.parse_args(argv)
 
     sizes = dict(SIZES[args.tier])
@@ -145,7 +145,7 @@ def main(argv=None):
     rows = {}
     with leased:
         for shape in shapes:
-            rows[shape] = [measure(args.cruxc, args.work, shape, sizes[shape] * m, args.repeat, args.cpu)
+            rows[shape] = [measure(args.agni, args.work, shape, sizes[shape] * m, args.repeat, args.cpu)
                            for m in MULTIPLES]
             print(f"{shape}: units {[r['units'] for r in rows[shape]]}", file=sys.stderr, flush=True)
     print(table(rows))
