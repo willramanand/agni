@@ -35475,11 +35475,10 @@ class Phases {
                         }
                     }
                     const DeprecatedOwnerGuard owner_guard(sig_owner);
-                    const auto binding = f.generics.empty() ? lexical_binders.end()
-                                                            : lexical_binders.find(&f);
-                    const auto* parent = binding == lexical_binders.end()
-                                             ? nullptr
-                                             : binding->second.parent;
+                    const auto binding =
+                        f.generics.empty() ? lexical_binders.end() : lexical_binders.find(&f);
+                    const auto* parent =
+                        binding == lexical_binders.end() ? nullptr : binding->second.parent;
                     if (parent) {
                         // The parser emits parents first. A failed bound has no
                         // usable resolution. Other signature errors do not affect
