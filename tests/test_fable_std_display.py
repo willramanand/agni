@@ -20,7 +20,6 @@ AGNI = unittest_agni()
 
 def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
-    env["AGNI_STDLIB_DIR"] = str(REPO / "stdlib")
     env["AGNI_STD_CACHE"] = "off"
     env.pop("AGNI_DAEMON", None)
     return subprocess.run(
