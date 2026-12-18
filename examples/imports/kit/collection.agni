@@ -4,7 +4,7 @@ module kit::collection;
 /// An array reduced to its element count, so import examples have a library type to name.
 ///
 /// @example run expect-exit=2
-/// ```crux
+/// ```agni
 /// module demo;
 ///
 /// import kit::collection::Array;
