@@ -1,0 +1,48 @@
+module main;
+
+import std::json;
+import std::serial;
+import std::string::StringView;
+
+fn reject(input: StringView, options: &json::Options, kind: json::ErrorKind) {
+    match json::parse_with(input, options) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == kind);
+        },
+    }
+}
+
+fn main() fails json::Error {
+    let defaults = serial::Limits.default();
+    assert(defaults.max_input_bytes == 67108864 && defaults.max_string_bytes == 4194304);
+    assert(defaults.max_depth == 128 && defaults.max_number_bytes == 4096);
+    assert(defaults.max_items == 16777216);
+    var options = json::Options.default();
+    assert(options.limits.max_input_bytes == 1073741824);
+    assert(options.limits.max_string_bytes == 67108864);
+    assert(options.limits.max_depth == defaults.max_depth);
+    assert(options.limits.max_number_bytes == defaults.max_number_bytes);
+    assert(options.limits.max_items == defaults.max_items);
+
+    options.limits.max_input_bytes = 3;
+    discard try json::parse_with("[1]", &options);
+    reject("[1] ", &options, .input_too_large);
+    options.limits.max_input_bytes = 32;
+    options.limits.max_depth = 2;
+    discard try json::parse_with("[[1]]", &options);
+    reject("[[[1]]]", &options, .too_deep);
+    options.limits.max_number_bytes = 3;
+    discard try json::parse_with("-10", &options);
+    reject("-100", &options, .number_too_long);
+    options.limits.max_string_bytes = 2;
+    discard try json::parse_with("\"ab\"", &options);
+    discard try json::parse_with("\"\\u00e9\"", &options);
+    reject("\"\\u00e9x\"", &options, .string_too_long);
+    options.limits.max_items = 2;
+    discard try json::parse_with("[1]", &options);
+    reject("[1,2]", &options, .too_many_items);
+    return ok();
+}

@@ -1,0 +1,35 @@
+module main;
+
+import std::math::big::BigLimits;
+import std::math::big::BigUint;
+
+fn main(): i32 {
+    let d = BigLimits.defaults();
+    assert(d.max_input_bytes == 1048576 && d.max_bits == 1048576);
+    let limits = BigLimits { max_bits: 8, max_input_bytes: 3 };
+    match BigUint.parse_with_limits("255", limits) {
+        ok(n) => {
+            assert(n == BigUint.from_u64(255));
+        },
+        err(_) => {
+            assert(false);
+        },
+    }
+    match BigUint.parse_with_limits("256", limits) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e == .limit_exceeded);
+        },
+    }
+    match BigUint.parse_with_limits("0255", limits) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e == .limit_exceeded);
+        },
+    }
+    return 0;
+}

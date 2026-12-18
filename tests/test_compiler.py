@@ -61043,6 +61043,18 @@ fn main(): i32 {
                 f'{fname}: {diags}',
             )
 
+    def test_std_json_and_big_limit_boundaries(self):
+        for name in ("json_limit", "big_limit"):
+            source = ROOT / "tests" / "fixtures" / (name + ".agni")
+            suffix = ".exe" if os.name == "nt" else ""
+            for tag, flag in (("dbg", "--debug=full"), ("rel", "--release")):
+                with self.subTest(name=name, profile=tag):
+                    exe = RUN / f"{name}_{tag}{suffix}"
+                    r = self.invoke("build", source, flag, "-o", exe, "--format", "json", timeout=180)
+                    self.assertEqual(r.returncode, 0, self.envelope(r))
+                    run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30 * SCALE)
+                    self.assertEqual(run.returncode, 0, (run.stdout, run.stderr[-2000:]))
+
     def test_std_json_duplicate_policy(self):
         source = ROOT / "tests" / "fixtures" / "json_duplicate_policy.agni"
         suffix = ".exe" if os.name == "nt" else ""
