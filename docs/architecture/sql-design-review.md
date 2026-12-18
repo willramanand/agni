@@ -35,7 +35,7 @@ let pool = try sql::Pool.sqlite("app.db", sql::PoolConfig.default()); var c = tr
 
 Reflection: yes - `decode_row<T>` (value.agni:597-671), `insert_sql` (table.agni:786-824), `SelectQuery.to_sql`
 column list (table.agni:306-317), all via `const for` over `meta::fields<T>()`; field-type bound failures are compile
-errors (spec E0806, Crux_Language_Spec.md:1018), so no silent skip. Async: none (no `async` in `sql/`).
+errors (spec E0806, Agni_Language_Spec.md:1018), so no silent skip. Async: none (no `async` in `sql/`).
 
 ## Strengths
 
@@ -137,7 +137,7 @@ cannot decode to number. Fix: `SqlDecode`/`SqlEncode` for `std::time` types (ISO
 `SQL_C_TYPE_TIMESTAMP` on ODBC), a `Decimal` (or text-preserving `SqlDecimal`), UUID, JSON.
 
 M10. **`transaction()` unusable.** Takes `fn(&mut Tx): Result<R, SqlError>` (conn.agni:391) = plain fn pointer ->
-non-capturing closures only (spec Crux_Language_Spec.md:751); untested. Fix: `<F: FnOnce(&mut Tx): R fails
+non-capturing closures only (spec Agni_Language_Spec.md:751); untested. Fix: `<F: FnOnce(&mut Tx): R fails
 SqlError>`; add retry-on-busy variant.
 
 M11. **FULLMUTEX cost with exclusive ownership.** All opens pass `SQLITE_OPEN_FULLMUTEX` (sqlite.agni:132, 172, 180)
@@ -155,7 +155,7 @@ bench vs rusqlite/Go; pay-for-what-you-use only checked for raw `OdbcConn`, not 
 m1. Query API duplicated 4x: `query`/`query_one`/`scalar`/`scalar_opt` on `Connection` (conn.agni:171-313), `Tx`
 (455-544), `Statement` (621-680), `Savepoint` (882-957); `find` twice (conn.agni:187-252 vs table.agni:587-607);
 `SelectQuery.all/one/*_tx` vs `fetch_all/fetch_one` (table.agni:633-747). Fix: interface default methods on
-`SqlExecutor` (spec allows, Crux_Language_Spec.md:1020); drop `_tx` twins.
+`SqlExecutor` (spec allows, Agni_Language_Spec.md:1020); drop `_tx` twins.
 m2. Inconsistent text params: `exec<S: Text>` vs `query(sql: StringView)` (conn.agni:149 vs 171).
 m3. `scalar` returns `multiple_rows` for column count != 1 (conn.agni:283) - wrong kind; add `column_count`.
 m4. `decode_row` returns `missing_column` for hidden fields (value.agni:598-600); table helpers use

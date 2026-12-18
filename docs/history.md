@@ -6,7 +6,7 @@ consolidation. The links point to that revision even when a later document
 uses the same file name. A section number following a reference belongs to
 the historical document.
 
-For current rules see the [language specification](Crux_Language_Spec.md)
+For current rules see the [language specification](Agni_Language_Spec.md)
 and [manual](manual/README.md). For a specific decision use the
 [decision index](ledger.md). To read a record in a full clone, copy the
 path after the revision in its link and run

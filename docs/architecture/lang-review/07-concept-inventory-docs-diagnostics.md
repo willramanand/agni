@@ -428,7 +428,7 @@ Counts (word-bounded, `grep -rwo`): `crux` docs 735 / src 1,699 / compiler 56 / 
 README 19; `Crux` docs 162 / src 228 / tests 297; `agni` docs 112 / src 85 / tests 124 / README 1; `Agni`
 docs 21 / src 5 / stdlib 13 / README **0**; `cairn` docs 20 / tests 28 / README 2. Env vars: all `CRUX_*`
 (`CRUX_INTERNAL_*` 20+ names, `CRUX_PROGRESS`) vs user-facing `AGNI_*` in `--help`. Binaries: `agni`,
-`agnic`, `crux`, `cruxc`, `cruxc0` side by side in `build-release/`. Files: `docs/Crux_Language_Spec.md`,
+`agnic`, `crux`, `cruxc`, `cruxc0` side by side in `build-release/`. Files: `docs/Agni_Language_Spec.md`,
 manual "A tour of Crux", `.crux/` cache, `crux.toml` accepted, C++ `namespace crux`, schema
 `urn:crux:diagnostics:1.0`, diagnostic footer `crux explain`. Repo dir `cairn`.
 

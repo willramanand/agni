@@ -3,7 +3,7 @@
  *
  * The grammar recognizes syntax; it does not decide meaning. It follows the shared
  * compiler parser (src/parser.cpp) and the representative grammar in
- * docs/Crux_Language_Spec.md section 20, and also accepts approved forward syntax
+ * docs/Agni_Language_Spec.md section 20, and also accepts approved forward syntax
  * that the compiler still rejects as unsupported (generic arguments, pointer and array
  * types, array literals, indexing, interfaces, conformances, closures, `extern C`/`export C`,
  * `unsafe`, `tasks`/`await`/`spawn`). Accepting a form here never means the compiler
@@ -340,7 +340,7 @@ module.exports = grammar({
       optional(field('layout', choice(
         'c', seq('reflect', optional('c')), seq('linear', optional('ref')), 'ref',
       ))),
-      // `c union` is a C-interop layout form (docs/Crux_Language_Spec.md section 14).
+      // `c union` is a C-interop layout form (docs/Agni_Language_Spec.md section 14).
       choice('struct', 'union'),
       field('name', $._type_identifier),
       optional(field('type_parameters', $.type_parameters)),

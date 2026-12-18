@@ -2,7 +2,7 @@
 
 Agni calls C and C calls Agni cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `agni.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Agni bindings under `.agni/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
 
-When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Agni also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `agni bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
+When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Agni also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `agni bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Agni_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
 
 ## Mental Model
 

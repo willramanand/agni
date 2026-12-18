@@ -19,7 +19,7 @@ The **API usage** inventory masks strings and comments in 282 stdlib, 517 packag
 
 For API-02, the usage inventory found 2, 14 and 114 `fs::read_file` calls in stdlib, packages and Vortex respectively. The corresponding `fs::read_bytes` counts were zero, zero and two. Review Vortex QA scenarios and the server, plus five Agni test or embedded program occurrences. Check aliases, grouped imports, generics and unknown external use before deprecation. A preview should resolve the callee and edit only the name. Verify path evaluation once, growing and shrinking files, partial read errors, allocator failure, handle cleanup and identical output. Preserve the difference between ordinary, atomic and durable writes. Vortex has 239 `write_atomic` and eight `write_atomic_durable` spellings.
 
-For API-04, the two visible internal driver forwards are a lower bound on compatibility work. Check function values, generic result inference, docs, prepared statement reuse and public fingerprints. Compare prebuilt slices, empty, mixed and populated arguments, left-to-right evaluation, partial cleanup, the schema-retry path, allocator counters and throughput. A new varargs adapter or an additional suffix would add a choice without retiring one. Confirm the [specification](../Crux_Language_Spec.md) restriction on interface requirements. If forwarding or identity changes, keep the existing explicit slice.
+For API-04, the two visible internal driver forwards are a lower bound on compatibility work. Check function values, generic result inference, docs, prepared statement reuse and public fingerprints. Compare prebuilt slices, empty, mixed and populated arguments, left-to-right evaluation, partial cleanup, the schema-retry path, allocator counters and throughput. A new varargs adapter or an additional suffix would add a choice without retiring one. Confirm the [specification](../Agni_Language_Spec.md) restriction on interface requirements. If forwarding or identity changes, keep the existing explicit slice.
 
 ## Small pilots and deliberate differences
 
@@ -371,7 +371,7 @@ Both supported forms used the local v15 compiler and v15a stdlib. They passed fo
 
 ### Evidence threshold for the fifteen items
 
-Use the [specification's feature criteria](../Crux_Language_Spec.md) separately. A common form earns a prototype from local readability and frequency. It earns adoption only after independent semantic, runtime and build evidence. The release gates on the long-form compiler do not certify future syntax.
+Use the [specification's feature criteria](../Agni_Language_Spec.md) separately. A common form earns a prototype from local readability and frequency. It earns adoption only after independent semantic, runtime and build evidence. The release gates on the long-form compiler do not certify future syntax.
 
 | Criterion | Evidence and decision test |
 |---|---|

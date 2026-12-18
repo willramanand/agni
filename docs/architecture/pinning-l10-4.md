@@ -35,7 +35,7 @@ pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mu
 
 - **Call-site effect:** Passing `&mut place` to a `pin` parameter records a **pinning use** of `place`.
 - **Callee-site effect:** Inside the callee body, a `pin` parameter's `&mut` binding starts with the **pin-ref** flow fact when the pointee type is `Fixed` or `maybe-Fixed`. Any `@task::fixed` container such as `Task<O>` is unconditionally `Fixed` regardless of `O`, so `Task<Sleep>` gets full pin enforcement inside `spawn_in` and `poll`.
-- **Receiver capability inheritance (`Operation.poll`):** Per `Crux_Language_Spec.md` receiver capability matching, conformance implementations inherit `pin self` from the interface method whether or not the `impl` spells `pin` explicitly (avoiding churn across ~45 hand-written stdlib leaves while enforcing pin-ref rules inside every implementation body). Mismatched `pin` on non-`pin` interface methods is rejected, and non-`&mut` parameters with `pin` are a parse/check error (`E000x` / `E0211`).
+- **Receiver capability inheritance (`Operation.poll`):** Per `Agni_Language_Spec.md` receiver capability matching, conformance implementations inherit `pin self` from the interface method whether or not the `impl` spells `pin` explicitly (avoiding churn across ~45 hand-written stdlib leaves while enforcing pin-ref rules inside every implementation body). Mismatched `pin` on non-`pin` interface methods is rejected, and non-`&mut` parameters with `pin` are a parse/check error (`E000x` / `E0211`).
 - **Format & snapshot serialization:** Formatter emits `pin` before parameter name; AST/module snapshots (`src/ast_codec.cpp:55,120`) pack `TypeTraits::fixed` and `Parameter::pinning`.
 
 ### 2.2 Structural `fixed` (`TypeTraits::fixed`)

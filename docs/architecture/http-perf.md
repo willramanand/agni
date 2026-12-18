@@ -136,7 +136,7 @@ read buf (8 KiB initial, kept) ≈ 9-12 KiB.
   borrows across await limited (E0209) (`docs/manual/26-async.md:51-217`).
 - Executors: `OsReactor.block_on` (one op, one thread, ≤ 63 handles on Windows) and `LocalExecutor`
   (single thread, fixed table, no alloc) (`task/reactor.agni`, `task/local.agni:1-60`). No multi-thread
-  executor, no work stealing, no spawn / task scopes (spec §12 staged, `docs/Crux_Language_Spec.md:771-808`).
+  executor, no work stealing, no spawn / task scopes (spec §12 staged, `docs/Agni_Language_Spec.md:771-808`).
 - Leaves: `TcpReadable`, `TcpListenerReadable`, `udp::Readable`, `quic::NextEvent`, `timer::sleep`
   (`net/tcp.agni:1274-1354,2052-2140`; `net/udp.agni:1527-1717`; `net/quic/endpoint.agni:260-366`; `task/timer.agni`).
   No writable leaf, no async read/write ops.

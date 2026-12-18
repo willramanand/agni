@@ -8,7 +8,7 @@
 The `agni` executable checks types, ownership, borrowing and error handling. It also builds native programs,
 manages packages, formats source and runs the language server.
 
-The [language specification](docs/Crux_Language_Spec.md) is the normative authority. For day-to-day learning and API lookup, see the [Programmer's Manual](docs/manual/README.md), [Agent Guide](docs/agents/crux-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
+The [language specification](docs/Agni_Language_Spec.md) is the normative authority. For day-to-day learning and API lookup, see the [Programmer's Manual](docs/manual/README.md), [Agent Guide](docs/agents/agni-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
 
 ## Get started
 
@@ -42,7 +42,7 @@ Use [`agni fmt --check`](docs/manual/02-toolchain.md#agni-fmt) to check formatti
 
 ## Feature support
 
-Run `agni capabilities --format json` to inspect the [capability report](docs/architecture/feature-inventory.md) for IDs in [features.toml](features.toml) and the [implementation status appendix](docs/Crux_Language_Spec.md#implementation-status).
+Run `agni capabilities --format json` to inspect the [capability report](docs/architecture/feature-inventory.md) for IDs in [features.toml](features.toml) and the [implementation status appendix](docs/Agni_Language_Spec.md#implementation-status).
 
 <!-- BEGIN generated feature inventory -->
 | Scope | Stable | Limited | Experimental | Unsupported | Planned | Removed |

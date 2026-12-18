@@ -7,7 +7,7 @@ standard output, `buf.try_write($"..")` into a `std::fmt::Buffer` over caller st
 appends into an existing `std::string::String`, and `String.format($"..")` allocates and returns a new
 `String`. For `io::println` and `Buffer`, nothing is allocated and no intermediate string is built: the
 compiler lowers each literal piece and each hole to one call on the target, left to right (spec:
-`docs/Crux_Language_Spec.md`).
+`docs/Agni_Language_Spec.md`).
 
 ## Mental Model
 

@@ -20,7 +20,7 @@ actual gap that would affect any user, or something users of a language / std / 
 
 ## Complexity Review Gate (`AS-21`, Spec §1 F1–F8)
 
-Before landing any new language feature, type-system rule, or core stdlib abstraction, verify the 6-point F1–F8 gate in `docs/Crux_Language_Spec.md` (§1):
+Before landing any new language feature, type-system rule, or core stdlib abstraction, verify the 6-point F1–F8 gate in `docs/Agni_Language_Spec.md` (§1):
 1. **Demand (`F8`):** Real consumer counts, failing scenario fixture, or soundness requirement.
 2. **Simpler alternatives (`F1`–`F2`):** Keep current rule, compose existing rules, or library API rejected with reason.
 3. **Rule interactions (`F3`):** Local reasoning, ownership/borrowing/async safety, and Inference-Publication Rule preserved.

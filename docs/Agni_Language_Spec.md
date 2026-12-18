@@ -1,10 +1,10 @@
-# Agni (Crux) Language Specification v0
+# Agni Language Specification v0
 
-Design draft 0.1 — 16 November 2026 *(renamed from Crux to Agni; historical prose may still say `Crux` / `cruxc` / `crux`, which correspond to `Agni` / `agnic` / `agni` and `agni.toml` / `agni.lock`)*
+Design draft 0.1 — 16 November 2026. The language was originally named Crux. The [toolchain manual](manual/02-toolchain.md) describes the current `agni` command.
 
-Crux is a general-purpose native language intended for systems, graphics, games, native applications, and everyday tools. Its priorities are readable syntax, memory and data-race safety in safe code, predictable runtime costs, fast incremental compilation, first-class cross-platform development, and bidirectional C interoperability.
+Agni is a general-purpose native language intended for systems, graphics, games, native applications, and everyday tools. Its priorities are readable syntax, memory and data-race safety in safe code, predictable runtime costs, fast incremental compilation, first-class cross-platform development, and bidirectional C interoperability.
 
-**Optimized Crux programs are intended to match or surpass equivalent optimized C, C++, and Rust implementations across representative systems, graphics, game, and native-application workloads. Native runtime performance is a primary language, compiler, and standard-library design requirement.** This is a measured engineering target, not a universal performance claim. Material gaps require investigation and a concrete unresolved cause. Fast, predictable development edit–build–run cycles are an independent first-class requirement; release optimization must not weaken safety or floating-point semantics.
+**Optimized Agni programs are intended to match or surpass equivalent optimized C, C++, and Rust implementations across representative systems, graphics, game, and native-application workloads. Native runtime performance is a primary language, compiler, and standard-library design requirement.** This is a measured engineering target, not a universal performance claim. Material gaps require investigation and a concrete unresolved cause. Fast, predictable development edit–build–run cycles are an independent first-class requirement; release optimization must not weaken safety or floating-point semantics.
 
 This is an implementation-oriented design specification, not a claim that a compiler or safety proof already exists. The synchronous core is the first implementation contract. Sections marked **later milestone** preserve agreed design requirements but must not be reported as implemented until their acceptance tests pass. A narrow supported subset must be advertised honestly.
 
@@ -22,11 +22,11 @@ The words MUST, MUST NOT, SHOULD, and MAY express requirements on a conforming i
 8. Platform support includes compiler hosts, runtime/library support, linking, and executable tests, not merely object-code generation.
 9. A readable implementation with an explicit limitation is preferable to a complex feature presented as complete.
 10. The native-runtime and compilation-performance requirements above are acceptance requirements. Neither permits hidden costs, unproved optimizer attributes, removed safety checks, altered arithmetic, or a substantially slower implementation accepted without investigation.
-11. Feature filter (user 2026-11-21). Crux is a low-level language: simple, safe, modern. A new language feature MUST pass every test, else it is redesigned or becomes a library: (a) no hidden allocation - allocation and allocator choice are visible at the call; (b) works freestanding - no required runtime, scheduler, GC or OS; optional runtime pieces are libraries a program opts into; (c) lowers to code a C programmer could write by hand; (d) cost is visible at the use site; (e) what you see runs - no evaluation silently skipped or reordered; laziness only where the construct's name says so; (f) one obvious way; (g) worth its parser / checker / tooling complexity. High-level capability is welcome when it passes: async (section 12) = compiler-generated state machines with library executors, nothing linked by synchronous or freestanding programs; reflection (section 13) = compile-time queries, no runtime metadata unless a program asks for it.
+11. Feature filter (user 2026-11-21). Agni is a low-level language: simple, safe, modern. A new language feature MUST pass every test, else it is redesigned or becomes a library: (a) no hidden allocation - allocation and allocator choice are visible at the call; (b) works freestanding - no required runtime, scheduler, GC or OS; optional runtime pieces are libraries a program opts into; (c) lowers to code a C programmer could write by hand; (d) cost is visible at the use site; (e) what you see runs - no evaluation silently skipped or reordered; laziness only where the construct's name says so; (f) one obvious way; (g) worth its parser / checker / tooling complexity. High-level capability is welcome when it passes: async (section 12) = compiler-generated state machines with library executors, nothing linked by synchronous or freestanding programs; reflection (section 13) = compile-time queries, no runtime metadata unless a program asks for it.
 
 ### Complexity and Inference Principle
 
-A Agni program states ownership, external contracts, and actions with observable
+An Agni program states ownership, external contracts, and actions with observable
 runtime costs—including heap allocation, synchronization, suspension, and
 failure—explicitly at declarations and call sites. The compiler MAY infer facts
 that follow predictably and safely from local code or declared contracts,
@@ -133,12 +133,12 @@ Dependency aliases and internal source plan package IDs cannot equal `std`.
 A package may have the display name `std`, but its test programs receive no
 implicit import alias for that name.
 
-Module paths and qualification use `::`: `module vortex::assets;`, `import std::io as console;`, `console::print(...)` and `std::io::print(...)`. A fully qualified path requires an available declared import and grants no extra visibility or package fetching. The last path component is the default import alias. `.` remains member access: `texture.width`, `texture.resize(...)`, `Texture.create(...)` and `graphics::Texture.create(...)`. Receiver-qualified definitions retain `pub fn Texture.resize(self: &mut Texture, ...)` inside their defining module. Old dotted module declarations/imports/access require explicit migration; `Type::create` is not type-member syntax. Any temporary compatibility acceptance must be explicitly documented; do not leave two undocumented source dialects enabled indefinitely. Sharing a module-path prefix does not share private access. Crux visibility is independent of `export C` and foreign symbol names.
+Module paths and qualification use `::`: `module vortex::assets;`, `import std::io as console;`, `console::print(...)` and `std::io::print(...)`. A fully qualified path requires an available declared import and grants no extra visibility or package fetching. The last path component is the default import alias. `.` remains member access: `texture.width`, `texture.resize(...)`, `Texture.create(...)` and `graphics::Texture.create(...)`. Receiver-qualified definitions retain `pub fn Texture.resize(self: &mut Texture, ...)` inside their defining module. Old dotted module declarations/imports/access require explicit migration; `Type::create` is not type-member syntax. Any temporary compatibility acceptance must be explicitly documented; do not leave two undocumented source dialects enabled indefinitely. Sharing a module-path prefix does not share private access. Agni visibility is independent of `export C` and foreign symbol names.
 
-An explicit symbol import introduces that public declaration's short name: `import std::collection::ArrayList;` permits `ArrayList<u8>`, and `import graphics::Array as GraphicsArray;` introduces `GraphicsArray` with the original declaration's identity. A module import such as `import std::collection;` introduces `collection` and retains qualified use (`collection::ArrayList<u8>`). Fully qualified paths remain available under the same dependency/import and visibility rules. Imports resolve to specific modules or declarations; importing a module never searches its members for a uniquely matching unqualified name. Distinct imports introducing the same name in one scope are errors even when unused, as are conflicting declarations in that scope. Use aliases or qualification to resolve collisions; never silently select an import. Existing nested lexical shadowing rules remain in force. Importing a symbol does not re-export it or bypass `pub`, and import resolution never fetches dependencies; only `pub import` re-exports. `pub import path::Item;` (optionally `as Alias`) re-exports a `pub` item: importers of the facade module may name it by symbol import (`import facade::Item;`) or qualification (`facade::Item`), and it keeps the defining declaration's identity (alias rule above), never a copy; re-exports chain through further facades. Re-exporting a private item is `E0111`; naming through a facade an item it imported without `pub` is `E0110`; `pub import` of a whole module is not implemented (`E0901`). Collisions follow the import rules above, and an import cycle through re-exports is still an error. Dependency tracking (build-cache keys) follows each symbol import to its defining module. Grouped imports (D1104): `[pub] import a::{X, b::Y as Z, c::{D, E}};` lists several imports under one path prefix; each leaf is exactly the flat import of its full path (`import a::X; import a::b::Y as Z; import a::c::D; import a::c::E;`, module or item, `as` per leaf), groups nest, a trailing comma is allowed, and `pub` and `@target` annotations apply to every leaf. It is a parse-time desugar: resolution, collisions (a name listed twice is `E0101`), visibility and re-export rules are the flat ones. An empty group and a glob (`a::*`) are `E0003`; a group takes no `as` and no further `::` after its `}`. Unused imports (D1105): an `import` (not `pub import`) whose name the module never uses draws lint warning W0922 (`cruxc check --lint`, the editor; builds never run it). A name counts as used when it appears as a word after the module's imports, comments, strings and inactive `@target` blocks included (so other targets' code keeps its imports), and not right after a `.`; an import that a method resolves through (a `T impl I;` statement found by D569) and a module import of a module with `export` functions are used. Warnings never change the exit code.
+An explicit symbol import introduces that public declaration's short name: `import std::collection::ArrayList;` permits `ArrayList<u8>`, and `import graphics::Array as GraphicsArray;` introduces `GraphicsArray` with the original declaration's identity. A module import such as `import std::collection;` introduces `collection` and retains qualified use (`collection::ArrayList<u8>`). Fully qualified paths remain available under the same dependency/import and visibility rules. Imports resolve to specific modules or declarations; importing a module never searches its members for a uniquely matching unqualified name. Distinct imports introducing the same name in one scope are errors even when unused, as are conflicting declarations in that scope. Use aliases or qualification to resolve collisions; never silently select an import. Existing nested lexical shadowing rules remain in force. Importing a symbol does not re-export it or bypass `pub`, and import resolution never fetches dependencies; only `pub import` re-exports. `pub import path::Item;` (optionally `as Alias`) re-exports a `pub` item: importers of the facade module may name it by symbol import (`import facade::Item;`) or qualification (`facade::Item`), and it keeps the defining declaration's identity (alias rule above), never a copy; re-exports chain through further facades. Re-exporting a private item is `E0111`; naming through a facade an item it imported without `pub` is `E0110`; `pub import` of a whole module is not implemented (`E0901`). Collisions follow the import rules above, and an import cycle through re-exports is still an error. Dependency tracking (build-cache keys) follows each symbol import to its defining module. Grouped imports (D1104): `[pub] import a::{X, b::Y as Z, c::{D, E}};` lists several imports under one path prefix; each leaf is exactly the flat import of its full path (`import a::X; import a::b::Y as Z; import a::c::D; import a::c::E;`, module or item, `as` per leaf), groups nest, a trailing comma is allowed, and `pub` and `@target` annotations apply to every leaf. It is a parse-time desugar: resolution, collisions (a name listed twice is `E0101`), visibility and re-export rules are the flat ones. An empty group and a glob (`a::*`) are `E0003`; a group takes no `as` and no further `::` after its `}`. Unused imports (D1105): an `import` (not `pub import`) whose name the module never uses draws lint warning W0922 (`agni check FILE.agni --lint`, the editor; builds never run it). A name counts as used when it appears as a word after the module's imports, comments, strings and inactive `@target` blocks included (so other targets' code keeps its imports), and not right after a `.`; an import that a method resolves through (a `T impl I;` statement found by D569) and a module import of a module with `export` functions are used. Warnings never change the exit code.
 
 
-```c
+```agni
 module example::combat;
 
 import std::math;
@@ -184,7 +184,7 @@ For hosted synchronous executables, v0 accepts exactly one entry function, `fn m
 
 ### Contextual initialization
 
-```c
+```agni
 var player: Player = { health: 100, stamina: 80 };
 var another = Player { health: 100, stamina: 80 };
 ```
@@ -193,7 +193,7 @@ An unnamed `{ field: value }` initializer requires a unique expected nominal typ
 
 ### Methods and factories
 
-```c
+```agni
 fn Player.create(): Player {
     return { health: 100, stamina: 80 };
 }
@@ -211,7 +211,7 @@ fn Player.is_alive(self: &Player): bool {
 
 ### Benchmarks and caller locations
 
-A module-level `bench "name" (b: &mut std::test::Bencher) { ... }` declares a micro-benchmark built by `--bench` (`crux bench`) and smoke-run once (`N = 1`) under `--test`.
+A module-level `bench "name" (b: &mut std::test::Bencher) { ... }` declares a micro-benchmark built by `--bench` (`agni bench`) and smoke-run once (`N = 1`) under `--test`.
 
 A function, method, interface method, or closure signature may declare a single trailing parameter of type `std::source::Caller`. When a call omits that final argument, the compiler synthesizes a static call-site record (`file`, enclosing `function`, 1-based `line`, `column`) in the caller's CGU (`std::source::here()` uses this directly); passing a `Caller` value explicitly forwards it. `Caller` is refused in `extern` / `export` C ABI signatures and anywhere before the final parameter (`E0881`).
 
@@ -248,7 +248,7 @@ Arithmetic rules:
 - Integer `+`, `-`, `*`, division, remainder, and negation trap on an unrepresentable result, zero divisor, or the signed minimum divided by `-1` case. Constant violations are compile errors.
 - Wrapping arithmetic is spelled only with the wrapping operators below (D-C218: no second, library spelling); saturating and checked operations are library operations. Signed overflow is never silently undefined in safe code.
 - Wrapping operators `+%`, `-%`, `*%` (binary) and `-%x` (unary) compute the two's-complement result modulo 2^width and never trap. Their precedence equals `+`, `-`, `*` and unary `-`. Compound forms `+%=`, `-%=`, `*%=` exist. They apply to built-in integer types only and are not overloadable.
-- `i128`/`u128` (user 2026-11-18) follow every rule here (checked arithmetic, wrapping operators, shifts, casts, literals up to their range). Alignment and C ABI match the target's `__int128` (16-byte aligned on x86-64 and AArch64). Operations the target lacks natively (128-bit divide, remainder, overflow multiply, float conversion) call compiler-runtime helpers that every Crux toolchain ships; no program needs extra link flags.
+- `i128`/`u128` (user 2026-11-18) follow every rule here (checked arithmetic, wrapping operators, shifts, casts, literals up to their range). Alignment and C ABI match the target's `__int128` (16-byte aligned on x86-64 and AArch64). Operations the target lacks natively (128-bit divide, remainder, overflow multiply, float conversion) call compiler-runtime helpers that every Agni toolchain ships; no program needs extra link flags.
 - Shift counts must be non-negative and less than bit width. Left shifts are fixed-width bit operations discarding outgoing bits; signed right shift is arithmetic. These are not unchecked multiply/divide substitutes.
 - Lossless integer widening is implicit: same signedness to a wider type, or unsigned to a wider signed type (`u8` -> `i16`, `u32` -> `i64`; D935). Narrowing, signed-to-unsigned and same-width signedness changes, and integer/float conversions require `as` with checked runtime semantics. A failed checked cast traps; fallible conversion functions are also available. Float-to-integer conversion rejects non-finite and out-of-range values.
 - Float-to-integer `as`: the value is truncated toward zero first, then range-checked against the target type. `-0.5 as u8 == 0`, `255.5 as u8 == 255`; `256.0`, `-1.0`, NaN and infinities trap.
@@ -271,7 +271,7 @@ Transferring an existing noncopyable value requires `move` except in return posi
 
 `upload` takes an owning value; `inspect` and `resize` borrow it. The transfer remains visible at the call site. The compiler does not silently turn `upload(image)` into a move or a clone.
 
-```c
+```agni
 fn inspect(image: &Image);
 fn resize(image: &mut Image);
 fn upload(image: Image);
@@ -358,7 +358,7 @@ Rules:
    - They are generated from vendor data, and each is tagged with its feature.
    - Vendor vector types (`M128`, `M128i`, `M256`, ...) are `distinct` over `Simd` and convert with `bitcast`.
    - Pointer-taking intrinsics are unsafe.
-   - They lower straight to LLVM intrinsics with no Crux bodies. Conformance = differential tests against clang's
+   - They lower straight to LLVM intrinsics with no Agni bodies. Conformance = differential tests against clang's
      headers. [T12, T9]
 10. Operator interfaces (additions to the section 11 Operators table): `&` `|` `^` -> `BitAnd`, `BitOr`, `BitXor`; `<<` `>>` ->
     `Shl<Rhs = Self>`, `Shr<Rhs = Self>`; unary `~` -> `BitNot`. All have an associated `Output` and follow the
@@ -374,7 +374,7 @@ Rules:
     (as Rust's `clamp`; E0501 when both bounds are constant); `powi(n: i32)` is `powf(n as T)`. A program that calls none of them links no math code.
     `std::math` holds the f64 constants (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, ...). [T8, T13]
 
-```c
+```agni
 import std::arch;
 
 @codegen::target_feature("avx2", "fma")
@@ -397,7 +397,7 @@ library decides), `f128`, x87 `long double`.
 
 ## 6. Ownership and borrowing
 
-```c
+```agni
 struct Counter {
     value: u32;
 }
@@ -430,7 +430,7 @@ For overlapping memory, any number of read-only loans or one exclusive loan may 
 - Within the same package (`L-OWN.8`), the compiler infers each such method's minimal receiver view as a monotone fixpoint across same-package `self` calls (published via a package-internal summary excluded from the external interface fingerprint, see [Inference-Publication Rule](#inference-publication-rule)) and narrows same-package calls to borrow only those field paths (`mut` or shared). Calling `world.emit(event)` while another field of `world` (`&mut world.bodies[i]`) is borrowed compiles without workarounds when `World.emit` only touches `self.events`.
 - `pub fn` methods may publish an explicit field-scoped contract directly on `self`: `pub fn World.step(self: &mut World.{events, &velocities})` or `pub fn World.noop(self: &World.{})`. Inside `&mut T.{...}`, bare `f` / `mut f` permits exclusive access and `&f` permits shared access; `&T.{mut f}` is `E0201`. Nested paths (`a.b`) are permitted on value structs.
 - Every written `.{...}` method body is verified against its declared receiver view (`E0201` on whole-`self` use or access to an unlisted/shared-only field); `ref struct`, `extern`, destructor, `async`, closure, and interface-requirement signatures reject `.{...}` (`E0102` / `E0201`).
-- Cross-package callers rely solely on the published `.{...}` contract (defaulting to whole `self` when omitted). `agnic check --lint` and the editor warn (`W0929`) when a `pub fn` method's written `.{...}` view is strictly wider than its body needs, unless suppressed by an intentionality comment.
+- Cross-package callers rely solely on the published `.{...}` contract (defaulting to whole `self` when omitted). `agni check FILE.agni --lint` and the editor warn (`W0929`) when a `pub fn` method's written `.{...}` view is strictly wider than its body needs, unless suppressed by an intentionality comment.
 
 Function bodies are checked using signatures, input-origin information and local control flow; callers use the published dependency contract. Loans normally end at their last transitively dependent use, including values that retain references, closures, and deferred calls. Any conservative analysis limitation must be advertised with an unsupported/conservative-analysis diagnostic (`E0902`) rather than silently weakening safety.
 
@@ -449,7 +449,7 @@ Function bodies are checked using signatures, input-origin information and local
 
 ### Borrowed structs (`ref struct`)
 
-```c
+```agni
 ref struct Tokens {
     text: StringView;
     pos: usize;
@@ -490,11 +490,11 @@ Later `Shared<T>` uses explicit reference counting. Cloning the owner is explici
 
 `if`, `else`, `while`, C-style `for`, range `for`, `break`, `continue`, and `return` behave conventionally. Conditions require `bool`. Range `for` is library iteration with a fixed language protocol, not arbitrary syntax expansion.
 
-Range `for` (L1, D627-D631): `for (x in a..b) { }` counts `a` up to, not including, `b`; `a..=b` includes `b`. Both bounds have one integer type (a literal bound takes the other bound's type), are evaluated once before the loop, and `x` is an immutable copy of the counter. As the value of a binding, an assignment or a `return`, `a..b` is a `std::ops::Range<T>` and `a..=b` a `std::ops::RangeInclusive<T>` (two public fields `start`, `end`; copyable; no import needed, D628); `for (x in r)` over one counts a copy of `r` exactly like `for (x in r.start..r.end)` and needs an integer `T` (else E0102, D-C268); `for (x in &r)` or a `&Range<T>` value counts a copy the same way. `for (x in xs) { }` over an array `T[N]` or a shared view `Slice<T>` binds `x: &T` to each element in order; the loop holds a shared loan on `xs` for its whole extent, so mutating elements or `xs` in the body is rejected (`E0104` / `E0202`). `for (x in px)` over an exclusive view (`SliceMut<T>`, `&mut T[N]`, or `xs.as_mut_slice()`, L-DX.7) binds `x: &mut T` directly under an exclusive loan (`for (x in &mut xs)` works identically). A container with `as_slice()` / `as_mut_slice()` (`ArrayList<T>`) iterates its view the same way (D-C265). Any other iterable implements `std::iter::Iterator` (`next(self: &mut Self): Self.Item?`, with generic default combinators such as `map`, `filter`, `fold`, `any`, `all`, `find`, and `position`) or has `iter()` / `iter_mut()` returning one: the loop is `while let x = it.next() { }` over the iterable, which `for (x in it)` takes by value (a copyable iterator is copied; a non-copyable one needs `for (x in move it)`, else E0205) and `for (x in &mut it)` borrows. `xs.enumerate()` (L1 slice 6, D627) yields `(usize, Item)` pairs (`for ((i, x) in xs.enumerate())`, `&mut` elements with `(&mut xs).enumerate()`, and a zero-overhead counter loop over arrays / slices / containers with `as_slice()` / `as_mut_slice()`). Any binding destructuring pattern (`(a, b)`, `{ x, y: z }`, nested, `_`, `..`) works in the `for` head (`for ((k, v) in pairs)`). Anything else is E0102. There is no index form (`for (i, x in xs)` is E0003, D-C203). Labels, `break` and `continue` work as on C-style `for`. `while let PATTERN = value { }` (D-C221) re-tests `value` before each iteration and takes the same name or pattern forms as `if let` (including tuple and struct patterns), without `else`. A C-style `for` that only counts (`var i = a; i < b` or `i <= b`; `i += 1`; the body assigns neither `i` nor `b`'s root local; the range form would keep `i`'s type) draws lint warning W0920 (`cruxc check --lint`, the editor) suggesting `for (i in a..b)` (D-C219, D-C266); warnings never change the exit code.
+Range `for` (L1, D627-D631): `for (x in a..b) { }` counts `a` up to, not including, `b`; `a..=b` includes `b`. Both bounds have one integer type (a literal bound takes the other bound's type), are evaluated once before the loop, and `x` is an immutable copy of the counter. As the value of a binding, an assignment or a `return`, `a..b` is a `std::ops::Range<T>` and `a..=b` a `std::ops::RangeInclusive<T>` (two public fields `start`, `end`; copyable; no import needed, D628); `for (x in r)` over one counts a copy of `r` exactly like `for (x in r.start..r.end)` and needs an integer `T` (else E0102, D-C268); `for (x in &r)` or a `&Range<T>` value counts a copy the same way. `for (x in xs) { }` over an array `T[N]` or a shared view `Slice<T>` binds `x: &T` to each element in order; the loop holds a shared loan on `xs` for its whole extent, so mutating elements or `xs` in the body is rejected (`E0104` / `E0202`). `for (x in px)` over an exclusive view (`SliceMut<T>`, `&mut T[N]`, or `xs.as_mut_slice()`, L-DX.7) binds `x: &mut T` directly under an exclusive loan (`for (x in &mut xs)` works identically). A container with `as_slice()` / `as_mut_slice()` (`ArrayList<T>`) iterates its view the same way (D-C265). Any other iterable implements `std::iter::Iterator` (`next(self: &mut Self): Self.Item?`, with generic default combinators such as `map`, `filter`, `fold`, `any`, `all`, `find`, and `position`) or has `iter()` / `iter_mut()` returning one: the loop is `while let x = it.next() { }` over the iterable, which `for (x in it)` takes by value (a copyable iterator is copied; a non-copyable one needs `for (x in move it)`, else E0205) and `for (x in &mut it)` borrows. `xs.enumerate()` (L1 slice 6, D627) yields `(usize, Item)` pairs (`for ((i, x) in xs.enumerate())`, `&mut` elements with `(&mut xs).enumerate()`, and a zero-overhead counter loop over arrays / slices / containers with `as_slice()` / `as_mut_slice()`). Any binding destructuring pattern (`(a, b)`, `{ x, y: z }`, nested, `_`, `..`) works in the `for` head (`for ((k, v) in pairs)`). Anything else is E0102. There is no index form (`for (i, x in xs)` is E0003, D-C203). Labels, `break` and `continue` work as on C-style `for`. `while let PATTERN = value { }` (D-C221) re-tests `value` before each iteration and takes the same name or pattern forms as `if let` (including tuple and struct patterns), without `else`. A C-style `for` that only counts (`var i = a; i < b` or `i <= b`; `i += 1`; the body assigns neither `i` nor `b`'s root local; the range form would keep `i`'s type) draws lint warning W0920 (`agni check FILE.agni --lint`, the editor) suggesting `for (i in a..b)` (D-C219, D-C266); warnings never change the exit code.
 
 Slicing (D632): `xs[a..b]`, `xs[a..=b]`, `xs[..b]`, `xs[a..]` and `xs[..]` on an array or view are a view of the source (`Slice<T>`, or `SliceMut<T>` when the expected type asks for one or written `&mut xs[a..b]`; `&xs[a..b]` is the same shared view). Out-of-range or reversed bounds panic `P0006`; constant ones on a fixed array are E0501. Arrays and views have no `slice` method (D-C205). On a `StringView` the same forms give a `StringView` of those bytes (D-C267): both ends must fall on a scalar boundary, else `P0006`; text views are read-only (`&mut s[a..b]` is E0104).
 
-```c
+```agni
 let nickname: StringView? = null;
 let display_name = nickname ?? "Unknown";
 
@@ -505,7 +505,7 @@ if let name = nickname {
 
 `T?` is a real optional, not a hidden null bit pattern for every possible `T`. All ordinary types exclude `null`. Copying an optional requires copyable payloads; taking an owned payload consumes the optional using an explicit `move` scrutinee. Value scrutinees bind payloads by value under these rules. Borrowed matching requires an explicit borrowed scrutinee: named payloads in `match &event` bind `&T`, and payloads in `match &mut event` bind `&mut T`. Scalar reads use `*value`; matching does not implicitly copy borrowed payloads. Variant loans prevent conflicting mutation or replacement while a payload reference remains live.
 
-```c
+```agni
 enum GameEvent {
     quit,
     resize { width: u32, height: u32 },
@@ -527,7 +527,7 @@ fn handle_event(event: GameEvent) {
 
 A fieldless native enum may specify an exact fixed-width integer backing representation (`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`) after `:` and assign explicit constant discriminants to variants:
 
-```c
+```agni
 pub enum MsgId: u16 impl hash::Hash, Copy {
     client_hello = 1,
     server_hello = 2,
@@ -560,7 +560,7 @@ No unchecked optional-unwrapping punctuation is introduced. A checked library un
 
 ## 8. Errors and panics
 
-```c
+```agni
 enum LoadError {
     not_found,
     io wraps IoError,
@@ -579,7 +579,7 @@ fn load_profile(path: StringView): Profile fails LoadError {
 - `ok(value)` and `err(error)` are contextual result constructors. Their payloads inherit return position as defined in section 5. Elsewhere, transferring an existing noncopyable input requires `move`.
 - `try expression` evaluates once. On success it yields the payload; on failure it returns that error result from the current function and runs ordinary scope cleanup.
 - The enclosing function must declare the same error type or an error enum with a wrapping variant for it. For other conversions, use `match` to handle the source result and construct the destination error explicitly.
-- Wrapping variants (user 2026-11-18): inside an error enum, `name wraps E` declares a variant with one field `cause: E` (`match` binds it as `.io { cause }`). When `try`, `return` or an `=>` body meets a `Result<_, E>` expression (any expression of that type, not only a direct call: D-C211) in a function that `fails Outer`, and `Outer` declares exactly one variant wrapping `E`, the error is wrapped into that variant; the source error is kept intact. A generic error enum may declare `inner wraps E` with `E` one of its type parameters only when that is its sole `wraps` variant; this is checked at the enum declaration, so no substitution can make two variants wrap the same type (D-C210). One step only: wrapping never chains (`A wraps B`, `B wraps C` does not let a `fails A` function `try` a `C`), no implicit conversion graph is searched, and nothing user-written runs. Two variants wrapping the same `E` in one enum is a compile error. `E` is matched by exact nominal type (after generic substitution); optionals, references and `Result` itself cannot be wrapped. Explicit `err(...)` construction never wraps implicitly. Tooling (`crux doc`, LSP hover) lists wrapped types under the enum and `@fails`.
+- Wrapping variants (user 2026-11-18): inside an error enum, `name wraps E` declares a variant with one field `cause: E` (`match` binds it as `.io { cause }`). When `try`, `return` or an `=>` body meets a `Result<_, E>` expression (any expression of that type, not only a direct call: D-C211) in a function that `fails Outer`, and `Outer` declares exactly one variant wrapping `E`, the error is wrapped into that variant; the source error is kept intact. A generic error enum may declare `inner wraps E` with `E` one of its type parameters only when that is its sole `wraps` variant; this is checked at the enum declaration, so no substitution can make two variants wrap the same type (D-C210). One step only: wrapping never chains (`A wraps B`, `B wraps C` does not let a `fails A` function `try` a `C`), no implicit conversion graph is searched, and nothing user-written runs. Two variants wrapping the same `E` in one enum is a compile error. `E` is matched by exact nominal type (after generic substitution); optionals, references and `Result` itself cannot be wrapped. Explicit `err(...)` construction never wraps implicitly. Tooling (`agni doc`, LSP hover) lists wrapped types under the enum and `@fails`.
 - `return other_fallible_call();` directly returns a compatible result without an extra `try`.
 - Results MUST be handled, propagated, returned, or explicitly discarded with `discard expression;`. Accidental unused results are errors. Explicit discard is linted in strict profiles, not universally forbidden.
 - `match` handles errors locally. There is no catch stack, implicit exception propagation, or hidden cross-function unwinding.
@@ -601,7 +601,7 @@ A field may declare a default: `struct Config { retries: u32 = 3; }`. The defaul
 
 Compiler-recognized destructor syntax:
 
-```c
+```agni
 struct File { handle: i32; }
 
 drop fn File(self: &mut File) {
@@ -618,7 +618,7 @@ drop fn File(self: &mut File) {
 - Destructuring (R4-4, L2.2): `let T { a, b: x, .. } = move v;` or untyped `let { a, b: x, .. } = move v;` (or `var`, and recursive tuple/struct subpatterns such as `let { a: (u, v), b: { c, .. } } = move w;` or borrowing `&T`) moves each listed field into a new binding (`b: x` renames) and ends `v` as a whole: a linear root's obligation is consumed and the struct's destructor never runs. Tuple and struct patterns also match inside `match`, `if let`, and `while let` arms. Fields hidden by `..` drop at the end of the statement, in reverse declaration order (D-C323); without `..` every field must be listed (`E0102`, as are unknown, repeated and wrong-type patterns). `..` cannot hide a linear field (`E0208`) or one holding a result (`E0301`). A linear struct is destructured only in its defining module (`E0208`, the hint names its consumers), and so is a struct with a destructor (`E0206`), since destructuring skips the destructor; any other struct may be destructured wherever its fields are visible (a listed private field is `E0111`; `..` may hide one). A noncopyable value needs `move` as for any binding (`E0205`); `v` is moved afterwards (`E0201`).
 - Destructors are not guaranteed after abort, process kill, or power loss. Deterministic cleanup is not a promise that destructor bodies never block.
 
-```c
+```agni
 hide_cursor();
 defer restore_cursor();
 try run_interaction();
@@ -634,7 +634,7 @@ There is no error-only `defer` (SA.8): cleanup on an error exit comes from owner
 
 ### Linear types (must finish)
 
-```c
+```agni
 linear struct BufferedWriter { file: File; buffer: u8[4096]; used: usize; }
 
 fn BufferedWriter.finish(self: BufferedWriter) fails IoError { ... }
@@ -657,7 +657,7 @@ fn BufferedWriter.finish(self: BufferedWriter) fails IoError { ... }
 
 `String` is owned growable valid UTF-8. `StringView` is a read-only borrowed valid UTF-8 view, using the loan rules in section 6. String literals are immutable static views and do not allocate. Conversion to owned text is explicit:
 
-```c
+```agni
 let label: StringView = "Will";
 let name = String.from("Will");
 ```
@@ -699,7 +699,7 @@ An array length is a compile-time integer constant expression of type `usize`: i
 
 ### Bytes to text and text-type imports
 
-- `std::string::utf8::view(bytes: Slice<u8>): StringView fails Utf8Error` validates and returns a view carrying the loan of `bytes`. It is written in Crux: the validator is ordinary std code, followed by one reviewed `unsafe` primitive that retypes a validated byte view as `StringView` without checking.
+- `std::string::utf8::view(bytes: Slice<u8>): StringView fails Utf8Error` validates and returns a view carrying the loan of `bytes`. It is written in Agni: the validator is ordinary std code, followed by one reviewed `unsafe` primitive that retypes a validated byte view as `StringView` without checking.
 - `Utf8Error` reports the byte offset of the first invalid sequence and its kind.
 - Explicit lossy replacement (`U+FFFD`) arrives with owned `String` and allocators. Until then, std provides checked validation and a decode-next operation that reports each invalid sequence, so callers can replace it themselves.
 
@@ -713,7 +713,7 @@ C string literals (R6a.9f, D-C262): `c"..."` has type `std::ffi::CStr` and `w"..
 
 ## 11. Generics, interfaces, and closures
 
-```c
+```agni
 interface Drawable {
     fn draw(self: &Self, canvas: &mut Canvas);
 }
@@ -738,7 +738,7 @@ Interfaces are nominal and conformance explicit. `Self` names the conforming typ
 - Read-only bounds through a reference (SO.2, D-B8): `&T` / `&mut T` meets a bound `I` when `T` does and every requirement of `I` takes `self: &Self` first and names `Self` nowhere else (no other `Self` parameter or result, no associated types or constants, no generics). The instance's bound calls read through the reference. So `std::string::view::Text` (`fn view(self: &Self): StringView from self`, D938) and `std::path::PathLike` take `&name` / `&path`: `env::var_os(&name)`, `fs::exists(&path)`, `s.push_str(&other)`. An interface like `Eq` (`other: &Self`) still needs `T` itself: `&T` for it is E0414.
 - Associated types: an interface may declare `type Name;` members, referenced as `Self.Name` or `T.Name`; a generic struct's fields and its methods (signatures and bodies) project the struct's params the same way (`struct Core<B: Backend> { raw: B.Device; }`, `fn Core.get(self: &Core<B>): &B.Device`; an instance's field is the argument's type, RF2.d.2). A conformance defines each exactly once, at module scope in the conformance's module: `type T.Name = X;` (`type Bytes.Item = u8;`). The short form is valid only while exactly one conformance of `T` declares `Name`; otherwise the definition and every use qualify it with the interface: `type Vec3.Mul<f32>.Output = Vec3;`, `Vec3.Mul<f32>.Output` (E0416 for an ambiguous short form). An associated type may carry interface bounds (R4-2, D1013): `type Dev: Device + ops::Eq;` makes every conformance's `Dev` implement them (E0414 at the `type X.Dev = Y;` definition otherwise), and in a generic body with `R: Rhi` the projection `R.Dev` has those bounds, so `r.device().id()`, `R.Dev.make()` and passing an `R.Dev` to a `<D: Device>` parameter type-check once and dispatch per instance; marker bounds (`Copy`, `Plain`, `Share`, `Transfer`) on an associated type are E0901, and only one projection level carries bounds. No defaults on associated types initially; one fixed rule instead (user decision 2026-11-22): a bound on a `std::ops` operator interface with an `Output` (arithmetic, `Neg`, bit operators, shifts; bare or with arguments, `T: ops::Mul<f32>`; not `Index`) implies `Output = T` in the generic body, so operator results chain (`a + b + c` is a `T`); a type whose conformance has another `Output` cannot stand for such a `T` (E0420). An explicit `Output = X` bound may come later. Each implementing type therefore has one associated type per interface, which the range-`for` protocol relies on:
 
-```c
+```agni
 interface Iterator {
     type Item;
     fn next(self: &mut Self): Self.Item?;
@@ -760,7 +760,7 @@ interface Iterator {
 
 ### Interface conformance
 
-A conformance is spelled `X impl I` everywhere (user decision 2026-11-22): on a declaration, `struct T impl I, J { .. }` / `enum E impl I { .. }` / `c enum E: u32 impl I { .. }`; elsewhere, the statement `T impl I<..>;` (coherence above). A `:` after a type name only ever gives a `c enum`'s representation; bounds keep `T: I` (a requirement, not a promise). The implementing methods are ordinary module-scope methods `fn T.m(..)` in the conformance's module: requirement `m` of `I` for `T` is satisfied by `fn T.m`, and one method may satisfy the same-named requirement of several interfaces. When two conformances of `T` need different `m`s (`Mul<f32>` and `Mul<Vec3>`), each is qualified: `fn Vec3.Mul<f32>.mul(..)`, and an unqualified call that could mean either is E0416 (call `Vec3.Mul<f32>.mul(v, x)`). `fn u32.m` / `fn q::Sq.m` on a type the module does not define are legal only where a statement of that module names the type. The block form `impl I for T { .. }` is not Crux syntax (a parse error, E0003, with a note naming `struct T impl I`; SA.11); `impl` stays a reserved word. Conditional conformance (D-C294): the statement `Holder<T: X> impl I;` in Holder's own module (naming every type parameter in order) makes exactly the instances whose arguments meet the bounds conform, so `ArrayList<i32> == ArrayList<i32>` holds and an `ArrayList<P>` without `P: ops::Eq` is E0414 where a bound or `==` asks for it; its methods may be bounded members whose bounds the head names (one the head lacks is E0419). Otherwise a listed conformance on a generic type covers every instance, with the type's own bounds checked per instance; one instance cannot conform alone (`Holder<u8> impl I;` is E0102: there is no specialization). An associated type of a generic type may name its parameters (`type Holder.Item = Pair<T>;`), mapped per instance. The compiler may retain an internal conformance/implementation table; internal representation does not dictate source syntax. Interface names resolve through normal module paths. Recursive conformance constraints and interface inheritance are excluded.
+A conformance is spelled `X impl I` everywhere (user decision 2026-11-22): on a declaration, `struct T impl I, J { .. }` / `enum E impl I { .. }` / `c enum E: u32 impl I { .. }`; elsewhere, the statement `T impl I<..>;` (coherence above). A `:` after a type name only ever gives a `c enum`'s representation; bounds keep `T: I` (a requirement, not a promise). The implementing methods are ordinary module-scope methods `fn T.m(..)` in the conformance's module: requirement `m` of `I` for `T` is satisfied by `fn T.m`, and one method may satisfy the same-named requirement of several interfaces. When two conformances of `T` need different `m`s (`Mul<f32>` and `Mul<Vec3>`), each is qualified: `fn Vec3.Mul<f32>.mul(..)`, and an unqualified call that could mean either is E0416 (call `Vec3.Mul<f32>.mul(v, x)`). `fn u32.m` / `fn q::Sq.m` on a type the module does not define are legal only where a statement of that module names the type. The block form `impl I for T { .. }` is not Agni syntax (a parse error, E0003, with a note naming `struct T impl I`; SA.11); `impl` stays a reserved word. Conditional conformance (D-C294): the statement `Holder<T: X> impl I;` in Holder's own module (naming every type parameter in order) makes exactly the instances whose arguments meet the bounds conform, so `ArrayList<i32> == ArrayList<i32>` holds and an `ArrayList<P>` without `P: ops::Eq` is E0414 where a bound or `==` asks for it; its methods may be bounded members whose bounds the head names (one the head lacks is E0419). Otherwise a listed conformance on a generic type covers every instance, with the type's own bounds checked per instance; one instance cannot conform alone (`Holder<u8> impl I;` is E0102: there is no specialization). An associated type of a generic type may name its parameters (`type Holder.Item = Pair<T>;`), mapped per instance. The compiler may retain an internal conformance/implementation table; internal representation does not dictate source syntax. Interface names resolve through normal module paths. Recursive conformance constraints and interface inheritance are excluded.
 
 The compiler must verify conformance before allowing the type to satisfy an interface constraint or form an interface reference. Merely having methods with matching names does not establish conformance.
 
@@ -770,7 +770,7 @@ Conformance is declared only where the coherence rule allows. Reopening a foreig
 
 For an externally exposed public type implementing a public interface, required implementing methods must be public. Module-local types/interfaces may use private methods. Conformance must not silently change a method's visibility.
 
-If interfaces implemented by one type require the same method name with incompatible signatures, conformance is rejected; Crux does not choose an implementation by declaration order or add overload resolution. Use distinct methods/interfaces or adapter types. Implementing the same interface (with the same type arguments) twice is an error.
+If interfaces implemented by one type require the same method name with incompatible signatures, conformance is rejected; Agni does not choose an implementation by declaration order or add overload resolution. Use distinct methods/interfaces or adapter types. Implementing the same interface (with the same type arguments) twice is an error.
 
 Unsafe interfaces (D840, staged R5.7b): `unsafe interface I { .. }` declares an interface whose callers rely on a contract the compiler cannot check in the implementations (`std::memory::Allocator`: a returned block has the requested size and alignment). Implementing it is the unsafe act: every conformance writes `impl unsafe I` (list item or statement; E0422 without), documented with the invariant it keeps; `impl unsafe` on a safe interface is E0102. This is the one unsafe-conformance rule (SA.9): the `Share` / `Transfer` markers are compiler-known unsafe interfaces and their opt-in `impl unsafe Share` is the same conformance (section 12 rule 7). Calls of its methods, bounds `T: I` and interface references are ordinary safe code. By contrast, `unsafe fn` requirements in a safe interface already mark caller obligations per method (section 15); the interface-level mark is the implementer's obligation.
 
@@ -870,7 +870,7 @@ Atomics, the memory model, `Share` / `Transfer` and statics land before threads 
 
 ### Async syntax and task scopes
 
-```c
+```agni
 async fn load_texture(path: StringView): Texture fails LoadError;
 
 async fn prepare_scene() fails LoadError {
@@ -916,7 +916,7 @@ Task-scope semantics:
 The exact library representation of cancellation results and OS-thread handles is a **gate before M5/M6**, not frozen by this draft. It must distinguish application errors, cancellation, and executor failure without exceptions. Record the decision and update examples before implementation of those milestones.
 Decided for leaf I/O (std-context G1.1): a blocking std op takes `ctx: &std::context::Context` and reports cancellation as its own error type with kind `cancelled` (`io::ErrorKind.cancelled`) and a passed deadline as `timed_out`; task-scope (`tasks {}`) cancellation results stay open until M6.
 
-Executors are optional library/runtime components: multithreaded and main-thread-bound executors are intended. A synchronous program does not start a scheduler; freestanding programs do not link one. Async state-machine generation can cost compile time and allocate task storage; those costs must be measurable. Crux does not promise Go's entire runtime behavior or zero-overhead task spawning.
+Executors are optional library/runtime components: multithreaded and main-thread-bound executors are intended. A synchronous program does not start a scheduler; freestanding programs do not link one. Async state-machine generation can cost compile time and allocate task storage; those costs must be measurable. Agni does not promise Go's entire runtime behavior or zero-overhead task spawning.
 
 ### Memory model gate
 
@@ -1020,7 +1020,7 @@ Rules:
      takes no `@layout::align` (E0801).
 9. Volatile is not atomic (section 15 Raw memory rule 6). MMIO uses volatile; synchronization between contexts uses atomics + fences.
 
-```c
+```agni
 import std::atomic::Atomic;
 
 @layout::align(64)
@@ -1053,7 +1053,7 @@ Deferred: float atomics (std CAS loop), a loom-style model checker.
 
 Support bounded compile-time type queries for size, alignment, kind, field names/types, enum variants, and declared capabilities. Queries respect visibility. They inspect already checked declarations; they do not rewrite syntax or add arbitrary members.
 
-```c
+```agni
 reflect struct Transform {
     pub position: Vec3;
     pub scale: Vec3;
@@ -1160,7 +1160,7 @@ Per specialized instance (and during constant evaluation when `const for` runs i
 
 ## 14. C interoperability and ABI
 
-```c
+```agni
 export C fn crux_api_version(): u32 {
     return 1;
 }
@@ -1191,9 +1191,9 @@ Ownership contracts specify who allocates, destroys, retains, and invokes callba
 
 No exception unwinding crosses the C boundary. A `fails` API needs an explicit wrapper with status plus output parameter or a documented C result struct. Async operations need explicit callback/handle/poll wrappers; there is no exported native coroutine frame ABI. C variadic imports cannot be accepted without target default-promotion support: they take arguments already of their C default-promoted type (C variadic imports below).
 
-**LLVM is not a complete C ABI frontend.** The compiler must implement/validate aggregate argument and result lowering against platform conventions. Verify calls in both directions against Clang, and on Windows against MSVC-compatible consumers where available. Native Crux ABI is unstable during v0; only an explicitly versioned C API is a compatibility promise.
+**LLVM is not a complete C ABI frontend.** The compiler must implement/validate aggregate argument and result lowering against platform conventions. Verify calls in both directions against Clang, and on Windows against MSVC-compatible consumers where available. Native Agni ABI is unstable during v0; only an explicitly versioned C API is a compatibility promise.
 
-The subsections below fold the C interoperability addendum (design draft 0.2, 16 November 2026; D3 slice 3). The goal is bidirectional C interoperability for functions, storage, constants, types, aggregates, callbacks, and target-specific ABIs. Crux does not inherit C's preprocessor or weaken safe ownership rules. Unsupported C features must be identified or bridged explicitly. The later Systems Hardware amendment amends some of these rules; its sections 0-8 are folded (into sections 1, 4, 5, 7, 12, 13, 14, 15, 16 and 17, the amended rules here edited in place), sections 9-10 into sections 18 and 19, and its calls SH1-SH36 into Appendix A.
+The subsections below fold the C interoperability addendum (design draft 0.2, 16 November 2026; D3 slice 3). The goal is bidirectional C interoperability for functions, storage, constants, types, aggregates, callbacks, and target-specific ABIs. Agni does not inherit C's preprocessor or weaken safe ownership rules. Unsupported C features must be identified or bridged explicitly. The later Systems Hardware amendment amends some of these rules; its sections 0-8 are folded (into sections 1, 4, 5, 7, 12, 13, 14, 15, 16 and 17, the amended rules here edited in place), sections 9-10 into sections 18 and 19, and its calls SH1-SH36 into Appendix A.
 
 ### Supported C surface and implementation order
 
@@ -1226,7 +1226,7 @@ M3a can be reported complete independently. Full C interoperability requires the
 
 ### C function declarations, symbols, and linking
 
-```c
+```agni
 extern C fn vendor_version(): u32;
 
 export C fn crux_api_version(): u32 {
@@ -1234,7 +1234,7 @@ export C fn crux_api_version(): u32 {
 }
 ```
 
-`extern C` declares a symbol supplied by another object/library. `export C` defines a symbol supplied by Crux. Default exported linker names equal the declared function name, with required platform-level decoration handled by the ABI backend. Module qualification does not silently prefix a C linker name. Duplicate final symbol names are errors, except that `extern C` imports of one symbol in different modules are one import when their signatures match (raw / nullable / C fn pointers count as one C pointer); a mismatch is E0611.
+`extern C` declares a symbol supplied by another object/library. `export C` defines a symbol supplied by Agni. Default exported linker names equal the declared function name, with required platform-level decoration handled by the ABI backend. Module qualification does not silently prefix a C linker name. Duplicate final symbol names are errors, except that `extern C` imports of one symbol in different modules are one import when their signatures match (raw / nullable / C fn pointers count as one C pointer); a mismatch is E0611.
 
 The target's default C calling convention is selected unless a binding manifest explicitly overrides it. The compiler must preserve recognized imported calling conventions on functions and function pointers. Unsupported conventions produce E0608; they are not treated as the default convention. Named ABIs (`extern <abi> fn`, `export <abi> fn`, `extern <abi> fn(...)` types) and source link directives (`@link::name` on `export`/`extern` items, final-name collisions E0611; `@link::section`, `@link::weak`, `@link::visibility`, `@link::used`) are defined in section 15, Codegen control. Binding/export configuration may still set calling-convention overrides, unusual linker names, symbol versions, and platform visibility/import attributes in bulk, and generated bindings spell them as source; a conflict between source and configuration is E0803.
 
@@ -1242,7 +1242,7 @@ The target's default C calling convention is selected unless a binding manifest 
 
 Imported calls require an unsafe block, even when their arguments are scalars. A safe wrapper is a reviewed contract, not an automatically inferred property of a header. `export C unsafe fn` documents obligations for foreign callers; actual unsafe operations in its body still require unsafe blocks.
 
-Foreign callers must not unwind exceptions or use nonlocal jumps across live Crux frames. Callbacks obey the same rule. No native `fails`, panic unwinding, or coroutine-frame representation is exported implicitly. C wrappers return explicit status/results and must document failure behavior.
+Foreign callers must not unwind exceptions or use nonlocal jumps across live Agni frames. Callbacks obey the same rule. No native `fails`, panic unwinding, or coroutine-frame representation is exported implicitly. C wrappers return explicit status/results and must document failure behavior.
 
 ### C variadic imports
 `extern C fn printf(format: const c_char*, ...): c_int;` declares a variadic import. `...` is allowed only on
@@ -1253,7 +1253,7 @@ the stack) and is tested per target. [T6]
 
 ### Foreign storage
 
-```c
+```agni
 extern C let vendor_version_number: u32;
 extern C var vendor_state: c_int;
 
@@ -1271,7 +1271,7 @@ extern int crux_debug_level;
 Rules:
 
 - `let` is read-only through this binding; `var` is writable. Neither declaration is a compile-time value.
-- Both reading and writing C storage from Crux require unsafe code. This includes exported C storage accessed from Crux: foreign code may alias it or participate in synchronization the compiler cannot see.
+- Both reading and writing C storage from Agni require unsafe code. This includes exported C storage accessed from Agni: foreign code may alias it or participate in synchronization the compiler cannot see.
 - Imported `let` does not imply that foreign agents can never change the value, that accesses are atomic, or that an ambient external lifetime is proved. Do not constant-fold a read from the initializer of a declaration that has no local definition, or assume synchronization from `const` alone.
 - A read/write denotes an actual access according to the foreign contract; ordinary optimizer transformations still obey the selected memory model. This is not a promise of volatile semantics.
 - Imported declarations have no initializer. Exported storage needs a compile-time initializer of a C-compatible trivially destructible type. No dynamic global initialization, owned text, allocator-bound containers, destructor registration, or scheduler startup is permitted.
@@ -1284,7 +1284,7 @@ Prefer accessor functions for public mutable state and for future ABI evolution.
 
 ### Header-only C constants
 
-```c
+```agni
 export C const CRUX_API_VERSION: u32 = 1;
 ```
 
@@ -1296,13 +1296,13 @@ This exports a named compile-time integer constant in the generated header, for 
 
 It does not create a linker symbol or a stable address. Initial support covers integer-valued and enum-valued constant expressions whose values and signedness can be represented exactly in C11. Negative values and 64-bit limits must be emitted with correct constant expressions, not untyped decimal guesses. Unsupported floating, pointer, aggregate, or text constant exports receive E0606 until a precise representation is implemented. `export C let` is used when addressable constant storage is required.
 
-Ordinary `pub const` remains a Crux API constant and does not automatically enter a C header. Imported numeric macros and enum constants may become ordinary compile-time constants; imported external `const` objects remain `extern C let`. These mechanisms must not be conflated.
+Ordinary `pub const` remains an Agni API constant and does not automatically enter a C header. Imported numeric macros and enum constants may become ordinary compile-time constants; imported external `const` objects remain `extern C let`. These mechanisms must not be conflated.
 
 ### Target C scalars, aliases, and qualifiers
 
 Fixed-width public types generate `<stdint.h>` names where available. For external declarations whose types follow the platform's C model, the importer preserves C type identity through compiler-known types:
 
-| Crux type | Corresponding C type |
+| Agni type | Corresponding C type |
 | --- | --- |
 | `c_char`, `c_schar`, `c_uchar` | `char`, `signed char`, `unsigned char` |
 | `c_short`, `c_ushort` | `short`, `unsigned short` |
@@ -1314,7 +1314,7 @@ Fixed-width public types generate `<stdint.h>` names where available. For extern
 
 Widths, alignments, and plain-`char` signedness come from the target configuration. `c_bool` is normalized to 0/1 by safe conversions `c_bool.from_bool(value)` and `.to_bool()`; it is distinct from native `bool` at the ABI boundary. A foreign object representation must obey C's valid `_Bool` representation rules before it is read as such a value. `f32`/`f64` map to C float/double only on supported target configurations with matching representations. Other representations require explicit support or rejection.
 
-```c
+```agni
 type VendorSize = c_size;
 type VendorFlags = c_uint;
 ```
@@ -1327,7 +1327,7 @@ Initial direct import rejects required `long double`, complex/vector extension t
 
 ### C enums and flags
 
-```c
+```agni
 pub c enum Status: u32 {
     ok = 0,
     failed = 1,
@@ -1342,7 +1342,7 @@ A `c enum` is an open nominal integer type with named constants. Its representat
 
 Compiler-known `Status.from_raw(value)` accepts the declared underlying integer type without requiring a named variant, and `value.raw()` returns that integer. Narrower/wider integer conversions remain checked separately. A `match` on a C enum must contain `_` even if all named constants are present; aliases cannot be treated as distinct exhaustive cases. Conversion to a closed native enum requires explicit validation, normally a match with a rejecting fallback. No unchecked `as NativeEnum` conversion is provided.
 
-For Crux-authored public C APIs, generated C11 headers use a fixed-width typedef and named constants rather than relying on an implementation-selected ordinary C enum representation:
+For Agni-authored public C APIs, generated C11 headers use a fixed-width typedef and named constants rather than relying on an implementation-selected ordinary C enum representation:
 
 ```c
 typedef uint32_t Status;
@@ -1353,13 +1353,13 @@ Status crux_status(void);
 
 The default constant name is `<C-type-name>_<member-name>`; collisions are errors. Explicit public-name overrides may be recorded in the export configuration.
 
-An **imported actual C enum** retains its tag/typedef identity and target/compiler-selected underlying integer representation. Bindings must be regenerated for different targets or ABI flags. By-value argument/result lowering must match the original C declaration, not an independently invented fixed-width typedef. If an exported wrapper reuses that imported enum, its generated header includes the original configured public header rather than redefining the enum. If that dependency cannot be expressed, require a wrapper using a Crux-authored fixed-width status type. Never silently change the enum ABI during re-export.
+An **imported actual C enum** retains its tag/typedef identity and target/compiler-selected underlying integer representation. Bindings must be regenerated for different targets or ABI flags. By-value argument/result lowering must match the original C declaration, not an independently invented fixed-width typedef. If an exported wrapper reuses that imported enum, its generated header includes the original configured public header rather than redefining the enum. If that dependency cannot be expressed, require a wrapper using an Agni-authored fixed-width status type. Never silently change the enum ABI during re-export.
 
 ### C structs, unions, arrays, and incomplete types
 
-Ordinary `c struct` layout and aggregate call lowering remain as specified above. Fixed arrays in records preserve their element count and target alignment. Array parameters declared in C are imported with their actual adjusted pointer function type, not as by-value Crux arrays. Any annotated length or static minimum bound remains a foreign caller obligation.
+Ordinary `c struct` layout and aggregate call lowering remain as specified above. Fixed arrays in records preserve their element count and target alignment. Array parameters declared in C are imported with their actual adjusted pointer function type, not as by-value Agni arrays. Any annotated length or static minimum bound remains a foreign caller obligation.
 
-```c
+```agni
 c opaque VendorContext;
 
 extern C fn vendor_create(): VendorContext*?;
@@ -1371,11 +1371,11 @@ c union NumberBits {
 }
 ```
 
-Incomplete types have no constructible value, size, fields, or owner destructor in Crux. They may occur behind raw pointers. Native implementation types exposed only as raw pointers also produce opaque C forward declarations. Allocating/destroying foreign opaque objects is done through their owner library's functions.
+Incomplete types have no constructible value, size, fields, or owner destructor in Agni. They may occur behind raw pointers. Native implementation types exposed only as raw pointers also produce opaque C forward declarations. Allocating/destroying foreign opaque objects is done through their owner library's functions.
 
 A `c union` has overlapping C-compatible, trivially destructible members with the target union size and alignment. It has no hidden tag. Initialization names exactly one member. Every member read/write requires unsafe code; the compiler does not infer an active variant or promise that reinterpretation yields a valid value. No safe reference to a union member may escape unsafe validation. Native tagged enums remain the preferred safe representation.
 
-Bitfield and packed/unaligned records are defined directly with `@layout::bits(W)` / `@layout::packed` and passed by value per the target C ABI (section 15 Layout control rule 7). Flexible-array-member records and variable-length types are not directly defined or passed by value in Crux (E0607). The binding tool may expose an opaque pointer-only type and generate C accessor/conversion wrappers where configured. A shim must preserve the original C declaration and calling convention. Replacing an unsupported aggregate by an equal-size byte array does not establish an equivalent by-value ABI and is forbidden.
+Bitfield and packed/unaligned records are defined directly with `@layout::bits(W)` / `@layout::packed` and passed by value per the target C ABI (section 15 Layout control rule 7). Flexible-array-member records and variable-length types are not directly defined or passed by value in Agni (E0607). The binding tool may expose an opaque pointer-only type and generate C accessor/conversion wrappers where configured. A shim must preserve the original C declaration and calling convention. Replacing an unsupported aggregate by an equal-size byte array does not establish an equivalent by-value ABI and is forbidden.
 
 Unknown or incomplete layout in an otherwise requested by-value signature produces E0607. A pointer-only opaque binding is a supported alternative only if its actual public signature uses a pointer; the importer cannot change a by-value signature into a pointer call without a separately compiled bridge.
 
@@ -1385,13 +1385,13 @@ Raw C pointers are nullable unless a trusted explicit declaration/annotation say
 
 Opaque `void*` follows the same nullable convention. A zero-length buffer does not automatically permit a null pointer unless that function's contract does. Native `StringView`, slices, `own T`, and references are never substituted for raw C pointer parameters automatically. Creating a safe wrapper requires validating or otherwise establishing the complete contract.
 
-```c
+```agni
 type EventCallback = (extern C fn(context: void*?, code: c_int))?;
 ```
 
 Function-pointer type parameters may have optional descriptive names; names do not affect type identity. Parentheses make `?` apply to the callback rather than its return type. Callback types preserve the calling convention. The initial source implementation may use an `export C fn` as a C callback; local C-ABI-only functions can be introduced later without changing the callback ABI. Native function values or capturing closures do not convert implicitly.
 
-The callback contract records whether C invokes it synchronously, retains it, invokes it on other threads, or can re-enter Crux. Captured owned state uses an explicit context allocation and a corresponding release/unregister protocol. A borrowed stack context is valid only when all callback uses are proved to end before the scope exits. Unregistering must ensure in-flight callbacks have finished before releasing their context; removing a name from a registry alone is insufficient.
+The callback contract records whether C invokes it synchronously, retains it, invokes it on other threads, or can re-enter Agni. Captured owned state uses an explicit context allocation and a corresponding release/unregister protocol. A borrowed stack context is valid only when all callback uses are proved to end before the scope exits. Unregistering must ensure in-flight callbacks have finished before releasing their context; removing a name from a registry alone is insufficient.
 
 Foreign code calling back into a safe reference to the same object may violate exclusive borrowing. Safe wrappers must handle reentrancy and must not assume an unsafe C call is an isolated black box. Panics/foreign exceptions cannot unwind through the callback boundary; a panic aborts the process and serializes output across all threads (including foreign-created threads). Cross-thread callback state must be passed via `ffi::UserData<T: Share>` (sharing `&T` across threads under the `Share` rule) or held on `MainThread<T>` for main-thread-only callbacks. Calling `thread::adopt_current` on long-lived foreign threads is optional: it sets the OS thread name and configures stack-overflow reporting when `std::crash` is installed.
 
@@ -1402,7 +1402,7 @@ Calling, storing, or copying a raw function pointer does not prove its code will
 Proposed explicit command:
 
 ```text
-crux bind-c --header vendor.h --module vendor --target linux-x64 --out bindings/vendor.agni
+agni bind-c --header vendor.h --module vendor --target linux-x64 --out bindings/vendor.agni
 ```
 
 Use Clang as the C parser and semantic authority. A libclang or Clang tooling adapter must extract the required type/layout/ABI facts; use a stronger adapter or a C shim when a libclang query is insufficient. Do not write a second approximate C parser or reconstruct complex ABI classification from field sizes alone.
@@ -1412,13 +1412,13 @@ Inputs include selected root symbols, header/dependency files, include paths, ma
 Outputs:
 
 - Inspectable `.agni` bindings using the same source grammar as handwritten code.
-- A versioned binding manifest with C spelling/origin, Crux spelling, linkage, calling convention, sizes/alignments/offsets where supported, enum representation, qualifiers, nullability, and ownership obligations known or unknown.
+- A versioned binding manifest with C spelling/origin, Agni spelling, linkage, calling convention, sizes/alignments/offsets where supported, enum representation, qualifiers, nullability, and ownership obligations known or unknown.
 - Optional `.c` shims and their build inputs for selected constructs.
 - A report of unsupported/skipped declarations and reasons.
 
 Requested root declarations and their required dependencies must be represented correctly or generation fails. Unselected unsupported declarations may be skipped with a report. A successful partial import must not be advertised as full-header compatibility. No fake signature, empty function implementation, or silently omitted required field is allowed.
 
-Binding generation is explicit and may run the declared local Clang frontend/preprocessor and later compile selected C shims. It may read declared SDK/dependency files but cannot fetch dependencies, run project binaries, or execute arbitrary package scripts. `crux check` consumes generated bindings and does not secretly rerun header imports.
+Binding generation is explicit and may run the declared local Clang frontend/preprocessor and later compile selected C shims. It may read declared SDK/dependency files but cannot fetch dependencies, run project binaries, or execute arbitrary package scripts. `agni check` consumes generated bindings and does not secretly rerun header imports.
 
 Cache keys cover all transitive headers, toolchain version, target/ABI flags, definitions, include resolution, language mode, sysroot identity, selected symbols, bridge configuration, and generator/schema version. A header edit, enum-width option, packing option, or include-path resolution change invalidates affected bindings. Normal source edits do not repeatedly parse an unchanged foreign SDK.
 
@@ -1426,7 +1426,7 @@ Cache keys cover all transitive headers, toolchain version, target/ABI flags, de
 
 Numeric object-like macros that Clang can evaluate exactly may become typed constants. Enum constants preserve their values, including negative and large unsigned values. String, floating, pointer, and aggregate macros can be reported unsupported initially until exact translation rules exist.
 
-Function-like macros and `static inline` functions are not external linker symbols. For selected supported signatures, an explicit C shim may expose a wrapper compiled against the original header. Its semantics are the wrapper's documented function semantics: macro repeated evaluation, lvalue behavior, caller scope, and variadic syntax do not automatically survive conversion to a function. Wrappers requiring different semantics must be hand-authored or rejected. No preprocessor is added to Crux.
+Function-like macros and `static inline` functions are not external linker symbols. For selected supported signatures, an explicit C shim may expose a wrapper compiled against the original header. Its semantics are the wrapper's documented function semantics: macro repeated evaluation, lvalue behavior, caller scope, and variadic syntax do not automatically survive conversion to a function. Wrappers requiring different semantics must be hand-authored or rejected. No preprocessor is added to Agni.
 
 Constructs such as `errno` may be macro-based accessors or thread-local facilities. They must not be guessed into ordinary global-variable declarations. Generate an appropriate C accessor or report unsupported.
 
@@ -1438,7 +1438,7 @@ The compiler emits a header only when every exposed declaration has a supported 
 
 Version the ABI manifest independently of source-language syntax. Record exported symbol kind, source location, name overrides, calling convention, object mutability/storage, signature, public type layout, fixed/selected enum representation, imported public-header dependencies, and precise target configuration. Report unknown ownership effects as unknown. There is no cross-target universal binary ABI promise.
 
-Libraries may require declared allocator/panic/compiler helper support. Link the needed support explicitly, without starting a scheduler or registering hidden dynamic constructors solely because an ordinary C export exists. No foreign caller may free a Crux-owned allocation with an unrelated allocator unless the API explicitly establishes compatibility.
+Libraries may require declared allocator/panic/compiler helper support. Link the needed support explicitly, without starting a scheduler or registering hidden dynamic constructors solely because an ordinary C export exists. No foreign caller may free an Agni-owned allocation with an unrelated allocator unless the API explicitly establishes compatibility.
 
 ### C interop diagnostics and verification
 
@@ -1465,7 +1465,7 @@ Variadic imports and C atomics no longer use E0610: an unpromoted variadic argum
 
 `c_interop_cases.json` supplies positive, negative, mixed-language, and importer seed cases. Extend these with real development/release runs and platform ABI comparisons. Required verification includes functions and data in both directions, C/C++ header consumption, mixed scalar/aggregate argument and return passing, open-enum unknown values, typedef/tag identity, callbacks and retained contexts, static/shared libraries, declaration conflicts, import-cache invalidation, and unsupported-feature reports.
 
-Run ABI-sensitive cases on actual supported target hosts; do not report Windows DLL data imports or macOS callbacks validated by Linux-only syntax checks. Compile-only C reference checks are useful but cannot establish that Crux emits the same ABI. The fixture package contains designed tests, not execution results for an independently running compiler.
+Run ABI-sensitive cases on actual supported target hosts; do not report Windows DLL data imports or macOS callbacks validated by Linux-only syntax checks. Compile-only C reference checks are useful but cannot establish that Agni emits the same ABI. The fixture package contains designed tests, not execution results for an independently running compiler.
 
 Engineering references (the requirements above are design decisions): Clang declaration/type inspection https://clang.llvm.org/docs/LibClang.html; enum representations, layout queries, qualifiers, and calling conventions https://clang.llvm.org/doxygen/group__CINDEX__TYPES.html; platform and ABI-affecting attributes https://clang.llvm.org/docs/AttributeReference.html; cross-compilation inputs and target libraries https://clang.llvm.org/docs/CrossCompilation.html.
 
@@ -1487,7 +1487,7 @@ There is no new syntax. [T7]
 - `std::os::windows::com::Com<T>` owns one reference: `clone()` = AddRef, drop = Release, and
   `cast<U>(): Com<U> fails HResult` = QueryInterface. HRESULT failures map to `fails`. [T5: explicit refcount,
   section 1 rule 7]
-- Crux objects implement COM interfaces through static vtables of `extern C fn` definitions (section 15 Codegen control rule 2).
+- Agni objects implement COM interfaces through static vtables of `extern C fn` definitions (section 15 Codegen control rule 2).
 
 ### Objective-C (macOS)
 `std::objc` provides:
@@ -1509,7 +1509,7 @@ Deferred: defining C variadic functions, `va_list` pass-through (`vprintf`), Win
 
 ## 15. Unsafe operations and optimizer contracts
 
-```c
+```agni
 unsafe fn write_value(pointer: u32*, value: u32) {
     unsafe {
         *pointer = value;
@@ -1534,7 +1534,7 @@ Rules:
    - `stdcall`, `fastcall` and `thiscall` exist only on 32-bit x86 -> E0608 with the note "on x86-64 this is C".
      The header importer maps them to `C`.
    - The ABI is part of function-pointer type identity. [T2, T13]
-2. `extern <abi> fn name(...) { body }` (with a body) defines a Crux function with that ABI. It keeps ordinary Crux
+2. `extern <abi> fn name(...) { body }` (with a body) defines an Agni function with that ABI. It keeps ordinary Agni
    visibility, gets a mangled name and is not exported; these are the section 14 "local C-ABI-only functions". Without a
    body it stays an import, and `export <abi> fn` defines and exports. Inside a generic item (a generic fn, a
    method of a generic type) it is one such function per instance, named by its instance (`f<T>`,
@@ -1544,7 +1544,7 @@ Rules:
    - Definitions only.
    - x86-64 signature: `(frame: &InterruptFrame)` or `(frame: &InterruptFrame, code: u64)`.
    - Bodies are compiled general-registers-only.
-   - Calling one from Crux, or float/vector use in the body -> E0824. [T1]
+   - Calling one from Agni, or float/vector use in the body -> E0824. [T1]
 4. Link directives on functions, statics and exported storage: `@link::section("name")`, `@link::weak`,
    `@link::visibility("hidden" | "default" | "protected")`, `@link::name("symbol")`, `@link::used`.
    - Section names are validated per object format: COFF `name$suffix` grouping, Mach-O `segment,section`.
@@ -1578,7 +1578,7 @@ Rules:
    scripts and an explicit `link_args` list are honored only from the root package manifest; a dependency
    declaring them -> PKG0011. [security: dependencies cannot inject linker inputs]
 
-```c
+```agni
 // Proposed inline assembly syntax.
 fn read_tsc(): u64 {
     var low: u32 = 0;
@@ -1651,7 +1651,7 @@ Rules:
    - Every pointer carries the provenance of the allocation it came from. Arithmetic and `with_addr` keep it;
      `addr()` drops it. Access outside that allocation is UB, which only unsafe code can reach.
    - `with_exposed_provenance(addr)` may access any previously exposed allocation, or memory outside every
-     Crux-visible allocation (MMIO, firmware tables).
+     Agni-visible allocation (MMIO, firmware tables).
    - Rationale: this matches LLVM semantics (GEP-based alias analysis stays valid on the common path and
      `inttoptr` appears only where asked), carries over to capability hardware (CHERI), and covers kernels and
      MMIO with one explicit call. [T8, T13, T1]
@@ -1676,7 +1676,7 @@ Rules:
 10. There are no pointer operators. `p + n` and `p[i]` -> E0830 with the note "use `p.add(n)`". [T7: one spelling,
     element-scaled, visibly unsafe]
 
-```c
+```agni
 import std::memory;
 
 const UART0: usize = 0x0900_0000;
@@ -1740,7 +1740,7 @@ Rules:
      reports E0614 for these records. The design calls for matching attributes and an ABI
      manifest recording alignment, packing and bit offsets.
 
-```c
+```agni
 @layout::gpu("std430")
 c struct Light {
     position: f32[3];
@@ -1809,15 +1809,15 @@ For the proposed filesystem read operation: return bytes without text conversion
      (`--cpu=x86-64-v3`, default `x86-64`) plus `--target-feature=+a,-b` changes; enabling a feature enables
      what it implies (`avx2` => `avx` => `sse4.2`). Names are checked by spelling only; an unknown name is false.
 3. `@build::profile("dev" | "release" | <custom>)`, `@build::feature("name")`, and `@build::test` (zero arguments,
-   E0122 if given `(...)`). `@build::test` is active when `--test` is set (`crux test`, `crux check --test`,
-   `cruxc build --test`, `cruxc check --test`) and in IDE/LSP analysis; unannotated `test "..."` blocks remain
+   E0122 if given `(...)`). `@build::test` is active in `agni test`, `agni check --test`,
+   standalone `agni build FILE.agni --test` and `agni check FILE.agni --test`, and IDE/LSP analysis. Unannotated `test "..."` blocks remain
    checked in every build. Profile-dependent code is the user's explicit choice; the compiler changes no semantics,
    so section 1 rule 4 holds. [T3]
 4. Package features:
    - Manifest `[features]` has `default = [...]` and entries like `name = ["dep/feature", ...]`; a dependency
      entry may request `features = [...]` and opt out of its defaults with `default_features = false`.
-   - The project tool unifies features per package across the graph (each package's conditions see its own
-     set), records the default sets in `crux.lock`, and each module's cache key holds the feature values its
+   - The package driver unifies features per package across the graph (each package's conditions see its own
+     set), records the default sets in `agni.lock`, and each module's cache key holds the feature values its
      conditions read.
    - Features are additive: a `pub` item gated by `not(feature(...))`, or an undeclared feature name -> E0804.
    - Feature tables are bounded at the manifest parse boundary. [T2, security]
@@ -1829,7 +1829,7 @@ For the proposed filesystem read operation: return bytes without text conversion
    names the condition. Fields, `let` statements and expressions stay E0122.
    Conditions before `module` gate the whole module (RF1.b, D1030): `@target::os("windows") module
    win32_window;`. When they are false the module is loaded but empty: no declaration of it is active and
-   none of its imports is opened, so `crux test` (which loads every root-package module) and an inactive
+   none of its imports is opened, so `agni test` (which loads every root-package module) and an inactive
    `@target` import both skip it; a name used through an active import of it does not resolve. Other
    annotations before `module` are E0801.
 6. E0120-E0123 cover the extended grammar.
@@ -1841,7 +1841,7 @@ Rules:
    `uefi-x64` (os `uefi`, PE32+, ABI `efiapi`). Family `freestanding` = os `none` + `uefi`. A profile counts as
    supported only after its QEMU (OVMF for UEFI) execution tests pass; before that `capabilities` reports it
    codegen-only. [T6]
-2. Target configuration keys: manifest `[target.<profile>]` plus matching `cruxc` flags. Keys: `cpu`, `features`,
+2. Target configuration keys: manifest `[target.<profile>]` plus matching `agni` flags. Keys: `cpu`, `features`,
    `red_zone` (x86-64), `float` (`hard` | `soft`), `code_model` (LLVM names valid for the arch), `relocation`
    (`pic` | `pie` | `static`), `linker_script` (section 15, Codegen control).
    - Hosted defaults stay as today.
@@ -1891,7 +1891,7 @@ Rules:
 5. Stack probes stay on (section 8 stack exhaustion). On freestanding targets the program sets up guard
    pages; this is documented, not silently dropped. [T2]
 
-```c
+```agni
 @runtime::entry
 export C fn kernel_main(boot: BootInfo*): never {
     serial::init();
@@ -1916,7 +1916,7 @@ fn heap_free(pointer: u8*, size: usize, align: usize) {
 ```
 
 Safety: hooks are trusted code. The allocator promises memory that is valid and unaliased for `size`/`align` until
-it is freed, and the compiler cannot check that. `crux api` lists trusted items (hooks, `unsafe` blocks, asm,
+it is freed, and the compiler cannot check that. The proposed API report must list trusted items (hooks, `unsafe` blocks, asm,
 `@link` directives) for review. Hook bodies use ordinary `unsafe` blocks for raw work. [T1]
 Build speed: knobs add one cache-key dimension; hook bookkeeping is O(1) per module. [T9]
 Deferred: hosted custom entry and no-CRT hosted executables; 32-bit and Cortex-M targets; hosted `linux-riscv64`;
@@ -1924,11 +1924,13 @@ Deferred: hosted custom entry and no-CRT hosted executables; 32-bit and Cortex-M
 
 ## 17. Compiler architecture and build performance
 
-The standalone compiler is `agnic` (historically `cruxc`); the everyday project tool is `agni` (historically `crux`). The compiler owns parsing, source/module identity, type/ownership checking, lowering, LLVM generation, semantic/incremental caches and structured diagnostics from explicitly resolved inputs. It remains usable without a manifest or registry. It must not acquire packages, resolve registry versions or execute native recipes. The project tool owns the package graph, acquisition, lockfiles, build scheduling, native preparation and package/native artifact caches. It passes explicit source/module mappings, target/options/output paths and native link inputs to the compiler/linker through a documented, versioned interface. Shared frontend/checker services remain reusable; dispatch must not duplicate semantic checking or weaken read-only/network rules. Both executables ship together. Final linking may be compiler-driven from explicit inputs or a dedicated step.
+The `agni` executable provides both standalone compilation and package commands. Standalone compilation owns parsing, source and module identity, type and ownership checking, lowering, LLVM generation, semantic and incremental caches, and structured diagnostics. It operates on explicitly resolved inputs without a manifest or registry. It must not acquire packages, resolve registry versions or execute native recipes.
+
+The package driver owns graph resolution, acquisition, lockfiles, scheduling, native preparation and package and native artifact caches. It passes explicit source and module mappings, target settings, output paths and native link inputs to the compiler and linker. These inputs have a documented, versioned interface. The driver may invoke the same executable in a child process or use a resident worker. Dispatch must reuse shared frontend and checker services, avoid duplicate semantic checks and preserve read-only and network rules. Final linking may be compiler-driven from explicit inputs or a dedicated step. The build-only [formatter bootstrap](architecture/build-identity.md#what-must-hold) stays in the build tree.
 
 Use a frontend-owned typed representation and explicit ownership/cleanup IR before lowering to LLVM. The safety model must not be encoded only in LLVM metadata. Keep source mapping through generated checks, cleanup, and async transformations.
 
-Recommended bootstrap implementation: disciplined C++20 with CMake/Ninja and a pinned LLVM release, using a narrow LLVM integration layer. This is an implementation choice, not a Crux language requirement. Avoid template-heavy infrastructure and isolate LLVM headers. Do not bootstrap by translating Crux into unchecked C and declaring the safety work complete. Self-hosting and a second backend are later projects.
+Recommended bootstrap implementation: disciplined C++20 with CMake/Ninja and a pinned LLVM release, using a narrow LLVM integration layer. This is an implementation choice, not an Agni language requirement. Avoid template-heavy infrastructure and isolate LLVM headers. Do not bootstrap by translating Agni into unchecked C and declaring the safety work complete. Self-hosting and a second backend are later projects.
 
 Compilation work should be staged into parse, name resolution, interface checking, body/ownership checking, cleanup lowering, LLVM IR, code generation, and linking. Emit timing data for every stage. A compiled module interface contains exported declarations, constraints, copy/transfer properties, destructor presence, layout dependencies, and borrow summaries needed by callers.
 
@@ -1977,17 +1979,17 @@ Rules:
    optionals, results, enums and `own T`.
 6. Rule for every later phase: a lowering feature is done only with its debug info and a scripted debugger test.
    [T6]
-7. Programs record raw return addresses plus a module build id. Symbolization happens out of process in `crux`
-   (`crux run`, `crux test`, `crux symbolize`), never through debug libraries loaded at run time (R6 lesson: no
+7. Programs record raw return addresses plus a module build id. Symbolization happens out of process in `agni`
+   (`agni run`, `agni test`, `agni symbolize`), never through debug libraries loaded at run time (R6 lesson: no
    load-time dbghelp). The symbolizer reads untrusted binaries, so it is either bounded and fuzzed or delegated
    to a shipped `llvm-symbolizer` (design-doc call). [T11, security]
-8. Sanitizers for Crux programs and the Crux runtime:
+8. Sanitizers for Agni programs and the Agni runtime:
    - `--sanitize=address` on Windows and Linux.
-   - `--sanitize=fuzzer` (SanitizerCoverage + libFuzzer) with `crux fuzz <target>`. A target is
+   - `--sanitize=fuzzer` (SanitizerCoverage + libFuzzer) with `agni fuzz <target>`. A target is
      `export C fn LLVMFuzzerTestOneInput(data: const u8*, size: usize): c_int` or a std wrapper.
    - `--sanitize=thread` (ThreadSanitizer) on Linux only; elsewhere `E0816` (no LLVM TSan runtime).
    - Sanitized builds use their own cache keys and runtime variants.
-   - The Crux-side UB checks are section 15 Raw memory rule 9, so there is no separate UBSan mode. [T7]
+   - The Agni-side UB checks are section 15 Raw memory rule 9, so there is no separate UBSan mode. [T7]
 9. Budgets, on the 100k-line generated project: a `full` one-body-edit rebuild (codegen + link) is at most 1.3x
    the `none` time, and a cold build at most 1.5x. A miss needs a named cause.
    - Debug info is emitted per CGU, so P1c caching keeps working.
@@ -2001,29 +2003,31 @@ validated Mach-O debugging until macOS execution.
 
 ### Tools, source names and commands
 
-New sources use `.agni`; declarations use `agni.toml` (legacy alias `crux.toml`), and resolved state uses `agni.lock` (legacy alias `crux.lock`). `agni` is the provisional project/package/build command, with no separate package-manager brand. `cruxc` is the standalone compiler. Compiler argument spellings are documented from the actual implementation; source `check`, `build` and `run` remain usable directly without hidden project preparation. Object/LLVM-IR emission and additional flags become available only when implemented and reported by capabilities.
+Agni source files use `.agni`. A package or workspace declares its configuration in `agni.toml` and records resolved dependencies in `agni.lock`. The installed command is `agni` (`agni.exe` on Windows). It includes the compiler, project driver, formatter and language server.
 
-Intended everyday commands, implemented by stage:
+For `check`, `build`, `run` and `doc`, a positional source file selects standalone mode, including inside a package. Without a source file, the driver discovers `agni.toml` in the current directory or an ancestor, or uses the supplied `--manifest-path`. A path consumed by an option is not an entry file. Standalone commands remain usable without package preparation. Run `agni help files` and `agni help projects` for the two sets of options.
+
+Create a package and work inside it with these commands.
 
 ```text
-crux new vortex-packer
-crux add vortex_common --path ../vortex-common
-crux fetch
-crux check
-crux build
-crux build --release
-crux build --target windows-x64
-crux run
-crux test
-crux fmt --check
-crux capabilities --format json
-crux symbols --format json
-crux api --format json
-crux abi --format json
-crux bind-c
+agni new vortex-packer
+cd vortex-packer
+agni check
+agni build
+agni build --release
+agni run
+agni test
+agni fmt --check
+agni capabilities --format json
 ```
 
-The project tool may dispatch checking, semantic queries, binding generation and formatting to their owning component. Reserved commands/routes are reported unsupported, not implemented by placeholder success. Direct compiler commands are documented separately, for example `cruxc check src/main.agni` and `cruxc build src/main.agni -o app`. Arguments/response files are structured; paths are not assembled into shell command strings, and human diagnostic prose is not an internal protocol. Machine interfaces are versioned independently from the language. A branding change preserves stable diagnostic codes and protocol meaning.
+Use `agni check src/main.agni` or `agni build src/main.agni -o app` to compile a file directly. Add an existing local package with `agni add vortex_common --path ../vortex-common`. Use `agni fetch` to prepare declared dependencies. See `agni bind-c --help` for header binding and `agni lsp` for language-server integration.
+
+In an interactive terminal, `agni` or `agni ui` opens the [terminal menu](manual/02-toolchain.md#terminal-menu). Use the arrow keys or mouse wheel to select an action. Press `?` or click Guide for details. Press Enter or click Launch to run the selection. The menu restores the terminal before starting a command. With redirected standard input or output, or `TERM=dumb`, these entry points print help. Scripts should invoke an explicit command.
+
+`agni help output` describes diagnostic styles and color. For source spans without ANSI styling, use `agni check --diagnostic-style=rich --color=never`. Set `AGNI_COLOR=never` for a menu without color. JSON results are uncolored. Use `agni explain E0202` to look up a diagnostic.
+
+The driver may dispatch checking, semantic queries, binding generation and formatting to their owning components. Reserved commands and routes must report their unsupported status. Arguments and response files are structured. Paths must not be assembled into shell command strings. Machine interfaces have their own versions and must preserve stable diagnostic codes and protocol meaning independently of human-readable text.
 
 ### Package declarations and identity
 
@@ -2034,10 +2038,10 @@ version = "0.1.0"
 
 [dependencies]
 vortex_common = { path = "../vortex-common" }
-compression = { path = "../crux-zlib" }
+compression = { path = "../compression" }
 ```
 
-Dependency keys are explicit source import aliases. Package names are not silently converted into identifiers. A package may contain Crux modules, native sources/recipes, bindings, or reviewed wrappers. A raw imported function remains unsafe unless a sound wrapper establishes its contract. Local/path packages come first; Git sources later pin branch/tag selections to immutable commits in the lockfile. Registry resolution uses the same identity/source model when implemented. A public registry or publishing service is not required for local programs; `crux add zlib` is a desired maintained-package workflow, not an existing registry/package claim.
+Dependency keys are explicit source import aliases. Package names are not silently converted into identifiers. A package may contain Agni modules, native sources/recipes, bindings, or reviewed wrappers. A raw imported function remains unsafe unless a sound wrapper establishes its contract. Git dependencies pin branch and tag selections to immutable commits in the lockfile. Registry dependencies pin versions and checksums. Local programs require no registry or publishing service.
 
 The dependency graph validates aliases, package/module identities, missing sources and cycles deterministically. Package identities and the compiler's semantic/module identities are separate but explicitly mapped. Multiple aliases do not accidentally duplicate one package's nominal types, and same-named modules in different packages do not collide. Workspace support can be staged beyond the minimal local model. Standard library packaging (L5.7): `stdlib/std` keeps core runtime, collections, HTTP/1.1+h2+WebSocket, and `std::sql` core interfaces, while concrete SQL drivers (`sql-sqlite`, `sql-odbc`, `sql-wire`, `sql-table`), `quic`, `http3`, `smtp`, `validate`, `jobs`, and `http-conditional` live in first-party packages.
 
@@ -2047,7 +2051,7 @@ Manifest requirements and locked selections are distinct. The versioned lock rec
 
 - `add` updates declarations and resolves/acquires dependencies when needed. A local dependency requires no network.
 - `fetch` obtains/verifies declared source/artifact and resolution inputs. It does not compile packages, execute project code or run native recipes.
-- Normal `build` may resolve/fetch missing declared dependencies, prepare bindings and execute declared build steps. Acquisition, binding generation, native compilation, Crux compilation and linking are distinct reported phases.
+- Normal `build` may resolve/fetch missing declared dependencies, prepare bindings and execute declared build steps. Acquisition, binding generation, native compilation, Agni compilation and linking are distinct reported phases.
 - `run` and `test` perform required builds under the same policy, then execute only the explicitly requested program/tests. Execution is a separate reported phase.
 - `check`, API/symbol queries and formatting checks do not fetch, run project code or execute native recipes. They consume local inputs and already prepared bindings/interfaces. Missing dependencies or generated inputs produce an actionable error naming the explicit preparation command.
 - `--locked` rejects missing/stale lock state or required resolution changes without modifying the lockfile. It may acquire an already locked artifact unless also offline.
@@ -2055,7 +2059,7 @@ Manifest requirements and locked selections are distinct. The versioned lock rec
 
 Check/format/query dispatch preserves these rules. `fmt --check` does not mutate source; `fmt` writes source formatting. The canonical formatter remains idempotent and must not reorder side-effecting declarations or initializer expressions. Public interfaces/capabilities can be queried without executing dependencies.
 
-One formatting engine serves `crux fmt` and editor formatting requests. Implement it initially in the compiler's existing implementation language using shared frontend syntax/source infrastructure, preserving comments, literal spelling/content and source information. Document defaults and project configuration for indentation width, tabs/spaces, preferred line width, brace placement and bounded wrapping/trailing-comma preferences. Provide file and standard-input operation, a CI check mode and consistent configuration discovery, including a logical file context for standard input. Formatting requires no type checking, dependency acquisition or native builds. It is deterministic, idempotent and separate from semantic refactoring and import reordering. Invalid, incomplete or unsupported syntax must be handled safely: refuse unsafe edits and preserve the original input rather than silently changing its meaning.
+The same formatting service handles `agni fmt` and editor requests. It must preserve comments, literal spelling and content, and source information. Document defaults and project configuration for indentation width, tabs/spaces, preferred line width, brace placement and bounded wrapping/trailing-comma preferences. Provide file and standard-input operation, a CI check mode and consistent configuration discovery, including a logical file context for standard input. Formatting requires no type checking, dependency acquisition or native builds. It is deterministic, idempotent and separate from semantic refactoring and import reordering. Invalid, incomplete or unsupported syntax must be handled safely: refuse unsafe edits and preserve the original input rather than silently changing its meaning.
 
 The formatter's command/configuration contract and default style are documented in [Manual Chapter 29](manual/29-formatting.md). Parser-unsupported syntax is explicitly refused until shared frontend support exists; formatting must not invent a separate parser to silently accept it. Preserving the spelling of accepted literals and refusing unsupported literals are distinct reported capabilities.
 
@@ -2065,7 +2069,7 @@ Straightforward C libraries use declarative recipes recording sources, headers/i
 
 Preserve routes for maintained CMake/Meson/configure adapters with declared tools/inputs/outputs/options; verified prebuilt/cache artifacts with matching identity/configuration/provenance; and an explicitly selected system-library provider with discovery/version requirements. Never silently substitute system and bundled providers. Maintained packages integrate upstream build systems once rather than forcing every application to write build-system files or rewriting every upstream project into source lists.
 
-Ordinary Crux dependencies are declarative; arbitrary hooks are disabled by default. Explicit upstream adapters execute build definitions and are not harmless fetch operations. Declare their tools/dependencies, control their environment, and route nested downloads through pinned graph inputs. Do not claim hermetic or sandboxed execution unless it is enforced. C++ implementations may be wrapped through C ABI recipes, but their internal compiler/runtime/CRT compatibility is still tracked.
+Ordinary Agni dependencies are declarative; arbitrary hooks are disabled by default. Explicit upstream adapters execute build definitions and are not harmless fetch operations. Declare their tools/dependencies, control their environment, and route nested downloads through pinned graph inputs. Do not claim hermetic or sandboxed execution unless it is enforced. C++ implementations may be wrapped through C ABI recipes, but their internal compiler/runtime/CRT compatibility is still tracked.
 
 Native linkage/ABI identities are declared independently of wrapper package names. Detect incompatible transitive selections for one native identity before linking; report both dependency paths and conflicting requirements. Do not silently choose a winner or introduce unverified symbol renaming. The initial version policy may require exact compatible selections, but must be documented. Track public/private native link inputs and ordering.
 
@@ -2075,7 +2079,7 @@ Distinguish tools built for the build host from libraries/outputs for the target
 
 Separate verified acquisition/metadata caches, generated C bindings, native objects/libraries and compiler-owned semantic/interface/object caches. Applicable keys include source/header/transitive input hashes; recipe/generator versions; compiler/linker versions; target ABI/CPU; flags/definitions; linkage/PIC; and runtime/CRT choices. Local source changes invalidate outputs independently of locked resolution. Existing compiler services/caches are reused, not duplicated in the package manager.
 
-C bindings follow the explicit cached Clang-based model in the C addendum. Packages may provide reviewed generated bindings or a declared generation step with target/toolchain provenance. Header/configuration changes invalidate bindings; unrelated Crux edits do not reparse an unchanged foreign SDK. A binary-cache entry is usable only when identity/configuration/provenance match; otherwise build declared sources when supported. Do not silently fall back to an arbitrary global library. Offline misses remain precise. A no-op build should avoid re-resolution, acquisition, native reconfiguration and binding regeneration; demonstrate this with timings rather than a cache-directory claim.
+C bindings follow the explicit cached Clang-based model in the C addendum. Packages may provide reviewed generated bindings or a declared generation step with target/toolchain provenance. Header/configuration changes invalidate bindings; unrelated Agni edits do not reparse an unchanged foreign SDK. A binary-cache entry is usable only when identity/configuration/provenance match; otherwise build declared sources when supported. Do not silently fall back to an arbitrary global library. Offline misses remain precise. A no-op build should avoid re-resolution, acquisition, native reconfiguration and binding regeneration; demonstrate this with timings rather than a cache-directory claim.
 
 ### Format bumps, security review points, roadmap mapping
 
@@ -2084,7 +2088,7 @@ Systems hardware features bump stored formats once each, in the roadmap phase th
   and H8 (target knobs).
 - Module interface hash gains layout directives, ABI names, `Plain`/`Share`/`Transfer`, feature sets and hooks.
 - `capabilities` JSON: built-in annotation list, profiles, sanitizers.
-- `crux.lock` schema: enabled features (H5).
+- `agni.lock` schema: enabled features (H5).
 - C ABI manifest schema (section 14, Generated public headers and ABI manifests): conventions, sections,
   visibility, weak symbols, alignment, packing, bit offsets.
 - Target profiles and predicates (section 16, Freestanding targets and runtime hooks; Build conditions).
@@ -2112,9 +2116,9 @@ Mapping (roadmap phase -> spec rules):
 
 Keep checkout paths and working remotes intact unless separately changed. Update owned current targets/docs/scripts/templates/examples/namespaces without rewriting third-party sources, external identities, supplied original design artifacts or historical measurements. Original language/syntax/ownership/C/performance requirements remain in force.
 
-Pre-rename project formats (`cairn.toml`, `cairn.lock`, `.crn` sources) are not read and there is no migration command (SA.11, D-C305: the project is pre-release, no compatibility path). The project tool reads only `crux.toml` / `crux.lock`; the compiler loads only `.agni` modules.
+The project driver reads `agni.toml` and `agni.lock`. Source discovery recognizes `.agni` files only. Earlier project formats have no compatibility path or migration command (SA.11, D-C305). See the [migration checklist](migration/language.md#update-the-installation-and-project-files).
 
-After securing the current compiler milestone, verify manifest/local graph parsing, portable package identities, cycles/aliases, versioned locking/offline policy and two local Crux packages through the normal CLI. Then compile one declared C-source library with bindings and link a real Crux-to-C call when the C ABI permits it. Exercise unchanged builds, Crux edits, C/header edits, target/definition changes, native conflicts, missing tools, host/target separation and path spaces. If C ABI execution is unavailable, complete independent graph/cache work and mark that integration unsupported. Pinned Git, larger workspaces, adapters, prebuilt distribution, registry hosting and publishing can follow; unsupported routes remain visible through capabilities. No placeholder package or weakened safety substitutes for an executed integration test.
+After securing the current compiler milestone, verify manifest/local graph parsing, portable package identities, cycles/aliases, versioned locking/offline policy and two local Agni packages through the normal CLI. Then compile one declared C-source library with bindings and link a real Agni-to-C call when the C ABI permits it. Exercise unchanged builds, Agni edits, C/header edits, target/definition changes, native conflicts, missing tools, host/target separation and path spaces. If C ABI execution is unavailable, complete independent graph/cache work and mark that integration unsupported. Pinned Git, larger workspaces, adapters, prebuilt distribution, registry hosting and publishing can follow; unsupported routes remain visible through capabilities. No placeholder package or weakened safety substitutes for an executed integration test.
 
 ## 19. Agent-friendly tooling contract
 
@@ -2186,7 +2190,9 @@ P0001-P0006.
 
 ### Discovery and context
 
-- `capabilities` reports implemented language/tool features, target tiers, unsupported features, and active configuration.
+Use `agni capabilities --format json` to inspect implemented commands, features and targets. Check each feature's status and conditions. Use `agni doc FILE.agni --format json` for the file's documentation model.
+
+The reports below are design requirements. The current command inventory does not include separate `symbols`, `api` or `abi` commands.
 - `symbols` reports declarations, source locations, visibility, and stable-within-package symbol identities with documented rename/version limits.
 - `api` reports resolved signatures, ownership transfer, borrow effects, declared errors, allocation/suspension facts where known, and dynamic-dispatch requirements. Unknown effects are reported as unknown, not guessed pure.
 - `abi` reports C symbols and layouts; it does not present unstable internal layouts as stable foreign contracts.
@@ -2196,9 +2202,9 @@ P0001-P0006.
 
 ### Verification and editing
 
-Ship small positive and negative conformance examples with expected diagnostic codes. `crux test` supports explicit test selection, machine-readable outcomes, and real execution status. A capability or test result cannot say passed when the target toolchain, runtime, or feature was unavailable; use unsupported/skipped with a reason.
+Ship small positive and negative conformance examples with expected diagnostic codes. `agni test` supports explicit test selection, machine-readable outcomes, and real execution status. A capability or test result cannot say passed when the target toolchain, runtime, or feature was unavailable; use unsupported/skipped with a reason.
 
-Implement the formatter and language server in the compiler's existing implementation language, reusing shared parsing, name resolution, type information and diagnostics. Inspect and extend working tooling before replacing it. Keep editor extensions thin, using each editor's required integration technology. Preserve eventual migration to Crux as a backlog item, formatter first and language server later, while retaining shared compiler infrastructure.
+The formatter and language server share compiler infrastructure for syntax, name resolution, types and diagnostics as needed. The embedded formatter is built from Agni sources. Keep editor extensions thin, using each editor’s required integration technology. Further self-hosting work must preserve the shared compiler infrastructure.
 
 Deliver incrementally: (1) Zed Tree-sitter support and a VS Code syntax grammar with file associations, comments, indentation and bracket handling; (2) compiler-backed diagnostics, document symbols, hover and go-to-definition; (3) scope-aware completion, member and `module::` completion, signature help and documentation; (4) references, symbol-aware rename, semantic highlighting and selected code actions. The first usable milestone combines syntax integration, shared formatting and stage-two semantic features in both editors on a representative standard-library module. Report working capabilities, installation, limitations and executed validation; protocol tests alone do not prove editor acceptance.
 
@@ -2313,7 +2319,7 @@ Measure compiler performance independently in development and release modes: col
 
 Later gates include generic substitution through borrowed types, interface dispatch safety, shared interior mutability, thread transfer, mutex guard suspension, task cancellation while borrowed buffers remain live, early scope exit with unfinished children, stable async frames, and foreign callbacks outliving owners.
 
-ABI tests call C from Crux and Crux from C, including mixed scalar/aggregate arguments, by-value returns, nullable pointers, callbacks, static/shared linking, and generated headers compiled as C and C++. Compare layouts and call behavior per target; a scalar-only demo is not full C ABI conformance.
+ABI tests call C from Agni and Agni from C, including mixed scalar/aggregate arguments, by-value returns, nullable pointers, callbacks, static/shared linking, and generated headers compiled as C and C++. Compare layouts and call behavior per target; a scalar-only demo is not full C ABI conformance.
 
 Freestanding, text/path edge cases, deterministic formatting, JSON schema validation, stale-fix rejection, cache invalidation, and cross-host/target configuration require dedicated tests. Fuzz lexer/parser and selected unsafe containers once they exist; report fuzz duration and findings without claiming proof.
 
@@ -2321,7 +2327,7 @@ Before implementing a later milestone, resolve its documented gate in a short de
 
 ## 22. Reference material for implementation
 
-These are engineering references, not imported Crux semantics:
+These are engineering references, not imported Agni semantics:
 
 - LLVM IR and frontend guidance: https://llvm.org/docs/LangRef.html and https://llvm.org/docs/Frontend/PerformanceTips.html
 - Cross-target SDK/sysroot/toolchain requirements: https://clang.llvm.org/docs/CrossCompilation.html
@@ -2329,7 +2335,7 @@ These are engineering references, not imported Crux semantics:
 - Go concurrency implementation context: https://go.dev/doc/faq and https://go.dev/doc/effective_go
 - Structured concurrency context: https://docs.swift.org/latest/documentation/the-swift-programming-language/concurrency/
 
-Pin and verify the actual LLVM/toolchain versions used by the implementation. Compiler tests and documented contracts, not resemblance to another language, determine Crux behavior.
+Pin and verify the actual LLVM/toolchain versions used by the implementation. Compiler tests and documented contracts, not resemblance to another language, determine Agni behavior.
 
 ## Appendix A. Systems Hardware calls (approved)
 
@@ -2356,8 +2362,8 @@ stable for design docs and the roadmap. Where a later rule in this spec refines 
 | SH15 | Inferred `Plain` property gates safe bitcast, bytes views and `zeroed`. | 15 Raw memory |
 | SH16 | Unsafe checks (P0008) on in dev, opt-in in release. | 15 Raw memory |
 | SH17 | Debug defaults dev `full` / release `none`; budgets 1.3x edit rebuild, 1.5x cold build. | 17 Debug info and sanitizers |
-| SH18 | Symbolization only out of process (`crux`); programs print raw frames + build id. | 17 Debug info and sanitizers |
-| SH19 | ASan + fuzzer now, TSan with R8; no UBSan/MSan modes (unsafe checks cover Crux UB). | 17 Debug info and sanitizers |
+| SH18 | Symbolization only out of process (`agni`); programs print raw frames + build id. | 17 Debug info and sanitizers |
+| SH19 | ASan + fuzzer now, TSan with R8; no UBSan/MSan modes (unsafe checks cover Agni UB). | 17 Debug info and sanitizers |
 | SH20 | Vector integer ops checked like scalars, `+%` wraps; no `==`/`<` on vectors; masks = integer lanes. | 5 SIMD and numeric hardware |
 | SH21 | `arch::has_feature` guard makes feature calls safe in the then-block; elsewhere `unsafe`. | 5 SIMD and numeric hardware |
 | SH22 | Vendor intrinsics: exact vendor names, generated from vendor data, `distinct` vendor vector types. | 5 SIMD and numeric hardware |

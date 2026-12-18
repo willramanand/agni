@@ -8758,7 +8758,7 @@ fn main(): i32 {
 
     def test_foreign_spelling_notes(self):
         # AX (D-C250): spellings from Rust / C / Zig keep their diagnostic and gain one note that
-        # names the Crux form (docs/agents/crux-for-agents.md).
+        # names the Agni form (docs/agents/agni-for-agents.md).
         cases = [
             ("unsafe impl", "module m; interface I { fn m(self: &Self): i32; } struct T {}"
              " unsafe impl I for T { } fn main() {}", "E0003",
@@ -31058,7 +31058,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.reject("module returned_fields;struct D{n:i32;}fn id(x:&mut D):&mut D{return &mut *x;}drop fn D(self:&mut D){let r=id(self);let s=id(r);*s=D{n:1};}fn main(){}", "E0210")
 
     def test_package_integrity(self):
-        spec = (ROOT / "docs/Crux_Language_Spec.md").read_text(encoding="utf-8")
+        spec = (ROOT / "docs/Agni_Language_Spec.md").read_text(encoding="utf-8")
         self.assertGreater(len(spec), 0)
         self.assertGreater(len(SEEDS), 0)
         self.assertGreater(len(C_INTEROP), 0)

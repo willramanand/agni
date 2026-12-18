@@ -5,7 +5,7 @@
 Owner: G5.A (`agni-packages/ROADMAP.md` "G5 — std: async serving"). Successor to R9 v1 (design removed in
 `76cfb9886` docs consolidation; its calls D1057-D1091 stay valid unless a call below replaces them).
 Main consumer: G5.1 std http server (one async-native server, per-core shards, one `LocalExecutor` per shard; own
-doc). Inputs: spec §12 (`docs/Crux_Language_Spec.md:757-809`), rule 11 feature filter (spec line 25), manual
+doc). Inputs: spec §12 (`docs/Agni_Language_Spec.md:757-809`), rule 11 feature filter (spec line 25), manual
 `docs/manual/26-async.md`, `docs/architecture/http-perf.md` §4.3 / §7 (gaps G4, G5). Calls D1126-D1147 are
 decided by the lead architect (2026-12-11). Step cap: 8 per phase → 4 phases (A1-A4).
 

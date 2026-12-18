@@ -74,7 +74,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-02` — Sync Spec/Manual/Summary Contradictions & Tier Documentation
 - **Stage:** Implementation (docs). **Status:** **Implemented and verified** (all 8 drifts resolved; Intro vs Advanced Reference split in `docs/manual/README.md`; `params` documented in `11-arrays-views.md`; `gen_features.py --check` & `gen_diagnostic_index.py --check` exit 0). **Approval:** Independent.
-- **Paths:** `docs/Crux_Language_Spec.md`, `docs/manual/{README,06-borrowing,13-diagnostics}.md`, `docs/architecture/language-review-summary.md`.
+- **Paths:** `docs/Agni_Language_Spec.md`, `docs/manual/{README,06-borrowing,13-diagnostics}.md`, `docs/architecture/language-review-summary.md`.
 - **Dependencies:** None.
 - **Change:** Fix all 8 verified drifts (receiver-view scope, removed `inline fn`, `Crux`/`Agni` naming, stale future-tense, `E0212` table, `L-OWN.6` summary, dead `cb_element` mention); split Manual TOC into Core Language vs Advanced Reference (`linear`, `pin`, `@meta`/`const for`, C ABI/GPU layout, `asm`, `unsafe`).
 - **Tests / Rollback:** `agnic doc --check-conventions` & manual suite pass 100%; `git revert`.
@@ -226,7 +226,7 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 
 #### `AS-14` — Evaluate `defer await` Against Async Cancellation Requirements
 - **Stage:** Audit. **Status:** **Retained / deferred** (no compiler edits). **Approval:** Design Decision.
-- **Paths:** `src/{async_transform.cpp,lowering/statements.cpp,lowering/async.cpp}`, `docs/Crux_Language_Spec.md`.
+- **Paths:** `src/{async_transform.cpp,lowering/statements.cpp,lowering/async.cpp}`, `docs/Agni_Language_Spec.md`.
 - **Dependencies:** Decision Checkpoint, async adoption in `weft`/`sql-wire`/`spool`.
 - **Change:** Test real async cleanup/cancellation scenarios (grace periods, abrupt frame drop fallback, rollback) in `weft`/`sql-wire`/`spool`. Remove `defer await` only if explicit async guards/scopes handle cancellation cleanly without hidden complexity; keep sync `defer` unconditionally.
 
@@ -256,8 +256,8 @@ Run matched A/B comparisons on identical hardware, compiler SHA, dependencies, c
 - Run full 25-package + `stdlib` + migrated `vortex-crux` check/test/lint/benchmark suite; compare `AS-20` before/after simplicity, safety, compile-speed, and runtime metrics.
 
 #### `AS-21` — Formalize Lightweight F1–F8 Complexity Review Gate
-- **Stage:** Process/Docs. **Status:** **Implemented and verified** (6-point F1–F8 checklist integrated into `docs/Crux_Language_Spec.md` §1 and `CLAUDE.md`). **Approval:** Independent.
-- **Paths:** `docs/Crux_Language_Spec.md` (cross-reference existing §1 F1–F8), `CLAUDE.md`.
+- **Stage:** Process/Docs. **Status:** **Implemented and verified** (6-point F1–F8 checklist integrated into `docs/Agni_Language_Spec.md` §1 and `CLAUDE.md`). **Approval:** Independent.
+- **Paths:** `docs/Agni_Language_Spec.md` (cross-reference existing §1 F1–F8), `CLAUDE.md`.
 - **Dependencies:** `AS-02`.
 - **Change:** Standardize a 1-page PR/RFC checklist built directly on existing F1–F8 (no second competing governance process): demand evidence, simpler alternatives rejected, interactions with existing rules, observable runtime cost, compiler/incremental work, diagnostics/fix-its, migration plan, and what existing complexity can be removed in exchange.
 
@@ -334,7 +334,7 @@ Commit pairs: `cairn` `92656fe4305f9be433d6fb9178cf82942622f32f` → `02e3c7267e
 | `AS-18` | **Verified** (mock) / **Blocked** (live DB) | `sql-wire` `8/8` unit (`FakePgStream` + `fake_wait_hook` traces) + `2/2` program pass; no live PG/MySQL/MSSQL server. |
 | `AS-19` | **Retained by decision** & **Verified** | `max_deref_steps = 8` retained; instrumented `02e3c7267` `try_deref_step` measured **0** resolved hops across `stdlib` & 25 packages. |
 | `AS-20` | **Verified** / **Inconclusive** (3-way everyday wall loop) | 25/25 `rc_final` verify-only (`sum_build=10,560.5ms`, `median_bin=312,832 B`), `--verify-incremental` 10/10 (`O0`/`O2`); 3-way everyday wall loop cancelled per user directive. |
-| `AS-21` | **Verified** | 6-point F1–F8 checklist active in `docs/Crux_Language_Spec.md` §1 and `CLAUDE.md`. |
+| `AS-21` | **Verified** | 6-point F1–F8 checklist active in `docs/Agni_Language_Spec.md` §1 and `CLAUDE.md`. |
 
 The original recommendation to tag the RC is superseded by the following assessment.
 

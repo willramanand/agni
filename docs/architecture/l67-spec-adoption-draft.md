@@ -3,7 +3,7 @@
 > Status — implemented. Reviewed at `9d045aef7`.
 
 This document prepared **L6.7** ([LD-007](language-decision-ledger.md#proposed-details-and-remaining-recommendations))
-and is now **adopted** (user-approved 2026-12-12) in [the language specification](../Crux_Language_Spec.md)
+and is now **adopted** (user-approved 2026-12-12) in [the language specification](../Agni_Language_Spec.md)
 (Section 1 *Complexity and Inference Principle*, Section 1 *Feature-evaluation criteria (F1–F8)*, and
 Section 17 *Inference-Publication Rule*). The quiet-host F4 1% edit-budget rerun below remains
 tracked as hardening debt.
@@ -27,7 +27,7 @@ spread `-1.08%` to `+1.70%`).
 
 ### Required quiet-host F4 rerun (DEBT)
 
-Before applying this draft to `docs/Crux_Language_Spec.md`, rerun the matched
+Before applying this draft to `docs/Agni_Language_Spec.md`, rerun the matched
 `one-body` and `new-instance` pairs from
 [the F4 reproduction recipe](inference-principle-evaluation.md#reproduction)
 on an idle host (no parallel builds, `--wait-idle 12 --max-wait 90 --quiet-cpu 25`,
@@ -38,7 +38,7 @@ with enough pairs to bound spread within the 1% edit budget) between baseline
 
 ## Proposed spec text 1 — Complexity and Inference Principle
 
-**Target placement:** `docs/Crux_Language_Spec.md`, Section 1 (*Governing rules*),
+**Target placement:** `docs/Agni_Language_Spec.md`, Section 1 (*Governing rules*),
 replacing/extending rule 5 (`Ordinary code SHOULD require mostly local compiler analysis...`)
 and harmonizing with rule 11 (*Feature filter*) and Section 5 (*Copy and move*).
 
@@ -70,7 +70,7 @@ remains valid; ordinary calls and assignments continue to require explicit
 
 ## Proposed spec text 2 — Feature-Evaluation Criteria (F1–F8)
 
-**Target placement:** `docs/Crux_Language_Spec.md`, Section 1 (*Governing rules*,
+**Target placement:** `docs/Agni_Language_Spec.md`, Section 1 (*Governing rules*,
 immediately following the *Feature filter* / *Complexity and Inference Principle*)
 or Section 21 (*Conformance and validation gates*) as normative design-review
 guidance for language and compiler proposals.
@@ -102,7 +102,7 @@ budgets are set in the active engineering roadmap.
 
 ## Proposed spec text 3 — Inference-Publication Rule
 
-**Target placement:** `docs/Crux_Language_Spec.md`, Section 17 (*Compiler architecture
+**Target placement:** `docs/Agni_Language_Spec.md`, Section 17 (*Compiler architecture
 and build performance*), immediately after the module interface and cache-key
 paragraphs.
 

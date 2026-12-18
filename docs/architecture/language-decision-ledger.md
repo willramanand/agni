@@ -55,7 +55,7 @@ remain proposals unless a dated decision explicitly covers them.
 
 | ID | Recommendation | Why and how to test it |
 |---|---|---|
-| LD-007 | **Approved by user (2026-12-12); adopted in L6.7.** Complexity and Inference Principle, F1–F8 criteria, and Inference-Publication Rule added to [Crux_Language_Spec.md](../Crux_Language_Spec.md) Sections 1 and 17 | Quiet-host F4 1% edit-budget rerun (`99daae13f` vs `343007053`) tracked in [l67-spec-adoption-draft.md](l67-spec-adoption-draft.md#required-quiet-host-f4-rerun-debt) as hardening debt |
+| LD-007 | **Approved by user (2026-12-12); adopted in L6.7.** Complexity and Inference Principle, F1–F8 criteria, and Inference-Publication Rule added to [Agni_Language_Spec.md](../Agni_Language_Spec.md) Sections 1 and 17 | Quiet-host F4 1% edit-budget rerun (`99daae13f` vs `343007053`) tracked in [l67-spec-adoption-draft.md](l67-spec-adoption-draft.md#required-quiet-host-f4-rerun-debt) as hardening debt |
 | LD-008 | Correct operation Transfer and Share before lifting borrow restrictions | M-01. A non-Transfer parameter prevents handoff even before polling. A non-Transfer local surviving suspension violates an otherwise transferable contract. Test both cases separately |
 | LD-009 | Key generic arguments by declaring scope and facts. Grant std privileges only to sealed identities | M-02. Replay the A1 p07 and A3 p01/p02 probes across clean, warm and hydrated checks |
 | LD-010 | Treat cancellation as an error exit with deterministic rollback | M-09. Trace every state, including unpolled frames. Reject a live linear value without a cancellation path |

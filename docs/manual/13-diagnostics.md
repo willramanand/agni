@@ -62,7 +62,7 @@ main.agni:13:16: note: exclusive loan taken here
 - Spellings from other languages keep their usual code and add one `note:` naming the Agni form:
   `unsafe impl I for T`, postfix `?`, `let mut`, `fn f() -> T`, `S::new()`, `name!(..)`, `|x|` closures, a
   block ending in a bare expression, a `'a` lifetime, and `Vec` / `str` / `Box` / `Option` as type names.
-  The full Rust / C / Zig table (doc-tested examples) is `docs/agents/crux-for-agents.md`.
+  The full Rust / C / Zig table (doc-tested examples) is `docs/agents/agni-for-agents.md`.
 
 ## How many errors you see
 

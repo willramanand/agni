@@ -84,7 +84,7 @@ on matching Windows x64 and Linux x64 hosts.
 4. Run `python -I scripts/gen_features.py` from the repository root and
    commit the updated [embedded data](../../src/feature_inventory.inc),
    [README](../../README.md) and
-   [specification appendix](../Crux_Language_Spec.md#implementation-status).
+   [specification appendix](../Agni_Language_Spec.md#implementation-status).
    The compiler needs no installed TOML file or generator.
 5. Rebuild `agni` and run
    `ctest --test-dir build -R '^features-inventory$' --output-on-failure`.

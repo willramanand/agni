@@ -1124,7 +1124,7 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME manual-doctest-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual_selftest.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-manual-selftest-work")
   set_tests_properties(manual-doctest-selftest PROPERTIES LABELS fast)
-  # AX (D-C250): the agent cheat sheet docs/agents/crux-for-agents.md runs through the same runner.
+  # AX (D-C250): the agent cheat sheet docs/agents/agni-for-agents.md runs through the same runner.
   add_test(NAME agents-doctest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-agents-work" --docs "${CMAKE_CURRENT_SOURCE_DIR}/docs/agents")
   set_tests_properties(agents-doctest PROPERTIES LABELS fast)
   # Relative Markdown links + backticked docs/ paths resolve; docs/archive/ exempt (history.md#docs-consolidation).

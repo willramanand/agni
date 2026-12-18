@@ -152,7 +152,7 @@ contract violation. Under **LD-041**:
 | Lint & diagnostics | `src/lint.cpp`, `src/diagnostic_rules.hpp`, `src/diagnostic_index.inc` | Redundant `impl unsafe X` lint (error in `shipped_std`, warning + `fixes[]` elsewhere); migration preview reporting for LC6 |
 | Snapshot & cache | `src/std_snapshot.cpp`, `src/std_snapshot.hpp` | Bump snapshot version; serialize `not_share`/`not_transfer`/`not_reload_safe`/`not_copy` opt-outs and `Copy`/`Plain` promise flags + parameter needs |
 | Standard library | `stdlib/std/sql/async_sql.agni`, `stdlib/std/task/reactor.agni`, `stdlib/std/collection/fixed_bit_set.agni`, `stdlib/std/collection/store.agni`, `stdlib/std/sql/pg/conn.agni`, `stdlib/std/sql/tds/conn.agni`, `stdlib/std/sql/mysql/conn.agni`, `stdlib/std/sql/mysql/packet.agni`, plus `pub impl Copy`/`Plain` sweep across `stdlib/std/**/*.agni` | Delete 8 phantom fields, delete redundant `impl unsafe`, fix `MySqlConnector` SAFETY/codec bound, add chosen `impl Copy;` / `impl Plain;` promises on `std` exports |
-| Tests & docs | `tests/test_compiler.py`, `tests/test_late_capabilities.py`, `tests/capability_parity.py`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md` | Negative opt-out tests, `fixed_bit_set` lint test, invalid `Copy`/`Plain` promise declaration errors, private vs public `Copy`/`Plain` visibility tests, migration guide entries |
+| Tests & docs | `tests/test_compiler.py`, `tests/test_late_capabilities.py`, `tests/capability_parity.py`, `docs/Agni_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md` | Negative opt-out tests, `fixed_bit_set` lint test, invalid `Copy`/`Plain` promise declaration errors, private vs public `Copy`/`Plain` visibility tests, migration guide entries |
 
 ## Verification
 

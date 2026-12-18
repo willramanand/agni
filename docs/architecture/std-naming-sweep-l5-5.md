@@ -55,5 +55,5 @@ Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md)
 - **Deferred debt (out of Lane 4 file scope):**
   1. `meta::Field.{get_in, get_mut_in, get_if_in, get_mut_if_in}` remains `_in`-suffixed pending coordinated compiler changes in `src/builtin_roles.hpp`, `src/checker.cpp`, and `src/codegen/instances.cpp`.
   2. `Map.try_insert` behavioral redesign (returning old value or failing on duplicate) remains tracked separately under `R5.10b`.
-  3. Update unowned `docs/Crux_Language_Spec.md` prose mentions (`io::Error` around line 667, `try_get_two_mut` around line 416) when spec edits land.
+  3. Update unowned `docs/Agni_Language_Spec.md` prose mentions (`io::Error` around line 667, `try_get_two_mut` around line 416) when spec edits land.
   4. Register `test_l5_5_naming.py` in `CMakeLists.txt`.

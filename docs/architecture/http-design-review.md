@@ -292,13 +292,13 @@ Fix: R4 below.
 - `Response.body_bytes` fabricates zero-length slice via unsafe (`http/message.agni:451-453`).
 - `Request.body_buf` / `body_loaded` public (`http/message.agni:104-106`) → callers bypass limits.
 - Three serve families (`serve_listener`, `serve_one*`, `serve*`) + static `App.serve(&AtomicShared<App>)`
-  (`http/router.agni:1599-1940`) → spec rule 11(f) "one obvious way" (`docs/Crux_Language_Spec.md:25`).
+  (`http/router.agni:1599-1940`) → spec rule 11(f) "one obvious way" (`docs/Agni_Language_Spec.md:25`).
 - Worker threads never retire; leaked if drain times out (`http/router.agni:1662-1736`, `1855-1862`).
 - QPACK encoder/decoder stream bytes discarded unparsed (`http/h3.agni:1072-1091`): peer sending
   Set Dynamic Table Capacity > 0 should be `QPACK_ENCODER_STREAM_ERROR`.
 - Duplicated helpers (decimal, lowercase, forbidden-header lists) across `message.agni`/`h2.agni`/`h3.agni`.
 - No manual chapter: `docs/manual/28-net-crypto-compress.md` covers QUIC but not HTTP; only
-  `docs/std-index.md:60-68` lists modules. Spec rule 9 (`docs/Crux_Language_Spec.md:23`): document limits
+  `docs/std-index.md:60-68` lists modules. Spec rule 9 (`docs/Agni_Language_Spec.md:23`): document limits
   explicitly (static QPACK, buffered bodies, no client).
 
 ## 6. Missing vs hyper / axum / Go net/http / ASP.NET Core

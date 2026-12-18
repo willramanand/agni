@@ -452,7 +452,7 @@ fn main(): i32 {
 }
 ```
 
-See `docs/Crux_Language_Spec.md` §13 and [chapter 13](13-diagnostics.md) for exact grammar, constant-representation, diagnostic codes, and caching rules.
+See `docs/Agni_Language_Spec.md` §13 and [chapter 13](13-diagnostics.md) for exact grammar, constant-representation, diagnostic codes, and caching rules.
 
 ## Counter-Intuitive Behavior & Watch-Outs
 

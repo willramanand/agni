@@ -4,7 +4,7 @@ This index covers the decisions cited by compiler, tool and library
 code, tests and public documentation. Each note is a short editorial summary.
 The linked source gives the original wording and the reasoning behind it.
 Look up a number with Find. Gaps in the sequence are intentional. The
-[language specification](Crux_Language_Spec.md) governs current behavior.
+[language specification](Agni_Language_Spec.md) governs current behavior.
 The [language decision ledger](architecture/language-decision-ledger.md)
 tracks subsequent choices with LD numbers. Short references such as D2.6
 in that review name design sections.

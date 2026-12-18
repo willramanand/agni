@@ -2,7 +2,7 @@
 
 Start with the [tour](01-tour.md) for a complete program, or follow the [installation steps](02-toolchain.md#installation).
 The [toolchain chapter](02-toolchain.md) covers standalone files, packages, the [terminal menu](02-toolchain.md#terminal-menu)
-and [source formatting](02-toolchain.md#agni-fmt). The [language specification](https://github.com/willramanand/agni/blob/main/docs/Crux_Language_Spec.md) defines the language rules.
+and [source formatting](02-toolchain.md#agni-fmt). The [language specification](https://github.com/willramanand/agni/blob/main/docs/Agni_Language_Spec.md) defines the language rules.
 
 The manual test runner checks the Agni examples according to their fence annotations.
 To build the offline HTML manual, run `python scripts/build_manual.py` and open `build/manual-site/`.
