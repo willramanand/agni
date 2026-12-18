@@ -868,12 +868,13 @@ pub fn H2SessionCore.consume_recv(self: &mut Self, stream_id: i32, len: usize) {
     }
 }
 
-fn make_nv(name: &String, val: &String): nghttp2::nghttp2_nv {
+fn make_nv(name: StringView, val: StringView): nghttp2::nghttp2_nv {
     var n_ptr: u8*? = null;
     var v_ptr: u8*? = null;
-    let ns = (*name).view().bytes();
-    let vs = (*val).view().bytes();
-    /// SAFETY(raw-rw): `ns`/`vs` live in parallel `ArrayList<String>` for `nghttp2_submit_*2` call; `EMPTY_BYTE` avoids null for empty values.
+    let ns = name.bytes();
+    let vs = val.bytes();
+    /// SAFETY(raw-rw): Borrowed inputs stay live through nghttp2_submit_*2.
+    /// NO_INDEX preserves the library's copy. H2_EMPTY_BYTE handles empty values.
     unsafe {
         n_ptr = if (ns.len() > 0) { (&raw ns[0]).cast_mut() } else { (&raw H2_EMPTY_BYTE).cast_mut() };
         v_ptr = if (vs.len() > 0) { (&raw vs[0]).cast_mut() } else { (&raw H2_EMPTY_BYTE).cast_mut() };
@@ -912,7 +913,7 @@ fn status_u16_str(code: u16): String {
 
 fn append_regular_headers(
     dst_names: &mut ArrayList<String>,
-    dst_vals: &mut ArrayList<String>,
+    nva: &mut ArrayList<nghttp2::nghttp2_nv>,
     headers: &Headers
 ) {
     let hs = headers.as_slice();
@@ -922,8 +923,9 @@ fn append_regular_headers(
         let lv = low.view();
         if (lv != "connection" && lv != "keep-alive" && lv != "proxy-connection" &&
             lv != "transfer-encoding" && lv != "upgrade" && lv != "te") {
+            let idx = dst_names.len();
             dst_names.push(move low);
-            dst_vals.push(String.from(hs[i].value.view()));
+            nva.push(make_nv(dst_names[idx].view(), hs[i].value.view()));
         }
         i += 1;
     }
@@ -971,19 +973,11 @@ pub fn H2SessionCore.submit_response(
     if (find_tx_idx(&(*self.state).tx_queues, stream_id) != null) {
         return err(HttpError.with_detail(.protocol, "duplicate submit_response for stream"));
     }
-    var names = ArrayList<String>.new();
-    var vals = ArrayList<String>.new();
-    names.push(String.from(":status"));
-    vals.push(status_u16_str(status));
-    append_regular_headers(&mut names, &mut vals, headers);
-
-    var nva = ArrayList<nghttp2::nghttp2_nv>.new();
-    nva.reserve(names.len());
-    var i: usize = 0;
-    while (i < names.len()) {
-        nva.push(make_nv(&names[i], &vals[i]));
-        i += 1;
-    }
+    let status_text = status_u16_str(status);
+    var names = ArrayList<String>.with_capacity(headers.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>.with_capacity(headers.len() + 1);
+    nva.push(make_nv(":status", status_text.view()));
+    append_regular_headers(&mut names, &mut nva, headers);
 
     let need_provider = !end_stream || body.len() > 0;
     var rc: c_int = 0;
@@ -1060,25 +1054,13 @@ pub fn H2SessionCore.submit_request(
     body: Slice<u8>,
     end_stream: bool
 ): i32 fails HttpError {
-    var names = ArrayList<String>.new();
-    var vals = ArrayList<String>.new();
-    names.push(String.from(":method"));
-    vals.push(String.from(method));
-    names.push(String.from(":scheme"));
-    vals.push(String.from(scheme));
-    names.push(String.from(":authority"));
-    vals.push(String.from(authority));
-    names.push(String.from(":path"));
-    vals.push(String.from(if (path.byte_len() == 0) { "/" } else { path }));
-    append_regular_headers(&mut names, &mut vals, headers);
-
-    var nva = ArrayList<nghttp2::nghttp2_nv>.new();
-    nva.reserve(names.len());
-    var i: usize = 0;
-    while (i < names.len()) {
-        nva.push(make_nv(&names[i], &vals[i]));
-        i += 1;
-    }
+    var names = ArrayList<String>.with_capacity(headers.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>.with_capacity(headers.len() + 4);
+    nva.push(make_nv(":method", method));
+    nva.push(make_nv(":scheme", scheme));
+    nva.push(make_nv(":authority", authority));
+    nva.push(make_nv(":path", if (path.byte_len() == 0) { "/" } else { path }));
+    append_regular_headers(&mut names, &mut nva, headers);
 
     let need_provider = !end_stream || body.len() > 0;
     var sid: i32 = -1;

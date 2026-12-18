@@ -1,0 +1,86 @@
+module main;
+
+import std::collection::ArrayList;
+import std::http::core::h2::{H2SessionCore, H2Config};
+import std::http::types::{Headers, HttpError};
+
+// Both directions discard their input headers before the first call to drain_tx.
+// A successful exchange requires nghttp2 to have copied the borrowed views.
+fn queue_request(client: &mut H2SessionCore): i32 fails HttpError {
+    var headers = Headers.new();
+    try headers.append("Authorization", "Bearer synthetic-example");
+    try headers.append("X-Test", "first");
+    try headers.append("X-Test", "second");
+    try headers.append("Connection", "close");
+    return client.submit_request(
+        "GET",
+        "http",
+        "example.test",
+        "/",
+        &headers,
+        "".bytes(),
+        true
+    );
+}
+
+fn queue_response(server: &mut H2SessionCore, sid: i32) fails HttpError {
+    var headers = Headers.new();
+    try headers.append("Set-Cookie", "k=synthetic-response");
+    try headers.append("X-Empty", "");
+    return server.submit_response(sid, 200, &headers, "".bytes(), true);
+}
+
+fn transfer(src: &mut H2SessionCore, dst: &mut H2SessionCore, cap: usize) fails HttpError {
+    var rounds: usize = 0;
+    while (true) {
+        rounds += 1;
+        assert(rounds < 32);
+        var frame = ArrayList<u8>.new();
+        frame.push(77);
+        let count = try src.drain_tx(&mut frame, cap);
+        assert(frame.len() == count + 1 && frame[0] == 77);
+        if (count == 0) {
+            return ok();
+        }
+        assert(try dst.feed(frame.as_slice()[1..]) == count);
+    }
+}
+
+fn verify(cap: usize) fails HttpError {
+    var client = try H2SessionCore.client(H2Config.default(false));
+    var server = try H2SessionCore.server(H2Config.default(false));
+    let sid = try queue_request(&mut client);
+    try transfer(&mut client, &mut server, cap);
+    if let head = server.pop_head() {
+        assert(head.err_status == 0 && head.stream_id == sid && head.end_stream);
+        assert(head.headers.len() == 3);
+        let fields = head.headers.as_slice();
+        assert(fields[0].name.view() == "authorization");
+        assert(fields[0].value.view() == "Bearer synthetic-example");
+        assert(fields[1].value.view() == "first");
+        assert(fields[2].value.view() == "second");
+    } else {
+        assert(false, "missing request head");
+    }
+    try queue_response(&mut server, sid);
+    try transfer(&mut server, &mut client, cap);
+    if let head = client.pop_head() {
+        assert(head.status == 200 && head.stream_id == sid && head.end_stream);
+        assert(head.headers.len() == 2);
+        let fields = head.headers.as_slice();
+        assert(fields[0].name.view() == "set-cookie");
+        assert(fields[0].value.view() == "k=synthetic-response");
+        assert(fields[1].name.view() == "x-empty" && fields[1].value.is_empty());
+    } else {
+        assert(false, "missing response head");
+    }
+    return ok();
+}
+
+fn main(): i32 fails HttpError {
+    try verify(0);
+    try verify(1);
+    try verify(24);
+    try verify(262144);
+    return ok(0);
+}

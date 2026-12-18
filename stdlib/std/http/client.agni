@@ -1709,10 +1709,16 @@ fn h2_flush_send(
     return ok();
 }
 
-fn h2_make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
-    let nb = (*name).view().bytes();
-    let vb = (*value).view().bytes();
-    /// SAFETY(raw-rw): `name` and `value` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_request2`.
+fn h2_make_nv(name: StringView, value: StringView): nghttp2::nghttp2_nv {
+    let nb = name.bytes();
+    let vb = value.bytes();
+    let flags = if (is_sensitive_header(name)) {
+        nghttp2::nghttp2_nv_flag.NGHTTP2_NV_FLAG_NO_INDEX
+    } else {
+        nghttp2::nghttp2_nv_flag.NGHTTP2_NV_FLAG_NONE
+    };
+    /// SAFETY(raw-rw): Borrowed inputs stay live through nghttp2_submit_request2.
+    /// Neither flag suppresses the library's synchronous copy of these bytes.
     unsafe {
         var np: u8*? = null;
         if (nb.len() > 0) {
@@ -1727,7 +1733,7 @@ fn h2_make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
             value: vp,
             namelen: nb.len() as c_size,
             valuelen: vb.len() as c_size,
-            flags: nghttp2::nghttp2_nv_flag.NGHTTP2_NV_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
+            flags: flags.raw() as u8, // ffi: range checked for C ABI / wire boundary
         };
     }
 }
@@ -1763,18 +1769,15 @@ fn H2Conn.send_request(
         authority = String.from(user_host);
     }
 
-    var owned_names = ArrayList<String>.new();
-    var owned_vals = ArrayList<String>.new();
-    owned_names.push(String.from(":method"));
-    owned_vals.push(String.from((*req).method.as_str()));
-    owned_names.push(String.from(":scheme"));
-    owned_vals.push(String.from((*parsed).base.scheme()));
-    owned_names.push(String.from(":authority"));
-    owned_vals.push(move authority);
-    owned_names.push(String.from(":path"));
-    owned_vals.push(String.from((*parsed).path_and_query.view()));
-
+    // The normalized names and computed length own their storage until submission.
+    // Regular header values stay in the borrowed request.
     let hdrs = (*req).headers.as_slice();
+    var owned_names = ArrayList<String>.with_capacity(hdrs.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>.with_capacity(hdrs.len() + 5);
+    nva.push(h2_make_nv(":method", (*req).method.as_str()));
+    nva.push(h2_make_nv(":scheme", (*parsed).base.scheme()));
+    nva.push(h2_make_nv(":authority", authority.view()));
+    nva.push(h2_make_nv(":path", (*parsed).path_and_query.view()));
     var i: usize = 0;
     while (i < hdrs.len()) {
         let nm = hdrs[i].name.view();
@@ -1783,27 +1786,21 @@ fn H2Conn.send_request(
             return err(HttpError.with_detail(.invalid_header, "invalid request header"));
         }
         if (!is_forbidden_h2_req_header(nm)) {
+            let idx = owned_names.len();
             owned_names.push(nm.to_ascii_lowercase());
-            owned_vals.push(String.from(vl));
+            nva.push(h2_make_nv(owned_names[idx].view(), vl));
         }
         i += 1;
     }
 
     let body_len = (*req).body.len();
     let needs_cl = body_len > 0 || (*req).method == Method.post || (*req).method == Method.put || (*req).method == Method.patch;
+    var length = String.new();
     if (needs_cl) {
         var cl_buf = ArrayList<u8>.new();
         push_u64_dec(&mut cl_buf, body_len as u64);
-        owned_names.push(String.from("content-length"));
-        owned_vals.push(String.from_utf8_lossy(cl_buf.as_slice()));
-    }
-
-    var nva = ArrayList<nghttp2::nghttp2_nv>.new();
-    nva.reserve(owned_names.len());
-    i = 0;
-    while (i < owned_names.len()) {
-        nva.push(h2_make_nv(&owned_names[i], &owned_vals[i]));
-        i += 1;
+        length = String.from_utf8_lossy(cl_buf.as_slice());
+        nva.push(h2_make_nv("content-length", length.view()));
     }
 
     self.state.reset_for_stream(cfg, (*req).body.as_slice());

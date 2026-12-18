@@ -73430,6 +73430,9 @@ fn main(): i32 {
         """h3: a request stream ending inside a frame is H3_FRAME_ERROR, never dispatched (RFC 9114 7.1)."""
         self.run_std_os_http_program("h3_truncated.agni")
 
+    def test_std_http_h2_header_lifetime(self):
+        self.run_std_os_http_program("h2_header_lifetime.agni")
+
     def test_std_http_cookies(self):
         """Cookie parsing, SetCookie builder, injection rejection, and multiple Set-Cookie headers over h1 & h2."""
         self.run_std_os_http_program("cookies.agni")

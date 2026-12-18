@@ -488,6 +488,10 @@ For requests containing one of these six fields, both clients wipe the
 serialized HTTP/1.1 request buffer on drop, including after errors or
 cancellation. This does not cover a separate request or response body.
 
+HTTP/2 borrows the field values through submission and requests no indexing
+of sensitive fields. The HTTP/2 library takes its own copy. Its internal
+allocations remain outside the wipe guarantee.
+
 Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
 Write, Flush}`:
