@@ -4,6 +4,7 @@
 // first failed check (0 = all pass). Driven by tests/test_compiler.py test_std_sql_wire_buf.
 module t::sql_wire_buf;
 
+import std::collection::ArrayList;
 import std::fmt::Describe;
 import std::io::stdio;
 import std::ops::Eq;
@@ -428,6 +429,27 @@ fn secret(t: &mut T) {
         i += 1;
     }
     t.ok(zeroed, "wipe zeroes the bytes");
+    // The transferred allocation previously held bytes beyond the current end.
+    var storage = ArrayList<u8>.with_capacity(64);
+    storage.resize(64, 0xff);
+    storage.truncate(4);
+    let block = storage.as_slice().as_ptr();
+    var transferred = Secret.from_list(move storage);
+    t.ok(transferred.len() == 4 && transferred.expose()[0] == 0xff, "binary secret");
+    transferred.wipe();
+    var cleared = true;
+    i = 0;
+    while (i < 64) {
+        /// SAFETY(raw-rw): All 64 bytes were initialized. Wipe retains the
+        /// transferred allocation until the still-live owner drops.
+        unsafe {
+            if (*block.add(i) != 0) {
+                cleared = false;
+            }
+        }
+        i += 1;
+    }
+    t.ok(cleared && transferred.is_empty(), "wipe clears retained spare capacity");
     let e = Secret.empty();
     t.ok(e.is_empty() && e.len() == 0, "empty secret");
     let b = Secret.from_bytes("ab".bytes());
