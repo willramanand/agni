@@ -1,0 +1,100 @@
+module main;
+
+import std::collection::ArrayList;
+import std::http;
+import std::io;
+
+struct Input impl io::Read {
+    data: ArrayList<u8>;
+    pos: usize;
+}
+
+fn Input.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {
+    var take = self.data.len() - self.pos;
+    if (take > buf.len()) {
+        take = buf.len();
+    }
+    buf[..take].copy_from(self.data.as_slice()[self.pos..self.pos + take]);
+    self.pos += take;
+    return ok(take);
+}
+
+fn check(cap: usize, header_bytes: usize, accepted: bool) {
+    var limits = http::MultipartLimits.default();
+    limits.max_part_header_bytes = cap;
+    limits.max_parts = 1;
+    limits.max_field_bytes = 3;
+    limits.max_total_bytes = 3;
+    var data = ArrayList<u8>.new();
+    data.extend_from_slice("--b\r\n".bytes());
+    let start = data.len();
+    data.extend_from_slice("Content-Disposition: form-data; name=\"x\"\r\nX-Test: ".bytes());
+    data.resize(start + header_bytes - 2, 97);
+    data.extend_from_slice("\r\n\r\n123\r\n--b--\r\n".bytes());
+    var input = Input { data: move data, pos: 0 };
+    var reader = http::MultipartReader.new(&mut input, "b", limits);
+    match reader.next_part() {
+        ok(p) => {
+            assert(accepted);
+            if let item = move p {
+                var part = move item;
+                match part.read_to_string(3) {
+                    ok(s) => {
+                        assert(s.view() == "123");
+                    },
+                    err(_) => {
+                        assert(false);
+                    },
+                }
+            } else {
+                assert(false);
+            }
+        },
+        err(e) => {
+            assert(!accepted && e.kind == .header_too_large);
+            return;
+        },
+    }
+    match reader.next_part() {
+        ok(end) => {
+            assert(end == null);
+        },
+        err(_) => {
+            assert(false);
+        },
+    }
+}
+
+fn preamble(n: usize, accepted: bool) {
+    var limits = http::MultipartLimits.default();
+    limits.max_part_header_bytes = 64;
+    var data = ArrayList<u8>.new();
+    data.resize(n, 97);
+    data.extend_from_slice("\r\n--b--\r\n".bytes());
+    var input = Input { data: move data, pos: 0 };
+    var reader = http::MultipartReader.new(&mut input, "b", limits);
+    match reader.next_part() {
+        ok(end) => {
+            assert(accepted && end == null);
+        },
+        err(e) => {
+            assert(!accepted && e.kind == .invalid_request);
+        },
+    }
+}
+
+fn main(): i32 {
+    let d = http::MultipartLimits.default();
+    assert(d.max_parts == 64 && d.max_part_header_bytes == 16384);
+    assert(d.max_total_bytes == 67108864 && d.max_field_bytes == 1048576);
+    check(64, 64, true);
+    check(64, 65, false);
+    check(d.max_part_header_bytes, 16384, true);
+    check(d.max_part_header_bytes, 16385, false);
+    check(65536, 32764, true);
+    check(65536, 32765, false);
+    check(~(0 as usize), 64, true);
+    preamble(65600, true);
+    preamble(65601, false);
+    return 0;
+}

@@ -383,7 +383,9 @@ pub fn sanitize_filename(raw: StringView): String {
 pub struct MultipartLimits impl Copy {
     /// Maximum number of parts accepted per multipart message (default 64).
     pub max_parts: usize;
-    /// Maximum header block size per part in bytes (default 16 KiB).
+    /// Maximum header bytes per part, including the last field's CRLF (default 16 KiB).
+    /// The fixed parser buffer caps this at 32764 bytes. The preamble allowance
+    /// is the configured value plus 64 KiB, up to the largest representable size.
     pub max_part_header_bytes: usize;
     /// Maximum bytes buffered in memory by `read_to_bytes` / `read_to_string` per field (default 1 MiB).
     pub max_field_bytes: usize;
@@ -601,10 +603,25 @@ fn MultipartState.match_boundary_suffix(self: &Self, after_boundary: usize): Bou
     return .not_a_boundary;
 }
 
+fn MultipartState.skip_preamble(self: &mut Self, count: usize, limit: usize) fails HttpError {
+    if (count > limit - self.preamble_bytes) {
+        self.phase = .failed;
+        return err(HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit"));
+    }
+    self.preamble_bytes += count;
+    self.pos += count;
+    return ok();
+}
+
 fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
     let d_len = self.dash_boundary.len();
     let cd_len = self.crlf_boundary.len();
-    let max_preamble = self.limits.max_part_header_bytes + 65536;
+    let largest = ~(0 as usize);
+    let max_preamble = if (self.limits.max_part_header_bytes > largest - 65536) {
+        largest
+    } else {
+        self.limits.max_part_header_bytes + 65536
+    };
 
     while (self.phase == .preamble) {
         let avail = self.buf.len() - self.pos;
@@ -631,8 +648,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                     );
                 },
                 .not_a_boundary => {
-                    self.pos += 1;
-                    self.preamble_bytes += 1;
+                    try self.skip_preamble(1, max_preamble);
                     continue;
                 },
             }
@@ -644,14 +660,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
             self.pos
         ) {
             let skip = idx - self.pos;
-            if (self.preamble_bytes + skip > max_preamble) {
-                self.phase = .failed;
-                return err(
-                    HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit")
-                );
-            }
-            self.preamble_bytes += skip;
-            self.pos = idx;
+            try self.skip_preamble(skip, max_preamble);
             match self.match_boundary_suffix(self.pos + cd_len) {
                 .next_part { end_pos } => {
                     self.pos = end_pos;
@@ -674,8 +683,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                     );
                 },
                 .not_a_boundary => {
-                    self.pos += 1;
-                    self.preamble_bytes += 1;
+                    try self.skip_preamble(1, max_preamble);
                     continue;
                 },
             }
@@ -689,14 +697,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
         }
         if (avail >= cd_len) {
             let drop_n = avail - (cd_len - 1);
-            if (self.preamble_bytes + drop_n > max_preamble) {
-                self.phase = .failed;
-                return err(
-                    HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit")
-                );
-            }
-            self.pos += drop_n;
-            self.preamble_bytes += drop_n;
+            try self.skip_preamble(drop_n, max_preamble);
         }
         try self.fill_more();
     }
