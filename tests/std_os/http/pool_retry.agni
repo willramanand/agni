@@ -9,6 +9,12 @@ import std::task::reactor::OsReactor;
 import std::time::Duration;
 
 fn request(url: StringView, mode: StringView): http::ClientRequest {
+    if (mode == "host") {
+        var req = http::ClientRequest.post(url).body_text("once");
+        discard req.headers.append("Host", "service.test");
+        discard req.headers.append("Content-Length", "0");
+        return move req;
+    }
     if (mode == "post") {
         return http::ClientRequest.post(url).body_text("once");
     }

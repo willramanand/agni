@@ -141,6 +141,9 @@ pub fn ClientRequest.post(url: StringView): Self {
 /// Sets or replaces header `(name, val)` on the request.
 ///
 /// @fails Returns `HttpError` if `name` or `val` contains CR/LF/NUL or invalid header bytes.
+/// A Host override changes the first request's wire authority only. Connections,
+/// TLS and redirect origins use the URL. Both clients derive Content-Length
+/// from the buffered body, ignoring caller-supplied lengths.
 pub fn ClientRequest.header(self: Self, name: StringView, val: StringView): Self fails HttpError {
     var next = move self;
     try next.headers.set(name, val);

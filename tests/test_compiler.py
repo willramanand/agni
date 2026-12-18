@@ -70635,7 +70635,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         exe = RUN / ("pool_retry.exe" if os.name == "nt" else "pool_retry")
         build = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=90)
         self.assertEqual(build.returncode, 0, self.envelope(build))
-        self.assertEqual(http_pool_peer.exercise(exe), 15)
+        self.assertEqual(http_pool_peer.exercise(exe), 18)
 
     def test_http_redirect_parity(self):
         import http_redirect_peer

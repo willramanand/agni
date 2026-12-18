@@ -1232,7 +1232,7 @@ fn complete_h2_attempt(
 @task::local
 async fn AsyncClient.send_single_attempt(
     self: &Self,
-    req: &ClientRequest,
+    req: &mut ClientRequest,
     parsed: &ParsedUrl,
     transport: AsyncPooledTransport,
     dl: Instant?,
@@ -1285,6 +1285,19 @@ async fn AsyncClient.send_single_attempt(
     }
 
     if let c = move h2_opt {
+        // Submit a complete, buffered request. Its actual byte count wins over
+        // a supplied length. Leave the streaming core's framing policy intact.
+        if (!req.body.is_empty() || req.method == Method.post || req.method == Method.put || req.method == Method.patch) {
+            let size = req.body.len();
+            var value = String.new();
+            match value.try_write($"{size}") {
+                ok() => {},
+                err(_) => { return err(HttpError.of(.io)); },
+            }
+            try req.headers.set("content-length", value.view());
+        } else {
+            req.headers.remove("content-length");
+        }
         let out = try await run_h2_async_exchange(move c, req, parsed, &self.config, dl, sc, saw_resp, wrote_bytes);
         return ok(complete_h2_attempt(self, move key, move out));
     }
@@ -1295,7 +1308,7 @@ async fn AsyncClient.send_single_attempt(
 @task::local
 async fn AsyncClient.send_once(
     self: &Self,
-    req: &ClientRequest,
+    req: &mut ClientRequest,
     parsed: &ParsedUrl,
     dl: Instant?,
     sc: &task::Scope
@@ -1346,11 +1359,20 @@ async fn AsyncClient.send_with_scope(
 
     var cur_req = move req;
     var parsed = try parse_url(cur_req.url.view());
+    // Host changes the wire authority only. DNS, TLS, pooling and redirect
+    // origin continue to use the parsed URL. The next hop gets a new authority.
+    if let host = cur_req.headers.get("host") {
+        if (host.byte_len() == 0) {
+            return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
+        }
+        parsed.authority = String.from(host);
+        cur_req.headers.remove("host");
+    }
     var hops: usize = 0;
 
     while (true) {
         try check_deadline_and_scope(dl, &sc);
-        let resp = try await self.send_once(&cur_req, &parsed, dl, &sc);
+        let resp = try await self.send_once(&mut cur_req, &parsed, dl, &sc);
 
         if (!(try follow_redirect(
             &mut cur_req,
