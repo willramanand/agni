@@ -1,12 +1,12 @@
 """L4 `@build::embed` / `@build::embed_text` (history.md#core-ergonomics section 4, D641, D642, D-C231).
 
-Usage: test_embed.py CRUXC CRUX WORK_DIR
+Usage: test_embed.py AGNI WORK_DIR
 
 Accepts bytes, text and nested paths (and `..` that stays inside the package); refuses each
 package-escape / bad-input class at the trust boundary with its own code (E0890 refused path,
 E0891 missing / not a regular file, E0892 over the size bound, E0894 invalid UTF-8 for text); an
 edit to an embedded file rebuilds (no stale no-op or CGU hit) while an unchanged rebuild is a
-no-op. Project builds (crux.toml, `crux run`) bind each package, dependencies included, to its
+no-op. Project builds (agni.toml, `agni run`) bind each package, dependencies included, to its
 own root.
 """
 import json
@@ -17,9 +17,8 @@ import subprocess
 import sys
 import unittest
 
-COMPILER = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
-TOOL = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
-WORK = pathlib.Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+TOOL = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+WORK = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -45,17 +44,17 @@ class Embed(unittest.TestCase):
                 target.write_text(content, encoding="utf-8", newline="\n")
         return root / "main.agni"
 
-    def cruxc(self, *args, cwd=None, env=None):
-        return subprocess.run([str(COMPILER), *map(str, args)], capture_output=True, text=True,
+    def compile_source(self, *args, cwd=None, env=None):
+        return subprocess.run([str(TOOL), *map(str, args)], capture_output=True, text=True,
                               encoding="utf-8", timeout=120, cwd=cwd, env=env)
 
     def run_exit(self, main):
-        result = self.cruxc("run", main, cwd=main.parent)
+        result = self.compile_source("run", main, cwd=main.parent)
         self.assertNotIn("error", result.stderr, result.stderr)
         return result.returncode
 
     def codes(self, main, env=None):
-        result = self.cruxc("check", main, "--format", "json", cwd=main.parent, env=env)
+        result = self.compile_source("check", main, "--format", "json", cwd=main.parent, env=env)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         return [d["code"] for d in report.get("diagnostics", [])], result.stdout
@@ -190,7 +189,7 @@ class Embed(unittest.TestCase):
         self.assertIn("more than one name (hard link)", text)
 
     def test_link_swapped_in_after_the_check_refused(self):
-        # HX1.7 (L1346): the race replayed through the CRUX_INTERNAL_EMBED_RACE seam: `d` passes
+        # HX1.7 (L1346): the race replayed through the AGNI_INTERNAL_EMBED_RACE seam: `d` passes
         # the canonical-path check, then a junction / symlink to a directory outside takes its
         # name before the read. The opened handle's final path is outside: refused.
         main = self.package("race", {"main.agni": program(
@@ -205,7 +204,7 @@ class Embed(unittest.TestCase):
             self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         else:
             os.symlink(outside, swap)
-        env = dict(os.environ, CRUX_INTERNAL_EMBED_RACE=str(main.parent / "d") + "|" + str(swap))
+        env = dict(os.environ, AGNI_INTERNAL_EMBED_RACE=str(main.parent / "d") + "|" + str(swap))
         codes, text = self.codes(main, env)
         self.assertIn("E0890", codes, text)
         self.assertIn("a link swapped in after the check", text)
@@ -217,11 +216,11 @@ class Embed(unittest.TestCase):
         self.refuse("missing", '@build::embed("nope.bin")', "E0891", "cannot find file")
 
     def test_over_size(self):
-        env = dict(os.environ, CRUX_INTERNAL_EMBED_LIMIT="4")
+        env = dict(os.environ, AGNI_INTERNAL_EMBED_LIMIT="4")
         self.refuse("size", '@build::embed("big.bin")', "E0892", "exceeds the embed limit", {"big.bin": b"12345"}, env)
         main = self.package("size_ok", {"main.agni": program(
             '    return @build::embed("four.bin").len() as i32;'), "four.bin": b"1234"})
-        result = self.cruxc("run", main, cwd=main.parent, env=env)
+        result = self.compile_source("run", main, cwd=main.parent, env=env)
         self.assertEqual(result.returncode, 4, result.stderr)
 
     def test_invalid_utf8_text(self):
@@ -261,7 +260,7 @@ class Embed(unittest.TestCase):
         timing = main.parent / "timings.json"
 
         def build():
-            result = self.cruxc("build", main, "-o", output, "--timings", timing, cwd=main.parent)
+            result = self.compile_source("build", main, "-o", output, "--timings", timing, cwd=main.parent)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return json.loads(timing.read_text())
 
@@ -283,19 +282,19 @@ class Embed(unittest.TestCase):
         self.assertFalse(build()["cache_hit"])
         self.assertTrue(build()["cache_hit"])
 
-    # Project builds: the bound is the package root (crux.toml directory), per package.
+    # Project builds: the bound is the package root (agni.toml directory), per package.
     def tool(self, *args):
         return subprocess.run([str(TOOL), *map(str, args), "--offline"], capture_output=True, text=True,
                               encoding="utf-8", timeout=180)
 
     def project(self, name, main_body, files=None, library=None):
-        """WORK/name/app (crux.toml + src/main.agni + `files`), plus WORK/name/lib when `library`
+        """WORK/name/app (agni.toml + src/main.agni + `files`), plus WORK/name/lib when `library`
         is {"src/lib.agni": text, ...}; returns (app manifest, lib root or None)."""
         top = WORK / name
         shutil.rmtree(top, ignore_errors=True)
         app = top / "app"
         (app / "src").mkdir(parents=True)
-        (app / "crux.toml").write_text("[package]\nname = 'app'\nversion = '0.1.0'\nentry = 'src/main.agni'\n")
+        (app / "agni.toml").write_text("[package]\nname = 'app'\nversion = '0.1.0'\nentry = 'src/main.agni'\n")
         (app / "src" / "main.agni").write_text(
             "module main;\n\n" + ("import lib;\n\n" if library else "") + "fn main(): i32 {\n" +
             main_body + "\n}\n")
@@ -307,15 +306,15 @@ class Embed(unittest.TestCase):
         if library:
             lib = top / "lib"
             (lib / "src").mkdir(parents=True)
-            (lib / "crux.toml").write_text(
+            (lib / "agni.toml").write_text(
                 "[package]\nname = 'lib'\nversion = '0.1.0'\nentry = 'src/lib.agni'\n")
             for path, content in library.items():
                 (lib / path).parent.mkdir(parents=True, exist_ok=True)
                 (lib / path).write_bytes(content) if isinstance(content, bytes) else \
                     (lib / path).write_text(content, newline="\n")
-            added = self.tool("add", "lib", "--path", lib, "--manifest-path", app / "crux.toml")
+            added = self.tool("add", "lib", "--path", lib, "--manifest-path", app / "agni.toml")
             self.assertEqual(added.returncode, 0, added.stdout + added.stderr)
-        return app / "crux.toml", lib
+        return app / "agni.toml", lib
 
     def test_project_package_root(self):
         manifest, _ = self.project("proj", "    return @build::embed(\"../assets/x.bin\").len() as i32;",
@@ -324,7 +323,7 @@ class Embed(unittest.TestCase):
         self.assertEqual(self.tool("run", "--manifest-path", manifest).returncode, 3)  # no-op
         (manifest.parent / "assets" / "x.bin").write_bytes(b"abcdefg")
         self.assertEqual(self.tool("run", "--manifest-path", manifest).returncode, 7)  # edit rebuilds
-        # Past the package root (crux.toml's directory): refused, existing or missing target.
+        # Past the package root (agni.toml's directory): refused, existing or missing target.
         for target in ("../../outside.txt", "../../nope.txt"):
             with self.subTest(target=target):
                 main = manifest.parent / "src" / "main.agni"
@@ -363,9 +362,9 @@ class Embed(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if COMPILER is None or TOOL is None or WORK is None:
+    if TOOL is None or WORK is None:
         print(__doc__)
         sys.exit(2)
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
-    unittest.main(argv=[sys.argv[0], *sys.argv[4:]], verbosity=1)
+    unittest.main(argv=[sys.argv[0], *sys.argv[3:]], verbosity=1)

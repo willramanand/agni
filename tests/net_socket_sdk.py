@@ -12,15 +12,15 @@ def reference(compiler, output, source):
     cache = compiler.parent / "CMakeCache.txt"
     values = {}
     if cache.exists():
-        values = dict(re.findall(r"^(CRUX_CLANG|CRUX_HOST_INCLUDE|CRUX_HOST_LIB):\w+=(.*)$",
+        values = dict(re.findall(r"^(AGNI_CLANG|AGNI_HOST_INCLUDE|AGNI_HOST_LIB):\w+=(.*)$",
                                  cache.read_text(encoding="utf-8"), re.M))
-    clang = values.get("CRUX_CLANG") or shutil.which("clang")
+    clang = values.get("AGNI_CLANG") or shutil.which("clang")
     if not clang:
         raise RuntimeError("native socket tests need clang and the host SDK")
     env = os.environ.copy()
     for key in ("INCLUDE", "LIB"):
-        if values.get("CRUX_HOST_" + key):
-            env[key] = values["CRUX_HOST_" + key]
+        if values.get("AGNI_HOST_" + key):
+            env[key] = values["AGNI_HOST_" + key]
     exe = output / ("socket_sdk.exe" if os.name == "nt" else "socket_sdk")
     subprocess.run([clang, "-std=c11", str(source), "-o", str(exe)],
                    cwd=output, env=env, check=True, timeout=60)

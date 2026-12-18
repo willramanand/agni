@@ -1,6 +1,6 @@
 """H1.1 debug-info checks (docs/history.md#debug-sanitizers step 1).
 
-  test_debugger.py CRUXC LLVM_BIN WORK MODE [DEBUGGER]
+  test_debugger.py AGNI LLVM_BIN WORK MODE [DEBUGGER]
 
 MODE:
   code      every CGU object's disassembly (all executable sections) is equal for --debug=none
@@ -76,7 +76,7 @@ def build(cruxc: str, source: Path, output: Path, cache: Path, *flags: str) -> N
     result = subprocess.run([cruxc, "build", str(source), "-o", str(output), "--cache-root", str(cache), *flags],
                             capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
-        raise RuntimeError(f"cruxc build {' '.join(flags)} failed: {result.stdout}{result.stderr}")
+        raise RuntimeError(f"agni build {' '.join(flags)} failed: {result.stdout}{result.stderr}")
 
 
 def objects(cache: Path) -> list[Path]:
@@ -221,7 +221,7 @@ def check_corpus(cruxc: str, work: Path) -> int:
     # verifier (debug info included) must accept each module, and the stripped module must still
     # equal the TextSink text.
     failures = built = 0
-    environment = dict(os.environ, CRUX_INTERNAL_SINK_CHECK="1")
+    environment = dict(os.environ, AGNI_INTERNAL_SINK_CHECK="1")
     for source in sorted((HERE.parent / "examples").glob("*.agni")):
         for level in ([], ["--release"]):
             result = subprocess.run([cruxc, "build", str(source), "-o", str(work / f"corpus{EXE}"), "--cache-root",
@@ -613,7 +613,7 @@ NATVIS_ELEMENTS = {"AutoVisualizer", "Type", "DisplayString", "Expand", "Item", 
 
 
 def natvis_errors(text: str, where: str) -> list[str]:
-    """Well-formed + only the natvis 2010 elements cruxc uses, all in its namespace."""
+    """Well-formed + only the natvis 2010 elements agni uses, all in its namespace."""
     import xml.etree.ElementTree as ElementTree
     namespace = "{http://schemas.microsoft.com/vstudio/debugger/natvis/2010}"
     try:

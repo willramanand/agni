@@ -7,7 +7,7 @@ Usage: test_layout.py LAYOUT_PROBE CLANG WORK_DIR
    corpus equal IrTypes::alloc_size / alignment (lowering bakes them into literal memcpy
    lengths, fast-builds step 6 (e)).
 
-A missing clang is a failure, not a skip: CRUX_CLANG is required at configure time.
+A missing clang is a failure, not a skip: AGNI_CLANG is required at configure time.
 """
 import pathlib
 import re
