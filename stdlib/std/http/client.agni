@@ -76,6 +76,7 @@ pub struct ClientConfig impl Copy {
     /// Maximum response header bytes (default 64 KiB). Counts decoded field names
     /// and values plus HTTP/1 reason bytes or HTTP/2 pseudo-fields. The async
     /// HTTP/1 parser also limits the reason phrase to 256 bytes.
+    /// Trailers share both field limits with the final response headers.
     pub max_header_bytes: usize;
     /// Maximum number of response headers accepted per message (default 128).
     pub max_header_count: usize;

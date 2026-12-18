@@ -164,6 +164,7 @@ struct CoreState {
     role: H2Role;
     limits: ServerLimits;
     is_secure: bool;
+    aggregate_response_fields: bool;
     streams: ArrayList<InflightStream>;
     heads: Deque<H2HeadEvent>;
     data_events: Deque<H2DataEvent>;
@@ -464,6 +465,15 @@ extern C fn core_on_frame_recv(
                                 s.err_detail = String.from("https :scheme on cleartext connection");
                             }
                         }
+                        if (st.aggregate_response_fields && !end_stream && s.err_status == 0) {
+                            // The final head moves to the caller. Carry only its charges into
+                            // the next field section. Stream close also clears this slot on
+                            // DATA END_STREAM, reset or cancellation without trailers.
+                            var pending = InflightStream.new(sid);
+                            pending.header_bytes = s.header_bytes;
+                            pending.header_count = s.header_count;
+                            st.streams.push(move pending);
+                        }
                         st.heads.push_back(
                             H2HeadEvent {
                                 stream_id: sid,
@@ -631,6 +641,7 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
         role: role,
         limits: cfg.limits,
         is_secure: cfg.is_secure,
+        aggregate_response_fields: false,
         streams: ArrayList<InflightStream>.new(),
         heads: Deque<H2HeadEvent>.new(),
         data_events: Deque<H2DataEvent>.new(),
@@ -765,6 +776,12 @@ pub fn H2SessionCore.server(cfg: H2Config): Self fails HttpError {
 /// Creates a client-side sans-IO `H2SessionCore`.
 pub fn H2SessionCore.client(cfg: H2Config): Self fails HttpError {
     return init_session(.client, cfg);
+}
+
+/// Counts final response headers and trailers against one ClientConfig budget.
+/// Standalone sessions retain per-section limits.
+pub(pkg) fn H2SessionCore.aggregate_response_fields(self: &mut Self): void {
+    (*self.state).aggregate_response_fields = true;
 }
 
 /// Feeds incoming TLS/socket HTTP/2 wire bytes into `nghttp2_session_mem_recv2` and returns consumed bytes.
