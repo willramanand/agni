@@ -54768,6 +54768,12 @@ fn main(): i32 {
     def test_net_socket_setup(self):
         self.run_std_os_program("net", "socket_setup.agni", "net_socket_setup")
 
+    def test_net_socket_sdk(self):
+        import net_socket_sdk
+        values = net_socket_sdk.reference(COMPILER, RUN, ROOT / "tests/std_os/net/net_sdk.c")
+        source = net_socket_sdk.program(ROOT / "stdlib/std/net", values)
+        self.native(source, exit_code=0, mode="release", build_timeout=90)
+
     def test_nc5_net_udp(self):
         # NC.5 (history.md#vortex-net-crypto): std::net::{addr, udp}, RFC 5952 differential vectors,
         # 10^6 parse fuzz, IPv4/IPv6/dual-stack loopback, OsReactor + drop-before-wake,

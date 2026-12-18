@@ -75,6 +75,22 @@ fn udp(addr: net::SocketAddr, dual: bool) fails IoError {
     try ready(&tx);
     let reply = try tx.recv_from(&mut buf[..]);
     assert(reply.len == 1 && buf[0] == 114 && reply.from == target);
+    @target::os("macos") {
+        assert(!tx.gso_enabled() && !rx.gro_enabled());
+    }
+    let batch = net::Batch {
+        target: target,
+        payload: "abcdef".bytes(),
+        segment_size: 3,
+        ecn: .not_ect
+    };
+    assert(try tx.send_batch(&batch) == 6);
+    try ready(&rx);
+    let first = try rx.recv_from(&mut buf[..]);
+    assert(first.len == 3 && buf[0] == 97 && buf[2] == 99);
+    try ready(&rx);
+    let second = try rx.recv_from(&mut buf[..]);
+    assert(second.len == 3 && buf[0] == 100 && buf[2] == 102);
     return ok();
 }
 

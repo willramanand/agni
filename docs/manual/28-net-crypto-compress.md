@@ -194,6 +194,9 @@ the one call that needs them; copies made from it are yours to wipe.
 TCP and UDP use native IPv4 and IPv6 addresses. Bind port zero to let the OS
 choose a free port, then call `local_addr` to retrieve it.
 
+On macOS, `send_batch` sends each segment separately and `gso_enabled()` and
+`gro_enabled()` return false. Check `ecn_enabled()` for receive-side ECN support.
+
 ```crux run
 module udp_demo;
 

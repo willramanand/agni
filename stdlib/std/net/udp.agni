@@ -28,6 +28,18 @@ import std::sys::posix;
 
 const EMPTY_BYTE: u8 = 0;
 
+// A byte array alone does not guarantee the alignment required by the SDK's
+// control headers. All offsets follow CMSG_SPACE for the target.
+@layout::align(8)
+struct SendControl {
+    data: u8[64];
+}
+
+@layout::align(8)
+struct RecvControl {
+    data: u8[128];
+}
+
 /// IP Explicit Congestion Notification (RFC 3168) two-bit codepoint carried on UDP datagrams.
 pub enum Ecn impl Eq, Copy {
     not_ect,
@@ -422,49 +434,83 @@ fn win_load_ext_fns(sock: usize): (WsaSendMsgFn?, WsaRecvMsgFn?) {
 // ---------- POSIX (Linux / macOS) backend ----------
 
 @target::family("posix")
-const LINUX_AF_INET: c_int = 2;
+const POSIX_AF_INET: c_int = 2;
+@target::os("linux")
+const POSIX_AF_INET6: c_int = 10;
+@target::os("macos")
+const POSIX_AF_INET6: c_int = 30;
 @target::family("posix")
-const LINUX_AF_INET6: c_int = 10;
+const POSIX_SOCK_DGRAM: c_int = 2;
+@target::os("linux")
+const POSIX_SOL_SOCKET: c_int = 1;
+@target::os("macos")
+const POSIX_SOL_SOCKET: c_int = 65535;
+@target::os("linux")
+const POSIX_SO_SNDBUF: c_int = 7;
+@target::os("macos")
+const POSIX_SO_SNDBUF: c_int = 4097;
+@target::os("linux")
+const POSIX_SO_RCVBUF: c_int = 8;
+@target::os("macos")
+const POSIX_SO_RCVBUF: c_int = 4098;
 @target::family("posix")
-const LINUX_SOCK_DGRAM: c_int = 2;
+const POSIX_IPPROTO_IP: c_int = 0;
 @target::family("posix")
-const LINUX_SOL_SOCKET: c_int = 1;
-@target::family("posix")
-const LINUX_SO_SNDBUF: c_int = 7;
-@target::family("posix")
-const LINUX_SO_RCVBUF: c_int = 8;
-@target::family("posix")
-const LINUX_IPPROTO_IP: c_int = 0;
-@target::family("posix")
+const POSIX_IPPROTO_IPV6: c_int = 41;
+@target::os("linux")
+const POSIX_IPV6_V6ONLY: c_int = 26;
+@target::os("macos")
+const POSIX_IPV6_V6ONLY: c_int = 27;
+@target::os("linux")
+const POSIX_IP_DF_OPTION: c_int = 10;
+@target::os("macos")
+const POSIX_IP_DF_OPTION: c_int = 28;
+@target::os("linux")
+const POSIX_IPV6_DF_OPTION: c_int = 23;
+@target::os("macos")
+const POSIX_IPV6_DF_OPTION: c_int = 62;
+@target::os("linux")
+const POSIX_DF_VALUE: c_int = 2;
+@target::os("macos")
+const POSIX_DF_VALUE: c_int = 1;
+@target::os("linux")
+const POSIX_IP_TOS: c_int = 1;
+@target::os("macos")
+const POSIX_IP_TOS: c_int = 3;
+@target::os("linux")
+const POSIX_IP_RECVTOS: c_int = 13;
+@target::os("macos")
+const POSIX_IP_RECVTOS: c_int = 27;
+@target::os("linux")
+const POSIX_IP_TOS_CMSG: c_int = 1;
+@target::os("macos")
+const POSIX_IP_TOS_CMSG: c_int = 27;
+@target::os("linux")
+const POSIX_IPV6_TCLASS: c_int = 67;
+@target::os("macos")
+const POSIX_IPV6_TCLASS: c_int = 36;
+@target::os("linux")
+const POSIX_IPV6_RECVTCLASS: c_int = 66;
+@target::os("macos")
+const POSIX_IPV6_RECVTCLASS: c_int = 35;
+@target::os("linux")
 const LINUX_IPPROTO_UDP: c_int = 17;
-@target::family("posix")
-const LINUX_IPPROTO_IPV6: c_int = 41;
-@target::family("posix")
-const LINUX_IPV6_V6ONLY: c_int = 26;
-@target::family("posix")
-const LINUX_IP_MTU_DISCOVER: c_int = 10;
-@target::family("posix")
-const LINUX_IP_PMTUDISC_DO: c_int = 2;
-@target::family("posix")
-const LINUX_IPV6_MTU_DISCOVER: c_int = 23;
-@target::family("posix")
-const LINUX_IP_TOS: c_int = 1;
-@target::family("posix")
-const LINUX_IP_RECVTOS: c_int = 13;
-@target::family("posix")
-const LINUX_IPV6_TCLASS: c_int = 67;
-@target::family("posix")
-const LINUX_IPV6_RECVTCLASS: c_int = 66;
-@target::family("posix")
-const LINUX_UDP_SEGMENT: c_int = 103;
-@target::family("posix")
+@target::os("linux")
 const LINUX_UDP_GRO: c_int = 104;
-@target::family("posix")
-const LINUX_EINVAL: i32 = 22;
-@target::family("posix")
-const LINUX_EOPNOTSUPP: i32 = 95;
-@target::family("posix")
-const LINUX_EIO: i32 = 5;
+@target::os("linux")
+const LINUX_UDP_SEGMENT: c_int = 103;
+@target::os("linux")
+const LINUX_EINVAL: c_int = 22;
+@target::os("linux")
+const LINUX_EOPNOTSUPP: c_int = 95;
+@target::os("linux")
+const LINUX_EIO: c_int = 5;
+@target::os("linux")
+const LINUX_ENOPROTOOPT: c_int = 92;
+@target::os("linux")
+const CMSG_ALIGN: usize = 8;
+@target::os("macos")
+const CMSG_ALIGN: usize = 4;
 
 @target::family("posix")
 c struct IoVec {
@@ -472,7 +518,7 @@ c struct IoVec {
     pub len: c_size;
 }
 
-@target::family("posix")
+@target::os("linux")
 c struct MsgHdr {
     pub name: u8*?;
     pub namelen: u32;
@@ -483,9 +529,27 @@ c struct MsgHdr {
     pub flags: c_int;
 }
 
-@target::family("posix")
+@target::os("linux")
 c struct CMsgHdr {
     pub len: c_size;
+    pub level: c_int;
+    pub kind: c_int;
+}
+
+@target::os("macos")
+c struct MsgHdr {
+    pub name: u8*?;
+    pub namelen: u32;
+    pub iov: IoVec*?;
+    pub iovlen: c_int;
+    pub control: u8*?;
+    pub controllen: u32;
+    pub flags: c_int;
+}
+
+@target::os("macos")
+c struct CMsgHdr {
+    pub len: u32;
     pub level: c_int;
     pub kind: c_int;
 }
@@ -575,7 +639,7 @@ pub fn UdpSocket.gro_enabled(self: &Self): bool {
 }
 
 /// False once the kernel refused segmentation offload (GSO / USO) on `self`: `send_batch` then
-/// sends one datagram per segment. True before the first `send_batch` that needed it.
+/// sends one datagram per segment. Always false on macOS, which uses the segmented loop.
 pub fn UdpSocket.gso_enabled(self: &Self): bool {
     return !self.seg_off.load_explicit(.relaxed);
 }
@@ -780,63 +844,65 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
         if (options.dual_stack) {
             v6only = 0;
         }
-        discard posix_set_sockopt_i32(fd, LINUX_IPPROTO_IPV6, LINUX_IPV6_V6ONLY, v6only);
+        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, v6only);
     }
     if (options.dont_fragment) {
         if (is_v6) {
             discard posix_set_sockopt_i32(
                 fd,
-                LINUX_IPPROTO_IPV6,
-                LINUX_IPV6_MTU_DISCOVER,
-                LINUX_IP_PMTUDISC_DO
+                POSIX_IPPROTO_IPV6,
+                POSIX_IPV6_DF_OPTION,
+                POSIX_DF_VALUE
             );
             if (options.dual_stack) {
                 discard posix_set_sockopt_i32(
                     fd,
-                    LINUX_IPPROTO_IP,
-                    LINUX_IP_MTU_DISCOVER,
-                    LINUX_IP_PMTUDISC_DO
+                    POSIX_IPPROTO_IP,
+                    POSIX_IP_DF_OPTION,
+                    POSIX_DF_VALUE
                 );
             }
         } else {
             discard posix_set_sockopt_i32(
                 fd,
-                LINUX_IPPROTO_IP,
-                LINUX_IP_MTU_DISCOVER,
-                LINUX_IP_PMTUDISC_DO
+                POSIX_IPPROTO_IP,
+                POSIX_IP_DF_OPTION,
+                POSIX_DF_VALUE
             );
         }
     }
     var ecn_ok = false;
     if (options.recv_ecn) {
         if (is_v6) {
-            ecn_ok = posix_set_sockopt_i32(fd, LINUX_IPPROTO_IPV6, LINUX_IPV6_RECVTCLASS, 1);
+            ecn_ok = posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_RECVTCLASS, 1);
             if (options.dual_stack) {
-                discard posix_set_sockopt_i32(fd, LINUX_IPPROTO_IP, LINUX_IP_RECVTOS, 1);
+                discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_RECVTOS, 1);
             }
         } else {
-            ecn_ok = posix_set_sockopt_i32(fd, LINUX_IPPROTO_IP, LINUX_IP_RECVTOS, 1);
+            ecn_ok = posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_RECVTOS, 1);
         }
     }
     if (options.recv_buf_bytes > 0) {
         discard posix_set_sockopt_i32(
             fd,
-            LINUX_SOL_SOCKET,
-            LINUX_SO_RCVBUF,
+            POSIX_SOL_SOCKET,
+            POSIX_SO_RCVBUF,
             options.recv_buf_bytes as i32 // ffi: range checked for C ABI / wire boundary
         );
     }
     if (options.send_buf_bytes > 0) {
         discard posix_set_sockopt_i32(
             fd,
-            LINUX_SOL_SOCKET,
-            LINUX_SO_SNDBUF,
+            POSIX_SOL_SOCKET,
+            POSIX_SO_SNDBUF,
             options.send_buf_bytes as i32 // ffi: range checked for C ABI / wire boundary
         );
     }
     var gro_ok = false;
-    if (options.enable_gro) {
-        gro_ok = posix_set_sockopt_i32(fd, LINUX_IPPROTO_UDP, LINUX_UDP_GRO, 1);
+    @target::os("linux") {
+        if (options.enable_gro) {
+            gro_ok = posix_set_sockopt_i32(fd, LINUX_IPPROTO_UDP, LINUX_UDP_GRO, 1);
+        }
     }
     return SockCap { ecn_ok: ecn_ok, gro_ok: gro_ok };
 }
@@ -845,11 +911,11 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
 @target::family("posix")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
     let is_v6 = addr.ip.is_v6();
-    var af = LINUX_AF_INET;
+    var af = POSIX_AF_INET;
     if (is_v6) {
-        af = LINUX_AF_INET6;
+        af = POSIX_AF_INET6;
     }
-    let handle = try open_socket(af, LINUX_SOCK_DGRAM, 0, true);
+    let handle = try open_socket(af, POSIX_SOCK_DGRAM, 0, true);
     let fd = handle.as_raw();
     let caps = posix_configure_socket(fd, is_v6, options);
     var sa = memory_core::c_zeroed<SockAddrRaw>();
@@ -860,6 +926,10 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
             return err(io_error::IoError.from_os(posix_errno()));
         }
     }
+    var no_gso = false;
+    @target::os("macos") {
+        no_gso = true;
+    }
     return ok(
         UdpSocket {
             fd_handle: move handle,
@@ -867,7 +937,7 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
             dual_stack: is_v6 && options.dual_stack,
             ecn_ok: caps.ecn_ok,
             gro_ok: caps.gro_ok,
-            seg_off: Atomic<bool>.new(false),
+            seg_off: Atomic<bool>.new(no_gso),
         }
     );
 }
@@ -1035,12 +1105,26 @@ fn win_send_loop(
         }
         let chunk = payload[offset..(offset + chunk_len)];
         if let sfn = self.send_msg_fn {
-            var ctrl: u8[64] = [0; 64];
+            var ctrl = SendControl { data: [0; 64] };
             var coff: usize = 0;
             if (ecn_val != 0) {
-                win_append_cmsg_i32(&mut ctrl, &mut coff, cmsg_level, cmsg_type, ecn_val);
+                win_append_cmsg_i32(
+                    &mut ctrl.data,
+                    &mut coff,
+                    cmsg_level,
+                    cmsg_type,
+                    ecn_val
+                );
             }
-            match win_sendmsg_raw(sfn, self.sock, sa, salen, chunk, &mut ctrl, coff) {
+            match win_sendmsg_raw(
+                sfn,
+                self.sock,
+                sa,
+                salen,
+                chunk,
+                &mut ctrl.data,
+                coff
+            ) {
                 ok(sent) => {
                     sent_total += sent;
                 },
@@ -1071,19 +1155,25 @@ fn posix_append_cmsg_i32(
     kind: c_int,
     val: i32
 ) {
-    /// SAFETY(raw-rw): callers pass `ctrl: &mut u8[64]` with `*off + 24 <= 64` for `CMsgHdr` (`16` bytes) + `i32` (`4` bytes).
+    let payload = *off + memory_core::size_of<CMsgHdr>();
+    /// SAFETY(raw-rw): ctrl starts at an 8-byte boundary and the caller reserves
+    /// one CMSG_SPACE(4) slot (24 bytes on Linux, 16 on Darwin) at the aligned offset.
     unsafe {
         let hdr = (&raw mut ctrl[*off]).cast<CMsgHdr>();
-        (*hdr).len = 20;
+        @target::os("linux") {
+            (*hdr).len = 20;
+        }
+        @target::os("macos") {
+            (*hdr).len = 16;
+        }
         (*hdr).level = level;
         (*hdr).kind = kind;
-        let vp = (&raw mut ctrl[*off + 16]).cast<i32>();
-        *vp = val;
+        *((&raw mut ctrl[payload]).cast<i32>()) = val;
     }
-    *off += 24;
+    *off = payload + CMSG_ALIGN;
 }
 
-@target::family("posix")
+@target::os("linux")
 fn posix_append_cmsg_u16(
     ctrl: &mut u8[64],
     off: &mut usize,
@@ -1126,9 +1216,15 @@ fn posix_sendmsg_raw(
             iov: &raw mut iov,
             iovlen: 1,
             control: ctrl_ptr,
-            controllen: coff as c_size,
+            controllen: 0,
             flags: 0,
         };
+        @target::os("linux") {
+            msg.controllen = coff as c_size;
+        }
+        @target::os("macos") {
+            msg.controllen = coff as u32; // ffi: the fixed control buffer holds at most 64 bytes
+        }
         sent = sys_sendmsg(fd, &raw msg, 0);
     }
     if (sent < 0) {
@@ -1154,13 +1250,13 @@ fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error::I
     );
     if (want_uso) {
         if let sfn = self.send_msg_fn {
-            var ctrl: u8[64] = [0; 64];
+            var ctrl = SendControl { data: [0; 64] };
             var coff: usize = 0;
             if (ecn_val != 0) {
-                win_append_cmsg_i32(&mut ctrl, &mut coff, lvl, tp, ecn_val);
+                win_append_cmsg_i32(&mut ctrl.data, &mut coff, lvl, tp, ecn_val);
             }
             win_append_cmsg_i32(
-                &mut ctrl,
+                &mut ctrl.data,
                 &mut coff,
                 WIN_IPPROTO_UDP,
                 WIN_UDP_SEND_MSG_SIZE,
@@ -1172,7 +1268,7 @@ fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error::I
                 &sa,
                 salen,
                 batch.payload,
-                &mut ctrl,
+                &mut ctrl.data,
                 coff
             ) {
                 ok(sent) => {
@@ -1205,39 +1301,51 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error:
     let salen = fill_sockaddr(batch.target, self.is_v6, &mut sa);
     let ecn_val = batch.ecn.as_u8() as i32;
     let fd = self.fd_handle.as_raw();
-    var lvl = LINUX_IPPROTO_IP;
-    var tp = LINUX_IP_TOS;
+    var lvl = POSIX_IPPROTO_IP;
+    var tp = POSIX_IP_TOS;
     if (batch.target.ip.is_v6()) {
-        lvl = LINUX_IPPROTO_IPV6;
-        tp = LINUX_IPV6_TCLASS;
+        lvl = POSIX_IPPROTO_IPV6;
+        tp = POSIX_IPV6_TCLASS;
     }
-    var ctrl: u8[64] = [0; 64];
+    var ctrl = SendControl { data: [0; 64] };
     var coff: usize = 0;
     if (ecn_val != 0) {
-        posix_append_cmsg_i32(&mut ctrl, &mut coff, lvl, tp, ecn_val);
+        posix_append_cmsg_i32(&mut ctrl.data, &mut coff, lvl, tp, ecn_val);
     }
     let segmented = batch.segment_size > 0 && batch.payload.len() > (batch.segment_size as usize);
-    let want_gso = segmented && !self.seg_off.load_explicit(.relaxed);
-    if (want_gso) {
-        posix_append_cmsg_u16(
-            &mut ctrl,
-            &mut coff,
-            LINUX_IPPROTO_UDP,
-            LINUX_UDP_SEGMENT,
-            batch.segment_size
-        );
+    if (!segmented) {
+        return posix_sendmsg_raw(fd, &sa, salen, batch.payload, &mut ctrl.data, coff);
     }
-    if (want_gso || !segmented) {
-        match posix_sendmsg_raw(fd, &sa, salen, batch.payload, &mut ctrl, coff) {
-            ok(sent) => {
-                return ok(sent);
-            },
-            err(e) => {
-                if (!want_gso || (e.code != LINUX_EINVAL && e.code != LINUX_EOPNOTSUPP && e.code != LINUX_EIO)) {
-                    return err(e);
-                }
-                self.seg_off.store_explicit(true, .relaxed);
-            },
+    @target::os("linux") {
+        if (!self.seg_off.load_explicit(.relaxed)) {
+            posix_append_cmsg_u16(
+                &mut ctrl.data,
+                &mut coff,
+                LINUX_IPPROTO_UDP,
+                LINUX_UDP_SEGMENT,
+                batch.segment_size
+            );
+            match posix_sendmsg_raw(
+                fd,
+                &sa,
+                salen,
+                batch.payload,
+                &mut ctrl.data,
+                coff
+            ) {
+                ok(sent) => {
+                    return ok(sent);
+                },
+                err(e) => {
+                    if (
+                        e.code != LINUX_EINVAL && e.code != LINUX_EOPNOTSUPP &&
+                            e.code != LINUX_EIO && e.code != LINUX_ENOPROTOOPT
+                    ) {
+                        return err(e);
+                    }
+                    self.seg_off.store_explicit(true, .relaxed);
+                },
+            }
         }
     }
     let step = batch.segment_size as usize;
@@ -1248,17 +1356,17 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error:
         if (chunk > step) {
             chunk = step;
         }
-        var s_ctrl: u8[64] = [0; 64];
+        var s_ctrl = SendControl { data: [0; 64] };
         var s_coff: usize = 0;
         if (ecn_val != 0) {
-            posix_append_cmsg_i32(&mut s_ctrl, &mut s_coff, lvl, tp, ecn_val);
+            posix_append_cmsg_i32(&mut s_ctrl.data, &mut s_coff, lvl, tp, ecn_val);
         }
         total += try posix_sendmsg_raw(
             fd,
             &sa,
             salen,
             batch.payload[offset..(offset + chunk)],
-            &mut s_ctrl,
+            &mut s_ctrl.data,
             s_coff
         );
         offset += chunk;
@@ -1282,7 +1390,7 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
     var ecn = Ecn.not_ect;
     var seg_size: u16 = 0;
     var off: usize = 0;
-    while (off + 16 <= clen) {
+    while (off + 16 <= clen && clen <= ctrl.len()) {
         var cmsg_len: usize = 0;
         var level: c_int = 0;
         var kind: c_int = 0;
@@ -1293,7 +1401,7 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
             level = (*hdr).cmsg_level;
             kind = (*hdr).cmsg_type;
         }
-        if (cmsg_len < 16 || off + cmsg_len > clen) {
+        if (cmsg_len < 16 || cmsg_len > clen - off) {
             break;
         }
         if (cmsg_len >= 20) {
@@ -1321,7 +1429,7 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
 fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     if let rfn = self.recv_msg_fn {
-        var ctrl: u8[128] = [0; 128];
+        var ctrl = RecvControl { data: [0; 128] };
         var recvd: u32 = 0;
         var rc: c_int = 0;
         var err_code: i32 = 0;
@@ -1335,7 +1443,7 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
                 namelen: 28,
                 lp_buffers: &raw mut wbuf,
                 dw_buffer_count: 1,
-                control: WsaBuf { len: 128, buf: &raw mut ctrl[0] },
+                control: WsaBuf { len: 128, buf: &raw mut ctrl.data[0] },
                 dw_flags: 0,
             };
             rc = rfn(self.sock, &raw mut msg, &raw mut recvd, null, null);
@@ -1348,7 +1456,7 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
         if (rc != 0) {
             return err(io_error::IoError.from_os(err_code));
         }
-        let (ecn, seg_size) = win_parse_recv_cmsg(&ctrl, clen);
+        let (ecn, seg_size) = win_parse_recv_cmsg(&ctrl.data, clen);
         return ok(
             RecvPacket {
                 len: recvd as usize,
@@ -1393,47 +1501,43 @@ fn posix_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
     var ecn = Ecn.not_ect;
     var seg_size: u16 = 0;
     var off: usize = 0;
-    while (off + 16 <= clen) {
+    let header = memory_core::size_of<CMsgHdr>();
+    while (off + header <= clen && clen <= ctrl.len()) {
         var cmsg_len: usize = 0;
         var level: c_int = 0;
         var kind: c_int = 0;
-        /// SAFETY(raw-rw): loop guarantees `off + 16 <= clen <= 128` before reading `CMsgHdr` from `ctrl`.
+        /// SAFETY(raw-rw): the header is entirely inside the aligned control
+        /// buffer and every iteration advances to a CMSG_ALIGN boundary.
         unsafe {
             let hdr = (&raw ctrl[off]).cast<CMsgHdr>();
             cmsg_len = (*hdr).len as usize;
             level = (*hdr).level;
             kind = (*hdr).kind;
         }
-        if (cmsg_len < 16 || off + cmsg_len > clen) {
+        if (cmsg_len < header || cmsg_len > clen - off) {
             break;
         }
-        if (level == LINUX_IPPROTO_IP && kind == LINUX_IP_TOS && cmsg_len >= 17) {
-            var tos: u8 = 0;
-            /// SAFETY(raw-rw): `cmsg_len >= 17` and `off + cmsg_len <= clen <= 128` guarantee `ctrl[off + 16]` is in bounds.
+        let payload = off + header;
+        let size = cmsg_len - header;
+        if (level == POSIX_IPPROTO_IP && kind == POSIX_IP_TOS_CMSG && size >= 1) {
+            ecn = Ecn.from_u8(ctrl[payload] & 3);
+        } else if (level == POSIX_IPPROTO_IPV6 && kind == POSIX_IPV6_TCLASS && size >= 4) {
+            /// SAFETY(raw-rw): payload is aligned to at least 4 bytes and size covers an int.
             unsafe {
-                tos = ctrl[off + 16];
+                let tc = *((&raw ctrl[payload]).cast<i32>());
+                ecn = Ecn.from_u8((tc & 3) as u8);
             }
-            ecn = Ecn.from_u8(tos & 3);
-        } else if (level == LINUX_IPPROTO_IPV6 && kind == LINUX_IPV6_TCLASS && cmsg_len >= 20) {
-            var tc: i32 = 0;
-            /// SAFETY(raw-rw): `cmsg_len >= 20` and `off + cmsg_len <= clen <= 128` guarantee 4 readable bytes at `ctrl[off + 16]`.
-            unsafe {
-                tc = *((&raw ctrl[off + 16]).cast<i32>());
-            }
-            ecn = Ecn.from_u8((tc & 3) as u8);
-        } else if (level == LINUX_IPPROTO_UDP && kind == LINUX_UDP_GRO && cmsg_len >= 18) {
-            var gsz: u16 = 0;
-            /// SAFETY(raw-rw): `cmsg_len >= 18` and `off + cmsg_len <= clen <= 128` guarantee 2 readable bytes at `ctrl[off + 16]`.
-            unsafe {
-                gsz = *((&raw ctrl[off + 16]).cast<u16>());
-            }
-            seg_size = gsz;
         }
-        let step = (cmsg_len + 7) & (~7);
-        if (step == 0) {
-            break;
+        @target::os("linux") {
+            if (level == LINUX_IPPROTO_UDP && kind == LINUX_UDP_GRO && size >= 2) {
+                /// SAFETY(raw-rw): the aligned payload contains at least one u16.
+                unsafe {
+                    seg_size = *((&raw ctrl[payload]).cast<u16>());
+                }
+            }
         }
-        off += step;
+        let mask = CMSG_ALIGN - 1;
+        off += (cmsg_len + mask) & (~mask);
     }
     return (ecn, seg_size);
 }
@@ -1441,7 +1545,7 @@ fn posix_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
 @target::family("posix")
 fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
-    var ctrl: u8[128] = [0; 128];
+    var ctrl = RecvControl { data: [0; 128] };
     var n: c_ptrdiff = -1;
     var msg_namelen: u32 = 0;
     var clen: usize = 0;
@@ -1453,7 +1557,7 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
             namelen: 28,
             iov: &raw mut iov,
             iovlen: 1,
-            control: &raw mut ctrl[0],
+            control: &raw mut ctrl.data[0],
             controllen: 128,
             flags: 0,
         };
@@ -1464,7 +1568,7 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
     if (n < 0) {
         return err(io_error::IoError.from_os(posix_errno()));
     }
-    let (ecn, seg_size) = posix_parse_recv_cmsg(&ctrl, clen);
+    let (ecn, seg_size) = posix_parse_recv_cmsg(&ctrl.data, clen);
     return ok(
         RecvPacket {
             len: n as usize, // ffi: range checked for C ABI / wire boundary
