@@ -45,7 +45,7 @@ fn Assets.load(self: &mut Assets, path: StringView): Handle<Mesh> fails AssetErr
     if let h = self.by_path.get(&key) {
         return ok(*h);
     }
-    let data = try fs::read_bytes(path);
+    let data = try fs::read_file(path);
     let mesh = try parse_mesh(move data);
     let h = self.meshes.insert(move mesh);
     discard self.by_path.insert(move key, h);

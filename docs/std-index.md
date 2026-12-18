@@ -177,7 +177,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::panic` (3 items, `stdlib/std/panic.agni`)
 - `std::path` (58 items, `stdlib/std/path.agni`)
 - `std::process` (14 items, `stdlib/std/process.agni`)
-- `std::process::child` (20 items, `stdlib/std/process/child.agni`)
+- `std::process::child` (23 items, `stdlib/std/process/child.agni`)
 - `std::process::command` (17 items, `stdlib/std/process/command.agni`)
 - `std::process::pipe` (6 items, `stdlib/std/process/pipe.agni`)
 - `std::random` (11 items, `stdlib/std/random.agni`)
@@ -195,20 +195,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::slice` (90 items, `stdlib/std/slice.agni`)
 - `std::slice::sort` (6 items, `stdlib/std/slice/sort.agni`)
 - `std::source` (10 items, `stdlib/std/source.agni`)
-- `std::sql` (55 items, `stdlib/std/sql.agni`)
-- `std::sql::async_sql` (125 items, `stdlib/std/sql/async_sql.agni`)
+- `std::sql` (56 items, `stdlib/std/sql.agni`)
+- `std::sql::async_sql` (133 items, `stdlib/std/sql/async_sql.agni`)
 - `std::sql::async_sql::driver` (57 items, `stdlib/std/sql/async_sql/driver.agni`)
-- `std::sql::conn` (153 items, `stdlib/std/sql/conn.agni`)
+- `std::sql::conn` (164 items, `stdlib/std/sql/conn.agni`)
 - `std::sql::control` (29 items, `stdlib/std/sql/control.agni`)
-- `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.agni`)
+- `std::sql::dialect` (3 items, `stdlib/std/sql/dialect.agni`)
 - `std::sql::error` (19 items, `stdlib/std/sql/error.agni`)
-- `std::sql::pool` (37 items, `stdlib/std/sql/pool.agni`)
+- `std::sql::pool` (39 items, `stdlib/std/sql/pool.agni`)
 - `std::sql::testing` (18 items, `stdlib/std/sql/testing.agni`)
 - `std::sql::types` (21 items, `stdlib/std/sql/types.agni`)
-- `std::sql::value` (151 items, `stdlib/std/sql/value.agni`)
+- `std::sql::value` (153 items, `stdlib/std/sql/value.agni`)
 - `std::sql::wire::boxed` (7 items, `stdlib/std/sql/wire/boxed.agni`)
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.agni`)
-- `std::sql::wire::driver` (38 items, `stdlib/std/sql/wire/driver.agni`)
+- `std::sql::wire::driver` (39 items, `stdlib/std/sql/wire/driver.agni`)
 - `std::sql::wire::transport` (17 items, `stdlib/std/sql/wire/transport.agni`)
 - `std::string` (94 items, `stdlib/std/string.agni`)
 - `std::string::ascii` (30 items, `stdlib/std/string/ascii.agni`)
@@ -888,7 +888,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Map.get_or` | fn | `pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V` | A copy of the value for `key`, or `default` when absent (`V: Copy`; non-Copy types use `m.get(&k) ?? &fallback`, D-R5c.3). |
 | `Map.get_mut` | fn | `pub fn Map.get_mut(self: &mut Self, key: &K): &mut V?` | The value for `key`, writable, or `null`. |
 | `Map.contains_key` | fn | `pub fn Map.contains_key(self: &Self, key: &K): bool` | True when the map holds `key`. |
-| `Map.try_insert` | fn | `pub fn Map.try_insert(self: &mut Self, key: K, value: V) fails AllocError` | Maps `key` to `value`, dropping the old value when `key` was present (the old key is kept, the new one dropped, like Rust). |
+| `Map.try_insert` | fn | `pub fn Map.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError` | Maps `key` to `value` and returns the previous value, or null for a new key. |
 | `Map.insert` | fn | `pub fn Map.insert(self: &mut Self, key: K, value: V): V?` | Maps `key` to `value`; returns the old value when `key` was present (the old key is kept, the new one dropped, like Rust). |
 | `Map.get_or_insert` | fn | `pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V` | The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust `entry(k).or_insert(v)`; `value` is dropped when `key` is present). |
 | `Map.entry` | fn | `pub fn Map.entry(self: &mut Self, key: K): Entry<K, V>` | The entry for `key` after one probe (Rust `entry`, C# `CollectionsMarshal` `GetValueRefOrAddDefault`): `*m.entry(k).or_insert(0) += 1;`. |
@@ -1054,7 +1054,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedMap.first` | fn | `pub fn OrderedMap.first(self: &Self): (&K, &V)?` | Returns references to the smallest key and its value, or `null` when empty. |
 | `OrderedMap.last` | fn | `pub fn OrderedMap.last(self: &Self): (&K, &V)?` | Returns references to the largest key and its value, or `null` when empty. |
 | `OrderedMap.insert` | fn | `pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V?` | Inserts `(key, value)` into the map; returns the previous value if `key` was present (the existing stored key is kept and `key` is dropped). |
-| `OrderedMap.try_insert` | fn | `pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V) fails AllocError` | Inserts `(key, value)` into the map, returning `AllocError` if allocation fails (leaving the map unchanged and dropping `key` / `value`). |
+| `OrderedMap.try_insert` | fn | `pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError` | Inserts a key and value, returning the displaced value, or null for a new key. |
 | `OrderedMap.remove_entry` | fn | `pub fn OrderedMap.remove_entry(self: &mut Self, key: &K): (K, V)?` | Removes `key` from the map and returns `(stored_key, value)`, or `null` when absent. |
 | `OrderedMap.remove` | fn | `pub fn OrderedMap.remove(self: &mut Self, key: &K): V?` | Removes `key` from the map and returns its value, or `null` when absent. |
 | `OrderedMap.pop_first` | fn | `pub fn OrderedMap.pop_first(self: &mut Self): (K, V)?` | Removes and returns the smallest `(key, value)` entry, or `null` when empty. |
@@ -3763,7 +3763,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Document` | struct | `pub struct Document` | Owned flat-tape JSON document (two backing allocations: input bytes + flat node tape). |
 | `Value` | ref struct | `pub ref struct Value impl Copy` | Borrowed cursor into a parsed `Document` (`ValueKind.missing` when lookup missed). |
 | `Member` | ref struct | `pub ref struct Member impl Copy` | One object member `{ key, value }` yielded by `Value.members()`. |
-| `Members` | ref struct | `pub ref struct Members impl iter::Iterator, Copy` | Iterator over an object value's members in source order (`Value.members()`). |
+| `Members` | ref struct | `pub ref struct Members impl iter::Iterator, Copy` | Iterator over an object's retained members in source order (`Value.members()`). |
 | `Members.next` | fn | `pub fn Members.next(self: &mut Self): Member? from self.doc` | Next object member, or `null` at the end. |
 | `Items` | ref struct | `pub ref struct Items impl iter::Iterator, Copy` | Iterator over an array value's elements in source order (`Value.items()`). |
 | `Items.next` | fn | `pub fn Items.next(self: &mut Self): Value? from self.doc` | Next array element, or `null` at the end. |
@@ -3776,7 +3776,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Document.root` | fn | `pub fn Document.root(self: &Self): Value` | Returns the root `Value` of this `Document`. |
 | `Document.to_string` | fn | `pub fn Document.to_string(self: &Self): String fails Error` | Serializes this `Document` into a compact JSON `String`. |
 | `Value.kind` | fn | `pub fn Value.kind(self: Self): ValueKind` | Returns the `ValueKind` of this `Value`. |
-| `Value.len` | fn | `pub fn Value.len(self: Self): usize` | Returns number of elements (array) or members (object), or `0` otherwise. |
+| `Value.len` | fn | `pub fn Value.len(self: Self): usize` | Returns number of elements (array) or retained members (object), or `0` otherwise. |
 | `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: Self, key: T): Value` | Looks up `key` on an object `Value`; returns `.missing` when absent or not an object. |
 | `Value.at` | fn | `pub fn Value.at(self: Self, index: usize): Value` | Indexes element `index` of an array `Value`; returns `.missing` if out of bounds or not an array. |
 | `Value.pointer` | fn | `pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value` | Evaluates an RFC 6901 JSON Pointer (`""` -> `self`, `"/a/0/b~1c"` -> member/index traversal). |
@@ -3785,7 +3785,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Value.as_u64` | fn | `pub fn Value.as_u64(self: Self): u64?` | Returns exact unsigned `u64` if this `Value` is a non-negative integer in `0..=u64::MAX`, else `null`. |
 | `Value.as_f64` | fn | `pub fn Value.as_f64(self: Self): f64?` | Returns finite `f64` if this `Value` is a finite number, else `null`. |
 | `Value.as_str` | fn | `pub fn Value.as_str(self: Self): StringView?` | Returns string view if this `Value` is a string, else `null`. |
-| `Value.members` | fn | `pub fn Value.members(self: Self): Members` | Returns an iterator over an object's `(key, value)` members (empty if not an object). |
+| `Value.members` | fn | `pub fn Value.members(self: Self): Members` | Iterates the retained `(key, value)` members in source order, empty for other values. |
 | `Value.items` | fn | `pub fn Value.items(self: Self): Items` | Returns an iterator over an array's element `Value`s (empty if not an array). |
 
 ## `std::json::error`
@@ -6302,12 +6302,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ExitStatus.code` | fn | `pub fn ExitStatus.code(self: &Self): i32?` | Process exit code, or `null` if terminated by a signal (POSIX). |
 | `ExitStatus.signal` | fn | `pub fn ExitStatus.signal(self: &Self): i32?` | Terminating signal number (POSIX), or `null` on normal exit / Windows. |
 | `ExitStatus.signal` | fn | `pub fn ExitStatus.signal(self: &Self): i32?` | Terminating signal number (POSIX), or `null` on normal exit / Windows. |
+| `Output` | struct | `pub struct Output` | Exit status and captured stdout/stderr bytes from `Command.output` or `Child.wait_with_output`. |
 | `Child` | struct | `pub struct Child` | Handle to a running or completed child process. |
 | `Child.take_stdin` | fn | `pub fn Child.take_stdin(self: &mut Self): ChildStdin?` | Takes ownership of the piped child `stdin` stream (or `null` if already taken / not piped). |
 | `Child.take_stdout` | fn | `pub fn Child.take_stdout(self: &mut Self): ChildStdout?` | Takes ownership of the piped child `stdout` stream (or `null` if already taken / not piped). |
 | `Child.take_stderr` | fn | `pub fn Child.take_stderr(self: &mut Self): ChildStderr?` | Takes ownership of the piped child `stderr` stream (or `null` if already taken / not piped). |
+| `Child.wait_with_output` | fn | `pub fn Child.wait_with_output(self: &mut Self): Output fails io_error::IoError` | Closes owned piped stdin, drains both output pipes concurrently and waits. |
+| `Child.wait_with_output_in` | fn | `pub fn Child.wait_with_output_in(self: &mut Self, allocator: AllocRef): Output fails io_error::IoError` | Like `wait_with_output`, using `allocator` for both captured byte arrays. |
 | `Child.id` | fn | `pub fn Child.id(self: &Self): u32` | OS process identifier (`PID`) of the child. |
-| `Child.wait` | fn | `pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError` | Blocks until the child finishes and returns its `ExitStatus`. |
+| `Child.wait` | fn | `pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError` | Blocks until the child finishes and returns its cached `ExitStatus`. |
 | `Child.try_wait` | fn | `pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError` | Non-blocking check for whether the child has exited; returns `null` if still running. |
 | `Child.kill` | fn | `pub fn Child.kill(self: &mut Self) fails io_error::IoError` | Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`). |
 | `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle` | Waitable OS handle for this child (process handle on Windows). |
@@ -6320,7 +6323,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Output` | struct | `pub struct Output` | Exit status and captured stdout/stderr bytes from `Command.output`. |
+| `Output` | re-export | `pub import std::process::child::Output` |  |
 | `Stdio` | enum | `pub enum Stdio impl Copy` | Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child. |
 | `Command` | struct | `pub struct Command` | Builder for spawning a child process with explicit arguments, environment, and working dir. |
 | `Command.new` | fn | `pub fn Command.new<ref P: PathLike>(program: P): Self` | Starts a `Command` targeting `program` literally (no shell, no implicit PATH search). |
@@ -6732,6 +6735,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `insert_returning_id` | re-export | `pub import std::sql::conn::insert_returning_id` |  |
 | `Statement` | re-export | `pub import std::sql::conn::Statement` |  |
 | `Tx` | re-export | `pub import std::sql::conn::Tx` |  |
+| `TxFailure` | re-export | `pub import std::sql::conn::TxFailure` |  |
 | `Pool` | re-export | `pub import std::sql::pool::Pool` |  |
 | `PoolConfig` | re-export | `pub import std::sql::pool::PoolConfig` |  |
 | `PoolMetrics` | re-export | `pub import std::sql::pool::PoolMetrics` |  |
@@ -6766,7 +6770,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncConnection.query_rows_args` | fn | `pub fn AsyncConnection.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Executes `sql` with typed variadic `&SqlEncode` arguments and materializes all result rows asynchronously. |
 | `AsyncConnection.query` | fn | `pub fn AsyncConnection.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Executes `sql` with `params` and decodes all rows as `T` asynchronously. |
 | `AsyncConnection.query_args` | fn | `pub fn AsyncConnection.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Executes `sql` with variadic `&SqlEncode` args and decodes all rows as `T` asynchronously. |
+| `AsyncConnection.query_opt` | fn | `pub fn AsyncConnection.query_opt<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncConnection.query_one` | fn | `pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Executes `sql` with `params` and decodes the single result row as `T` asynchronously. |
+| `AsyncConnection.query_opt_args` | fn | `pub fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncConnection.query_one_args` | fn | `pub fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Executes `sql` with variadic args and decodes the single result row as `T` asynchronously. |
 | `AsyncConnection.scalar` | fn | `pub fn AsyncConnection.scalar<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Executes `sql` with `params` and decodes the single scalar cell of the single row. |
 | `AsyncConnection.scalar_args` | fn | `pub fn AsyncConnection.scalar_args<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Executes `sql` with variadic args and decodes the single scalar cell of the single row. |
@@ -6787,7 +6793,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncStatement.query_rows_args` | fn | `pub fn AsyncStatement.query_rows_args(self: &mut Self, params args: Slice<&SqlEncode>): AsyncResultOp<ArrayList<Row>>` | Materializes all rows produced by executing this prepared statement with variadic `&SqlEncode` arguments. |
 | `AsyncStatement.query` | fn | `pub fn AsyncStatement.query<T: meta::Record + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes all rows produced by executing this prepared statement with `params` as `T`. |
 | `AsyncStatement.query_args` | fn | `pub fn AsyncStatement.query_args<T: meta::Record + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Decodes all rows produced by executing this prepared statement with variadic args as `T`. |
+| `AsyncStatement.query_opt` | fn | `pub fn AsyncStatement.query_opt<T: meta::Record + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncStatement.query_one` | fn | `pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T>` | Decodes the single row produced by this prepared statement with `params` as `T`. |
+| `AsyncStatement.query_opt_args` | fn | `pub fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncStatement.query_one_args` | fn | `pub fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Decodes the single row produced by this prepared statement with variadic args as `T`. |
 | `AsyncStatement.scalar` | fn | `pub fn AsyncStatement.scalar<T: SqlDecode + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T>` | Decodes the single scalar produced by this prepared statement with `params`. |
 | `AsyncStatement.scalar_args` | fn | `pub fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Decodes the single scalar produced by this prepared statement with variadic args. |
@@ -6821,7 +6829,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTx.query_rows_args` | fn | `pub fn AsyncTx.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query with variadic `SqlEncode` arguments. |
 | `AsyncTx.query` | fn | `pub fn AsyncTx.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes each result row of a parameterized query as a record of type `T`. |
 | `AsyncTx.query_args` | fn | `pub fn AsyncTx.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Binds variadic arguments and decodes each result row as a record of type `T`. |
+| `AsyncTx.query_opt` | fn | `pub fn AsyncTx.query_opt<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncTx.query_one` | fn | `pub fn AsyncTx.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Runs a parameterized query that must return exactly one record of type `T`. |
+| `AsyncTx.query_opt_args` | fn | `pub fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncTx.query_one_args` | fn | `pub fn AsyncTx.query_one_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Binds variadic arguments and requires exactly one result record of type `T`. |
 | `AsyncTx.scalar` | fn | `pub fn AsyncTx.scalar<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Decodes a single scalar result from a parameterized query. |
 | `AsyncTx.scalar_args` | fn | `pub fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Decodes a single scalar result after binding variadic arguments. |
@@ -6855,7 +6865,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn.query_rows_args` | fn | `pub fn AsyncPooledConn.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<Row>>` | Collects owned rows from a query with variadic `SqlEncode` arguments. |
 | `AsyncPooledConn.query` | fn | `pub fn AsyncPooledConn.query<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<ArrayList<T>>` | Decodes each result row of a parameterized query as a record of type `T`. |
 | `AsyncPooledConn.query_args` | fn | `pub fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<ArrayList<T>>` | Binds variadic arguments and decodes each result row as a record of type `T`. |
+| `AsyncPooledConn.query_opt` | fn | `pub fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncPooledConn.query_one` | fn | `pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Runs a parameterized query that must return exactly one record of type `T`. |
+| `AsyncPooledConn.query_opt_args` | fn | `pub fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Returns zero or one record. |
 | `AsyncPooledConn.query_one_args` | fn | `pub fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Binds variadic arguments and requires exactly one result record of type `T`. |
 | `AsyncPooledConn.scalar` | fn | `pub fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): AsyncResultOp<T>` | Decodes a single scalar result from a parameterized query. |
 | `AsyncPooledConn.scalar_args` | fn | `pub fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Decodes a single scalar result after binding variadic arguments. |
@@ -6956,8 +6968,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.query_args` | fn | `pub fn Connection.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | Executes a SQL query with borrowed typed arguments (`params args: Slice<&SqlEncode>`) and maps every row into struct `T`. |
 | `Connection.find` | fn | `pub fn Connection.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError` | Looks up one row of `T` by its `@sql::PrimaryKey` (`null` if missing). |
 | `Connection.find_i64` | fn | `pub fn Connection.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails SqlError` | Looks up one row of `T` by an `i64` `@sql::PrimaryKey` (`null` if missing). |
-| `Connection.query_one` | fn | `pub fn Connection.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes a query expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row). |
-| `Connection.query_one_args` | fn | `pub fn Connection.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | Executes a query with borrowed typed arguments expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row). |
+| `Connection.query_opt` | fn | `pub fn Connection.query_opt<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes a query expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row). |
+| `Connection.query_one` | fn | `pub fn Connection.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | Exactly one record. |
+| `Connection.query_opt_args` | fn | `pub fn Connection.query_opt_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | Executes a query with borrowed typed arguments expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row). |
+| `Connection.query_one_args` | fn | `pub fn Connection.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | Exactly one record using borrowed arguments. |
 | `Connection.scalar` | fn | `pub fn Connection.scalar<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | Executes a single-column scalar query (0 rows -> `not_found`, >1 rows -> `multiple_rows`). |
 | `Connection.scalar_args` | fn | `pub fn Connection.scalar_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | Executes a single-column scalar query with borrowed typed arguments. |
 | `Connection.scalar_opt` | fn | `pub fn Connection.scalar_opt<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes an optional single-column scalar query (`null` if 0 rows or scalar value is `NULL`). |
@@ -6966,7 +6980,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.query_column_args` | fn | `pub fn Connection.query_column_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | Executes a SQL query with borrowed typed arguments and decodes column 0 of every returned row into `T`. |
 | `Connection.exec_named` | fn | `pub fn Connection.exec_named(self: &mut Self, sql: StringView, params: Slice<NamedParam>): u64 fails SqlError` | Executes a SQL statement using named `@param` placeholders and returns affected rows. |
 | `Connection.query_named` | fn | `pub fn Connection.query_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | Executes a query using named `@param` placeholders and maps every row into struct `T`. |
-| `Connection.query_one_named` | fn | `pub fn Connection.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty). |
+| `Connection.query_opt_named` | fn | `pub fn Connection.query_opt_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty). |
+| `Connection.query_one_named` | fn | `pub fn Connection.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | Exactly one record using named parameters. |
 | `Connection.scalar_named` | fn | `pub fn Connection.scalar_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | Executes a single-column scalar query using named `@param` placeholders. |
 | `Connection.query_column_named` | fn | `pub fn Connection.query_column_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | Executes a query using named `@param` placeholders and decodes column 0 of every row as `T`. |
 | `Connection.insert_returning_id` | fn | `pub fn Connection.insert_returning_id(self: &mut Self, sql: StringView, params: Slice<SqlParam>, id_column: StringView): i64 fails SqlError` | Runs one `INSERT` (no trailing `;`, no `RETURNING` / `OUTPUT`) and returns the key the database generated for it, per dialect: SQLite `last_insert_rowid()`, PostgreSQL `RETURNING <id_column>`, SQL... |
@@ -6976,6 +6991,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.begin` | fn | `pub fn Connection.begin(self: &mut Self): Tx fails SqlError` | Begins a new immediate/backend transaction borrowing `self`. |
 | `Connection.begin_deferred` | fn | `pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError` | Begins a deferred read/write transaction borrowing `self` (`BEGIN DEFERRED` on SQLite). |
 | `Connection.begin_with` | fn | `pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError` | Begins a transaction with an isolation level and / or read-only mode: `let tx = try db.begin_with(&TxOptions { isolation: .serializable, read_only: false });`. |
+| `TxFailure` | enum | `pub enum TxFailure<E>` | Failure of a one-shot transaction. |
+| `Connection.transaction_typed` | fn | `pub fn Connection.transaction_typed< R, E, F: FnOnce(&mut Tx): Result<R, E> >(self: &mut Self, f: F,): R fails TxFailure<E>` | Runs a fallible callback exactly once after beginning a transaction. |
 | `Connection.transaction` | fn | `pub fn Connection.transaction<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(self: &mut Self, f: F): R fails SqlError` | Runs `f(&mut tx)` inside a transaction, committing on `ok` and rolling back on `err`. |
 | `Connection.transaction_with` | fn | `pub fn Connection.transaction_with<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(self: &mut Self, iso: IsolationLevel, f: F): R fails SqlError` | Runs `f(&mut tx)` inside a transaction at isolation level `iso`, committing on `ok` and rolling back on `err`. |
 | `Tx.commit` | fn | `pub fn Tx.commit(self: &mut Self) fails SqlError` | Commits this transaction explicitly. |
@@ -6991,8 +7008,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tx.query_args` | fn | `pub fn Tx.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_args` inside this transaction. |
 | `Tx.find` | fn | `pub fn Tx.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError` | Looks up one row of `T` by its `@sql::PrimaryKey` inside this transaction (`null` if missing). |
 | `Tx.find_i64` | fn | `pub fn Tx.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails SqlError` | Looks up one row of `T` by an `i64` `@sql::PrimaryKey` inside this transaction (`null` if missing). |
-| `Tx.query_one` | fn | `pub fn Tx.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes a query inside this transaction expecting 0 or 1 row (`null` on 0, error on >1). |
-| `Tx.query_one_args` | fn | `pub fn Tx.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_one_args` inside this transaction. |
+| `Tx.query_opt` | fn | `pub fn Tx.query_opt<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes a query inside this transaction expecting 0 or 1 row (`null` on 0, error on >1). |
+| `Tx.query_one` | fn | `pub fn Tx.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | Exactly one record. |
+| `Tx.query_opt_args` | fn | `pub fn Tx.query_opt_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_opt_args` inside this transaction. |
+| `Tx.query_one_args` | fn | `pub fn Tx.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | Exactly one record using borrowed arguments. |
 | `Tx.scalar` | fn | `pub fn Tx.scalar<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | Executes a single-column scalar query inside this transaction. |
 | `Tx.scalar_args` | fn | `pub fn Tx.scalar_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | `Connection.scalar_args` inside this transaction. |
 | `Tx.scalar_opt` | fn | `pub fn Tx.scalar_opt<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | Executes an optional scalar query inside this transaction. |
@@ -7001,7 +7020,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tx.query_column_args` | fn | `pub fn Tx.query_column_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_column_args` inside this transaction. |
 | `Tx.exec_named` | fn | `pub fn Tx.exec_named(self: &mut Self, sql: StringView, params: Slice<NamedParam>,): u64 fails SqlError` | `Connection.exec_named` inside this transaction. |
 | `Tx.query_named` | fn | `pub fn Tx.query_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | `Connection.query_named` inside this transaction. |
-| `Tx.query_one_named` | fn | `pub fn Tx.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | `Connection.query_one_named` inside this transaction. |
+| `Tx.query_opt_named` | fn | `pub fn Tx.query_opt_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T? fails SqlError` | `Connection.query_opt_named` inside this transaction. |
+| `Tx.query_one_named` | fn | `pub fn Tx.query_one_named<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | Exactly one record using named parameters. |
 | `Tx.scalar_named` | fn | `pub fn Tx.scalar_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): T fails SqlError` | `Connection.scalar_named` inside this transaction. |
 | `Tx.query_column_named` | fn | `pub fn Tx.query_column_named<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<NamedParam>): ArrayList<T> fails SqlError` | `Connection.query_column_named` inside this transaction. |
 | `Tx.insert_returning_id` | fn | `pub fn Tx.insert_returning_id(self: &mut Self, sql: StringView, params: Slice<SqlParam>, id_column: StringView): i64 fails SqlError` | `insert_returning_id` inside this transaction. |
@@ -7024,7 +7044,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Statement.query_rows` | fn | `pub fn Statement.query_rows(self: &mut Self, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Executes this prepared statement and materializes all returned rows. |
 | `Statement.query_rows_args` | fn | `pub fn Statement.query_rows_args(self: &mut Self, params args: Slice<&SqlEncode>): ArrayList<Row> fails SqlError` | Executes this prepared statement with typed arguments and materializes all returned rows. |
 | `Statement.query` | fn | `pub fn Statement.query<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | Executes this prepared statement and maps all returned rows into `T`. |
-| `Statement.query_one` | fn | `pub fn Statement.query_one<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError` | Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1). |
+| `Statement.query_opt` | fn | `pub fn Statement.query_opt<T: meta::Record>(self: &mut Self, params: Slice<SqlParam> ): T? fails SqlError` | Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1). |
+| `Statement.query_one` | fn | `pub fn Statement.query_one<T: meta::Record>(self: &mut Self, params: Slice<SqlParam> ): T fails SqlError` | Exactly one record. |
 | `Statement.scalar` | fn | `pub fn Statement.scalar<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T fails SqlError` | Executes this prepared statement expecting 1 row with 1 column decoded as `T`. |
 | `Statement.scalar_opt` | fn | `pub fn Statement.scalar_opt<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError` | Executes this prepared statement expecting 0 or 1 row with 1 nullable column decoded as `T?`. |
 | `Statement.query_column` | fn | `pub fn Statement.query_column<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>,): ArrayList<T> fails SqlError` | Executes this prepared statement and decodes column 0 of every returned row as `T`. |
@@ -7055,8 +7076,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Savepoint.exec_stmt` | fn | `pub fn Savepoint.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` inside this savepoint. |
 | `Savepoint.query` | fn | `pub fn Savepoint.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): ArrayList<T> fails SqlError` | Executes a query inside this savepoint and maps all rows to struct `T`. |
 | `Savepoint.query_args` | fn | `pub fn Savepoint.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<T> fails SqlError` | `Connection.query_args` inside this savepoint. |
-| `Savepoint.query_one` | fn | `pub fn Savepoint.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): T? fails SqlError` | Executes a query inside this savepoint expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1). |
-| `Savepoint.query_one_args` | fn | `pub fn Savepoint.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): T? fails SqlError` | `Connection.query_one_args` inside this savepoint. |
+| `Savepoint.query_opt` | fn | `pub fn Savepoint.query_opt<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): T? fails SqlError` | Executes a query inside this savepoint expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1). |
+| `Savepoint.query_one` | fn | `pub fn Savepoint.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): T fails SqlError` | Exactly one record. |
+| `Savepoint.query_opt_args` | fn | `pub fn Savepoint.query_opt_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): T? fails SqlError` | `Connection.query_opt_args` inside this savepoint. |
+| `Savepoint.query_one_args` | fn | `pub fn Savepoint.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): T fails SqlError` | Exactly one record using borrowed arguments. |
 | `Savepoint.scalar` | fn | `pub fn Savepoint.scalar<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): T fails SqlError` | Executes a single-column scalar query inside this savepoint. |
 | `Savepoint.scalar_args` | fn | `pub fn Savepoint.scalar_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): T fails SqlError` | `Connection.scalar_args` inside this savepoint. |
 | `Savepoint.scalar_opt` | fn | `pub fn Savepoint.scalar_opt<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam> ): T? fails SqlError` | Executes an optional scalar query inside this savepoint. |
@@ -7126,7 +7149,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Dialect:` | enum | `pub enum Dialect: u8 impl Copy` | Target SQL dialect controlling identifier quoting and pagination SQL generation. |
-| `Dialect.quote_ident` | fn | `pub fn Dialect.quote_ident(self: &Self, name: StringView): String` | Quotes a SQL identifier (`table` or `column`) according to `self`, escaping embedded quotes. |
+| `Dialect.append_quoted_ident` | fn | `pub fn Dialect.append_quoted_ident(self: Self, out: &mut String, name: StringView)` | Appends a dialect-quoted identifier (`"x"`, `` `x` ``, `[x]`) directly into `out` without a temporary string. |
+| `Dialect.quote_ident` | fn | `pub fn Dialect.quote_ident(self: &Self, name: StringView): String` | Quotes one literal identifier. |
 
 ## `std::sql::error`
 
@@ -7184,8 +7208,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PooledConn.query_rows_args` | fn | `pub fn PooledConn.query_rows_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): ArrayList<Row> fails SqlError` | `Connection.query_rows_args` on the checked-out connection. |
 | `PooledConn.query` | fn | `pub fn PooledConn.query<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<T> fails SqlError` | `Connection.query` on the checked-out connection. |
 | `PooledConn.query_args` | fn | `pub fn PooledConn.query_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | `Connection.query_args` on the checked-out connection. |
-| `PooledConn.query_one` | fn | `pub fn PooledConn.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | `Connection.query_one` on the checked-out connection. |
-| `PooledConn.query_one_args` | fn | `pub fn PooledConn.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_one_args` on the checked-out connection. |
+| `PooledConn.query_opt` | fn | `pub fn PooledConn.query_opt<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | `Connection.query_opt` on the checked-out connection. |
+| `PooledConn.query_one` | fn | `pub fn PooledConn.query_one<T: meta::Record>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | Exactly one record. |
+| `PooledConn.query_opt_args` | fn | `pub fn PooledConn.query_opt_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T? fails SqlError` | `Connection.query_opt_args` on the checked-out connection. |
+| `PooledConn.query_one_args` | fn | `pub fn PooledConn.query_one_args<T: meta::Record>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | Exactly one record using borrowed arguments. |
 | `PooledConn.scalar` | fn | `pub fn PooledConn.scalar<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T fails SqlError` | `Connection.scalar` on the checked-out connection. |
 | `PooledConn.scalar_args` | fn | `pub fn PooledConn.scalar_args<T: SqlDecode>(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): T fails SqlError` | `Connection.scalar_args` on the checked-out connection. |
 | `PooledConn.scalar_opt` | fn | `pub fn PooledConn.scalar_opt<T: SqlDecode>(self: &mut Self, sql: StringView, params: Slice<SqlParam>): T? fails SqlError` | `Connection.scalar_opt` on the checked-out connection. |
@@ -7253,6 +7279,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TxOptions.default` | fn | `pub fn TxOptions.default(): TxOptions` | Server-default isolation, read-write. |
 | `IsolationLevel.sql_name` | fn | `pub fn IsolationLevel.sql_name(self: &Self): StringView` | SQL keywords of `level` for `SET TRANSACTION ISOLATION LEVEL` (snapshot excluded). |
 | `Table` | ref struct | `pub ref struct Table impl Copy` | Marks a struct with its SQL table name (`@sql::Table { name: "players" }`). |
+| `Table.of` | fn | `pub fn Table.of<T: meta::Record>(): Table fails SqlError` | Reads the table metadata of a fully visible record. |
+| `Table.append_quoted` | fn | `pub fn Table.append_quoted(self: &Self, out: &mut String, dialect: Dialect)` | Writes the table name, quoting each supplied identifier independently. |
 | `PrimaryKey` | struct | `pub struct PrimaryKey impl Copy` | Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`). |
 | `Column` | ref struct | `pub ref struct Column impl Copy` | Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`). |
 | `DenyExtraColumns` | struct | `pub struct DenyExtraColumns impl Copy` | Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear. |
@@ -7522,7 +7550,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WireStmt.cursor` | fn | `pub fn WireStmt.cursor(self: &mut Self, args: &WireArgs): WireRows fails SqlError` | Executes the statement and opens its cursor. |
 | `WireStmt.query_rows` | fn | `pub fn WireStmt.query_rows(self: &mut Self, args: &WireArgs): ArrayList<Row> fails SqlError` | Every row, materialized. |
 | `WireStmt.query_as` | fn | `pub fn WireStmt.query_as<T: meta::Record>(self: &mut Self, args: &WireArgs): ArrayList<T> fails SqlError` | Every row decoded into `T`. |
-| `WireStmt.query_one_as` | fn | `pub fn WireStmt.query_one_as<T: meta::Record>(self: &mut Self, args: &WireArgs): T? fails SqlError` | 0 rows -> `null`, 1 row -> `T`, more -> `multiple_rows`. |
+| `WireStmt.query_opt_as` | fn | `pub fn WireStmt.query_opt_as<T: meta::Record>(self: &mut Self, args: &WireArgs ): T? fails SqlError` | 0 rows -> `null`, 1 row -> `T`, more -> `multiple_rows`. |
+| `WireStmt.query_one_as` | fn | `pub fn WireStmt.query_one_as<T: meta::Record>(self: &mut Self, args: &WireArgs ): T fails SqlError` | Exactly one record. |
 | `WireStmt.scalar` | fn | `pub fn WireStmt.scalar<T: SqlDecode>(self: &mut Self, args: &WireArgs): T fails SqlError` | One row, one column, decoded as `T`. |
 | `WireStmt.scalar_opt` | fn | `pub fn WireStmt.scalar_opt<T: SqlDecode>(self: &mut Self, args: &WireArgs): T? fails SqlError` | 0 or 1 row with one nullable column. |
 | `WireRows` | ref struct | `pub ref struct WireRows` | The open cursor of a `WireStmt`, closed on drop. |

@@ -1,0 +1,184 @@
+// Duplicate policies define one logical object for lookup, iteration and writing.
+module main;
+
+import std::fmt;
+import std::io;
+import std::string::String;
+import std::json;
+import std::memory::AllocRef;
+import std::memory::Heap;
+import std::memory::testing::Counting;
+import std::memory::testing::Failing;
+import std::string::StringView;
+import std::sync::AtomicShared;
+
+fn roundtrip(
+    text: StringView,
+    policy: json::Duplicates,
+    expected: StringView,
+    count: usize,
+) fails json::Error {
+    var opts = json::Options.default();
+    opts.duplicates = policy;
+    let doc = try json::parse_with(text, &opts);
+    let root = doc.root();
+    assert(root.len() == count, "logical object length");
+    var seen: usize = 0;
+    for (m in root.members()) {
+        seen += 1;
+        assert(root.get(m.key).kind() == m.value.kind());
+    }
+    assert(seen == count);
+    var out = io::ByteWriter.new();
+    {
+        var writer = json::Writer.new(&mut out, json::Format.compact());
+        try writer.value(root);
+        try writer.finish();
+    }
+    assert(
+        out.as_bytes().eq(expected.bytes()),
+        "winning entries must retain source order"
+    );
+    let compact = try doc.to_string();
+    assert(compact.view() == expected);
+    let strict = try json::parse_bytes(out.as_bytes(), &json::Options.default());
+    assert(strict.root().len() == count);
+    if (root.get("array").kind() == .array) {
+        let winner: i64 = if (policy == .keep_first) { 1 } else { 3 };
+        assert((root.get("n").as_i64() ?? 0) == winner);
+        assert((root.pointer("/array/0/a~1b").as_i64() ?? 0) == winner);
+        assert(
+            (strict.root().get("array").at(0).get("a/b").as_i64() ?? 0) == winner
+        );
+        assert(root.get("array").at(1).kind() == .null_value);
+        assert(root.get("absent").kind() == .missing);
+    }
+    return ok();
+}
+
+fn wide(policy: json::Duplicates, duplicate: bool) fails json::Error {
+    var opts = json::Options.default();
+    opts.duplicates = policy;
+    var input = io::ByteWriter.new();
+    {
+        var writer = json::Writer.new(&mut input, json::Format.compact());
+        try writer.begin_object();
+        for (var i: i64 = 0; i < 1024; i += 1) {
+            var storage: u8[16] = [0; 16];
+            var buf = fmt::Buffer.over(&mut storage);
+            discard buf.try_write($"k{i}");
+            let key = String.from_utf8_lossy(buf.as_bytes());
+            try writer.key(key.view());
+            try writer.int(i);
+        }
+        if (duplicate) {
+            try writer.key("k17");
+            try writer.int(2000);
+            try writer.key("k17");
+            try writer.int(3000);
+        }
+        try writer.end_object();
+        try writer.finish();
+    }
+    let alloc = AtomicShared.new(Counting.new(Heap {}));
+    {
+        let doc = try json::Document.using(
+            input.as_bytes(),
+            &opts,
+            AllocRef.shared(alloc.clone())
+        );
+        let root = doc.root();
+        assert(root.len() == 1024);
+        let last = duplicate && policy == .keep_last;
+        let expected: i64 = if (last) { 3000 } else { 17 };
+        assert((root.get("k17").as_i64() ?? 0) == expected);
+        var n: i64 = 0;
+        for (m in root.members()) {
+            var v = n;
+            if (last && n >= 17) {
+                v = if (n == 1023) { 3000 } else { n + 1 };
+            }
+            assert((m.value.as_i64() ?? -1) == v);
+            n += 1;
+        }
+        assert(n == 1024);
+        let text = try doc.to_string();
+        let again = try json::parse(text.view());
+        assert(again.root().len() == 1024);
+        assert((again.root().get("k17").as_i64() ?? 0) == expected);
+    }
+    assert(alloc.get().live_blocks() == 0);
+    if (duplicate && policy == .keep_last) {
+        // Fail the last scratch growth and verify the original domain error and cleanup.
+        let pos = alloc.get().allocations() - 1;
+        let failing = AtomicShared.new(Failing.new(Counting.new(Heap {}), pos));
+        match json::Document.using(
+            input.as_bytes(),
+            &opts,
+            AllocRef.shared(failing.clone())
+        ) {
+            ok(_) => {
+                assert(false);
+            },
+            err(e) => {
+                assert(e.kind == .out_of_memory);
+            },
+        }
+        assert(failing.get().inner().live_blocks() == 0);
+    }
+    return ok();
+}
+
+fn cases() fails json::Error {
+    let text = "{\"n\":1,\"array\":[{\"a/b\":1,\"\\u0061/b\":[],\"a\\/b\":3},null],\"\\u006e\":{\"bad\":[1,{\"n\":1,\"n\":2}]},\"x\":4,\"n\":3}";
+    match json::parse(text) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .duplicate_key);
+        },
+    }
+    try roundtrip(text, .keep_first, "{\"n\":1,\"array\":[{\"a/b\":1},null],\"x\":4}", 3);
+    try roundtrip(text, .keep_last, "{\"array\":[{\"a/b\":3},null],\"x\":4,\"n\":3}", 3);
+    let ends = "{\"\":{},\"a\":[{},[]],\"\":[],\"a\":{\"x\":1,\"x\":2}}";
+    try roundtrip(ends, .keep_first, "{\"\":{},\"a\":[{},[]]}", 2);
+    try roundtrip(ends, .keep_last, "{\"\":[],\"a\":{\"x\":2}}", 2);
+    // Cross the small-object boundary with a nested value and an escaped duplicate.
+    let indexed = "{\"a\":[1,{\"x\":2}],\"x\":1,\"x\":2,\"x\":3,\"x\":4,\"x\":5,\"x\":6,\"x\":7,\"x\":8,\"x\":9,\"x\":10,\"x\":11,\"x\":12,\"x\":13,\"x\":14,\"x\":15,\"\\u0061\":16}";
+    try roundtrip(indexed, .keep_first, "{\"a\":[1,{\"x\":2}],\"x\":1}", 2);
+    try roundtrip(indexed, .keep_last, "{\"x\":15,\"a\":16}", 2);
+    let unique = "{\"A\":null,\"a\":18446744073709551615,\"b\":[1,2]}";
+    try roundtrip(unique, .keep_first, unique, 3);
+    try roundtrip(unique, .keep_last, unique, 3);
+    try roundtrip("{\"a\":null,\"a\":1e999}", .keep_last, "{\"a\":1e999}", 1);
+    var small = json::Options.default();
+    small.duplicates = .keep_first;
+    small.limits.max_items = 2;
+    match json::parse_with("{\"a\":1,\"a\":2}", &small) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .too_many_items);
+        },
+    }
+    try wide(.reject, false);
+    try wide(.keep_first, false);
+    try wide(.keep_last, false);
+    try wide(.keep_first, true);
+    try wide(.keep_last, true);
+    return ok();
+}
+
+fn main(): i32 {
+    match cases() {
+        ok() => {
+            discard io::println("json_duplicate_policy=ok");
+            return 0;
+        },
+        err(_) => {
+            return 1;
+        },
+    }
+}

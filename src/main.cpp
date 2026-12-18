@@ -2123,6 +2123,7 @@ static int run_compiler(int argc, char** argv) {
                         effective_std_root = base;
                     }
                 }
+                std::unordered_map<std::string, Digest> verified_package_std;
                 const std::string std_root_str = effective_std_root.string();
 
                 std::string common_pkg_ctx =
@@ -2203,7 +2204,9 @@ static int run_compiler(int argc, char** argv) {
                     bool hit_ok = false;
                     if (auto snap = read_package_snapshot(sec, dep_id, base_ctx_digest, slot_path);
                         snap && !snap->bundle.units.empty() &&
-                        package_snapshot_deps_match(snap->upstream_deps, pkg_upstream_states)) {
+                        package_snapshot_deps_match(snap->upstream_deps, pkg_upstream_states) &&
+                        package_inputs_fresh(*snap, effective_std_root, dep_canon_root, now_ns,
+                                             verified_package_std)) {
                         bool files_fresh = true;
                         for (const auto& u_idx : snap->bundle.units) {
                             const fs::path u_path = dep_canon_root / fs::path(u_idx.rel_path);
@@ -2301,7 +2304,7 @@ static int run_compiler(int argc, char** argv) {
                                 build, nullptr, nullptr, nullptr, nullptr, false, dep_pkg.label);
                         }
                         dep_program.library_build = true;
-                        check(dep_program, false);
+                        check_package_for_snapshot(dep_program);
                         check_borrows(dep_program, timings.counters.borrow_work);
                         check_pinning_or_stop(dep_program, dep_source, false);
                         async_transform(dep_program);
@@ -2332,8 +2335,11 @@ static int run_compiler(int argc, char** argv) {
                         const bool rep_bit = package_has_replace_bit(dep_program, dep_id);
                         const auto deps = compute_package_snapshot_deps(
                             dep_program, dep_id, pkg_upstream_states, pkg_surface_keys);
+                        if (!deps) {
+                            continue;
+                        }
                         if (auto bytes = serialize_package_snapshot(sec, base_ctx_digest, dep_id,
-                                                                    dep_canon_root, surf, deps,
+                                                                    dep_canon_root, surf, *deps,
                                                                     dep_program)) {
                             timings.measure("pkg_snapshot_write", [&] {
                                 return write_package_snapshot(pkg_cache_dir, slot_filename, *bytes);

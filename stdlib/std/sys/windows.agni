@@ -3600,6 +3600,17 @@ fn check_pipe_overlapped(
     return err(win32_code(code));
 }
 
+fn cancel_pipe_read(handle: usize, ol: SliceMut<u8>) {
+    var got: u32 = 0;
+    // Cancellation can race completion. Always join and preserve the original drain error.
+    /// SAFETY(ffi): `handle` and `ol` identify this pending read. The caller keeps the
+    /// event, buffer and `ol` alive until the blocking completion check returns.
+    unsafe {
+        discard CancelIoEx(handle, ol.as_mut_ptr());
+        discard GetOverlappedResult(handle, ol.as_mut_ptr(), &raw mut got, 1);
+    }
+}
+
 /// Drains stdout & stderr overlapped pipes concurrently without threads or deadlock.
 pub(pkg) fn drain_two_pipes(
     out_h: usize,
@@ -3640,6 +3651,7 @@ pub(pkg) fn drain_two_pipes(
     var err_pending = false;
     var out_done = false;
     var err_done = false;
+    var failure: i32? = null;
 
     while (!out_done || !err_done) {
         match issue_pipe_read(
@@ -3653,9 +3665,8 @@ pub(pkg) fn drain_two_pipes(
         ) {
             ok() => {},
             err(ec) => {
-                close_handle(ev_out);
-                close_handle(ev_err);
-                return err(ec);
+                failure = ec;
+                break;
             },
         }
         match issue_pipe_read(
@@ -3669,9 +3680,8 @@ pub(pkg) fn drain_two_pipes(
         ) {
             ok() => {},
             err(ec) => {
-                close_handle(ev_out);
-                close_handle(ev_err);
-                return err(ec);
+                failure = ec;
+                break;
             },
         }
         if (out_done && err_done) {
@@ -3691,9 +3701,8 @@ pub(pkg) fn drain_two_pipes(
             match handles_wait((&wait_list)[0..wc], INFINITE) {
                 ok(_idx) => {},
                 err(ec) => {
-                    close_handle(ev_out);
-                    close_handle(ev_err);
-                    return err(ec);
+                    failure = ec;
+                    break;
                 },
             }
             match check_pipe_overlapped(
@@ -3706,9 +3715,8 @@ pub(pkg) fn drain_two_pipes(
             ) {
                 ok() => {},
                 err(ec) => {
-                    close_handle(ev_out);
-                    close_handle(ev_err);
-                    return err(ec);
+                    failure = ec;
+                    break;
                 },
             }
             match check_pipe_overlapped(
@@ -3721,15 +3729,25 @@ pub(pkg) fn drain_two_pipes(
             ) {
                 ok() => {},
                 err(ec) => {
-                    close_handle(ev_out);
-                    close_handle(ev_err);
-                    return err(ec);
+                    failure = ec;
+                    break;
                 },
             }
         }
     }
+    // An error on one pipe can leave an outstanding read on the other.
+    // Keep events, OVERLAPPED structures and both buffers alive through completion.
+    if (out_pending) {
+        cancel_pipe_read(out_h, &mut ol_out);
+    }
+    if (err_pending) {
+        cancel_pipe_read(err_h, &mut ol_err);
+    }
     close_handle(ev_out);
     close_handle(ev_err);
+    if let ec = failure {
+        return err(ec);
+    }
     return ok();
 }
 

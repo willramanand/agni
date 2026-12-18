@@ -148,6 +148,11 @@ size_t estimate_std_snapshot_bytes(const StdSnapshot& snap) {
 size_t estimate_package_snapshot_bytes(const PackageSnapshot& snap) {
     size_t total = sizeof(PackageSnapshot) + snap.package_id.size() +
                    snap.upstream_deps.size() * (sizeof(PackageSnapshotDep) + 32);
+    for (const auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
+        for (const auto& input : *inputs) {
+            total += sizeof(PackageSourceInput) + input.rel_path.size();
+        }
+    }
     total += estimate_std_snapshot_bytes(snap.bundle);
     return total;
 }

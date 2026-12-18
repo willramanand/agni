@@ -8130,6 +8130,47 @@ fn main():i32{
             self.assertEqual(source.read_text()[span["start_byte"]:span["end_byte"]], spelled,
                              body)
 
+    def test_unused_grouped_import_edits(self):
+        # The primary range is the individual leaf. Only the deletion owns a separator.
+        # Apply every edit at once, as agni fix does, and check the result again.
+        for body, expected, count in [
+            ("A as Spare, B, C", "B", 2),
+            ("B, A, C,", "B,", 2),
+            ("A, C, B", "B", 2),
+            ("A,\n    B,\n    C", "B", 2),
+            ("A, /* preserve */ B", "A, /* preserve */ B", 0),
+            ("A /* preserve */ as Spare, B", "A /* preserve */ as Spare, B", 0),
+            ("A, C", "A, C", 0),
+            ("A,", "A,", 0),
+        ]:
+            with self.subTest(body=body):
+                use = "let _b = B {};" if "B" in body else ""
+                head = "module app;\n// café\nimport shapes::{"
+                tail = "};\nfn main() { " + use + " }\n"
+                source = self.module_fixture({
+                    "main.agni": head + body + tail,
+                    "shapes.agni": "module shapes;\npub struct A {}\npub struct B {}\npub struct C {}\n",
+                })
+                result = self.invoke("check", source, "--lint", "--format", "json")
+                data = self.envelope(result)
+                self.assertEqual(result.returncode, 0, data)
+                warnings = [d for d in data["diagnostics"] if d["code"] == "W0922"]
+                self.assertTrue(warnings, data)
+                edits = [e for d in warnings for fix in d["fixes"] for e in fix["edits"]]
+                self.assertEqual(len(edits), count, data)
+                text = source.read_bytes()
+                limit = len(text)
+                for edit in sorted(edits, key=lambda e: e["start_byte"], reverse=True):
+                    a, b = edit["start_byte"], edit["end_byte"]
+                    self.assertLessEqual(b, limit)
+                    self.assertEqual(edit["replacement"], "")
+                    text = text[:a] + text[b:]
+                    limit = a
+                self.assertEqual(text.decode().replace("\r\n", "\n"), head + expected + tail)
+                source.write_bytes(text)
+                checked = self.invoke("check", source)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+
     def test_unused_import_lint(self):
         # D1105: W0922 (lint only) on an import whose name the module never uses. Not on a
         # `pub import`, a name used only in an inactive `@target` block or a comment, nor an
@@ -8172,6 +8213,145 @@ fn main():i32{
                          "unused import `std::collection::hash_map::Map`")
         # Builds never run the lint.
         self.assertNotIn("W0922", self.invoke("check", source).stderr)
+
+    def test_nested_generic_poll_result_layout(self):
+        # Substitution into Poll forms a Result whose T belongs to the outer method.
+        source = self.fixture("""module main;
+import std::task;
+struct Inner<T> impl task::Operation {
+    state: T?;
+}
+type Inner.Output = Result<T?, i32>;
+fn Inner.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T?, i32>> {
+    return task::Poll<Result<T?, i32>>.ready { value: ok(null) };
+}
+struct Outer<T> impl task::Operation {
+    inner: Inner<T>;
+}
+type Outer.Output = Result<T, i32>;
+fn Outer.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, i32>> {
+    match self.inner.poll(cx) {
+        .pending => { return task::Poll<Result<T, i32>>.pending; },
+        .ready { value } => {
+            match move value {
+                ok(v) => {
+                    if let x = move v {
+                        return task::Poll<Result<T, i32>>.ready { value: ok(move x) };
+                    }
+                    return task::Poll<Result<T, i32>>.ready { value: err(42) };
+                },
+                err(e) => { return task::Poll<Result<T, i32>>.ready { value: err(e) }; },
+            }
+        },
+    }
+}
+fn main(): i32 {
+    let op = Outer<i32> { inner: Inner<i32> { state: null } };
+    match task::block_on(move op) {
+        ok(_) => { return 1; },
+        err(e) => { return e; },
+    }
+}
+""")
+        for mode in ("check", "run"):
+            with self.subTest(mode=mode):
+                result = self.invoke(mode, source, "--no-incremental", timeout=60)
+                self.assertEqual(result.returncode, 0 if mode == "check" else 42, result.stderr)
+
+    def test_package_snapshot_retains_entry_assertions(self):
+        # A dependency's entry module is not the consumer's editable root. Keep
+        # both its own deferred checks and the edge through a generic wrapper.
+        library = self.fixture("").parent / "dep"
+        library.mkdir()
+        (library / "lib.agni").write_text(
+            'module dep;\nimport std::meta;\n'
+            'pub fn inner<T: meta::Record>() {\n'
+            '    static_assert(!meta::has_hidden<T>(), "record must be open");\n}\n'
+            'pub fn relay<T: meta::Record>() { inner<T>(); }\n', encoding="utf-8")
+        visible = ('module main;\nimport dep;\n'
+                   'struct Direct { pub id: i32; }\nstruct Wrapped { pub id: i32; }\n'
+                   'fn direct() { dep::inner<Direct>(); }\n'
+                   'fn forwarded() { dep::relay<Wrapped>(); }\nfn main() {}\n')
+        source = self.module_fixture({"main.agni": visible})
+        root = source.parent
+        plan = root / "plan.toml"
+        plan.write_text(
+            'schema_version=2\nentry_package="p_main"\n'
+            '[[packages]]\nid="p_main"\nroot=' + json.dumps(root.as_posix()) +
+            '\nsource_root="."\nentry="main.agni"\n[packages.dependencies]\ndep="p_dep"\n'
+            '[[packages]]\nid="p_dep"\nroot=' + json.dumps(library.as_posix()) +
+            '\nsource_root="."\nentry="lib.agni"\n', encoding="utf-8")
+        env = {"AGNI_DAEMON": "off", "AGNI_STD_CACHE": str(root / "std"),
+               "AGNI_STD_SNAPSHOT": "on", "AGNI_PKG_SNAPSHOT": "on"}
+        for command in ("check", "build"):
+            with self.subTest(command=command):
+                source.write_bytes(visible.encode())
+                timing = root / "timings.json"
+                args = [command, source, "--source-plan", plan, "--format", "json"]
+                if command == "build":
+                    args += ["-o", root / ("app.exe" if os.name == "nt" else "app")]
+                cache = root / command
+                warm = self.invoke(*args, "--cache-root", cache, "--timings", timing,
+                                   env=env, timeout=60)
+                self.assertEqual(warm.returncode, 0, self.envelope(warm))
+                counts = json.loads(timing.read_text())["counters"]
+                self.assertGreater(counts["pkg_snapshot_hydrated_modules"], 0, counts)
+                source.write_bytes(visible.replace("pub id", "id").encode())
+                expected = None
+                for snapshot in ("off", "on"):
+                    result = self.invoke(*args, "--cache-root",
+                                         cache if snapshot == "on" else root / (command + "-ref"),
+                                         env=dict(env, AGNI_PKG_SNAPSHOT=snapshot), timeout=60)
+                    diagnostics = self.envelope(result)["diagnostics"]
+                    self.assertNotEqual(result.returncode, 0, snapshot)
+                    self.assertEqual([(d["code"], d["primary_span"]["start_line"])
+                                      for d in diagnostics], [("E0835", 5), ("E0835", 6)])
+                    if expected is not None:
+                        self.assertEqual(diagnostics, expected)
+                    expected = diagnostics
+
+    def test_package_snapshot_reexport_redirect(self):
+        # Both destinations remain in the package either way. The bypassed
+        # re-export is the only file whose contents change.
+        library = self.fixture("").parent / "dep"
+        library.mkdir()
+        (library / "lib.agni").write_text(
+            "module dep;\nimport facade::pick;\nimport left::a;\nimport east::b;\n"
+            "pub fn selected(): i32 => pick() + a() + b();\n", encoding="utf-8")
+        for name, helper, value in (("left", "a", 11), ("east", "b", 22)):
+            (library / (name + ".agni")).write_text(
+                f"module {name};\npub fn pick(): i32 => {value};\n"
+                f"pub fn {helper}(): i32 => 0;\n", encoding="utf-8")
+        source = self.module_fixture(
+            {"main.agni": "module app;\nimport dep::selected;\nfn main(): i32 => selected();\n"})
+        root = source.parent
+        plan = root / "plan.toml"
+        plan.write_text(
+            'schema_version=2\nentry_package="app"\n'
+            '[[packages]]\nid="app"\nroot=' + json.dumps(root.as_posix()) +
+            '\nsource_root="."\nentry="main.agni"\n[packages.dependencies]\ndep="dep"\n'
+            '[[packages]]\nid="dep"\nroot=' + json.dumps(library.as_posix()) +
+            '\nsource_root="."\nentry="lib.agni"\n', encoding="utf-8")
+        env = {"AGNI_DAEMON": "off", "AGNI_PKG_SNAPSHOT": "on",
+               "AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on"}
+        timing = root / "times.json"
+        last = None
+        for step, (name, expected) in enumerate(
+                (("left", 11), ("left", 11), ("east", 22), ("left", 11))):
+            # A new destination exercises package reuse even on an unchanged build.
+            exe = root / (f"app{step}.exe" if os.name == "nt" else f"app{step}")
+            if name != last:
+                (library / "facade.agni").write_text(
+                    f"module facade;\npub import {name}::pick;\n", encoding="utf-8")
+            result = self.invoke("build", source, "--source-plan", plan, "-o", exe,
+                                 "--cache-root", root / "cache", "--timings", timing,
+                                 env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            counts = json.loads(timing.read_text())["counters"]
+            key = "pkg_snapshot_hits" if last == name else "pkg_snapshot_misses"
+            self.assertGreater(counts[key], 0, counts)
+            self.assertEqual(subprocess.run([str(exe)], timeout=10 * SCALE).returncode, expected)
+            last = name
 
     def test_package_visibility(self):
         # D1106: `pub(pkg)` items, methods and fields reach every module of the defining
@@ -16019,6 +16199,42 @@ fn main(): i32 {
         self.assertIn("for main::W<main::Owned> is `main::Owned`, which is not Copy",
                       data["diagnostics"][0]["message"])
         self.accept(generic.replace("W<Owned>", "W<i32>"))
+
+    def test_generic_owner_closure_scope(self):
+        # A lifted literal inherits the owner's parameters before the method's,
+        # including bindings declared later and conditional or linear bounds.
+        text = (ROOT / "tests/fixtures/generic_owner_closure.agni").read_text(encoding="utf-8")
+        self.native(text, 42)
+        self.native(text, 42, mode="release")
+
+        # One diagnostic per bad bound, even if several literals name that type.
+        invalid = """module main;
+struct Holder<T> { value: T; }
+fn Holder<T: Unknown>.read(self: &Self): i32 {
+    let f: fn(&T): i32 = fn(x: &T): i32 { return 1; };
+    let g: fn(&T): i32 = fn(x: &T): i32 { return 2; };
+    return f(&self.value) + g(&self.value);
+}
+fn main() {}
+"""
+        diagnostics = self.reject(invalid, "E0102")["diagnostics"]
+        self.assertEqual([d["code"] for d in diagnostics], ["E0102"], diagnostics)
+        self.assertIn("Unknown", diagnostics[0]["message"])
+
+        # Failure of a different part of the signature must not mask a
+        # separate error inside the literal when its binder was resolved.
+        separate = """module main;
+struct Holder<T> { value: T; }
+fn Holder.read(self: &Self): MissingOuter {
+    let f: fn(&T): i32 = fn(x: &T): MissingInner { return 1; };
+    return f(&self.value);
+}
+fn main() {}
+"""
+        diagnostics = self.reject(separate, "E0100")["diagnostics"]
+        self.assertEqual([d["code"] for d in diagnostics], ["E0100", "E0100"], diagnostics)
+        for name in ("MissingOuter", "MissingInner"):
+            self.assertTrue(any(name in d["message"] for d in diagnostics), diagnostics)
 
     def test_noncapturing_closure_over_generic_params(self):
         # RF2.d.7 (Veyl report): a non-capturing literal naming the enclosing fn's type param
@@ -26493,6 +26709,17 @@ fn main(): i32 {
                              creationflags=subprocess.CREATE_NO_WINDOW)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
+    def test_std_process_wait_with_output(self):
+        source = ROOT / "tests" / "fixtures" / "process_wait_with_output.agni"
+        suffix = ".exe" if os.name == "nt" else ""
+        for tag, flag in (("dbg", "--debug=full"), ("rel", "--release")):
+            exe = RUN / f"process_wait_with_output_{tag}{suffix}"
+            r = self.invoke("build", source, flag, "-o", exe, "--format", "json", timeout=180)
+            self.assertEqual(r.returncode, 0, (tag, self.envelope(r)))
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30 * SCALE, check=False)
+            self.assertEqual(run.returncode, 0, (tag, run.stdout, run.stderr[-2000:]))
+            self.assertIn("process_wait_with_output=ok", run.stdout, tag)
+
     def test_std_process_id(self):
         """std::process::id() is the OS pid the parent sees."""
         fixture = self.fixture(
@@ -30158,6 +30385,14 @@ fn main(): i32 {
                     "fn go(p:S*){unsafe{let s=&*p;bump(s);}} fn main(){}", "E0102")
         self.reject("module main; fn f(p:u32*):&mut u32{unsafe{let s=&mut *p;let t=&mut *s;"
                     "return t;}} fn main(){}", "E0204")
+
+    def test_generic_mutable_return_loop_obligations(self):
+        # Re-enter a loop with a generic &mut projected from a linear local.
+        # Its result summary must survive predecessor replacement and converge.
+        text = (ROOT / "tests/fixtures/mutable_return_loop.agni").read_text(encoding="utf-8")
+        self.native(text, 0)
+        self.reject(text.replace("self.last = try (move batch).finish(&mut self.dev.q);",
+                                 "self.last = 1;"), "E0208")
 
     def test_raw_pointer_reborrow_result_ownership(self):
         # A raw reborrow anchors the loan to the pointer. The owner of
@@ -35748,6 +35983,12 @@ fn main(): i32 {
         self.reject("module m; import std::hash; struct P { x: i32; }\n"
                     "fn main() { let p = P { x: 1 }; let h = hash::hash_one(0, 0, &p); }", "E0414")
 
+    def test_fallible_map_previous(self):
+        code = (ROOT / "tests" / "fixtures" / "map_previous.agni").read_text(encoding="utf-8")
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(code, 0, mode=mode)
+
     def test_std_map(self):
         # R5.10b (D962, D963): Map<K: Hash + Eq, V>. basic(): insert / get / get_mut / remove /
         # contains_key / get_or_insert / clear / for over the map and keys(). main: 20000 random
@@ -35881,7 +36122,7 @@ fn main(): i32 {
         '            while (i < 200 && !failed) {\n'
         '                let before = f.len();\n'
         '                match f.try_insert(i, i + 1) {\n'
-        '                    ok() => {},\n'
+        '                    ok(_) => {},\n'
         '                    err(e) => { failed = true; if (f.len() != before) { return 15; } },\n'
         '                }\n'
         '                i += 1;\n'
@@ -36766,7 +37007,7 @@ fn main(): i32 {
                     let v = rng(&mut s);
                     if (op <= 1) {
                         match m.try_insert(k, v) {
-                            ok() => { put(&mut model, k, v); },
+                            ok(_) => { put(&mut model, k, v); },
                             err(e) => { failed = true; },
                         }
                     } else if (op == 2) {
@@ -40597,10 +40838,16 @@ fn main(): i32 {
         }
 
         fn check_fs_helpers(): i32 {
-            // read_bytes + read_to_string
+            // The original spelling must still produce identical bytes.
             match fs::write_file("utf8.txt", "héllo 🌍".bytes()) {
                 ok() => {},
                 err(_) => { return 50; },
+            }
+            match fs::read_file("utf8.txt") {
+                ok(bs) => {
+                    if (!bs.as_slice().eq("héllo 🌍".bytes())) { return 51; }
+                },
+                err(_) => { return 52; },
             }
             match fs::read_bytes("utf8.txt") {
                 ok(bs) => {
@@ -40651,7 +40898,7 @@ fn main(): i32 {
                 ok(n) => { if (n != 150000) { return 64; } },
                 err(_) => { return 65; },
             }
-            match fs::read_bytes("big_copy.bin") {
+            match fs::read_file("big_copy.bin") {
                 ok(bs) => {
                     if (!bs.as_slice().eq(big.as_slice())) { return 66; }
                 },
@@ -48942,6 +49189,12 @@ fn main(): i32 {
             with self.subTest(target=target):
                 checked = self.invoke("check", src, "--target", target, "--format", "json")
                 self.assertEqual(checked.returncode, 0, self.envelope(checked))
+
+    def test_duration_conversion_limits(self):
+        code = (ROOT / "tests" / "fixtures" / "duration_limits.agni").read_text(encoding="utf-8")
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(code, 0, mode=mode)
 
     def test_std_time_duration_parse(self):
         """Duration.parse: Go-style units / compounds / fractions, exact u128 sum, overflow at the
@@ -60775,6 +61028,17 @@ fn main(): i32 {
                 f'{fname}: {diags}',
             )
 
+    def test_std_json_duplicate_policy(self):
+        source = ROOT / "tests" / "fixtures" / "json_duplicate_policy.agni"
+        suffix = ".exe" if os.name == "nt" else ""
+        for tag, flag in (("dbg", "--debug=full"), ("rel", "--release")):
+            exe = RUN / f"json_duplicate_policy_{tag}{suffix}"
+            r = self.invoke("build", source, flag, "-o", exe, "--format", "json", timeout=180)
+            self.assertEqual(r.returncode, 0, (tag, self.envelope(r)))
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30 * SCALE, check=False)
+            self.assertEqual(run.returncode, 0, (tag, run.stdout, run.stderr[-2000:]))
+            self.assertIn("json_duplicate_policy=ok", run.stdout, tag)
+
     def test_std_json_skip_if_null(self):
         main_src = (
             'module main;\n'
@@ -62976,7 +63240,7 @@ fn main(): i32 {
             "            var ins_ok = true;\n"
             "            while (ins < 20) {\n"
             "                match om.try_insert(ins, Boxed.make(ins, &live)) {\n"
-            "                    ok() => {},\n"
+            "                    ok(_) => {},\n"
             "                    err(_) => { ins_ok = false; break; },\n"
             "                }\n"
             "                ins += 1;\n"
@@ -64628,7 +64892,7 @@ fn main(): i32 {
             "    let w99: sql::SqlParam[1] = [sql::SqlParam.of_i64(99)];\n"
             "    if ((try db.scalar_opt<i64>(\"SELECT id FROM players WHERE world_id = ?\", &w99)) != null) { return ok(17); }\n"
             "\n"
-            "    match db.query_one<Player>(\"SELECT * FROM players WHERE world_id = ?\", &w7) {\n"
+            "    match db.query_opt<Player>(\"SELECT * FROM players WHERE world_id = ?\", &w7) {\n"
             "        ok(_) => { return ok(18); },\n"
             "        err(e) => { if (e.kind != .multiple_rows) { return ok(19); } },\n"
             "    }\n"
@@ -64923,7 +65187,7 @@ fn main(): i32 {
             "    let bad_ins: sql::SqlParam[2] = [sql::SqlParam.of_text(\"Invalid\"), sql::SqlParam.of_i64(99)];\n"
             "    discard try db.exec(\"INSERT INTO accounts (name, role) VALUES (?, ?)\", &bad_ins);\n"
             "    let bad_p: sql::SqlParam[1] = [sql::SqlParam.of_text(\"Invalid\")];\n"
-            "    match db.query_one<Account>(\"SELECT id, name, role FROM accounts WHERE name = ?\", &bad_p) {\n"
+            "    match db.query_opt<Account>(\"SELECT id, name, role FROM accounts WHERE name = ?\", &bad_p) {\n"
             "        ok(_) => { return ok(4); },\n"
             "        err(e) => { if (e.kind != .type_mismatch) { return ok(5); } },\n"
             "    }\n"
@@ -64950,7 +65214,7 @@ fn main(): i32 {
             "        let list = try sel_stmt.query<Account>(&min_role);\n"
             "        if (list.len() != 3) { return ok(10); }\n"
             "        let admin_p: sql::SqlParam[1] = [sql::SqlParam.of_i64(9)];\n"
-            "        let one = try sel_stmt.query_one<Account>(&admin_p);\n"
+            "        let one = try sel_stmt.query_opt<Account>(&admin_p);\n"
             "        if (one == null) { return ok(11); }\n"
             "    }\n"
             "    {\n"
@@ -67116,7 +67380,7 @@ fn main(): i32 {
             "    if (a[1].name.view() != \"beta\" || a[1].data.data.len() != 0) { return ok(2); }\n"
             "    let b = try db.query<Item>(\"SELECT note, payload, name, id FROM items ORDER BY id DESC\", &empty);\n"
             "    if (b.len() != 2 || b[0].id != 2 || b[0].name.view() != \"beta\" || b[1].data.data[1] != 2) { return ok(3); }\n"
-            "    let one = try db.query_one<Item>(\"SELECT * FROM items WHERE id = 1\", &empty);\n"
+            "    let one = try db.query_opt<Item>(\"SELECT * FROM items WHERE id = 1\", &empty);\n"
             "    if let it = move one { if (it.name.view() != \"alpha\") { return ok(4); } } else { return ok(5); }\n"
             "    let f = try table::find_i64<Item, sql::Connection>(&mut db, 2);\n"
             "    if let it = move f { if (it.name.view() != \"beta\") { return ok(6); } } else { return ok(7); }\n"
@@ -67425,11 +67689,11 @@ fn main(): i32 {
             '    if let n = &all[1].note { if (n.view() != "n") { return ok(3); } } else { return ok(4); }\n'
             '    let rev = try db.query<Item>("SELECT note, r, data, name, id FROM t ORDER BY id DESC", &empty);\n'
             '    if (rev.len() != 3 || rev[0].id != 3 || rev[2].name.view() != "alpha") { return ok(5); }\n'
-            '    let one = try db.query_one<Item>("SELECT * FROM t WHERE id = 2", &empty);\n'
+            '    let one = try db.query_opt<Item>("SELECT * FROM t WHERE id = 2", &empty);\n'
             '    if let it = move one { if (it.name.view() != "beta") { return ok(6); } } else { return ok(7); }\n'
-            '    let none = try db.query_one<Item>("SELECT * FROM t WHERE id = 99", &empty);\n'
+            '    let none = try db.query_opt<Item>("SELECT * FROM t WHERE id = 99", &empty);\n'
             '    if let _x = &none { return ok(8); }\n'
-            '    if (!is_kind(db.query_one<Item>("SELECT * FROM t", &empty), sql::SqlErrorKind.multiple_rows)) { return ok(9); }\n'
+            '    if (!is_kind(db.query_opt<Item>("SELECT * FROM t", &empty), sql::SqlErrorKind.multiple_rows)) { return ok(9); }\n'
             '    let sm = try db.query<Small>("SELECT id, id AS w, id > 1 AS flag FROM t ORDER BY id", &empty);\n'
             '    if (sm.len() != 3 || sm[2].w.n != 30 || sm[0].flag || !sm[1].flag) { return ok(10); }\n'
             '\n'
@@ -67505,7 +67769,7 @@ fn main(): i32 {
             '    {\n'
             '        var tx = try db.begin();\n'
             '        let n = try tx.scalar<i64>("SELECT count(*) FROM t", &empty);\n'
-            '        let o = try tx.query_one<OnlyName>("SELECT name FROM t WHERE id = 1", &empty);\n'
+            '        let o = try tx.query_opt<OnlyName>("SELECT name FROM t WHERE id = 1", &empty);\n'
             '        if (n != 3) { return ok(41); }\n'
             '        if let _o = &o {} else { return ok(41); }\n'
             '        try tx.commit();\n'
@@ -67907,8 +68171,8 @@ fn run_main(): i32 fails sql::SqlError {
     if (!kind_is(db.scalar<i64>("SELECT none", &empty), .not_found)) { return ok(18); }
     if (!kind_is(db.scalar<i64>("SELECT * FROM u", &empty), .multiple_rows)) { return ok(19); }
     if (!kind_is(db.scalar<i64>("SELECT two_cols", &empty), .multiple_rows)) { return ok(20); }
-    if (!kind_is(db.query_one<User>("SELECT * FROM u", &empty), .multiple_rows)) { return ok(21); }
-    if ((try db.query_one<User>("SELECT none", &empty)) != null) { return ok(22); }
+    if (!kind_is(db.query_opt<User>("SELECT * FROM u", &empty), .multiple_rows)) { return ok(21); }
+    if ((try db.query_opt<User>("SELECT none", &empty)) != null) { return ok(22); }
     discard srv.take_log();
 
     // 5. Statement reuse + streaming cursor (next / next_as / next_ref).
@@ -68592,12 +68856,12 @@ fn main(): i32 {
             '    let rows = try db.query_args<Item>("SELECT id, name, score FROM items WHERE score >= ? ORDER BY id", &min_sc);\n'
             '    if (rows.len() != 2 || rows[0].name.view() != "alpha" || rows[1].name.view() != "beta") { return ok(2); }\n'
             "\n"
-            '    if let found = try db.query_one_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &s_alpha) {\n'
+            '    if let found = try db.query_opt_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &s_alpha) {\n'
             "        if (found.id != 1) { return ok(3); }\n"
             "    } else {\n"
             "        return ok(4);\n"
             "    }\n"
-            '    let none_q = try db.query_one_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &s_none);\n'
+            '    let none_q = try db.query_opt_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &s_none);\n'
             "    if (none_q != null) {\n"
             "        return ok(5);\n"
             "    }\n"
@@ -68617,7 +68881,7 @@ fn main(): i32 {
             '        let new_id = try tx.insert_returning_id_args("INSERT INTO items (name, score) VALUES (?, ?)", &tag, &sc3);\n'
             '        let list = try tx.query_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &new_id);\n'
             "        if (list.len() != 1) { return err(sql::SqlError.of(.not_found)); }\n"
-            '        if let one = try tx.query_one_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &new_id) {\n'
+            '        if let one = try tx.query_opt_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &new_id) {\n'
             "            if (one.id != new_id) { return err(sql::SqlError.of(.not_found)); }\n"
             "        }\n"
             '        let sc = try tx.scalar_args<i64>("SELECT count(*) FROM items WHERE id <= ?", &new_id);\n'
@@ -68637,7 +68901,7 @@ fn main(): i32 {
             "        err(e) => { if (e.kind != .invalid_argument) { return ok(12); } },\n"
             "    }\n"
             '    let rb_name = "rolled_back";\n'
-            '    let rb_check = try db.query_one_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &rb_name);\n'
+            '    let rb_check = try db.query_opt_args<Item>("SELECT id, name, score FROM items WHERE name = ?", &rb_name);\n'
             "    if (rb_check != null) {\n"
             "        return ok(13);\n"
             "    }\n"
@@ -68659,7 +68923,7 @@ fn main(): i32 {
             '            let id5 = try sp.insert_returning_id_args("INSERT INTO items (name, score) VALUES (?, ?)", &eps, &sc5);\n'
             '            let sp_list = try sp.query_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &id5);\n'
             "            if (sp_list.len() != 1) { return ok(15); }\n"
-            '            let sp_one = try sp.query_one_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &id5);\n'
+            '            let sp_one = try sp.query_opt_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &id5);\n'
             "            if (sp_one == null) { return ok(16); }\n"
             '            if ((try sp.scalar_args<i64>("SELECT id FROM items WHERE id = ?", &id5)) != id5) { return ok(17); }\n'
             '            let sp_s = try sp.scalar_opt_args<String>("SELECT name FROM items WHERE id = ?", &id5);\n'
@@ -68694,7 +68958,7 @@ fn main(): i32 {
             "        if (tid2 != 3) { return ok(23); }\n"
             '        let p_rows = try lease.query_args<Item>("SELECT id, v AS name, 1.0 AS score FROM p WHERE id <= ? ORDER BY id", &p_three);\n'
             "        if (p_rows.len() != 3) { return ok(24); }\n"
-            '        let p_one = try lease.query_one_args<Item>("SELECT id, v AS name, 1.0 AS score FROM p WHERE id = ?", &p_two);\n'
+            '        let p_one = try lease.query_opt_args<Item>("SELECT id, v AS name, 1.0 AS score FROM p WHERE id = ?", &p_two);\n'
             "        if (p_one == null) { return ok(25); }\n"
             "    }\n"
             "\n"
@@ -69180,7 +69444,7 @@ fn main(): i32 {
             '        if (tx_names.len() != 2 || tx_names[1].view() != "bob") { return ok(28); }\n'
             '        let tx_rows = try tx.query_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id >= @min_id ORDER BY id", &tx_q);\n'
             "        if (tx_rows.len() != 2) { return ok(29); }\n"
-            '        let tx_one = try tx.query_one_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id = @min_id", &tx_q);\n'
+            '        let tx_one = try tx.query_opt_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id = @min_id", &tx_q);\n'
             "        if (tx_one == null) { return ok(30); }\n"
             '        if ((try tx.scalar_named<i64>("SELECT count(*) FROM users WHERE id >= @min_id", &tx_q)) != 2) { return ok(31); }\n'
             "        try tx.commit();\n"
@@ -69188,7 +69452,7 @@ fn main(): i32 {
             "    let conn_q: sql::NamedParam[1] = [try sql::NamedParam.of(\"id\", &uid1)];\n"
             '    let c_rows = try db.query_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id = @id", &conn_q);\n'
             "    if (c_rows.len() != 1) { return ok(32); }\n"
-            '    let c_one = try db.query_one_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id = @id", &conn_q);\n'
+            '    let c_one = try db.query_opt_named<RowItem>("SELECT id, name AS tag, 1 AS count, 1 AS active FROM users WHERE id = @id", &conn_q);\n'
             "    if (c_one == null) { return ok(33); }\n"
             '    let c_col = try db.query_column_named<String>("SELECT name FROM users WHERE id >= @id ORDER BY id", &conn_q);\n'
             "    if (c_col.len() != 2) { return ok(34); }\n"
@@ -69936,6 +70200,17 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                 plan = package_plan.benchmark_plan(source, exe)
                 r = self.invoke("build", source, "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
                 self.assertEqual(r.returncode, 0, self.envelope(r))
+
+    def test_std_sql_async_cursor_cleanup(self):
+        source = ROOT / "tests" / "fixtures" / "sql_async" / "cursor_cleanup.agni"
+        suffix = ".exe" if os.name == "nt" else ""
+        for tag, flag in (("dbg", "--debug=full"), ("rel", "--release")):
+            exe = RUN / f"sql_async_cursor_cleanup_{tag}{suffix}"
+            r = self.invoke("build", source, flag, "-o", exe, "--format", "json", timeout=180)
+            self.assertEqual(r.returncode, 0, (tag, self.envelope(r)))
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30 * SCALE, check=False)
+            self.assertEqual(run.returncode, 0, (tag, run.stdout, run.stderr[-2000:]))
+            self.assertIn("sql_async_cursor_cleanup=ok", run.stdout, tag)
 
     def test_std_sql_async_pg_mysql(self):
         # Milestones A3 + M2.3: Async PostgreSQL + Async MySQL drivers, TLS/auth, prepared/LRU/cursors,
@@ -84833,7 +85108,7 @@ fn main(): i32 {
             "    // 4. tar.gz round-trip + safe filesystem extraction\n"
             "    let tgz = match archive::tar_gz_to_bytes(bw.as_bytes(), 6) { ok(v) => move v, err(_) => { return 60; } };\n"
             f"    match archive::extract_tar_gz(tgz.as_slice(), \"{ext_ok_s}\") {{ ok() => {{}}, err(_) => {{ return 61; }} }}\n"
-            f"    let ex_hello = match fs::read_bytes(\"{ext_ok_s}/sub/hello.txt\") {{ ok(v) => move v, err(_) => {{ return 62; }} }};\n"
+            f"    let ex_hello = match fs::read_file(\"{ext_ok_s}/sub/hello.txt\") {{ ok(v) => move v, err(_) => {{ return 62; }} }};\n"
             "    if (!eq_bytes(ex_hello.as_slice(), \"hello tar\".bytes())) { return 63; }\n"
             "\n"
             "    // 5. Corrupt, truncated, bomb limits\n"
@@ -85021,7 +85296,7 @@ fn main(): i32 {
             "    let empty_got = match zr.read_by_name(\"empty.bin\") { ok(v) => move v, err(_) => { return 28; } };\n"
             "    if (empty_got.len() != 0) { return 29; }\n"
             f"    match zr.extract_to(\"{ext_ok_s}\") {{ ok() => {{}}, err(_) => {{ return 30; }} }}\n"
-            f"    let disk_raw = match fs::read_bytes(\"{ext_ok_s}/assets/raw.txt\") {{ ok(v) => move v, err(_) => {{ return 31; }} }};\n"
+            f"    let disk_raw = match fs::read_file(\"{ext_ok_s}/assets/raw.txt\") {{ ok(v) => move v, err(_) => {{ return 31; }} }};\n"
             "    if (!eq_bytes(disk_raw.as_slice(), \"stored text\".bytes())) { return 32; }\n"
             "\n"
             "    // 2. Read Python-generated ZIP\n"

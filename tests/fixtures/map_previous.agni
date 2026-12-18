@@ -1,0 +1,178 @@
+module main;
+
+import std::atomic::Atomic;
+import std::collection::Map;
+import std::collection::OrderedMap;
+import std::memory::AllocError;
+import std::memory::AllocRef;
+import std::memory::Heap;
+import std::memory::testing::Failing;
+import std::sync::AtomicShared;
+
+static DROPS: Atomic<usize> = Atomic.new(0);
+
+struct Owned {
+    id: i32;
+}
+
+drop fn Owned(self: &mut Owned) {
+    DROPS.fetch_add_wrapping_explicit(1, .relaxed);
+}
+
+fn hashed() fails AllocError {
+    let start = DROPS.load();
+    let fail = AtomicShared.new(Failing.new(Heap {}, 2));
+    var count: usize = 0;
+    {
+        var map = Map<i32, Owned>.using(AllocRef.shared(fail.clone()));
+        let first = try map.try_insert(0, Owned { id: 0 });
+        assert(first == null);
+        count += 1;
+        let capacity: usize = map.capacity();
+        var k: i32 = 1;
+        while (count < capacity) {
+            assert(try map.try_insert(k, Owned { id: k }) == null);
+            count += 1;
+            k += 1;
+        }
+        let before = fail.get().requests();
+        {
+            let previous = try map.try_insert(0, Owned { id: 91 });
+            assert(DROPS.load() == start);
+            if let old = move previous {
+                assert(old.id == 0);
+            } else {
+                assert(false, "old value missing");
+            }
+        }
+        assert(fail.get().requests() == before);
+        assert(DROPS.load() == start + 1);
+        match map.try_insert(k, Owned { id: 92 }) {
+            ok(_) => {
+                assert(false, "growth must fail");
+            },
+            err(e) => {
+                match e {
+                    .out_of_memory => {},
+                    _ => {
+                        assert(false);
+                    },
+                }
+            },
+        }
+        assert(DROPS.load() == start + 2);
+        assert(map.len() == count && !map.contains_key(&k));
+        var index: i32 = 0;
+        while (index < k) {
+            if let value = map.get(&index) {
+                assert(value.id == (if (index == 0) { 91 } else { index }));
+            } else {
+                assert(false, "key missing after failed insert");
+            }
+            index += 1;
+        }
+    }
+    assert(DROPS.load() == start + count + 2);
+    var nullable = Map<i32, i32?>.new();
+    assert(try nullable.try_insert(1, null) == null);
+    let previous = try nullable.try_insert(1, 7);
+    if let old = previous {
+        assert(old == null);
+    } else {
+        assert(false, "present null treated as missing");
+    }
+    let stored = try nullable.try_insert(1, null);
+    if let old = stored {
+        assert((old ?? -1) == 7);
+    } else {
+        assert(false, "old number missing");
+    }
+    return ok();
+}
+
+fn ordered() fails AllocError {
+    let start = DROPS.load();
+    let fail = AtomicShared.new(Failing.new(Heap {}, 1));
+    var count: usize = 0;
+    {
+        var map = OrderedMap<i32, Owned>.using(AllocRef.shared(fail.clone()));
+        let first = try map.try_insert(0, Owned { id: 0 });
+        assert(first == null);
+        count += 1;
+        let capacity: usize = 11;
+        var k: i32 = 1;
+        while (count < capacity) {
+            assert(try map.try_insert(k, Owned { id: k }) == null);
+            count += 1;
+            k += 1;
+        }
+        let before = fail.get().requests();
+        {
+            let previous = try map.try_insert(0, Owned { id: 91 });
+            assert(DROPS.load() == start);
+            if let old = move previous {
+                assert(old.id == 0);
+            } else {
+                assert(false, "old value missing");
+            }
+        }
+        assert(fail.get().requests() == before);
+        assert(DROPS.load() == start + 1);
+        match map.try_insert(k, Owned { id: 92 }) {
+            ok(_) => {
+                assert(false, "growth must fail");
+            },
+            err(e) => {
+                match e {
+                    .out_of_memory => {},
+                    _ => {
+                        assert(false);
+                    },
+                }
+            },
+        }
+        assert(DROPS.load() == start + 2);
+        assert(map.len() == count && !map.contains_key(&k));
+        var index: i32 = 0;
+        while (index < k) {
+            if let value = map.get(&index) {
+                assert(value.id == (if (index == 0) { 91 } else { index }));
+            } else {
+                assert(false, "key missing after failed insert");
+            }
+            index += 1;
+        }
+    }
+    assert(DROPS.load() == start + count + 2);
+    var nullable = OrderedMap<i32, i32?>.new();
+    assert(try nullable.try_insert(1, null) == null);
+    let previous = try nullable.try_insert(1, 7);
+    if let old = previous {
+        assert(old == null);
+    } else {
+        assert(false, "present null treated as missing");
+    }
+    let stored = try nullable.try_insert(1, null);
+    if let old = stored {
+        assert((old ?? -1) == 7);
+    } else {
+        assert(false, "old number missing");
+    }
+    return ok();
+}
+
+fn main(): i32 {
+    match hashed() {
+        ok() => {},
+        err(_) => {
+            return 1;
+        },
+    }
+    match ordered() {
+        ok() => {},
+        err(_) => {
+            return 2;
+        },
+    }
+    return 0;
+}

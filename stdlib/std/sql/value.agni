@@ -82,8 +82,36 @@ pub fn IsolationLevel.sql_name(self: &Self): StringView {
 /// Marks a struct with its SQL table name (`@sql::Table { name: "players" }`).
 @meta::annotation("struct")
 pub ref struct Table impl Copy {
-    /// SQL table name.
+    /// Literal table name, including any dots.
     pub name: StringView;
+    /// Schema identifier, quoted separately. The empty default means unqualified.
+    pub schema: StringView = "";
+}
+
+/// Reads the table metadata of a fully visible record.
+/// @fails SqlError for absent metadata, hidden fields or an empty identifier.
+pub fn Table.of<T: meta::Record>(): Table fails SqlError {
+    if (meta::has_hidden<T>()) {
+        return err(SqlError.of(.missing_table_metadata));
+    }
+    if let tbl = meta::of<T>().annotation<Table>() {
+        if (tbl.name.is_empty()) {
+            return err(
+                SqlError.with_detail(.missing_table_metadata, 0, "empty @sql::Table name")
+            );
+        }
+        return ok(tbl);
+    }
+    return err(SqlError.of(.missing_table_metadata));
+}
+
+/// Writes the table name, quoting each supplied identifier independently.
+pub fn Table.append_quoted(self: &Self, out: &mut String, dialect: Dialect) {
+    if (!self.schema.is_empty()) {
+        dialect.append_quoted_ident(out, self.schema);
+        out.push('.');
+    }
+    dialect.append_quoted_ident(out, self.name);
 }
 
 /// Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`).

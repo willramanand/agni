@@ -11,6 +11,7 @@ import std::fmt;
 import std::memory::alloc_ref::AllocRef;
 import std::string::String;
 import std::string::StringView;
+import std::string::utf8;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
 import std::io::error::IoError;
@@ -324,43 +325,106 @@ pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>)
     }
 }
 
+// Only a valid prefix of an unfinished scalar can cross a buffer boundary.
+// Inspect at most three trailing bytes. Leave proven errors to the lossy decoder.
+fn line_utf8_tail(bytes: Slice<u8>): usize {
+    var n: usize = 1;
+    while (n <= 3 && n <= bytes.len()) {
+        let start = bytes.len() - n;
+        if (bytes[start] < 0x80) {
+            break;
+        }
+        if (bytes[start] >= 0xC0) {
+            if let error = utf8::first_error(bytes[start..]) {
+                return match error.kind {
+                    .truncated => n,
+                    _ => 0,
+                };
+            }
+            break;
+        }
+        n += 1;
+    }
+    return 0;
+}
+
+fn append_line_piece(out: &mut String, bytes: Slice<u8>) fails IoError {
+    match out.try_push_utf8_lossy(bytes) {
+        ok() => {
+            return ok();
+        },
+        err(_) => { // fallback: error translated to domain error type
+            return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
+        },
+    }
+}
+
 /// Appends one line (through `\n` if present, or to EOF) from any `BufRead` into `out` and returns
-/// the byte count added (`0` means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD per chunk.
+/// the byte count added (`0` means EOF). UTF-8 decoding spans buffers. Each ill-formed subpart,
+/// including a truncated scalar at EOF, becomes one U+FFFD.
+///
+/// @fails Propagates read errors and reports `out_of_memory` if `out` cannot grow. Completed text
+/// stays in `out` and an unfinished scalar already consumed from the input is discarded.
 pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails IoError {
-    var total: usize = 0;
+    let before = out.len();
+    var carry: u8[4] = [0; 4];
+    var held: usize = 0;
     while (true) {
         let chunk = try r.fill_buf();
-        if (chunk.len() == 0) {
-            return ok(total);
+        let size = chunk.len();
+        if (size == 0) {
+            if (held != 0) {
+                try append_line_piece(out, carry[..held]);
+            }
+            return ok(out.len() - before);
+        }
+        if (held != 0) {
+            carry[held] = chunk[0];
+            if let error = utf8::first_error(carry[..held + 1]) {
+                match error.kind {
+                    .truncated => {
+                        held += 1;
+                        r.consume(1);
+                        continue;
+                    },
+                    _ => {
+                        // The new byte starts a separate subpart. It could even be LF.
+                        try append_line_piece(out, carry[..held]);
+                        held = 0;
+                    },
+                }
+            } else {
+                try append_line_piece(out, carry[..held + 1]);
+                held = 0;
+                r.consume(1);
+                continue;
+            }
         }
         var nl: usize = 0;
-        var found = false;
-        while (nl < chunk.len()) {
+        while (nl < size) {
             if (chunk[nl] == 0x0A) {
-                nl += 1;
-                found = true;
-                break;
+                try append_line_piece(out, chunk[..nl + 1]);
+                r.consume(nl + 1);
+                return ok(out.len() - before);
             }
             nl += 1;
         }
-        let consume_n = if (found) { nl } else { chunk.len() };
-        let piece = chunk[0..consume_n];
-        match out.try_push_utf8_lossy(piece) {
-            ok() => {},
-            err(_) => { // fallback: error translated to domain error type
-                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
-            },
+        let end = size - line_utf8_tail(chunk);
+        if (end != 0) {
+            try append_line_piece(out, chunk[..end]);
         }
-        r.consume(consume_n);
-        total += consume_n;
-        if (found) {
-            return ok(total);
+        while (end + held < size) {
+            carry[held] = chunk[end + held];
+            held += 1;
         }
+        r.consume(size);
     }
 }
 
 /// Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count
-/// added (0 means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD cleanly per chunk.
+/// added (0 means EOF). Uses the same streaming UTF-8 decoding and error behavior as `read_line`.
+///
+/// @fails Propagates read errors and reports `out_of_memory` if a buffer cannot grow.
 pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     return read_line(self, out);
 }

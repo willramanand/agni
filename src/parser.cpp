@@ -6153,6 +6153,18 @@ class Parser {
         auto saved_types = type_parameter_names;
         const auto saved_locals = local_names;
         auto outer_generics = enclosing_generics;
+        // The owner's declaration may follow the method. Name-only entries suffice
+        // for this lexical decision. Declaration replaces the entire list with the
+        // method's actual ordered binders, including inherited and added bounds.
+        for (const auto& name : saved_types) {
+            if (std::ranges::none_of(outer_generics,
+                                     [&](const GenericParam& g) { return g.name == name; })) {
+                GenericParam owner;
+                owner.name = name;
+                owner.span = t.span;
+                outer_generics.push_back(std::move(owner));
+            }
+        }
         const size_t first_token = pos;
         signature(f);
         if (!f.generics.empty()) {
@@ -6236,7 +6248,10 @@ class Parser {
                 }
             }
         }
-        type_parameter_names.clear();
+        // Closure annotations are inside the enclosing type scope, including projections.
+        if (!f.closure) {
+            type_parameter_names.clear();
+        }
         if (implicit_owner_names) {
             type_parameter_names.insert(type_parameter_names.end(), implicit_owner_names->begin(),
                                         implicit_owner_names->end());
@@ -6265,7 +6280,9 @@ class Parser {
             }
         }
         enclosing_generics.insert(enclosing_generics.end(), f.generics.begin(), f.generics.end());
-        type_parameter_names.clear();
+        if (!f.closure) {
+            type_parameter_names.clear();
+        }
         for (const auto& g : f.generics) {
             type_parameter_names.push_back(g.name);
         }

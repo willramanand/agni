@@ -5,6 +5,7 @@ module std::process::child;
 
 import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
+import std::memory::alloc_ref::AllocRef;
 import std::os::wait::WaitHandle;
 import std::process::pipe as pipe_mod;
 import std::process::pipe::ChildStderr;
@@ -80,6 +81,16 @@ pub fn ExitStatus.signal(self: &Self): i32? {
     return null;
 }
 
+/// Exit status and captured stdout/stderr bytes from `Command.output` or `Child.wait_with_output`.
+pub struct Output {
+    /// How the child exited.
+    pub status: ExitStatus;
+    /// Everything the child wrote to stdout.
+    pub stdout: ArrayList<u8>;
+    /// Everything the child wrote to stderr.
+    pub stderr: ArrayList<u8>;
+}
+
 /// Handle to a running or completed child process.
 pub struct Child {
     pid: u32;
@@ -87,6 +98,7 @@ pub struct Child {
     waited: bool;
     exit_raw: u32;
     has_in: bool;
+    stdin_taken: bool;
     in_h: usize;
     has_out: bool;
     out_h: usize;
@@ -113,6 +125,7 @@ pub(pkg) fn child_from_spawned(
             waited: false,
             exit_raw: 0,
             has_in: has_in,
+            stdin_taken: false,
             in_h: in_h,
             has_out: has_out,
             out_h: out_h,
@@ -139,6 +152,7 @@ pub(pkg) fn child_from_spawned(
         waited: false,
         exit_raw: 0,
         has_in: has_in,
+        stdin_taken: false,
         in_h: in_h,
         has_out: has_out,
         out_h: out_h,
@@ -168,6 +182,7 @@ pub fn Child.take_stdin(self: &mut Self): ChildStdin? {
         return null;
     }
     self.has_in = false;
+    self.stdin_taken = true;
     return pipe_mod::child_stdin_new(self.in_h);
 }
 
@@ -189,31 +204,42 @@ pub fn Child.take_stderr(self: &mut Self): ChildStderr? {
     return pipe_mod::child_stderr_new(self.err_h);
 }
 
-/// Drains both `stdout` and `stderr` pipes concurrently until EOF and closes both handles.
-pub(pkg) fn Child.drain_pipes(
-    self: &mut Self,
-    out_buf: &mut ArrayList<u8>,
-    err_buf: &mut ArrayList<u8>
-) fails io_error::IoError {
-    if (!self.has_out || !self.has_err) {
+/// Closes owned piped stdin, drains both output pipes concurrently and waits.
+/// Both outputs must still be piped and owned by this child. Taking any pipe
+/// first (even if later dropped) or collecting twice returns `invalid_input`
+/// before changing stream ownership. Inherited or null input stays as configured.
+/// After a drain error the pipes are closed. Use `wait` to reap the child.
+/// For simple capture without a separate `start`, use `Command.output`.
+pub fn Child.wait_with_output(self: &mut Self): Output fails io_error::IoError {
+    return self.wait_with_output_in(AllocRef.heap());
+}
+
+/// Like `wait_with_output`, using `allocator` for both captured byte arrays.
+pub fn Child.wait_with_output_in(self: &mut Self, allocator: AllocRef): Output fails io_error::IoError {
+    if (!self.has_out || !self.has_err || self.stdin_taken) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
+    if (self.has_in) {
+        self.has_in = false;
+        sys::close_handle(self.in_h);
+    }
+    var out_buf = ArrayList<u8>.using(allocator.clone());
+    var err_buf = ArrayList<u8>.using(move allocator);
     let oh = self.out_h;
     let eh = self.err_h;
     self.has_out = false;
     self.has_err = false;
-    match sys::drain_two_pipes(oh, eh, out_buf, err_buf) {
-        ok() => {
-            sys::close_handle(oh);
-            sys::close_handle(eh);
-            return ok();
-        },
+    let drained = sys::drain_two_pipes(oh, eh, &mut out_buf, &mut err_buf);
+    sys::close_handle(oh);
+    sys::close_handle(eh);
+    match drained {
+        ok() => {},
         err(ec) => {
-            sys::close_handle(oh);
-            sys::close_handle(eh);
             return err(io_err(ec));
         },
     }
+    let status = try self.wait();
+    return ok(Output { status: status, stdout: move out_buf, stderr: move err_buf });
 }
 
 /// OS process identifier (`PID`) of the child.
@@ -221,7 +247,8 @@ pub fn Child.id(self: &Self): u32 {
     return self.pid;
 }
 
-/// Blocks until the child finishes and returns its `ExitStatus`.
+/// Blocks until the child finishes and returns its cached `ExitStatus`.
+/// Does not close stdin or drain pipes. Use `wait_with_output` to collect both outputs.
 pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });

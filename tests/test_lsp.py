@@ -5848,6 +5848,26 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.diagnostics(main,2)['diagnostics'],[])
         self.assertEqual(client.stop(),0)
 
+    def test_code_action_remove_grouped_import(self):
+        for group, kept in [('String as S, StringView', 'StringView'),
+                            ('StringView, String', 'StringView'),
+                            ('StringView, String,', 'StringView,')]:
+            with self.subTest(group=group):
+                text=('module main;\nimport std::string::{' + group + '};\n'
+                      'fn main() { let _s: StringView = "ok"; }\n')
+                main=self.write('groupedimport/main.agni',text)
+                client=self.client()
+                client.open(main,text)
+                diags=client.diagnostics(main)['diagnostics']
+                self.assertEqual([d['code'] for d in diags],['W0922'])
+                got=self.actions(client,main,text)
+                self.assertIn('Remove unused import',got)
+                fixed=self.applied(text,got['Remove unused import'][0])
+                self.assertEqual(fixed,text.replace(group,kept))
+                self.change(client,main,2,fixed)
+                self.assertEqual(client.diagnostics(main,2)['diagnostics'],[])
+                self.assertEqual(client.stop(),0)
+
     def test_code_action_remove_unused_import(self):
         # D1105: W0922 on an unused flat import; the quick fix deletes its whole line.
         text=('module main;\nimport std::collection::ArrayList;\nimport std::time::Duration;\n'

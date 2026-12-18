@@ -83,11 +83,63 @@ def item_name(head: str, kind: str) -> str:
     return match.group(0) if match else rest
 
 
+# An import has no quoted literals. Ignore comments before interpreting punctuation.
+IMPORT_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|::|\w+|\S", re.DOTALL)
+
+
+def import_heads(source: str, start: int) -> tuple[list[str], int]:
+    """Flatten a public import tree as in parser.cpp import_tree (D1104)."""
+    tokens = (m for m in IMPORT_TOKEN.finditer(source, start)
+              if not m[0].startswith(("//", "/*")))
+    token = next(tokens, None)
+    heads = []
+
+    def eat(text):
+        nonlocal token
+        if token and token[0] == text:
+            token = next(tokens, None)
+            return True
+        return False
+
+    def identifier():
+        if not token or not token[0].isidentifier():
+            raise ValueError("expected import name")
+        name = token[0]
+        eat(name)
+        return name
+
+    def item(prefix):
+        name = prefix + identifier()
+        while eat("::"):
+            if eat("{"):
+                item(name + "::")
+                while eat(",") and token and token[0] != "}":
+                    item(name + "::")
+                if not eat("}"):
+                    raise ValueError("expected closing brace in import group")
+                return
+            name += "::" + identifier()
+        if eat("as"):
+            name += " as " + identifier()
+        heads.append("pub import " + name)
+
+    item("")
+    if not token or token[0] != ";":
+        raise ValueError("expected semicolon after import")
+    return heads, token.end()
+
+
 def module_rows(path: Path):
-    lines = path.read_text(encoding="utf-8").splitlines()
+    source = path.read_text(encoding="utf-8")
+    lines = source.split("\n")
     module = ""
     rows = []
+    offset = import_end = 0
     for i, line in enumerate(lines):
+        start = offset
+        offset += len(line) + 1
+        if start < import_end:
+            continue
         if not module:
             found = MODULE.match(line)
             if found:
@@ -97,9 +149,17 @@ def module_rows(path: Path):
         if not found:
             continue
         kind = " ".join(found.group(1).split())
-        head = signature(lines, i)
-        name = item_name(head, kind)
-        rows.append((name, "re-export" if kind == "import" else kind, head, doc_line(lines, i)))
+        if kind == "import":
+            try:
+                heads, import_end = import_heads(source, start + found.end())
+            except ValueError as error:
+                raise ValueError(f"{path}:{i + 1}: {error}") from error
+        else:
+            heads = [signature(lines, i)]
+        doc = doc_line(lines, i)
+        for head in heads:
+            name = item_name(head, kind)
+            rows.append((name, "re-export" if kind == "import" else kind, head, doc))
     return module, rows
 
 

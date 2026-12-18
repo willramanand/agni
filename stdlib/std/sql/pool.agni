@@ -1351,23 +1351,43 @@ pub fn PooledConn.query_args<T: meta::Record>(
     return self.conn().query_args<T>(sql, args);
 }
 
-/// `Connection.query_one` on the checked-out connection.
+/// `Connection.query_opt` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn PooledConn.query_one<T: meta::Record>(
+pub fn PooledConn.query_opt<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
+    return self.conn().query_opt<T>(sql, params);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn PooledConn.query_one<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T fails SqlError {
     return self.conn().query_one<T>(sql, params);
 }
 
-/// `Connection.query_one_args` on the checked-out connection.
+/// `Connection.query_opt_args` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn PooledConn.query_one_args<T: meta::Record>(
+pub fn PooledConn.query_opt_args<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
+    return self.conn().query_opt_args<T>(sql, args);
+}
+
+/// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn PooledConn.query_one_args<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>,
+): T fails SqlError {
     return self.conn().query_one_args<T>(sql, args);
 }
 

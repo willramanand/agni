@@ -689,37 +689,34 @@ pub fn Map.contains_key(self: &Self, key: &K): bool {
     return self.find(self.hash_of(key), key) != null;
 }
 
-/// Maps `key` to `value`, dropping the old value when `key` was present (the old key is kept,
-/// the new one dropped, like Rust). On failure the map is unchanged and `key` / `value` are
-/// dropped. To get the old value back: `try m.try_reserve(1);` then `m.insert(k, v)`, which
-/// cannot allocate after that (a generic `V? fails E` result is an E9000 today; debt R5.10b).
-pub fn Map.try_insert(self: &mut Self, key: K, value: V) fails AllocError {
+/// Maps `key` to `value` and returns the previous value, or null for a new key.
+/// On replacement the original key stays in the map and the supplied key is dropped.
+/// On failure the map stays unchanged and both supplied inputs are dropped.
+/// @fails out_of_memory when the allocator cannot reserve space for the entry.
+/// @fails invalid_layout when the required table exceeds the supported layout size.
+pub fn Map.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
-        self.slot_mut(i).value = move value;
-        return ok();
+        return ok(memory_core::replace(&mut self.slot_mut(i).value, move value));
     }
     if (self.count + self.tombs >= limit(self.room)) {
         try self.try_reserve(1);
     }
     let at = self.free_slot(h);
     self.place(at, h, KeyValue<K, V> { key: move key, value: move value });
-    return ok();
+    return ok(null);
 }
 
 /// Maps `key` to `value`; returns the old value when `key` was present (the old key is kept,
 /// the new one dropped, like Rust). Stops the program when the allocator fails (D830).
 pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
-    let h = self.hash_of(&key);
-    if let i = self.find(h, &key) {
-        return memory_core::replace(&mut self.slot_mut(i).value, move value);
+    match self.try_insert(move key, move value) {
+        ok(old) => { return old; },
+        err(_) => { // Infallible insertion stops on allocator failure.
+            assert(false, "Map: allocation failed");
+            return null;
+        },
     }
-    if (self.count + self.tombs >= limit(self.room)) {
-        self.reserve(1);
-    }
-    let at = self.free_slot(h);
-    self.place(at, h, KeyValue<K, V> { key: move key, value: move value });
-    return null;
 }
 
 /// The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust

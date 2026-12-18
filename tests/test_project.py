@@ -5730,6 +5730,23 @@ fn main(): i32 {
                     source.write_bytes(fixed)
                     self.invoke('check', '--manifest-path', manifest, '--offline')
 
+    def test_fix_grouped_imports(self):
+        app = self.new('grouped-fix-app')
+        main = app / 'src/main.agni'
+        before = ('module main;\n// café\n'
+                  'import std::string::{String as S, StringView, float, utf8};\n'
+                  'fn main() { let _name: StringView = "ok"; }\n')
+        expected = before.replace('String as S, StringView, float, utf8', 'StringView')
+        main.write_bytes(before.encode())
+        for args, text in [(['--dry-run'], before), ([], expected), ([], expected)]:
+            p = subprocess.run(
+                [str(TOOL), 'fix', '--offline', '--code', 'W0922', *args],
+                cwd=app, capture_output=True, text=True, encoding='utf-8', timeout=45 * SLOW,
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(main.read_bytes().decode(), text, p.stderr)
+        self.invoke('check', '--manifest-path', app / 'crux.toml', '--offline')
+
     def test_dx_clean_and_fix_commands(self):
         app = self.new('dx-fix-app')
         manifest = app / 'crux.toml'

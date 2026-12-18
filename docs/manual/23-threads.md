@@ -188,6 +188,20 @@ fn main() { accepts<ArrayList<Cell<i32>>>(); }
   only `join` ends it, never a drop or `memory::forget`. This holds for any type that declares
   `<linear T>`, even when it keeps its `T` behind a pointer.
 
+Choose the conversion that matches your timeout policy. Each conversion discards
+fractions smaller than the requested unit.
+
+| Duration method | Result | When the count exceeds the range of a `u64` |
+| --- | --- | --- |
+| `as_secs()` | `u64` | Whole seconds always fit. |
+| `as_millis()` | `u64` | Saturates at the largest `u64`. |
+| `as_micros()` | `u64` | Saturates at the largest `u64`. |
+| `as_nanos()` | `u64?` | Returns `null`. |
+
+Use `subsec_nanos()` for the fractional part within one second. A saturated count
+cannot distinguish an exact maximum from overflow. When measuring elapsed time
+against a finite budget, an overflowing nanosecond count has already exhausted it.
+
 ```crux run expect-exit=42
 module manual::threads_linear;
 

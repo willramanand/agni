@@ -5,6 +5,7 @@ module std::json::document;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::hash::SipHash13;
 import std::iter;
 import std::json::error as err_mod;
 import std::json::error::Duplicates;
@@ -56,6 +57,7 @@ pub fn ValueKind.eq(self: &Self, other: &Self): bool {
 // - low 4 bits: node subkind
 //   0 = missing, 1 = null, 2 = bool, 3 = i64, 4 = u64, 5 = f64, 6 = big_num, 7 = string, 8 = array, 9 = object
 // - bit 4 (0x10): ESCAPED_STRING flag (temporary before phase 2 unescape)
+// - bit 5 (0x20): discarded key (temporary during phase 3)
 // - bits 32..63: member/element count for containers
 struct Node {
     tag: u64;
@@ -73,13 +75,17 @@ const NK_STRING: u64 = 7;
 const NK_ARRAY: u64 = 8;
 const NK_OBJECT: u64 = 9;
 const TAG_ESCAPED: u64 = 0x10;
+const TAG_DISCARDED_KEY: u64 = 0x20; // Temporary, only during duplicate resolution.
 const MISSING_INDEX: usize = 0; // Slot 0 is always a sentinel missing node.
 
 /// Owned flat-tape JSON document (two backing allocations: input bytes + flat node tape).
+/// With `keep_first` or `keep_last` the tape contains one member per decoded key.
+/// Iteration and serialization follow the source order of the surviving entries.
+/// For example, `{"n":1,"z":9,"n":2}` with `keep_last` becomes `{"z":9,"n":2}`.
+/// Use a streaming `Reader` on the original input to inspect every occurrence.
 pub struct Document {
     input: ArrayList<u8>;
     tape: ArrayList<Node>;
-    duplicates: Duplicates;
 }
 
 /// Borrowed cursor into a parsed `Document` (`ValueKind.missing` when lookup missed).
@@ -96,7 +102,7 @@ pub ref struct Member impl Copy {
     pub value: Value;
 }
 
-/// Iterator over an object value's members in source order (`Value.members()`).
+/// Iterator over an object's retained members in source order (`Value.members()`).
 pub ref struct Members impl iter::Iterator, Copy {
     doc: &Document;
     cursor: usize;
@@ -204,15 +210,15 @@ fn check_dup_slice(a: Slice<u8>, b: Slice<u8>): i32 {
     return 0;
 }
 
-fn key_slice_at(doc: &Document, node_idx: usize): Slice<u8> {
-    let n = doc.tape[node_idx];
+fn key_slice_at(doc: &Document, node_idx: u32): Slice<u8> {
+    let n = doc.tape[node_idx as usize];
     let start = (n.payload & 0xFFFFFFFF) as usize;
     let len = (n.payload >> 32) as usize;
     return doc.input.as_slice()[start..start + len];
 }
 
 // In-place heapsort over key node indices in `scratch` (O(N log N) worst-case, zero HashDoS).
-fn sort_key_indices(doc: &Document, scratch: SliceMut<usize>) {
+fn sort_key_indices(doc: &Document, scratch: SliceMut<u32>) {
     let n = scratch.len();
     if (n <= 1) {
         return;
@@ -287,23 +293,114 @@ fn sort_key_indices(doc: &Document, scratch: SliceMut<usize>) {
     }
 }
 
-fn validate_object_duplicates(
-    doc: &Document,
+// Sort key indices, never the tape. Heapsort is unstable, so select the
+// winner by its position in the original tape, including for three or more
+// spellings of the same unescaped key. Report whether compaction is needed.
+fn resolve_sorted_keys(
+    doc: &mut Document,
+    policy: Duplicates,
+    keys: SliceMut<u32>
+): bool fails Error {
+    sort_key_indices(doc, keys);
+    var changed = false;
+    var winner = keys[0];
+    var i: usize = 1;
+    while (i < keys.len()) {
+        let next = keys[i];
+        if (key_slice_at(doc, winner).eq(key_slice_at(doc, next))) {
+            if (policy == .reject) {
+                let off = (doc.tape[next as usize].payload & 0xFFFFFFFF) as usize;
+                return err(
+                    err_mod::fail_at(doc.input.as_slice(), .duplicate_key, off)
+                );
+            }
+            let replace = if (policy == .keep_first) { next < winner } else { next > winner };
+            let discard_idx = if (replace) { winner } else { next };
+            doc.tape[discard_idx as usize].tag = TAG_DISCARDED_KEY;
+            if (replace) {
+                winner = next;
+            }
+            changed = true;
+        } else {
+            winner = next;
+        }
+        i += 1;
+    }
+    return ok(changed);
+}
+
+// Each key consumes at least two input bytes, so its tape index fits in
+// u32 under MAX_DOCUMENT_BYTES. Zero is the missing-node sentinel.
+// A bounded probe chain keeps collision-heavy objects on the heapsort path.
+fn try_index_members(
+    doc: &mut Document,
+    policy: Duplicates,
     obj_idx: usize,
-    scratch: &mut ArrayList<usize>
-) fails Error {
+    slots: SliceMut<u32>
+): bool? {
+    var changed = false;
+    var cursor = obj_idx + 1;
+    let end = doc.tape[obj_idx].payload as usize;
+    while (cursor < end) {
+        let idx = cursor as u32;
+        var hash = SipHash13.with_keys(0x4A534F4E5F4B4559, 0x4D454D424552535F);
+        hash.write(key_slice_at(doc, idx));
+        var slot = (hash.finish() % (slots.len() as u64)) as usize;
+        var probes: usize = 0;
+        while (true) {
+            let old = slots[slot];
+            if (old == 0) {
+                slots[slot] = idx;
+                break;
+            }
+            if (key_slice_at(doc, old).eq(key_slice_at(doc, idx))) {
+                if (policy == .keep_last) {
+                    doc.tape[old as usize].tag = TAG_DISCARDED_KEY;
+                    slots[slot] = idx;
+                } else {
+                    doc.tape[cursor].tag = TAG_DISCARDED_KEY;
+                }
+                changed = true;
+                break;
+            }
+            probes += 1;
+            if (probes == 32) {
+                return null;
+            }
+            slot += 1;
+            if (slot == slots.len()) {
+                slot = 0;
+            }
+        }
+        let value = doc.tape[cursor + 1];
+        let kind = value.tag & 0xF;
+        if (kind == NK_ARRAY || kind == NK_OBJECT) {
+            cursor = value.payload as usize;
+        } else {
+            cursor += 2;
+        }
+    }
+    return changed;
+}
+
+fn resolve_object_duplicates(
+    doc: &mut Document,
+    policy: Duplicates,
+    obj_idx: usize,
+    scratch: &mut ArrayList<u32>
+): bool fails Error {
     let obj = doc.tape[obj_idx];
     let count = (obj.tag >> 32) as usize;
     if (count <= 1) {
-        return ok();
+        return ok(false);
     }
     if (count <= 16) {
         // Collect child key indices up to 16 directly on stack
-        var keys: usize[16] = [0; 16];
+        var keys: u32[16] = [0; 16];
         var cursor = obj_idx + 1;
         var k: usize = 0;
         while (k < count) {
-            keys[k] = cursor;
+            keys[k] = cursor as u32;
             let val_node = doc.tape[cursor + 1];
             let vk = val_node.tag & 0xF;
             if (vk == NK_ARRAY || vk == NK_OBJECT) {
@@ -313,12 +410,15 @@ fn validate_object_duplicates(
             }
             k += 1;
         }
+        if (policy != .reject) {
+            return resolve_sorted_keys(doc, policy, (&mut keys)[0..count]);
+        }
         var i: usize = 0;
         while (i < count) {
             var j = i + 1;
             while (j < count) {
                 if (key_slice_at(doc, keys[i]).eq(key_slice_at(doc, keys[j]))) {
-                    let off = (doc.tape[keys[j]].payload & 0xFFFFFFFF) as usize;
+                    let off = (doc.tape[keys[j] as usize].payload & 0xFFFFFFFF) as usize;
                     return err(
                         err_mod::fail_at(doc.input.as_slice(), .duplicate_key, off)
                     );
@@ -327,14 +427,28 @@ fn validate_object_duplicates(
             }
             i += 1;
         }
-        return ok();
+        return ok(false);
     }
 
     scratch.clear();
+    if (policy != .reject) {
+        match scratch.try_resize_zeroed(2 * count) {
+            ok() => {},
+            err(_) => {
+                return err(err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0));
+            },
+        }
+        if let changed = try_index_members(doc, policy, obj_idx, scratch.as_mut_slice()) {
+            return ok(changed);
+        }
+        // A discarded key cannot later win. Its payload is intact, so sorting
+        // all original keys makes the same choices even after a partial scan.
+        scratch.clear();
+    }
     var cursor = obj_idx + 1;
     var k: usize = 0;
     while (k < count) {
-        match scratch.try_push(cursor) {
+        match scratch.try_push(cursor as u32) {
             ok() => {},
             err(_ae) => { // fallback: error translated to domain error type
                 return err(err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0));
@@ -349,20 +463,53 @@ fn validate_object_duplicates(
         }
         k += 1;
     }
-    sort_key_indices(doc, scratch.as_mut_slice());
-    var i: usize = 0;
-    while (i + 1 < count) {
-        let a = scratch.as_slice()[i];
-        let b = scratch.as_slice()[i + 1];
-        if (key_slice_at(doc, a).eq(key_slice_at(doc, b))) {
-            let mut_off = (doc.tape[b].payload & 0xFFFFFFFF) as usize;
-            return err(
-                err_mod::fail_at(doc.input.as_slice(), .duplicate_key, mut_off)
-            );
+    return resolve_sorted_keys(doc, policy, scratch.as_mut_slice());
+}
+
+// Compact once in source order after validation and unescaping. The original
+// end index of each retained container stays in its header until we reach
+// that boundary. A skipped member discards its complete value in one step.
+fn compact_members(tape: &mut ArrayList<Node>, frames: &mut ArrayList<ContainerFrame>) {
+    var read: usize = 1;
+    var write: usize = 1;
+    while (read < tape.len()) {
+        let node = tape[read];
+        if (node.tag == TAG_DISCARDED_KEY) {
+            frames[frames.len() - 1].count -= 1;
+            let val = tape[read + 1];
+            let kind = val.tag & 0xF;
+            read = if (kind == NK_ARRAY || kind == NK_OBJECT) {
+                val.payload as usize
+            } else {
+                read + 2
+            };
+        } else {
+            let kind = node.tag & 0xF;
+            if (kind == NK_ARRAY || kind == NK_OBJECT) {
+                // Phase 1 already stored this depth. Discarding subtrees can
+                // only reduce it, so the emptied stack needs no allocation.
+                frames.push_within_capacity(
+                    ContainerFrame { tape_idx: write, count: node.tag >> 32 }
+                );
+            }
+            tape[write] = node;
+            read += 1;
+            write += 1;
         }
-        i += 1;
+        while (frames.len() != 0) {
+            let top = frames.len() - 1;
+            let idx = frames[top].tape_idx;
+            if (tape[idx].payload != (read as u64)) {
+                break;
+            }
+            tape[idx].payload = write as u64;
+            tape[idx].tag = (tape[idx].tag & 0xF) | (frames[top].count << 32);
+            discard frames.pop();
+        }
     }
-    return ok();
+    while (tape.len() > write) {
+        discard tape.pop();
+    }
 }
 
 /// Largest input a `Document` holds: each tape node packs a byte offset and a length (or a
@@ -590,18 +737,27 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
         i += 1;
     }
 
-    var doc = Document { input: move input, tape: move tape, duplicates: options.duplicates };
+    var doc = Document { input: move input, tape: move tape };
 
-    // Phase 3: duplicate-key validation (default `.reject`).
-    if (options.duplicates == .reject) {
-        var scratch = ArrayList<usize>.using(move alloc);
-        var ti: usize = 1;
-        while (ti < doc.tape.len()) {
-            if ((doc.tape[ti].tag & 0xF) == NK_OBJECT) {
-                try validate_object_duplicates(&doc, ti, &mut scratch);
+    // Phase 3: compare decoded keys. The default reject path never compacts.
+    var scratch = ArrayList<u32>.using(move alloc);
+    var changed = false;
+    var ti: usize = 1;
+    while (ti < doc.tape.len()) {
+        if ((doc.tape[ti].tag & 0xF) == NK_OBJECT) {
+            if (try resolve_object_duplicates(
+                &mut doc,
+                options.duplicates,
+                ti,
+                &mut scratch
+            )) {
+                changed = true;
             }
-            ti += 1;
         }
+        ti += 1;
+    }
+    if (changed) {
+        compact_members(&mut doc.tape, &mut frames);
     }
 
     return ok(doc);
@@ -837,7 +993,7 @@ pub fn Value.kind(self: Self): ValueKind {
     return .missing;
 }
 
-/// Returns number of elements (array) or members (object), or `0` otherwise.
+/// Returns number of elements (array) or retained members (object), or `0` otherwise.
 pub fn Value.len(self: Self): usize {
     let node = self.doc.tape[self.index];
     let nk = node.tag & 0xF;
@@ -860,17 +1016,13 @@ fn Value.get_view(self: Self, key: StringView): Value {
     let count = (node.tag >> 32) as usize;
     let key_bytes = key.bytes();
     var cursor = self.index + 1;
-    var found = MISSING_INDEX;
     var k: usize = 0;
     while (k < count) {
         let kn = self.doc.tape[cursor];
         let kstart = (kn.payload & 0xFFFFFFFF) as usize;
         let klen = (kn.payload >> 32) as usize;
         if (self.doc.input.as_slice()[kstart..kstart + klen].eq(key_bytes)) {
-            found = cursor + 1;
-            if (self.doc.duplicates != .keep_last) {
-                return Value { doc: self.doc, index: found };
-            }
+            return Value { doc: self.doc, index: cursor + 1 };
         }
         let val_node = self.doc.tape[cursor + 1];
         let vk = val_node.tag & 0xF;
@@ -881,7 +1033,7 @@ fn Value.get_view(self: Self, key: StringView): Value {
         }
         k += 1;
     }
-    return Value { doc: self.doc, index: found };
+    return Value { doc: self.doc, index: MISSING_INDEX };
 }
 
 /// Indexes element `index` of an array `Value`; returns `.missing` if out of bounds or not an array.
@@ -1108,7 +1260,7 @@ pub fn Value.as_str(self: Self): StringView? {
     }
 }
 
-/// Returns an iterator over an object's `(key, value)` members (empty if not an object).
+/// Iterates the retained `(key, value)` members in source order, empty for other values.
 pub fn Value.members(self: Self): Members {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_OBJECT) {

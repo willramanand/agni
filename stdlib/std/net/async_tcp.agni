@@ -293,7 +293,7 @@ pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io_error::IoE
 }
 
 fn from_nonblocking_std(stream: tcp::TcpStream): AsyncTcpStream {
-    return AsyncTcpStream { inner: move stream, read_reg: null, write_reg: null };
+    return { inner: move stream, read_reg: null, write_reg: null };
 }
 
 /// The underlying OS socket (`SOCKET` on Windows, fd on POSIX).
@@ -568,7 +568,7 @@ type TcpConnectOp.Output = Result<AsyncTcpStream, io_error::IoError>;
 
 /// Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`.
 pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self {
-    return TcpConnectOp {
+    return {
         addr: addr,
         ctx: ctx.clone(),
         done: null,
@@ -849,7 +849,7 @@ pub fn AsyncConnectHostOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Po
 /// Awaiting the operation reports `io::IoError` if the connection fails, or `cancelled` / `timed_out` when `ctx`
 /// ends it first.
 pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp {
-    return AsyncConnectOp { op: TcpConnectOp.new(ctx, addr) };
+    return { op: TcpConnectOp.new(ctx, addr) };
 }
 
 fn next_attempt_ctx(ctx: &Context, remaining_addrs: usize): Context {
@@ -880,7 +880,7 @@ fn next_attempt_ctx(ctx: &Context, remaining_addrs: usize): Context {
 pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp {
     var list = ArrayList<SocketAddr>.with_capacity(addrs.len());
     list.extend_from_slice(addrs);
-    return AsyncConnectAddrsOp {
+    return {
         ctx: ctx.clone(),
         addrs: move list,
         idx: 0,
@@ -896,7 +896,7 @@ pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): As
 /// Awaiting the operation reports `io::IoError` if DNS resolution fails or every address fails, or
 /// `cancelled` / `timed_out` once `ctx` is done.
 pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp {
-    return AsyncConnectHostOp {
+    return {
         host: String.from(host),
         port: port,
         resolved: false,
@@ -934,7 +934,7 @@ pub fn AsyncTcpStream.connect_host_on(
 }
 
 fn make_read_op(stream: &mut AsyncTcpStream, buf: SliceMut<u8>): TcpReadOp {
-    return TcpReadOp { stream: move stream, buf: move buf, pending: false };
+    return { stream: move stream, buf: move buf, pending: false };
 }
 
 /// Reads incoming bytes asynchronously into `buf`; returns `0` at peer EOF or empty `buf`.
@@ -945,7 +945,7 @@ pub async fn AsyncTcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fail
 }
 
 fn make_write_op(stream: &mut AsyncTcpStream, bytes: Slice<u8>): TcpWriteOp {
-    return TcpWriteOp { stream: move stream, bytes: bytes, pending: false };
+    return { stream: move stream, bytes: bytes, pending: false };
 }
 
 /// Writes a prefix of `bytes` asynchronously to the socket and returns bytes accepted.
@@ -1141,7 +1141,7 @@ fn TcpAcceptOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(
 }
 
 fn make_accept_op(listener: &mut AsyncTcpListener): TcpAcceptOp {
-    return TcpAcceptOp { listener: move listener, pending: false };
+    return { listener: move listener, pending: false };
 }
 
 fn accept_pair_stream(pair: (AsyncTcpStream, SocketAddr)): AsyncTcpStream {

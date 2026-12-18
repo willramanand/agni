@@ -500,11 +500,19 @@ fn String.push_view(self: &mut Self, text: StringView) {
 /// section 3.9 best practice). Sizes the result first and grows at most once; on failure the
 /// string is unchanged.
 pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails AllocError {
-    try self.bytes.try_reserve(lossy_len(bytes));
+    // A valid slice can be appended directly after one validation pass.
+    var at: usize = 0;
     // U+FFFD REPLACEMENT CHARACTER in UTF-8.
     let replacement: u8[3] = [0xEF, 0xBF, 0xBD];
+    if let first = utf8::first_error(bytes) {
+        at = first.offset + utf8::maximal_subpart(bytes, first.offset);
+        try self.bytes.try_reserve(first.offset + 3 + lossy_len(bytes[at..]));
+        self.bytes.extend_from_slice(bytes[..first.offset]);
+        self.bytes.extend_from_slice((&replacement)[0..3]);
+    } else {
+        return self.bytes.try_extend_from_slice(bytes);
+    }
     // Room for every byte below is reserved: the appends cannot allocate.
-    var at: usize = 0;
     while (at < bytes.len()) {
         let rest = bytes[at..bytes.len()];
         if let error = utf8::first_error(rest) {

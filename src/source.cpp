@@ -912,9 +912,9 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             }
         } else if (d.fix) {
             if (const auto* sha = file_sha256(location.file)) {
-                const Span fix_span = (location.bytes.start != 0 || location.bytes.end != 0)
-                                          ? location.bytes
-                                          : d.span;
+                const Span fix_span = d.edit_range(
+                    (location.bytes.start != 0 || location.bytes.end != 0) ? location.bytes
+                                                                           : d.span);
                 out << "{\"title\":" << json_string(user_text(d.message))
                     << ",\"applicability\":\"machine_applicable\",\"edits\":[{\"file\":"
                     << json_string(location.file) << ",\"original_sha256\":" << json_string(*sha)

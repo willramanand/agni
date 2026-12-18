@@ -932,7 +932,7 @@ pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.decode_toml(v
             let key = K.from_toml_key(move kstr);
             let v = try V.decode_toml(&entry.value);
             match out.try_insert(move key, move v) {
-                ok() => {},
+                ok(_) => {},
                 err(_) => {
                     return err(Error.from_kind(.out_of_memory));
                 },
@@ -991,7 +991,7 @@ pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode>.dec
             let key = K.from_toml_key(move kstr);
             let v = try V.decode_toml(&entry.value);
             match out.try_insert(move key, move v) {
-                ok() => {},
+                ok(_) => {},
                 err(_) => {
                     return err(Error.from_kind(.out_of_memory));
                 },

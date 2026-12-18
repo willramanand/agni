@@ -359,6 +359,22 @@ drop fn ConnCloseCursorOp(self: &mut ConnCloseCursorOp) {
     }
 }
 
+// Finish a cursor owned by AsyncRows, including a cursor dropped before it
+// could drain. The caller still holds the single-flight lease and state lock.
+fn finish_cursor_close_locked(st: &mut AsyncConnState, ok_flag: bool) {
+    if (!ok_flag || st.wire.driver_ref().is_broken()) {
+        st.broken = true;
+    }
+    if (st.cursor_owns_stmt && st.cursor_stmt_id != 0) {
+        st.wire.driver().close_stmt(st.cursor_stmt_id);
+    }
+    st.cursor_stmt_id = 0;
+    st.cursor_owns_stmt = false;
+    st.cursor_gen += 1;
+    st.row_gen = 0;
+    st.open_cursor_dropped = false;
+}
+
 fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
@@ -368,17 +384,7 @@ fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> 
             return task::Poll<bool>.pending;
         },
         .ready { value: ok_flag } => {
-            if (!ok_flag || st.wire.driver_ref().is_broken()) {
-                st.broken = true;
-            }
-            if (st.cursor_owns_stmt && st.cursor_stmt_id != 0) {
-                st.wire.driver().close_stmt(st.cursor_stmt_id);
-                st.cursor_stmt_id = 0;
-                st.cursor_owns_stmt = false;
-            }
-            st.cursor_gen += 1;
-            st.row_gen = 0;
-            st.open_cursor_dropped = false;
+            finish_cursor_close_locked(st, ok_flag);
             self.done = true;
             bx.release();
             return task::Poll<bool>.ready { value: ok_flag };
@@ -1157,13 +1163,13 @@ async fn query_typed_owned<T: meta::Record + Transfer>(
 }
 
 @task::no_share
-async fn query_one_typed_owned<T: meta::Record + Transfer>(
+async fn query_opt_typed_owned<T: meta::Record + Transfer>(
     conn: AtomicShared<AsyncConnBox>,
     sql: String,
     params_res: Result<ArrayList<SqlParam>, SqlError>
-): T fails SqlError {
+): T? fails SqlError {
     let rows = try await open_cursor_sql_owned_params(move conn, move sql, move params_res);
-    return await single_typed_and_close<T>(move rows);
+    return await optional_typed_and_close<T>(move rows);
 }
 
 @task::no_share
@@ -1281,12 +1287,12 @@ const QO_POLL_FETCH1: u8 = 4;
 const QO_POLL_FETCH2: u8 = 5;
 const QO_POLL_CLOSE: u8 = 6;
 
-/// Single-allocation state machine executing `query_one` end-to-end without spawning nested
+/// Single-allocation state machine executing `query_opt` and `query_one` end-to-end without spawning nested
 /// `async fn` coroutines or allocating `AsyncRows` / `RowHeader` / column name `String`s.
-/// The four constructors check field visibility before erasing the operation. The checker
+/// The constructors check field visibility before erasing the operation. The checker
 /// cannot follow the indirect call to `poll` to reach the row decoder.
 /// SAFETY(sync): holds `AtomicShared<AsyncConnBox>` (`Share + Transfer`) enforcing single-flight `busy` access, with `T: Transfer` and `QueryControl` atomic state.
-struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation, unsafe Transfer {
+struct QueryOptOp<T: meta::Record + Transfer> impl task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>;
     sql: String?;
     params_res: Result<ArrayList<SqlParam>, SqlError>?;
@@ -1302,26 +1308,32 @@ struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation, unsafe Trans
     pending_err: SqlError?;
 }
 
-type QueryOneOp.Output = Result<T, SqlError>;
+type QueryOptOp.Output = Result<T?, SqlError>;
 
-drop fn QueryOneOp(self: &mut QueryOneOp<T>) {
+drop fn QueryOptOp(self: &mut QueryOptOp<T>) {
     if (!self.done && self.acquired) {
         let bx = self.conn.get();
         {
             var g = bx.inner.lock();
             let st = g.get_mut();
             st.wire.driver().abort_inflight();
-            if (st.wire.driver_ref().is_broken()) {
-                st.broken = true;
+            if (self.phase == QO_DRAIN_CURSOR) {
+                // This is the preceding cursor's statement, not the new query's.
+                st.wire.driver().mark_broken();
+                finish_cursor_close_locked(st, false);
+            } else {
+                if (st.wire.driver_ref().is_broken()) {
+                    st.broken = true;
+                }
+                if (st.wire.driver_ref().has_open_cursor()) {
+                    st.open_cursor_dropped = true;
+                }
+                if (self.owns_stmt && self.stmt_id != 0) {
+                    st.wire.driver().close_stmt(self.stmt_id);
+                }
+                st.cursor_stmt_id = 0;
+                st.cursor_owns_stmt = false;
             }
-            if (st.wire.driver_ref().has_open_cursor()) {
-                st.open_cursor_dropped = true;
-            }
-            if (self.owns_stmt && self.stmt_id != 0) {
-                st.wire.driver().close_stmt(self.stmt_id);
-            }
-            st.cursor_stmt_id = 0;
-            st.cursor_owns_stmt = false;
         }
         bx.release();
         self.acquired = false;
@@ -1329,12 +1341,11 @@ drop fn QueryOneOp(self: &mut QueryOneOp<T>) {
     }
 }
 
-fn QueryOneOp.finish_err(
+fn QueryOptOp.release_query(
     pin self: &mut Self,
     bx: &AsyncConnBox,
-    st: &mut AsyncConnState,
-    e: SqlError
-): task::Poll<Result<T, SqlError>> {
+    st: &mut AsyncConnState
+) {
     if (st.wire.driver_ref().is_broken()) {
         st.broken = true;
     }
@@ -1342,17 +1353,46 @@ fn QueryOneOp.finish_err(
         st.wire.driver().close_stmt(self.stmt_id);
         self.stmt_id = 0;
     }
-    st.cursor_stmt_id = 0;
-    st.cursor_owns_stmt = false;
+    // A busy rejection at entry never took ownership of the live cursor.
+    if (self.phase != QO_INIT) {
+        st.cursor_stmt_id = 0;
+        st.cursor_owns_stmt = false;
+    }
     bx.release();
     self.acquired = false;
     self.done = true;
-    return task::Poll<Result<T, SqlError>>.ready { value: err(move e) };
 }
 
-fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
+fn QueryOptOp.finish_err(
+    pin self: &mut Self,
+    bx: &AsyncConnBox,
+    st: &mut AsyncConnState,
+    e: SqlError
+): task::Poll<Result<T?, SqlError>> {
+    self.release_query(bx, st);
+    return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
+}
+
+fn QueryOptOp.finish_row(
+    pin self: &mut Self,
+    bx: &AsyncConnBox,
+    st: &mut AsyncConnState
+): task::Poll<Result<T?, SqlError>> {
+    self.release_query(bx, st);
+    var value: T? = null;
+    /// SAFETY(owner): `first_val` is an unpinned record slot moved out only after completing the operation.
+    unsafe {
+        value = memory::replace(&mut self.first_val, null);
+    }
+    return task::Poll<Result<T?, SqlError>>.ready { value: ok(move value) };
+}
+
+fn QueryOptOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<T?, SqlError>> {
     if (self.done) {
-        return task::Poll<Result<T, SqlError>>.ready { value: err(conn_err_busy()), };
+        return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()), };
     }
     let conn_ref = self.conn.clone();
     let bx = conn_ref.get();
@@ -1364,13 +1404,13 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
                 },
                 err(e) => {
                     self.done = true;
-                    return task::Poll<Result<T, SqlError>>.ready { value: err(move e) };
+                    return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
                 },
             }
         }
         if (!self.owns_stmt && (!self.stmt_is_open || self.stmt_id == 0)) {
             self.done = true;
-            return task::Poll<Result<T, SqlError>>.ready {
+            return task::Poll<Result<T?, SqlError>>.ready {
                 value: err(
                     SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed")
                 ),
@@ -1378,7 +1418,7 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         }
         if (!bx.try_acquire()) {
             self.done = true;
-            return task::Poll<Result<T, SqlError>>.ready { value: err(conn_err_busy()) };
+            return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()) };
         }
         self.acquired = true;
     }
@@ -1423,11 +1463,11 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
                     },
                 }
             }
-            st.cursor_stmt_id = self.stmt_id;
-            st.cursor_owns_stmt = false;
             let wa = WireArgs.params { p: self.params.as_slice() };
             match st.wire.driver().start_open_cursor(self.stmt_id, &wa) {
                 ok() => {
+                    st.cursor_stmt_id = self.stmt_id;
+                    st.cursor_owns_stmt = false;
                     self.phase = QO_POLL_OPEN;
                     continue;
                 },
@@ -1439,12 +1479,11 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         if (self.phase == QO_DRAIN_CURSOR) {
             match st.wire.driver().poll_close_cursor(cx) {
                 .pending => {
-                    return task::Poll<Result<T, SqlError>>.pending;
+                    return task::Poll<Result<T?, SqlError>>.pending;
                 },
-                .ready { value: _ } => {
-                    st.open_cursor_dropped = false;
-                    if (st.wire.driver_ref().is_broken()) {
-                        st.broken = true;
+                .ready { value: ok_flag } => {
+                    finish_cursor_close_locked(st, ok_flag);
+                    if (st.broken) {
                         return self.finish_err(
                             bx,
                             st,
@@ -1481,7 +1520,7 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         if (self.phase == QO_PREP) {
             match st.wire.driver().poll_prepare(cx) {
                 .pending => {
-                    return task::Poll<Result<T, SqlError>>.pending;
+                    return task::Poll<Result<T?, SqlError>>.pending;
                 },
                 .ready { value: f1_res } => {
                     match move f1_res {
@@ -1510,7 +1549,7 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         if (self.phase == QO_POLL_OPEN) {
             match st.wire.driver().poll_open_cursor(cx) {
                 .pending => {
-                    return task::Poll<Result<T, SqlError>>.pending;
+                    return task::Poll<Result<T?, SqlError>>.pending;
                 },
                 .ready { value: open_err } => {
                     if let oe = move open_err {
@@ -1547,23 +1586,18 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         if (self.phase == QO_POLL_FETCH1) {
             match st.wire.driver().poll_fetch(cx) {
                 .pending => {
-                    return task::Poll<Result<T, SqlError>>.pending;
+                    return task::Poll<Result<T?, SqlError>>.pending;
                 },
                 .ready { value: f1_res } => {
                     match move f1_res {
                         ok(has_row) => {
                             if (!has_row) {
-                                self.pending_err = SqlError.of(.not_found);
                                 if (st.wire.driver_ref().has_open_cursor()) {
                                     st.wire.driver().start_close_cursor();
                                     self.phase = QO_POLL_CLOSE;
                                     continue;
                                 }
-                                let err_out = memory::replace(&mut self.pending_err, null);
-                                if let se = move err_out {
-                                    return self.finish_err(bx, st, move se);
-                                }
-                                return self.finish_err(bx, st, SqlError.of(.not_found));
+                                return self.finish_row(bx, st);
                             }
                             match value::decode_reader_row<T>(
                                 st.wire.driver_ref().row(),
@@ -1626,7 +1660,7 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         if (self.phase == QO_POLL_FETCH2) {
             match st.wire.driver().poll_fetch(cx) {
                 .pending => {
-                    return task::Poll<Result<T, SqlError>>.pending;
+                    return task::Poll<Result<T?, SqlError>>.pending;
                 },
                 .ready { value: f1_res } => {
                     match move f1_res {
@@ -1642,31 +1676,7 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
                                 self.phase = QO_POLL_CLOSE;
                                 continue;
                             }
-                            if (st.wire.driver_ref().is_broken()) {
-                                st.broken = true;
-                            }
-                            if (self.owns_stmt && self.stmt_id != 0) {
-                                st.wire.driver().close_stmt(self.stmt_id);
-                                self.stmt_id = 0;
-                            }
-                            st.cursor_stmt_id = 0;
-                            st.cursor_owns_stmt = false;
-                            bx.release();
-                            self.acquired = false;
-                            self.done = true;
-                            var val_opt: T? = null;
-                            /// SAFETY(owner): `first_val` is an unpinned `meta::Record` result slot moved out once on completion.
-                            unsafe {
-                                val_opt = memory::replace(&mut self.first_val, null);
-                            }
-                            if let val = move val_opt {
-                                return task::Poll<Result<T, SqlError>>.ready {
-                                    value: ok(move val)
-                                };
-                            }
-                            return task::Poll<Result<T, SqlError>>.ready {
-                                value: err(SqlError.of(.not_found))
-                            };
+                            return self.finish_row(bx, st);
                         },
                         err(e) => {
                             self.pending_err = move e;
@@ -1687,38 +1697,98 @@ fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T,
         }
         match st.wire.driver().poll_close_cursor(cx) {
             .pending => {
-                return task::Poll<Result<T, SqlError>>.pending;
+                return task::Poll<Result<T?, SqlError>>.pending;
             },
-            .ready { value: _ } => {
-                if (st.wire.driver_ref().is_broken()) {
+            .ready { value: ok_flag } => {
+                if (!ok_flag || st.wire.driver_ref().is_broken()) {
                     st.broken = true;
                 }
+                // Preserve a decode, fetch or duplicate error over a later close failure.
                 if let se = memory::replace(&mut self.pending_err, null) {
                     return self.finish_err(bx, st, move se);
                 }
-                if (self.owns_stmt && self.stmt_id != 0) {
-                    st.wire.driver().close_stmt(self.stmt_id);
-                    self.stmt_id = 0;
+                if (st.broken) {
+                    return self.finish_err(
+                        bx,
+                        st,
+                        conn_err_broken("failed to close async query cursor")
+                    );
                 }
-                st.cursor_stmt_id = 0;
-                st.cursor_owns_stmt = false;
-                bx.release();
-                self.acquired = false;
-                self.done = true;
-                var val_opt: T? = null;
-                /// SAFETY(owner): `first_val` is an unpinned `meta::Record` result slot moved out once on completion.
-                unsafe {
-                    val_opt = memory::replace(&mut self.first_val, null);
-                }
-                if let val = move val_opt {
-                    return task::Poll<Result<T, SqlError>>.ready { value: ok(move val) };
-                }
-                return task::Poll<Result<T, SqlError>>.ready {
-                    value: err(SqlError.of(.not_found))
-                };
+                return self.finish_row(bx, st);
             },
         }
     }
+}
+
+struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation {
+    inner: QueryOptOp<T>;
+}
+
+type QueryOneOp.Output = Result<T, SqlError>;
+
+fn require_record<T: meta::Record>(result: Result<T?, SqlError>): T fails SqlError {
+    if let row = try move result {
+        return ok(row);
+    }
+    return err(SqlError.of(.not_found));
+}
+
+fn QueryOneOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<T, SqlError>> {
+    match self.inner.poll(cx) {
+        .pending => {
+            return task::Poll<Result<T, SqlError>>.pending;
+        },
+        .ready { value } => {
+            return task::Poll<Result<T, SqlError>>.ready {
+                value: require_record<T>(move value)
+            };
+        },
+    }
+}
+
+fn query_record_op<T: meta::Record + Transfer>(
+    conn: AtomicShared<AsyncConnBox>,
+    sql: String?,
+    params_res: Result<ArrayList<SqlParam>, SqlError>,
+    stmt_id: u32,
+    is_open: bool
+): QueryOptOp<T> {
+    value::require_visible_fields<T>();
+    let owns = sql != null;
+    return QueryOptOp<T> {
+        conn: move conn,
+        sql: move sql,
+        params_res: move params_res,
+        params: ArrayList<SqlParam>.new(),
+        stmt_id: stmt_id,
+        stmt_is_open: is_open,
+        owns_stmt: owns,
+        phase: QO_INIT,
+        acquired: false,
+        done: false,
+        col_map: ArrayList<usize>.new(),
+        first_val: null,
+        pending_err: null,
+    };
+}
+
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): AsyncResultOp<T?> {
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        String.from(sql),
+        ok(clone_params_owned(params)),
+        0,
+        true
+    );
+    return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with `params` and decodes the single result row as `T` asynchronously.
@@ -1727,22 +1797,29 @@ pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
-    value::require_visible_fields<T>();
-    let op = QueryOneOp<T> {
-        conn: self.conn.clone(),
-        sql: String.from(sql),
-        params_res: ok(clone_params_owned(params)),
-        params: ArrayList<SqlParam>.new(),
-        stmt_id: 0,
-        stmt_is_open: true,
-        owns_stmt: true,
-        phase: QO_INIT,
-        acquired: false,
-        done: false,
-        col_map: ArrayList<usize>.new(),
-        first_val: null,
-        pending_err: null,
-    };
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        String.from(sql),
+        ok(clone_params_owned(params)),
+        0,
+        true
+    );
+    return into_result_op(erase_op(QueryOneOp<T> { inner: move op }));
+}
+
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>
+): AsyncResultOp<T?> {
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        String.from(sql),
+        encode_args_owned(args),
+        0,
+        true
+    );
     return into_result_op(erase_op(move op));
 }
 
@@ -1752,23 +1829,14 @@ pub fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
-    value::require_visible_fields<T>();
-    let op = QueryOneOp<T> {
-        conn: self.conn.clone(),
-        sql: String.from(sql),
-        params_res: encode_args_owned(args),
-        params: ArrayList<SqlParam>.new(),
-        stmt_id: 0,
-        stmt_is_open: true,
-        owns_stmt: true,
-        phase: QO_INIT,
-        acquired: false,
-        done: false,
-        col_map: ArrayList<usize>.new(),
-        first_val: null,
-        pending_err: null,
-    };
-    return into_result_op(erase_op(move op));
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        String.from(sql),
+        encode_args_owned(args),
+        0,
+        true
+    );
+    return into_result_op(erase_op(QueryOneOp<T> { inner: move op }));
 }
 
 /// Executes `sql` with `params` and decodes the single scalar cell of the single row.
@@ -2001,23 +2069,6 @@ async fn stmt_query_typed_owned<T: meta::Record + Transfer>(
 }
 
 @task::no_share
-async fn stmt_query_one_typed_owned<T: meta::Record + Transfer>(
-    conn: AtomicShared<AsyncConnBox>,
-    stmt_id: u32,
-    is_open: bool,
-    params_res: Result<ArrayList<SqlParam>, SqlError>
-): T fails SqlError {
-    let rows = try await open_cursor_stmt_owned_params(
-        move conn,
-        stmt_id,
-        is_open,
-        false,
-        move params_res
-    );
-    return await single_typed_and_close<T>(move rows);
-}
-
-@task::no_share
 async fn stmt_scalar_opt_owned<T: SqlDecode + Transfer>(
     conn: AtomicShared<AsyncConnBox>,
     stmt_id: u32,
@@ -2143,27 +2194,48 @@ pub fn AsyncStatement.query_args<T: meta::Record + Transfer>(
     return into_result_op(erase_op(move op));
 }
 
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
+    self: &mut Self,
+    params: Slice<SqlParam>
+): AsyncResultOp<T?> {
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        null,
+        ok(clone_params_owned(params)),
+        self.stmt_id,
+        !self.closed
+    );
+    return into_result_op(erase_op(move op));
+}
+
 /// Decodes the single row produced by this prepared statement with `params` as `T`.
 pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(
     self: &mut Self,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
-    value::require_visible_fields<T>();
-    let op = QueryOneOp<T> {
-        conn: self.conn.clone(),
-        sql: null,
-        params_res: ok(clone_params_owned(params)),
-        params: ArrayList<SqlParam>.new(),
-        stmt_id: self.stmt_id,
-        stmt_is_open: !self.closed,
-        owns_stmt: false,
-        phase: QO_INIT,
-        acquired: false,
-        done: false,
-        col_map: ArrayList<usize>.new(),
-        first_val: null,
-        pending_err: null,
-    };
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        null,
+        ok(clone_params_owned(params)),
+        self.stmt_id,
+        !self.closed
+    );
+    return into_result_op(erase_op(QueryOneOp<T> { inner: move op }));
+}
+
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
+    self: &mut Self,
+    params args: Slice<&SqlEncode>
+): AsyncResultOp<T?> {
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        null,
+        encode_args_owned(args),
+        self.stmt_id,
+        !self.closed
+    );
     return into_result_op(erase_op(move op));
 }
 
@@ -2172,23 +2244,14 @@ pub fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
     self: &mut Self,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
-    value::require_visible_fields<T>();
-    let op = QueryOneOp<T> {
-        conn: self.conn.clone(),
-        sql: null,
-        params_res: encode_args_owned(args),
-        params: ArrayList<SqlParam>.new(),
-        stmt_id: self.stmt_id,
-        stmt_is_open: !self.closed,
-        owns_stmt: false,
-        phase: QO_INIT,
-        acquired: false,
-        done: false,
-        col_map: ArrayList<usize>.new(),
-        first_val: null,
-        pending_err: null,
-    };
-    return into_result_op(erase_op(move op));
+    let op = query_record_op<T>(
+        self.conn.clone(),
+        null,
+        encode_args_owned(args),
+        self.stmt_id,
+        !self.closed
+    );
+    return into_result_op(erase_op(QueryOneOp<T> { inner: move op }));
 }
 
 /// Decodes the single scalar produced by this prepared statement with `params`.
@@ -2306,7 +2369,9 @@ async fn collect_typed_and_close<T: meta::Record + Transfer>(var rows: AsyncRows
     return ok(out);
 }
 
-async fn single_typed_and_close<T: meta::Record + Transfer>(var rows: AsyncRows): T fails SqlError {
+async fn optional_typed_and_close<T: meta::Record + Transfer>(
+    var rows: AsyncRows
+): T? fails SqlError {
     let rs = rows.state.clone();
     var col_map = ArrayList<usize>.new();
     var map_err: SqlError? = null;
@@ -2355,7 +2420,7 @@ async fn single_typed_and_close<T: meta::Record + Transfer>(var rows: AsyncRows)
     }
     if (!has_first) {
         await rows_close_state(move rs);
-        return err(SqlError.of(.not_found));
+        return ok(null);
     }
     var has_extra = false;
     var step2_err: SqlError? = null;
@@ -3195,6 +3260,18 @@ async fn tx_query_typed_owned<T: meta::Record + Transfer>(
 }
 
 @task::no_share
+async fn tx_query_opt_typed_owned<T: meta::Record + Transfer>(
+    tx: AtomicShared<Mutex<AsyncTxState>>,
+    sql: String,
+    params_res: Result<ArrayList<SqlParam>, SqlError>
+): T? fails SqlError {
+    let plist = try move params_res;
+    let conn = try tx_active_conn(&tx);
+    let r = await query_opt_typed_owned<T>(move conn, move sql, ok(move plist));
+    return tx_record_err<T?>(&tx, move r);
+}
+
+@task::no_share
 async fn tx_query_one_typed_owned<T: meta::Record + Transfer>(
     tx: AtomicShared<Mutex<AsyncTxState>>,
     sql: String,
@@ -3202,8 +3279,8 @@ async fn tx_query_one_typed_owned<T: meta::Record + Transfer>(
 ): T fails SqlError {
     let plist = try move params_res;
     let conn = try tx_active_conn(&tx);
-    let r = await query_one_typed_owned<T>(move conn, move sql, ok(move plist));
-    return tx_record_err<T>(&tx, move r);
+    let r = await query_opt_typed_owned<T>(move conn, move sql, ok(move plist));
+    return tx_record_err<T>(&tx, require_record<T>(move r));
 }
 
 @task::no_share
@@ -3365,6 +3442,23 @@ pub fn AsyncTx.query_args<T: meta::Record + Transfer>(
     );
 }
 
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncTx.query_opt<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): AsyncResultOp<T?> {
+    return into_result_op(
+        erase_op(
+            tx_query_opt_typed_owned<T>(
+                self.tx.clone(),
+                String.from(sql),
+                ok(clone_params_owned(params))
+            )
+        )
+    );
+}
+
 /// Runs a parameterized query that must return exactly one record of type `T`.
 pub fn AsyncTx.query_one<T: meta::Record + Transfer>(
     self: &mut Self,
@@ -3377,6 +3471,23 @@ pub fn AsyncTx.query_one<T: meta::Record + Transfer>(
                 self.tx.clone(),
                 String.from(sql),
                 ok(clone_params_owned(params))
+            )
+        )
+    );
+}
+
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>
+): AsyncResultOp<T?> {
+    return into_result_op(
+        erase_op(
+            tx_query_opt_typed_owned<T>(
+                self.tx.clone(),
+                String.from(sql),
+                encode_args_owned(args)
             )
         )
     );
@@ -3993,6 +4104,15 @@ pub fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
     return self.conn().query_args<T>(sql, args);
 }
 
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): AsyncResultOp<T?> {
+    return self.conn().query_opt<T>(sql, params);
+}
+
 /// Runs a parameterized query that must return exactly one record of type `T`.
 pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
     self: &mut Self,
@@ -4000,6 +4120,15 @@ pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     return self.conn().query_one<T>(sql, params);
+}
+
+/// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
+pub fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>
+): AsyncResultOp<T?> {
+    return self.conn().query_opt_args<T>(sql, args);
 }
 
 /// Binds variadic arguments and requires exactly one result record of type `T`.

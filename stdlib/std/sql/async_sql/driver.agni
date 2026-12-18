@@ -278,15 +278,15 @@ fn TransportFlushOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_
 }
 
 fn make_tr_read_op(tr: &mut AsyncTransport, buf: SliceMut<u8>): TransportReadOp {
-    return TransportReadOp { tr: move tr, buf: move buf, pending: false };
+    return { tr: move tr, buf: move buf, pending: false };
 }
 
 fn make_tr_write_op(tr: &mut AsyncTransport, bytes: Slice<u8>): TransportWriteOp {
-    return TransportWriteOp { tr: move tr, bytes: bytes, pending: false };
+    return { tr: move tr, bytes: bytes, pending: false };
 }
 
 fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp {
-    return TransportFlushOp { tr: move tr, pending: false };
+    return { tr: move tr, pending: false };
 }
 
 /// Reads asynchronously into `buf` (`0` = EOF).
@@ -505,7 +505,7 @@ AsyncUnitBox impl unsafe Transfer;
 pub fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox {
     let bx = OwnedBox.make<O>(move op);
     let pf: fn(u8*, &mut task::Cx): bool = poll_boxed_unit_op<O>;
-    return AsyncUnitBox { boxed: move bx, poll_fn: pf };
+    return { boxed: move bx, poll_fn: pf };
 }
 
 /// Polls the operation once and returns whether it completed.
@@ -573,7 +573,7 @@ drop fn AsyncIoRecvOp(self: &mut AsyncIoRecvOp) {
 
 /// Takes ownership of the transport and buffer for a read.
 pub fn AsyncIoRecvOp.new(io: AsyncIoPair): AsyncIoRecvOp {
-    return AsyncIoRecvOp { io: move io, pending: false };
+    return { io: move io, pending: false };
 }
 
 /// Reads into the receive buffer and returns the pair with the read result when ready.
@@ -644,7 +644,7 @@ drop fn AsyncIoSendOp(self: &mut AsyncIoSendOp) {
 
 /// Takes ownership of the transport, buffer and bytes to send.
 pub fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSendOp {
-    return AsyncIoSendOp {
+    return {
         io: move io,
         bytes: move bytes,
         pos: 0,
@@ -747,7 +747,7 @@ drop fn TcpSslExchangeOp(self: &mut TcpSslExchangeOp) {
 
 /// Takes ownership of the stream and SSLRequest bytes for the exchange.
 pub fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSslExchangeOp {
-    return TcpSslExchangeOp {
+    return {
         tcp: move tcp,
         req: move req,
         pos: 0,
@@ -882,7 +882,7 @@ pub fn AsyncReadChunkOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll
 
 /// Borrows the transport exclusively for one asynchronous read.
 pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp {
-    return AsyncReadChunkOp { tr: move tr, pending: false };
+    return { tr: move tr, pending: false };
 }
 
 /// Reads at least one chunk from `tr` into `recv` (`0` = EOF).

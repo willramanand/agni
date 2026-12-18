@@ -617,7 +617,10 @@ pub fn WireStmt.query_as<T: meta::Record>(self: &mut Self, args: &WireArgs): Arr
 
 /// 0 rows -> `null`, 1 row -> `T`, more -> `multiple_rows`.
 /// @fails SqlError on execution, fetch, decode failure or a second row.
-pub fn WireStmt.query_one_as<T: meta::Record>(self: &mut Self, args: &WireArgs): T? fails SqlError {
+pub fn WireStmt.query_opt_as<T: meta::Record>(
+    self: &mut Self,
+    args: &WireArgs
+): T? fails SqlError {
     var rows = try self.cursor(args);
     if let v = try rows.next_as<T>() {
         if (try rows.advance()) {
@@ -626,6 +629,18 @@ pub fn WireStmt.query_one_as<T: meta::Record>(self: &mut Self, args: &WireArgs):
         return ok(move v);
     }
     return ok(null);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn WireStmt.query_one_as<T: meta::Record>(
+    self: &mut Self,
+    args: &WireArgs
+): T fails SqlError {
+    if let row = try self.query_opt_as<T>(args) {
+        return ok(row);
+    }
+    return err(SqlError.of(.not_found));
 }
 
 /// The single column of the single row (`not_found` on 0 rows, `multiple_rows` on more rows or

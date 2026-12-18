@@ -169,9 +169,23 @@ current drive or directory).
 `File.open(path)` opens for reading, `File.create(path)` creates or truncates for writing, and
 `File.open_with(path, &options)` takes an `OpenOptions` (`read`, `write`, `append`, `truncate`, `create`,
 `create_new`). A `File` is an `io::Read` and `io::Write`; the handle closes when the `File` is dropped.
-Whole-file helpers: `fs::read_file(path)` (`fs::read_file_in(path, allocator)` with an explicit allocator) reads to end of file into an `ArrayList<u8>`,
-`fs::write_file(path, bytes)`, `fs::write_atomic(path, bytes)`, `fs::write_atomic_durable(path, bytes)`,
-and `fs::remove_file(path)`.
+
+Use `fs::read_file(path)` for an owned `ArrayList<u8>` or `fs::read_file_in(path, allocator)`
+to choose its allocator. Both read until EOF and release partial data on error. A short read
+can precede more data. If the file might exceed a size limit, open a `File` and bound each
+read. A metadata size can change while the file is open. Use `fs::read_to_string(path)` for
+UTF-8 text. Invalid input produces `invalid_data`.
+
+Choose a write helper based on what readers should see after failure.
+
+| Operation | Effect |
+| --- | --- |
+| `fs::write_file(path, bytes)` | Creates or truncates in place. A failure can leave partial output. |
+| `fs::write_atomic(path, bytes)` | Replaces the destination with a complete file. A crash may still lose the change. |
+| `fs::write_atomic_durable(path, bytes)` | Also synchronizes storage. If directory synchronization fails after replacement, readers may already see the new file. |
+
+Check the destination before retrying an uncertain replacement. Use `fs::remove_file(path)`
+to delete a file.
 
 ```crux run expect-exit=0
 module io::files;
@@ -325,6 +339,49 @@ fn launch(): Child fails io::IoError {
 
 fn main() {}
 ```
+
+For simple capture, `Command.output()` starts the child with null input,
+drains standard output and standard error concurrently and returns both byte
+arrays and the exit status. Use `start()` when you need the child handle.
+
+```crux compile
+module io::collect_child;
+
+import std::io;
+import std::process::Command;
+import std::process::Output;
+
+fn capture(): Output fails io::IoError {
+    var child = try Command.new("sample")
+        .stdin(.piped)
+        .stdout(.piped)
+        .stderr(.piped)
+        .start();
+    return child.wait_with_output();
+}
+
+fn main() {}
+```
+
+`Child.wait_with_output()` closes owned piped input to signal EOF. It leaves
+inherited or null input as configured. It then drains both output pipes
+concurrently and waits. Use `wait_with_output_in(allocator)` to choose the
+allocator for both byte arrays.
+
+Both output pipes must still belong to the child handle. Taking any pipe,
+including stdin, makes collection unavailable even after dropping the taken
+stream. With only one captured output, or after collection, the operation
+also returns `invalid_input` before changing ownership or blocking.
+
+On a drain error, both output pipes close and the child handle remains
+available. Use `wait()` to reap the child when it exits. The direct
+`Command.output()` path does not return a handle on failure. Neither path
+automatically kills a child on a drain error.
+
+Ordinary `wait()` returns the cached status on repeated calls. It leaves
+stdin and the output pipes alone. If managing streams manually, close the
+input writer and drain all piped outputs before waiting. A child may
+otherwise block waiting for EOF or space in a full pipe.
 
 ## Waiting on OS objects: `std::os`
 

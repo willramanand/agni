@@ -261,23 +261,48 @@ fn sync_children<K, V>(
     }
 }
 
-/// Linear scan over a node's keys (`0..len`): returns `(found, index)`.
+/// Return the matching slot or insertion position. Check the boundaries first so
+/// ascending and descending inserts skip the interior of each node.
 fn search_node<K: ops::Eq + ops::Order, V>(lp: LeafNode<K, V>*, key: &K): (bool, usize) {
     /// SAFETY(raw-rw): `lp` is a live node with `(*lp).len <= CAPACITY` initialized keys in `0..len`.
     unsafe {
         let n = (*lp).len as usize;
-        var i: usize = 0;
-        while (i < n) {
+        if (n == 0) {
+            return (false, 0);
+        }
+        match ops::compare<K>(&*key_ptr(lp, 0), key) {
+            .greater => {
+                return (false, 0);
+            },
+            .equal => {
+                return (true, 0);
+            },
+            .less => {},
+        }
+        if (n == 1) {
+            return (false, n);
+        }
+        var hi = n - 1;
+        let last = ops::compare<K>(&*key_ptr(lp, hi), key);
+        if (last.is_lt()) {
+            return (false, n);
+        }
+        if (last.is_eq()) {
+            return (true, hi);
+        }
+        var lo: usize = 1;
+        while (lo < hi) {
+            let i = lo + (hi - lo) / 2;
             let ord = ops::compare<K>(&*key_ptr(lp, i), key);
             if (ord.is_lt()) {
-                i += 1;
+                lo = i + 1;
             } else if (ord.is_eq()) {
                 return (true, i);
             } else {
-                return (false, i);
+                hi = i;
             }
         }
-        return (false, n);
+        return (false, lo);
     }
 }
 
@@ -771,12 +796,14 @@ pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V? {
     }
 }
 
-/// Inserts `(key, value)` into the map, returning `AllocError` if allocation fails (leaving the
-/// map unchanged and dropping `key` / `value`).
-pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V) fails AllocError {
+/// Inserts a key and value, returning the displaced value, or null for a new key.
+/// On replacement the stored key is retained and the supplied key is dropped.
+/// On failure the map stays unchanged and both supplied inputs are dropped.
+/// @fails out_of_memory when the allocator cannot reserve a tree node.
+/// @fails invalid_layout when a required node exceeds the supported layout size.
+pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
     let outcome = try self.try_insert_inner(move key, move value);
-    discard move outcome;
-    return ok();
+    return ok(outcome.old);
 }
 
 /// Cursor updated in place by `rebalance_after_leaf_erase` when `retain` deletes an element.
@@ -1204,7 +1231,7 @@ pub fn OrderedMap.try_extend(self: &mut Self, other: OrderedMap<K, V>) fails All
     var d = move other;
     for (kv in d.drain()) {
         let entry = move kv;
-        try self.try_insert(move entry.0, move entry.1);
+        discard try self.try_insert(move entry.0, move entry.1);
     }
     return ok();
 }

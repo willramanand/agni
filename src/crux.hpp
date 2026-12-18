@@ -102,10 +102,15 @@ struct Diagnostic {
     // Report order on this thread (Source::fail numbers each diagnostic); merges across units
     // keep it, so the first diagnostic is the first one reported (D202).
     uint64_t sequence = 0;
-    // A machine-applicable rewrite of `span` (lint quick fixes, D-C219): the replacement text.
+    // A machine-applicable rewrite (lint quick fixes, D-C219).
     std::optional<std::string> fix = {};
     std::optional<DiagnosticFacts> facts = {};
     std::shared_ptr<const DiagnosticSubject> subject = {};
+    // Some fixes also remove punctuation outside the primary diagnostic.
+    Span fix_range = {};
+    Span edit_range(Span primary) const {
+        return fix_range.start < fix_range.end ? fix_range : primary;
+    }
 };
 struct Stop final : std::exception {
     const char* what() const noexcept override {
@@ -3530,7 +3535,8 @@ struct Program {
     ResolutionIndex* resolutions = nullptr;
     // Phase 4A: storage of non-root units' const_for/generic_edges/static_assert checks so
     // daemon root-only rechecks and `std.cxmod` hydration still validate user conformances
-    // against non-root defaults.
+    // against non-root defaults. When compiling a dependency snapshot, its entry module
+    // is also a non-root unit from the consuming project's perspective.
     std::shared_ptr<ProgramBodyChecks> non_root_body_checks;
     // Phase 4A: set when partition() mutates Program via async_instance / remeasure_async_frames
     // (which store pointers into transient Partition::instances), disqualifying WarmProgramCache.
@@ -3651,6 +3657,8 @@ void select_target(Source& source, Module& module, const BuildConfig& build,
 void select_target(Source& source, Module& module, const TargetDescription& target,
                    std::vector<Span>& inactive_spans);
 void check(Program& program, bool executable);
+// Check a standalone dependency for serialization, retaining its entry module's obligations.
+void check_package_for_snapshot(Program& program);
 // Lints of the entry package's units after a clean check (src/lint.cpp): warnings, each with
 // its location; W0920 (D-C219) carries a fix. `only` = just that unit (the editor).
 std::vector<Diagnostic> lint(const Program& program, const Source* only = nullptr);

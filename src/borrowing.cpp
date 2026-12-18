@@ -2497,6 +2497,7 @@ class BorrowChecker {
     const Expr* current_call = nullptr;
     size_t current_unit = SIZE_MAX;
     borrow_results::Body generic_results;
+    std::unordered_map<int, Type> widened_types;
     // The body's interned tables (sp2), freed with the checker: pools first, so every set below
     // refers into them.
     borrow_place::IdPool id_table{charge};
@@ -4285,10 +4286,15 @@ class BorrowChecker {
         auto prefix = obligation_prefix(path.fields);
         const Type* type = &referent;
         if (prefix.size() != path.fields.size()) {
-            type = type_at(local->type, prefix, 0);
+            // Result summaries use type addresses as identities. A flow-state local
+            // can be copied or retired at a loop join. Keep one type per binding for
+            // the whole body, including when the projection widens to its root.
+            const auto& root_type =
+                widened_types.try_emplace(path.root.symbol(), local->type).first->second;
+            type = type_at(root_type, prefix, 0);
             if (!type) {
                 prefix.clear();
-                type = &local->type;
+                type = &root_type;
             }
         }
         auto fresh = unknown(*type);

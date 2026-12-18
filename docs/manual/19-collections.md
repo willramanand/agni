@@ -553,8 +553,11 @@ fn main(): i32 {
 
 Like `ArrayList`, growth is visible: `insert` / `get_or_insert` / `reserve` stop the program when the
 allocator fails, `try_insert` / `try_reserve` return the `AllocError` and leave the map unchanged.
-`Map.insert` returns the previous value if present. A successful `Map.try_insert`
-drops any previous value.
+Both `Map` and `OrderedMap` return the displaced value from `insert` and `try_insert`.
+The result of `try_insert(k, v)` is `V? fails AllocError`. A new key returns null.
+Replacing a key keeps the stored key and transfers the old value to the caller.
+For an optional value, unwrap the outer optional first. A present outer optional
+can contain a stored null. Failed allocation drops the supplied key and value.
 Holding a `get` result or looping over the map while inserting is a borrow error (E0202).
 `Map.new()` uses a random SipHash key drawn from the operating system
 and shared by default maps in the same process. `Map<K, V>.with_seed(k0, k1)`
@@ -776,7 +779,6 @@ fn main(): i32 {
 - **Holding an element borrow or slice view across `push` / `insert` / `remove` is `E0202`**: Because growing an `ArrayList` or `Map` may reallocate and move its buffer, any live `&list[0]`, `&map.get(&k)`, `list.as_slice()`, or `for (kv in map)` borrow blocks mutating methods until the last use of the borrow.
 - **Derived `Hash` works with `impl Hash`, and must agree with `Eq`**: Structs and enums whose fields or payloads implement `Hash` can write `struct Key impl Hash, Eq { ... }` without writing `fn Key.hash` manually. If you write a custom `fn Key.eq` (for example, case-insensitive comparison), you must also write a matching `fn Key.hash` so equal keys always feed identical bytes (`hash(a) == hash(b)` whenever `a == b`).
 - **String-keyed `Map<String, V>` lookup without allocating a `String`**: Use `get_str("literal")`, `get_mut_str("literal")`, `get_or_insert_str("literal", default)` (or `try_get_or_insert_str`) to probe with a `StringView` first—`String` and `StringView` feed identical bytes to `SipHash13` (`write_str`), so an owned `String` key is allocated only on a cache miss.
-- **`Map.insert` vs `Map.try_insert` on key collision**: `insert(k, v)` returns `V?` (giving back the displaced value), whereas `try_insert(k, v)` returns `void fails AllocError` and drops any displaced value on success.
 - **Moving an owned element out of `list[i]` or `SliceMut<T>` is `E0206`**: Writing `let x = move list[0];` fails because indexing cannot leave an uninitialized hole in a slice or list. Use `list.pop()`, `list.remove(0)`, `list.swap_remove(0)`, or `memory::replace(&mut list[i], replacement)`.
 - **`for (kv in move drain_iter)` moves iterators like `drain()` and `values_mut()`**: Unlike `for (kv in map)` (which borrows `map` directly), `drain()` and `values_mut()` return an iterator value that must be moved into the loop (`move out`).
 - **`Map` vs `OrderedMap` iteration item shapes**: `for (kv in map)` yields `KeyValue` (`kv.key`, `kv.value`), whereas `OrderedMap` (`iter()`, `range()`) yields tuple pairs `(&K, &V)` (`kv.0`, `kv.1`).

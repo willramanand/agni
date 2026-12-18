@@ -1,0 +1,146 @@
+module main;
+
+import std::io;
+import std::io::BufReader;
+import std::io::IoError;
+import std::io::Read;
+import std::io::SliceReader;
+import std::memory::AllocRef;
+import std::memory::Heap;
+import std::memory::testing::Failing;
+import std::string::String;
+import std::sync::AtomicShared;
+
+// Each capacity puts the first boundary at a different byte, including inside
+// a scalar. The whole-line decoder decides how malformed subparts are grouped.
+fn all_splits(bytes: Slice<u8>): bool fails IoError {
+    var expected = String.from("prefix:");
+    let before = expected.len();
+    expected.push_utf8_lossy(bytes);
+    var cap: usize = 1;
+    while (cap <= bytes.len() + 1) {
+        var r = BufReader.with_capacity(cap, SliceReader.new(bytes));
+        var out = String.from("prefix:");
+        let n = try r.read_line(&mut out);
+        if (out != expected || n != expected.len() - before) {
+            return ok(false);
+        }
+        if (try io::read_line(&mut r, &mut out) != 0 || out != expected) {
+            return ok(false);
+        }
+        cap += 1;
+    }
+    return ok(true);
+}
+
+// One byte per successful read, interrupted once mid-scalar. A later error
+// leaves a proven malformed lead followed by a still-possible UTF-8 prefix.
+struct Drip impl Read {
+    step: usize;
+}
+
+fn Drip.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+    let data: u8[9] = [0xE2, 0, 0x82, 0xAC, 10, 65, 0xC0, 0xF0, 0x9F];
+    let step = self.step;
+    self.step += 1;
+    if (step == 1) {
+        return err(IoError { kind: .interrupted, code: 4 });
+    }
+    if (step >= data.len()) {
+        return err(IoError { kind: .timed_out, code: 123 });
+    }
+    buf[0] = data[step];
+    return ok(1);
+}
+
+fn main(): i32 fails IoError {
+    if (!try all_splits("€\n".bytes())) {
+        return ok(1);
+    }
+    if (!try all_splits("é\r\n".bytes()) || !try all_splits("🦀".bytes())) {
+        return ok(2);
+    }
+    if (!try all_splits("aé€🦀€éz\r\n".bytes()) || !try all_splits("".bytes())) {
+        return ok(3);
+    }
+    let tail: u8[3] = [0xF0, 0x9F, 0xA6];
+    if (
+        !try all_splits(tail[..1]) || !try all_splits(tail[..2]) || !try all_splits(&tail)
+    ) {
+        return ok(4);
+    }
+    let malformed: u8[14] = [
+        0xC0,
+        0x80,
+        0xED,
+        0xA0,
+        0x80,
+        0xF4,
+        0x90,
+        0xE2,
+        0x82,
+        0xC3,
+        0xA9,
+        0xE2,
+        0x82,
+        10,
+    ];
+    if (!try all_splits(&malformed)) {
+        return ok(5);
+    }
+    var r = BufReader.with_capacity(5, SliceReader.new("€\nnext".bytes()));
+    var line = String.new();
+    if (
+        try io::read_line(&mut r, &mut line) != 4 || line != "€\n" || r.buffered() != 1
+    ) {
+        return ok(6);
+    }
+    if (try r.read_line(&mut line) != 4 || line != "€\nnext") {
+        return ok(7);
+    }
+    var short = BufReader.with_capacity(8, Drip { step: 0 });
+    line.clear();
+    if (try short.read_line(&mut line) != 4 || line != "€\n") {
+        return ok(8);
+    }
+    match short.read_line(&mut line) {
+        ok(_) => {
+            return ok(9);
+        },
+        err(e) => {
+            match e.kind {
+                .timed_out => {},
+                _ => {
+                    return ok(10);
+                },
+            }
+            if (e.code != 123 || line != "€\nA�") {
+                return ok(11);
+            }
+        },
+    }
+    // A failed append must not consume the chunk that could not be appended.
+    let failing = AtomicShared.new(Failing.new(Heap {}, 0));
+    var limited = String.using(AllocRef.shared(move failing));
+    var src = SliceReader.new("hello\n".bytes());
+    match io::read_line(&mut src, &mut limited) {
+        ok(_) => {
+            return ok(12);
+        },
+        err(e) => {
+            match e.kind {
+                .out_of_memory => {},
+                _ => {
+                    return ok(13);
+                },
+            }
+            if (e.code != 0 || !limited.is_empty() || src.position() != 0) {
+                return ok(14);
+            }
+        },
+    }
+    if (try io::read_line(&mut src, &mut limited) != 6 || limited != "hello\n") {
+        return ok(15);
+    }
+    return ok(0);
+}

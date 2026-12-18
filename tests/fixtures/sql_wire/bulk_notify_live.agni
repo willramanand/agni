@@ -133,7 +133,7 @@ fn test_pg_live(url: StringView, rows_100k: Slice<BulkRow>): i32 fails sql::SqlE
         return ok(101);
     }
     let p_sample: sql::SqlParam[1] = [sql::SqlParam.of_i64(98765)];
-    let got = try conn.query_one<BulkRow>(
+    let got = try conn.query_opt<BulkRow>(
         "SELECT id, i32_col, flag, score, label FROM w2_pg_bulk WHERE id = ?",
         &p_sample
     );
@@ -333,7 +333,7 @@ fn test_mysql_live(url: StringView, rows_100k: Slice<BulkRow>): i32 fails sql::S
         return ok(201);
     }
     let p_sample: sql::SqlParam[1] = [sql::SqlParam.of_i64(54321)];
-    if let row = try conn.query_one<BulkRow>(
+    if let row = try conn.query_opt<BulkRow>(
         "SELECT id, i32_col, flag, score, label FROM w2_my_bulk WHERE id = ?",
         &p_sample
     ) {

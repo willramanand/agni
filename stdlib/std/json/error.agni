@@ -175,9 +175,9 @@ pub fn Error.description(self: &Self): StringView {
 pub enum Duplicates impl ops::Eq, Copy {
     /// Reject objects containing duplicate keys (default, RFC 7493 I-JSON).
     reject,
-    /// Keep the first entry and ignore later duplicates.
+    /// Retain the first occurrence of each decoded key at its source position.
     keep_first,
-    /// Keep the last entry and overwrite earlier duplicates.
+    /// Retain the last occurrence of each decoded key at its source position.
     keep_last,
 }
 

@@ -812,7 +812,7 @@ pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r
         }
         let val = try V.decode_json(r);
         match out.try_insert(move key, move val) {
-            ok() => {},
+            ok(_) => {},
             err(_ae) => { // fallback: error translated to domain error type
                 return err(r.error_at_token(.out_of_memory));
             },
@@ -870,7 +870,7 @@ pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.dec
         }
         let val = try V.decode_json(r);
         match out.try_insert(move key, move val) {
-            ok() => {},
+            ok(_) => {},
             err(_ae) => { // fallback: error translated to domain error type
                 return err(r.error_at_token(.out_of_memory));
             },

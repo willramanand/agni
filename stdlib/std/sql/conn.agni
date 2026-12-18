@@ -266,14 +266,7 @@ pub fn Connection.query_args<T: meta::Record>(
 }
 
 fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
-    if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_table_metadata));
-    }
-    let tbl_name = if let tbl = meta::of<T>().annotation<Table>() {
-        tbl.name
-    } else {
-        return err(SqlError.of(.missing_table_metadata));
-    };
+    let table = try Table.of<T>();
     var pk_col: StringView? = null;
     var cols = String.new();
     var first = true;
@@ -309,8 +302,7 @@ fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
     var sql = String.from("SELECT ");
     sql.push_str(cols.view());
     sql.push_str(" FROM ");
-    let qtbl = dialect.quote_ident(tbl_name);
-    sql.push_str(qtbl.view());
+    table.append_quoted(&mut sql, dialect);
     sql.push_str(" WHERE ");
     let qpk = dialect.quote_ident(pk);
     sql.push_str(qpk.view());
@@ -323,7 +315,7 @@ fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
 pub fn Connection.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError {
     let sql = try find_sql_for_pk<T>(self.dialect());
     let params: SqlParam[1] = [move pk];
-    return self.query_one<T>(sql.view(), &params);
+    return self.query_opt<T>(sql.view(), &params);
 }
 
 /// Looks up one row of `T` by an `i64` `@sql::PrimaryKey` (`null` if missing).
@@ -334,11 +326,23 @@ pub fn Connection.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails 
 
 /// Executes a query expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn Connection.query_one<T: meta::Record>(
+pub fn Connection.query_opt<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.query_opt_as<T>(&a);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Connection.query_one<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T fails SqlError {
     var st = try WireStmt.prepare(&mut self.conn, sql);
     let a = WireArgs.params { p: params };
     return st.query_one_as<T>(&a);
@@ -347,11 +351,23 @@ pub fn Connection.query_one<T: meta::Record>(
 /// Executes a query with borrowed typed arguments expecting 0 or 1 row (`null` if empty,
 /// `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn Connection.query_one_args<T: meta::Record>(
+pub fn Connection.query_opt_args<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.query_opt_as<T>(&a);
+}
+
+/// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Connection.query_one_args<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>,
+): T fails SqlError {
     var st = try WireStmt.prepare(&mut self.conn, sql);
     let a = WireArgs.args { a: args };
     return st.query_one_as<T>(&a);
@@ -465,11 +481,22 @@ pub fn Connection.query_named<T: meta::Record>(
 
 /// Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty).
 /// @fails SqlError on invalid named parameter binding, SQL error, >1 rows, or decoding failure.
-pub fn Connection.query_one_named<T: meta::Record>(
+pub fn Connection.query_opt_named<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
+    let stmt = try bind_named(sql, params);
+    return self.query_opt<T>(stmt.sql.view(), stmt.params.as_slice());
+}
+
+/// Exactly one record using named parameters. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Connection.query_one_named<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<NamedParam>,
+): T fails SqlError {
     let stmt = try bind_named(sql, params);
     return self.query_one<T>(stmt.sql.view(), stmt.params.as_slice());
 }
@@ -727,6 +754,69 @@ pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlErr
     return ok(Tx { conn: move self, active: true });
 }
 
+/// Failure of a one-shot transaction. The callback owns its error type, including
+/// any wrapped SQL cause. A failed rollback is reported alongside the first error.
+pub enum TxFailure<E> {
+    /// No callback ran.
+    begin { pub cause: SqlError },
+    /// The callback rejected the work. A missing cleanup error means rollback succeeded.
+    callback { pub cause: E, pub rollback_error: SqlError? },
+    /// The commit outcome may be unknown, even after attempting rollback. Never replay blindly.
+    commit { pub cause: SqlError, pub rollback_error: SqlError? },
+}
+
+fn rollback_error(tx: &mut Tx): SqlError? {
+    match tx.rollback() {
+        ok() => {
+            return null;
+        },
+        err(e) => {
+            return e;
+        },
+    }
+}
+
+/// Runs a fallible callback exactly once after beginning a transaction. Let this
+/// runner finish the transaction. Return domain errors directly and use a
+/// named variant wrapping SqlError to propagate database errors with try.
+/// Publish effects only after success. The runner never retries.
+/// Each failure preserves its original cause and any rollback error.
+/// @fails begin when the transaction cannot start. The callback has not run.
+/// @fails callback when the callback returns an error. The runner attempts rollback.
+/// @fails commit when commit fails. The outcome may be unknown even after rollback.
+pub fn Connection.transaction_typed<
+    R,
+    E,
+    F: FnOnce(&mut Tx): Result<R, E>
+>(self: &mut Self, f: F,): R fails TxFailure<E> {
+    var tx = match self.begin() {
+        ok(t) => move t,
+        err(e) => {
+            return err(TxFailure<E>.begin { cause: move e });
+        },
+    };
+    let value = match f(&mut tx) {
+        ok(v) => move v,
+        err(e) => {
+            let cleanup = rollback_error(&mut tx);
+            return err(
+                TxFailure<E>.callback { cause: move e, rollback_error: move cleanup }
+            );
+        },
+    };
+    match tx.commit() {
+        ok() => {
+            return ok(value);
+        },
+        err(e) => {
+            let cleanup = rollback_error(&mut tx);
+            return err(
+                TxFailure<E>.commit { cause: move e, rollback_error: move cleanup }
+            );
+        },
+    }
+}
+
 /// Runs `f(&mut tx)` inside a transaction, committing on `ok` and rolling back on `err`.
 /// Accepts closures (`FnOnce`) as well as function pointers.
 /// @fails SqlError when beginning, running `f`, or committing fails.
@@ -877,7 +967,7 @@ pub fn Tx.query_args<T: meta::Record>(
 pub fn Tx.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError {
     let sql = try find_sql_for_pk<T>(self.dialect());
     let params: SqlParam[1] = [move pk];
-    return self.query_one<T>(sql.view(), &params);
+    return self.query_opt<T>(sql.view(), &params);
 }
 
 /// Looks up one row of `T` by an `i64` `@sql::PrimaryKey` inside this transaction (`null` if missing).
@@ -888,7 +978,7 @@ pub fn Tx.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails SqlError
 
 /// Executes a query inside this transaction expecting 0 or 1 row (`null` on 0, error on >1).
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
-pub fn Tx.query_one<T: meta::Record>(
+pub fn Tx.query_opt<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<SqlParam>,
@@ -896,16 +986,42 @@ pub fn Tx.query_one<T: meta::Record>(
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
+    return (*self.conn).query_opt<T>(sql, params);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Tx.query_one<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>,
+): T fails SqlError {
+    if (!self.active) {
+        return err(SqlError.of(.transaction_closed));
+    }
     return (*self.conn).query_one<T>(sql, params);
 }
 
-/// `Connection.query_one_args` inside this transaction.
+/// `Connection.query_opt_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
-pub fn Tx.query_one_args<T: meta::Record>(
+pub fn Tx.query_opt_args<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
+    if (!self.active) {
+        return err(SqlError.of(.transaction_closed));
+    }
+    return (*self.conn).query_opt_args<T>(sql, args);
+}
+
+/// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Tx.query_one_args<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>,
+): T fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -1012,13 +1128,26 @@ pub fn Tx.query_named<T: meta::Record>(
     return (*self.conn).query_named<T>(sql, params);
 }
 
-/// `Connection.query_one_named` inside this transaction.
-/// @fails SqlError if the transaction is closed, or as `Connection.query_one_named`.
-pub fn Tx.query_one_named<T: meta::Record>(
+/// `Connection.query_opt_named` inside this transaction.
+/// @fails SqlError if the transaction is closed, or as `Connection.query_opt_named`.
+pub fn Tx.query_opt_named<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
+    if (!self.active) {
+        return err(SqlError.of(.transaction_closed));
+    }
+    return (*self.conn).query_opt_named<T>(sql, params);
+}
+
+/// Exactly one record using named parameters. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Tx.query_one_named<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<NamedParam>,
+): T fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -1150,9 +1279,9 @@ fn quote_checked_table(dialect: Dialect, table: StringView): String fails SqlErr
                 SqlError.with_detail(.invalid_argument, 0, "table must be a plain identifier")
             );
         }
-        var out = dialect.quote_ident(schema);
-        out.push_str(".");
-        out.push_str(dialect.quote_ident(name).view());
+        let target = Table { schema: schema, name: name };
+        var out = String.new();
+        target.append_quoted(&mut out, dialect);
         return ok(out);
     }
     if (!is_plain_identifier(table)) {
@@ -1206,13 +1335,9 @@ fn insert_head_for_table<T: meta::Record>(
 }
 
 fn insert_head<T: meta::Record>(dialect: Dialect, skip_auto_inc: bool): InsertHead fails SqlError {
-    var tbl: StringView = "";
-    if let ta = meta::of<T>().annotation<Table>() {
-        tbl = ta.name;
-    } else {
-        return err(SqlError.of(.missing_table_metadata));
-    }
-    let qt = dialect.quote_ident(tbl);
+    let table = try Table.of<T>();
+    var qt = String.new();
+    table.append_quoted(&mut qt, dialect);
     return insert_head_for_table<T>(dialect, qt.view(), skip_auto_inc, false);
 }
 
@@ -1573,7 +1698,7 @@ pub fn Tx.bulk_insert_auto<T: meta::Record>(
 }
 
 /// Reusable compiled SQL statement borrowing its `Connection`, `Tx`, or `Savepoint`.
-/// Prepare once and call `.exec`, `.query`, `.query_one`, `.scalar`, `.scalar_opt`, or `.cursor`
+/// Prepare once and call `.exec`, `.query`, `.query_opt`, `.query_one`, `.scalar`, `.scalar_opt`, or `.cursor`
 /// repeatedly with different bound parameter slices.
 pub ref struct Statement {
     stmt: WireStmt;
@@ -1646,7 +1771,20 @@ pub fn Statement.query<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>
 
 /// Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError on execution, >1 rows, or row-mapping error.
-pub fn Statement.query_one<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError {
+pub fn Statement.query_opt<T: meta::Record>(
+    self: &mut Self,
+    params: Slice<SqlParam>
+): T? fails SqlError {
+    let a = WireArgs.params { p: params };
+    return self.stmt.query_opt_as<T>(&a);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Statement.query_one<T: meta::Record>(
+    self: &mut Self,
+    params: Slice<SqlParam>
+): T fails SqlError {
     let a = WireArgs.params { p: params };
     return self.stmt.query_one_as<T>(&a);
 }
@@ -1973,7 +2111,7 @@ pub fn Savepoint.query_args<T: meta::Record>(
 
 /// Executes a query inside this savepoint expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
-pub fn Savepoint.query_one<T: meta::Record>(
+pub fn Savepoint.query_opt<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params: Slice<SqlParam>
@@ -1981,16 +2119,42 @@ pub fn Savepoint.query_one<T: meta::Record>(
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
+    return (*self.conn).query_opt<T>(sql, params);
+}
+
+/// Exactly one record. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Savepoint.query_one<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): T fails SqlError {
+    if (!self.active) {
+        return err(SqlError.of(.transaction_closed));
+    }
     return (*self.conn).query_one<T>(sql, params);
 }
 
-/// `Connection.query_one_args` inside this savepoint.
+/// `Connection.query_opt_args` inside this savepoint.
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
-pub fn Savepoint.query_one_args<T: meta::Record>(
+pub fn Savepoint.query_opt_args<T: meta::Record>(
     self: &mut Self,
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T? fails SqlError {
+    if (!self.active) {
+        return err(SqlError.of(.transaction_closed));
+    }
+    return (*self.conn).query_opt_args<T>(sql, args);
+}
+
+/// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
+/// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
+pub fn Savepoint.query_one_args<T: meta::Record>(
+    self: &mut Self,
+    sql: StringView,
+    params args: Slice<&SqlEncode>
+): T fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }

@@ -1,0 +1,31 @@
+module main;
+
+import std::time::Duration;
+
+const MAX: u64 = 18446744073709551615;
+
+fn main(): i32 {
+    let one = Duration.from_nanos(1);
+    let millis = Duration.from_millis(MAX);
+    assert((millis - Duration.from_millis(1)).as_millis() == MAX - 1);
+    assert(millis.as_millis() == MAX && millis.subsec_millis() == 615);
+    assert((millis + Duration.from_nanos(999999)).as_millis() == MAX);
+    assert((millis + Duration.from_millis(1)).as_millis() == MAX);
+    assert(Duration.from_secs(MAX / 1000 + 1).as_millis() == MAX);
+    let micros = Duration.from_micros(MAX);
+    assert((micros - Duration.from_micros(1)).as_micros() == MAX - 1);
+    assert(micros.as_micros() == MAX && micros.subsec_micros() == 551615);
+    assert((micros + Duration.from_nanos(999)).as_micros() == MAX);
+    assert((micros + Duration.from_micros(1)).as_micros() == MAX);
+    assert(Duration.from_secs(MAX / 1000000 + 1).as_micros() == MAX);
+    let nanos = Duration.from_nanos(MAX);
+    assert(((nanos - one).as_nanos() ?? 0) == MAX - 1);
+    assert((nanos.as_nanos() ?? 0) == MAX && nanos.subsec_nanos() == 709551615);
+    assert((nanos + one).as_nanos() == null);
+    assert(Duration.from_secs(MAX / 1000000000 + 1).as_nanos() == null);
+    assert(Duration.from_secs(MAX).as_secs() == MAX);
+    let short = Duration.from_millis(25) + Duration.from_nanos(999);
+    assert(short.as_millis() == 25 && short.as_micros() == 25000);
+    assert((short.as_nanos() ?? 0) == 25000999);
+    return 0;
+}

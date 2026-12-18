@@ -481,6 +481,50 @@ fn test_queries_statements_cursors(
         err(e) => ck.check(false, tag, e.detail.view()),
     }
 
+    let missing: i64 = 99;
+    match wait_op(rx, conn.query_opt_args<AsyncItem>(one_sql, &missing)) {
+        ok(v) => ck.check(v == null, tag, "query_opt_args empty"),
+        err(e) => ck.check(false, tag, e.detail.view()),
+    }
+    let second: sql::SqlParam[1] = [sql::SqlParam.of_i64(id2)];
+    match wait_op(rx, conn.query_opt<AsyncItem>(one_sql, second[..])) {
+        ok(v) => {
+            if let item = move v {
+                ck.check(item.id == 2, tag, "query_opt row");
+            } else {
+                ck.check(false, tag, "query_opt lost row");
+            }
+        },
+        err(e) => ck.check(false, tag, e.detail.view()),
+    }
+    match wait_op(rx, conn.query_opt_args<AsyncItem>(sel_sql, &id1)) {
+        ok(_) => ck.check(false, tag, "query_opt duplicate accepted"),
+        err(e) => ck.check(e.kind == .multiple_rows, tag, "query_opt duplicate"),
+    }
+    match wait_op(rx, conn.prepare(sel_sql)) {
+        ok(prepared) => {
+            var stmt = move prepared;
+            match wait_op(rx, stmt.query_opt_args<AsyncItem>(&missing)) {
+                ok(v) => ck.check(v == null, tag, "prepared optional empty"),
+                err(e) => ck.check(false, tag, e.detail.view()),
+            }
+            match wait_op(rx, stmt.query_one_args<AsyncItem>(&missing)) {
+                ok(_) => ck.check(false, tag, "prepared required missing"),
+                err(e) => ck.check(e.kind == .not_found, tag, "prepared required empty"),
+            }
+            match wait_op(rx, stmt.query_opt<AsyncItem>(second[..])) {
+                ok(_) => ck.check(false, tag, "prepared duplicate accepted"),
+                err(e) => ck.check(e.kind == .multiple_rows, tag, "prepared duplicate"),
+            }
+            match wait_op(rx, stmt.query_one_args<AsyncItem>(&id3)) {
+                ok(item) => ck.check(item.id == 3, tag, "prepared reuse"),
+                err(e) => ck.check(false, tag, e.detail.view()),
+            }
+            stmt.close();
+        },
+        err(e) => ck.check(false, tag, e.detail.view()),
+    }
+
     match wait_op(rx, conn.scalar_args<String>(scalar_sql, &id3)) {
         ok(s) => ck.check(s.view() == "gamma", tag, "scalar_args"),
         err(e) => ck.check(false, tag, e.detail.view()),
@@ -867,9 +911,18 @@ fn test_transactions(
         },
     }
 
+    let empty_sql = "SELECT 1 AS id, 'x' AS label, TRUE AS active WHERE 1 = 0";
+    match wait_op(rx, lease.query_opt_args<AsyncItem>(empty_sql)) {
+        ok(v) => ck.check(v == null, tag, "pool optional empty"),
+        err(e) => ck.check(false, tag, e.detail.view()),
+    }
     match wait_op(rx, lease.begin()) {
         ok(tx_val) => {
             var tx = move tx_val;
+            match wait_op(rx, tx.query_opt_args<AsyncItem>(empty_sql)) {
+                ok(v) => ck.check(v == null, tag, "tx optional empty"),
+                err(e) => ck.check(false, tag, e.detail.view()),
+            }
             match wait_op(rx, tx.exec_args(ins1_sql.view())) {
                 ok(n) => ck.check(n == 1, tag, "tx insert 1"),
                 err(e) => ck.check(false, tag, e.detail.view()),

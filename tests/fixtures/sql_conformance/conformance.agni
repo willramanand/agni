@@ -1925,7 +1925,7 @@ fn case_cursor_and_typed(ctx: &Ctx): i32 fails sql::SqlError {
     if (some.len() != 3 || some[2].name.view() != "n3") {
         return ok(3);
     }
-    let one = try c.query_one<Pair>("SELECT id, name FROM crux_conf_cur WHERE id = 7", &empty);
+    let one = try c.query_opt<Pair>("SELECT id, name FROM crux_conf_cur WHERE id = 7", &empty);
     if let p = &one {
         if (p.name.view() != "n7") {
             return ok(4);
@@ -1933,7 +1933,7 @@ fn case_cursor_and_typed(ctx: &Ctx): i32 fails sql::SqlError {
     } else {
         return ok(5);
     }
-    if let e = err_of(c.query_one<Pair>("SELECT id, name FROM crux_conf_cur", &empty)) {
+    if let e = err_of(c.query_opt<Pair>("SELECT id, name FROM crux_conf_cur", &empty)) {
         if (e.kind != .multiple_rows) {
             return ok(6);
         }

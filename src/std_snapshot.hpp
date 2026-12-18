@@ -320,16 +320,34 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
 
 // L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
 inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};
-inline constexpr uint32_t pkg_snapshot_version = 8;
+// v10 binds checked package types to their standard library inputs, including
+// source offsets that occur in generic type identities.
+// v11 includes package-local re-export files bypassed by the loader.
+inline constexpr uint32_t pkg_snapshot_version = 11;
 inline constexpr size_t pkg_snapshot_max_deps = 4096;
+
+struct PackageSourceInput {
+    std::string rel_path;
+    Digest source_blake3{};
+    FileStatMeta stat{};
+    int64_t stored_at_ns = 0;
+};
 
 // NOLINTNEXTLINE(bugprone-exception-escape): map move allocates on MSVC
 struct PackageSnapshot {
     std::string package_id;
     SplitSurfaceHash package_surface{};
     std::vector<PackageSnapshotDep> upstream_deps;
+    std::vector<PackageSourceInput> std_inputs;
+    std::vector<PackageSourceInput> facade_inputs;
     StdSnapshot bundle;
 };
+
+// Share successful checks across packages in a single build. Each package
+// must still match its own recorded digest for the shared input.
+bool package_inputs_fresh(const PackageSnapshot& snapshot, const std::filesystem::path& root,
+                          const std::filesystem::path& package_root, int64_t now_ns,
+                          std::unordered_map<std::string, Digest>& verified);
 
 Digest package_snapshot_context_digest(std::string_view summary_context,
                                        std::string_view package_id,
@@ -368,7 +386,7 @@ bool hydrate_package_snapshot_units(
 
 SplitSurfaceHash compute_package_split_surface(const Program& program, std::string_view package_id);
 bool package_has_replace_bit(const Program& program, std::string_view package_id);
-std::vector<PackageSnapshotDep> compute_package_snapshot_deps(
+std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
     const Program& program, std::string_view package_id,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states,
     const std::unordered_map<std::string, Digest>& upstream_surface_keys);

@@ -513,6 +513,73 @@ pub fn main(): i32 {
                 parsed->upstream_deps == deps,
             "PackageSnapshot metadata round-trip mismatch");
 
+    for (const auto& index : parsed->bundle.units) {
+        for (const auto& unit : fresh.units) {
+            if (unit->module.name == index.module_name) {
+                require(index.runtime_path == unit->runtime_path, "snapshot lost runtime path");
+            }
+        }
+    }
+    {
+        Program graph;
+        graph.units.push_back(std::make_unique<Unit>());
+        graph.units.push_back(std::make_unique<Unit>());
+        graph.units[0]->package_id = pkg_id;
+        graph.units[1]->package_id = "upstream_dep";
+        graph.units[0]->imports["dep"] = 1;
+        require(!compute_package_snapshot_deps(graph, pkg_id, {}, {}),
+                "an untracked import must prevent snapshot publication");
+        const auto edges = compute_package_snapshot_deps(
+            graph, pkg_id, {{"upstream_dep", {up_base, false}}}, {{"upstream_dep", up_key}});
+        require(edges && edges->size() == 1 && edges->front().package_id == "upstream_dep",
+                "expected the tracked upstream surface");
+    }
+
+    // A package can retain generic identities containing byte offsets in std.
+    // Exercise a source-only edit in a private mirror, including a same-size
+    // edit and a second package still expecting the old version of this file.
+    require(!parsed->std_inputs.empty(), "missing std dependencies of package snapshot");
+    {
+        const fs::path mirror = work / "std-mirror";
+        PackageSnapshot original;
+        for (const auto& unit : fresh.units) {
+            if (!unit->shipped_std || !unit->source || unit->source->text.empty()) {
+                continue;
+            }
+            const auto path = fs::path(unit->source->path).generic_string();
+            const auto found = std::find_if(parsed->std_inputs.begin(), parsed->std_inputs.end(),
+                                            [&](const auto& f) { return path.ends_with("/" + f.rel_path); });
+            require(found != parsed->std_inputs.end(), "std input not recorded: " + path);
+            if (!original.std_inputs.empty()) {
+                continue;
+            }
+            original.std_inputs.push_back(*found);
+            const fs::path input = mirror / found->rel_path;
+            fs::create_directories(input.parent_path());
+            write_text(input, unit->source->text);
+            const auto now = std_snapshot_now_ns();
+            std::unordered_map<std::string, Digest> checked;
+            require(package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+                    "identical mirrored std source rejected");
+            require(checked.size() == 1, "std input verification not memoized");
+            PackageSnapshot other;
+            other.std_inputs = original.std_inputs;
+            other.std_inputs.front().source_blake3[0] ^= 1;
+            require(!package_inputs_fresh(other, mirror, pkg_canon, now, checked),
+                    "conflicting recorded digest accepted on a shared std input");
+            auto changed = std::string(unit->source->text);
+            changed.front() = changed.front() == ' ' ? '/' : ' ';
+            write_text(input, changed);
+            checked.clear();
+            require(!package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+                    "package accepted after same-length std edit");
+            write_text(input, "// shifted type identity\n" + changed);
+            require(!package_inputs_fresh(original, mirror, pkg_canon, now, checked),
+                    "package accepted after std source offsets changed");
+        }
+        require(!original.std_inputs.empty(), "expected a nonempty std source");
+    }
+
     auto make_base_std_prog = [&]() {
         Program p;
         for (const auto& u : fresh.units) {

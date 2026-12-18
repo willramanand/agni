@@ -5,10 +5,8 @@
 /// `insert` / `reserve`) from `try_* fails AllocError` twins.
 module std::collection;
 
-pub import std::collection::binary_heap::BinaryHeap;
-pub import std::collection::binary_heap::BinaryHeapDrain;
-pub import std::collection::bit_set::BitSet;
-pub import std::collection::bit_set::BitSetIter;
+pub import std::collection::binary_heap::{BinaryHeap, BinaryHeapDrain};
+pub import std::collection::bit_set::{BitSet, BitSetIter};
 pub import std::collection::deque::Deque;
 pub import std::collection::deque::DequeSlices;
 pub import std::collection::deque::DequeSlicesMut;

@@ -1140,7 +1140,8 @@ if(BUILD_TESTING)
   set_tests_properties(syntax-fixtures PROPERTIES LABELS fast)
   # AX (D-C250): docs/std-index.md (every `pub` std item) in sync with stdlib/.
   add_test(NAME std-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_std_index.py" --check)
-  set_tests_properties(std-index PROPERTIES LABELS fast)
+  add_test(NAME std-index-imports COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_std_index.py")
+  set_tests_properties(std-index std-index-imports PROPERTIES LABELS fast)
   # H1 debug-info unit checks: remap_path (D294).
   add_executable(crux-debug-unit-tests tests/debug_unit.cpp)
   target_link_libraries(crux-debug-unit-tests PRIVATE crux_frontend)

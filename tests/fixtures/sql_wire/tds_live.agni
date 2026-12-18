@@ -129,6 +129,11 @@ fn extract_sha256_64hex(detail: StringView): String? {
     return null;
 }
 
+enum EditError {
+    stale { version: i64 },
+    database wraps SqlError,
+}
+
 fn run_checks(t: &mut T) fails SqlError {
     let port_s = env_or("CRUX_TDS_PORT", "51433");
     let ca_path = env_or("CRUX_TDS_CA", "");
@@ -221,6 +226,56 @@ fn run_checks(t: &mut T) fails SqlError {
         t.ok(v1 == 10, "snapshot read");
         try tx.commit();
     }
+    // A domain rejection must roll back a real write and keep the connection reusable.
+    match conn.transaction_typed(
+        fn(tx: &mut sql::Tx): Result<i64, EditError> {
+            try tx.exec_args("UPDATE dbo.crux_tds_snap_t SET v = 20 WHERE id = 1");
+            return err(EditError.stale { version: 10 });
+        }
+    ) {
+        ok(_) => {
+            t.ok(false, "typed rejection committed");
+        },
+        err(e) => {
+            match move e {
+                .callback { cause, rollback_error } => {
+                    t.ok(rollback_error == null, "typed rejection rollback");
+                    match move cause {
+                        .stale { version } => {
+                            t.ok(version == 10, "typed rejection preserved");
+                        },
+                        .database { cause: sql_error } => {
+                            return err(sql_error);
+                        },
+                    }
+                },
+                _ => {
+                    t.ok(false, "typed rejection phase");
+                },
+            }
+        },
+    }
+    t.ok(
+        try conn.scalar_args<i64>("SELECT v FROM dbo.crux_tds_snap_t WHERE id = 1") == 10,
+        "typed rollback restored value"
+    );
+    match conn.transaction_typed(
+        fn(tx: &mut sql::Tx): Result<i64, EditError> {
+            try tx.exec_args("UPDATE dbo.crux_tds_snap_t SET v = 30 WHERE id = 1");
+            return ok(30);
+        }
+    ) {
+        ok(v) => {
+            t.ok(v == 30, "typed commit result");
+        },
+        err(_) => {
+            t.ok(false, "typed commit failed");
+        },
+    }
+    t.ok(
+        try conn.scalar_args<i64>("SELECT v FROM dbo.crux_tds_snap_t WHERE id = 1") == 30,
+        "typed commit persisted"
+    );
     discard try conn.exec("USE tempdb", &empty);
     discard try conn.exec(
         "ALTER DATABASE crux_tds_snap_db SET SINGLE_USER WITH ROLLBACK IMMEDIATE",

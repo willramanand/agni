@@ -1,0 +1,74 @@
+module main;
+
+import std::ops;
+
+fn Holder.pick<U: Copy>(self: &Self, other: &U): U {
+    let select: fn(&T, &U): U = fn(value, next: &U): U {
+        return *next;
+    };
+    return select(&self.value, other);
+}
+
+struct Holder<T> {
+    value: T;
+}
+
+struct Pair<T> {
+    value: T;
+}
+
+Pair<T: ops::Eq> impl ops::Eq;
+
+fn Pair<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+    let compare: fn(&T, &T): bool = fn(a: &T, b: &T): bool {
+        let nested: fn(&T, &T): bool = fn(x: &T, y: &T): bool {
+            return x.eq(y);
+        };
+        return nested(a, b);
+    };
+    return compare(&self.value, &other.value);
+}
+
+fn same<U: ops::Eq>(left: &U, right: &U): bool {
+    return left.eq(right);
+}
+
+struct Batch<linear T, const N: usize> {
+    item: T;
+}
+
+fn Batch.size(self: &Self): usize {
+    let size: fn(&T): usize = fn(item: &T): usize {
+        return N;
+    };
+    return size(&self.item);
+}
+
+fn Batch.finish(self: Self): T {
+    return move self.item;
+}
+
+linear struct Token {
+    id: i32;
+}
+
+fn Token.finish(self: Self) {
+    consume self;
+}
+
+fn main(): i32 {
+    let n: i32 = 42;
+    let flag = true;
+    let h = Holder<bool> { value: false };
+    let other = Holder<i32> { value: 7 };
+    assert(other.pick(&flag));
+    let a = Pair<i32> { value: 1 };
+    let b = Pair<i32> { value: 2 };
+    assert(same(&a, &a));
+    assert(!same(&a, &b));
+    let batch = Batch<Token, 3> { item: Token { id: 1 } };
+    assert(batch.size() == 3);
+    let item = (move batch).finish();
+    (move item).finish();
+    return h.pick(&n);
+}

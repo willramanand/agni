@@ -131,8 +131,11 @@ fn main(): i32 {
 ### Unused imports
 
 `cruxc check --lint` and the editor warn `W0922` on an `import` whose name the module never uses; the
-editor's quick fix deletes a flat one (for one name of a group, delete that name). Builds never run the
-lint, so it costs nothing there.
+quick fix removes a flat import or an unused name and its separator in a group. For example,
+`import std::string::{String, StringView};` becomes `import std::string::{StringView};` when
+only `StringView` is named. The warning still points to `String`. Adjacent fixes preserve a named
+member, including its alias. If a comment, nested group boundary or lack of a named member
+prevents a safe edit, remove the unused name by hand. Builds never run this lint.
 
 - A `pub import` is a re-export, never unused.
 - An import counts as used when its name appears anywhere after the imports, including comments, doc links

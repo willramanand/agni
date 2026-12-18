@@ -2,7 +2,111 @@
 
 > Status — proposed. Reviewed at `47315adec`.
 
+The implementation uses Agni `bada95fbd` and packages `6310b2a9` as its starting point. See [verification and performance](agni-api-implementation.md#verification-and-performance-follow-up) for measured outcomes, limitations and rollback order. See the [implementation record](agni-api-implementation.md) for the fifteen language and library decisions, compiler regressions and CLI experiments.
+
+The decision tables retain the original evaluation at `47315adec`. The sequence below governs this pass.
+
 This plan follows the [API and CLI review](agni-api-cleanup-review.md). It is independent of [RC stabilization](agni-simplification-roadmap.md). No syntax, command, API, migration or removal in this plan is approved for release. Freeze decisions that affect consumer source before 1.0. Implementation can move later where a compatible path exists.
+
+## Implementation sequence
+
+The implementation starts at Agni `bada95fbd` and packages `6310b2a9`. The [stabilization assessment](agni-simplification-review.md) keeps the pending release checks visible. This phase covers the language, compiler, standard library and first-party packages. ProjectThoth is deferred by request. T0–T3 remain recorded for later. Use package fixtures for shared behavior and keep application-specific acceptance open.
+
+Use a single implementation per contract. For a justified source break, migrate callers and locks together. Do not add forwarding aliases. Reject an invalid Veyl batch in full and identify the first offending edit. A valid unchanged batch succeeds without publication. Existing command routing and grammar remain the baseline. Evaluate syntax experiments independently under the complexity gate. Keep the explicit receiver mode and ownership rules. Implement current-language corrections without waiting for grammar changes.
+
+Each row below extends the existing API decisions. Verification rows need a regression or a current counterexample. Review rows need a measured choice and a reason to reopen any deferral. Test the original implementation first. Retain the failing case, public examples and cleanup checks. For each group compare matched build and runtime work, review reverse dependencies and record the documented migration. Roll back the dependent callers and lockfiles before reverting the owning contract. A blocked platform or missing timing comparison stays open.
+
+### Phase 0 · Record the starting state
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| B0 | All · Post-cleanup baseline and crosswalk | Verify · API-00, API-06 | Pin actual clean and dirty inputs, binaries, LLVM, targets, contracts, generated artifacts, locks and retained failures. Capture before tests and measurements. |
+| T0 | Thoth · Compatibility-only integration baseline | Verify · API-00, API-06 | Deferred by request. On resumption, original Thoth pins first, then separate compatibility patch and selected dependency proof. Save contract, generated client, tests and timings before redesign. |
+
+### Phase 1 · Correct observable behavior
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| S1 | Standard library · Buffered reads can corrupt a valid UTF-8 line | Verify · API-03 | Split every UTF-8 width across short reads. Preserve prefixes, appended byte counts, CRLF, incomplete EOF and partial-error semantics. |
+| W1 | Weft · Optional repeated fields lose later values | Verify · API-06 | Absent, empty, ordered and duplicate lists, invalid second value, query, record and supported headers. Keep scalar path separate. |
+| W2 | Weft · An optional dependency can hide a failed factory | Verify · API-06, API-07 | Both optional DI entry points. Only unregistered means absent. Propagate scope, factory and transitive failures exactly once. |
+| C1 | Cord · Boolean validity depends on the source | Verify · API-05 boundary | Parse the winning boolean once across all input sources, declarations, negation and precedence. |
+| A1 | Validate · A misplaced rule can silently do nothing | Verify · API-06 | Specialization negatives for incompatible and inverted rules, including optional fields. Check generated branches. |
+| A5 | Validate + Weft · Fixing one field can reveal an unrelated error on the next request | Verify · API-06, API-18 | After A1, share Validate predicates first. Compare complete and partial requests, unseen fields and exactly-once diagnostics and drops. |
+| Q1 | Warp · Declaration order can change which column a filter targets | Verify · API-04 adjacent | Reverse declaration order. Reject field/column ambiguity before select, update or delete SQL. Preserve valid aliases. |
+| R1 | Rhift · A frame can start without a truthful way to finish | Verify · API-06 | Distinguish unsubmitted work from real receipts. Cover allocation, flush, execution, submit and retirement faults, safe next begin or teardown. |
+| R2 | Rhift · A rejected upload can increase pending bytes | Verify · API-06 | Fail each allocation with empty and populated batches. Preserve staged bytes, operations, offsets and padded data. |
+| V1 | Veyl · A rolled-back transaction can leave the new list length | Verify · API-06 | Roll back slots and computed lengths after propagation failure. Check UI side effects and retry. |
+| V2 | Veyl · A linear batch can be consumed by the wrong component | Verify · API-06 | Reject foreign and stale batches before writes. Test successful and failed reload, linear consumption and identity. |
+| V3 | Veyl · Shrinking a grid can produce an inverted window and revive selection | Verify · API-06 | Grid shrink, regrowth and empty data. Keep range, focus, anchor and selection coherent. |
+| V8 | Veyl C ABI · Poison the complete batch on the first bad write | Verify · API-06 | V1/V2 across all C batch participants. Preserve first failure, no partial publication even on late propagation failure. |
+| T1 | Thoth · Consumer failure fixtures | Verify · API-06, API-18 | Deferred by request. Resume after T0. Both webhook statuses, merge encoding, Work JSON, report name and role cardinality, failed publication. Keep app fixes separate. |
+
+### Phase 2 · Align SQL and Warp
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| Q4 | Warp + std SQL · query_one changes its zero-row contract between layers | Review · API-04, API-06 | With Q1 covered, migrate optional synchronous receivers to query_opt. query_one requires a row, both reject duplicates. Preserve find, async, NULL, cancellation and reuse. |
+| Q2 | Warp · Nullable equality can look like a null test | Verify · API-04 adjacent | After Q1, reject null equality and inequality with explicit null-predicate guidance. Preserve placeholders and block unsafe mutations. |
+| Q3 | Warp + std SQL · Table metadata has no separate schema component | Review · API-04 adjacent | Separate schema and table metadata from Q4. Quote components independently across four dialects. Preserve literal dots and bulk grammar. |
+| Q5 | Warp · Pagination disappears at count and exists | Review · API-04 adjacent | Trial count_matches and has_matches on paginated builders. Keep filter totals, ordering and one-query behavior. |
+| Q6 | Warp · Consuming a builder still deep-copies its parameters | Review · API-04, API-07 | After SQL rendering is stable, consume owned parameters, borrow for inspection. Verify identical SQL, order and copy cost. |
+| FP01 | std SQL, Warp · Typed domain errors in transactions | Review · API-04, API-18 | Use a local product transaction fixture before an account fixture. Preserve typed rollback, causal SQL phases, retries, unknown commit and once-only post-commit effects. |
+| FP08 | Warp · Batch queries and row mapping | Review · API-04 | After Q4, separate scalar mapping and team batching trials. Check 0/1/50 teams, order, access outcomes and transaction consistency. |
+
+### Phase 3 · Align Weft, Validate, serialization and Cord
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| A2 | Validate · Blank and trimmed-empty disagree on Unicode | Verify · API-07 | After A5 sharing, unify Unicode blankness and trimming without altering text or allocating. |
+| A3 | Validate + Weft · OneOf describes two different sets of allowed values | Verify · API-06 | Compare exact OneOf runtime and generated membership, including spaces, duplicates, empty segments and an empty rule. |
+| A4 | Validate + Weft · Trimmed length overwrites bounds on the original string | Verify · API-06 | After A2, separate raw and trimmed bounds. A schema must accept all inputs valid under both rules. |
+| W3 | Weft · Media parameters can affect ranking without being matched | Verify · API-06 | Match media parameters before specificity. Reject unsupported distinctions. Verify encoder and Content-Type together. |
+| W4 | Weft · A test client default can mislabel a typed request | Verify · API-06 | Request header outranks body helper, which outranks defaults. Cover both call orders and multipart boundaries. |
+| FP02 | Weft · One HTTP mapping per domain error | Review · API-18, API-06 | After FP01, try registered domain handlers first. Preserve typed failures, fields, headers and fallback status. |
+| FP03 | Weft · Shared actor, context and dependency setup | Review · API-06, API-07 | W1/W2 first. Reuse actor and dependency setup with explicit unavailable behavior, unchanged borrowing and access outcomes. |
+| FP04 | Weft · Typed HTTP contracts and capabilities | Review · API-06 | W3/W4 and FP02/03. Compare dispatch, schemas, client types, headers, ETags, statuses and explicit raw exceptions. |
+| FP05 | std serialization, Seam · Naming policy and separate Option D trial | Review · API-06 | Separate naming and Option D. Check actual names and collisions. Preserve visibility, directionality, codec priority, generic support and unused-code exclusion. |
+| FP06 | std JSON · Checked typed and dynamic JSON composition | Review · API-03, API-18 | After S2, use checked writers for typed and dynamic JSON. Distinguish missing, null, large integers, invalid fragments and failed writes. |
+| FP07 | Validate, Weft · Field-only rules and real record hooks | Review · API-06 | A1–A5. Remove only empty hooks. Keep record validation reachable exactly once with field diagnostics and correct length units. |
+| S2 | Standard library · JSON lookup and reserialization can disagree about duplicate keys | Verify · API-07 | Before FP06, keep duplicate rejection by default. Align lookup, count, iteration and writing under both keep policies without quadratic scans. |
+| C2 | Cord · Occurrences count defaults as if they were typed | Verify · API-05 boundary | C1 first. Count explicit mentions separately from resolved presence, including globals and clusters. |
+| C3 | Cord · A missing repeated argument can overwrite a field default | Verify · API-05 boundary | Preserve omitted native list defaults and distinguish explicit empty from absence. Check ownership across parses. |
+| C4 | Cord · Two different arguments can own one command-line spelling | Verify · API-05 boundary | Reject spelling collisions across inherited and generated names. Share parser, completion and help traversal. |
+| C5 | Cord · Reading a match builds an owned string for a borrowed key | Review · API-05, API-07 | After C1–C4, compare borrowed get_str probes, allocations, generated size and diagnostics. |
+| FP12 | Cord, Seam · CLI and settings consistency | Review · API-05, API-06 | C1–C5 and FP05. Prove one real CLI and versioned nested Seam settings with defaults, aliases, help and format diagnostics. |
+
+### Phase 4 · Complete Veyl and Rhift
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| V4 | Veyl · Virtual scrolling searches a list it just built | Review · API-06 | V3 first. Interval plus one pin. Preserve old tree on fetch failure and verify row pulls, identity and accessibility. |
+| V5 | Veyl · Invalid list updates become successful appends | Verify · API-06 | V1/V2/V8 first. Reject invalid indices, missing and duplicate keys without append or dirty state. |
+| V6 | Veyl · A one-row patch pays for unrelated state | Review · API-06, API-07 | Strict rollback and V5 before reducing copies. Compare unchanged and single-row patches. Reject views spanning mutation or reload. |
+| V7 | Veyl · Disposed task scopes keep contributing to throttle searches | Review · API-06 | Distinguish reusable cancellation from final disposal. Check retained stamps, stale IDs and delayed completions. |
+| R3 | Rhift · A cleanup failure can obscure work that already succeeded | Review · API-06 | R1 first. Prove reachability before changing result types. Force cleanup after submit or resize, never replay submitted work. |
+| R4 | Rhift · A whole-texture upload repeats facts and hides the state choice | Review · API-06 | R1/R2 and R3 disposition first. Restrict geometry inference to supported tightly packed 2D uploads. Keep explicit transitions, regions and advanced subresources. |
+
+### Phase 5 · Check standard library and package conventions
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| S3 | Standard library · A spawned child has no obvious finish-and-collect operation | Review · API-03, API-07 | Check pipe ownership before blocking. Close owned input, concurrently drain both outputs, then wait. Cover EOF and large streams on Windows and POSIX. |
+| S4 | Standard library · Choosing fallible insertion discards the old value | Review · API-07 | Reproduce generic return limitation first. Both maps need owned displaced values, absent versus stored null, allocation failure and drop checks. No workaround type. |
+| S5 | Standard library · Changing a duration unit changes the overflow policy | Review · API-07 | Keep duration signatures pending evidence. Verify exact limits, saturation, optional overflow and real timeout sentinel consumers. |
+| FP09 | Collections · Ownership of row-to-response conversions | Review · API-07 | After FP08, measure owned row transfer versus copying in a real response, drops, bytes and emitted code. |
+| FP10 | Loom · Single root settings binding | Review · API-06 | Trial one Loom root with current facilities, defaults, precedence, unknown keys and redaction. |
+| FP11 | std I/O · Failure-safe report and records export | Review · API-03, API-06 | Use an isolated export fixture. Check temporary publication, finalization, digest, DB failure and retries before report then records streaming. Preserve CSV bytes and cancellation. |
+| T2 | Thoth tooling · Route-literal SQL lint false positive | Review · API-06 | Deferred by request. On resumption, confirm route-literal misclassification and its owning layer. Keep a real SQL control. No caller encoding trick. |
+| T3 | Thoth · Consumer rollout and contract inventory | Verify · API-00, API-06 | Deferred by request. After resumption and pilots, reconcile historical and current routes both ways. Regenerate and type-check client, compare dispatch and OpenAPI, supply isolated patches. |
+
+### Phase 6 · Reconcile decisions and run integrated checks
+
+| ID | Area and task | Decision | Required evidence |
+|---|---|---|---|
+| D1 | Agni · Reconcile 15 language ergonomics proposals | Review · API-01 through API-18 | Use the register below and current evidence for each decision. Freeze existing spelling before broad edits. |
+| D2 | Agni CLI · Command versus executable consolidation | Review · CLI-01, CLI-02 | Compare current tools, delegated command and modular single executable separately. Check installation, routing, flags, editor, daemon, size and startup. Evaluation only. |
+| Z1 | All · Integrated verification and handoff | Verify · API-00, API-06, R79–124 | Reconcile all rows and evidence, full integration, documentation, migration and rollback. Keep missing checks visible. |
 
 ## Order of decisions
 

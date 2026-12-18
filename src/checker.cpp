@@ -18,6 +18,7 @@
 #include "stage_timer.hpp"
 #include "summary.hpp"
 #include "target.hpp"
+#include "typed_walk.hpp"
 #include "value_requirements.hpp"
 #include "work_counts.hpp"
 
@@ -1704,7 +1705,7 @@ void charge_nominal_results(Program& program, Source& source, const Type& type, 
 using LocalNames = std::function<bool(const std::string&)>;
 Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals);
-Type result_shape(Program& program, Unit& unit, const Type& result, Span span);
+Type result_shape(Program& program, const Unit& unit, const Type& result, Span span);
 // H2.3a (D666, D668): the IR shape lowering gives `t`, from the walker lowering itself uses
 // (lowering/layout.hpp ir_shape + named_body), named structs / enums expanded to their literal
 // bodies, so IrTypes answers LLVM's alloc size and ABI alignment (one datalayout family,
@@ -7893,7 +7894,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     return found->second->type;
 }
 // The enum behind a resolved `T fails E` (created by the first unit that resolves it, D242).
-Type result_shape(Program& program, Unit& unit, const Type& result, Span span) {
+Type result_shape(Program& program, const Unit& unit, const Type& result, Span span) {
     const EffectCaptureScope fx_scope(program);
     capture_result_shape_effect(program, result);
     if (auto found = program.enumerations->find(result.name);
@@ -8265,6 +8266,24 @@ Type operation_instance_type(Program& program, const Structure& op, const std::v
 }
 Type substitute_instance_type(Program& program, const Type& parametric,
                               const std::function<Type(const Type&)>& substitute) {
+    // A substitution can form a new Result inside a by-value argument (for
+    // example Poll<Result<T?, E>>). Its enclosing instance needs the enum
+    // before it can settle its fields, just as a directly spelled Result does.
+    const auto argument = [&](const Type& arg) {
+        Type mapped = substitute(arg);
+        const Type* inner = &mapped;
+        while (inner->form == Type::Optional || inner->form == Type::Array) {
+            inner = inner->element.get();
+        }
+        if (inner->form == Type::Result && !program.enumerations->contains(inner->name)) {
+            if (program.navigating) {
+                throw Poisoned{};
+            }
+            const auto* unit = active_checking_unit(program);
+            result_shape(program, unit ? *unit : *program.units.front(), *inner, {});
+        }
+        return mapped;
+    };
     const Structure* structure = nullptr;
     const Enumeration* enumeration = nullptr;
     const std::vector<Type>* args = nullptr;
@@ -8273,7 +8292,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
             std::vector<Type> concrete;
             concrete.reserve(s->second->instance_args.size());
             for (const auto& arg : s->second->instance_args) {
-                concrete.push_back(substitute(arg));
+                concrete.push_back(argument(arg));
             }
             return make_tuple(program, s->second->generic_unit, std::move(concrete),
                               s->second->span);
@@ -8290,7 +8309,7 @@ Type substitute_instance_type(Program& program, const Type& parametric,
     }
     std::vector<Type> concrete;
     for (const auto& arg : *args) {
-        concrete.push_back(substitute(arg));
+        concrete.push_back(argument(arg));
     }
     return make_instance(program, structure, enumeration, std::move(concrete));
 }
@@ -33430,6 +33449,8 @@ static void check_concrete_calls_deferred_ref_results(
     });
 }
 
+enum class CheckScope { Full, RootOnly, DependencySnapshot };
+
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
@@ -33437,8 +33458,18 @@ class Phases {
     bool executable;
     // Editor root recheck (D241): every phase visits units[0] only.
     bool root_only;
+    // The package entry becomes a dependency of the consuming program. Its
+    // generic checks must survive just like those in its sibling modules.
+    bool retain_entry_checks;
     // Phase 8A: true when at least one `shipped_std` unit was hydrated from `std.cxmod`.
     bool has_hydrated = false;
+    // Declaration and signature passes share the same module functions. A lifted
+    // literal references its lexical binder, it does not declare a new bound.
+    struct LexicalBinder {
+        const Function* parent = nullptr;
+        bool bounds_ready = false;
+    };
+    std::map<const Function*, LexicalBinder> lexical_binders;
     std::vector<std::unique_ptr<Checker>> checkers;
     // Owning indirection breaks layout recursion; direct by-value cycles remain invalid.
     std::set<std::string> active;
@@ -34440,8 +34471,9 @@ class Phases {
         }
         propagated = poisonings;
     }
-    Phases(Program& program, bool executable, bool root_only = false)
-        : program(program), executable(executable), root_only(root_only),
+    Phases(Program& program, bool executable, CheckScope scope)
+        : program(program), executable(executable), root_only(scope == CheckScope::RootOnly),
+          retain_entry_checks(scope == CheckScope::DependencySnapshot),
           has_hydrated(!root_only &&
                        std::ranges::any_of(
                            program.units, [](const auto& u) { return u && u->snapshot_hydrated; })),
@@ -34780,6 +34812,10 @@ class Phases {
             // check_conformances' (A2).
             register_marker_overrides(*unit);
             desugar_statements(*unit);
+            // A method's generic binders are complete after the ordinary and
+            // conformance-statement declaration passes. Delay lifted signatures
+            // until then. The parser's synthetic literal name survives AST replay.
+            std::map<std::string, Function*, std::less<>> lifted;
             // Statement methods after inherent ones: a clash names the statement (D566).
             for (auto& f : unit->module.functions) {
                 if (f.conformance_statement) {
@@ -34826,7 +34862,11 @@ class Phases {
                 enter(source, f, [&] {
                     declare(f.name, f.span, f.placeholder);
                     adopt_owner_generics(*unit, f, &source);
-                    declare_generics(*unit, f);
+                    if (f.closure && !f.generics.empty()) {
+                        lifted.emplace(f.name, &f);
+                    } else {
+                        declare_generics(*unit, f);
+                    }
                 });
             }
             for (auto& f : unit->module.functions) {
@@ -34854,6 +34894,44 @@ class Phases {
                         declare_generics(*unit, f);
                     }
                 });
+            }
+            if (!lifted.empty()) {
+                // Follow the literal references in each method, including nested
+                // literals. Span overlap in synthetic bodies does not imply ownership.
+                std::vector<Function*> pending;
+                for (auto& f : unit->module.functions) {
+                    if (!f.generics.empty() && f.body && !f.closure && !f.poisoned) {
+                        pending.push_back(&f);
+                    }
+                }
+                while (!pending.empty() && !lifted.empty()) {
+                    auto& parent = *pending.back();
+                    pending.pop_back();
+                    const auto bind = [&](const Expr& e) {
+                        if (e.kind != Expr::Name || !e.text.starts_with("$closure")) {
+                            return;
+                        }
+                        const auto it = lifted.find(e.text);
+                        if (it == lifted.end()) {
+                            return;
+                        }
+                        auto& literal = *it->second;
+                        lifted.erase(it);
+                        // Copy before resolve_bounds, after declare_generics. This
+                        // keeps scoped type identity, owner then method argument
+                        // order, linear restrictions and any extra member bounds.
+                        lexical_binders.try_emplace(&parent);
+                        lexical_binders.try_emplace(&literal).first->second.parent = &parent;
+                        literal.generics = parent.generics;
+                        if (literal.body) {
+                            pending.push_back(&literal);
+                        }
+                    };
+                    typed_walk::walk_reach_stmt_impl(*parent.body, bind, [](const Type&) {});
+                }
+                for (const auto& [name, literal] : lifted) {
+                    enter(source, *literal, [&] { declare_generics(*unit, *literal); });
+                }
             }
             for (auto& f : unit->module.functions) {
                 if (f.c_abi == Function::CAbi::Local) {
@@ -35397,8 +35475,27 @@ class Phases {
                         }
                     }
                     const DeprecatedOwnerGuard owner_guard(sig_owner);
+                    const auto binding = f.generics.empty() ? lexical_binders.end()
+                                                            : lexical_binders.find(&f);
+                    const auto* parent = binding == lexical_binders.end()
+                                             ? nullptr
+                                             : binding->second.parent;
+                    if (parent) {
+                        // The parser emits parents first. A failed bound has no
+                        // usable resolution. Other signature errors do not affect
+                        // the binder or prevent a literal's own diagnostics.
+                        if (!lexical_binders.at(parent).bounds_ready) {
+                            throw Poisoned{};
+                        }
+                        f.generics = parent->generics;
+                    }
                     const TypeParameters scope(program, f);
-                    resolve_bounds(*unit, f);
+                    if (!parent) {
+                        resolve_bounds(*unit, f);
+                    }
+                    if (binding != lexical_binders.end()) {
+                        binding->second.bounds_ready = true;
+                    }
                     std::vector<Type> written;
                     if (f.c_abi != Function::CAbi::None) {
                         for (const auto& parameter : f.parameters) {
@@ -41298,24 +41395,29 @@ class Phases {
                 asserts_by_fn[req.fn].push_back(&req);
             }
         }
+        const auto retain_checks = [&](const Unit* unit) {
+            return !root_only && saved_non_root &&
+                   (retain_entry_checks || unit != program.units.front().get());
+        };
         for (size_t index : units_in_order()) {
             if (!checkers[index]) {
                 continue;
             }
+            const bool retain = retain_checks(program.units[index].get());
             for (const auto& req : checkers[index]->const_for_reqs()) {
                 reqs_by_fn[req.fn].push_back(req);
-                if (!root_only && index != 0 && saved_non_root) {
+                if (retain) {
                     saved_non_root->const_for_reqs.push_back(req);
                 }
             }
             for (const auto& edge : checkers[index]->generic_edges()) {
                 edges_by_fn[edge.caller].push_back(edge);
-                if (!root_only && index != 0 && saved_non_root) {
+                if (retain) {
                     saved_non_root->generic_edges.push_back(edge);
                 }
             }
             for (const auto& req : checkers[index]->static_assert_reqs()) {
-                if (!root_only && index != 0 && saved_non_root) {
+                if (retain) {
                     saved_non_root->static_assert_reqs.push_back(req);
                 } else {
                     asserts_by_fn[req.fn].push_back(&req);
@@ -41660,8 +41762,7 @@ class Phases {
                             spec->body->span = {};
                             spec_slot = spec.get();
                             use.unit->module.synthesized_methods.push_back(std::move(spec));
-                            const bool save_nr =
-                                !root_only && use.unit != program.units[0].get() && saved_non_root;
+                            const bool save_nr = retain_checks(use.unit);
                             if (const auto it = reqs_by_fn.find(tmpl); it != reqs_by_fn.end()) {
                                 auto orig_reqs = it->second;
                                 for (const auto& req : orig_reqs) {
@@ -41747,7 +41848,7 @@ class Phases {
                         Checker::GenericCallEdge edge{use.synthesized, call.instance_call->generic,
                                                       call.instance_call->args};
                         edges_by_fn[use.synthesized].push_back(edge);
-                        if (!root_only && use.unit != program.units[0].get() && saved_non_root) {
+                        if (retain_checks(use.unit)) {
                             saved_non_root->generic_edges.push_back(std::move(edge));
                         }
                     }
@@ -42585,7 +42686,8 @@ void spell_item_paths(const Program& program, Source& root, size_t start) {
     }
 }
 namespace {
-void run_phases(Program& program, bool executable, bool root_only) {
+void run_phases(Program& program, bool executable, CheckScope scope) {
+    const bool root_only = scope == CheckScope::RootOnly;
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
     auto& root = *program.units[0]->source;
@@ -42608,7 +42710,7 @@ void run_phases(Program& program, bool executable, bool root_only) {
             program.check_index = outer;
         }
     } const check_index_guard(program, &check_index_storage);
-    Phases phases(program, executable, root_only);
+    Phases phases(program, executable, scope);
     // Whatever stops the check, the type names it spelled count (a full check's for every
     // recheck after it, D243),
     // and later resolutions (navigation, borrows) belong to no phase (D242).
@@ -42662,7 +42764,11 @@ void run_phases(Program& program, bool executable, bool root_only) {
 } // namespace
 void check(Program& program, bool executable) {
     program.borrows_checked = false;
-    run_phases(program, executable, false);
+    run_phases(program, executable, CheckScope::Full);
+}
+void check_package_for_snapshot(Program& program) {
+    program.borrows_checked = false;
+    run_phases(program, false, CheckScope::DependencySnapshot);
 }
 void forget_root_checking(Program& program) {
     if (program.units.empty() || !program.structures || !program.enumerations) {
@@ -42901,7 +43007,7 @@ void recheck_root(Program& program, bool executable, bool& needs_full) {
     };
     const bool forgot = std::exchange(program.instances_forgotten, false);
     try {
-        run_phases(program, executable, true);
+        run_phases(program, executable, CheckScope::RootOnly);
     } catch (const Stop&) {
         needs_full = forgot || !reclaimed();
         throw;

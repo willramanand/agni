@@ -137,14 +137,14 @@ pub fn Any.downcast<T>(self: Self): T? {
             mem::free(raw, sz, al);
         }
         consume self;
-        return move value;
+        return value;
     }
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
 pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
     if (self.id != reflect::type_id<T>()) {
-        return err(move self);
+        return err(self);
     }
     let raw = self.ptr;
     let sz = self.size;
@@ -157,7 +157,7 @@ pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
             mem::free(raw, sz, al);
         }
         consume self;
-        return ok(move value);
+        return ok(value);
     }
 }
 
@@ -211,7 +211,7 @@ pub fn TransferAny.downcast<T>(self: Self): T? {
 pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
     let inner = move self.inner;
     match (move inner).try_downcast<T>() {
-        ok(v) => { return ok(move v); }
+        ok(v) => { return ok(v); }
         err(inner) => { return err(TransferAny { inner: move inner }); }
     }
 }

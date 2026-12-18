@@ -133,7 +133,7 @@ DIAGNOSTIC(E0923, "value of `@task::not_across_await` type cannot be held across
 DIAGNOSTIC(F0001, "formatter could not verify its output and left the source unchanged", "2")
 DIAGNOSTIC(W0920, "lint (`--lint`, editor): counting C-style `for` that a range `for (i in a..b)` says the same way", "11")
 DIAGNOSTIC(W0921, "lint (`--lint`, editor): `x as T` passed to a `T` parameter or returned as `T` when `x` already is `T` or widens to it losslessly; the fix drops `as T`", "3")
-DIAGNOSTIC(W0922, "lint (`--lint`, editor): an `import` whose name the module never uses (not `pub import`; an import a method resolves through counts as used); the fix removes a flat import", "10")
+DIAGNOSTIC(W0922, "lint (`--lint`, editor): an `import` whose name the module never uses (not `pub import`; an import a method resolves through counts as used); the fix removes a flat import or a safely separable grouped name", "10")
 DIAGNOSTIC(W0923, "lint (`--lint`, editor): unused local variable without an intentionality comment or `_` prefix; the fix prefixes `_`", "13")
 DIAGNOSTIC(W0924, "lint (`--lint`, editor): unused parameter without an intentionality comment or `_` prefix; the fix prefixes `_`", "13")
 DIAGNOSTIC(W0925, "lint (`--lint`, editor): lossy, narrowing, sign-changing, float-to-int, or pointer/integer `as` cast without an intentionality comment", "3")

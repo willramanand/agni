@@ -1347,6 +1347,41 @@ fn Countdown.next(self: &mut Self): u32? {
 }
 ~~~
 
+## Q4 — Choosing the number of SQL records
+
+This is a pre-1.0 source and behavior change. For a synchronous call where an empty result
+was expected, rename the method before upgrading the compiler and packages together.
+The method name determines how to handle an empty result, even when type inference
+would accept both forms.
+
+| Expected rows | Record operation | Zero | One | Two or more |
+|---|---|---|---|---|
+| Zero or one | `query_opt<T>` | `ok(null)` | Present record | `multiple_rows` |
+| Exactly one | `query_one<T>` | `not_found` | Record | `multiple_rows` |
+| Any number | `query<T>` | Empty list | One-element list | All records |
+
+For example, a missing preferences row can still mean “use the defaults”.
+
+```diff
+- let prefs = try conn.query_one_args<Preferences>(sql, &id);
++ let prefs = try conn.query_opt_args<Preferences>(sql, &id);
+```
+
+Apply the same change to synchronous statements, transactions, savepoints and pooled
+connections. Keep the arguments, placeholders and fallback logic. Use `query_opt_named`
+for the previous optional `query_one_named` operations. At the wire and direct SQLite
+layers, move optional `query_one_as` calls to `query_opt_as`, keeping the `_args`
+suffix where available. Leave required async and Warp calls alone. Warp `.opt()`
+and `.one()` already use these meanings. Primary-key `find` remains optional.
+
+A record with a nullable column still counts as a row. Replacing a record projection
+with `scalar_opt` can lose the distinction between a missing record and a SQL `NULL`.
+The optional path propagates driver, decoding and duplicate-row errors.
+
+To downgrade, restore callers alongside the earlier compiler, standard library
+and package sources. On the old synchronous API, replace optional calls with the old
+`query_one` spelling and explicitly handle `null` as `not_found` at required sites.
+
 ## AS-06 — Unified `std::sql` vocabulary and `SliceMut` / `ArrayList` methods
 
 `std::sql` removed all `*_sv` methods (`exec_sv`, `query_rows_sv`, `scalar_sv`, `cursor_sv`) and `<ref S: Text>` SQL generics in favor of `StringView` + `Slice<SqlParam>` on `exec`, `query_rows`, `query`, `query_one`, `scalar`, `scalar_opt`, and `cursor`. On `Connection`, `prepare(sql)` takes only the SQL text. Pass the parameter slice when executing the statement. For a parameterless async call, use `exec_args(sql)` or `scalar_args<T>(sql)`. Keep an existing synchronous `Slice<SqlParam>` as the second argument to `exec` or `query_rows`. `params`-based `*_args` (`exec_args`, `query_rows_args`, `query_args`, etc.) remain supported.

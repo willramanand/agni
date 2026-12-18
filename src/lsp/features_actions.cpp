@@ -1337,15 +1337,16 @@ Json Server::code_actions(Document& document, const Json& params) {
         } else if (warning.code == "W0929" && warning.fix) {
             action("Narrow receiver view", source.path, text, {{span, *warning.fix}}, true);
         } else if (warning.code == "W0922" && warning.fix) {
-            // D1105: a flat unused import goes with its line when it stands alone on it.
-            auto removed = span;
-            const auto start = line_start(span.start);
-            auto end = span.end;
+            // Include the line break only when the edit removes the whole line.
+            auto removed = warning.edit_range(span);
+            const auto start = line_start(removed.start);
+            auto end = removed.end;
             while (end < text.size() &&
                    (text[end] == ' ' || text[end] == '\t' || text[end] == '\r')) {
                 ++end;
             }
-            if (first_non_blank(start) == span.start && (end == text.size() || text[end] == '\n')) {
+            if (first_non_blank(start) == removed.start &&
+                (end == text.size() || text[end] == '\n')) {
                 removed = {start, end == text.size() ? end : end + 1};
             }
             action("Remove unused import", source.path, text, {{removed, *warning.fix}}, true);

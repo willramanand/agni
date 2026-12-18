@@ -1,0 +1,103 @@
+module main;
+enum Error {
+    bad,
+}
+struct Rect {
+    w: u32;
+    h: u32;
+}
+linear ref struct Batch<T> {
+    slot: &mut u32;
+    item: T;
+}
+fn Batch.parts(self: &mut Self): (&mut T, &mut u32) {
+    return (&mut self.item, &mut *self.slot);
+}
+fn Batch.cancel(self: Self) {
+    let Batch { item, .. } = move self;
+    discard move item;
+}
+fn Batch.finish(self: Self, q: &mut u32): u32 fails Error {
+    let Batch { item, .. } = move self;
+    discard move item;
+    *q += 1;
+    return ok(*q);
+}
+struct Device {
+    core: u32;
+    q: u32;
+}
+struct Store {
+    count: u32;
+}
+fn Store.push<T>(self: &mut Self, item: &mut T, r: Rect) fails Error {
+    self.count += 1;
+    if (r.h == 0) {
+        return err(.bad);
+    }
+    return ok();
+}
+struct Renderer<B> {
+    v: B;
+    dev: Device;
+    store: Store;
+    last: u32;
+    count: u32;
+}
+fn Renderer.submit(
+    self: &mut Self,
+    rects: Slice<Rect>,
+    var batch: Batch<B>
+) fails Error {
+    let (item, _) = batch.parts();
+    visit(item);
+    var submitted: u32 = 0;
+    var failure: Error? = null;
+    for (var i: usize = 0; i < rects.len(); i += 1) {
+        let r = rects[i];
+        if (r.w == 0 || r.h == 0) {
+            continue;
+        }
+        match self.store.push(item, r) {
+            ok() => {
+                submitted += 1;
+            },
+            err(e) => {
+                if (failure == null) {
+                    failure = e;
+                }
+            },
+        }
+    }
+    visit(item);
+    if let e = failure {
+        (move batch).cancel();
+        return err(e);
+    }
+    self.last = try (move batch).finish(&mut self.dev.q);
+    self.count += submitted;
+    return ok();
+}
+fn visit<T>(x: &mut T) {}
+fn main() {
+    var slot: u32 = 0;
+    var renderer = Renderer<i32> {
+        v: 0,
+        dev: Device { core: 0, q: 0 },
+        store: Store { count: 0 },
+        last: 0,
+        count: 0,
+    };
+    let items: Rect[3] = [
+        Rect { w: 0, h: 0 },
+        Rect { w: 1, h: 2 },
+        Rect { w: 3, h: 4 }
+    ];
+    match renderer.submit(&items, Batch<i32> { slot: &mut slot, item: 7 }) {
+        ok() => {},
+        err(_) => {
+            assert(false);
+        },
+    }
+    assert(renderer.last == 1 && renderer.count == 2 && renderer.store.count == 2);
+}

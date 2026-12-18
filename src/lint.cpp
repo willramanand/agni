@@ -1710,6 +1710,52 @@ void collect_linked_modules_stmt(const Stmt* st, std::unordered_set<std::string_
     }
 }
 
+// Adjacent parsed leaves belong to the same group only across plain whitespace
+// and one comma. A nested group, an attribute or a comment breaks the run.
+// Anchor removals on a named leaf so independent fixes never share a comma
+// or empty a group, even when the project tool applies every fix together.
+std::vector<Span> grouped_import_removals(std::string_view text, const std::vector<Import>& imports,
+                                          const std::unordered_set<std::string_view>& named) {
+    const auto leaf = [&](Span s) {
+        return s.start < s.end && s.end <= text.size() && text[s.end - 1] != ';' &&
+               text.substr(s.start, s.end - s.start).find('/') == std::string_view::npos;
+    };
+    const auto adjacent = [&](Span a, Span b) {
+        if (a.end >= b.start || !leaf(b)) {
+            return false;
+        }
+        const auto gap = text.substr(a.end, b.start - a.end);
+        return gap.find_first_not_of(", \t\r\n") == std::string_view::npos &&
+               std::ranges::count(gap, ',') == 1;
+    };
+    std::vector<Span> edits;
+    for (size_t first = 0; first < imports.size();) {
+        size_t end = first + 1;
+        if (leaf(imports[first].span)) {
+            while (end < imports.size() && adjacent(imports[end - 1].span, imports[end].span)) {
+                ++end;
+            }
+        }
+        if (end > first + 1) {
+            size_t anchor = first;
+            while (anchor < end && !named.contains(imports[anchor].alias)) {
+                ++anchor;
+            }
+            if (anchor < end) {
+                edits.resize(end);
+                for (size_t i = first; i < anchor; ++i) {
+                    edits[i] = {imports[i].span.start, imports[i + 1].span.start};
+                }
+                for (size_t i = anchor + 1; i < end; ++i) {
+                    edits[i] = {imports[i - 1].span.end, imports[i].span.end};
+                }
+            }
+        }
+        first = end;
+    }
+    return edits;
+}
+
 void unused_imports(const Program& program, const Unit& unit, std::vector<Diagnostic>& out) {
     const auto& text = unit.source->text;
     const auto& imports = unit.module.imports;
@@ -1763,7 +1809,9 @@ void unused_imports(const Program& program, const Unit& unit, std::vector<Diagno
                std::ranges::find(unit.implicit_import_uses, &dep_mod) !=
                    unit.implicit_import_uses.end();
     };
-    for (const auto& import : imports) {
+    const auto removals = grouped_import_removals(all, imports, named);
+    for (size_t i = 0; i < imports.size(); ++i) {
+        const auto& import = imports[i];
         if (import.public_symbol || !written(import) || named.contains(import.alias)) {
             continue;
         }
@@ -1792,9 +1840,10 @@ void unused_imports(const Program& program, const Unit& unit, std::vector<Diagno
         }
         d.span = import.span;
         d.location = unit.source->locate(d.span);
-        // A flat import declaration goes whole; one name of a group has no fix (D1105).
-        // (A flat import's span is its whole declaration, through the `;`.)
         if (all[import.span.end - 1] == ';') {
+            d.fix = std::string{};
+        } else if (i < removals.size() && removals[i].end != 0) {
+            d.fix_range = removals[i];
             d.fix = std::string{};
         }
         out.push_back(std::move(d));

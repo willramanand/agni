@@ -17,7 +17,7 @@ import std::path::PathLike;
 import std::path::PathView;
 import std::process::child as child_mod;
 import std::process::child::Child;
-import std::process::child::ExitStatus;
+pub import std::process::child::Output;
 import std::random::os as os_rng;
 import std::string::view::Text;
 @target::family("posix")
@@ -26,16 +26,6 @@ import std::sys::posix as sys;
 import std::sys::windows as sys;
 
 static PIPE_SEQ: Atomic<u64> = Atomic.new(0);
-
-/// Exit status and captured stdout/stderr bytes from `Command.output`.
-pub struct Output {
-    /// How the child exited.
-    pub status: ExitStatus;
-    /// Everything the child wrote to stdout.
-    pub stdout: ArrayList<u8>;
-    /// Everything the child wrote to stderr.
-    pub stderr: ArrayList<u8>;
-}
 
 /// Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child.
 pub enum Stdio impl Copy {
@@ -518,11 +508,7 @@ pub fn Command.output(self: &Self): Output fails io_error::IoError {
 /// without deadlock, and waits.
 pub fn Command.output_in(self: &Self, allocator: AllocRef): Output fails io_error::IoError {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
-    var out_buf = ArrayList<u8>.using(allocator.clone());
-    var err_buf = ArrayList<u8>.using(move allocator);
-    try child.drain_pipes(&mut out_buf, &mut err_buf);
-    let status = try child.wait();
-    return ok(Output { status: status, stdout: move out_buf, stderr: move err_buf });
+    return child.wait_with_output_in(move allocator);
 }
 
 fn check_candidate_file(candidate: &Path): bool {

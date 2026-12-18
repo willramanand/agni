@@ -137,6 +137,19 @@ class SourceHygieneTests(unittest.TestCase):
 
 
 class RuntimeConsolidationTests(unittest.TestCase):
+    def test_buffered_line_utf8_boundaries(self):
+        fixture = FIXTURES_DIR / "io_buffered_lines.agni"
+        for opt in (0, 2):
+            with self.subTest(opt=opt), tempfile.TemporaryDirectory(prefix="io_lines_") as tmp:
+                result = subprocess.run(
+                    [AGNIC_EXE, "run", fixture, f"--opt-level={opt}", "--no-daemon",
+                     "--cache-root", Path(tmp) / "cache"],
+                    cwd=tmp,
+                    env=dict(os.environ, AGNI_STD_CACHE="off", AGNI_COLOR="never"),
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_end_to_end_consolidated_io_helpers_and_context_cancel(self):
         crux_src = r'''
 module main;

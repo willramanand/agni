@@ -1,0 +1,299 @@
+// Deterministic asynchronous SQL cursor ownership and cleanup checks.
+// A close spans two polls and may fail even if the driver has not marked itself broken.
+module main;
+
+import std::collection::ArrayList;
+import std::context::Context;
+import std::io;
+import std::slice;
+import std::sql::AsyncConnection;
+import std::sql::async_sql::driver::AsyncDriver;
+import std::sql::async_sql::driver::AsyncWireConn;
+import std::sql::dialect::Dialect;
+import std::sql::error::SqlError;
+import std::sql::value::COL_INTEGER;
+import std::sql::value::ColReader;
+import std::sql::value::RowHeader;
+import std::sql::value::TxOptions;
+import std::sql::wire::driver::WireArgs;
+import std::string::String;
+import std::string::StringView;
+import std::task;
+import std::time::Duration;
+
+struct Item {
+    pub id: i64;
+}
+
+struct Script impl AsyncDriver, ColReader {
+    columns: RowHeader;
+    rows: usize;
+    fetched: usize;
+    opened: bool;
+    closing: bool;
+    close_ok: bool;
+    broken: bool;
+    prepared: u32;
+    live: u32;
+}
+
+fn connection(rows: usize, close_ok: bool): AsyncConnection {
+    var names = ArrayList<String>.new();
+    names.push(String.from("id"));
+    return AsyncConnection.from_wire(
+        AsyncWireConn.new(
+            Script {
+                columns: RowHeader.new(move names),
+                rows: rows,
+                fetched: 0,
+                opened: false,
+                closing: false,
+                close_ok: close_ok,
+                broken: false,
+                prepared: 0,
+                live: 0,
+            }
+        )
+    );
+}
+
+fn Script.AsyncDriver.driver_tag(self: &Self): u32 => 0;
+fn Script.AsyncDriver.dialect(self: &Self): Dialect => .postgres;
+fn Script.AsyncDriver.is_tls(self: &Self): bool => false;
+fn Script.AsyncDriver.stmt_cache_len(self: &Self): usize => self.live as usize;
+fn Script.AsyncDriver.last_insert_id(self: &Self): u64? => null;
+
+fn Script.AsyncDriver.start_prepare(self: &mut Self, _sql: StringView) fails SqlError {
+    assert(!self.opened && !self.closing);
+    self.prepared += 1;
+    self.live += 1;
+    return ok();
+}
+
+fn Script.AsyncDriver.poll_prepare(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<Result<u32, SqlError>> {
+    return task::Poll<Result<u32, SqlError>>.ready { value: ok(self.prepared) };
+}
+
+fn Script.AsyncDriver.close_stmt(self: &mut Self, id: u32) {
+    assert(id != 0 && self.live > 0);
+    self.live -= 1;
+}
+
+fn Script.AsyncDriver.start_open_cursor(
+    self: &mut Self,
+    id: u32,
+    _args: &WireArgs
+) fails SqlError {
+    assert(!self.opened && id != 0 && self.live > 0);
+    self.opened = true;
+    self.fetched = 0;
+    return ok();
+}
+
+fn Script.AsyncDriver.poll_open_cursor(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<SqlError?> {
+    return task::Poll<SqlError?>.ready { value: null };
+}
+
+fn Script.AsyncDriver.header(self: &Self): &RowHeader => &self.columns;
+
+fn Script.AsyncDriver.start_fetch(self: &mut Self) fails SqlError {
+    assert(self.opened && self.fetched < 2, "read beyond duplicate detection");
+    self.fetched += 1;
+    return ok();
+}
+
+fn Script.AsyncDriver.poll_fetch(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<Result<bool, SqlError>> {
+    return task::Poll<Result<bool, SqlError>>.ready { value: ok(self.fetched <= self.rows) };
+}
+
+fn Script.AsyncDriver.row(self: &Self): &ColReader => self;
+fn Script.AsyncDriver.has_open_cursor(self: &Self): bool => self.opened;
+fn Script.AsyncDriver.close_cursor_nowait(self: &mut Self): bool => false;
+fn Script.AsyncDriver.start_close_cursor(self: &mut Self) {
+    assert(self.opened);
+    self.closing = true;
+}
+
+fn Script.AsyncDriver.poll_close_cursor(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<bool> {
+    if (self.closing) {
+        self.closing = false;
+        return task::Poll<bool>.pending;
+    }
+    self.opened = false;
+    return task::Poll<bool>.ready { value: self.close_ok };
+}
+
+fn Script.AsyncDriver.abort_inflight(self: &mut Self) {
+    self.opened = false;
+    self.closing = false;
+    self.broken = true;
+}
+
+fn Script.AsyncDriver.is_broken(self: &Self): bool => self.broken;
+fn Script.AsyncDriver.mark_broken(self: &mut Self) {
+    self.broken = true;
+}
+fn Script.AsyncDriver.in_transaction(self: &Self): bool => false;
+fn Script.AsyncDriver.set_query_timeout(
+    self: &mut Self,
+    _timeout: Duration?
+) fails SqlError => ok();
+fn Script.AsyncDriver.set_context(self: &mut Self, _ctx: &Context) {}
+fn Script.AsyncDriver.clear_context(self: &mut Self) {}
+fn Script.AsyncDriver.reset_controls(self: &mut Self) {}
+fn Script.AsyncDriver.start_execute(
+    self: &mut Self,
+    _id: u32,
+    _args: &WireArgs
+) fails SqlError => err(SqlError.of(.invalid_argument));
+fn Script.AsyncDriver.poll_execute(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<Result<u64, SqlError>> {
+    assert(false, "unexpected execute");
+    return .pending;
+}
+fn Script.AsyncDriver.start_begin(
+    self: &mut Self,
+    _opts: &TxOptions
+) fails SqlError => err(SqlError.of(.invalid_argument));
+fn Script.AsyncDriver.start_commit(
+    self: &mut Self
+) fails SqlError => err(SqlError.of(.invalid_argument));
+fn Script.AsyncDriver.start_rollback(
+    self: &mut Self
+) fails SqlError => err(SqlError.of(.invalid_argument));
+fn Script.AsyncDriver.poll_unit(
+    self: &mut Self,
+    _cx: &mut task::Cx
+): task::Poll<SqlError?> {
+    assert(false, "unexpected transaction");
+    return .pending;
+}
+
+fn Script.ColReader.col_type(self: &Self, _idx: usize): i32 => COL_INTEGER;
+fn Script.ColReader.col_int64(self: &Self, _idx: usize): i64 => 42;
+fn Script.ColReader.col_double(self: &Self, _idx: usize): f64 => 0.0;
+fn Script.ColReader.col_text(
+    self: &Self,
+    _idx: usize
+): StringView fails SqlError => err(SqlError.of(.invalid_argument));
+fn Script.ColReader.col_blob(self: &Self, _idx: usize): Slice<u8> => slice::empty<u8>();
+
+fn ready<ref O: task::Operation>(var op: O): O.Output {
+    let waker = task::Waker.noop();
+    var cx = task::Cx.from_waker(&waker);
+    for (var i: usize = 0; i < 12; i += 1) {
+        match op.poll(&mut cx) {
+            .ready { value } => {
+                return move value;
+            },
+            .pending => {},
+        }
+    }
+    assert(false, "script did not complete");
+    while (true) {}
+}
+
+fn drop_owned_cursor(conn: &mut AsyncConnection, probe_busy: bool) fails SqlError {
+    let initial = conn.stmt_cache_len();
+    let rows = try ready(conn.cursor_args("items"));
+    assert(rows.header().len() == 1);
+    if (probe_busy) {
+        match ready(conn.query_opt_args<Item>("busy")) {
+            ok(_) => {
+                assert(false, "query accepted with live cursor");
+            },
+            err(e) => {
+                assert(e.kind == .invalid_argument);
+            },
+        }
+        assert(conn.stmt_cache_len() == initial + 1);
+    }
+    return ok();
+}
+
+fn cases() fails SqlError {
+    for (var i: usize = 0; i < 2; i += 1) {
+        var c = connection(1, true);
+        try drop_owned_cursor(&mut c, i == 1);
+        let item = try ready(c.query_one_args<Item>("one"));
+        assert(item.id == 42 && !c.is_broken());
+        assert(c.stmt_cache_len() == 0, "dropped cursor statement leaked");
+        var stmt = try ready(c.prepare("prepared"));
+        try drop_owned_cursor(&mut c, true);
+        let v = try ready(stmt.query_opt_args<Item>());
+        assert(v != null);
+        assert(c.stmt_cache_len() == 1);
+        stmt.close();
+        assert(c.stmt_cache_len() == 0);
+    }
+    var cancelled = connection(1, true);
+    try drop_owned_cursor(&mut cancelled, false);
+    {
+        let waker = task::Waker.noop();
+        var cx = task::Cx.from_waker(&waker);
+        var op = cancelled.query_opt_args<Item>("abandon drain");
+        match op.poll(&mut cx) {
+            .pending => {},
+            .ready { value } => {
+                discard move value;
+                assert(false);
+            },
+        }
+    }
+    assert(cancelled.is_broken() && cancelled.stmt_cache_len() == 0);
+    var d = connection(1, false);
+    try drop_owned_cursor(&mut d, true);
+    match ready(d.query_opt_args<Item>("drain")) {
+        ok(_) => {
+            assert(false, "failed abandoned cursor drain was ignored");
+        },
+        err(e) => {
+            assert(e.kind == .io_error);
+        },
+    }
+    assert(d.is_broken() && d.stmt_cache_len() == 0);
+    for (var rows: usize = 0; rows < 3; rows += 1) {
+        var c = connection(rows, false);
+        match ready(c.query_opt_args<Item>("close")) {
+            ok(_) => {
+                assert(false, "failed result cursor close was ignored");
+            },
+            err(e) => {
+                if (rows < 2) {
+                    assert(e.kind == .io_error);
+                } else {
+                    assert(e.kind == .multiple_rows);
+                }
+            },
+        }
+        assert(c.is_broken() && c.stmt_cache_len() == 0);
+    }
+    return ok();
+}
+
+fn main(): i32 {
+    match cases() {
+        ok() => {
+            discard io::println("sql_async_cursor_cleanup=ok");
+            return 0;
+        },
+        err(e) => {
+            discard io::eprintln(e.detail.view());
+            return 1;
+        },
+    }
+}

@@ -1,0 +1,209 @@
+// A self-spawning process fixture. Parent execution has an outer test timeout.
+module main;
+
+import std::env;
+import std::io;
+import std::memory::AllocRef;
+import std::memory::Heap;
+import std::memory::testing::Counting;
+import std::memory::testing::Failing;
+import std::path::PathView;
+import std::process::Child;
+import std::process::Command;
+import std::process::Output;
+import std::string::StringView;
+import std::sync::AtomicShared;
+
+fn child(mode: Slice<u8>): i32 fails io::IoError {
+    var out = io::stdout();
+    var errors = io::stderr();
+    if (mode.eq("eof".bytes()) || mode.eq("silent".bytes())) {
+        var input = io::stdin();
+        var byte: u8[1] = [0];
+        assert((try input.read(&mut byte)) == 0);
+        if (mode.eq("eof".bytes())) {
+            try io::write_all(&mut out, "eof".bytes());
+            try io::write_all(&mut errors, "done".bytes());
+        }
+        return ok(19);
+    }
+    // A synchronous read of just one pipe until EOF would stall on the other.
+    var block: u8[4096] = [b'O'; 4096];
+    var err_block: u8[4096] = [b'E'; 4096];
+    for (var i: usize = 0; i < 256; i += 1) {
+        if (!mode.eq("only-err".bytes())) {
+            try io::write_all(&mut out, &block);
+        }
+        if (!mode.eq("only-out".bytes())) {
+            try io::write_all(&mut errors, &err_block);
+        }
+    }
+    return ok(0);
+}
+
+fn command(exe: PathView, mode: StringView): Command {
+    return Command.new(
+        exe
+    ).arg("--s3-child").arg(mode).stdin(.piped).stdout(.piped).stderr(.piped);
+}
+
+fn incompatible(c: &mut Child) {
+    match c.wait_with_output() {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(
+                match e.kind {
+                    .invalid_input => true,
+                    _ => false,
+                }
+            );
+        },
+    }
+}
+
+fn release_input(c: &mut Child) {
+    if let p = c.take_stdin() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+}
+
+fn partial(exe: PathView) fails io::IoError {
+    // Missing output invalidates collection without taking the other streams.
+    var one = try command(exe, "silent").stderr(.null_io).start();
+    incompatible(&mut one);
+    release_input(&mut one);
+    if let p = one.take_stdout() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+    assert(((try one.wait()).code() ?? -1) == 19);
+
+    var taken = try command(exe, "silent").start();
+    if let p = taken.take_stdout() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+    incompatible(&mut taken);
+    release_input(&mut taken);
+    if let p = taken.take_stderr() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+    assert(((try taken.wait()).code() ?? -1) == 19);
+
+    // While the writer is held externally, a blocking collect would deadlock.
+    var manual = try command(exe, "silent").start();
+    if let writer = manual.take_stdin() {
+        incompatible(&mut manual);
+        discard move writer;
+    } else {
+        assert(false);
+    }
+    incompatible(&mut manual);
+    if let p = manual.take_stdout() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+    if let p = manual.take_stderr() {
+        discard move p;
+    } else {
+        assert(false);
+    }
+    assert(((try manual.wait()).code() ?? -1) == 19);
+    return ok();
+}
+
+fn failure(exe: PathView, mode: StringView) fails io::IoError {
+    // Fail growth after one allocation. The quiet pipe may still have a pending read.
+    let alloc = AtomicShared.new(Failing.new(Counting.new(Heap {}), 1));
+    var c = try command(exe, mode).start();
+    match c.wait_with_output_in(AllocRef.shared(alloc.clone())) {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(
+                match e.kind {
+                    .out_of_memory => true,
+                    _ => false,
+                }
+            );
+        },
+    }
+    assert(alloc.get().inner().live_blocks() == 0);
+    incompatible(&mut c);
+    // Wait explicitly after a drain error. The child can fail writing to a closed pipe.
+    let status = try c.wait();
+    let repeated = try c.wait();
+    assert((status.code() ?? -1) == (repeated.code() ?? -1));
+    assert((status.signal() ?? -1) == (repeated.signal() ?? -1));
+    return ok();
+}
+
+fn check_flood(out: &Output) {
+    assert(out.status.success());
+    assert(out.stdout.len() == 1048576 && out.stderr.len() == 1048576);
+    for (i in 0..out.stdout.len()) {
+        assert(out.stdout[i] == b'O' && out.stderr[i] == b'E');
+    }
+}
+
+fn run() fails io::IoError {
+    let args = env::args();
+    let exe = PathView.from_bytes(args[0].as_bytes());
+    var eof = try command(exe, "eof").start();
+    let first = try eof.wait_with_output();
+    assert((first.status.code() ?? -1) == 19);
+    assert(first.stdout.as_slice().eq("eof".bytes()));
+    assert(first.stderr.as_slice().eq("done".bytes()));
+    assert(((try eof.wait()).code() ?? -1) == 19);
+    incompatible(&mut eof);
+
+    // Waiting first is safe only for this tiny, non-blocking output.
+    var waited = try command(exe, "eof").stdin(.null_io).start();
+    assert(((try waited.wait()).code() ?? -1) == 19);
+    let late = try waited.wait_with_output();
+    assert((late.status.code() ?? -1) == 19);
+    assert(late.stdout.as_slice().eq("eof".bytes()));
+
+    var flood = try command(exe, "both").stdin(.inherit).start();
+    let captured = try flood.wait_with_output();
+    check_flood(&captured);
+    let direct = try command(exe, "both").output();
+    check_flood(&direct);
+    try partial(exe);
+    try failure(exe, "only-out");
+    try failure(exe, "only-err");
+    discard io::println("process_wait_with_output=ok");
+    return ok();
+}
+
+fn main(): i32 {
+    let args = env::args();
+    if (args.len() == 3 && args[1].as_bytes().eq("--s3-child".bytes())) {
+        match child(args[2].as_bytes()) {
+            ok(n) => {
+                return n;
+            },
+            err(_) => {
+                return 2;
+            },
+        }
+    }
+    match run() {
+        ok() => {
+            return 0;
+        },
+        err(_) => {
+            return 1;
+        },
+    }
+}
