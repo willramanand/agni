@@ -15,7 +15,7 @@
 #include <unordered_set>
 
 namespace crux::lowering {
-// The IR type of a Crux type, interned in `types`.
+// The IR type of an Agni type, interned in `types`.
 IrType ir_type(IrTypes& types, const Program& program, const Type& t);
 
 // Lowers one CGU (codegen/cgu.hpp): its functions, the drop helpers they need, the named types,
@@ -286,7 +286,7 @@ class Backend {
     // The label global a resource's allocation / drop notes carry (its type name as bytes).
     Addr type_label(const Type& type);
     std::string drop_name(const Type& type);
-    // types.cpp: the IR type of a Crux type and its spelling.
+    // types.cpp: the IR type of an Agni type and its spelling.
     IrType ir(const Type& t);
     std::string ty(const Type& t);
     // IrTypes::on_named: registers and declares the body of a struct or enum the CGU touches
@@ -604,7 +604,7 @@ class Backend {
     // target IR type) and bytes_of[_mut] (a {ptr, len} view); empty when `e` is none of them.
     std::optional<Value> byte_operation(const Expr& e);
     // Producers return the value with the IR type of the instruction that made it; expression()
-    // checks it against the Crux type (void: no value).
+    // checks it against the Agni type (void: no value).
     // `bound`: the operand is known to lie in [0, bound] (known_bound); a target holding
     // that range needs no P0004 check.
     Value cast(const Value& value, const Type& from, const Type& to, Span span,

@@ -1854,7 +1854,7 @@ bool c_compatible(const Program& program, const Type& t, std::set<std::string>& 
         return t.null_niche();
     case Type::FnPointer:
         // R6a.7: `extern C fn(..)` is a code pointer with the C convention (WNDCLASS-style
-        // callback fields); a native `fn(..)` has the Crux convention.
+        // callback fields); a native `fn(..)` has the Agni convention.
         return t.c_fn_pointer();
     case Type::Array:
         return t.length != Type::unsized && c_compatible(program, *t.element, open_distinct);
@@ -3236,7 +3236,7 @@ std::string declared_bound_help(const Program& program, const Function& f) {
     return {};
 }
 // R5c.1 X2 (history.md#collections-r5c): the E0414 tail for a nominal type that lacks an interface
-// bound: how to declare it (Crux has no derive): "; add `struct P impl ops::Eq;` + `fn P.eq`".
+// bound: how to declare it (Agni has no derive): "; add `struct P impl ops::Eq;` + `fn P.eq`".
 // Empty for generic instances, built-in types and interfaces without requirements.
 std::string missing_bound_hint(const Program& program, const Type& argument,
                                const Interface* interface) {
@@ -4847,7 +4847,7 @@ WrittenType expand_written_alias(Program& program, Unit& unit, const Type& writt
     }
 }
 // Whether a written C-boundary type is native `bool`, spelled directly or through type aliases;
-// `c_bool` (bool inside Crux, `_Bool` at the boundary) and its aliases are not.
+// `c_bool` (bool inside Agni, `_Bool` at the boundary) and its aliases are not.
 bool spells_native_bool(Program& program, Unit& unit, const Type& written) {
     const Type& type = *expand_written_alias(program, unit, written).type;
     return type.form == Type::Named && !type.args && type.name == "bool";
@@ -5367,7 +5367,7 @@ Type const_type_argument(Program& program, Unit& unit, const GenericParam& param
     const Wide value = negative ? -folded.value : folded.value;
     return const_arg_range_check(source, param, owner, value, written.span);
 }
-// AX (D-C250): a type name other languages use -> a note naming the Crux spelling, or null.
+// AX (D-C250): a type name other languages use -> a note naming the Agni spelling, or null.
 const char* foreign_type_note(std::string_view name) {
     if (name == "Vec") {
         return "Agni's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)";
@@ -7628,7 +7628,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     }
     if (type.form == Type::Named && program.target) {
         // R6a.1 (spec 14): a target C scalar is its fixed-width type on this target (the
-        // spelling stays for display); `c_bool` is bool inside Crux, distinct only in C
+        // spelling stays for display); `c_bool` is bool inside Agni, distinct only in C
         // signatures (E0609 refuses a written native `bool` there).
         if (const char* fixed = c_scalar_type(*program.target, type.name.str())) {
             auto made = canonical_type(fixed);
@@ -10907,7 +10907,7 @@ class Checker {
                    f.span);
         }
         // A Simd over 16 bytes travels in YMM / ZMM registers only with the callee's features,
-        // so a caller without them passes it differently (crash). Refused until the Crux ABI
+        // so a caller without them passes it differently (crash). Refused until the Agni ABI
         // passes it by hidden pointer (D-H7.3, hardening-debt H7.3 abi row).
         const auto wide = [](const Type& t) { return t.simd() && simd_layout(t).size > 16; };
         bool refused = wide(f.result);
@@ -11031,7 +11031,7 @@ class Checker {
         }
         return {};
     }
-    // A row's Crux spelling (`M128`, `const f32*`, `u32`, NEON `f32x4`) as a type.
+    // A row's Agni spelling (`M128`, `const f32*`, `u32`, NEON `f32x4`) as a type.
     Type vendor_type(const Module& owner, std::string_view spelled, Span span) {
         bool is_const = false;
         if (spelled.starts_with("const ")) {
@@ -16742,7 +16742,7 @@ class Checker {
             params.push_back(bound ? substitute(f, p.type, *bound) : p.type);
         }
         // R6a.7: a C-convention fn is an `extern C fn(A): R` (a native `fn(A): R` call would
-        // use the Crux signature lowering: sret / aggregates differ).
+        // use the Agni signature lowering: sret / aggregates differ).
         return Type::function_pointer(std::move(params), returned, f.c_abi != Function::CAbi::None,
                                       f.c_variadic, f.abi);
     }
@@ -17191,7 +17191,7 @@ class Checker {
         return true;
     }
     // H9.1a (spec 14 C variadic imports, D-C66): an argument in a `...` slot must already have a
-    // C default-promoted type; Crux never promotes implicitly (E0870 names the explicit fix).
+    // C default-promoted type; Agni never promotes implicitly (E0870 names the explicit fix).
     void variadic_argument(E& arg) {
         if (arg->kind == Expr::Null) {
             s.fail("E0870",
@@ -33570,7 +33570,7 @@ class Phases {
     // A C function's name is its linker symbol: ASCII C identifier only (no module punctuation,
     // no `$`, no non-ASCII, which a linker or header would mangle or misread), not a method, not
     // generic, one definition / declaration per symbol, never the runtime's names (E0611).
-    // R6a.8: `@link::name("sym")` makes `sym` the symbol (same rules); the Crux name is then
+    // R6a.8: `@link::name("sym")` makes `sym` the symbol (same rules); the Agni name is then
     // any plain identifier, still no method.
     void local_abi_fn(Unit& unit, const Function& f) {
         for (const auto& a : f.annotations) {
@@ -34965,7 +34965,7 @@ class Phases {
             }
             for (auto& f : unit->module.functions) {
                 if (f.c_abi == Function::CAbi::Local) {
-                    // H6.1: the body form is a Crux fn (mangled below); only its convention is
+                    // H6.1: the body form is an Agni fn (mangled below); only its convention is
                     // foreign, so it takes no C symbol and no generics yet (H9.3d thunks).
                     each(*unit->source, f, [&] { local_abi_fn(*unit, f); });
                 } else if (f.c_abi == Function::CAbi::Export && !f.generics.empty()) {

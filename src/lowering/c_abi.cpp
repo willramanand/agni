@@ -6,7 +6,7 @@
 // arm64, plain on linux / windows arm64.
 // A `c_bool` argument keeps the native `i8 zeroext` form: the same registers as clang's
 // `i1 zeroext`, and its low byte is 0 / 1 by C's `_Bool` rule (read as bit 0, D-C2 twin).
-// Crux's native ABI (abi.cpp signature) is untouched.
+// Agni's native ABI (abi.cpp signature) is untouched.
 //
 // R6a.6 records by value (`c struct` / `c union`) and `i128` / `u128` (CPass per element):
 // - Win64 (MSVC x64, clang `WinX86_64ABIInfo`): a record of 1 / 2 / 4 / 8 bytes travels as one

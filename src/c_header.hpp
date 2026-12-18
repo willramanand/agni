@@ -4,7 +4,7 @@
 // exported API, generated from the checked program, never hand-kept. One prototype per `export C
 // fn`; every `c struct` / `c union` / `c enum` / distinct / `Simd` type an exported signature
 // reaches, laid out by the layout engine (record_layout) and pinned by `_Static_assert`s on size,
-// alignment and field offsets, so a C compiler that disagrees with Crux fails the host build; other
+// alignment and field offsets, so a C compiler that disagrees with Agni fails the host build; other
 // records reached only through a pointer become opaque handles. Deterministic bytes, LF line ends.
 
 #include "crux.hpp"

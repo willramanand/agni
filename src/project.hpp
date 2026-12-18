@@ -130,7 +130,7 @@ inline constexpr size_t max_c_import_includes = 64;
 inline constexpr size_t max_c_import_defines = 256;
 inline constexpr size_t max_c_import_define_bytes = 1024;
 inline constexpr size_t max_c_import_total_bytes = size_t{64} * 1024;
-// RF2.d.5 (F-040): `[lib] deny-panic-from` / `crux --deny-panic-from` entries (untrusted
+// RF2.d.5 (F-040): `[lib] deny-panic-from` / `agni check --deny-panic-from` entries (untrusted
 // manifest / command line): at most this many, each a C identifier of at most 255 bytes.
 inline constexpr size_t max_panic_entries = 4096;
 inline bool valid_c_symbol(std::string_view name) {
@@ -349,7 +349,7 @@ void create(const fs::path& destination, bool library);
 // llvm-symbolizer against `executable`; unchanged (and `warning` set) when it cannot.
 std::string symbolize_log(const fs::path& executable, const std::string& log, std::string& warning);
 // H1.6b bounds (D524): trace frames symbolized, frame / header line length, inlined entries per
-// frame, symbolizer stdout, symbolizer wall time, `crux symbolize` log size, image read.
+// frame, symbolizer stdout, symbolizer wall time, `agni symbolize` log size, image read.
 struct symbolize_limits {
     static constexpr size_t frames = 256, line = 4096, inlined = 64,
                             symbolizer_output = size_t{1} << 20, log = size_t{64} << 20,

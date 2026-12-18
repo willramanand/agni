@@ -1516,7 +1516,7 @@ Value FunctionBuilder::cast(CastOp op, const Value& value, IrType to) {
         ok = from->kind == IrTypeNode::Ptr && lowering::integer(to);
         break;
     case CastOp::PtrToAddr:
-        // The address type of addrspace 0 is i64 (the only data layout Crux targets).
+        // The address type of addrspace 0 is i64 (the only data layout Agni targets).
         ok = from->kind == IrTypeNode::Ptr && to == types.i64();
         break;
     case CastOp::IntToPtr:

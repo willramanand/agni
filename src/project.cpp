@@ -205,7 +205,7 @@ fs::path contained(const fs::path& root, const std::string& relative) {
     return path;
 }
 // R6a.9e (D985): `[c-import.<name>]` is untrusted input. Names and module segments are ASCII
-// identifiers that are not Crux reserved words; `std` / `crux` roots are reserved; paths are
+// identifiers that are not Agni reserved words; `std`, `crux` and `agni` roots are reserved; paths are
 // relative, without `..`, and their canonical form (symlinks resolved) stays inside the package
 // root; counts and bytes are bounded. Values are never echoed (the table name is, once valid).
 // ASCII lower case: cache paths compare case-insensitively on Windows / macOS file systems.
@@ -496,7 +496,7 @@ std::map<std::string, CImport> c_imports(const toml::node& node, const fs::path&
                                         segments.front());
                 }
             } else if (field.str() == "dylib_table") {
-                // CI.3 (D-CI3-1): bind-c `--dylib-table` (it rejects Crux reserved names).
+                // CI.3 (D-CI3-1): bind-c `--dylib-table` (it rejects Agni reserved names).
                 import.dylib_table = text_of(entry, where + " dylib_table");
                 if (import.dylib_table.size() > 255 || !c_import_identifier(import.dylib_table)) {
                     fail("PKG0001", where + " dylib_table must be an ASCII identifier of at "

@@ -66,12 +66,12 @@ struct Options {
     std::string overlay_digest; // set by generate(): part of the cache key
     // H9.3b (D-C71): bind CINTERFACE COM declarations as interfaces + wrappers (Windows only).
     bool com = false;
-    // H9.3d (D-C398): interfaces that also get a Crux implementation (`XImpl`, `X.implement`);
+    // H9.3d (D-C398): interfaces that also get an Agni implementation (`XImpl`, `X.implement`);
     // sorted + unique specs `X` or `X:Base1,Base2` (D-C399: the bases QueryInterface also
     // answers), a vector so Options stays nothrow-constructible.
     std::vector<std::string> com_implement;
     // NC.1 (history.md#vortex-net-crypto): strip a vendored-C symbol prefix
-    // (`crux_<lib>_<maj>_<min>_`) from bound Crux function names while keeping
+    // (`crux_<lib>_<maj>_<min>_`) from bound Agni function names while keeping
     // `@link::name("<prefixed>")`.
     std::string strip_prefix;
     // CI.3 (D-CI3-1): also emit `pub reflect c struct <name>`, one extern fn-pointer field per
@@ -134,7 +134,7 @@ template <typename... Parts> std::string cat(const Parts&... parts) {
     return out;
 }
 
-// D985: a C name that is a Crux reserved word or built-in type name gets a trailing `_`
+// D985: a C name that is an Agni reserved word or built-in type name gets a trailing `_`
 // (`type` -> `type_`, `u8` -> `u8_`).
 std::string crux_name(const std::string& c_name) {
     return reserved_word(c_name) || reserved_type_name(c_name) ? c_name + "_" : c_name;
@@ -335,7 +335,7 @@ std::string text(const LibClang& clang, CXString value) {
 
 std::string float_literal(double value);
 
-// The Crux literal of a clang-evaluated initializer (consumes `result`): an integer (exact) or a
+// The Agni literal of a clang-evaluated initializer (consumes `result`): an integer (exact) or a
 // finite floating value; "" for anything else (string, pointer, not constant).
 std::string evaluated_literal(const LibClang& clang, CXEvalResult result) {
     std::string literal;
@@ -369,7 +369,7 @@ class Generator {
           overlay_(overlay), com_(com), com_implement_(std::move(implement)),
           strip_prefix_(std::move(strip_prefix)), dylib_table_(std::move(dylib_table)) {
         if (!dylib_table_.empty()) {
-            // Claimed first: a C declaration with the same Crux name is E0611.
+            // Claimed first: a C declaration with the same Agni name is E0611.
             claim(dylib_table_, "dylib table", dylib_table_);
         }
     }
@@ -668,7 +668,7 @@ class Generator {
         std::string file;
         unsigned begin = 0;
         std::vector<std::pair<unsigned, unsigned>> windows;
-        // H9.3d: the slot's Crux parameter types (`this` first) + its result type last.
+        // H9.3d: the slot's Agni parameter types (`this` first) + its result type last.
         std::vector<std::string> types;
     };
 
@@ -791,10 +791,10 @@ class Generator {
         manifest_.push_back(std::move(entry));
     }
 
-    // D985: one Crux namespace for every emitted item; a second C entity mapping to a taken
+    // D985: one Agni namespace for every emitted item; a second C entity mapping to a taken
     // name (C tag vs ordinary name, keyword escape `type` vs `type_`) is E0611.
     // CI.3 (D-CI3-1): one `--dylib-table` field, the bound function's type as an extern fn
-    // pointer; `@link::name` keeps the C symbol when the Crux name differs. Bounded: a symbol
+    // pointer; `@link::name` keeps the C symbol when the Agni name differs. Bounded: a symbol
     // over dylib_table_max_symbol bytes stays out (noted), past dylib_table_max_fields fails.
     void table_field(const std::string& crux, const std::string& symbol, const char* abi,
                      const std::string& types, const std::string& result) {
@@ -1206,8 +1206,8 @@ class Generator {
         }
     }
 
-    // The Crux `TxN` alias of a C vector type, or nullopt: lanes an integer or float, the whole
-    // 64, 128, 256 or 512 bits, and C size = alignment = lanes x lane size (Crux Simd layout).
+    // The Agni `TxN` alias of a C vector type, or nullopt: lanes an integer or float, the whole
+    // 64, 128, 256 or 512 bits, and C size = alignment = lanes x lane size (Agni Simd layout).
     std::optional<std::string> vector_alias(CXType type) {
         const CXType lane = clang_.clang_getCanonicalType(clang_.clang_getElementType(type));
         const long long count = clang_.clang_getNumElements(type);
@@ -1275,8 +1275,8 @@ class Generator {
         return mapped->ends_with('*') ? "(const (" + *mapped + ")*)?" : "(const " + *mapped + "*)?";
     }
 
-    // Crux spelling of `type`, or nullopt with `reason` set. A pointer in a function signature
-    // is nullable (`T*?`, D-C251): C may pass or return NULL and a Crux `T*` is never null.
+    // Agni spelling of `type`, or nullopt with `reason` set. A pointer in a function signature
+    // is nullable (`T*?`, D-C251): C may pass or return NULL and an Agni `T*` is never null.
     std::optional<std::string> map_type(CXType type, Use use, std::string& reason) {
         if (use == Use::Field && nullability(type) == "nonnull") {
             use = Use::Alias; // D890: a `T* _Nonnull` field keeps the header's promise: `T*`
@@ -1431,7 +1431,7 @@ class Generator {
         }
         case CXType_Vector:
         case CXType_ExtVector:
-            // RF2.b2: a clang / gcc vector whose lanes fill 64-512 bits = the Crux `TxN` alias
+            // RF2.b2: a clang / gcc vector whose lanes fill 64-512 bits = the Agni `TxN` alias
             // with the same size and alignment (the `crux_f32x4` typedef of a generated header).
             if (auto lanes = vector_alias(type)) {
                 return lanes;
@@ -1451,8 +1451,8 @@ class Generator {
         return cursor.kind >= 70 && cursor.kind <= 73;
     }
 
-    // H6.1: the Crux ABI name of a function type's convention (`C`, `win64`, `sysv64`,
-    // `vectorcall`), or null when Crux has none. The target's own convention, and x64
+    // H6.1: the Agni ABI name of a function type's convention (`C`, `win64`, `sysv64`,
+    // `vectorcall`), or null when Agni has none. The target's own convention, and x64
     // `__stdcall` / `__fastcall` (which x86-64 compilers treat as C), are `C`; `ms_abi` off
     // Windows is `win64`, `sysv_abi` on Windows `sysv64`.
     // Asks the canonical type: unwrap() takes an attributed type's *modified* type, which is the
@@ -1479,7 +1479,7 @@ class Generator {
 
     // `extern C fn(A, B): R` for a C function type (R6a.7); parts map like a signature, so
     // pointers inside are nullable (R6a.7 slice 2).
-    // `parts` (H9.3d): each parameter's Crux type in order (`this`, then a member-form result
+    // `parts` (H9.3d): each parameter's Agni type in order (`this`, then a member-form result
     // pointer) and, last, the result type (empty = none), for thunk definitions.
     std::optional<std::string> fn_pointer(CXType function, std::string& reason,
                                           std::vector<std::string>* parts = nullptr) {
@@ -1886,7 +1886,7 @@ class Generator {
         note("function", crux, name, origin(cursor), extra);
     }
 
-    // `c struct` / `c union` for a record definition; `crux` is its Crux name (the typedef name
+    // `c struct` / `c union` for a record definition; `crux` is its Agni name (the typedef name
     // for an anonymous `typedef struct { .. } T;`). A bit-field binds as `@layout::bits(N)`
     // (H3 storage layout = the C layout, D-C253).
     // RF1.e: the first named field of a record, looking through leading anonymous members; it
@@ -2157,7 +2157,7 @@ class Generator {
         // R6a.9d: `__declspec(align(16))` / `_Alignas` on the record -> `@layout::align(N)`,
         // `#pragma pack(N)` -> `@layout::packed(N)`. Then every non-bit-field offset and the size
         // must be the natural layout under that rule; else (an aligned field) skip, never emit
-        // a record whose Crux layout differs from clang's.
+        // a record whose Agni layout differs from clang's.
         const CXType record_type = clang_.clang_getCursorType(cursor);
         const long long size = clang_.clang_Type_getSizeOf(record_type);
         const long long align = clang_.clang_Type_getAlignOf(record_type);
@@ -3122,7 +3122,7 @@ class Generator {
         return it->second;
     }
 
-    // One wrapper parameter: its Crux type (empty = not bindable, `reason` set) and how it is
+    // One wrapper parameter: its Agni type (empty = not bindable, `reason` set) and how it is
     // passed (`#` = the parameter name). An empty `pass` is a raw C parameter passed as is,
     // which keeps the wrapper `unsafe`; a non-empty one is proved (H9.3e, D-C354).
     struct ComParam {
@@ -3511,7 +3511,7 @@ std::string float_literal(double value) {
     char buffer[64];
     const auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, value);
     std::string result(buffer, error == std::errc() ? end : buffer);
-    // Crux needs a `.` in a float literal: `1e+30` -> `1.0e+30`, `2` -> `2.0`.
+    // Agni needs a `.` in a float literal: `1e+30` -> `1.0e+30`, `2` -> `2.0`.
     if (result.find('.') == std::string::npos) {
         const size_t exponent = result.find('e');
         result.insert(exponent == std::string::npos ? result.size() : exponent, ".0");
@@ -3844,7 +3844,7 @@ std::string cache_key(const Options& options, const std::vector<fs::path>& roots
 // its filename (header) or as `outside` (roots). Header bytes outside the package are not
 // part of any check (SDK / system headers differ per machine).
 // Written to the manifest as `options`; generator version excluded (a vendored output is frozen
-// across crux upgrades on purpose).
+// across Agni upgrades on purpose).
 std::string options_digest(const Options& options) {
     Hasher hasher;
     const auto field = [&](std::string_view value) {

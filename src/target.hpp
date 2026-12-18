@@ -56,7 +56,7 @@ struct BuildConfig {
     std::vector<std::string> target_feature_changes = {};
     // R10: when `cpu == "native"`, Agni resolves host CPU/features via LLVM after the no-op check
     // so IR lowering and `@target::feature` see the host capabilities while `target_config_key`
-    // keeps `cpu:native` for LLVM-free parity with the `crux` driver.
+    // keeps `cpu:native` for LLVM-free parity with the `agni` driver.
     std::string resolved_cpu = {};
     std::string resolved_features = {};
     bool features_declared = false;
@@ -136,7 +136,7 @@ bool evaluate(const std::vector<TargetPredicate>& conditions, const BuildConfig&
 std::string condition_text(const TargetPredicate& condition);
 // `@target::os("linux")` / `@build::feature("x")`: one stacked annotation.
 std::string annotation_text(const TargetPredicate& condition);
-// R6a.1 (spec 14): the fixed-width Crux type a target C scalar (`c_int`, `c_long`, ..) has on
+// R6a.1 (spec 14): the fixed-width Agni type a target C scalar (`c_int`, `c_long`, ..) has on
 // `target` (LLP64 / LP64, plain-char sign), or null when `name` is no C scalar. `c_bool` -> bool.
 const char* c_scalar_type(const TargetDescription& target, std::string_view name);
 // R6a.1: callers sign / zero extend 8- and 16-bit C integer arguments and results (x86_64 SysV and

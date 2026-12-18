@@ -111,7 +111,7 @@ constexpr auto table = std::to_array<Entry>({
     // through the import table (`__imp_name`), other targets ignore it.
     {"link", "dllimport", Static, Argument::None, {}, "extern C let / var", Static},
     // R6a.8 (spec 15, D-C242): the C symbol of an `extern` / `export C fn` or an
-    // `extern C let / var` when it differs from the Crux name; an ASCII C identifier. H9.2b
+    // `extern C let / var` when it differs from the Agni name; an ASCII C identifier. H9.2b
     // (D-C69): on a `c struct` field, the symbol `Library.load_table` resolves for it.
     {"link",
      "name",

@@ -358,7 +358,7 @@ struct LlvmBuffer {
 };
 // H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data: Slice<u8>)` in the
 // root module, returning nothing; nullptr when there is none.
-// Slice 5e (D518): `<module>::<fn>` (what `crux fuzz` passes) names the same function when
+// Slice 5e (D518): `<module>::<fn>` (what `agni fuzz` passes) names the same function when
 // <module> is the root module's name (`a.b` spelled `a::b`); another module is refused.
 const Function* fuzz_target_function(const Program& program, std::string_view name) {
     // In a package build the root's name carries the package id (`<id>.<declared>`, modules.cpp):
@@ -729,10 +729,10 @@ static int run_compiler(int argc, char** argv) {
                 }
             } else if (arg.starts_with("--link-archive=")) {
                 const auto archive = arg.substr(15);
-                // CI.2: an absolute path only (crux passes canonical ones), so the linker does not
+                // CI.2: an absolute path only (the driver passes canonical ones), so the linker does not
                 // read it as an option (`-x`) or a response file (`@x`). On a Windows host a
                 // `//server/share` path is absolute too, yet lld-link reads a leading `/` as an
-                // option: refused there (crux passes the `\\server\share` form). A cross-host
+                // option: refused there (the driver passes the `\\server\share` form). A cross-host
                 // COFF link of a POSIX `/path` relies on lld-link's own file fallback.
                 bool option_like = false;
 #ifdef _WIN32
@@ -1141,7 +1141,7 @@ static int run_compiler(int argc, char** argv) {
             !error.empty()) {
             source.fail("E0005", "--cpu / --target-feature: " + error, {0, 0});
         }
-        // H5.3a slice 2: a plan (crux) carries the profile chain and every package's features
+        // H5.3a slice 2: a project plan carries the profile chain and every package's features
         // (schema 2); the single-file flags would contradict it.
         if (!source_plan_path.empty() &&
             (!profile.empty() || !features.empty() || !declared_features.empty())) {
@@ -1231,7 +1231,7 @@ static int run_compiler(int argc, char** argv) {
             sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
         }
         // RF2.a2: the library kind shapes objects (dllexport) and the link (slot, no-op record,
-        // as crux keys it for its in-process check). Executables keep their keys.
+        // as the driver keys it for its in-process check). Executables keep their keys.
         if (library) {
             sanitize_key +=
                 (sanitize_key.empty() ? "" : " ") + library_key(library_kind, header_path.string());
@@ -1273,7 +1273,7 @@ static int run_compiler(int argc, char** argv) {
             }
             source_plan = read_source_plan(source, source_plan_path);
             if (!source_plan->profiles.empty()) {
-                // The chain base picks the optimization level crux passes as --release; a
+                // The chain base picks the optimization level the driver passes as --release; a
                 // plan whose base disagrees with the flag would key and build the wrong mode.
                 if ((source_plan->profiles.back() == "release") != release) {
                     source.fail("E0005",
@@ -1310,7 +1310,7 @@ static int run_compiler(int argc, char** argv) {
         const auto fault = ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"));
         std::string llvm_identity, toolchain, runtime_fp, int128_fp, runtime_context, link_identity;
         const std::string compiler_identity = CRUX_BUILD_ID;
-        // The build environment as crux reads it before spawning this compiler (D70 / D71).
+        // The build environment seen by the project driver before compilation (D70 / D71).
         NoopRequest request;
         request.toolchain = noop_toolchain(executable_path(), CRUX_BUILD_ID);
         const bool llvm_missing = command != "check" && request.toolchain.llvm_missing;
@@ -3001,7 +3001,7 @@ static int run_compiler(int argc, char** argv) {
                       ""
 #endif
                      );
-            // The working directory may be an untrusted checkout: a planted `.agni` / `.crux` link
+            // The working directory may be an untrusted checkout: a planted `.agni` link
             // must not redirect the output, its lock or staged link products elsewhere.
             require_no_links({}, output.parent_path(), "build output directory");
         }
@@ -3346,7 +3346,7 @@ static int run_compiler(int argc, char** argv) {
             link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
         }
         // 6c review: the vendored install files (DEPS / ARCHIVES / NOTICE.txt, every linked
-        // archive) join the link identity, so a changed archive or notice with unchanged Crux
+        // archive) join the link identity, so a changed archive or notice with unchanged Agni
         // objects relinks and rewrites the notices instead of taking the CGU-hit path. The
         // output's own notices file is a product, not an input (its absence relinks, D-C36).
         if (!vendor_needed.empty() && !link_identity.empty()) {
@@ -4613,7 +4613,7 @@ static int run_compiler(int argc, char** argv) {
                 } else {
                     pdb_name.replace_extension(".pdb");
                 }
-                // H1.3b (D500): the Crux natvis views (fixed + this program's payload enums)
+                // H1.3b (D500): the Agni natvis views (fixed + this program's payload enums)
                 // go into the PDB; they change the PDB only, never the objects or the exe code.
                 const auto natvis = staging.path / "crux.natvis";
                 write_file(natvis, natvis_for(program, embedded_natvis()));

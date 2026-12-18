@@ -799,7 +799,7 @@ void LlvmSink::debug_variable(const std::string& name, size_t line, size_t colum
     auto* described = debug_type(type);
     // CodeView: an aggregate parameter not 1, 2, 4 or 8 bytes is by reference in the MSVC ABI,
     // so cdb reads a param S_LOCAL of that type as the hidden pointer and dereferences our
-    // copy's bytes. Crux spills the value into a frame slot: describe it as a local there.
+    // copy's bytes. Agni spills the value into a frame slot: describe it as a local there.
     const bool aggregate =
         type.kind == lowering::DebugType::Struct || type.kind == lowering::DebugType::Array ||
         type.kind == lowering::DebugType::Typedef || type.kind == lowering::DebugType::Forward;
@@ -866,7 +866,7 @@ void LlvmSink::entry_point(const lowering::Callee& main, const lowering::Attribu
                    attributes);
     api.LLVMPositionBuilderAtEnd(
         builder, api.LLVMAppendBasicBlockInContext(context, entry_function, "entry"));
-    // The shim calls Crux `main` (which has a subprogram): its own artificial one gives the
+    // The shim calls Agni `main` (which has a subprogram): its own artificial one gives the
     // call a location, so the call stays valid when `main` is inlined into it at O2.
     artificial_subprogram(entry_function, "main");
     // R6a.3 (D982 / D844): runtime/args.c hooks before `main`.

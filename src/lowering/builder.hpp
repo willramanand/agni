@@ -68,7 +68,7 @@ struct StartupHooks {
 struct IrTypeNode;
 
 // An interned IR type. Two types are equal when their spellings are: `{T}` and `{ T }` differ,
-// as two emission sites that spell one Crux type differently are a lowering bug.
+// as two emission sites that spell one Agni type differently are a lowering bug.
 class IrType {
   public:
     IrType() = default;
@@ -404,7 +404,7 @@ struct Callee {
     // Extra attributes on the leading `sret` parameter (e.g. nonnull noundef align N
     // dereferenceable(S)).
     Attributes sret_attributes = {};
-    // R6a.1: an `extern C fn`, defined outside Crux (maybe in a shared library): its declaration
+    // R6a.1: an `extern C fn`, defined outside Agni (maybe in a shared library): its declaration
     // keeps default visibility, never the hidden cross-CGU form.
     bool foreign = false;
     // R6a.6: set for an `extern C` / `export C` fn: one entry per source parameter, and the

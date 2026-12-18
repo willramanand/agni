@@ -19,7 +19,7 @@ struct Partition;
 } // namespace crux
 
 namespace crux::lowering {
-// H1.2a: a Crux type as debug info describes it, built by lowering (debug_types.cpp) so a sink
+// H1.2a: an Agni type as debug info describes it, built by lowering (debug_types.cpp) so a sink
 // needs no checker types. `key` is the type's identity (a sink caches its node by it).
 struct DebugType {
     enum Kind {

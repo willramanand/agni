@@ -12,7 +12,7 @@
 namespace crux {
 namespace {
 
-// Words a C11 or C++17 compiler reserves: a Crux name spelled like one gets a trailing `_`.
+// Words a C11 or C++17 compiler reserves: an Agni name spelled like one gets a trailing `_`.
 bool c_reserved(std::string_view word) {
     static constexpr std::string_view words[] = {"_Alignas",
                                                  "_Alignof",

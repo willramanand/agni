@@ -57,7 +57,7 @@ std::string spell_module(std::string_view dotted);
 
 // The entry package's docs as JSON, schema_version "1.1". Run check_docs first (it attaches the
 // `///` blocks); output is deterministic (items in source order, index sorted by id).
-// `plan` (crux builds): the entry package's manifest name + version (D319, D328); without one
+// `plan` (project builds): the entry package's manifest name + version (D319, D328); without one
 // the name is the entry module path and the version `null`.
 std::string doc_json(const Program& program, const SourcePlan* plan = nullptr);
 

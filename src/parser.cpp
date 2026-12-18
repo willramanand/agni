@@ -1188,14 +1188,14 @@ class Parser {
             }
         }
     }
-    // AX (D-C250): a diagnostic plus a note naming the Crux form of another language's spelling.
+    // AX (D-C250): a diagnostic plus a note naming the Agni form of another language's spelling.
     [[noreturn]] void fail_note(const char* code, std::string message, Span span,
                                 const char* note) {
         Diagnostic diagnostic{code, std::move(message), span, s.locate(span)};
         diagnostic.related.push_back({s.locate(span), note});
         s.fail(std::move(diagnostic));
     }
-    // AX (D-C250): the note for a token other languages put where Crux expected `x`, or null.
+    // AX (D-C250): the note for a token other languages put where Agni expected `x`, or null.
     const char* foreign_token_note(const std::string& x) const {
         const auto& found = peek().text;
         if (found == "?") {
@@ -5771,7 +5771,7 @@ class Parser {
                 }
                 if (!at("fn")) {
                     // SA.11 (D-C305): Rust's `impl I for T` / `unsafe impl` is no item: the plain
-                    // E0003 plus the AX note naming the Crux conformance form.
+                    // E0003 plus the AX note naming the Agni conformance form.
                     if (at("impl") ||
                         (at("unsafe") && pos + 1 < ts.size() && ts[pos + 1].text == "impl")) {
                         fail_note("E0003", "expected function or constant declaration", peek().span,
@@ -5889,7 +5889,7 @@ class Parser {
                     local_names.push_back(p.name);
                 }
                 if (f.c_abi == Function::CAbi::Extern && (at("{") || at("=>"))) {
-                    // H6.1 (spec 15): the body form `extern <abi> fn f(..) {..}` is a local Crux
+                    // H6.1 (spec 15): the body form `extern <abi> fn f(..) {..}` is a local Agni
                     // fn with a foreign convention (a callback / thunk), safe to call unless
                     // written `unsafe`.
                     f.c_abi = Function::CAbi::Local;
@@ -6301,7 +6301,7 @@ class Parser {
             do {
                 if (at("...")) {
                     // H9.1a (spec 14, D-C65): `...` ends an `extern C fn` import's parameters;
-                    // Crux defines no variadic C functions (va_list deferred, E0871).
+                    // Agni defines no variadic C functions (va_list deferred, E0871).
                     const auto dots = take();
                     if (f.c_abi != Function::CAbi::Extern) {
                         s.fail("E0871",

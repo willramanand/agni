@@ -1,4 +1,4 @@
-// T1/T2: std::sql::tds protocol & codec fuzz target (`crux fuzz main::parse`).
+// T1/T2: std::sql::tds protocol & codec fuzz target (`agni fuzz main::parse`).
 // Feeds arbitrary byte streams into TDS packet framing, PRELOGIN parser, [MS-TDS] token
 // stream parser (COLMETADATA, ROW, NBCROW, DONE*, ERROR/INFO, ENVCHANGE, LOGINACK,
 // FEATUREEXTACK, RETURNVALUE, PLP), row/scalar codecs, and URL/ADO config parsing.

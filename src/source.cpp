@@ -740,7 +740,7 @@ uint32_t scan_char_literal(Source& source, size_t& at) {
         at += decoded.width;
     }
     if (at >= text.size() || text[at] != '\'') {
-        // AX (D-C250): `'a` followed by a non-quote reads as a Rust lifetime: name the Crux form.
+        // AX (D-C250): `'a` followed by a non-quote reads as a Rust lifetime: name the Agni form.
         auto word = [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                    c == '_';

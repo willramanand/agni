@@ -1,4 +1,4 @@
-// P1.1: std::sql::pg::proto fuzz target (`crux fuzz main::parse`). Feeds arbitrary byte streams
+// P1.1: std::sql::pg::proto fuzz target (`agni fuzz main::parse`). Feeds arbitrary byte streams
 // into the PostgreSQL 3.0 / 3.2 frame reader and backend message decoder (both whole-slice and
 // chunked, plus direct tag+body dispatch and CommandComplete row-count parsing), asserting it
 // never panics, always makes progress on decoded frames, and rejects malformed inputs cleanly.

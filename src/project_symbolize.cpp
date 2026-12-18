@@ -1,4 +1,4 @@
-// H1.6 (D85, D86, D519-D525): out-of-process symbolization of a Crux panic trace. The program
+// H1.6 (D85, D86, D519-D525): out-of-process symbolization of an Agni panic trace. The program
 // prints `crux-trace build-id=<hex>` + `crux-frame <n> 0x<image-relative return address>` after
 // the panic line (runtime/panic.c); this rewrites each frame line through llvm-symbolizer
 // (argv spawn, never a shell) into `  #<n> <function> at <file:line:col>`.
@@ -182,7 +182,7 @@ std::string pe_build_id(const Reader& r) {
     return hex_of(std::string(stamp) + std::string(image_size));
 }
 std::string elf_build_id(const Reader& r) {
-    // ELF64 little-endian only (the hosts Crux targets); anything else = unknown.
+    // ELF64 little-endian only (the hosts Agni targets); anything else = unknown.
     if (!r.fits(0, 64) || r.bytes[4] != 2 || r.bytes[5] != 1) {
         return {};
     }

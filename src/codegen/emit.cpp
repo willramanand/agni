@@ -105,7 +105,7 @@ bool initialize_target(const LlvmApi& api, std::string_view triple) {
 }
 // Vendored C 6c slice 2 (D-C40): the C API target machine has no FunctionSections setter, so
 // a CGU's functions shared one `.text` and the linker kept every function of a CGU any of them
-// reached (unused std / Crux functions survived in O0 builds). Each defined function gets a
+// reached (unused std / Agni functions survived in O0 builds). Each defined function gets a
 // section of its own, as clang -ffunction-sections emits it: COFF = a `nodeduplicate` COMDAT
 // keyed by the function (IMAGE_COMDAT_SELECT_NODUPLICATES, what /Gy emits), so /OPT:REF can drop
 // it; ELF = `.text.<name>` + the same COMDAT (below), so --gc-sections can. Functions with a comdat

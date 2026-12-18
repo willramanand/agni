@@ -1,4 +1,4 @@
-// J5: std::json parser fuzz target (`crux fuzz main::parse`, tests/test_project.py
+// J5: std::json parser fuzz target (`agni fuzz main::parse`, tests/test_project.py
 // test_json_fuzz_target). Every input goes through the tree parser under the strict defaults and
 // a lenient set (comments, trailing commas, duplicates kept, surrogates replaced, depth 512); an
 // accepted document is walked to every leaf, so the index, string decode and number views run

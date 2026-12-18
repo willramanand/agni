@@ -72,7 +72,7 @@ struct Entry {
 bool reserved_namespace(std::string_view space);
 const Entry* find(std::string_view space, std::string_view name);
 std::span<const Entry> entries();
-// `"builtin_annotations":[...]` body for `crux capabilities`: one object per row.
+// `"builtin_annotations":[...]` body for `agni capabilities`: one object per row.
 std::string capabilities_json();
 // Largest `align` / `packed` argument: LLVM's maximum alignment (representation limit, D-C55).
 constexpr std::uint64_t max_alignment = std::uint64_t{1} << 32U;

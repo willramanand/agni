@@ -1385,7 +1385,7 @@ class Loader final {
         return names.contains(requested.key) ||
                (!requested.path.empty() && probe(unit, import, requested.path));
     }
-    // Loader::load's file part (shared with the Crux load walk's host, D-P3.60): `path` must
+    // Loader::load's file part (shared with the Agni load walk's host, D-P3.60): `path` must
     // be a regular file whose canonical form (written back to `path`) lies within
     // `allowed_root`; it is read within the source size limit, validated, lexed, parsed and
     // target-selected into a new unit (`dependency`). Anything else is the failure it reports

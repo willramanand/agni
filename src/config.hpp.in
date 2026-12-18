@@ -30,7 +30,7 @@
 #define CRUX_ARCHIVER_PATH R"(@CRUX_ARCHIVER@)"
 // H1.5 (D510): absolute path of the ASan runtime DLL copied beside a sanitized exe; "" if none.
 #define CRUX_ASAN_DLL R"(@CRUX_ASAN_DLL@)"
-// H1.6 (D85): absolute llvm-symbolizer for `crux symbolize`; "" or *-NOTFOUND if none.
+// H1.6 (D85): absolute llvm-symbolizer for `agni symbolize`; "" or *-NOTFOUND if none.
 #define CRUX_LLVM_SYMBOLIZER_PATH R"(@AGNI_LLVM_SYMBOLIZER@)"
 // Only executable directories produced by this build may use the checkout's stdlib.
 #define AGNI_DEVELOPMENT_BINARY_DIR R"(@CMAKE_CURRENT_BINARY_DIR@)"

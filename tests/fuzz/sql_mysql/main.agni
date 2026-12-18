@@ -1,4 +1,4 @@
-// M1.1: std::sql::mysql::{packet, proto} sans-IO fuzzer target (`crux fuzz main::parse`).
+// M1.1: std::sql::mysql::{packet, proto} sans-IO fuzzer target (`agni fuzz main::parse`).
 // Exercises MySQL packet framing/reassembly (with bounded max_packet) and every sans-IO parser
 // (`HandshakeV10`, `OK`, `ERR`, `EOF`, `AuthStep`, `ColumnDefinition41`, `QueryResponseStart`,
 // `TextRowOrDone`, `StmtPrepareResponse`, `BinaryRowOrDone`, length-encoded integers/strings)

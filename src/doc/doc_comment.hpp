@@ -43,7 +43,7 @@ struct DocComment {
 DocComment parse_doc_comment(std::string_view text, Span span);
 
 // One `@example` doc-test (history.md#crux-doc "`@example` doc-tests"): the first ```agni fence
-// after the tag, before the next tag. `attrs` = tag argument + fence info after `crux` (manual
+// after the tag, before the next tag. `attrs` = tag argument + fence info after `agni` (manual
 // fence attrs, D301); `output` = the body of a ```output fence after it in the same tag
 // (expect-output).
 struct DocExample {

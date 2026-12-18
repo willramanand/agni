@@ -12,7 +12,7 @@
 //   skipped macro: feature not detectable:       73
 //   skipped macro: parameter type unknown:       12
 //   skipped macro: two immediates:               40
-// CRUX_ARCH_ROW(name, features, crux result, crux params, IR result, IR params,
+// CRUX_ARCH_ROW(name, features, Agni result, Agni params, IR result, IR params,
 //               body: clang -O1 IR lines, `%0..` = parameters)
 // CRUX_ARCH_IMM_ROW(.., IR params without the immediate, templates (blank-line
 //               separated; `$v` = the value, `$k` = hole k), immediate index,

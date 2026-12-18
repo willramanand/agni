@@ -41,8 +41,8 @@ Digest keyed_hash(const Digest& key, std::string_view bytes);
 std::string to_hex(const Digest& digest);
 std::string hash_hex(std::string_view bytes);
 
-// Where the per-user cache secret lives: %LOCALAPPDATA%\crux\cache-key on Windows,
-// $XDG_CACHE_HOME/crux/cache-key (absolute XDG_CACHE_HOME, else ~/.cache) elsewhere. The test-only
+// Where the per-user cache secret lives: %LOCALAPPDATA%\agni\cache-key on Windows,
+// $XDG_CACHE_HOME/agni/cache-key (absolute XDG_CACHE_HOME, else ~/.cache) elsewhere. The test-only
 // AGNI_INTERNAL_CACHE_SECRET_FILE (an absolute path) overrides it.
 std::filesystem::path cache_secret_path();
 // The 32-byte per-user secret that keys build-cache MACs (D39). Reads cache_secret_path() when it

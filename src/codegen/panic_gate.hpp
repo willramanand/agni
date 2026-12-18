@@ -1,6 +1,6 @@
 // R6a-5 panic reachability gate (`--deny-panic-from`, docs/history.md#r6a-os-interop
 // "R6a-5 panic gate"): proves the named `export C fn`s reach no panic, so a C host calling a
-// Crux library never sees the process end. Runs only when the flag is given (no cost otherwise).
+// Agni library never sees the process end. Runs only when the flag is given (no cost otherwise).
 #pragma once
 
 #include <string>

@@ -52,11 +52,11 @@ namespace cp = crux::project;
 
 struct Scratch {
     fs::path base, root;
-    fs::path manifest_file, lock_file; // agni.toml / agni.lock (`crux new` names them)
+    fs::path manifest_file, lock_file; // agni.toml / agni.lock (`agni new` names them)
     std::string manifest, lock;
 };
 
-// A per-process package (`crux new` shape) with its lock, built once.
+// A per-process package (`agni new` shape) with its lock, built once.
 const Scratch& scratch() {
     static const Scratch made = [] {
         Scratch result;

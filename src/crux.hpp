@@ -301,8 +301,8 @@ size_t embed_dir_size_limit();
 constexpr size_t embed_dir_file_ceiling = 4096;
 size_t embed_dir_file_limit();
 // Bound on project metadata: agni.toml, agni.lock and the compiler source plan. The lock and plan
-// are written by `crux` and grow with the package count (~250 B per package), so the bound sits
-// far above any real graph and is checked on write too: crux never writes what it would refuse.
+// are written by `agni` and grow with the package count (~250 B per package), so the bound sits
+// far above any real graph and is checked on write too: Agni never writes what it would refuse.
 constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
 // metadata_size_ceiling, unless the test-only AGNI_INTERNAL_METADATA_LIMIT lowers it.
 size_t metadata_size_limit();
@@ -2388,7 +2388,7 @@ struct Function {
     std::vector<std::string> inherited_target_features = {};
     // R6a.1 (spec 14): `extern C fn` (no body, unsafe to call) / `export C fn`: unmangled
     // symbol, C calling convention (lowering/c_abi.cpp), C ABI elements only (E0609).
-    // H6.1: Local = the body form `extern <abi> fn f(..) {..}`: a Crux fn (mangled, internal,
+    // H6.1: Local = the body form `extern <abi> fn f(..) {..}`: an Agni fn (mangled, internal,
     // safe to call) whose own signature uses the foreign convention (`abi`), so its address is
     // an `extern <abi> fn(..)` pointer C code can call.
     enum class CAbi : uint8_t { None, Extern, Export, Local } c_abi = CAbi::None;
@@ -3123,7 +3123,7 @@ struct SourcePlan {
     SourcePlan(const SourcePlan&) = delete;
     SourcePlan& operator=(const SourcePlan&) = delete;
 };
-// Reads and resolves the plan at `path`; with `text`, parses those bytes as that file's (crux's
+// Reads and resolves the plan at `path`; with `text`, parses those bytes as that file's (Agni's
 // in-process no-op check, D70: the plan it would write, before writing it).
 std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const std::filesystem::path& path,
                                              const std::string* text = nullptr);
@@ -3783,10 +3783,10 @@ struct LoweringOptions {
     // `--remap-path-prefix=<from>=<to>`, in command order: the last matching prefix of a source
     // path is replaced in debug info and in panic source paths (GCC / Clang, D294).
     std::vector<std::pair<std::string, std::string>> remap = {};
-    // H1.5 (D81): `--sanitize=address`: `sanitize_address` on every defined Crux function (the
+    // H1.5 (D81): `--sanitize=address`: `sanitize_address` on every defined Agni function (the
     // emit pipeline adds the `asan` pass). Off = no call at all, IR byte-identical.
     bool address_sanitizer = false;
-    // R8.2 (D-R8.11): `--sanitize=thread`: `sanitize_thread` on every defined Crux function (the
+    // R8.2 (D-R8.11): `--sanitize=thread`: `sanitize_thread` on every defined Agni function (the
     // emit pipeline adds `tsan-module` + `tsan`). Off = no call at all, IR byte-identical.
     bool thread_sanitizer = false;
     // H1.5 slice 5d (D83): link name of the `fn(data: Slice<u8>)` fuzz target; set, the entry CGU

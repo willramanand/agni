@@ -404,7 +404,7 @@ std::string Backend::drop_name(const Type& type) {
 // declares it. A field's own named type is defined (recursively) while the body is built; a
 // struct reaches itself only through a pointer, which never names the pointee.
 void Backend::define_named(IrType named) {
-    // `%crux_user_Res`, or `%"crux_user_Opt<i32>"` (llvm_name quotes a generic instance; a Crux
+    // `%crux_user_Res`, or `%"crux_user_Opt<i32>"` (llvm_name quotes a generic instance; an Agni
     // type name holds no `"` / `\` / control byte, so nothing inside is escaped).
     static constexpr std::string_view prefix = "%crux_user_";
     static constexpr std::string_view quoted = "%\"crux_user_";

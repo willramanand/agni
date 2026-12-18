@@ -72,7 +72,7 @@ constexpr const char* executable_suffix = ".exe";
 #else
 constexpr const char* executable_suffix = "";
 #endif
-// The user's program is not ours: a print loop must not grow `crux` without bound while its
+// The user's program is not ours: a print loop must not grow `agni` without bound while its
 // output is buffered for the report. Past this, the report says program_output_truncated.
 // (Compiler output is captured whole; see capture_process.)
 constexpr size_t program_output_limit = size_t{4} * 1024 * 1024;
@@ -425,7 +425,7 @@ bool valid_cx_ident_char(char c, bool first) {
 
 // G0.3 Phase 2B: scan `.agni` sources via compiler lexer + decl-only parser +
 // `select_target` so comments, escapes, multiline syntax, reserved-keyword checks, and
-// `@target`/`@build` conditions match `agnic` identically without staging/rewriting files on disk.
+// `@target`/`@build` conditions match the compiler without staging/rewriting files on disk.
 void scan_cx_c_imports(const fs::path& cx_file, std::string_view text,
                        const crux::BuildConfig& build_cfg,
                        std::vector<ScannedCImportSite>& out_sites) {
@@ -1508,7 +1508,7 @@ BOOL WINAPI ignore_interrupt(DWORD event) {
 #else
 void ignore_interrupt(int) {}
 #endif
-// Ctrl-C in the console reaches both crux and an inheriting child (libFuzzer): crux keeps
+// Ctrl-C in the console reaches both Agni and an inheriting child (libFuzzer): Agni keeps
 // waiting while the child writes its final report, then returns the child's status. A handler,
 // not SIG_IGN / a NULL console handler, so the child does not inherit the ignore.
 class InterruptGuard {
@@ -3669,7 +3669,7 @@ int run_project(int argc, char** argv) {
         return crux::bind_c::run_bind_c(argc - 1, argv + 1);
     }
     if (argc > 1 && std::string_view(argv[1]) == "symbolize") {
-        // H1.6 (D85): `crux symbolize <exe> [<log>]` (log default stdin) -> symbolized log.
+        // H1.6 (D85): `agni symbolize <exe> [<log>]` (log default stdin) -> symbolized log.
         if (argc < 3 || argc > 4) {
             std::cerr << "usage: " << crux::tool_name << " symbolize <exe> [<log>]\n";
             return 2;
@@ -3917,7 +3917,7 @@ int run_project(int argc, char** argv) {
                 continue;
             }
             if (arg == "--") {
-                // Slice 5e: the rest goes to the libFuzzer binary (`crux fuzz` only).
+                // Slice 5e: the rest goes to the libFuzzer binary (`agni fuzz` only).
                 passthrough = true;
                 continue;
             }
@@ -4426,7 +4426,7 @@ int run_project(int argc, char** argv) {
         const fs::path custom_cache_root =
             custom_cache ? fs::absolute(effective_cache_dir).lexically_normal() : fs::path();
         // Slice 5e (D518): a fuzzer build has no `main` (libFuzzer owns it) and needs a target,
-        // so fuzzer sets build only through `crux fuzz`; `crux fuzz` takes only fuzzer sets.
+        // so fuzzer sets build only through `agni fuzz`; `agni fuzz` takes only fuzzer sets.
         const bool fuzzer_flag = sanitize.find("fuzzer") != std::string::npos;
         if (fuzzer_flag && !fuzz) {
             throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
@@ -5104,7 +5104,7 @@ int run_project(int argc, char** argv) {
             if (sanitize_set == "none" || checking) {
                 sanitize_set.clear();
             }
-            // Slice 5e (D518): `crux fuzz` = flag, else a fuzzer profile set, else
+            // Slice 5e (D518): `agni fuzz` = flag, else a fuzzer profile set, else
             // address,fuzzer; a profile fuzzer set never reaches build / run / test.
             const bool fuzzer_set = sanitize_set.find("fuzzer") != std::string::npos;
             if (fuzz && !fuzzer_set) {
