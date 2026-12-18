@@ -11,7 +11,7 @@ pub struct Point {
 
 /// Moves a point; see {@link Point.x} and {@link Side.left the left side}.
 ///
-/// ```crux
+/// ```agni
 /// {@link not_a_link_in_a_fence}
 /// ```
 ///
