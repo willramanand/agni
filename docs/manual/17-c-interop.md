@@ -340,10 +340,13 @@ writes one C11 header for the library, next to each build; never edit it by hand
 - `c opaque` types and native structs reached only through a pointer as opaque handles
   (`typedef struct Counter Counter;`);
 - `CMATH_API`, `__declspec(dllimport)` for a Windows DLL, empty otherwise;
-- an ABI check: `CMATH_CRUX_ABI_<hash>` names a hash of the declarations above, the library
-  built with the header defines it, and the header references it. A host compiled with a header
-  from another build fails to link with `undefined symbol CMATH_CRUX_ABI_...`: regenerate the
-  header with the library.
+- a reference to `CMATH_CRUX_ABI_<hash>`, a symbol the library defines. Its hash covers all
+  preceding header text, including the generator name.
+
+When moving to the single `agni` executable, **regenerate the header and library together** and
+recompile C and C++ callers. The new generator name changes the hash even when the declarations
+stay the same. If the linker reports `undefined symbol CMATH_CRUX_ABI_...`, check that the
+include path and library path point to the same build.
 
 The header compiles as C11 and C++17 (`extern "C"`). It is written for the build's target
 (`c_long`, sizes). Header generation reports `E0614` for records with
