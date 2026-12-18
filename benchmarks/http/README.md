@@ -1,17 +1,17 @@
-# HTTP server benchmark: Crux std::http vs Rust vs Go
+# HTTP server benchmark: Agni std::http vs Rust vs Go
 
 Paired benchmark of the same tiny HTTP application on three stacks, over three protocols.
 
 | impl | HTTP/1.1 | HTTP/2 (TLS, ALPN `h2`) | HTTP/3 (QUIC, ALPN `h3`) |
 |---|---|---|---|
-| `crux/server.agni` | `std::http` `App.serve` | `App.serve_tls` (aws-lc TLS) | `std::http::h3::serve_endpoint` (ngtcp2 + aws-lc) |
+| `crux/server.agni` | `weft::router::App` over `std::http` | `App.serve_tls` (aws-lc TLS) | `weft::h3::serve_endpoint` (ngtcp2 + aws-lc) |
 | `rust/` | hyper 1.x `conn::http1` | hyper `conn::http2` + tokio-rustls (ring) | quinn 0.11 + h3 0.0.8 (rustls, ring) |
 | `go/` | `net/http` | `net/http` (built-in h2) | quic-go `http3` |
 
 Routes (identical on all three): `GET /plaintext` (13-byte `Hello, World!`), `GET /json`
 (`{"message":"Hello, World!"}`, serialised per request from a struct), `POST /echo` (returns the
 body; driven with 1 KiB and 64 KiB bodies), `GET /slow` (`Hello, World!` after a 50 ms wait:
-`thread::sleep` in Crux, `time.Sleep` in Go, `tokio::time::sleep` in Rust — each stack's idiomatic
+`thread::sleep` in Agni, `time.Sleep` in Go, `tokio::time::sleep` in Rust — each stack's idiomatic
 way to wait in a handler). Every connection is keep-alive.
 
 `loadgen/` is the one client used against all servers (Rust, tokio; hyper for h1/h2, quinn + h3
@@ -64,7 +64,7 @@ time (source touched), binary size.
 
 - **Same CPUs.** All servers are pinned to the same CPU set (default: `--server-threads` distinct
   physical cores, even logical ids `0,2,4,6`); loadgen gets the next logical CPUs (default `8-15`,
-  8 tokio workers). Rust gets `worker_threads = --server-threads`, Go `GOMAXPROCS`. Crux has no
+  8 tokio workers). Rust gets `worker_threads = --server-threads`, Go `GOMAXPROCS`. Agni has no
   thread-count knob: `App.serve*` runs a thread per connection and `h3` an event loop plus a
   worker pool sized from `available_parallelism`, so the affinity mask is what bounds it.
 - **Same concurrency.** h2/h3 use `--conns` connections x `--streams` concurrent requests; h1 has
@@ -76,13 +76,13 @@ time (source touched), binary size.
   they are outside the measured window.
 - **Optimisation**: `agni build --release` (O2); cargo `--release` with `opt-level = 2`,
   `codegen-units = 1` (matching O2, like `../collections/map/rust`); plain `go build`.
-- **Limits**: the Crux server raises `ServerLimits.max_requests_per_conn` (default 100) to
+- **Limits**: the Agni server raises `ServerLimits.max_requests_per_conn` (default 100) to
   unbounded and `max_connections` to 4096, since hyper / net/http have no per-connection request
   cap; loadgen reconnects on close anyway and reports `reconnects`.
-- **Response headers** differ slightly (Go and hyper add `Date`; Crux its own set); bodies and
+- **Response headers** differ slightly (Go and hyper add `Date`; Agni its own set); bodies and
   content types match.
 - **Build times**: Rust clean = fresh target dir with crates already in the cargo registry; Go
-  clean = fresh `GOCACHE` with modules in the module cache; Crux = `agni build` of the one file
+  clean = fresh `GOCACHE` with modules in the module cache; Agni = `agni build` of the one file
   (std compiled from source, vendored C libraries prebuilt). Rebuild = same command after touching
   the source.
 - **Shared host**: numbers from a busy machine are noisy; check `host_busy_pct_per_cell` and
@@ -95,7 +95,7 @@ time (source touched), binary size.
   per stream / 2 MiB per connection: hyper is set explicitly, Go via `http.HTTP2Config`
   (`MaxReceiveBufferPerStream` / `PerConnection`), and `std::http::h2` advertises these values
   itself (SETTINGS_INITIAL_WINDOW_SIZE + a connection WINDOW_UPDATE). Max concurrent streams are left at each
-  library's default (Crux 100, others larger); the loadgen uses `--streams` (16) per connection, so
+  library's default (Agni 100, others larger); the loadgen uses `--streams` (16) per connection, so
   it is never reached. h3 flow control / stream limits use each QUIC library's defaults.
 - **Closed-loop loadgen.** Each request loop waits for its response before sending the next, so a
   stalled server pauses the offered load and recorded latencies understate tail latency under

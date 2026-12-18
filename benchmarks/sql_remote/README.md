@@ -1,6 +1,6 @@
-# Remote SQL bench: Crux `std::sql` (native + async + ODBC) vs Rust vs Go
+# Remote SQL bench: Agni `std::sql` (native + async + ODBC) vs Rust vs Go
 
-Paired benchmark of Crux `std::sql` against real database servers (the docker containers from
+Paired benchmark of Agni `std::sql` against real database servers (the docker containers from
 `scripts/sql_servers.py`): PostgreSQL 17 (default), MySQL 8.4 (`--server mysql`), and SQL Server
 2022 (`--server mssql`).
 
@@ -8,9 +8,9 @@ Paired benchmark of Crux `std::sql` against real database servers (the docker co
 
 | impl | dir | client stack | servers |
 |---|---|---|---|
-| `crux_native` | `crux/native.agni` | `std::sql::Connection` (`postgres://` / `mysql://` / `sqlserver://`), `SqlBatch`, `Tx.bulk_insert<T>`, `Pool.connect` | PostgreSQL, MySQL, SQL Server |
-| `crux_async` | `crux/async.agni` | `std::sql::AsyncConnection` + `Pool.acquire_async` + `OsReactor` + `LocalExecutor` | PostgreSQL, MySQL, SQL Server |
-| `crux_odbc` | `crux/odbc.agni` | `std::sql::Connection.connect_odbc` + `Pool.odbc` | PostgreSQL, MySQL, SQL Server |
+| `crux_native` | `crux/native.agni` | `sql_wire::connect` (`postgres://` / `mysql://` / `sqlserver://`), `SqlBatch`, `Tx.bulk_insert<T>`, `sql_wire::open_pool` | PostgreSQL, MySQL, SQL Server |
+| `crux_async` | `crux/async.agni` | `sql_wire::async_sql` via `async_url` + `std::sql::AsyncConnection` + `OsReactor` + `LocalExecutor` | PostgreSQL, MySQL, SQL Server |
+| `crux_odbc` | `crux/odbc.agni` | `sql_odbc::connect` + `sql_odbc::open_pool` | PostgreSQL, MySQL, SQL Server |
 | `rust_pg` | `rust/src/bin/rust_pg.rs` | `tokio-postgres` + `deadpool-postgres` (`BinaryCopyInWriter`, `try_join_all` pipeline) | PostgreSQL |
 | `rust_sqlx` | `rust/src/bin/rust_sqlx.rs` | `sqlx` (`MySqlPool`, `runtime-tokio`, `test_before_acquire(false)`) | MySQL |
 | `rust_mysql` | `rust/src/bin/rust_mysql.rs` | `mysql` sync crate (`Conn`, `Pool`, `with_reset_connection(false)`) | MySQL |
@@ -45,7 +45,7 @@ Never part of the default test suite.
 2. `insert_batch` (5k): chunked multi-row `INSERT ... VALUES` in 1 transaction (`1000` rows/stmt on PostgreSQL and MySQL matching `Tx.insert_many`, `400` rows/stmt on SQL Server for the 2100-parameter cap, full-chunk statement prepared once).
 3. `select_pk` (5k on 10k rows): prepared point lookups by primary key (`SELECT i, s, r, b ... WHERE id = ?`).
 4. `scan` (50k rows): full table scan decoded into structs using prepared binary statements.
-5. `scan_rich` (50k rows): full scan across `bool`, `i32`, `i64`, `f64`, `Decimal`/`NUMERIC(18,4)`, `Date`, `Timestamp(6)`, `Uuid`, `Bytea`/`VARBINARY(32)`, and `NULL`s (`Rows.next_as<RichRec>` in Crux; every twin parses `Decimal`, `Date`, `Timestamp`, and `Uuid`).
+5. `scan_rich` (50k rows): full scan across `bool`, `i32`, `i64`, `f64`, `Decimal`/`NUMERIC(18,4)`, `Date`, `Timestamp(6)`, `Uuid`, `Bytea`/`VARBINARY(32)`, and `NULL`s (`Rows.next_as<RichRec>` in Agni; every twin parses `Decimal`, `Date`, `Timestamp`, and `Uuid`).
 6. `pool_read` (20k ops across 4 threads): concurrent point lookups over a warmed pool.
 7. `batch` (5k ops): 50-op heterogeneous batches (25 `INSERT` + 25 `SELECT` per batch in 1 round-trip via `SqlBatch`, `pgx.Batch` via `conn.SendBatch`, or `tokio-postgres` `try_join_all` pipeline; sequential tx loop on MySQL/ODBC).
 8. `bulk` (100k rows): PG binary `COPY` (`bulk_insert<T>` / `CopyFrom` / `BinaryCopyInWriter`), SQL Server `BulkLoadBCP` (`bulk_insert<T>` / `tiberius::Client::bulk_insert` / `mssql.CopyIn`), and MySQL chunked prepared multi-row `INSERT` (`2000` rows/stmt across all twins), all executed inside one explicit transaction.

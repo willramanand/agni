@@ -167,7 +167,7 @@ fn pk_of(op: u64, rows: u64): i64 {
     return ((op *% 2654435761) % rows + 1) as i64;
 }
 
-/// Point lookups. `owned_row`: Crux-only variant through the owned `Row` (`Rows.next`); the
+/// Point lookups. `owned_row`: Agni-only variant through the owned `Row` (`Rows.next`); the
 /// default reads typed columns off the borrowed row (`next_ref` + `get<T>`, rusqlite `row.get`).
 fn w_select_pk(name: StringView, path: StringView, n: u64, rows: u64, owned_row: bool) fails sql::SqlError {
     let data = make_data();
@@ -209,7 +209,7 @@ fn rec_check(acc: u64, r: &Rec): u64 {
 }
 
 /// Full scan into `Rec`s. mode 0: typed getters on the borrowed row (`next_ref` + `get<T>`,
-/// rusqlite `query_map` + `row.get`); 1: reflection (`next_as<Rec>`); 2: Crux-only owned `Row`.
+/// rusqlite `query_map` + `row.get`); 1: reflection (`next_as<Rec>`); 2: Agni-only owned `Row`.
 fn w_scan(name: StringView, path: StringView, rows: u64, mode: u32) fails sql::SqlError {
     let data = make_data();
     var db = try open_db(path);

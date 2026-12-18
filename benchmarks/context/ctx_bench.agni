@@ -1,6 +1,6 @@
 // std::context cost (std-context G1.1 section 4.4 targets): is_done on none() <= 1 ns, on a
 // cancellable context <= 2 ns; with_timeout ~ 1 clock read; hook register + drop <= 60 ns
-// uncontended. Run: cruxc build benchmarks/context/ctx_bench.agni --bench --release -o ctx_bench
+// uncontended. Run: agni build benchmarks/context/ctx_bench.agni --bench --release -o ctx_bench
 // and start the binary.
 module ctx_bench;
 

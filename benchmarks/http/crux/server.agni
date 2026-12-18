@@ -1,6 +1,6 @@
 module http_bench_server;
 
-// Crux std::http benchmark server: same routes as ../rust and ../go.
+// Agni Weft benchmark server: same routes as ../rust and ../go.
 //   server h1 <cert.pem> <key.pem>   plaintext HTTP/1.1 over TCP
 //   server h2 <cert.pem> <key.pem>   HTTP/2 over TLS (ALPN "h2" only)
 //   server h3 <cert.pem> <key.pem>   HTTP/3 over QUIC (ALPN "h3")

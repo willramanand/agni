@@ -1,4 +1,4 @@
-// R5.10b bench twin (Crux): Map<u64, u64> + Set<u64> throughput rows for
+// R5.10b bench twin (Agni): Map<u64, u64> + Set<u64> throughput rows for
 // scripts/bench_collections.py. Prints `<row> <n> <ns per op>` lines; the Rust / C++ twins in
 // ../rust and ../cpp print the same rows with the same keys (i * 0x9E37_79B9_7F4A_7C15, misses
 // on i + n) and the same op counts. Clock = GetSystemTimePreciseAsFileTime (100 ns ticks):
