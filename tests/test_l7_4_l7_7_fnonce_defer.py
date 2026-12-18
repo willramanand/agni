@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPILER = (
     Path(sys.argv[1]).resolve()
     if len(sys.argv) > 1
-    else ROOT / "build-release" / "agnic.exe"
+    else ROOT / "build-release" / "agni.exe"
 )
 
 

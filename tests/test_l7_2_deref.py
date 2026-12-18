@@ -16,38 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 STD_ROOT = ROOT / "stdlib"
 
 
-def _resolve_tools():
-    agnic = None
-    agni = None
-    for idx in range(len(sys.argv) - 1, 0, -1):
-        arg = sys.argv[idx]
-        if arg.startswith("-"):
-            continue
-        p = Path(arg)
-        if p.name.startswith("agnic") and p.is_file():
-            agnic = p.resolve()
-            sys.argv.pop(idx)
-        elif p.name.startswith("agni") and p.is_file():
-            agni = p.resolve()
-            sys.argv.pop(idx)
-        elif p.is_dir():
-            sys.argv.pop(idx)
-    if agnic is None:
-        for rel in ("build-release/agnic.exe", "build/agnic.exe", "build-release/agnic", "build/agnic"):
-            p = ROOT / rel
-            if p.is_file():
-                agnic = p
-                break
-    if agni is None and agnic is not None:
-        sib = agnic.parent / ("agni.exe" if os.name == "nt" else "agni")
-        if sib.is_file():
-            agni = sib
-    if agnic is None or agni is None:
-        raise RuntimeError("agnic/agni executables not found")
-    return agnic, agni
-
-
-COMPILER, TOOL = _resolve_tools()
+TOOL = (Path(sys.argv.pop(1)).resolve()
+        if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
+        else ROOT / "build-release" / ("agni.exe" if os.name == "nt" else "agni"))
 
 
 def _file_uri(path: Path) -> str:
@@ -127,14 +98,14 @@ class L72DerefTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(
-            [str(COMPILER), *args],
+            [str(TOOL), *args],
             cwd=self.root,
             env=self.env,
             capture_output=True,

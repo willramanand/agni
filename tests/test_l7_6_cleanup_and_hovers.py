@@ -12,8 +12,7 @@ from urllib.parse import quote
 
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CRUXC = ROOT / "build-release" / ("agnic.exe" if os.name == "nt" else "agnic")
-DEFAULT_CRUX = ROOT / "build-release" / ("agni.exe" if os.name == "nt" else "agni")
+DEFAULT_CLI = ROOT / "build-release" / ("agni.exe" if os.name == "nt" else "agni")
 
 
 def uri(path: Path) -> str:
@@ -97,7 +96,7 @@ class LspClient:
         self._send({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",
-            "params": {"textDocument": {"uri": uri(path), "languageId": "crux", "version": 1, "text": text}},
+            "params": {"textDocument": {"uri": uri(path), "languageId": "agni", "version": 1, "text": text}},
         })
         key = path.resolve().as_posix().lower()
         while True:
@@ -143,8 +142,7 @@ PENDING_ONCE = (
 
 
 class L76CleanupAndHoversTests(unittest.TestCase):
-    cruxc = Path(os.environ.get("AGNI_COMPILER") or os.environ.get("CRUXC", str(DEFAULT_CRUXC)))
-    crux = Path(os.environ.get("AGNI_CLI") or os.environ.get("CRUX", str(DEFAULT_CRUX)))
+    cli = Path(os.environ.get("AGNI_CLI") or DEFAULT_CLI).resolve()
     tmp = None
 
     @classmethod
@@ -156,9 +154,9 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         if cls.tmp:
             cls.tmp.cleanup()
 
-    def run_cruxc(self, *args):
+    def run_agni(self, *args):
         env = dict(os.environ, AGNI_STD_CACHE="off", AGNI_DAEMON="off")
-        return subprocess.run([str(self.cruxc), *args], capture_output=True, text=True, timeout=60, env=env)
+        return subprocess.run([str(self.cli), *args], capture_output=True, text=True, timeout=60, env=env)
 
     def write_case(self, name: str, source: str) -> Path:
         d = Path(self.tmp.name) / name
@@ -170,7 +168,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
     def build_and_run(self, name: str, source: str, expect_exit=0):
         src = self.write_case(name, source)
         exe = src.parent / ("prog.exe" if os.name == "nt" else "prog")
-        build = self.run_cruxc("build", str(src), "-o", str(exe), "--format", "json")
+        build = self.run_agni("build", str(src), "-o", str(exe), "--format", "json")
         data = json.loads(build.stdout)
         self.assertEqual(build.returncode, 0, data)
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
@@ -180,7 +178,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
 
     def check_reject(self, name: str, source: str, expected_code: str):
         src = self.write_case(name, source)
-        res = self.run_cruxc("check", str(src), "--format", "json")
+        res = self.run_agni("check", str(src), "--format", "json")
         data = json.loads(res.stdout)
         self.assertNotEqual(res.returncode, 0, data)
         codes = [d["code"] for d in data["diagnostics"] if d["severity"] != "warning"]
@@ -591,7 +589,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         main_path.parent.mkdir(parents=True, exist_ok=True)
         main_path.write_text(text, encoding="utf-8")
 
-        client = LspClient(self.crux, main_path.parent)
+        client = LspClient(self.cli, main_path.parent)
         try:
             diags = client.open(main_path, text)
             errs = [d for d in diags if d.get("severity") == 1]

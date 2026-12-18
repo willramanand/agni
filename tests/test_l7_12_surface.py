@@ -20,8 +20,8 @@ from host_timing import SCALE
 from schema_check import validate
 
 SCHEMA_1_2 = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
-COMPILER = Path(os.environ.get("AGNI_COMPILER") or (ROOT / "build-release/agnic.exe"))
-CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release/agni.exe"))
+EXE = ".exe" if os.name == "nt" else ""
+CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release" / f"agni{EXE}")).resolve()
 
 
 def apply_single_fix(text: str, diag: dict) -> str:
@@ -48,7 +48,7 @@ class L712SurfaceTests(unittest.TestCase):
                     p.write_bytes(body.encode("utf-8"))
             env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
             res = subprocess.run(
-                [str(COMPILER), "check", str(main_path), "--module-root", str(root),
+                [str(CLI), "check", str(main_path), "--module-root", str(root),
                  "--format", "json", "--diagnostics-version", "1.2"],
                 cwd=root, capture_output=True, text=True, env=env, timeout=90 * SCALE,
             )
@@ -65,7 +65,7 @@ class L712SurfaceTests(unittest.TestCase):
             src.write_bytes(source.encode("utf-8"))
             env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
             bld = subprocess.run(
-                [str(COMPILER), "build", str(src), "--module-root", str(root), "-o", str(exe)],
+                [str(CLI), "build", str(src), "--module-root", str(root), "-o", str(exe)],
                 cwd=root, capture_output=True, text=True, env=env, timeout=120 * SCALE,
             )
             self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
@@ -170,10 +170,11 @@ class L712SurfaceTests(unittest.TestCase):
             root = Path(tmp)
             app = root / "app"
             env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
+            env.pop("AGNI_BUILD_DIR", None)
             init = subprocess.run([str(CLI), "new", str(app), "--offline"], capture_output=True, text=True, env=env)
             self.assertEqual(init.returncode, 0, init.stderr + init.stdout)
-            main_cx = app / "src" / "main.agni"
-            main_cx.write_text(
+            main_source = app / "src" / "main.agni"
+            main_source.write_text(
                 "module app;\n"
                 "pub(std) fn helper(): i32 { return 3; }\n"
                 "pub inline fn fast(): i32 { return 4; }\n"
@@ -184,7 +185,7 @@ class L712SurfaceTests(unittest.TestCase):
             # Apply L7.12 fixes cleanly (two passes if needed; each pass resolves without conflict).
             fix1 = subprocess.run([str(CLI), "fix", "--migrate", "L7.12", "--apply"], cwd=app, capture_output=True, text=True, env=env)
             self.assertEqual(fix1.returncode, 0, fix1.stdout + fix1.stderr)
-            text = main_cx.read_text(encoding="utf-8")
+            text = main_source.read_text(encoding="utf-8")
             self.assertNotIn("pub(std)", text)
             self.assertNotIn("public fn", text)
             self.assertNotIn("inline fn", text)
@@ -262,14 +263,14 @@ class L712SurfaceTests(unittest.TestCase):
             try:
                 src.write_text("module app;\nfn main() {}\n", encoding="utf-8")
                 warm = subprocess.run(
-                    [str(COMPILER), "check", str(src), "--daemon", "--format", "json",
+                    [str(CLI), "check", str(src), "--daemon", "--format", "json",
                      "--diagnostics-version", "1.2"],
                     cwd=str(ROOT), capture_output=True, text=True, env=env, timeout=90 * SCALE,
                 )
                 self.assertEqual(warm.returncode, 0, warm.stdout + warm.stderr)
                 src.write_text("module std::shadowed;\nfn main() {}\n", encoding="utf-8")
                 bad = subprocess.run(
-                    [str(COMPILER), "check", str(src), "--daemon", "--format", "json",
+                    [str(CLI), "check", str(src), "--daemon", "--format", "json",
                      "--diagnostics-version", "1.2"],
                     cwd=str(ROOT), capture_output=True, text=True, env=env, timeout=90 * SCALE,
                 )
@@ -278,7 +279,7 @@ class L712SurfaceTests(unittest.TestCase):
                 validate(payload, SCHEMA_1_2)
                 self.assertTrue(any(d["code"] == "E0116" for d in payload["diagnostics"]), payload)
             finally:
-                subprocess.run([str(COMPILER), "--daemon-stop"],
+                subprocess.run([str(CLI), "--daemon-stop"],
                                env=env, capture_output=True, text=True, timeout=30)
 
 

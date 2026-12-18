@@ -18,10 +18,10 @@ class L81PapercutsTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def _run(self, args, cwd):
         return subprocess.run(
@@ -258,7 +258,6 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertNotIn(b"\r", lock.read_bytes())
 
     def test_slice_eq_generic_inference(self):
-        agnic = AGNI.with_name("agnic.exe" if os.name == "nt" else "agnic")
         src = self.root / "slice_eq_infer.agni"
         src.write_text(
             """module main;
@@ -287,7 +286,7 @@ fn main(): i32 {
             encoding="utf-8",
         )
         res = subprocess.run(
-            [str(agnic), "run", str(src)],
+            [str(AGNI), "run", str(src)],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -297,7 +296,6 @@ fn main(): i32 {
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_u8_ascii_import_rule(self):
-        agnic = AGNI.with_name("agnic.exe" if os.name == "nt" else "agnic")
         for idx, imp in enumerate(("std::string::ascii", "std::string", "std::string::StringView")):
             src = self.root / f"u8_ascii_ok_{idx}.agni"
             src.write_text(
@@ -316,7 +314,7 @@ fn main(): i32 {{
                 encoding="utf-8",
             )
             res = subprocess.run(
-                [str(agnic), "run", str(src)],
+                [str(AGNI), "run", str(src)],
                 cwd=self.root,
                 env=self.env,
                 capture_output=True,
@@ -331,7 +329,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         chk = subprocess.run(
-            [str(agnic), "check", str(no_imp), "--format", "json"],
+            [str(AGNI), "check", str(no_imp), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,

@@ -17,10 +17,10 @@ def _resolve_compiler() -> Path:
     if len(sys.argv) > 1 and sys.argv[1] and not sys.argv[1].startswith("-"):
         return Path(sys.argv.pop(1)).resolve(strict=True)
     for build_dir in ("build-release", "build", "build-debug"):
-        cand = ROOT / build_dir / f"agnic{EXE}"
+        cand = ROOT / build_dir / f"agni{EXE}"
         if cand.is_file():
             return cand.resolve()
-    raise RuntimeError("agnic executable not found")
+    raise RuntimeError("agni executable not found")
 
 
 COMPILER = _resolve_compiler()

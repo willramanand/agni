@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-release" / "agnic.exe"
+COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-release" / "agni.exe"
 
 
 class Phase4CallablesCleanupTests(unittest.TestCase):

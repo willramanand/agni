@@ -37,11 +37,6 @@ AGNI_EXE = find_bin(
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
     "AGNI_CLI",
 )
-AGNIC_EXE = find_bin(
-    "agnic",
-    sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "AGNI_COMPILER",
-)
 WORK_ROOT = (
     Path(sys.argv.pop(1)).resolve()
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
@@ -88,7 +83,7 @@ class L710CallableHygieneTests(unittest.TestCase):
         p = self.tmp / f"{name}.agni"
         p.write_text(source, encoding="utf-8")
         res = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "check",
             p,
             "--lint",
@@ -330,7 +325,7 @@ class L710CallableHygieneTests(unittest.TestCase):
 
         recheck = json.loads(
             run_cmd(
-                AGNIC_EXE,
+                AGNI_EXE,
                 "check",
                 main_cx,
                 "--lint",
@@ -345,12 +340,14 @@ class L710CallableHygieneTests(unittest.TestCase):
         self.assertEqual(recheck["diagnostics"], [])
 
     def test_std_iter_and_collections_clean_under_w0935(self):
+        tool_dir = AGNI_EXE.parent
+        source_root = tool_dir.parent / "share/agni" if tool_dir.name == "bin" else ROOT
         for rel in ("stdlib/std/iter.agni", "stdlib/std/collection/array_list.agni"):
             with self.subTest(std_file=rel):
                 res = run_cmd(
-                    AGNIC_EXE,
+                    AGNI_EXE,
                     "check",
-                    ROOT / rel,
+                    source_root / rel,
                     "--lint",
                     "--format",
                     "json",

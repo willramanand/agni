@@ -1,7 +1,7 @@
 """L8.2 tests: needless `discard` lint (W0938, transitional W0928 allow), required Result discards, `_` silencing, and E0301 preservation.
 
 Usage:
-  python -I tests/test_l8_2_discard_lint.py [<agnic>] [<work_dir>]
+  python -I tests/test_l8_2_discard_lint.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -15,23 +15,23 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
-def run_check(agnic, source_path, extra_args=()):
+def run_check(agni, source_path, extra_args=()):
     env = os.environ.copy()
     env.setdefault("AGNI_STD_CACHE", "off")
-    cmd = [str(agnic), "check", str(source_path), "--format", "json", *extra_args]
+    cmd = [str(agni), "check", str(source_path), "--format", "json", *extra_args]
     return subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
@@ -52,7 +52,7 @@ def apply_byte_fixes(raw_bytes, diagnostics):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    agnic = find_agnic(argv[0] if len(argv) >= 1 else None)
+    agni = find_agni(argv[0] if len(argv) >= 1 else None)
     work = Path(argv[1]).resolve() if len(argv) >= 2 else (REPO / "build-release" / "test-l8-2-work")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -119,13 +119,13 @@ def main(argv=None):
         )
 
         # Plain check without --lint reports 0 diagnostics.
-        plain_res = run_check(agnic, lint_src)
+        plain_res = run_check(agni, lint_src)
         assert plain_res.returncode == 0, f"plain check failed: {plain_res.stdout}\n{plain_res.stderr}"
         plain_data = parse_diagnostics(plain_res)
         assert plain_data["diagnostics"] == [], f"expected no plain diagnostics: {plain_data}"
 
         # With --lint: exactly the 5 needless discards are flagged with W0938 and mechanical fixes.
-        lint_res = run_check(agnic, lint_src, ("--lint",))
+        lint_res = run_check(agni, lint_src, ("--lint",))
         assert lint_res.returncode == 0, f"lint check failed: {lint_res.stdout}\n{lint_res.stderr}"
         lint_data = parse_diagnostics(lint_res)
         text = lint_src.read_text(encoding="utf-8")
@@ -147,13 +147,13 @@ def main(argv=None):
             assert "needless `discard`" in d["message"], d
 
         # --deny-warnings fails when needless discards exist.
-        deny_res = run_check(agnic, lint_src, ("--lint", "--deny-warnings"))
+        deny_res = run_check(agni, lint_src, ("--lint", "--deny-warnings"))
         assert deny_res.returncode != 0, "expected --lint --deny-warnings to reject W0938"
 
         # Applying fixes yields clean `--lint --deny-warnings`.
         fixed_src = work / "lint_fixed.agni"
         fixed_src.write_bytes(apply_byte_fixes(lint_src.read_bytes(), w938))
-        fixed_res = run_check(agnic, fixed_src, ("--lint", "--deny-warnings"))
+        fixed_res = run_check(agni, fixed_src, ("--lint", "--deny-warnings"))
         assert fixed_res.returncode == 0, f"fixed check failed: {fixed_res.stdout}\n{fixed_res.stderr}"
         fixed_data = parse_diagnostics(fixed_res)
         assert fixed_data["diagnostics"] == [], f"expected clean fixed output: {fixed_data}"
@@ -167,7 +167,7 @@ def main(argv=None):
             "fn main(): i32 { fallible(); return 0; }\n",
             encoding="utf-8",
         )
-        r_stmt = run_check(agnic, unhandled_stmt, ("--lint",))
+        r_stmt = run_check(agni, unhandled_stmt, ("--lint",))
         assert r_stmt.returncode != 0, "unhandled Result call must fail"
         d_stmt = parse_diagnostics(r_stmt)
         assert any(d["code"] == "E0301" for d in d_stmt["diagnostics"]), d_stmt
@@ -179,7 +179,7 @@ def main(argv=None):
             "fn main(): i32 { let _res = fallible(); return 0; }\n",
             encoding="utf-8",
         )
-        r_wild = run_check(agnic, unhandled_wild, ("--lint",))
+        r_wild = run_check(agni, unhandled_wild, ("--lint",))
         assert r_wild.returncode != 0, "`let _res = fallible()` must fail with E0301"
         d_wild = parse_diagnostics(r_wild)
         assert any(d["code"] == "E0301" for d in d_wild["diagnostics"]), d_wild
@@ -212,7 +212,7 @@ fn main() {
 }
 """
         generic.write_bytes(source.encode())
-        result = run_check(agnic, generic, ("--lint",))
+        result = run_check(agni, generic, ("--lint",))
         assert result.returncode == 0, result.stdout
         warnings = [d for d in parse_diagnostics(result)["diagnostics"] if d["code"] == "W0938"]
         assert len(warnings) == 3, warnings
@@ -222,12 +222,12 @@ fn main() {
             expected = expected.replace(f"discard {name}", name)
         assert fixed == expected.encode(), fixed
         generic.write_bytes(fixed)
-        checked = run_check(agnic, generic, ("--lint",))
+        checked = run_check(agni, generic, ("--lint",))
         assert checked.returncode == 0, checked.stdout
         assert not any(d["code"] == "W0938" for d in parse_diagnostics(checked)["diagnostics"])
         for expr in ("x.get()", "f()", "Slot<T>"):
             generic.write_bytes(expected.replace(f"discard {expr}", expr).encode())
-            bad = run_check(agnic, generic, ("--lint",))
+            bad = run_check(agni, generic, ("--lint",))
             assert bad.returncode != 0, expr
             assert any(d["code"] == "E0301" for d in parse_diagnostics(bad)["diagnostics"]), bad.stdout
         print("ok   3. generic and projected Result duties survive W0938 fixes")
