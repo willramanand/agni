@@ -20,7 +20,7 @@ pub struct Point {
 /// Scales a value.
 /// Continues the summary.
 ///
-/// ```crux
+/// ```agni
 /// @not_a_tag inside a fence
 /// ```
 ///
@@ -30,7 +30,7 @@ pub struct Point {
 /// @returns the scaled value
 /// @fails missing when absent
 /// @example run expect-exit=0
-/// ```crux
+/// ```agni
 /// module m;
 /// ```
 pub fn scale(value: i32, factor: i32): i32 fails LoadError {

@@ -106,34 +106,34 @@
    "html": "<div class=\"code\"><pre><code>let x = a &lt; b;</code></pre></div>"
   },
   {
-   "name": "fence crux check",
-   "markdown": "```crux\nfn main() {}\n```\n",
-   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">check</span></div><pre><code class=\"lang-crux\">fn main() {}</code></pre></div>"
+   "name": "fence agni check",
+   "markdown": "```agni\nfn main() {}\n```\n",
+   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">check</span></div><pre><code class=\"lang-agni\">fn main() {}</code></pre></div>"
   },
   {
-   "name": "fence crux run file",
-   "markdown": "```crux run file=main.cx\nfn main() {}\n```\n",
-   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">run</span> <span class=\"file\">main.cx</span></div><pre><code class=\"lang-crux\">fn main() {}</code></pre></div>"
+   "name": "fence agni run file",
+   "markdown": "```agni run file=main.cx\nfn main() {}\n```\n",
+   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">run</span> <span class=\"file\">main.cx</span></div><pre><code class=\"lang-agni\">fn main() {}</code></pre></div>"
   },
   {
    "name": "fence expect-error",
-   "markdown": "```crux expect-error=E0102\nx\n```\n",
-   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">error E0102</span></div><pre><code class=\"lang-crux\">x</code></pre></div>"
+   "markdown": "```agni expect-error=E0102\nx\n```\n",
+   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">error E0102</span></div><pre><code class=\"lang-agni\">x</code></pre></div>"
   },
   {
    "name": "fence expect-panic",
-   "markdown": "```crux run expect-panic\nx\n```\n",
-   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">run, panics</span></div><pre><code class=\"lang-crux\">x</code></pre></div>"
+   "markdown": "```agni run expect-panic\nx\n```\n",
+   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">run, panics</span></div><pre><code class=\"lang-agni\">x</code></pre></div>"
   },
   {
    "name": "fence ignore",
-   "markdown": "```crux ignore\nx\n```\n",
-   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">not run</span></div><pre><code class=\"lang-crux\">x</code></pre></div>"
+   "markdown": "```agni ignore\nx\n```\n",
+   "html": "<div class=\"code\"><div class=\"cap\"><span class=\"badge\">not run</span></div><pre><code class=\"lang-agni\">x</code></pre></div>"
   },
   {
    "name": "fence other lang",
-   "markdown": "```sh\n$ cruxc build \"a b\"\n\n  indented\n```\n",
-   "html": "<div class=\"code\"><pre><code class=\"lang-sh\">$ cruxc build \"a b\"\n\n  indented</code></pre></div>"
+   "markdown": "```sh\n$ agni build \"a b\"\n\n  indented\n```\n",
+   "html": "<div class=\"code\"><pre><code class=\"lang-sh\">$ agni build \"a b\"\n\n  indented</code></pre></div>"
   },
   {
    "name": "table",
@@ -147,8 +147,8 @@
   },
   {
    "name": "mixed doc",
-   "markdown": "Summary line.\n\nMore text with `code`.\n\n```crux\nlet a = 1;\n```\n\n- item *one*\n- item two\n",
-   "html": "<p>Summary line.</p>\n<p>More text with <code>code</code>.</p>\n<div class=\"code\"><div class=\"cap\"><span class=\"badge\">check</span></div><pre><code class=\"lang-crux\">let a = 1;</code></pre></div>\n<ul>\n<li>item <em>one</em>\n</li>\n<li>item two\n</li></ul>"
+   "markdown": "Summary line.\n\nMore text with `code`.\n\n```agni\nlet a = 1;\n```\n\n- item *one*\n- item two\n",
+   "html": "<p>Summary line.</p>\n<p>More text with <code>code</code>.</p>\n<div class=\"code\"><div class=\"cap\"><span class=\"badge\">check</span></div><pre><code class=\"lang-agni\">let a = 1;</code></pre></div>\n<ul>\n<li>item <em>one</em>\n</li>\n<li>item two\n</li></ul>"
   },
   {
    "name": "crlf",
@@ -217,7 +217,7 @@
   },
   {
    "name": "err unterminated fence",
-   "markdown": "a\n\n```crux\nfn f() {}\n",
+   "markdown": "a\n\n```agni\nfn f() {}\n",
    "error": "3: unterminated code fence"
   },
   {

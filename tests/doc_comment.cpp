@@ -86,7 +86,7 @@ void fixture(const std::string& path) {
                 scale.tags[3].text == "when absent",
             "fails variant");
     require(scale.tags[4].name == "example" && scale.tags[4].argument == "run expect-exit=0" &&
-                scale.tags[4].text == "```crux\nmodule m;\n```",
+                scale.tags[4].text == "```agni\nmodule m;\n```",
             "example attrs + fence");
     require(slice(source, scale.tags[2].span) == "@returns the scaled value", "tag span");
     require(named(module.functions, "tail").doc.end == 0, "blank line breaks attachment");
@@ -171,12 +171,12 @@ void crlf_and_bom() {
 }
 
 void indented_fence() {
-    // An `@` line inside an indented fence (`///   ```crux`) is body, not a tag; the example
+    // An `@` line inside an indented fence (`///   ```agni`) is body, not a tag; the example
     // fence is found through the indent too.
     crux::Source source{
         "fence.agni",
-        "module m;\n/// Does it.\n///   ```crux\n///   @example nope\n///   "
-        "```\n/// @example run\n///   ```crux\n///   fn x() {}\n///   ```\nfn a() {}\n",
+        "module m;\n/// Does it.\n///   ```agni\n///   @example nope\n///   "
+        "```\n/// @example run\n///   ```agni\n///   fn x() {}\n///   ```\nfn a() {}\n",
         {}};
     std::vector<crux::Diagnostic> warnings;
     auto module = parse_doc(source, warnings);
@@ -194,12 +194,12 @@ void editor_markdown() {
     const std::string text = "/// Reads {@link a::b} and `{@link raw}`.\n"
                              "/// @fails missing when\n///   absent\n/// @param n the count\n"
                              "/// @deprecated use {@link c label}\n/// @odd skipped\n"
-                             "/// @example run\n/// ```crux\n/// module m;\n/// ```\n";
+                             "/// @example run\n/// ```agni\n/// module m;\n/// ```\n";
     auto comment = crux::doc::parse_doc_comment(text, {0, text.size()});
     auto markdown = crux::doc::editor_markdown(comment);
     require(markdown == "Reads `a::b` and `{@link raw}`.\n\n**Parameters**\n\n- `n` the count"
                         "\n\n**Fails**\n\n- `missing` when absent\n\n**Deprecated** use label"
-                        "\n\n**Example**\n\n```crux\nmodule m;\n```",
+                        "\n\n**Example**\n\n```agni\nmodule m;\n```",
             "editor markdown: " + markdown);
 }
 
