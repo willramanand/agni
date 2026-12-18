@@ -16,18 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "benchmarks"))
+import agni_tools  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from package_plan import benchmark_plan  # noqa: E402
-
-
-def find_cruxc() -> Path:
-    if os.environ.get("CRUXC"):
-        return Path(os.environ["CRUXC"]).resolve()
-    exe = "cruxc.exe" if os.name == "nt" else "cruxc"
-    for cand in (ROOT / "build" / exe, ROOT / "build" / "Release" / exe, ROOT / "build" / "Debug" / exe):
-        if cand.is_file():
-            return cand
-    raise FileNotFoundError(f"cruxc not found under {ROOT / 'build'}")
 
 
 def parse_kv(line: str) -> dict[str, int]:
@@ -86,6 +78,7 @@ def run_pair(srv_cmd: list[str], cli_cmd_fn) -> tuple[dict[str, int], dict[str, 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    agni_tools.arguments(ap)
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--bulk-mib", type=int, default=1024)
     ap.add_argument("--clients", type=int, default=32)
@@ -93,7 +86,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
-    cruxc = find_cruxc()
+    agni = agni_tools.compiler(ap, ROOT, args.agni)
     has_msquic, pwsh_or_reason = check_msquic()
 
     with tempfile.TemporaryDirectory(prefix="crux_quic_bench_", ignore_cleanup_errors=True) as tmp:
@@ -101,7 +94,7 @@ def main() -> int:
         crux_exe = Path(tmp) / f"crux_bench{ext}"
         src = BENCH_DIR / "crux_bench.agni"
         b = subprocess.run(
-            [str(cruxc), "build", str(src), "--release", "-o", str(crux_exe),
+            [str(agni), "build", str(src), "--release", "-o", str(crux_exe),
              "--source-plan", str(benchmark_plan(src, crux_exe))],
             cwd=str(ROOT),
             capture_output=True,
@@ -125,7 +118,7 @@ def main() -> int:
         ms_mix_ns_per_b: list[float] = []
 
         for r in range(args.rounds):
-            # Interleave order across rounds: even = Crux first, odd = msquic first
+            # Interleave order across rounds: even = Agni first, odd = msquic first
             order = ("crux", "msquic") if (r % 2 == 0) else ("msquic", "crux")
             for engine in order:
                 if engine == "crux":

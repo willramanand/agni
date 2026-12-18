@@ -24,25 +24,27 @@ counts as an error. It also writes the shared self-signed P-256 certificate (`ge
 ```
 python benchmarks/http/run.py                       # default: 10 s x 5 repeats, all cells
 python benchmarks/http/run.py --duration 3 --repeats 1          # smoke
-python benchmarks/http/run.py --protos h2 --endpoints json --impls crux,rust
+python benchmarks/http/run.py --protos h2 --endpoints json --impls agni,rust
 python benchmarks/http/run.py --skip-build --work-dir <dir>     # reuse binaries of a previous run
-# A/B two Crux builds (paired per-repeat ratios vs `crux` in the report + JSON `paired`):
-python benchmarks/http/run.py --impls crux --crux-exe crux_base=<old server exe> --protos h1
-python benchmarks/http/run.py --impls crux --crux-variant crux_b=<other cruxc>   # built with that cruxc's stdlib
+# A/B two Agni builds (paired per-repeat ratios vs `crux` in the report + JSON `paired`):
+python benchmarks/http/run.py --impls agni --agni-exe agni_base=<old server exe> --protos h1
+python benchmarks/http/run.py --impls agni --agni-variant agni_b=<other agni>   # built with that tool's stdlib
 # extra h1 rows (opt-in): pipe16 (16 pipelined requests / write, 16 conns), c1024 (1024 conns),
 # idle1k / idle10k (plaintext load + N idle keep-alive conns held open: peak RSS = idle cost),
 # slow50ms (plaintext measured while 16 other conns hit GET /slow, a handler that sleeps 50 ms)
 python benchmarks/http/run.py --protos h1 --endpoints plaintext,pipe16,c1024,idle1k,slow50ms
 ```
 
-`cruxc` compiles against its own source tree's `stdlib/`, so to keep a step's server for later A/B
-save the exe (`--crux-exe`), not the compiler. `--start-quiet-wait S` waits up to S seconds for the
-host to go quiet before the first cell (per-cell `--quiet-wait` still applies).
+For later A/B comparisons, save each built server and pass `--agni-exe`. A development
+compiler uses its checkout’s standard library. An installed tool uses its packaged library.
+`--start-quiet-wait S` waits for an idle host before the first cell.
+`--quiet-wait` still applies to each cell.
 
-Needs `cargo` (mandatory: loadgen), `cruxc` (found in `build-release/` or `build/`, also the main
-tree's when run from a `.claude/worktrees/*` worktree; or `--cruxc` / `$CRUXC`) and `go`. A missing
-toolchain skips that impl with the reason; a protocol path that fails (server never READY, zero
-successful requests) is recorded as skipped for that impl and not retried.
+The shared load generator requires `cargo`. Select Agni with `--agni PATH` or `AGNI_BIN`.
+The default search checks this checkout’s build directories, then absolute `PATH` entries.
+A missing requested compiler stops the run. Prebuilt Agni servers and `--skip-build` need no
+compiler. `--skip-build` requires an existing build manifest. The Go server needs `go`.
+The JSON report retains its historical `crux` series names, including `crux_b` for `agni_b`.
 
 Output: per-cell progress lines, a markdown table, and JSON at `results/<date>-<host>.json`
 (settings, build metrics, per-cell medians, every raw run). Server logs: `<work-dir>/logs/`.
@@ -72,7 +74,7 @@ time (source touched), binary size.
   server; the client does TLS 1.3 only and skips verification (loopback). Crypto libraries differ
   by design (aws-lc / ring / Go crypto); handshakes happen once per connection, so with keep-alive
   they are outside the measured window.
-- **Optimisation**: `cruxc build --release` (O2); cargo `--release` with `opt-level = 2`,
+- **Optimisation**: `agni build --release` (O2); cargo `--release` with `opt-level = 2`,
   `codegen-units = 1` (matching O2, like `../collections/map/rust`); plain `go build`.
 - **Limits**: the Crux server raises `ServerLimits.max_requests_per_conn` (default 100) to
   unbounded and `max_connections` to 4096, since hyper / net/http have no per-connection request
@@ -80,7 +82,7 @@ time (source touched), binary size.
 - **Response headers** differ slightly (Go and hyper add `Date`; Crux its own set); bodies and
   content types match.
 - **Build times**: Rust clean = fresh target dir with crates already in the cargo registry; Go
-  clean = fresh `GOCACHE` with modules in the module cache; Crux = `cruxc build` of the one file
+  clean = fresh `GOCACHE` with modules in the module cache; Crux = `agni build` of the one file
   (std compiled from source, vendored C libraries prebuilt). Rebuild = same command after touching
   the source.
 - **Shared host**: numbers from a busy machine are noisy; check `host_busy_pct_per_cell` and

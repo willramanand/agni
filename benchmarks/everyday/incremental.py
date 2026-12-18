@@ -8,7 +8,7 @@ all five builds so the probe never runs between a private and a public edit.
 Ordinary runs measure wall time only. Use fresh directories with --counters for
 work accounting or --verify for clean comparisons. Neither reports wall samples.
 Keep the same compiler order to match repetitions. A warmup has index -1.
-Each PATH names a release agnic executable. No imports, no everyday timing loop.
+Each PATH names a release agni executable. No imports, no everyday timing loop.
 """
 import argparse
 import hashlib
@@ -56,7 +56,9 @@ def environment(root):
     # Keep the toolchain, isolate cache state and exclude inherited verification
     # switches and internal test instrumentation even for ordinary wall runs.
     env = {k: v for k, v in os.environ.items()
-           if not k.upper().startswith(("CRUX_", "AGNI_"))}
+           if not k.upper().startswith(("CRUX_", "AGNI_")) or k.upper() in {
+               "AGNI_LLVM_LIBRARY", "AGNI_LIBCLANG", "AGNI_CLANG", "AGNI_LLD",
+               "AGNI_LLVM_AR", "AGNI_LLVM_SYMBOLIZER"}}
     return dict(env, AGNI_HOME=str(root / "home"),
                 AGNI_DAEMON_ID=hashlib.sha256(str(root).encode()).hexdigest()[:16],
                 AGNI_STD_CACHE=str(root / "std"), AGNI_PARTITION_CACHE=str(root / "partition"))

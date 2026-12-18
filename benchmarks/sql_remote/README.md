@@ -31,6 +31,11 @@ python benchmarks/sql_remote/run.py --workloads concurrent --repeats 5
 python scripts/sql_servers.py down
 ```
 
+Select the compiler with `--agni PATH` or `AGNI_BIN`. Use `--impls agni_native,agni_async,agni_odbc`
+for just the Agni clients. `--agni-variant agni_async_b=PATH` selects another compiler for
+an async comparison. `--agni-exe agni_async_b=PATH` supplies a prebuilt client instead.
+The report and table above retain the historical `crux_` series labels.
+
 Unreachable server -> prints a skip and exits 0. Missing ODBC driver skips only `*_odbc` twins.
 Never part of the default test suite.
 
@@ -51,7 +56,7 @@ Every workload prints `check=`; `run.py` flags any checksum mismatch across twin
 ## Fairness & Build Notes
 
 - Plaintext TCP on localhost (`sslmode=disable`, `ssl-mode=DISABLED`, `tls=false`, and `SSLMODE=DISABLED;` appended for MySQL Connector/ODBC) on PostgreSQL and MySQL; on SQL Server, all native wire twins (`crux_native`, `crux_async`, `rust_mssql`, `go`) use `encrypt=mandatory` verifying against `tests/sql_servers/certs/ca.crt` (or `ca.pem`), while ODBC twins use `Encrypt=yes;TrustServerCertificate=yes;` because ODBC Driver 18 on Windows does not trust the test Docker self-signed root CA via a URL query parameter.
-- `rust/Cargo.toml` sets `[profile.release] opt-level = 2` to match `cruxc build --release` (`-O2`).
+- `rust/Cargo.toml` sets `[profile.release] opt-level = 2` to match `agni build --release` (`-O2`).
 - `run.py` alternates rotation + reversal across rounds (balanced pair ordering), skips quiet-host waiting on `--smoke`, marks `"host_noisy": true` if quiet wait times out, flags cells with spread > 25% as `NOISY`, and records `git_rev` and Rust/Go dependency versions in JSON results.
 - `--mysql-compress` is gated behind `--mysql-compress-ab` (or `--smoke`) so default `--server mysql` benchmark tables always compare uncompressed native wire paths cleanly.
 - `results/legacy/` preserves the pre-native `2026-12-05` ODBC-only baseline runs (`sql_odbc`).

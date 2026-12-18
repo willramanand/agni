@@ -26,7 +26,8 @@ from pathlib import Path
 SUITE_DIR = Path(__file__).resolve().parent
 PROGRAMS_DIR = SUITE_DIR / "programs"
 REPO_ROOT = SUITE_DIR.parent.parent
-DEFAULT_AGNIC = REPO_ROOT / "build-release" / "agnic.exe"
+sys.path.insert(0, str(SUITE_DIR.parent))
+import agni_tools  # noqa: E402
 
 CATEGORIES = {
     "01_fn_basics": "ordinary_functions",
@@ -205,9 +206,9 @@ def git_head() -> str:
         return "unknown"
 
 
-def agnic_version(agnic: Path) -> str:
+def agni_version(agni: Path) -> str:
     try:
-        out = subprocess.check_output([str(agnic), "--version"], text=True)
+        out = subprocess.check_output([str(agni), "--version"], text=True)
         return out.strip()
     except Exception:
         return "unknown"
@@ -215,7 +216,7 @@ def agnic_version(agnic: Path) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Run Everyday Agni Benchmark Suite (AS-20)")
-    ap.add_argument("--agnic", type=Path, default=DEFAULT_AGNIC)
+    agni_tools.arguments(ap)
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--opt-level", type=int, default=0, choices=[0, 1, 2, 3])
     ap.add_argument("--daemon", action="store_true", help="Use resident daemon (default: --no-daemon)")
@@ -224,10 +225,7 @@ def main() -> int:
     ap.add_argument("--verify-only", action="store_true", help="Build and run once to verify outputs")
     args = ap.parse_args()
 
-    agnic = args.agnic.resolve()
-    if not agnic.exists():
-        print(f"ERROR: agnic not found at {agnic}", file=sys.stderr)
-        return 2
+    agni = agni_tools.compiler(ap, REPO_ROOT, args.agni)
 
     reps = 1 if args.verify_only else args.reps
     programs = sorted(PROGRAMS_DIR.glob("*.agni"))
@@ -238,16 +236,16 @@ def main() -> int:
         print("ERROR: no programs matched", file=sys.stderr)
         return 2
 
-    agnic_stat = agnic.stat()
+    agni_stat = agni.stat()
     meta = {
         "suite_version": "1.0",
         "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_head": git_head(),
-        "agnic_path": str(agnic),
-        "agnic_version": agnic_version(agnic),
-        "agnic_size_bytes": agnic_stat.st_size,
+        "agnic_path": str(agni),
+        "agnic_version": agni_version(agni),
+        "agnic_size_bytes": agni_stat.st_size,
         "agnic_mtime_utc": datetime.datetime.fromtimestamp(
-            agnic_stat.st_mtime, datetime.timezone.utc
+            agni_stat.st_mtime, datetime.timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "opt_level": args.opt_level,
         "daemon": args.daemon,
@@ -284,7 +282,7 @@ def main() -> int:
                 timings_json = rep_dir / "timings.json"
 
                 cmd = [
-                    str(agnic),
+                    str(agni),
                     "build",
                     str(prog),
                     "-o",

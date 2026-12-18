@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paired SQLite benchmark: Crux std::sql vs Rust rusqlite (bundled) vs Go database/sql.
+"""Paired SQLite benchmark: Agni std::sql vs Rust rusqlite (bundled) vs Go database/sql.
 
 Builds the three twins (crux/, rust/, go/), records clean + incremental build time, binary size
 and each one's SQLite version / compile options, then runs every workload in a fresh process on
@@ -24,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "benchmarks"))
+import agni_tools  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from package_plan import benchmark_plan  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
@@ -64,7 +66,7 @@ LABELS = {
 
 
 def base_impl(impl: str) -> str:
-    """`crux_b` (a `--crux-variant`) runs the Crux twin; anything else is its own impl."""
+    """`crux_b` (a `--agni-variant`) runs the Agni twin; anything else is its own impl."""
     return "crux" if impl.startswith("crux") else impl
 
 
@@ -87,19 +89,6 @@ def parse_kv(line: str) -> dict[str, str]:
     return out
 
 
-def find_cruxc(explicit: str | None) -> Path | None:
-    if explicit:
-        return Path(explicit)
-    if os.environ.get("CRUXC"):
-        return Path(os.environ["CRUXC"])
-    exe = f"cruxc{EXE}"
-    for cand in (ROOT / "build-release" / exe, ROOT / "build" / exe, ROOT / "build" / "Release" / exe):
-        if cand.is_file():
-            return cand
-    found = shutil.which("cruxc")
-    return Path(found) if found else None
-
-
 def windows_cpu_load() -> float | None:
     if os.name != "nt":
         return None
@@ -118,13 +107,13 @@ def windows_cpu_load() -> float | None:
         return None
 
 
-def build_crux(cruxc: Path | None, out_dir: Path, timeout: int, name: str = "crux") -> dict:
-    if cruxc is None or not cruxc.is_file():
-        return {"skip": f"cruxc not found for {name} (pass --cruxc / --crux-variant or set CRUXC)"}
+def build_agni(agni: Path | None, out_dir: Path, timeout: int, name: str = "crux") -> dict:
+    if agni is None or not agni.is_file():
+        return {"skip": f"agni not found for {name} (pass --agni / --agni-variant or set AGNI_BIN)"}
     exe = out_dir / f"{name}_sql{EXE}"
     cache = out_dir / f"{name}-cache"
     src = BENCH_DIR / "crux" / "main.agni"
-    base = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(cache)]
+    base = [str(agni), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(cache)]
     t0 = time.perf_counter()
     b = run_cmd(base + ["--no-incremental"], timeout, cwd=ROOT)
     clean = time.perf_counter() - t0
@@ -140,13 +129,13 @@ def build_crux(cruxc: Path | None, out_dir: Path, timeout: int, name: str = "cru
         "exe": str(exe),
         "clean_build_s": clean,
         "incr_build_s": incr,
-        "toolchain": cruxc_version(cruxc),
-        "cruxc": str(cruxc),
+        "toolchain": agni_version(agni),
+        "cruxc": str(agni),
     }
 
 
-def cruxc_version(cruxc: Path) -> str:
-    p = run_cmd([str(cruxc), "--version"], 30)
+def agni_version(agni: Path) -> str:
+    p = run_cmd([str(agni), "--version"], 30)
     return p.stdout.strip().splitlines()[0] if p.stdout.strip() else "unknown"
 
 
@@ -373,25 +362,9 @@ def main() -> int:
     ap.add_argument("--agg-queries", type=int, default=10)
     ap.add_argument("--pool-ops", type=int, default=1_000_000)
     ap.add_argument("--smoke", action="store_true", help="tiny sizes, 1 repeat, no JSON unless --out")
-    ap.add_argument("--impls", default=",".join(IMPLS))
+    ap.add_argument("--impls", default="agni,rust,go")
     ap.add_argument("--workloads", default=",".join(WORKLOADS))
-    ap.add_argument("--cruxc", default=None)
-    ap.add_argument(
-        "--crux-variant",
-        action="append",
-        default=[],
-        metavar="NAME=CRUXC",
-        help="extra Crux build to A/B against `crux` (e.g. crux_b=C:/b/cruxc.exe); add NAME to --impls "
-        "or it is appended; runs interleaved with the others, paired ratios in the report",
-    )
-    ap.add_argument(
-        "--crux-exe",
-        action="append",
-        default=[],
-        metavar="NAME=EXE",
-        help="prebuilt Crux bench exe for `crux` or a crux_<name> variant (no build; keeps a "
-        "step's binary for later A/B when its cruxc reads a live stdlib tree)",
-    )
+    agni_tools.arguments(ap, paired=True)
     ap.add_argument("--scratch", type=Path, default=None, help="work dir for builds + DB file (local disk)")
     ap.add_argument("--host", default=platform.system().lower())
     ap.add_argument("--out", type=Path, default=None)
@@ -405,22 +378,12 @@ def main() -> int:
         a.bulk_rows, a.autocommit_rows, a.select_ops = 20_000, 1_000, 20_000
         a.select_rows, a.scan_rows, a.agg_queries, a.pool_ops = 5_000, 20_000, 2, 20_000
 
-    variants: dict[str, Path] = {}
-    for spec in a.crux_variant:
-        name, _, path = spec.partition("=")
-        if not name.startswith("crux_") or not path:
-            ap.error(f"--crux-variant wants crux_<name>=<cruxc path>, got {spec!r}")
-        variants[name] = Path(path)
-    prebuilt: dict[str, Path] = {}
-    for spec in a.crux_exe:
-        name, _, path = spec.partition("=")
-        if not (name == "crux" or name.startswith("crux_")) or not path or not Path(path).is_file():
-            ap.error(f"--crux-exe wants crux or crux_<name>=<existing exe>, got {spec!r}")
-        prebuilt[name] = Path(path)
-        if name != "crux":
-            variants.setdefault(name, Path(path))
-    impls =[i for i in a.impls.split(",") if i in IMPLS or i in variants]
-    impls += [v for v in variants if v not in impls]
+    variants, prebuilt = agni_tools.alternatives(ap, a)
+    extras = list(variants) + [name for name in prebuilt if name != "crux"]
+    impls = agni_tools.requested(ap, a.impls, set(IMPLS) | set(extras))
+    impls.extend(i for i in extras if i not in impls)
+    if ("crux" in impls and "crux" not in prebuilt) or a.agni is not None:
+        a.agni = agni_tools.compiler(ap, ROOT, a.agni)
     workloads = [w for w in a.workloads.split(",") if w in WORKLOADS]
     load = windows_cpu_load()
     deadline = time.monotonic() + 60 * a.quiet_wait_min
@@ -439,12 +402,12 @@ def main() -> int:
     try:
         meta: dict[str, dict] = {}
         builders = {
-            "crux": lambda: build_crux(find_cruxc(a.cruxc), scratch, a.build_timeout),
+            "crux": lambda: build_agni(a.agni, scratch, a.build_timeout),
             "rust": lambda: build_rust(scratch, a.build_timeout),
             "go": lambda: build_go(scratch, a.build_timeout),
         }
         for v, path in variants.items():
-            builders[v] = lambda v=v, path=path: build_crux(path, scratch, a.build_timeout, v)
+            builders[v] = lambda v=v, path=path: build_agni(path, scratch, a.build_timeout, v)
         for v, exe in prebuilt.items():
             builders[v] = lambda exe=exe: {
                 "exe": str(exe),

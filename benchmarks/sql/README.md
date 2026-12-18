@@ -17,12 +17,16 @@ All three run the same SQLite version; `run.py` records each binary's `sqlite_ve
 ```
 python benchmarks/sql/run.py                      # 5 interleaved repeats, writes results/<date>-<host>.json + .md
 python benchmarks/sql/run.py --smoke              # tiny sizes, 1 repeat, no files written
-python benchmarks/sql/run.py --impls crux,rust --workloads select_pk,scan_raw --repeats 9
+python benchmarks/sql/run.py --impls agni,rust --workloads select_pk,scan_raw --repeats 9
 python benchmarks/sql/run.py --scratch C:\repos\tmp\sqlb --quiet-wait-min 20   # fixed work dir, wait for a quiet host
 ```
 
-cruxc: `--cruxc PATH`, else `$CRUXC`, else `build-release/` or `build/` of this checkout, else `PATH`.
-Needs `cargo` and `go` on `PATH` (a missing toolchain or failed build is a recorded skip, not a crash).
+Select Agni with `--agni PATH` or `AGNI_BIN`. The default search checks this checkout’s
+build directories, then absolute `PATH` entries. A missing requested compiler stops the run.
+Use `--agni-variant agni_b=PATH` for another compiler or `--agni-exe agni_b=PATH` for a
+prebuilt comparison. The JSON report retains the historical `crux` series names.
+The other implementations require `cargo` and `go` on `PATH`. Missing tools for those
+implementations are recorded as skips.
 Crates / Go modules are fetched before the timed clean build (`cargo fetch --locked`, `go mod download`).
 
 ## Workloads

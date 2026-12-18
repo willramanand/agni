@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paired HTTP server benchmark: Crux std::http vs Rust (hyper / quinn+h3) vs Go (net/http / quic-go).
+"""Paired HTTP server benchmark: Agni std::http vs Rust (hyper / quinn+h3) vs Go (net/http / quic-go).
 
 Protocols: h1 (plaintext HTTP/1.1, keep-alive), h2 (HTTP/2 over TLS ALPN), h3 (HTTP/3 over QUIC).
 Endpoints: GET /plaintext, GET /json, POST /echo with 1 KiB and 64 KiB bodies.
@@ -11,7 +11,7 @@ Repeats are interleaved (impl order rotates per repeat); the report gives median
 Also records cold metrics per impl: clean build time, rebuild time, binary size.
 
 Usage: python benchmarks/http/run.py [--duration 10] [--repeats 5] [--protos h1,h2,h3] ...
-A/B of two Crux builds: --crux-exe crux_base=<old server exe> (or --crux-variant crux_b=<cruxc>);
+A/B of two Agni builds: --agni-exe agni_base=<old server exe> (or --agni-variant agni_b=<agni>);
 paired per-repeat ratios vs `crux` are reported. Extra h1 rows (opt-in via --endpoints):
 pipe16, c1024, idle1k, idle10k, slow50ms (see ENDPOINTS).
 See README.md for fairness notes.
@@ -38,6 +38,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "benchmarks"))
+import agni_tools  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from package_plan import benchmark_plan  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
@@ -66,7 +68,7 @@ IMPLS = ("crux", "rust", "go")
 
 
 def base_impl(impl: str) -> str:
-    """`crux_<name>` (a --crux-exe / --crux-variant build) runs the Crux server; else its own impl."""
+    """`crux_<name>` (a --agni-exe / --agni-variant build) runs the Agni server; else its own impl."""
     return "crux" if impl.startswith("crux") else impl
 
 
@@ -208,25 +210,6 @@ def tool_version(cmd: list[str]) -> str:
         return "unavailable"
 
 
-def find_cruxc(explicit: str | None) -> Path | None:
-    cands: list[Path] = []
-    if explicit:
-        cands.append(Path(explicit))
-    if os.environ.get("CRUXC"):
-        cands.append(Path(os.environ["CRUXC"]))
-    roots = [ROOT]
-    # Worktrees under <main>/.claude/worktrees/<name> have no build dir: fall back to the main tree.
-    if ROOT.parent.name == "worktrees" and ROOT.parent.parent.name == ".claude":
-        roots.append(ROOT.parent.parent.parent)
-    for r in roots:
-        for sub in ("build-release", "build", "build/Release", "build/Debug"):
-            cands.append(r / sub / f"cruxc{EXE}")
-    for c in cands:
-        if c.is_file():
-            return c
-    return None
-
-
 def timed(cmd: list[str], cwd: Path, env: dict | None = None, timeout: int = 900) -> tuple[float, subprocess.CompletedProcess]:
     t0 = time.perf_counter()
     p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)
@@ -261,8 +244,8 @@ def build_all(args, work: Path) -> tuple[dict[str, Path], dict[str, dict], dict[
 
     want = set(args.impls)
     for name in [i for i in args.impls if base_impl(i) == "crux"]:
-        if name in args.crux_exe:
-            exe = Path(args.crux_exe[name])
+        if name in args.agni_exe:
+            exe = Path(args.agni_exe[name])
             bins[name] = exe
             metrics[name] = {
                 "compiler": "prebuilt " + str(exe),
@@ -272,27 +255,24 @@ def build_all(args, work: Path) -> tuple[dict[str, Path], dict[str, dict], dict[
                 "binary_bytes": exe.stat().st_size,
             }
             continue
-        cruxc = Path(args.crux_variant[name]) if name in args.crux_variant else find_cruxc(args.cruxc)
-        if not cruxc or not cruxc.is_file():
-            skipped[name] = "cruxc not found (build/ or build-release/, or set --cruxc / CRUXC / --crux-variant)"
+        agni = args.agni_variant.get(name, args.agni)
+        exe = out / f"{name}_server{EXE}"
+        src = BENCH_DIR / "crux" / "server.agni"
+        cmd = [str(agni), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe)]
+        cold, p = timed(cmd, ROOT)
+        if p.returncode != 0:
+            skipped[name] = f"agni build failed: {tail(p.stdout + p.stderr)}"
         else:
-            exe = out / f"{name}_server{EXE}"
-            src = BENCH_DIR / "crux" / "server.agni"
-            cmd = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe)]
-            cold, p = timed(cmd, ROOT)
-            if p.returncode != 0:
-                skipped[name] = f"cruxc build failed: {tail(p.stdout + p.stderr)}"
-            else:
-                warm, _ = timed(cmd, ROOT)
-                bins[name] = exe
-                metrics[name] = {
-                    "compiler": str(cruxc),
-                    "version": tool_version([str(cruxc), "--version"]),
-                    "flags": "cruxc build --release (O2)",
-                    "clean_build_s": round(cold, 3),
-                    "rebuild_s": round(warm, 3),
-                    "binary_bytes": exe.stat().st_size,
-                }
+            warm, _ = timed(cmd, ROOT)
+            bins[name] = exe
+            metrics[name] = {
+                "compiler": str(agni),
+                "version": tool_version([str(agni), "--version"]),
+                "flags": "agni build --release (O2)",
+                "clean_build_s": round(cold, 3),
+                "rebuild_s": round(warm, 3),
+                "binary_bytes": exe.stat().st_size,
+            }
     if "rust" in want:
         if not cargo:
             skipped["rust"] = "cargo not found"
@@ -623,20 +603,10 @@ def main() -> int:
     ap.add_argument("--client-threads", type=int, default=8, help="loadgen tokio workers")
     ap.add_argument("--server-cpus", default="auto", help="e.g. 0,2,4,6 ; 'none' disables pinning")
     ap.add_argument("--client-cpus", default="auto", help="e.g. 8-15 ; 'none' disables pinning")
-    ap.add_argument("--impls", default=",".join(IMPLS))
+    ap.add_argument("--impls", default="agni,rust,go")
     ap.add_argument("--protos", default=",".join(PROTOS))
     ap.add_argument("--endpoints", default=",".join(DEFAULT_ENDPOINTS), help="also: " + ",".join(e for e in ENDPOINTS if e not in DEFAULT_ENDPOINTS))
-    ap.add_argument("--cruxc", default=None, help="cruxc path (default: build-release/ or build/, or $CRUXC)")
-    ap.add_argument(
-        "--crux-variant", action="append", default=[], metavar="NAME=CRUXC",
-        help="extra Crux build to A/B against `crux` (e.g. crux_b=C:/b/cruxc.exe; that cruxc's own stdlib); "
-        "NAME is appended to --impls if missing; runs interleaved, paired ratios in the report",
-    )
-    ap.add_argument(
-        "--crux-exe", action="append", default=[], metavar="NAME=EXE",
-        help="prebuilt Crux server exe for `crux` or a crux_<name> variant (no build; keeps a step's "
-        "binary for later A/B, since cruxc compiles against its own live stdlib tree)",
-    )
+    agni_tools.arguments(ap, paired=True)
     ap.add_argument("--work-dir", type=Path, default=Path(tempfile.gettempdir()) / "crux_http_bench")
     ap.add_argument("--start-timeout", type=float, default=15.0)
     ap.add_argument("--max-host-busy", type=float, default=30.0, help="quiet threshold: host CPU busy %% (other processes)")
@@ -645,26 +615,22 @@ def main() -> int:
     ap.add_argument("--skip-build", action="store_true", help="reuse binaries + build metrics from --work-dir")
     ap.add_argument("--out", type=Path, default=None, help="result JSON (default results/<date>-<host>.json)")
     args = ap.parse_args()
-    args.impls = [x for x in args.impls.split(",") if x]
-    variants: dict[str, str] = {}
-    for spec in args.crux_variant:
-        name, _, path = spec.partition("=")
-        if not name.startswith("crux_") or not path:
-            ap.error(f"--crux-variant wants crux_<name>=<cruxc path>, got {spec!r}")
-        variants[name] = path
-    prebuilt: dict[str, str] = {}
-    for spec in args.crux_exe:
-        name, _, path = spec.partition("=")
-        if not (name == "crux" or name.startswith("crux_")) or not path or not Path(path).is_file():
-            ap.error(f"--crux-exe wants crux or crux_<name>=<existing exe>, got {spec!r}")
-        prebuilt[name] = path
-    args.crux_variant, args.crux_exe = variants, prebuilt
-    for v in list(variants) + [n for n in prebuilt if n != "crux"]:
-        if v not in args.impls:
-            args.impls.append(v)
-    for i in args.impls:
-        if base_impl(i) not in IMPLS:
-            ap.error(f"unknown impl {i}")
+    variants, prebuilt = agni_tools.alternatives(ap, args)
+    args.agni_variant, args.agni_exe = variants, prebuilt
+    extras = list(variants) + [name for name in prebuilt if name != "crux"]
+    known = set(IMPLS) | set(extras)
+    if args.skip_build:
+        if args.agni is not None or variants or prebuilt:
+            ap.error("--skip-build reuses saved binaries, omit Agni build selectors")
+        cache = args.work_dir / "build.json"
+        if not cache.is_file():
+            ap.error("--skip-build needs a previous build.json in --work-dir")
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        known.update(k for k in saved["bins"] if k.startswith("crux_"))
+    args.impls = agni_tools.requested(ap, args.impls, known)
+    args.impls.extend(i for i in extras if i not in args.impls)
+    if not args.skip_build and ("crux" in args.impls and "crux" not in prebuilt or args.agni is not None):
+        args.agni = agni_tools.compiler(ap, ROOT, args.agni)
     args.protos = [x for x in args.protos.split(",") if x]
     args.endpoints = [x for x in args.endpoints.split(",") if x]
     for e in args.endpoints:
@@ -689,9 +655,11 @@ def main() -> int:
     log_dir.mkdir(exist_ok=True)
 
     cache = work / "build.json"
-    if args.skip_build and cache.is_file():
-        saved = json.loads(cache.read_text(encoding="utf-8"))
+    if args.skip_build:
         bins = {k: Path(v) for k, v in saved["bins"].items() if Path(v).is_file()}
+        for key in ["loadgen", *(k for k in args.impls if base_impl(k) == "crux")]:
+            if key not in bins:
+                ap.error(f"--skip-build has no saved executable for {key}")
         build_metrics, skipped = saved["metrics"], saved["skipped"]
         print(f"reusing binaries from {cache} (build metrics from that build)", flush=True)
     else:

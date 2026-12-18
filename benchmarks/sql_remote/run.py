@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Paired remote SQL benchmark: Crux std::sql (native + async + ODBC) vs Rust vs Go.
+"""Paired remote SQL benchmark: Agni std::sql (native + async + ODBC) vs Rust vs Go.
 
 Servers (--server):
-  postgres : PostgreSQL 17 (crux_native, crux_async, crux_odbc, rust_pg, rust_odbc, go [pgx/v5])
-  mysql    : MySQL 8.4     (crux_native, crux_async, crux_odbc, rust_sqlx, rust_mysql, rust_odbc, go [go-sql-driver/mysql])
-  mssql    : SQL Server 2022 (crux_native, crux_async, crux_odbc, rust_mssql [tiberius+bb8], rust_odbc, go [go-mssqldb])
+  postgres : PostgreSQL 17 (agni_native, agni_async, agni_odbc, rust_pg, rust_odbc, go [pgx/v5])
+  mysql    : MySQL 8.4     (agni_native, agni_async, agni_odbc, rust_sqlx, rust_mysql, rust_odbc, go [go-sql-driver/mysql])
+  mssql    : SQL Server 2022 (agni_native, agni_async, agni_odbc, rust_mssql [tiberius+bb8], rust_odbc, go [go-mssqldb])
 
 Needs docker servers from `python scripts/sql_servers.py up`; skips (exit 0) when unreachable.
 Writes results/<date>-<host>-<server>.json + .md. Never part of the default test suite.
@@ -39,6 +39,8 @@ def _load(name: str, path: Path):
 
 
 sqlb = _load("sqlite_bench_run", ROOT / "benchmarks" / "sql" / "run.py")
+sys.path.insert(0, str(ROOT / "benchmarks"))
+import agni_tools  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 import sql_backends  # noqa: E402
 from package_plan import benchmark_plan  # noqa: E402
@@ -145,32 +147,10 @@ def base_impl(impl: str) -> str:
     return impl
 
 
-def find_cruxc(explicit: str | None) -> Path | None:
-    cands: list[Path] = []
-    if explicit:
-        cands.append(Path(explicit))
-    if os.environ.get("CRUXC"):
-        cands.append(Path(os.environ["CRUXC"]))
-    roots = [ROOT]
-    if ROOT.parent.name == "worktrees" and ROOT.parent.parent.name == ".claude":
-        roots.append(ROOT.parent.parent.parent)
-    for r in roots:
-        for sub in ("build-release", "build", "build/Release", "build/Debug"):
-            cands.append(r / sub / f"cruxc{EXE}")
-    for c in cands:
-        if c.is_file():
-            return c
-    found = shutil.which("cruxc")
-    return Path(found) if found else None
-
-
-def crux_env(cruxc: Path) -> dict[str, str]:
+def agni_env() -> dict[str, str]:
+    # The selected tool resolves its own installed or development vendor tree.
     env = dict(os.environ)
     env.setdefault("AGNI_DAEMON", "0")
-    if "CRUX_INTERNAL_VENDOR_ROOT" not in env:
-        vs = cruxc.parent / "vendor-stage"
-        if vs.is_dir():
-            env["CRUX_INTERNAL_VENDOR_ROOT"] = str(vs)
     return env
 
 
@@ -225,13 +205,13 @@ def dep_versions() -> dict[str, dict[str, str]]:
     return {"rust": rust_deps, "go": go_deps}
 
 
-def build_crux_target(cruxc: Path | None, src_name: str, out_dir: Path, timeout: int, name: str) -> dict:
-    if cruxc is None or not cruxc.is_file():
-        return {"skip": "cruxc not found (pass --cruxc or set CRUXC)"}
+def build_agni_target(agni: Path | None, src_name: str, out_dir: Path, timeout: int, name: str) -> dict:
+    if agni is None or not agni.is_file():
+        return {"skip": "agni not found (pass --agni or set AGNI_BIN)"}
     exe = out_dir / f"{name}{EXE}"
     src = BENCH_DIR / "crux" / f"{src_name}.agni"
-    env = crux_env(cruxc)
-    base = [str(cruxc), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(out_dir / f"{name}-cache")]
+    env = agni_env()
+    base = [str(agni), "build", str(src), "--source-plan", str(benchmark_plan(src, exe)), "--release", "-o", str(exe), "--cache-root", str(out_dir / f"{name}-cache")]
     t0 = time.perf_counter()
     b = sqlb.run_cmd(base + ["--no-incremental"], timeout, cwd=ROOT, env=env)
     clean = time.perf_counter() - t0
@@ -243,7 +223,7 @@ def build_crux_target(cruxc: Path | None, src_name: str, out_dir: Path, timeout:
     incr = time.perf_counter() - t0
     if b.returncode != 0:
         return {"skip": f"incremental build failed: {(b.stdout + b.stderr).strip()[-800:]}"}
-    ver = sqlb.run_cmd([str(cruxc), "--version"], 30, env=env).stdout.strip().splitlines()
+    ver = sqlb.run_cmd([str(agni), "--version"], 30, env=env).stdout.strip().splitlines()
     return {
         "exe": str(exe),
         "clean_build_s": clean,
@@ -451,9 +431,7 @@ def parse_args():
     ap.add_argument("--batch-ops", type=int, default=5_000)
     ap.add_argument("--copy-rows", type=int, default=100_000)
     ap.add_argument("--concurrent-ops", type=int, default=20_480)
-    ap.add_argument("--cruxc", default=None)
-    ap.add_argument("--crux-variant", action="append", default=[], metavar="NAME=CRUXC")
-    ap.add_argument("--crux-exe", action="append", default=[], metavar="NAME=EXE")
+    agni_tools.arguments(ap, paired=True)
     ap.add_argument("--mysql-compress", default="off", choices=("off", "zlib", "zstd"))
     ap.add_argument("--mysql-compress-ab", action="store_true", help="compare MySQL compression off vs zlib vs zstd")
     ap.add_argument("--host", default=f"{platform.system().lower()}")
@@ -480,19 +458,10 @@ def main() -> int:
         a.copy_rows = 2_000
         a.concurrent_ops = 1_024
 
-    variants: dict[str, Path] = {}
-    for spec in a.crux_variant:
-        name, _, path = spec.partition("=")
-        if not name.startswith("crux_") or not path:
-            ap.error(f"--crux-variant wants crux_<name>=<cruxc path>, got {spec!r}")
-        variants[name] = Path(path)
-    prebuilt: dict[str, Path] = {}
-    for spec in a.crux_exe:
-        name, _, path = spec.partition("=")
-        if not name.startswith("crux_") or not path or not Path(path).is_file():
-            ap.error(f"--crux-exe wants crux_<name>=<existing exe>, got {spec!r}")
-        prebuilt[name] = Path(path)
-        variants.setdefault(name, Path(path))
+    variants, prebuilt = agni_tools.alternatives(ap, a, remote=True)
+    overrides = [*variants, *prebuilt]
+    if a.agni is not None:
+        a.agni = agni_tools.compiler(ap, ROOT, a.agni)
 
     if a.mysql_compress != "off":
         if a.server != "mysql":
@@ -506,22 +475,14 @@ def main() -> int:
         if a.impls == "auto":
             impls = ab_impls
         else:
-            requested = [i.strip() for i in a.impls.split(",") if i.strip()]
-            known = set(ALL_IMPLS) | set(variants) | set(ab_impls)
-            unknown = [i for i in requested if i not in known]
-            if unknown:
-                ap.error(f"unknown --impls: {', '.join(unknown)}")
+            known = set(ALL_IMPLS) | set(overrides) | set(ab_impls)
+            requested = agni_tools.requested(ap, a.impls, known)
             impls = ab_impls + [i for i in requested if i not in ab_impls]
     elif a.impls == "auto":
         impls = list(SERVER_IMPLS[a.server])
     else:
-        requested = [i.strip() for i in a.impls.split(",") if i.strip()]
-        known = set(ALL_IMPLS) | set(variants)
-        unknown = [i for i in requested if i not in known]
-        if unknown:
-            ap.error(f"unknown --impls: {', '.join(unknown)}")
-        impls = requested
-    impls += [v for v in variants if v not in impls]
+        impls = agni_tools.requested(ap, a.impls, set(ALL_IMPLS) | set(overrides))
+    impls += [v for v in overrides if v not in impls]
 
     requested_w = [w.strip() for w in a.workloads.split(",") if w.strip()]
     unknown_w = [w for w in requested_w if w not in WORKLOADS]
@@ -555,6 +516,10 @@ def main() -> int:
         SQL_BENCH_CA=str(MSSQL_CA_CERT) if MSSQL_CA_CERT is not None else "",
     )
 
+    needs_build = any(i.startswith("crux_") and i not in overrides and
+                      (base_impl(i) != "crux_odbc" or cs is not None) for i in impls)
+    if needs_build and a.agni is None:
+        a.agni = agni_tools.compiler(ap, ROOT, None)
     load = sqlb.windows_cpu_load()
     if not a.smoke:
         deadline = time.monotonic() + 60 * a.quiet_wait_min
@@ -578,11 +543,11 @@ def main() -> int:
         env["SQL_BENCH_URL"] = f"{SERVER_URLS['mssql']}&ssl-ca={ca_pem}"
     try:
         fetched = [False]
-        cruxc_path = find_cruxc(a.cruxc)
+        agni_path = a.agni
         builders = {
-            "crux_native": lambda: build_crux_target(cruxc_path, "native", scratch, a.build_timeout, "crux_native"),
-            "crux_async": lambda: build_crux_target(cruxc_path, "async", scratch, a.build_timeout, "crux_async"),
-            "crux_odbc": lambda: build_crux_target(cruxc_path, "odbc", scratch, a.build_timeout, "crux_odbc"),
+            "crux_native": lambda: build_agni_target(agni_path, "native", scratch, a.build_timeout, "crux_native"),
+            "crux_async": lambda: build_agni_target(agni_path, "async", scratch, a.build_timeout, "crux_async"),
+            "crux_odbc": lambda: build_agni_target(agni_path, "odbc", scratch, a.build_timeout, "crux_odbc"),
             "rust_pg": lambda: build_rust_bin("rust_pg", scratch, a.build_timeout, fetched),
             "rust_sqlx": lambda: build_rust_bin("rust_sqlx", scratch, a.build_timeout, fetched),
             "rust_mysql": lambda: build_rust_bin("rust_mysql", scratch, a.build_timeout, fetched),
@@ -591,14 +556,14 @@ def main() -> int:
             "go": lambda: build_go(scratch, a.build_timeout),
         }
         shared_native: dict | None = None
-        if a.mysql_compress_ab:
-            shared_native = build_crux_target(cruxc_path, "native", scratch, a.build_timeout, "crux_native")
+        if a.mysql_compress_ab and any(i not in overrides for i in ab_impls):
+            shared_native = build_agni_target(agni_path, "native", scratch, a.build_timeout, "crux_native")
             for mode in ("off", "zlib", "zstd"):
                 builders[f"crux_mysql_{mode}"] = lambda shared_native=shared_native: dict(shared_native)
         for v, path in variants.items():
             bi = base_impl(v)
             src_kind = "async" if bi == "crux_async" else ("odbc" if bi == "crux_odbc" else "native")
-            builders[v] = lambda v=v, path=path, src_kind=src_kind: build_crux_target(path, src_kind, scratch, a.build_timeout, v)
+            builders[v] = lambda v=v, path=path, src_kind=src_kind: build_agni_target(path, src_kind, scratch, a.build_timeout, v)
         for v, exe in prebuilt.items():
             builders[v] = lambda exe=exe: {
                 "exe": str(exe),
