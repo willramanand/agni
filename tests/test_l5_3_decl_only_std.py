@@ -10,45 +10,42 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from frontend_probe import stage_probe  # noqa: E402
+
 STDLIB_ROOT = ROOT / "stdlib"
 DOC_PATH = ROOT / "docs" / "architecture" / "decl-only-std-loading.md"
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> pathlib.Path:
-    candidates = []
+def find_agni() -> pathlib.Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
-            candidates.append(arg_path.resolve())
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if env := os.environ.get(key):
-            candidates.append(pathlib.Path(env))
-    candidates.extend(
-        (
-            ROOT / "build-release" / f"agnic{EXE}",
-            ROOT / "build-debug" / f"agnic{EXE}",
-            ROOT / "build" / f"agnic{EXE}",
-        )
+            return arg_path.resolve()
+    if selected := os.environ.get("AGNI_CLI"):
+        return pathlib.Path(selected).resolve()
+    candidates = (
+        ROOT / "build-release" / f"agni{EXE}",
+        ROOT / "build-debug" / f"agni{EXE}",
+        ROOT / "build" / f"agni{EXE}",
     )
     for cand in candidates:
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
 def resolve_build_dir(compiler: pathlib.Path) -> pathlib.Path:
-    if env := os.environ.get("CRUX_BUILD_DIR"):
-        return pathlib.Path(env).resolve()
     for cand in (compiler.parent, compiler.parent.parent):
         if (cand / "CMakeCache.txt").is_file() or (cand / "generated").is_dir():
             return cand
     return compiler.parent
 
 
-AGNIC = find_agnic()
-BUILD_DIR = resolve_build_dir(AGNIC)
+CLI = find_agni()
+BUILD_DIR = resolve_build_dir(CLI)
 
 
 def cmake_cxx_compiler(build_dir: pathlib.Path) -> pathlib.Path | None:
@@ -68,9 +65,9 @@ def frontend_sanitizer_flags(build_dir: pathlib.Path) -> list[str]:
     # Match their runtime and failure semantics on the standalone link too.
     cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
     options = set(cache.splitlines())
-    if "CRUX_SANITIZE_THREAD:BOOL=ON" in options:
+    if "AGNI_SANITIZE_THREAD:BOOL=ON" in options:
         return ["-fsanitize=thread", "-fno-omit-frame-pointer"]
-    if options & {"CRUX_SANITIZE:BOOL=ON", "CRUX_FUZZ:BOOL=ON"}:
+    if options & {"AGNI_SANITIZE:BOOL=ON", "AGNI_FUZZ:BOOL=ON"}:
         return ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     return []
 
@@ -86,15 +83,14 @@ def find_vsdevcmd() -> pathlib.Path | None:
     return None
 
 
-def run_agnic(args, cwd, env_extra=None):
+def run_agni(args, cwd, env_extra=None):
     env = os.environ.copy()
     env.pop("AGNI_STD_CACHE", None)
     env["AGNI_DAEMON"] = "0"
-    env["CRUX_DAEMON"] = "0"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(CLI), *args],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -125,7 +121,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             src.write_text(code, encoding="utf-8")
 
             check_timings = td_path / "check_cold.json"
-            check_res = run_agnic(
+            check_res = run_agni(
                 [
                     "check",
                     str(src),
@@ -146,7 +142,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
 
             build_timings = td_path / "build_cold.json"
             exe_path = td_path / f"uuid_app{EXE}"
-            build_res = run_agnic(
+            build_res = run_agni(
                 [
                     "build",
                     str(src),
@@ -179,7 +175,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
 
             # Explicit --std-root, --lint, and --doc-check disable decl_only_std so full std bodies check.
             stdroot_timings = td_path / "check_stdroot.json"
-            stdroot_res = run_agnic(
+            stdroot_res = run_agni(
                 [
                     "check",
                     str(src),
@@ -205,9 +201,9 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             env_warm = {
                 "AGNI_STD_CACHE": str(warm_cache),
                 "AGNI_STD_SNAPSHOT": "on",
-                "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
+                "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1",
             }
-            seed_res = run_agnic(
+            seed_res = run_agni(
                 [
                     "build",
                     str(src),
@@ -223,7 +219,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             self.assertEqual(seed_res.returncode, 0, seed_res.stderr or seed_res.stdout)
 
             warm_timings = td_path / "build_warm.json"
-            warm_res = run_agnic(
+            warm_res = run_agni(
                 [
                     "build",
                     str(src),
@@ -271,7 +267,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 ("check", []),
                 ("build", ["-o", str(td_path / f"ok_generics{EXE}")]),
             ):
-                res = run_agnic(
+                res = run_agni(
                     [
                         mode,
                         str(ok_src),
@@ -293,7 +289,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 ("check", []),
                 ("build", ["-o", str(td_path / f"bad_call{EXE}")]),
             ):
-                res = run_agnic(
+                res = run_agni(
                     [
                         mode,
                         str(bad_src),
@@ -339,7 +335,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 ("check", []),
                 ("build", ["-o", str(td_path / f"features{EXE}")]),
             ):
-                res = run_agnic(
+                res = run_agni(
                     [
                         mode,
                         str(src),
@@ -409,7 +405,8 @@ static bool has_closure_fn(const Module& m) {
 }
 
 int main() {
-    const fs::path std_root = fs::canonical("''' + STDLIB_ROOT.as_posix() + r'''");
+    const fs::path& std_root = shipped_std_root();
+    check_or_die(!std_root.empty(), "probe must discover the staged standard library");
 
     // 1. Regression: `..`/`..=` for/slice must NOT trigger `$Range` or `$RangeInclusive` imports.
     {
@@ -589,9 +586,8 @@ drop fn Foo(self: &mut Foo) {}
         with tempfile.TemporaryDirectory(prefix="l5_3_cpp_regr_") as td:
             td_path = pathlib.Path(td)
             src_file = td_path / "regr.cpp"
-            exe_file = td_path / f"regr{EXE}"
+            exe_file = stage_probe(td_path, f"regr{EXE}")
             src_file.write_text(cpp_src, encoding="utf-8")
-            std_dir_def = f'-DCRUX_STDLIB_DIR=\\"{STDLIB_ROOT.as_posix()}\\"'
             inc_flags = (
                 f'-I"{(ROOT / "src").as_posix()}" '
                 f'-I"{(BUILD_DIR / "generated").as_posix()}" '
@@ -602,7 +598,7 @@ drop fn Foo(self: &mut Foo) {}
                 cmd = (
                     f'"{vsdev}" -arch=amd64 -no_logo && '
                     f'"{cxx}" -std=c++20 -O2 -DNDEBUG -D_DLL -D_MT -Xclang --dependent-lib=msvcrt '
-                    f'{std_dir_def} {inc_flags} "{src_file}" {lib_args} '
+                    f'{inc_flags} "{src_file}" {lib_args} '
                     f'-lbcrypt -ladvapi32 -Xlinker /STACK:8388608 -fuse-ld=lld-link '
                     f'-o "{exe_file}" && "{exe_file}"'
                 )
@@ -615,7 +611,6 @@ drop fn Foo(self: &mut Foo) {}
                         "-std=c++20",
                         "-O2",
                         "-DNDEBUG",
-                        f'-DCRUX_STDLIB_DIR="{STDLIB_ROOT.as_posix()}"',
                         "-I",
                         str(ROOT / "src"),
                         "-I",

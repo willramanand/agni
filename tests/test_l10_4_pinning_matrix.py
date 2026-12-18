@@ -6,27 +6,31 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from frontend_probe import stage_probe  # noqa: E402
+
 EXE = ".exe" if os.name == "nt" else ""
 
 
 def _default_build_dir() -> Path:
-    env_dir = os.environ.get("CRUX_BUILD_DIR", "").strip()
+    env_dir = os.environ.get("AGNI_BUILD_DIR", "").strip()
     if env_dir:
         return Path(env_dir).resolve()
     for cand in ("build-release", "build", "build-debug"):
         p = ROOT / cand
-        if (p / f"agnic{EXE}").is_file():
+        if (p / f"agni{EXE}").is_file():
             return p.resolve()
     return (ROOT / "build-release").resolve()
 
 
 BUILD_DIR = _default_build_dir()
-COMPILER = BUILD_DIR / f"agnic{EXE}"
+COMPILER = BUILD_DIR / f"agni{EXE}"
 
 PROBE_CPP = r'''
 #include "crux.hpp"
@@ -222,7 +226,7 @@ def _compile_pin_probe(work: Path) -> Path:
     link_libs = re.search(r"^\s+LINK_LIBRARIES\s*=\s*(.+)$", lblock, re.MULTILINE).group(1).strip()
 
     probe_cpp = work / "pin_probe.cpp"
-    probe_exe = work / f"pin_probe{EXE}"
+    probe_exe = stage_probe(work, f"pin_probe{EXE}")
     probe_cpp.write_text(PROBE_CPP, encoding="utf-8")
 
     cmd = (
@@ -287,7 +291,6 @@ class L104PinningMatrixTests(unittest.TestCase):
             AGNI_STD_CACHE=str(self.root / "std-cache"),
             AGNI_PKG_SNAPSHOT="off",
         )
-        self.env.pop("CRUX_DAEMON", None)
 
     def run_pin_probe(self, name: str, source: str, audit: bool = False) -> tuple[int, dict]:
         src = self.root / f"{name}.agni"
@@ -1304,7 +1307,7 @@ fn main(): i32 { return 0; }
         self.assert_pin_reject("c30_move", src_p2_move, "E0211", "pinned")
         self.assert_pin_reject("c30_p3", src_p3, "E0211", "non-pin parameter")
 
-    def test_case31_agnic_cli_rejects_e0211_end_to_end(self):
+    def test_case31_agni_cli_rejects_e0211_end_to_end(self):
         bad_single = """module c31_bad;
 import std::memory::core as memory;
 
@@ -1363,7 +1366,7 @@ fn main(): i32 { return 0; }
         self.assertNotEqual(bld.returncode, 0, (bld.stdout, bld.stderr))
         self.assertIn("E0211", bld.stdout + bld.stderr)
 
-        # Imported module `E0211` must also surface cleanly through `agnic check`.
+        # Imported module `E0211` must also surface cleanly through `agni check`.
         mod_dir = self.root / "c31_pkg"
         mod_dir.mkdir(exist_ok=True)
         (mod_dir / "helper.agni").write_text(

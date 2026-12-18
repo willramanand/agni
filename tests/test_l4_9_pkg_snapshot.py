@@ -32,8 +32,19 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BUILD_DIR = Path(os.environ.get("CRUX_BUILD_DIR", REPO / "build-release"))
+sys.path.insert(0, str(REPO / "tests"))
+from frontend_probe import stage_probe  # noqa: E402
+
+BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
 EXE = ".exe" if os.name == "nt" else ""
+
+
+def fixture_env():
+    # CTest uses AGNI_BUILD_DIR to locate the tool. Package output belongs in the fixture.
+    env = os.environ.copy()
+    env.pop("AGNI_BUILD_DIR", None)
+    return env
+
 
 PROBE_CPP = r'''
 #include "build_cache.hpp"
@@ -1160,7 +1171,7 @@ def compile_probe(work: Path) -> Path:
     link_libs = re.search(r"^\s+LINK_LIBRARIES\s*=\s*(.+)$", lblock, re.MULTILINE).group(1).strip()
 
     probe_cpp = work / "pkg_snapshot_probe.cpp"
-    probe_exe = work / f"pkg_snapshot_probe{EXE}"
+    probe_exe = stage_probe(work, f"pkg_snapshot_probe{EXE}")
     probe_cpp.write_text(PROBE_CPP, encoding="utf-8")
 
     cmd = (
@@ -1230,8 +1241,8 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
     def test_symlink_refusal_on_pkg_snapshot_read(self) -> None:
         # Verify CLI binary still builds & runs cleanly with L4.9 generalized std_snapshot too.
-        agnic = BUILD_DIR / f"agnic{EXE}"
-        self.assertTrue(agnic.is_file(), f"missing {agnic}")
+        agni = BUILD_DIR / f"agni{EXE}"
+        self.assertTrue(agni.is_file(), f"missing {agni}")
         with tempfile.TemporaryDirectory(prefix="l4_9_cli-") as tmp:
             root = Path(tmp)
             src = root / "app.agni"
@@ -1243,7 +1254,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             std_cache = root / "std_cache"
             res = subprocess.run(
                 [
-                    str(agnic),
+                    str(agni),
                     "build",
                     str(src),
                     "-o",
@@ -1251,7 +1262,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
                     "--cache-root",
                     str(root / ".agni"),
                 ],
-                env={**os.environ, "AGNI_STD_CACHE": str(std_cache), "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0"},
+                env={**fixture_env(), "AGNI_STD_CACHE": str(std_cache), "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0"},
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -1260,9 +1271,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
 
     def test_end_to_end_multi_package_dag_early_cutoff_and_timings(self) -> None:
         agni = BUILD_DIR / f"agni{EXE}"
-        agnic = BUILD_DIR / f"agnic{EXE}"
         self.assertTrue(agni.is_file(), f"missing {agni}")
-        self.assertTrue(agnic.is_file(), f"missing {agnic}")
 
         with tempfile.TemporaryDirectory(prefix="l4_9_e2e-") as tmp:
             ws = Path(tmp)
@@ -1317,7 +1326,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             )
 
             env = {
-                **os.environ,
+                **fixture_env(),
                 "AGNI_DAEMON": "0",
                 "AGNI_STD_CACHE": str(std_cache),
                 "AGNI_STD_SNAPSHOT": "on",
@@ -1464,7 +1473,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             run_app = subprocess.run([str(exe_out)], capture_output=True, timeout=30)
             self.assertEqual(run_app.returncode, 26)  # mid_calc(5) = (5 + 15 + 5) + 1 = 26
 
-            # 7. Verify direct `agnic check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
+            # 7. Verify direct `agni check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
             # and verify consumed `@codegen::inline` edit in `dep` DOES invalidate `mid` when used.
             plan_path = ws / "direct_source_plan.toml"
             plan_text = (
@@ -1498,49 +1507,49 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 'mid = "p_mid"\n'
             )
             plan_path.write_text(plan_text, encoding="utf-8")
-            agnic_tim_cold = ws / "timings_agnic_cold.json"
-            agnic_cold = subprocess.run(
+            standalone_tim_cold = ws / "timings_standalone_cold.json"
+            standalone_cold = subprocess.run(
                 [
-                    str(agnic),
+                    str(agni),
                     "check",
                     str(app_dir / "src" / "main.agni"),
                     "--source-plan",
                     str(plan_path),
                     "--cache-root",
-                    str(ws / "agnic_cache"),
+                    str(ws / "standalone_cache"),
                     "--timings",
-                    str(agnic_tim_cold),
+                    str(standalone_tim_cold),
                 ],
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=120,
             )
-            self.assertEqual(agnic_cold.returncode, 0, agnic_cold.stderr)
-            cc_cold = json.loads(agnic_tim_cold.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(standalone_cold.returncode, 0, standalone_cold.stderr)
+            cc_cold = json.loads(standalone_tim_cold.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(cc_cold["pkg_snapshot_misses"], 2, cc_cold)
             self.assertEqual(cc_cold["pkg_snapshot_hits"], 0, cc_cold)
 
-            agnic_tim = ws / "timings_agnic_warm.json"
-            agnic_warm = subprocess.run(
+            standalone_tim = ws / "timings_standalone_warm.json"
+            standalone_warm = subprocess.run(
                 [
-                    str(agnic),
+                    str(agni),
                     "check",
                     str(app_dir / "src" / "main.agni"),
                     "--source-plan",
                     str(plan_path),
                     "--cache-root",
-                    str(ws / "agnic_cache"),
+                    str(ws / "standalone_cache"),
                     "--timings",
-                    str(agnic_tim),
+                    str(standalone_tim),
                 ],
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=120,
             )
-            self.assertEqual(agnic_warm.returncode, 0, agnic_warm.stderr)
-            c6 = json.loads(agnic_tim.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(standalone_warm.returncode, 0, standalone_warm.stderr)
+            c6 = json.loads(standalone_tim.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(c6["pkg_snapshot_hits"], 2, c6)
             self.assertEqual(c6["pkg_snapshot_misses"], 0, c6)
             self.assertGreaterEqual(c6["pkg_snapshot_hydrated_modules"], 2, c6)
@@ -1635,7 +1644,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             )
 
             env = {
-                **os.environ,
+                **fixture_env(),
                 "AGNI_DAEMON": "0",
                 "AGNI_STD_CACHE": str(std_cache),
                 "AGNI_STD_SNAPSHOT": "on",
@@ -1823,7 +1832,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             )
 
             env = {
-                **os.environ,
+                **fixture_env(),
                 "AGNI_DAEMON": "0",
                 "AGNI_STD_CACHE": "off",
                 "AGNI_PKG_SNAPSHOT": "on",
@@ -1946,7 +1955,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
     def test_pkg_snapshot_excludes_std_ordered_map_and_preserves_pkg_conformance_homes(self) -> None:
         agni = BUILD_DIR / f"agni{EXE}"
         self.assertTrue(agni.is_file(), f"missing {agni}")
-        with tempfile.TemporaryDirectory(prefix="crux_l4_9_pkg_std_iso_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="agni_l4_9_pkg_std_iso_") as tmp:
             ws = Path(tmp)
             leaf_dir = ws / "leaf"
             mid_dir = ws / "mid"
@@ -2027,7 +2036,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             )
 
             env = {
-                **os.environ,
+                **fixture_env(),
                 "AGNI_DAEMON": "0",
                 "AGNI_STD_CACHE": "off",
                 "AGNI_PKG_SNAPSHOT": "on",
