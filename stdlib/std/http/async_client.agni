@@ -652,6 +652,10 @@ fn h2_drain_events_sync(
                 err_detail,
             } = move he;
             if ((stream_id == sid || stream_id == 0) && err_status != 0) {
+                *saw_resp = true;
+                if (err_status == 431) {
+                    return HttpError.with_detail(.header_too_large, err_detail.view());
+                }
                 return HttpError.with_detail(.protocol, err_detail.view());
             }
             if (stream_id == sid) {

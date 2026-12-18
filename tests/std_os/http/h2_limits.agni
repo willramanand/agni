@@ -1,0 +1,223 @@
+// Check both clients at the exact header and body limits. A real status 431
+// remains a normal response even though the core uses 431 for local overflow.
+module main;
+
+import std::collection::ArrayList;
+import std::context::Context;
+import std::http::client::{Client, ClientConfig, ClientRequest, ClientResponse};
+import std::http::async_client::AsyncClient;
+import std::task;
+import std::task::reactor::OsReactor;
+import std::http::core::h2::{H2Config, H2SessionCore};
+import std::http::types::{Headers, HttpError};
+import std::io;
+import std::io::stdio;
+import std::net::addr::SocketAddr;
+import std::net::tcp::{TcpListener, TcpStream};
+import std::net::tls;
+import std::option;
+import std::result;
+import std::string::{String, StringView};
+import std::thread;
+import std::time::Duration;
+
+fn serve(stream: &mut tls::TlsStream<TcpStream>, which: i32): u64 {
+    if let alpn = stream.alpn_protocol() {
+        if (alpn.view() != "h2") {
+            return 0;
+        }
+    } else {
+        return 0;
+    }
+    var core = H2SessionCore.server(H2Config.default(true)).ok().expect("server");
+    let body: u8[2] = [97; 2];
+    var input: u8[8192] = [0; 8192];
+    var wire = ArrayList<u8>.new();
+    var fields = Headers.new();
+    match fields.append("content-type", "text/plain") {
+        ok() => {},
+        err(_) => {
+            return 0;
+        },
+    }
+    var count: u64 = 0;
+    while (count < 1) {
+        let n = stream.read(&mut input[..]).ok().expect("read");
+        if (n == 0) {
+            return 0;
+        }
+        if (core.feed((&input)[..n]).ok().expect("feed") != n) {
+            return 0;
+        }
+        while (true) {
+            if let h = core.pop_head() {
+                if (h.err_status != 0 || !h.end_stream || h.method.view() != "GET") {
+                    return 0;
+                }
+                let size: usize = 2;
+                match core.submit_response(
+                    h.stream_id,
+                    if (which == 4) { 431 } else { 200 },
+                    &fields,
+                    &body[..size],
+                    true
+                ) {
+                    ok() => {},
+                    err(_) => {
+                        return 0;
+                    },
+                }
+                count += 1;
+            } else {
+                break;
+            }
+        }
+        while (true) {
+            if let d = core.pop_data() {
+                if (!d.data.is_empty()) {
+                    return 0;
+                }
+            } else {
+                break;
+            }
+        }
+        wire.clear();
+        discard core.drain_tx(&mut wire, 0).ok().expect("drain");
+        while (true) {
+            if let e = core.pop_closed() {
+                if (e.error_code != 0) {
+                    return 0;
+                }
+            } else {
+                break;
+            }
+        }
+        if (!wire.is_empty()) {
+            match io::write_all(stream, wire.as_slice()) {
+                ok() => {},
+                err(_) => {
+                    return 0;
+                },
+            }
+            match stream.flush() {
+                ok() => {},
+                err(_) => {
+                    return 0;
+                },
+            }
+        }
+    }
+    return count;
+}
+
+fn exchange(api: i32, which: i32): i32 {
+    let names: StringView[2] = ["127.0.0.1", "localhost"];
+    let protocols: StringView[1] = ["h2"];
+    let ident = tls::Identity.self_signed(
+        &names[..],
+        Duration.from_secs(3600)
+    ).ok().expect("identity");
+    let pin = ident.cert_hash();
+    let cfg = tls::ServerConfig.new(move ident).with_alpn(&protocols[..]).ok().expect("alpn");
+    let sctx = tls::ServerContext.new(move cfg).ok().expect("server context");
+    let listener = TcpListener.bind(
+        SocketAddr.v4(127, 0, 0, 1, 0)
+    ).ok().expect("listen");
+    let port = listener.local_addr().ok().expect("bind").port;
+    var url = String.new();
+    discard url.try_write($"https://127.0.0.1:{port}/");
+    let server_case = which;
+    let server = thread::start(
+        fn [move listener, move sctx, move server_case](): u64 {
+            let pair = listener.accept().ok().expect("accept");
+            var stream = move pair.0;
+            discard stream.set_nodelay(true);
+            discard stream.set_read_timeout(Duration.from_secs(5));
+            var tls_conn = sctx.accept(move stream).ok().expect("accept tls");
+            return serve(&mut tls_conn, server_case);
+        }
+    );
+    let ctx = Context.none();
+    let trust = tls::Trust.pinned_one(pin);
+    var config = ClientConfig.default();
+
+    // :status and content-type take 10 and 22 bytes respectively.
+    config.max_header_count = if (which == 1) { 1 } else { 2 };
+    config.max_header_bytes = if (which == 2) { 31 } else { 32 };
+    config.max_response_bytes = if (which == 3) { 1 } else { 2 };
+    let tls_config = tls::ClientConfig.new(move trust);
+    let req = ClientRequest.get(url.view());
+    var rc: i32 = 0;
+    if (api == 0) {
+        let client = Client.with_tls(config, move tls_config).ok().expect("client");
+        rc = classify(client.send(&ctx, move req));
+    } else {
+        var reactor = OsReactor.new().ok().expect("reactor");
+        rc = reactor.block_on(
+            exchange_async(config, move tls_config, move req, api == 2)
+        ).ok().expect("run");
+    }
+    let count = (move server).join();
+    if (count != 1) {
+        return if (count == 2) { 12 } else { 13 };
+    }
+    return rc;
+}
+
+fn classify(res: Result<ClientResponse, HttpError>): i32 {
+    return match move res {
+        ok(r) => if (r.status.code == 431) {
+            6
+        } else if (r.status.code == 200 && r.headers.len() == 1 && r.body.len() == 2) {
+            0
+        } else {
+            5
+        },
+        err(e) => match e.kind {
+            .header_too_large => 1,
+            .body_too_large => 2,
+            .protocol => 3,
+            _ => 4,
+        },
+    };
+}
+
+@task::local
+async fn exchange_async(
+    config: ClientConfig,
+    tls_config: tls::ClientConfig,
+    req: ClientRequest,
+    explicit: bool
+): i32 {
+    let client = AsyncClient.with_tls(config, move tls_config).ok().expect("async client");
+    if (explicit) {
+        let ctx = Context.none();
+        return classify(await client.send_ctx(&ctx, move req));
+    }
+    return classify(await client.send(move req));
+}
+
+fn main(): i32 {
+    // APIs are blocking, async and async with explicit context.
+    // Cases cover exact budgets, count, bytes, body and status 431.
+    var failures: i32 = 0;
+    for (var api: i32 = 0; api < 3; api += 1) {
+        for (var which: i32 = 0; which < 5; which += 1) {
+            let actual = exchange(api, which);
+            let expected: i32 = if (which == 1 || which == 2) {
+                1
+            } else if (which == 4) {
+                6
+            } else if (which == 3) {
+                2
+            } else {
+                0
+            };
+            if (actual != expected) {
+                discard stdio::println($"api={api} case={which} got={actual} expected={expected}");
+                failures += 1;
+            }
+        }
+    }
+    return failures;
+}

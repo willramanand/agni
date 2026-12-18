@@ -70625,6 +70625,9 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
             self.assertFalse(notices.exists(), f"standalone validate must not emit vendor notices: {notices}")
 
+    def test_http2_response_limits(self):
+        self.run_std_os_http_program("h2_limits.agni")
+
     def test_http_pooled_retry_and_bounds(self):
         import http_pool_peer
 
