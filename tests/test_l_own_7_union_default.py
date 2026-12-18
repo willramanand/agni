@@ -32,10 +32,10 @@ def find_bin(name: str, explicit: str | None = None, env_var: str | None = None)
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC = find_bin(
-    "agnic",
+AGNI = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "AGNI_COMPILER",
+    "AGNI_CLI",
 )
 WORK_ROOT = (
     Path(sys.argv.pop(1)).resolve()
@@ -58,7 +58,7 @@ class LOwn7UnionDefaultTests(unittest.TestCase):
         path = self.tmp / f"{name}.agni"
         path.write_text(source, encoding="utf-8")
         proc = subprocess.run(
-            [str(AGNIC), "check", str(path), "--format", "json", "--diagnostics-version", "1.2"],
+            [str(AGNI), "check", str(path), "--format", "json", "--diagnostics-version", "1.2"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -78,7 +78,7 @@ class LOwn7UnionDefaultTests(unittest.TestCase):
         exe = self.tmp / f"{name}{EXE}"
         src.write_text(source, encoding="utf-8")
         build = subprocess.run(
-            [str(AGNIC), "build", str(src), "-o", str(exe)],
+            [str(AGNI), "build", str(src), "-o", str(exe)],
             capture_output=True,
             text=True,
             encoding="utf-8",

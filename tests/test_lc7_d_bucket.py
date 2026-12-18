@@ -27,8 +27,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -86,7 +86,7 @@ class Lc7DBucketTests(unittest.TestCase):
 
     def test_link_vendor_annotation_and_demand(self):
         caps_proc = subprocess.run(
-            [str(AGNIC_EXE), "capabilities"],
+            [str(AGNI_EXE), "capabilities"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -108,7 +108,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 os.environ,
                 AGNI_DAEMON="off",
                 AGNI_STD_CACHE=str(tmp / "std-cache"),
-                CRUX_INTERNAL_VENDOR_ROOT=str(empty_vendor),
+                AGNI_INTERNAL_VENDOR_ROOT=str(empty_vendor),
             )
 
             bad_target = tmp / "bad_vendor_target.agni"
@@ -117,7 +117,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_target = subprocess.run(
-                [str(AGNIC_EXE), "check", str(bad_target), "--format", "json"],
+                [str(AGNI_EXE), "check", str(bad_target), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -132,7 +132,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_arg = subprocess.run(
-                [str(AGNIC_EXE), "check", str(bad_arg), "--format", "json"],
+                [str(AGNI_EXE), "check", str(bad_arg), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -147,7 +147,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_nolib = subprocess.run(
-                [str(AGNIC_EXE), "check", str(no_lib), "--format", "json"],
+                [str(AGNI_EXE), "check", str(no_lib), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -174,7 +174,7 @@ class Lc7DBucketTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 r_bad = subprocess.run(
-                    [str(AGNIC_EXE), "check", str(bad_vendor), "--format", "json"],
+                    [str(AGNI_EXE), "check", str(bad_vendor), "--format", "json"],
                     capture_output=True,
                     text=True,
                     env=env,
@@ -197,7 +197,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_ok_norm = subprocess.run(
-                [str(AGNIC_EXE), "check", str(ok_vendor_norm), "--format", "json"],
+                [str(AGNI_EXE), "check", str(ok_vendor_norm), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -216,7 +216,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_dead = subprocess.run(
-                [str(AGNIC_EXE), "build", str(dead_cx), "-o", str(tmp / f"dead{EXE}"), "--cache-root", str(tmp / "c1")],
+                [str(AGNI_EXE), "build", str(dead_cx), "-o", str(tmp / f"dead{EXE}"), "--cache-root", str(tmp / "c1")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -234,7 +234,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_live = subprocess.run(
-                [str(AGNIC_EXE), "build", str(live_cx), "-o", str(tmp / f"live{EXE}"), "--cache-root", str(tmp / "c2")],
+                [str(AGNI_EXE), "build", str(live_cx), "-o", str(tmp / f"live{EXE}"), "--cache-root", str(tmp / "c2")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -253,7 +253,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_std = subprocess.run(
-                [str(AGNIC_EXE), "build", str(std_b3), "-o", str(tmp / f"std_b3{EXE}"), "--cache-root", str(tmp / "c3")],
+                [str(AGNI_EXE), "build", str(std_b3), "-o", str(tmp / f"std_b3{EXE}"), "--cache-root", str(tmp / "c3")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -265,7 +265,7 @@ class Lc7DBucketTests(unittest.TestCase):
 
     def test_runtime_hook_in_capabilities_and_parser_validation(self):
         caps_proc = subprocess.run(
-            [str(AGNIC_EXE), "capabilities"],
+            [str(AGNI_EXE), "capabilities"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -293,7 +293,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_choice = subprocess.run(
-                [str(AGNIC_EXE), "check", str(bad_choice), "--format", "json"],
+                [str(AGNI_EXE), "check", str(bad_choice), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -308,7 +308,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_target = subprocess.run(
-                [str(AGNIC_EXE), "check", str(bad_target), "--format", "json"],
+                [str(AGNI_EXE), "check", str(bad_target), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -328,7 +328,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r_ok = subprocess.run(
-                [str(AGNIC_EXE), "check", str(ok_syntax), "--format", "json"],
+                [str(AGNI_EXE), "check", str(ok_syntax), "--format", "json"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -357,7 +357,7 @@ class Lc7DBucketTests(unittest.TestCase):
             for idx in (1, 2):
                 exe = tmp / f"hooks_e2e_{idx}{EXE}"
                 r_build = subprocess.run(
-                    [str(AGNIC_EXE), "build", str(hooks_prog), "-o", str(exe), "--cache-root", str(cache_root)],
+                    [str(AGNI_EXE), "build", str(hooks_prog), "-o", str(exe), "--cache-root", str(cache_root)],
                     capture_output=True,
                     text=True,
                     env=env,
@@ -416,7 +416,7 @@ fn main(): i32 {
             )
             exe = tmp / f"part2c{EXE}"
             r_build = subprocess.run(
-                [str(AGNIC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(tmp / "c1")],
+                [str(AGNI_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(tmp / "c1")],
                 capture_output=True,
                 text=True,
                 env=env,

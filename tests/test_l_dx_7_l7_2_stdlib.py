@@ -20,11 +20,11 @@ def _resolve_compiler():
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
-    for rel in ("build-release/agnic.exe", "build/agnic.exe", "build-release/agnic", "build/agnic"):
+    for rel in ("build-release/agni.exe", "build/agni.exe", "build-release/agni", "build/agni"):
         p = ROOT / rel
         if p.exists():
             return p
-    raise RuntimeError("agnic executable not found; pass path as argv[1]")
+    raise RuntimeError("agni executable not found; pass path as argv[1]")
 
 
 class Ldx7L72StdlibTests(unittest.TestCase):
@@ -36,10 +36,10 @@ class Ldx7L72StdlibTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(

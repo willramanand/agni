@@ -38,11 +38,6 @@ AGNI_EXE = find_bin(
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
     "AGNI_CLI",
 )
-AGNIC_EXE = find_bin(
-    "agnic",
-    sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-    "AGNI_COMPILER",
-)
 WORK_ROOT = (
     Path(sys.argv.pop(1)).resolve()
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
@@ -143,7 +138,7 @@ class LOwn7FromLintTests(unittest.TestCase):
             encoding="utf-8",
         )
         res = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "check",
             src_path,
             "--lint",
@@ -323,7 +318,7 @@ class LOwn7FromLintTests(unittest.TestCase):
 
         recheck = json.loads(
             run_cmd(
-                AGNIC_EXE,
+                AGNI_EXE,
                 "check",
                 main_cx,
                 "--lint",
@@ -346,7 +341,7 @@ class LOwn7FromLintTests(unittest.TestCase):
             Path(sys.executable),
             "-I",
             TESTS / "test_manual.py",
-            AGNIC_EXE,
+            AGNI_EXE,
             work_dir,
             "--docs",
             docs_copy,

@@ -1,7 +1,7 @@
 """LD-033: Opt-in debug error-return traces (--error-traces) with zero cost when disabled.
 
 Usage:
-  python -I tests/test_ld033_error_trace.py [<agnic>] [<work_dir>]
+  python -I tests/test_ld033_error_trace.py [<agni>] [<work_dir>]
 """
 import os
 import re
@@ -15,17 +15,17 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
 def run_cmd(cmd, cwd, extra_env=None, check=True):
@@ -60,7 +60,7 @@ def extract_type_defs(ir_text):
     return [line for line in ir_text.splitlines() if " = type " in line]
 
 
-def test_panic_trace_and_line_numbers(agnic, work):
+def test_panic_trace_and_line_numbers(agni, work):
     case = work / "panic_trace"
     case.mkdir(parents=True, exist_ok=True)
     src = case / "main.agni"
@@ -97,7 +97,7 @@ def test_panic_trace_and_line_numbers(agnic, work):
         exe = case / f"app_{tag}{EXE}"
         cache = case / f"cache_{tag}"
         run_cmd(
-            [str(agnic), "build", *extra_flags, "--error-traces", "--cache-root", str(cache), "-o", str(exe), str(src)],
+            [str(agni), "build", *extra_flags, "--error-traces", "--cache-root", str(cache), "-o", str(exe), str(src)],
             cwd=case,
         )
         proc = run_cmd([str(exe)], cwd=case, check=False)
@@ -117,13 +117,13 @@ def test_panic_trace_and_line_numbers(agnic, work):
     # Sink equivalence check under --error-traces --emit-llvm
     cache_sink = case / "cache_sink"
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--emit-llvm", "--cache-root", str(cache_sink), "-o", str(case / f"app_sink{EXE}"), str(src)],
+        [str(agni), "build", "--error-traces", "--emit-llvm", "--cache-root", str(cache_sink), "-o", str(case / f"app_sink{EXE}"), str(src)],
         cwd=case,
-        extra_env={"CRUX_INTERNAL_SINK_CHECK": "1"},
+        extra_env={"AGNI_INTERNAL_SINK_CHECK": "1"},
     )
 
 
-def test_ok_path_and_wraps_chain(agnic, work):
+def test_ok_path_and_wraps_chain(agni, work):
     # 1. Success (ok) path records zero error frames even with --error-traces enabled.
     ok_case = work / "ok_path"
     ok_case.mkdir(parents=True, exist_ok=True)
@@ -156,7 +156,7 @@ fn main() {
     )
     ok_exe = ok_case / f"ok{EXE}"
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--cache-root", str(ok_case / "cache"), "-o", str(ok_exe), str(ok_src)],
+        [str(agni), "build", "--error-traces", "--cache-root", str(ok_case / "cache"), "-o", str(ok_exe), str(ok_src)],
         cwd=ok_case,
     )
     ok_panic = run_cmd([str(ok_exe)], cwd=ok_case, check=False)
@@ -188,7 +188,7 @@ fn main() {
     wraps_src.write_text("\n".join(wraps_lines) + "\n", encoding="utf-8")
     wraps_exe = wraps_case / f"wraps{EXE}"
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--cache-root", str(wraps_case / "cache"), "-o", str(wraps_exe), str(wraps_src)],
+        [str(agni), "build", "--error-traces", "--cache-root", str(wraps_case / "cache"), "-o", str(wraps_exe), str(wraps_src)],
         cwd=wraps_case,
     )
     wraps_panic = run_cmd([str(wraps_exe)], cwd=wraps_case, check=False)
@@ -229,7 +229,7 @@ fn main() {
     handled_src.write_text("\n".join(handled_lines) + "\n", encoding="utf-8")
     handled_exe = handled_case / f"handled{EXE}"
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--cache-root", str(handled_case / "cache"), "-o", str(handled_exe), str(handled_src)],
+        [str(agni), "build", "--error-traces", "--cache-root", str(handled_case / "cache"), "-o", str(handled_exe), str(handled_src)],
         cwd=handled_case,
     )
     handled_panic = run_cmd([str(handled_exe)], cwd=handled_case, check=False)
@@ -245,7 +245,7 @@ fn main() {
     assert re.match(r"^try second_mid at .*:5:\d+$", handled_trace[1]), handled_trace[1]
 
 
-def test_emit_obj_error_traces(agnic, work):
+def test_emit_obj_error_traces(agni, work):
     case = work / "emit_obj"
     case.mkdir(parents=True, exist_ok=True)
     src = case / "main.agni"
@@ -269,11 +269,11 @@ fn main() {
     obj_off = case / "obj_off"
     obj_on = case / "obj_on"
     run_cmd(
-        [str(agnic), "build", "--emit-obj", "-o", str(obj_off), str(src)],
+        [str(agni), "build", "--emit-obj", "-o", str(obj_off), str(src)],
         cwd=case,
     )
     run_cmd(
-        [str(agnic), "build", "--emit-obj", "--error-traces", "-o", str(obj_on), str(src)],
+        [str(agni), "build", "--emit-obj", "--error-traces", "-o", str(obj_on), str(src)],
         cwd=case,
     )
     off_bytes = sorted(obj_off.glob("cgu-*.o"))[0].read_bytes()
@@ -282,7 +282,7 @@ fn main() {
     assert b"crux_error_trace_record" in on_bytes, "--emit-obj --error-traces dropped trace hook"
 
 
-def test_zero_cost_ir_parity_when_disabled(agnic, work):
+def test_zero_cost_ir_parity_when_disabled(agni, work):
     case = work / "zero_cost_ir"
     case.mkdir(parents=True, exist_ok=True)
     src = case / "main.agni"
@@ -317,15 +317,15 @@ fn main() {
     on_cache = case / "cache_on"
 
     run_cmd(
-        [str(agnic), "build", "--emit-llvm", "--cache-root", str(off_cache_a), "-o", str(case / f"off_a{EXE}"), str(src)],
+        [str(agni), "build", "--emit-llvm", "--cache-root", str(off_cache_a), "-o", str(case / f"off_a{EXE}"), str(src)],
         cwd=case,
     )
     run_cmd(
-        [str(agnic), "build", "--emit-llvm", "--cache-root", str(off_cache_b), "-o", str(case / f"off_b{EXE}"), str(src)],
+        [str(agni), "build", "--emit-llvm", "--cache-root", str(off_cache_b), "-o", str(case / f"off_b{EXE}"), str(src)],
         cwd=case,
     )
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--emit-llvm", "--cache-root", str(on_cache), "-o", str(case / f"on{EXE}"), str(src)],
+        [str(agni), "build", "--error-traces", "--emit-llvm", "--cache-root", str(on_cache), "-o", str(case / f"on{EXE}"), str(src)],
         cwd=case,
     )
 
@@ -342,7 +342,7 @@ fn main() {
     )
 
 
-def test_cache_invalidation_between_modes(agnic, work):
+def test_cache_invalidation_between_modes(agni, work):
     case = work / "cache_invalidation"
     case.mkdir(parents=True, exist_ok=True)
     src = case / "main.agni"
@@ -373,7 +373,7 @@ fn main() {
 
     # 1. Build trace-off
     run_cmd(
-        [str(agnic), "build", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
+        [str(agni), "build", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
         cwd=case,
     )
     p1 = run_cmd([str(exe)], cwd=case, check=False)
@@ -382,7 +382,7 @@ fn main() {
 
     # 2. Rebuild same output & cache with --error-traces (must not hit trace-off cache)
     run_cmd(
-        [str(agnic), "build", "--error-traces", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
+        [str(agni), "build", "--error-traces", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
         cwd=case,
     )
     p2 = run_cmd([str(exe)], cwd=case, check=False)
@@ -391,7 +391,7 @@ fn main() {
 
     # 3. Rebuild same output & cache without --error-traces (must restore trace-off binary)
     run_cmd(
-        [str(agnic), "build", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
+        [str(agni), "build", "--cache-root", str(shared_cache), "-o", str(exe), str(src)],
         cwd=case,
     )
     p3 = run_cmd([str(exe)], cwd=case, check=False)
@@ -402,17 +402,17 @@ fn main() {
 def main():
     explicit = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
     work_arg = sys.argv[2] if len(sys.argv) > 2 else None
-    agnic = find_agnic(explicit)
+    agni = find_agni(explicit)
     work = Path(work_arg).resolve() if work_arg else (REPO / "build-release" / "test-ld033-work")
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
 
-    test_panic_trace_and_line_numbers(agnic, work)
-    test_ok_path_and_wraps_chain(agnic, work)
-    test_emit_obj_error_traces(agnic, work)
-    test_zero_cost_ir_parity_when_disabled(agnic, work)
-    test_cache_invalidation_between_modes(agnic, work)
+    test_panic_trace_and_line_numbers(agni, work)
+    test_ok_path_and_wraps_chain(agni, work)
+    test_emit_obj_error_traces(agni, work)
+    test_zero_cost_ir_parity_when_disabled(agni, work)
+    test_cache_invalidation_between_modes(agni, work)
     print("TESTS: OK (LD-033)")
 
 

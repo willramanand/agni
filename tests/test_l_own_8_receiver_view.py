@@ -1,7 +1,7 @@
 """L-OWN.8 tests: resolve_call_receiver_view, package-scoped receiver views, fix-it, and autoref.
 
 Usage:
-  python -I tests/test_l_own_8_receiver_view.py [<agnic>] [<work_dir>]
+  python -I tests/test_l_own_8_receiver_view.py [<agni>] [<work_dir>]
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -139,7 +139,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             },
         )
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -225,7 +225,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
 
         # Cross-package without explicit .{a}: rejected with E0202 + publisher fix-it!
         rej = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "check",
             pkg_app / "src" / "main.agni",
             "--source-plan",
@@ -239,7 +239,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         # Explicit `.{ a }` on pkg_lib enables cross-package disjoint borrow!
         write_lib(explicit_view=True)
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             pkg_app / "src" / "main.agni",
             "--source-plan",
@@ -255,7 +255,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         write_lib(explicit_view=True, extra_body="return self.a + self.b;")
         tim = ws / "tim.json"
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             pkg_app / "src" / "main.agni",
             "--source-plan",
@@ -305,13 +305,13 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             )
 
         write_proj(reads_b=False)
-        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
+        run_cmd(AGNI_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
 
         # Widen callee to read self.b too -> incremental build must re-borrow-check main and fail E0202!
         write_proj(reads_b=True)
         bad = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -325,7 +325,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         # Revert -> compiles cleanly and matches cold build.
         write_proj(reads_b=False)
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -362,7 +362,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "-o", exe)
+        run_cmd(AGNI_EXE, "build", proj / "main.agni", "-o", exe)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
 
         # Explicit `&mut b` passed to static method `Buf.add_val(&mut b, b.get_val())` rejects E0202.
@@ -384,7 +384,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        res = run_cmd(AGNIC_EXE, "check", proj / "main.agni", expected=1)
+        res = run_cmd(AGNI_EXE, "check", proj / "main.agni", expected=1)
         self.assertIn("E0202", res.stderr)
 
         # Explicit `(&mut b).add_val(b.get_val())` also has autoref == false -> rejects E0202.
@@ -406,7 +406,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 ),
             },
         )
-        res2 = run_cmd(AGNIC_EXE, "check", proj / "main.agni", expected=1)
+        res2 = run_cmd(AGNI_EXE, "check", proj / "main.agni", expected=1)
         self.assertIn("E0202", res2.stderr)
 
     def test_shipped_std_isolated_from_loose_build_and_fn_reorder(self) -> None:
@@ -428,7 +428,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             },
         )
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             loose / "main.agni",
             "--cache-root",
@@ -481,12 +481,12 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             )
 
         write_reordered(widen_and_reorder=False)
-        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", re_exe)
+        run_cmd(AGNI_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", re_exe)
         self.assertEqual(run_cmd(re_exe, expected=None).returncode, 42)
 
         write_reordered(widen_and_reorder=True)
         bad = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",

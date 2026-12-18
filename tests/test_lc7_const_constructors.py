@@ -26,8 +26,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -144,7 +144,7 @@ fn main(): i32 {{
         )
         exe = self.tmp / f"std_const{EXE}"
         b = subprocess.run(
-            [str(AGNIC_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(self.tmp / "c1")],
+            [str(AGNI_EXE), "build", str(src), "-o", str(exe), "--cache-root", str(self.tmp / "c1")],
             capture_output=True,
             text=True,
             env=self.env,
@@ -162,7 +162,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         r1 = subprocess.run(
-            [str(AGNIC_EXE), "check", str(bad_free), "--format", "json"],
+            [str(AGNI_EXE), "check", str(bad_free), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,
@@ -181,7 +181,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         r2 = subprocess.run(
-            [str(AGNIC_EXE), "check", str(bad_inst), "--format", "json"],
+            [str(AGNI_EXE), "check", str(bad_inst), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,
@@ -200,7 +200,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         r3 = subprocess.run(
-            [str(AGNIC_EXE), "check", str(all_inactive), "--format", "json"],
+            [str(AGNI_EXE), "check", str(all_inactive), "--format", "json"],
             capture_output=True,
             text=True,
             env=self.env,

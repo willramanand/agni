@@ -14,8 +14,8 @@ from host_timing import SCALE
 from schema_check import validate
 
 SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
-COMPILER = Path(os.environ.get("AGNI_COMPILER") or (ROOT / "build-release/agnic.exe"))
-CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release/agni.exe"))
+EXE = ".exe" if os.name == "nt" else ""
+CLI = Path(os.environ.get("AGNI_CLI") or (ROOT / "build-release" / f"agni{EXE}")).resolve()
 
 
 def apply_edit(text: str, fix: dict) -> str:
@@ -41,7 +41,7 @@ class Lc3Lc6Tests(unittest.TestCase):
             env.setdefault("AGNI_DAEMON", "off")
             if extra_env:
                 env.update(extra_env)
-            args = [str(COMPILER), "check", str(main_path),
+            args = [str(CLI), "check", str(main_path),
                     "--module-root", str(root),
                     "--format", "json", "--diagnostics-version", "1.2"]
             if lint:
@@ -303,8 +303,8 @@ class Lc3Lc6Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cache = root / "std-cache"
-            main_cx = root / "main.agni"
-            main_cx.write_bytes((
+            main_source = root / "main.agni"
+            main_source.write_bytes((
                 "module main;\n"
                 "import std::collection::fixed_bit_set::FixedBitSet;\n"
                 "import std::collection::store::Handle;\n"
@@ -315,7 +315,7 @@ class Lc3Lc6Tests(unittest.TestCase):
             # Cold build publishes std.cxmod; warm build hits it with same capability semantics.
             for expected_hit in (0, 1):
                 timings = root / f"timings_{expected_hit}.json"
-                args = [str(COMPILER), "build", str(main_cx), "-o", str(root / "app.exe"),
+                args = [str(CLI), "build", str(main_source), "-o", str(root / f"app{EXE}"),
                         "--cache-root", str(root / f"cache_{expected_hit}"),
                         "--timings", str(timings), "--format", "json", "--diagnostics-version", "1.2"]
                 res = subprocess.run(args, cwd=root, capture_output=True, text=True, env=env,
@@ -325,8 +325,8 @@ class Lc3Lc6Tests(unittest.TestCase):
                 self.assertEqual(counters["std_snapshot_hit"], expected_hit, counters)
 
             # Check opt-out behavior under warm std.cxmod for AsyncConnection (check-only, no vendor link).
-            sql_cx = root / "sql_check.agni"
-            sql_cx.write_bytes((
+            sql_source = root / "sql_check.agni"
+            sql_source.write_bytes((
                 "module main;\n"
                 "import std::sql::async_sql::AsyncConnection;\n"
                 "fn need_transfer<T: Transfer>() {}\n"
@@ -335,7 +335,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                 "fn bad_use(c: &AsyncConnection) { need_share(c); }\n"
             ).encode("utf-8"))
             res_bad = subprocess.run(
-                [str(COMPILER), "check", str(sql_cx), "--format", "json", "--diagnostics-version", "1.2"],
+                [str(CLI), "check", str(sql_source), "--format", "json", "--diagnostics-version", "1.2"],
                 cwd=root, capture_output=True, text=True, env=env, timeout=90 * SCALE,
             )
             self.assertEqual(res_bad.returncode, 1, res_bad.stdout)
