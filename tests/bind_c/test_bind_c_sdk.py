@@ -104,7 +104,7 @@ def bind(crux, work, name, header, module, target, args):
     return out, skips
 
 
-def check_and_parity(cruxc, work, name, out, module, target):
+def check_and_parity(cruxc, work, name, out, module, target, expected_record=None):
     """`cruxc check` of an importer + every record's Crux layout == the manifest's clang layout."""
     app = work / f"check-{name}"
     app.mkdir()
@@ -125,6 +125,9 @@ def check_and_parity(cruxc, work, name, out, module, target):
             if r["name"].startswith(module + ".")}
     manifest = tomllib.loads(out.with_suffix(".bind-c.toml").read_text(encoding="utf-8"))
     records = [i for i in manifest.get("item", []) if i["kind"] in ("struct", "union")]
+    if expected_record:
+        expect(f"{name}: {expected_record} bound",
+               any(record["name"] == expected_record for record in records))
     diffs = []
     for item in records:
         mine = crux.get(item["name"])
@@ -287,6 +290,14 @@ def main():
         if (candidate / "vulkan" / "vulkan_core.h").is_file():
             vk_include = candidate
             break
+    if not WINDOWS and vk_include is not None and vk_include.resolve() == Path("/usr/include"):
+        # --include binds everything below its root. Keep host libc out of the Vulkan
+        # declarations and let clang supply target-specific stdint.h for both core targets.
+        sdk_headers = work / "vulkan-headers"
+        for name in ("vulkan", "vk_video"):
+            if (vk_include / name).is_dir():
+                shutil.copytree(vk_include / name, sdk_headers / name)
+        vk_include = sdk_headers
     manifests, outputs = {}, {}
     if vk_include is None:
         print("SKIP vulkan: no vulkan/vulkan_core.h ($VULKAN_SDK unset or no headers)")
@@ -298,7 +309,7 @@ def main():
                          core_args)
             if bound:
                 justified(name, bound[1])
-                check_and_parity(cruxc, work, name, bound[0], "vk", target)
+                check_and_parity(cruxc, work, name, bound[0], "vk", target, "VkApplicationInfo")
     if WINDOWS:
         bound_roots, system_roots = windows_roots()
         if not bound_roots:
@@ -351,7 +362,8 @@ def main():
                      args)
         if bound:
             justified("vk_xcb", bound[1])
-            check_and_parity(cruxc, work, "vk_xcb", bound[0], "vk", "linux-x64")
+            check_and_parity(cruxc, work, "vk_xcb", bound[0], "vk", "linux-x64",
+                             "VkXcbSurfaceCreateInfoKHR")
     else:
         print("SKIP vk_xcb: no /usr/include/xcb/xcb.h on this host")
     if failures:
