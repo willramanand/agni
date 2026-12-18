@@ -1,6 +1,6 @@
 """ctest vendor-clash (docs/history.md#vendored-c step 3): the clash gate.
 
-Usage: python -I tests/vendor/test_vendor_clash.py <cruxc> <work_dir> <cache_dir>
+Usage: python -I tests/vendor/test_vendor_clash.py <agni> <work_dir> <cache_dir>
 
 One program links (a) the host's own unprefixed zlib-ng copy (same pin, built plain, its
 `zlibng_version` patched to return "host-copy" as the marker), (b) the vendored prefixed archive and
@@ -80,7 +80,7 @@ def crux_ir(cruxc, folder, unit, size):
     exe = folder / (f"{unit}.exe" if os.name == "nt" else unit)
     run = subprocess.run([str(cruxc), "build", str(source), "-o", str(exe), "--cache-root", str(cache),
                           "--emit-llvm"], capture_output=True, text=True, timeout=300, cwd=folder)
-    if not expect(f"cruxc builds {unit}", run.returncode == 0, run.stdout + run.stderr):
+    if not expect(f"agni builds {unit}", run.returncode == 0, run.stdout + run.stderr):
         return None
     files = sorted(cache.rglob("ir/*.ll"), key=lambda path: (str(path.parent), int(path.stem)))
     if not expect(f"{unit} IR emitted", len(files) == 1, f"{files}"):

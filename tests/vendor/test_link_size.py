@@ -18,7 +18,7 @@
 8. VG5: ArrayList-only / explicitly seeded Map programs link no OS random code and no bcrypt;
    a default-keyed Map links the runtime's os_random member.
 
-Usage: test_link_size.py <cruxc> <work dir>
+Usage: test_link_size.py <agni> <work dir>
 """
 import os
 import re
@@ -78,10 +78,10 @@ def expect(name, condition, detail=""):
 
 
 def build(cruxc, work, label, *extra, source="hello.agni"):
-    """Fresh-cache cruxc build of `source`; returns (run, exe, link line, map text)."""
+    """Fresh-cache agni build of `source`; returns (run, exe, link line, map text)."""
     exe = work / (label + EXE)
     line_file, map_file = work / f"{label}.link", work / f"{label}.map"
-    env = dict(os.environ, CRUX_INTERNAL_LINK_LINE=str(line_file), CRUX_INTERNAL_LINK_MAP=str(map_file))
+    env = dict(os.environ, AGNI_INTERNAL_LINK_LINE=str(line_file), AGNI_INTERNAL_LINK_MAP=str(map_file))
     run = subprocess.run([str(cruxc), "build", str(work / source), "-o", str(exe), "--cache-root",
                           str(work / ("cache-" + label)), *extra], capture_output=True, text=True,
                          timeout=300, cwd=work, env=env)

@@ -1,12 +1,12 @@
-"""ctest vendor-cruxc-link (history.md#vendored-c step 6 slice 2, D-C35): cruxc adds vendored archives to
+"""ctest vendor-agni-link (history.md#vendored-c step 6 slice 2, D-C35): agni adds vendored archives to
 the link line only for programs whose modules carry `links` metadata, writes the notices file
 beside the output, and leaves every other program's link line untouched.
 
-Usage: python -I tests/vendor/test_vendor_cruxc_link.py <cruxc> <work_dir>
+Usage: python -I tests/vendor/test_vendor_cruxc_link.py <agni> <work_dir>
 
 No std module binds vendored C yet (extern C = M3), so the module is a local fixture whose
-metadata comes from the test-only CRUX_INTERNAL_VENDOR_LINKS, against a fake installed vendor root
-(CRUX_INTERNAL_VENDOR_ROOT) holding real archives built here with clang + llvm-ar. The program
+metadata comes from the test-only AGNI_INTERNAL_VENDOR_LINKS, against a fake installed vendor root
+(AGNI_INTERNAL_VENDOR_ROOT) holding real archives built here with clang + llvm-ar. The program
 does not call them, so the run check is its exit code, not a vendored result (debt VC6).
 """
 import json
@@ -52,14 +52,14 @@ def fake_lib(root, work, name, deps, clang, ar):
 
 
 def build(cruxc, work, label, entry, env_extra):
-    """cruxc build into a fresh cache; returns (run, exe, link line as a list)."""
+    """agni build into a fresh cache; returns (run, exe, link line as a list)."""
     exe = work / "out" / (label + EXE)
     line_file = work / f"{label}.link"
     env = dict(os.environ)
-    for key in ("CRUX_INTERNAL_VENDOR_LINKS", "CRUX_INTERNAL_VENDOR_ROOT"):
+    for key in ("AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"):
         env.pop(key, None)
     env.update(env_extra)
-    env["CRUX_INTERNAL_LINK_LINE"] = str(line_file)
+    env["AGNI_INTERNAL_LINK_LINE"] = str(line_file)
     line_file.unlink(missing_ok=True)  # a cache hit links nothing -> empty line
     timing = work / f"{label}.timings.json"
     timing.unlink(missing_ok=True)
@@ -102,8 +102,8 @@ def main():
     (src / "uses.agni").write_text("module app; import probe; fn main(): i32 { return probe::answer(); }\n",
                                  encoding="utf-8")
     (src / "plain.agni").write_text("module app; fn main(): i32 { return 42; }\n", encoding="utf-8")
-    env = {"CRUX_INTERNAL_VENDOR_ROOT": str(root),
-           "CRUX_INTERNAL_VENDOR_LINKS": "probe=fix-top,fix-dep;absent=fix-unused"}
+    env = {"AGNI_INTERNAL_VENDOR_ROOT": str(root),
+           "AGNI_INTERNAL_VENDOR_LINKS": "probe=fix-top,fix-dep;absent=fix-unused"}
 
     # Used: closure once, user before dep; the unused module's lib absent; notices beside output.
     run, exe, line = build(cruxc, work, "uses", src / "uses.agni", env)
@@ -143,7 +143,7 @@ def main():
                run.returncode == 0 and line != [] and notices.is_file(), run.stdout + run.stderr)
         # Changed vendored metadata relinks (D-C37: overrides in the link identity).
         run, exe, line = build(cruxc, work, "uses", src / "uses.agni",
-                               {**env, "CRUX_INTERNAL_VENDOR_LINKS": "probe=fix-dep"})
+                               {**env, "AGNI_INTERNAL_VENDOR_LINKS": "probe=fix-dep"})
         expect("changed vendored metadata relinks",
                run.returncode == 0 and [Path(a).name for a in line if a.endswith("-1.0.a")]
                == ["fix-dep-1.0.a"], f"{line}\n{run.stdout}{run.stderr}")
@@ -169,7 +169,7 @@ def main():
 
     # Metadata naming a library that is not installed is a link error, not a silent drop.
     run, exe, line = build(cruxc, work, "missing", src / "uses.agni",
-                           {**env, "CRUX_INTERNAL_VENDOR_LINKS": "probe=not-installed"})
+                           {**env, "AGNI_INTERNAL_VENDOR_LINKS": "probe=not-installed"})
     expect("missing vendored lib refused", run.returncode != 0 and "E9002" in run.stdout + run.stderr
            and "not-installed" in run.stdout + run.stderr, run.stdout + run.stderr)
 

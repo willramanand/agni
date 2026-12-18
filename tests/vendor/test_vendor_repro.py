@@ -1,14 +1,14 @@
 """ctest vendor-repro (history.md#vendored-c step 7, D-C41): two cold builds -> byte-identical outputs.
 
-Usage: python -I tests/vendor/test_vendor_repro.py <cruxc> <work_dir> <cache_dir> [lib ...]
+Usage: python -I tests/vendor/test_vendor_repro.py <agni> <work_dir> <cache_dir> [lib ...]
 
 Leg 1, vendored archives: each lib (default zlib-ng; deps first, as sibling dirs) built twice from
 the pinned tarball into fresh out dirs under two different parents (`<work>/a`, `<work>/b`); every
 output file outside src/ + obj/ (archives, installed headers, notice) must hash the same. ctest
 vendor-repro-net passes `aws-lc nghttp2 c-ares curl` (aws-lc = the NASM `--reproducible` asm path)
 and runs leg 1 only. Leg 2 (zlib-ng default only), final binaries: each build is staged into its own vendor
-root, then cruxc links a program whose imported module binds zlib-ng (test-only
-CRUX_INTERNAL_VENDOR_LINKS / CRUX_INTERNAL_VENDOR_ROOT, as ctest vendor-cruxc-link) with a fresh
+root, then agni links a program whose imported module binds zlib-ng (test-only
+AGNI_INTERNAL_VENDOR_LINKS / AGNI_INTERNAL_VENDOR_ROOT, as ctest vendor-agni-link) with a fresh
 cache root per build, release + O0 + `--debug=full`; the exes and their THIRD_PARTY_NOTICES must be
 byte-identical. Both trees use the same relative layout, so only the absolute parent differs (the
 case a reproducible build must absorb). Windows `--debug=full`: the PDB records absolute paths and
@@ -58,8 +58,8 @@ def digests(root, skip=("src", "obj")):
 def cruxc_build(cruxc, tree, label, flags):
     exe = tree / "out" / (label + EXE)
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(tree / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "probe=zlib-ng"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(tree / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "probe=zlib-ng"
     run = subprocess.run([str(cruxc), "build", str(tree / "src" / "uses.agni"), "-o", str(exe), "--cache-root",
                           str(tree / f"cache-{label}"), *flags],
                          capture_output=True, text=True, timeout=600, cwd=tree, env=env)
@@ -102,7 +102,7 @@ def main():
         built = []
         for tree in trees:
             run, exe = cruxc_build(cruxc, tree, label, flags)
-            if not expect(f"cruxc {label} {tree.relative_to(work).as_posix()}", run.returncode == 0 and exe.is_file(),
+            if not expect(f"agni {label} {tree.relative_to(work).as_posix()}", run.returncode == 0 and exe.is_file(),
                           (run.stdout + run.stderr)[-3000:]):
                 return 1
             built.append(exe)
