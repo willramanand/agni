@@ -27665,13 +27665,37 @@ class Checker {
                         }
                         return false;
                     };
+                    // This scan precedes checking the body. A receiver that depends on a
+                    // body binding cannot be resolved or cached in the enclosing scope.
+                    std::vector<std::string_view> locals;
+                    const auto uses_local = [&](auto& self, const Expr* e) -> bool {
+                        if (!e) {
+                            return false;
+                        }
+                        if (e->kind == Expr::Name || e->kind == Expr::Call) {
+                            const auto root =
+                                std::string_view(e->text).substr(0, e->text.find('.'));
+                            if (root == loop_var ||
+                                std::ranges::find(locals, root) != locals.end()) {
+                                return true;
+                            }
+                        }
+                        return std::ranges::any_of(
+                            e->args, [&](const auto& arg) { return self(self, arg.get()); });
+                    };
                     std::function<bool(const Expr*)> expr_uses_idx;
                     std::function<bool(const Stmt*)> stmt_uses_idx;
                     expr_uses_idx = [&](const Expr* ex) -> bool {
                         if (!ex) {
                             return false;
                         }
-                        if (ex->kind == Expr::Index && ex->args.size() >= 2) {
+                        if (ex->kind == Expr::Index && ex->args.size() >= 2 &&
+                            std::any_of(ex->args.begin() + 1, ex->args.end(), [&](const auto& arg) {
+                                return expr_has_var(expr_has_var, arg.get());
+                            })) {
+                            if (uses_local(uses_local, ex->args[0].get())) {
+                                return true;
+                            }
                             bool idx_type_usize = true;
                             if (const auto base_hint = hint(ex->args[0])) {
                                 Type base = *base_hint;
@@ -27702,11 +27726,7 @@ class Checker {
                                 }
                             }
                             if (idx_type_usize) {
-                                for (size_t k = 1; k < ex->args.size(); ++k) {
-                                    if (expr_has_var(expr_has_var, ex->args[k].get())) {
-                                        return true;
-                                    }
-                                }
+                                return true;
                             }
                         }
                         for (const auto& a : ex->args) {
@@ -27721,10 +27741,13 @@ class Checker {
                             if (std::ranges::find(arm->bindings, loop_var) != arm->bindings.end()) {
                                 continue;
                             }
+                            const auto mark = locals.size();
+                            locals.insert(locals.end(), arm->bindings.begin(), arm->bindings.end());
                             if (expr_uses_idx(arm->guard.get()) || expr_uses_idx(arm->expr.get()) ||
                                 stmt_uses_idx(arm->body.get())) {
                                 return true;
                             }
+                            locals.resize(mark);
                         }
                         return false;
                     };
@@ -27733,6 +27756,7 @@ class Checker {
                             return false;
                         }
                         if (snode->kind == Stmt::Block) {
+                            const auto mark = locals.size();
                             for (const auto& sub : snode->statements) {
                                 if (!sub) {
                                     continue;
@@ -27744,12 +27768,14 @@ class Checker {
                                     if (sub->name == loop_var) {
                                         break;
                                     }
+                                    locals.push_back(sub->name);
                                     continue;
                                 }
                                 if (stmt_uses_idx(sub.get())) {
                                     return true;
                                 }
                             }
+                            locals.resize(mark);
                             return false;
                         }
                         if (expr_uses_idx(snode->expr.get()) ||
@@ -27757,7 +27783,14 @@ class Checker {
                             expr_uses_idx(snode->place.get())) {
                             return true;
                         }
-                        if (snode->kind == Stmt::IfLet && snode->name == loop_var) {
+                        if (snode->kind == Stmt::IfLet) {
+                            if (snode->name != loop_var) {
+                                locals.push_back(snode->name);
+                                if (stmt_uses_idx(snode->body.get())) {
+                                    return true;
+                                }
+                                locals.pop_back();
+                            }
                             return stmt_uses_idx(snode->otherwise.get());
                         }
                         return stmt_uses_idx(snode->init.get()) ||

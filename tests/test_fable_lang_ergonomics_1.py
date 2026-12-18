@@ -308,6 +308,57 @@ fn main(): i32 {
 '''
         self._expect_check_error("p1_1_oob", bad_oob, code="E0501")
 
+    def test_range_indexing_loop_local_values(self) -> None:
+        self._compile_and_run("range_local", r'''module main;
+fn signed(i: i32): i32 { return i; }
+fn main(): i32 {
+    let items: i32[3] = [11, 13, 17];
+    var total: i32 = 0;
+    for (i in 0..2) {
+        let view = &items[..];
+        total += view[0] + signed(i);
+    }
+    for (i in 0..=1) {
+        let view = &items[..];
+        total += view[i + 1];
+    }
+    return total;
+}
+''', expect_exit=53)
+        self._expect_check_error("range_missing", r'''module main;
+fn main() {
+    for (i in 0..2) {
+        discard missing[i];
+    }
+}
+''', code="E0100")
+
+    def test_range_indexing_pattern_bindings(self) -> None:
+        self._compile_and_run("range_patterns", r'''module main;
+enum Message {
+    Pair { values: i32[2] },
+    Empty,
+}
+
+fn main(): i32 {
+    var total: i32 = 0;
+    for (i in 0..2) {
+        let pair: i32[2]? = [3, 4];
+        if let view = pair {
+            total += view[i];
+        }
+    }
+    for (i in 0..2) {
+        let msg = Message.Pair { values: [5, 6] };
+        match msg {
+            .Pair { values: view } => { total += view[i]; },
+            .Empty => { return 1; },
+        }
+    }
+    return total;
+}
+''', expect_exit=18)
+
     def test_p1_2_auto_deref_indexing_call_and_raw_pointers(self) -> None:
         src = r'''module main;
 
