@@ -2051,12 +2051,10 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                             ok() => {},
                             err(ce) => { return err(HttpError.from_io(ce)); },
                         }
-                        let budget = if (self.total_read < self.max_bytes) {
-                            self.max_bytes - self.total_read
-                        } else {
-                            return err(HttpError.of(.body_too_large));
-                        };
-                        let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], budget + 1);
+                        // An empty END_STREAM can arrive after the final permitted byte.
+                        let budget = self.max_bytes - self.total_read;
+                        let probe = if (budget < buf.len()) { budget + 1 } else { buf.len() };
+                        let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], probe);
                         if (step.2) {
                             return err(HttpError.from_io(IoError { kind: .connection_reset, code: 0 }));
                         }
@@ -2341,12 +2339,10 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                 /// SAFETY(confined): `h2` is live for this shard-local H2 request.
                 unsafe {
                     let h2_ref = &*h2;
-                    let budget = if (self.total_read < self.max_bytes) {
-                        self.max_bytes - self.total_read
-                    } else {
-                        return err(HttpError.of(.body_too_large));
-                    };
-                    let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], budget + 1);
+                    // An empty END_STREAM can arrive after the final permitted byte.
+                    let budget = self.max_bytes - self.total_read;
+                    let probe = if (budget < buf.len()) { budget + 1 } else { buf.len() };
+                    let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], probe);
                     if (step.2) {
                         return err(HttpError.from_io(IoError { kind: .connection_reset, code: 0 }));
                     }

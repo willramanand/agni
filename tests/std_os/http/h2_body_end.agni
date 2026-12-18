@@ -1,0 +1,225 @@
+module main;
+
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::context::CancelSource;
+import std::context::Context;
+import std::http;
+import std::http::server as server;
+import std::io;
+import std::net::addr::SocketAddr;
+import std::net::tcp;
+import std::net::tls;
+import std::option;
+import std::result;
+import std::string::StringView;
+import std::sync;
+import std::thread;
+import std::time::{Duration, Instant};
+
+// Coordinate DATA and a separate END_STREAM frame without timing guesses.
+static READY: Atomic<u32> = Atomic.new(0);
+static RESULT: Atomic<u32> = Atomic.new(0);
+
+struct Handler impl http::AsyncHandler {
+    limit: usize;
+}
+
+fn Handler.limits(self: &Self): http::ServerLimits {
+    var cfg = http::ServerLimits.default();
+    cfg.workers = 1;
+    return cfg;
+}
+
+fn Handler.has_server_events(self: &Self): bool {
+    return false;
+}
+fn Handler.emit_server_event(self: &Self, event: &http::ServerEvent) {}
+
+async fn Handler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+    var reader = match (*ex).async_body_with_limit(self.limit) {
+        ok(r) => move r,
+        err(_) => {
+            return http::Response.text(500, "reader");
+        },
+    };
+    var bytes: u8[4] = [0; 4];
+    if (self.limit > 0) {
+        let n = match await reader.read_chunk(&mut bytes[..]) {
+            ok(len) => len,
+            err(_) => {
+                RESULT.store(4);
+                return http::Response.text(500, "first");
+            },
+        };
+        assert(n == 1 && bytes[0] == 65);
+    }
+    READY.store(1);
+    match await reader.read_chunk(&mut bytes[..]) {
+        ok(n) => {
+            RESULT.store(if (n == 0) { 1 } else { 3 });
+        },
+        err(e) => {
+            RESULT.store(if (e.kind == .body_too_large) { 2 } else { 3 });
+        },
+    }
+    return http::Response.text(200, "done");
+}
+
+fn wait_for(flag: &Atomic<u32>) {
+    let start = Instant.now();
+    while (flag.load() == 0) {
+        assert(start.elapsed() < Duration.from_secs(10), "body exchange timed out");
+        thread::sleep(Duration.from_millis(1));
+    }
+}
+
+fn h2_frame(
+    dst: &mut ArrayList<u8>,
+    ftype: u8,
+    flags: u8,
+    sid: u32,
+    payload: Slice<u8>
+) {
+    let n = payload.len();
+    dst.push(((n >> 16) & 255) as u8);
+    dst.push(((n >> 8) & 255) as u8);
+    dst.push((n & 255) as u8);
+    dst.push(ftype);
+    dst.push(flags);
+    dst.push(((sid >> 24) & 127) as u8);
+    dst.push(((sid >> 16) & 255) as u8);
+    dst.push(((sid >> 8) & 255) as u8);
+    dst.push((sid & 255) as u8);
+    dst.extend_from_slice(payload);
+}
+
+fn bind_loopback(): (tcp::TcpListener, u16) {
+    match tcp::TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(lst) => {
+            let port = match lst.local_addr() {
+                ok(a) => a.port,
+                err(_) => 0,
+            };
+            assert(port != 0, "local_addr");
+            return (move lst, port);
+        },
+        err(_) => {
+            assert(false, "bind_loopback");
+            while (true) {}
+        },
+    }
+}
+
+fn make_tls_pair(alpns: Slice<StringView>): (tls::ServerContext, u8[32]) {
+    let hosts: StringView[2] = ["127.0.0.1", "localhost"];
+    match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(ident) => {
+            let pin = ident.cert_hash();
+            match tls::ServerConfig.new(move ident).with_alpn(alpns) {
+                ok(scfg) => {
+                    match tls::ServerContext.new(move scfg) {
+                        ok(sctx) => {
+                            return (move sctx, pin);
+                        },
+                        err(_) => {},
+                    }
+                },
+                err(_) => {},
+            }
+        },
+        err(_) => {},
+    }
+    assert(false, "make_tls_pair");
+    while (true) {}
+}
+
+fn check(limit: usize, extra: bool): u32 {
+    READY.store(0);
+    RESULT.store(0);
+    let (lst, port) = bind_loopback();
+    let protocols: StringView[1] = ["h2"];
+    let (tls_server, pin) = make_tls_pair(&protocols[..]);
+    let tls_shared = sync::AtomicShared.new(move tls_server);
+    let handler = sync::AtomicShared.new(Handler { limit: limit });
+    let stop = CancelSource.new();
+    let ctx = stop.context();
+    let worker = thread::start(
+        fn [move handler, move tls_shared, move lst, move ctx](): bool {
+            return server::serve_async_tls_with_drain(
+                &handler,
+                &lst,
+                &tls_shared,
+                &ctx,
+                Duration.from_secs(3)
+            );
+        }
+    );
+    {
+        let config = tls::ClientConfig.new(
+            tls::Trust.pinned_one(pin)
+        ).with_alpn(&protocols[..]).ok().expect("alpn");
+        let client = tls::ClientContext.new(move config).ok().expect("tls client");
+        let addr = SocketAddr.v4(127, 0, 0, 1, port);
+        let timeout = Duration.from_secs(10);
+        var sock = tcp::TcpStream.connect(
+            &Context.timeout(timeout),
+            addr
+        ).ok().expect("tcp");
+        discard sock.set_read_timeout(timeout);
+        discard sock.set_write_timeout(timeout);
+        var stream = client.connect("localhost", move sock).ok().expect("tls");
+        var wire = ArrayList<u8>.new();
+        wire.extend_from_slice("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".bytes());
+        h2_frame(&mut wire, 4, 0, 0, "".bytes());
+        // POST, https, /, authority x. END_HEADERS without END_STREAM.
+        let fields: u8[6] = [0x83, 0x87, 0x84, 0x01, 1, 120];
+        h2_frame(&mut wire, 1, 4, 1, &fields[..]);
+        if (limit > 0) {
+            h2_frame(&mut wire, 0, 0, 1, "A".bytes());
+        }
+        match io::write_all(&mut stream, wire.as_slice()) {
+            ok() => {},
+            err(_) => {
+                assert(false);
+            },
+        }
+        match stream.flush() {
+            ok() => {},
+            err(_) => {
+                assert(false);
+            },
+        }
+        wait_for(&READY);
+        wire.clear();
+        if (extra) {
+            h2_frame(&mut wire, 0, 1, 1, "B".bytes());
+        } else {
+            h2_frame(&mut wire, 0, 1, 1, "".bytes());
+        }
+        match io::write_all(&mut stream, wire.as_slice()) {
+            ok() => {},
+            err(_) => {
+                assert(false);
+            },
+        }
+        match stream.flush() {
+            ok() => {},
+            err(_) => {
+                assert(false);
+            },
+        }
+        wait_for(&RESULT);
+    }
+    stop.cancel();
+    assert((move worker).join());
+    return RESULT.load();
+}
+
+fn main(): i32 {
+    assert(check(1, false) == 1, "empty END_STREAM at the exact cap");
+    assert(check(1, true) == 2, "extra byte after the exact cap");
+    assert(check(0, false) == 1, "empty stream with zero budget");
+    assert(check(0, true) == 2, "nonempty stream with zero budget");
+    return 0;
+}

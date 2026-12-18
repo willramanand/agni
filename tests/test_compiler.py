@@ -70628,6 +70628,9 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
     def test_http_request_target_budget_across_reads(self):
         self.run_std_os_http_program("head_limit.agni")
 
+    def test_http2_body_limit_separate_end_stream(self):
+        self.run_std_os_http_program("h2_body_end.agni")
+
     def test_http2_response_limits(self):
         self.run_std_os_http_program("h2_limits.agni")
 
