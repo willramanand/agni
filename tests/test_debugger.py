@@ -96,6 +96,19 @@ def disassembly(llvm_bin: Path, obj: Path) -> str:
     return "\n".join(line for line in text.splitlines() if str(obj) not in line)
 
 
+def debug_producers(llvm_bin: Path, obj: Path) -> list[str]:
+    if os.name == "nt":
+        tool, flag = llvm_bin / "llvm-readobj.exe", "--codeview"
+        pattern = r"(?m)^\s*VersionName:\s*(\S+)"
+    else:
+        tool, flag = llvm_bin / "llvm-dwarfdump", "--debug-info"
+        if not tool.exists():
+            tool = llvm_bin / "llvm-dwarfdump-23"
+        pattern = r'DW_AT_producer\s+\("([^"]+)"\)'
+    text = subprocess.run([str(tool), flag, str(obj)], capture_output=True, text=True, check=True).stdout
+    return re.findall(pattern, text)
+
+
 def check_code(cruxc: str, llvm_bin: Path, work: Path) -> int:
     failures = 0
     # lines.agni (line tables), vars.agni (H1.2a: types + variable records at full), enums.agni (H1.2b).
@@ -112,7 +125,13 @@ def check_code(cruxc: str, llvm_bin: Path, work: Path) -> int:
                 shutil.rmtree(cache, ignore_errors=True)
                 flags = [f"--debug={debug}"] + [f for f in (level, backend) if f]
                 build(cruxc, source, work / f"code-{debug}{EXE}", cache, *flags)
-                sets[debug] = sorted(disassembly(llvm_bin, obj) for obj in objects(cache))
+                compiled = objects(cache)
+                sets[debug] = sorted(disassembly(llvm_bin, obj) for obj in compiled)
+                if source == SOURCE and debug != "none":
+                    for obj in compiled:
+                        producers = debug_producers(llvm_bin, obj)
+                        if set(producers) != {"agni"}:
+                            failures += fail(f"{obj}: expected Agni debug producer 'agni', got {producers}")
             name = f"{source.name} " + ("O2" if level else "O0") + (f" {backend}" if backend else "")
             if not any(sets["none"]):
                 failures += fail(f"{name}: no disassembly")

@@ -586,7 +586,7 @@ void LlvmSink::enable_debug(LoweringOptions::Debug level) {
         api.LLVMAddModuleFlag(module, LLVMModuleFlagBehaviorWarning, key, std::strlen(key),
                               api.LLVMValueAsMetadata(api.LLVMConstInt(i32, value, 0)));
     };
-    // D287: clang's flags, all Warning (the C enum has no Max; cruxc never IR-links).
+    // D287: clang's flags, all Warning (the C enum has no Max; Agni never IR-links).
     if (codeview) {
         flag("CodeView", 1);
         flag("CodeViewGHash", 1);
@@ -607,7 +607,7 @@ void LlvmSink::debug_file(const std::string& directory, const std::string& file)
     di_file = found;
     if (!di_unit) {
         // One compile unit per module (CGU), named after its first file.
-        static constexpr std::string_view producer = "cruxc";
+        static constexpr std::string_view producer = tool_name;
         di_unit = api.LLVMDIBuilderCreateCompileUnit(di, LLVMDWARFSourceLanguageC11, di_file,
                                                      producer.data(), producer.size(), 0, "", 0, 0,
                                                      "", 0, di_kind, 0, 0, 0, "", 0, "", 0);

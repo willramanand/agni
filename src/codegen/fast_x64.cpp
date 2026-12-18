@@ -1,5 +1,6 @@
 #include "codegen/fast_x64.hpp"
 
+#include "crux.hpp"
 #include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 
@@ -3898,7 +3899,7 @@ class FastX64Sink final : public Sink {
                 append_le16(b, 0U);
                 append_le16(b, 0U);
                 append_le16(b, 0U); // Backend version
-                static constexpr std::string_view kProd = "cruxc";
+                static constexpr std::string_view kProd = tool_name;
                 b.insert(b.end(), kProd.begin(), kProd.end());
                 b.push_back(0U);
                 append_cv_sym_record(sub, 0x113CU, b);
@@ -4129,7 +4130,7 @@ class FastX64Sink final : public Sink {
 
             // CU DIE (Abbrev 1)
             append_uleb128(d, 1);
-            static constexpr std::string_view kProd = "cruxc";
+            static constexpr std::string_view kProd = tool_name;
             d.insert(d.end(), kProd.begin(), kProd.end());
             d.push_back(0U);
             append_le16(d, 0x001DU); // DW_LANG_C11

@@ -3,6 +3,7 @@
 #include "codegen/llvm_api.hpp"
 #include "codegen/lto.hpp"
 #include "crash.hpp"
+#include "crux.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "noop.hpp"
@@ -58,7 +59,7 @@ void initialize_llvm_time_passes(const LlvmApi& api) {
     }
     static std::once_flag once;
     std::call_once(once, [&api] {
-        static const char* const arguments[] = {"cruxc", "-time-passes"};
+        static const char* const arguments[] = {tool_name.data(), "-time-passes"};
         api.LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments, nullptr);
     });
 }
@@ -355,9 +356,10 @@ void initialize_fuzzer_coverage() {
     std::call_once(once, [] {
         // clang -fsanitize=fuzzer: edge coverage, inline 8-bit counters, PC table, trace-cmp
         // (SanitizerCoverage.cpp cl::opts; history.md#debug-sanitizers audit "Sanitizer runtimes").
-        static const char* const arguments[] = {
-            "cruxc", "-sanitizer-coverage-level=3", "-sanitizer-coverage-inline-8bit-counters",
-            "-sanitizer-coverage-pc-table", "-sanitizer-coverage-trace-compares"};
+        static const char* const arguments[] = {tool_name.data(), "-sanitizer-coverage-level=3",
+                                                "-sanitizer-coverage-inline-8bit-counters",
+                                                "-sanitizer-coverage-pc-table",
+                                                "-sanitizer-coverage-trace-compares"};
         llvm_api().LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments,
                                                nullptr);
     });
@@ -368,7 +370,7 @@ void initialize_coff_asan_options(const LlvmApi& api) {
         // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*` indicators, so
         // multi-CGU `linkonce_odr` COMDAT vtables (`crux_vt$*`) would fail linking with duplicate
         // ODR indicator symbols unless ODR indicators are disabled for COFF ASan builds.
-        static const char* const arguments[] = {"cruxc", "-asan-use-odr-indicator=0"};
+        static const char* const arguments[] = {tool_name.data(), "-asan-use-odr-indicator=0"};
         api.LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments, nullptr);
     });
 }
@@ -657,7 +659,7 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
         const Owned di(api.LLVMCreateDIBuilder(module.handle), api.LLVMDisposeDIBuilder);
         static constexpr std::string_view file_name = "warm.agni";
         static constexpr std::string_view dir_name = ".";
-        static constexpr std::string_view producer = "cruxc";
+        static constexpr std::string_view producer = tool_name;
         auto* di_file = api.LLVMDIBuilderCreateFile(di.handle, file_name.data(), file_name.size(),
                                                     dir_name.data(), dir_name.size());
         api.LLVMDIBuilderCreateCompileUnit(di.handle, LLVMDWARFSourceLanguageC11, di_file,
