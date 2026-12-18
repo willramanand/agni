@@ -73410,6 +73410,10 @@ fn main(): i32 {
         """Exchange.into_parts / from_parts carry the serving Context: a framework that splits the exchange still sees server shutdown."""
         self.run_std_os_http_program("into_parts_ctx.agni")
 
+    def test_http_form_views(self):
+        """Borrowed form fields encode identically to owned query parameters."""
+        self.run_std_os_http_program("form_views.agni")
+
     def test_http_client_cancel(self):
         """http::Client & H3Client &Context cancellation (< 50 ms scaled), pre-cancel no-connect, min(ctx.deadline, total_timeout), and pooled connection closed on cancel/timeout (std-context 3.3)."""
         self.run_std_os_http_program("client_cancel.agni")

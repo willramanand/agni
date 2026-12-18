@@ -108,7 +108,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::parser` (6 items, `stdlib/std/http/parser.agni`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.agni`)
 - `std::http::server` (97 items, `stdlib/std/http/server.agni`)
-- `std::http::types` (56 items, `stdlib/std/http/types.agni`)
+- `std::http::types` (58 items, `stdlib/std/http/types.agni`)
 - `std::http::websocket` (36 items, `stdlib/std/http/websocket.agni`)
 - `std::http::websocket::client` (15 items, `stdlib/std/http/websocket/client.agni`)
 - `std::http::websocket::conn` (14 items, `stdlib/std/http/websocket/conn.agni`)
@@ -3239,6 +3239,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `QueryParam` | struct | `pub struct QueryParam` | A decoded key/value pair (used for query parameters and matched route path parameters). |
 | `percent_decode` | fn | `pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpError` | Percent-decodes `raw` (treating `+` as space when `plus_as_space == true`), failing on invalid `%XX` or NUL. |
 | `percent_encode` | fn | `pub fn percent_encode(raw: StringView): String` | Percent-encodes `raw` per RFC 3986 (leaving `A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~` unescaped, uppercase `%XX`). |
+| `FormField` | ref struct | `pub ref struct FormField impl Copy` | A borrowed form field for callers that already have views of both parts. |
+| `form_urlencode_views` | fn | `pub fn form_urlencode_views(pairs: Slice<FormField>): String fails HttpError` | Encodes borrowed form fields in order, preserving repeated names and empty values. |
 | `form_urlencode` | fn | `pub fn form_urlencode(pairs: Slice<QueryParam>): String` | Encodes `pairs` as `application/x-www-form-urlencoded` (`&`-separated `key=value` pairs using RFC 3986 percent-encoding). |
 | `normalize_path` | fn | `pub fn normalize_path(raw: Slice<u8>): String fails HttpError` | Normalizes a raw origin-form path (design review M6): splits on raw `/` only, decodes each segment (keeping `%2F` / `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..` (RFC 3986... |
 | `Uri` | struct | `pub struct Uri` | Parsed request target containing normalized path and decoded query parameters. |

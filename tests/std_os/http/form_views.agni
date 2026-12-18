@@ -1,0 +1,36 @@
+module main;
+
+import std::collection::ArrayList;
+import std::http::types::FormField;
+import std::http::types::QueryParam;
+import std::http::types::form_urlencode;
+import std::http::types::form_urlencode_views;
+import std::option;
+import std::result;
+import std::string::String;
+
+fn main(): i32 {
+    let owned = String.from("space +&/ü");
+    let fields: FormField[4] = [
+        FormField { key: "a&b", value: owned.view() },
+        FormField { key: "a&b", value: "" },
+        FormField { key: "", value: "~-._" },
+        FormField { key: "x", value: "token%" },
+    ];
+    let empty = form_urlencode_views(&fields[0..0]).ok().expect("empty form");
+    assert(empty.is_empty());
+    let encoded = form_urlencode_views(&fields[..]).ok().expect("borrowed form");
+    assert(encoded.view() == "a%26b=space%20%2B%26%2F%C3%BC&a%26b=&=~-._&x=token%25");
+    var pairs = ArrayList<QueryParam>.new();
+    for (i in 0..4) {
+        pairs.push(
+            QueryParam {
+                key: String.from(fields[i].key),
+                value: String.from(fields[i].value)
+            }
+        );
+    }
+    assert(encoded.view() == form_urlencode(pairs.as_slice()).view());
+    assert(owned.view() == "space +&/ü");
+    return 0;
+}

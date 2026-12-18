@@ -507,19 +507,59 @@ pub fn percent_encode(raw: StringView): String {
     }
 }
 
-/// Encodes `pairs` as `application/x-www-form-urlencoded` (`&`-separated `key=value` pairs using RFC 3986 percent-encoding).
-pub fn form_urlencode(pairs: Slice<QueryParam>): String {
-    var out = ArrayList<u8>.new();
-    var i: usize = 0;
-    while (i < pairs.len()) {
-        if (i > 0) {
-            out.push(38);
-        }
-        append_percent_encoded(pairs[i].key.view(), &mut out);
-        out.push(61);
-        append_percent_encoded(pairs[i].value.view(), &mut out);
-        i += 1;
+/// A borrowed form field for callers that already have views of both parts.
+pub ref struct FormField impl Copy {
+    /// Unencoded field name, borrowed until encoding finishes.
+    pub key: StringView;
+    /// Unencoded field value, borrowed until encoding finishes.
+    pub value: StringView;
+}
+
+// Count one delimiter per part, then omit the first key's leading '&'.
+fn form_part_size(raw: StringView, size: usize): usize fails HttpError {
+    let bytes = raw.bytes();
+    let max = ~(0 as usize);
+    if (size == max || bytes.len() > (max - size - 1) / 3) {
+        return err(HttpError.of(.body_too_large));
     }
+    var n = size + 1;
+    for (i in 0..bytes.len()) {
+        n += if (is_unreserved(bytes[i])) { 1 } else { 3 };
+    }
+    return ok(n);
+}
+
+/// Encodes borrowed form fields in order, preserving repeated names and empty
+/// values. Sizes the result before writing to avoid reallocating encoded input.
+/// The caller owns the ordinary String returned by this function.
+///
+/// @fails Returns body_too_large if the encoded size cannot be bounded in usize.
+pub fn form_urlencode_views(pairs: Slice<FormField>): String fails HttpError {
+    if (pairs.len() == 0) {
+        return ok(String.new());
+    }
+    var size: usize = 0;
+    for (i in 0..pairs.len()) {
+        size = try form_part_size(pairs[i].key, size);
+        size = try form_part_size(pairs[i].value, size);
+    }
+    var out = ArrayList<u8>.with_capacity(size - 1);
+    for (i in 0..pairs.len()) {
+        append_form_field(&mut out, pairs[i].key, pairs[i].value);
+    }
+    return ok(finish_form(move out));
+}
+
+fn append_form_field(out: &mut ArrayList<u8>, key: StringView, value: StringView) {
+    if (!out.is_empty()) {
+        out.push(b'&');
+    }
+    append_percent_encoded(key, out);
+    out.push(b'=');
+    append_percent_encoded(value, out);
+}
+
+fn finish_form(out: ArrayList<u8>): String {
     match String.from_utf8(move out) {
         ok(s) => {
             return move s;
@@ -529,6 +569,19 @@ pub fn form_urlencode(pairs: Slice<QueryParam>): String {
             return String.new();
         },
     }
+}
+
+/// Encodes `pairs` as `application/x-www-form-urlencoded` (`&`-separated `key=value` pairs using RFC 3986 percent-encoding).
+pub fn form_urlencode(pairs: Slice<QueryParam>): String {
+    var out = ArrayList<u8>.new();
+    for (i in 0..pairs.len()) {
+        append_form_field(
+            &mut out,
+            pairs[i].key.view(),
+            pairs[i].value.view()
+        );
+    }
+    return finish_form(move out);
 }
 
 // Decodes one raw path segment except `%2F` (`/`), `%5C` (`\`) and `%25` (`%`), which stay
@@ -600,7 +653,7 @@ fn seg_is(seg: Slice<u8>, lit: StringView): bool {
 
 /// Normalizes a raw origin-form path (design review M6): splits on raw `/` only, decodes each
 /// segment (keeping `%2F` / `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..`
-/// (RFC 3986 §5.2.4, never above the root; `%2E` counts as `.`). A trailing `/` is kept. The
+/// (RFC 3986 Ã‚Â§5.2.4, never above the root; `%2E` counts as `.`). A trailing `/` is kept. The
 /// router and any prefix check on the result therefore see the same segments.
 ///
 /// @fails Returns `HttpError` on an invalid or NUL escape, an unencoded `\`, or non-UTF-8 bytes.
