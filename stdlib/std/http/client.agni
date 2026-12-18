@@ -16,6 +16,7 @@ import std::http::types::Method;
 import std::http::types::QueryParam;
 import std::http::types::Status;
 import std::http::types::form_urlencode;
+import std::http::types::is_sensitive_header;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::io::error as io_error;
@@ -23,6 +24,7 @@ import std::io::stream as io_stream;
 import std::json::error as json_error;
 import std::json::typed as json_typed;
 import std::memory::core as memory;
+import std::memory::secret::SecretBytes;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
 import std::net::tls;
@@ -844,7 +846,46 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
     return HttpError.with_detail(.protocol, "malformed HTTP/1.1 response");
 }
 
-fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: bool): ArrayList<u8> fails HttpError {
+// Own the serialized request through write completion, error or cancellation.
+pub(pkg) struct RequestWire {
+    pub bytes: ArrayList<u8>;
+    sensitive: bool;
+}
+
+drop fn RequestWire(self: &mut RequestWire) {
+    if (self.sensitive) {
+        discard SecretBytes.from_list(
+            memory::replace(&mut self.bytes, ArrayList<u8>.new())
+        );
+    }
+}
+
+pub(pkg) fn ClientRequest.start_h1(
+    self: &Self,
+    target: StringView,
+    host: StringView
+): RequestWire {
+    // Reserve the whole message before appending any credentials. Count even
+    // filtered headers, the longest connection line and 20 decimal u64 digits.
+    let fixed = " / HTTP/1.1\r\nHost: \r\nContent-Length: \r\nConnection: keep-alive\r\n\r\n";
+    var size = fixed.byte_len() + 20 + self.method.as_str().byte_len() + target.byte_len() + host.byte_len() + self.body.len();
+    let hdrs = self.headers.as_slice();
+    var sensitive = false;
+    var i: usize = 0;
+    while (i < hdrs.len()) {
+        let name = hdrs[i].name.view();
+        sensitive = sensitive || is_sensitive_header(name);
+        size += name.byte_len() + 4 + hdrs[i].value.view().byte_len();
+        i += 1;
+    }
+    return RequestWire { bytes: ArrayList<u8>.with_capacity(size), sensitive: sensitive };
+}
+
+fn serialize_h1_request(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    keep_alive: bool
+): RequestWire fails HttpError {
     var host_val = String.from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
         if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
@@ -853,7 +894,8 @@ fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: boo
         host_val = String.from(user_host);
     }
 
-    var out = ArrayList<u8>.new();
+    var wire = req.start_h1((*parsed).path_and_query.view(), host_val.view());
+    let out = &mut wire.bytes;
     out.extend_from_slice((*req).method.as_str().bytes());
     out.push(32);
     out.extend_from_slice((*parsed).path_and_query.view().bytes());
@@ -884,7 +926,7 @@ fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: boo
     let needs_cl = body_len > 0 || (*req).method == Method.post || (*req).method == Method.put || (*req).method == Method.patch;
     if (needs_cl) {
         out.extend_from_slice("Content-Length: ".bytes());
-        push_u64_dec(&mut out, body_len as u64);
+        push_u64_dec(out, body_len as u64);
         out.extend_from_slice("\r\n".bytes());
     }
     if (keep_alive) {
@@ -895,7 +937,7 @@ fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: boo
     if (body_len > 0) {
         out.extend_from_slice((*req).body.as_slice());
     }
-    return ok(move out);
+    return ok(move wire);
 }
 
 struct H1ExchangeResult {
@@ -2255,7 +2297,7 @@ fn Client.send_single_attempt(
                 fn(st: &TcpStream, eff: Duration): HttpError? {
                     return apply_tcp_timeout_dur(st, eff);
                 },
-                wire.as_slice(),
+                wire.bytes.as_slice(),
                 is_head,
                 &self.config,
                 ctx,
@@ -2287,7 +2329,7 @@ fn Client.send_single_attempt(
                 fn(st: &tls::TlsStream<TcpStream>, eff: Duration): HttpError? {
                     return apply_tcp_timeout_dur((*st).get_ref(), eff);
                 },
-                wire.as_slice(),
+                wire.bytes.as_slice(),
                 is_head,
                 &self.config,
                 ctx,

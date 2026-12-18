@@ -13,6 +13,7 @@ import std::http::client::ClientResponse;
 import std::http::client::ParsedUrl;
 import std::http::client::follow_redirect;
 import std::http::client::parse_url;
+import std::http::client::RequestWire;
 import std::http::core::h1 as h1_core;
 import std::http::core::h2 as h2_core;
 import std::http::types::Headers;
@@ -411,15 +412,23 @@ struct H1ExchangeOut {
     pub wire: ClientWire;
 }
 
-fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: bool): ArrayList<u8> fails HttpError {
-    var out = ArrayList<u8>.new();
-    let body_len: usize? = if (!(*req).body.is_empty() || (*req).method == Method.post || (*req).method == Method.put || (*req).method == Method.patch) {
+fn serialize_h1_request(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    keep_alive: bool
+): RequestWire fails HttpError {
+    var wire = req.start_h1(
+        (*parsed).path_and_query.view(),
+        (*parsed).authority.view()
+    );
+    let body_len: usize? = if (!(*req).body.is_empty() || (*req).method == Method.post ||
+        (*req).method == Method.put || (*req).method == Method.patch) {
         (*req).body.len()
     } else {
         null
     };
     try h1_core::encode_request_head(
-        &mut out,
+        &mut wire.bytes,
         (*req).method,
         (*parsed).path_and_query.view(),
         (*parsed).authority.view(),
@@ -429,9 +438,9 @@ fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: boo
         keep_alive
     );
     if (!(*req).body.is_empty()) {
-        out.extend_from_slice((*req).body.as_slice());
+        wire.bytes.extend_from_slice((*req).body.as_slice());
     }
-    return ok(move out);
+    return ok(move wire);
 }
 
 fn finish_h1_out(
@@ -1254,7 +1263,7 @@ async fn AsyncClient.send_single_attempt(
         let req_wire = try serialize_h1_request(req, parsed, want_ka);
         let out = try await run_h1_async_exchange(
             ClientWire.tcp { s: move s },
-            req_wire.as_slice(),
+            req_wire.bytes.as_slice(),
             is_head,
             &self.config,
             dl,
@@ -1269,7 +1278,7 @@ async fn AsyncClient.send_single_attempt(
         let req_wire = try serialize_h1_request(req, parsed, want_ka);
         let out = try await run_h1_async_exchange(
             ClientWire.tls { s: move s },
-            req_wire.as_slice(),
+            req_wire.bytes.as_slice(),
             is_head,
             &self.config,
             dl,

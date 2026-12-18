@@ -484,6 +484,10 @@ headers and copies such as those from `get_all`. Arbitrary custom header names,
 application logs, vendor storage, TLS and operating system buffers are outside
 the collection's wipe guarantee.
 
+For requests containing one of these six fields, both clients wipe the
+serialized HTTP/1.1 request buffer on drop, including after errors or
+cancellation. This does not cover a separate request or response body.
+
 Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
 Write, Flush}`:
