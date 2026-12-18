@@ -468,10 +468,21 @@ example, a redirect to `https://other.test/a/../b#part` requests `/b`.
 
 An origin consists of the scheme, normalized host and effective port.
 `follow_same_origin` rejects a change of origin. `follow_strip_auth` removes
-Authorization, Proxy-Authorization and Cookie when crossing origins. They stay
-removed even on a hop back to the first origin. The total timeout includes
+Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key and
+X-Amz-Security-Token when crossing origins. The last three names are newly
+covered. These fields stay removed even on a hop back to the first origin. The total timeout includes
 all hops. A 301 or 302 changes POST to GET. A 303 changes methods other than
 GET and HEAD to GET. A 307 or 308 preserves the method and body.
+
+`ClientRequest.bearer_auth` borrows the token for the call and creates the
+retained Authorization value directly. `Headers` wipes its owned values for the
+six names above on removal, replacement and drop. These comparisons ignore
+ASCII case. Descriptions of requests, header collections and individual headers
+omit their contents. Explicit field access still exposes the wire value.
+`Headers.get` borrows a value. The caller owns the original token, standalone
+headers and copies such as those from `get_all`. Arbitrary custom header names,
+application logs, vendor storage, TLS and operating system buffers are outside
+the collection's wipe guarantee.
 
 Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,

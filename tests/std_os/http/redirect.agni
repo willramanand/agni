@@ -12,6 +12,10 @@ fn request(url: StringView): http::ClientRequest fails http::HttpError {
     var req = try http::ClientRequest.post(url).bearer_auth("fixture-marker");
     try req.headers.set("pRoXy-AuThOrIzAtIoN", "fixture-proxy");
     try req.headers.set("CoOkIe", "fixture=1");
+    try req.headers.append("x-API-key", "fixture-api");
+    try req.headers.append("X-Api-Key", "fixture-alt");
+    try req.headers.set("X-Amz-Security-Token", "fixture-session");
+    try req.headers.set("Set-Cookie", "fixture-cookie");
     try req.headers.set("Content-Type", "text/plain");
     return ok((move req).body_text("marker-body"));
 }

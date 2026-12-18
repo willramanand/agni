@@ -73410,6 +73410,10 @@ fn main(): i32 {
         """Exchange.into_parts / from_parts carry the serving Context: a framework that splits the exchange still sees server shutdown."""
         self.run_std_os_http_program("into_parts_ctx.agni")
 
+    def test_http_header_ownership(self):
+        """Owned fields stay movable and HTTP summaries omit credentials."""
+        self.run_std_os_http_program("header_ownership.agni")
+
     def test_http_form_views(self):
         """Borrowed form fields encode identically to owned query parameters."""
         self.run_std_os_http_program("form_views.agni")

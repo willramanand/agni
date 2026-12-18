@@ -94,7 +94,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::hint` (1 items, `stdlib/std/hint.agni`)
 - `std::http` (55 items, `stdlib/std/http.agni`)
 - `std::http::async_client` (4 items, `stdlib/std/http/async_client.agni`)
-- `std::http::client` (25 items, `stdlib/std/http/client.agni`)
+- `std::http::client` (26 items, `stdlib/std/http/client.agni`)
 - `std::http::compress` (3 items, `stdlib/std/http/compress.agni`)
 - `std::http::cookie` (14 items, `stdlib/std/http/cookie.agni`)
 - `std::http::core` (18 items, `stdlib/std/http/core.agni`)
@@ -108,7 +108,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::parser` (6 items, `stdlib/std/http/parser.agni`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.agni`)
 - `std::http::server` (97 items, `stdlib/std/http/server.agni`)
-- `std::http::types` (58 items, `stdlib/std/http/types.agni`)
+- `std::http::types` (60 items, `stdlib/std/http/types.agni`)
 - `std::http::websocket` (36 items, `stdlib/std/http/websocket.agni`)
 - `std::http::websocket::client` (15 items, `stdlib/std/http/websocket/client.agni`)
 - `std::http::websocket::conn` (14 items, `stdlib/std/http/websocket/conn.agni`)
@@ -2802,7 +2802,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RedirectPolicy` | enum | `pub enum RedirectPolicy impl Copy` | Redirect-following behavior for `Client`. |
 | `ClientConfig` | struct | `pub struct ClientConfig impl Copy` | Configuration knobs and safety limits for `Client`. |
 | `ClientConfig.default` | fn | `pub fn ClientConfig.default(): Self` | Returns default `ClientConfig` (`10s` connect, `30s` read, `60s` total, `16 MiB` max body, `64 KiB` / `128` headers, `follow_strip_auth { max_hops: 10 }`, `allow_http2: true`, `max_idle_per_host: 8`). |
-| `ClientRequest` | struct | `pub struct ClientRequest` | Outbound HTTP request built and dispatched via `Client.send`. |
+| `ClientRequest` | struct | `pub struct ClientRequest impl fmt::Describe` | Outbound HTTP request built and dispatched via `Client.send`. |
+| `ClientRequest.description` | fn | `pub fn ClientRequest.description(self: &Self): StringView` | Hides the URL, headers and body in diagnostic output. |
 | `ClientRequest.new` | fn | `pub fn ClientRequest.new(method: Method, url: StringView): Self` | Constructs an outbound `ClientRequest` for `method` and `url`. |
 | `ClientRequest.get` | fn | `pub fn ClientRequest.get(url: StringView): Self` | Constructs a `GET` `ClientRequest` for `url`. |
 | `ClientRequest.post` | fn | `pub fn ClientRequest.post(url: StringView): Self` | Constructs a `POST` `ClientRequest` for `url`. |
@@ -3224,8 +3225,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `HttpError.description` | fn | `pub fn HttpError.description(self: &Self): StringView` | Human-readable description for `fmt::Describe`. |
 | `is_valid_header_name` | fn | `pub fn is_valid_header_name(name: StringView): bool` | Returns `true` if `name` is a valid non-empty RFC 9110 header token. |
 | `is_valid_header_value` | fn | `pub fn is_valid_header_value(val: StringView): bool` | Returns `true` if `val` contains no NUL, CR, LF, or disallowed control bytes. |
-| `Header` | struct | `pub struct Header` | A validated HTTP header name/value pair. |
-| `Headers` | struct | `pub struct Headers` | Case-preserving, ASCII case-insensitive HTTP header collection. |
+| `Header` | struct | `pub struct Header impl fmt::Describe` | A validated HTTP header name/value pair. |
+| `Header.description` | fn | `pub fn Header.description(self: &Self): StringView` | Describes the header without exposing its name or value. |
+| `Headers` | struct | `pub struct Headers impl fmt::Describe` | Case-preserving, ASCII case-insensitive HTTP header collection. |
+| `Headers.description` | fn | `pub fn Headers.description(self: &Self): StringView` | Describes the collection without printing header contents. |
 | `Headers.new` | fn | `pub fn Headers.new(): Self` | Creates an empty `Headers` collection. |
 | `Headers.len` | fn | `pub fn Headers.len(self: &Self): usize` | Returns the number of header entries. |
 | `Headers.is_empty` | fn | `pub fn Headers.is_empty(self: &Self): bool` | Returns `true` when there are no headers. |

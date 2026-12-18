@@ -7,6 +7,7 @@ import std::collection::array_list::ArrayList;
 import std::context::Reason;
 import std::fmt;
 import std::io::error as io_error;
+import std::memory::secret::SecretString;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
@@ -306,16 +307,54 @@ pub fn is_valid_header_value(val: StringView): bool {
 }
 
 /// A validated HTTP header name/value pair.
-pub struct Header {
+pub struct Header impl fmt::Describe {
     /// Header field name.
     pub name: String;
     /// Header field value.
     pub value: String;
 }
 
+/// Describes the header without exposing its name or value.
+pub fn Header.description(self: &Self): StringView {
+    discard self;
+    return "Header(redacted)";
+}
+
+pub(pkg) fn is_sensitive_header(name: StringView): bool {
+    return name.eq_ignore_ascii_case("authorization") ||
+        name.eq_ignore_ascii_case("proxy-authorization") || name.eq_ignore_ascii_case("cookie") ||
+        name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("x-api-key") ||
+        name.eq_ignore_ascii_case("x-amz-security-token");
+}
+
+// Keep the public Header fields movable. The collection owns each value until
+// replacement, removal or drop. Transferring its String wipes the full capacity.
+fn dispose_header(header: Header) {
+    let Header { name, value } = move header;
+    if (is_sensitive_header(name.view())) {
+        discard SecretString.from_string(move value);
+    }
+}
+
 /// Case-preserving, ASCII case-insensitive HTTP header collection.
-pub struct Headers {
+/// On removal, replacement and drop, wipes owned Authorization, Proxy-Authorization,
+/// Cookie, Set-Cookie, X-Api-Key and X-Amz-Security-Token values.
+pub struct Headers impl fmt::Describe {
     items: ArrayList<Header>;
+}
+
+drop fn Headers(self: &mut Headers) {
+    while (!self.items.is_empty()) {
+        if let header = self.items.pop() {
+            dispose_header(move header);
+        }
+    }
+}
+
+/// Describes the collection without printing header contents.
+pub fn Headers.description(self: &Self): StringView {
+    discard self;
+    return "Headers(redacted)";
 }
 
 /// Creates an empty `Headers` collection.
@@ -367,6 +406,20 @@ pub fn Headers.set(self: &mut Self, name: StringView, value: StringView) fails H
     return ok();
 }
 
+// Validate the borrowed token before allocating its one retained copy.
+pub(pkg) fn Headers.set_bearer(self: &mut Self, token: StringView) fails HttpError {
+    if (!is_valid_header_value(token)) {
+        return err(HttpError.with_detail(.invalid_header, "invalid HTTP header value"));
+    }
+    let prefix = "Bearer ";
+    var value = String.with_capacity(prefix.byte_len() + token.byte_len());
+    value.push_str(prefix);
+    value.push_str(token);
+    self.remove("Authorization");
+    self.items.push(Header { name: String.from("Authorization"), value: move value });
+    return ok();
+}
+
 /// Returns the first value matching `name` (ASCII case-insensitive), or `null`.
 pub fn Headers.get(self: &Self, name: StringView): StringView? {
     var i: usize = 0;
@@ -380,6 +433,7 @@ pub fn Headers.get(self: &Self, name: StringView): StringView? {
 }
 
 /// Returns all values matching `name` (ASCII case-insensitive) in order.
+/// The caller owns these ordinary copies and is responsible for wiping them.
 pub fn Headers.get_all(self: &Self, name: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     var i: usize = 0;
@@ -409,9 +463,20 @@ pub fn Headers.remove(self: &mut Self, name: StringView) {
     var i: usize = 0;
     while (i < self.items.len()) {
         if (self.items[i].name.view().eq_ignore_ascii_case(name)) {
-            discard self.items.remove(i);
+            dispose_header(self.items.remove(i));
         } else {
             i += 1;
+        }
+    }
+}
+
+// Cross-origin redirects must not carry any of the retained credential fields.
+pub(pkg) fn Headers.remove_sensitive(self: &mut Self) {
+    var i = self.items.len();
+    while (i > 0) {
+        i -= 1;
+        if (is_sensitive_header(self.items[i].name.view())) {
+            dispose_header(self.items.remove(i));
         }
     }
 }
@@ -653,7 +718,7 @@ fn seg_is(seg: Slice<u8>, lit: StringView): bool {
 
 /// Normalizes a raw origin-form path (design review M6): splits on raw `/` only, decodes each
 /// segment (keeping `%2F` / `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..`
-/// (RFC 3986 Ã‚Â§5.2.4, never above the root; `%2E` counts as `.`). A trailing `/` is kept. The
+/// (RFC 3986 §5.2.4, never above the root; `%2E` counts as `.`). A trailing `/` is kept. The
 /// router and any prefix check on the result therefore see the same segments.
 ///
 /// @fails Returns `HttpError` on an invalid or NUL escape, an unencoded `\`, or non-UTF-8 bytes.

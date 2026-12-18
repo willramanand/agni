@@ -8,6 +8,7 @@ module std::http::client;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::context::Reason;
+import std::fmt;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::HttpErrorKind;
@@ -45,8 +46,8 @@ const MAX_INFO_RESPONSES: usize = 8;
 pub enum RedirectPolicy impl Copy {
     /// Return 3xx responses directly without following `Location`.
     none,
-    /// Follow 301/302/303/307/308 up to `max_hops`, stripping `Authorization`, `Proxy-Authorization`,
-    /// and `Cookie` headers on cross-origin redirects.
+    /// Follow 301/302/303/307/308 up to `max_hops`. On a change of origin, strip
+    /// Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-Api-Key and X-Amz-Security-Token.
     follow_strip_auth {
         /// Maximum number of redirect hops allowed per request.
         pub max_hops: usize
@@ -97,7 +98,7 @@ pub fn ClientConfig.default(): Self {
 }
 
 /// Outbound HTTP request built and dispatched via `Client.send`.
-pub struct ClientRequest {
+pub struct ClientRequest impl fmt::Describe {
     /// HTTP method.
     pub method: Method;
     /// Target `http://` or `https://` URL.
@@ -106,6 +107,12 @@ pub struct ClientRequest {
     pub headers: Headers;
     /// Request payload bytes.
     pub body: ArrayList<u8>;
+}
+
+/// Hides the URL, headers and body in diagnostic output.
+pub fn ClientRequest.description(self: &Self): StringView {
+    discard self;
+    return "ClientRequest(redacted)";
 }
 
 /// Constructs an outbound `ClientRequest` for `method` and `url`.
@@ -141,10 +148,8 @@ pub fn ClientRequest.header(self: Self, name: StringView, val: StringView): Self
 ///
 /// @fails Returns `HttpError` if `token` contains CR/LF/NUL or invalid header bytes.
 pub fn ClientRequest.bearer_auth(self: Self, token: StringView): Self fails HttpError {
-    var val = String.from("Bearer ");
-    val.push_str(token);
     var next = move self;
-    try next.headers.set("Authorization", val.view());
+    try next.headers.set_bearer(token);
     return ok(move next);
 }
 
@@ -403,9 +408,7 @@ pub(pkg) fn follow_redirect(
     // origin must never reconstruct its sensitive headers.
     req.headers.remove("host");
     if (!same) {
-        req.headers.remove("authorization");
-        req.headers.remove("proxy-authorization");
-        req.headers.remove("cookie");
+        req.headers.remove_sensitive();
     }
     if (
         (code == 303 && req.method != Method.get && req.method != Method.head) ||

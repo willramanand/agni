@@ -15,9 +15,12 @@ class Origin(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         data = self.rfile.read(length)
         # Only comparisons escape the server. Never print received credentials.
-        auth = tuple(self.headers.get(k) for k in ("Authorization", "Proxy-Authorization", "Cookie"))
-        intact = auth == ("Bearer fixture-marker", "fixture-proxy", "fixture=1")
-        absent = auth == (None, None, None)
+        names = ("Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key",
+                 "X-Amz-Security-Token", "Set-Cookie")
+        auth = tuple(self.headers.get_all(k) for k in names)
+        intact = auth == (["Bearer fixture-marker"], ["fixture-proxy"], ["fixture=1"],
+                          ["fixture-api", "fixture-alt"], ["fixture-session"], ["fixture-cookie"])
+        absent = all(v is None for v in auth)
         form = (self.command, data == b"marker-body", length, self.headers.get("Content-Type"))
         self.server.seen.append((self.path, intact, absent, form))
         if self.path.startswith("/wait"):

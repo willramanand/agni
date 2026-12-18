@@ -1,0 +1,61 @@
+module main;
+
+import std::fmt;
+import std::http::client::ClientRequest;
+import std::http::types::{Header, Headers, HttpError};
+import std::string::String;
+
+fn main(): i32 fails HttpError {
+    let req = try ClientRequest.get("http://127.0.0.1/").bearer_auth("sample_SENTINEL");
+    assert(req.headers.len() == 1);
+    let h = req.headers.as_slice();
+    assert(h[0].name.view() == "Authorization");
+    assert(h[0].value.view() == "Bearer sample_SENTINEL");
+    let first = Header {
+        name: String.from("X-Client"),
+        value: String.from("sample_SENTINEL")
+    };
+    let Header { name, value } = move first;
+    assert(name.view() == "X-Client" && value.view() == "sample_SENTINEL");
+    var headers = Headers.new();
+    try headers.append("Authorization", "sample_SENTINEL");
+    try headers.append("AuThoRIZATion", "sample_SENTINEL");
+    match headers.set("authorization", "sample_SENTINEL\n") {
+        ok() => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .invalid_header);
+            assert(!e.detail.view().contains("sample_SENTINEL"));
+            var storage: u8[128] = [0; 128];
+            var buf = fmt::Buffer.over(&mut storage);
+            discard buf.try_write($"{e}");
+            assert(
+                !String.from_utf8_lossy(buf.as_bytes()).view().contains("sample_SENTINEL")
+            );
+        },
+    }
+    assert(headers.len() == 2);
+    try headers.set("authorization", "new");
+    assert(headers.len() == 1 && headers.as_slice()[0].value.view() == "new");
+    headers.remove("Authorization");
+    assert(headers.is_empty());
+    match ClientRequest.get("http://127.0.0.1/").bearer_auth("sample_SENTINEL\r") {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            assert(e.kind == .invalid_header);
+            assert(!e.detail.view().contains("sample_SENTINEL"));
+        },
+    }
+    assert(req.description() == "ClientRequest(redacted)");
+    assert(req.headers.description() == "Headers(redacted)");
+    assert(h[0].description() == "Header(redacted)");
+    var data: u8[128] = [0; 128];
+    var log = fmt::Buffer.over(&mut data);
+    discard log.try_write($"{req} {req.headers} {h[0]}");
+    let shown = String.from_utf8_lossy(log.as_bytes());
+    assert(shown.view() == "ClientRequest(redacted) Headers(redacted) Header(redacted)");
+    return ok(0);
+}
