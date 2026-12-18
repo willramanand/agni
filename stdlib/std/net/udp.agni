@@ -1440,6 +1440,7 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
         var rc: c_int = 0;
         var err_code: i32 = 0;
         var msg_namelen: c_int = 0;
+        var flags: u32 = 0;
         var clen: usize = 0;
         /// SAFETY(ffi): `self.sock` is live; `WSARecvMsg` (`rfn`) writes into caller `dst_ptr[0..dst_len]`, stack `sa.data[28]`, and `ctrl[128]`.
         unsafe {
@@ -1458,9 +1459,13 @@ fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacke
             }
             msg_namelen = msg.namelen;
             clen = msg.control.len as usize;
+            flags = msg.dw_flags;
         }
         if (rc != 0) {
             return err(io_error::IoError.from_os(err_code));
+        }
+        if ((flags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
+            return err(io_error::IoError.from_os(EMSGSIZE));
         }
         let (ecn, seg_size) = win_parse_recv_cmsg(&ctrl.data, clen);
         return ok(
@@ -1548,6 +1553,16 @@ fn posix_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
     return (ecn, seg_size);
 }
 
+@target::os("windows")
+const MSG_TRUNC: u32 = 0x0100;
+@target::os("windows")
+const MSG_CTRUNC: u32 = 0x0200;
+@target::os("windows")
+const EMSGSIZE: i32 = 10040;
+@target::os("linux")
+const MSG_CTRUNC: c_int = 0x08;
+@target::os("macos")
+const MSG_CTRUNC: c_int = 0x20;
 @target::os("linux")
 const MSG_TRUNC: c_int = 0x20;
 @target::os("macos")
@@ -1585,8 +1600,9 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
     if (n < 0) {
         return err(io_error::IoError.from_os(posix_errno()));
     }
-    if ((flags & MSG_TRUNC) != 0) {
-        // recvmsg has consumed this datagram. Do not report its prefix as complete.
+    if ((flags & (MSG_TRUNC | MSG_CTRUNC)) != 0) {
+        // recvmsg consumed the datagram. Missing ancillary data can hide
+        // coalesced segment boundaries even when the payload fits.
         return err(io_error::IoError.from_os(EMSGSIZE));
     }
     let (ecn, seg_size) = posix_parse_recv_cmsg(&ctrl.data, clen);
@@ -1602,7 +1618,7 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
 
 /// Receives a datagram (or coalesced GRO/URO super-packet) into `buf`, returning byte length,
 /// peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented).
-/// A datagram larger than the buffer is consumed and reports message_too_long.
+/// Truncated payload or control data consumes the datagram and reports message_too_long.
 /// The next call receives the following datagram.
 pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io_error::IoError {
     var empty_dst: u8 = 0;

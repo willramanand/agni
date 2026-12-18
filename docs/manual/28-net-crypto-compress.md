@@ -197,8 +197,10 @@ choose a free port, then call `local_addr` to retrieve it.
 On macOS, `send_batch` sends each segment separately and `gso_enabled()` and
 `gro_enabled()` return false. Check `ecn_enabled()` for receive-side ECN support.
 
-`recv_from` consumes one datagram, including an empty one. If the payload exceeds
-the receive buffer, it returns `message_too_long`. Discard the partial bytes.
+`recv_from` accepts empty datagrams. If the payload exceeds the receive buffer
+or the OS truncates the ancillary data, it consumes the datagram and returns
+`message_too_long`. Discard the partial result. Incomplete control data can
+hide the boundaries between coalesced datagrams.
 The next receive reads the following datagram. On POSIX this replaces the
 previous behavior of returning a truncated prefix as a successful read.
 

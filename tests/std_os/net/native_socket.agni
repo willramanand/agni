@@ -145,6 +145,64 @@ fn oversized_buffer(addr: net::SocketAddr, receive: bool) fails IoError {
     return ok();
 }
 
+@target::os("linux")
+extern C fn setsockopt(
+    fd: c_int,
+    level: c_int,
+    opt: c_int,
+    value: c_int*,
+    len: u32
+): c_int;
+
+@target::os("linux")
+fn metadata_limit(addr: net::SocketAddr) fails IoError {
+    var options = net::UdpOptions.default();
+    options.enable_gro = false;
+    let rx = try net::UdpSocket.bind(addr, options);
+    let target = try rx.local_addr();
+    let tx = try net::UdpSocket.bind(addr, options);
+    let fd = rx.raw_socket() as c_int;
+    // SO_TIMESTAMPNS, IP_PKTINFO, IP_RECVTTL, IP_RECVTOS and IP_RECVORIGDSTADDR
+    // occupy 32 + 32 + 24 + 24 + 32 = 144 bytes on Linux LP64. The payload
+    // fits but the 128-byte control area cannot hold all five messages.
+    var enable: c_int = 1;
+    /// SAFETY(ffi): rx owns fd. Each option reads one int before returning.
+    unsafe {
+        assert(setsockopt(fd, 1, 35, &raw mut enable, 4) == 0);
+        assert(setsockopt(fd, 0, 8, &raw mut enable, 4) == 0);
+        assert(setsockopt(fd, 0, 12, &raw mut enable, 4) == 0);
+        assert(setsockopt(fd, 0, 13, &raw mut enable, 4) == 0);
+        assert(setsockopt(fd, 0, 20, &raw mut enable, 4) == 0);
+    }
+    var buf: u8[16] = [0; 16];
+    assert(try tx.send_to("ok".bytes(), target) == 2);
+    try ready(&rx);
+    match rx.recv_from(&mut buf[..]) {
+        ok(_) => {
+            assert(false, "truncated metadata reported as complete");
+        },
+        err(e) => {
+            match e.kind {
+                .message_too_long => {},
+                _ => {
+                    return err(e);
+                },
+            }
+        },
+    }
+    // Disable just the timestamp. The other four messages fit in 112 bytes.
+    enable = 0;
+    /// SAFETY(ffi): rx still owns fd and the option reads one int.
+    unsafe {
+        assert(setsockopt(fd, 1, 35, &raw mut enable, 4) == 0);
+    }
+    assert(try tx.send_to("xy".bytes(), target) == 2);
+    try ready(&rx);
+    let data = try rx.recv_from(&mut buf[..]);
+    assert(data.len == 2 && data.segment_size == 0 && buf[0] == 120 && buf[1] == 121);
+    return ok();
+}
+
 fn main(): i32 fails IoError {
     let v4 = net::SocketAddr.v4(127, 0, 0, 1, 0);
     let v6 = net::SocketAddr.v6(net::Ipv6Addr.localhost(), 0);
@@ -157,5 +215,8 @@ fn main(): i32 fails IoError {
     try truncation(v6);
     try oversized_buffer(v4, false);
     try oversized_buffer(v4, true);
+    @target::os("linux") {
+        try metadata_limit(v4);
+    }
     return ok(0);
 }

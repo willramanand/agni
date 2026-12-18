@@ -79,6 +79,9 @@ def program(net, sdk, host=sys.platform):
         result.append(re.search(r"@layout::align\(\d+\)\nstruct " + name + r" \{.*?\n\}",
                                 udp, re.S).group())
         result.append(f'static_assert(memory_core::align_of<{name}>() >= {sdk["cmsg.align"]}, "{name}");')
+    for flag in ("MSG_TRUNC", "MSG_CTRUNC"):
+        result.extend(re.findall(r'@target::os\("\w+"\)\nconst ' + flag + r': \w+ = \w+;', udp))
+        expect(flag, flag)
     if not windows:
         result.extend(re.findall(r'@target::os\("\w+"\)\nconst CMSG_ALIGN: usize = \d+;', udp))
     append = "win_append_cmsg_i32" if windows else "posix_append_cmsg_i32"
