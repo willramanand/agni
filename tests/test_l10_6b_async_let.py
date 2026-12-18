@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _default_bin(name: str) -> Path:
     exe = f"{name}.exe" if os.name == "nt" else name
-    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+    if build_dir := os.environ.get("AGNI_BUILD_DIR"):
         return (Path(build_dir) / exe).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
@@ -22,7 +22,6 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("agnic")
 CLI = _default_bin("agni")
 
 
@@ -206,15 +205,14 @@ class L106bAsyncLetTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
-            CRUX_FMT_ENGINE="cxx",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
+            AGNI_FMT_ENGINE="cxx",
         )
-        self.env.pop("CRUX_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(
-            [str(COMPILER), *args],
+            [str(CLI), *args],
             cwd=self.root,
             env=self.env,
             capture_output=True,

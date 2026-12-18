@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "agnic.exe" if os.name == "nt" else "agnic"
-    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+    exe = "agni.exe" if os.name == "nt" else "agni"
+    if build_dir := os.environ.get("AGNI_BUILD_DIR"):
         return (Path(build_dir) / exe).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
@@ -91,8 +91,8 @@ class L105AsyncBorrowDeferTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
 
     def invoke(self, *args):

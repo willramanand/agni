@@ -18,22 +18,19 @@ def _resolve_compiler() -> Path:
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if env := os.environ.get(key, "").strip():
-            candidate = Path(env).resolve()
-            if candidate.is_file():
-                return candidate
+    if env := os.environ.get("AGNI_CLI", "").strip():
+        return Path(env).resolve(strict=True)
     for build_dir in ("build-release", "build", "build-debug"):
-        exe = "agnic.exe" if os.name == "nt" else "agnic"
+        exe = "agni.exe" if os.name == "nt" else "agni"
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
             return candidate.resolve()
-    raise RuntimeError("agnic executable not found")
+    raise RuntimeError("agni executable not found")
 
 
 def _find_vendor_stage(compiler: Path) -> Path | None:
     candidates: list[Path] = []
-    if env := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT", "").strip():
+    if env := os.environ.get("AGNI_INTERNAL_VENDOR_ROOT", "").strip():
         candidates.append(Path(env).expanduser().resolve())
     candidates.extend([
         compiler.parent / "vendor-stage",
@@ -300,12 +297,12 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
         if VENDOR_STAGE is not None:
-            self.env["CRUX_INTERNAL_VENDOR_ROOT"] = str(VENDOR_STAGE)
-        self.env.pop("CRUX_DAEMON", None)
+            self.env["AGNI_INTERNAL_VENDOR_ROOT"] = str(VENDOR_STAGE)
+        self.env.pop("AGNI_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(
@@ -558,8 +555,8 @@ fn main(): i32 {
         if HAS_AWS_LC:
             print(f"[L10.8] running real aws-lc runtime test (vendor-stage={VENDOR_STAGE})")
             self.build_and_run("graceful_and_cancel_shielded", src, expected_exit=0)
-        elif os.environ.get("CAIRN_REQUIRE_VENDOR") == "1":
-            self.fail("CAIRN_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
+        elif os.environ.get("AGNI_REQUIRE_VENDOR") == "1":
+            self.fail("AGNI_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
         else:
             print("[L10.8] aws-lc vendor-stage absent; real aws-lc runtime skipped (loopback mock covers state machine)")
 
@@ -704,8 +701,8 @@ fn main(): i32 {
         if HAS_AWS_LC:
             print(f"[L10.8] running real aws-lc grace timeout runtime test (vendor-stage={VENDOR_STAGE})")
             self.build_and_run("grace_timeout_and_abrupt_drop", src, expected_exit=0)
-        elif os.environ.get("CAIRN_REQUIRE_VENDOR") == "1":
-            self.fail("CAIRN_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
+        elif os.environ.get("AGNI_REQUIRE_VENDOR") == "1":
+            self.fail("AGNI_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
         else:
             print("[L10.8] aws-lc vendor-stage absent; real aws-lc grace timeout runtime skipped (loopback mock covers state machine)")
 

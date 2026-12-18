@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "agnic.exe" if os.name == "nt" else "agnic"
+    exe = "agni.exe" if os.name == "nt" else "agni"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -61,10 +61,10 @@ class L109NotAcrossAwaitTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(

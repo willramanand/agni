@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _default_bin(name: str) -> Path:
     exe = f"{name}.exe" if os.name == "nt" else name
-    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+    if build_dir := os.environ.get("AGNI_BUILD_DIR"):
         return (Path(build_dir) / exe).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
@@ -22,7 +22,6 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("agnic")
 CLI = _default_bin("agni")
 
 
@@ -35,16 +34,15 @@ class L104PinParserTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_FMT_ENGINE="cxx",
+            AGNI_FMT_ENGINE="cxx",
         )
-        self.env.pop("CRUX_DAEMON", None)
 
     def check_ok(self, name: str, source: str):
         src = self.root / f"{name}.agni"
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
-                str(COMPILER),
+                str(CLI),
                 "check",
                 "-j",
                 "1",
@@ -68,7 +66,7 @@ class L104PinParserTests(unittest.TestCase):
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
-                str(COMPILER),
+                str(CLI),
                 "check",
                 "-j",
                 "1",
@@ -300,7 +298,7 @@ pub fn pin(pin: i32): i32 {
         doc_json = self.root / "pin_doc.json"
         src_path.write_text(src, encoding="utf-8")
         res = subprocess.run(
-            [str(COMPILER), "doc", str(src_path), "--format", "json", "--out", str(doc_json)],
+            [str(CLI), "doc", str(src_path), "--format", "json", "--out", str(doc_json)],
             cwd=self.root,
             env=self.env,
             capture_output=True,

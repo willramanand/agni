@@ -1,4 +1,4 @@
-"""L10.10 Part 1 tests: parser, formatter (fmt-cx + cxx), and E0901/E0003 diagnostics."""
+"""L10.10 Part 1 tests: parser, formatter (Agni + C++), and E0901/E0003 diagnostics."""
 
 import json
 import os
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _default_bin(name: str) -> Path:
     exe = f"{name}.exe" if os.name == "nt" else name
-    if build_dir := os.environ.get("CRUX_BUILD_DIR"):
+    if build_dir := os.environ.get("AGNI_BUILD_DIR"):
         return (Path(build_dir) / exe).resolve()
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
@@ -22,7 +22,6 @@ def _default_bin(name: str) -> Path:
     return (ROOT / "build-release" / exe).resolve()
 
 
-COMPILER = _default_bin("agnic")
 CLI = _default_bin("agni")
 
 
@@ -36,10 +35,9 @@ class L1010ParserTests(unittest.TestCase):
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
-        self.base_env.pop("CRUX_DAEMON", None)
 
     def fmt(self, source: str, engine: str, name: str = "sample.agni", check: bool = False):
-        env = dict(self.base_env, CRUX_FMT_ENGINE=engine)
+        env = dict(self.base_env, AGNI_FMT_ENGINE=engine)
         cmd = [str(CLI), "fmt", "--stdin", "--stdin-filepath", str(self.root / name)]
         if check:
             cmd.append("--check")
@@ -58,7 +56,7 @@ class L1010ParserTests(unittest.TestCase):
         src.write_text(source, encoding="utf-8")
         res = subprocess.run(
             [
-                str(COMPILER),
+                str(CLI),
                 "check",
                 "-j",
                 "1",
@@ -81,12 +79,12 @@ class L1010ParserTests(unittest.TestCase):
     def assert_fmt_both_engines_roundtrip(self, name: str, raw: str, expected_substrings: list[str]):
         res_cxx = self.fmt(raw, "cxx", f"{name}.agni")
         self.assertEqual(res_cxx.returncode, 0, (name, "cxx", res_cxx.stdout, res_cxx.stderr))
-        res_crux = self.fmt(raw, "crux", f"{name}.agni")
-        self.assertEqual(res_crux.returncode, 0, (name, "crux", res_crux.stdout, res_crux.stderr))
-        self.assertEqual(res_cxx.stdout, res_crux.stdout, (name, res_cxx.stdout, res_crux.stdout))
+        res_agni = self.fmt(raw, "agni", f"{name}.agni")
+        self.assertEqual(res_agni.returncode, 0, (name, "agni", res_agni.stdout, res_agni.stderr))
+        self.assertEqual(res_cxx.stdout, res_agni.stdout, (name, res_cxx.stdout, res_agni.stdout))
         for needle in expected_substrings:
             self.assertIn(needle, res_cxx.stdout, (name, needle, res_cxx.stdout))
-        for engine in ("cxx", "crux"):
+        for engine in ("cxx", "agni"):
             chk = self.fmt(res_cxx.stdout, engine, f"{name}.agni", check=True)
             self.assertEqual(chk.returncode, 0, (name, engine, chk.stdout, chk.stderr))
 
@@ -149,7 +147,7 @@ return 0;
                 self.assertNotEqual(rc, 0, (name, report))
                 codes = [d["code"] for d in report["diagnostics"] if d["severity"] == "error"]
                 self.assertIn(expected_code, codes, (name, report))
-                for engine in ("cxx", "crux"):
+                for engine in ("cxx", "agni"):
                     fmt_res = self.fmt(src, engine, f"{name}.agni")
                     self.assertNotEqual(fmt_res.returncode, 0, (name, engine, fmt_res.stdout))
 

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _default_compiler() -> Path:
-    exe = "agnic.exe" if os.name == "nt" else "agnic"
+    exe = "agni.exe" if os.name == "nt" else "agni"
     for build_dir in ("build-release", "build", "build-debug"):
         candidate = ROOT / build_dir / exe
         if candidate.is_file():
@@ -34,7 +34,7 @@ class L1010AsyncErgonomicsTests(unittest.TestCase):
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def invoke(self, *args):
         return subprocess.run(
