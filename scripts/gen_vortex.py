@@ -21,22 +21,22 @@ instantiates slot{k} only for u64. Neither twin changes a public declaration.
 
 Tests: ~350k lines of `test` blocks spread over every module (exact asserts on mix / gather / slot /
 vortex values the evaluator computes; edits never touch the vortex layer, so every edit op keeps them
-true). `crux build` checks every test body (D-P2.7); `crux test` runs the root package's tests (the
-app package, `crux test` scope). Edit op `test` (benchmark scenario `test-body`): the first test of a
-mid app-package module takes input + salt (its expected value recomputed): one .cx + one _test.cpp.
+true). `agni build` checks every test body (D-P2.7); `agni test` runs the root package's tests (the
+app package, `agni test` scope). Edit op `test` (benchmark scenario `test-body`): the first test of a
+mid app-package module takes input + salt (its expected value recomputed): one .agni + one _test.cpp.
 
-Twins: Crux + C++20 only (D-P2.10). C++: concepts for the interfaces, templates for the generics,
+Twins: Agni + C++20 only (D-P2.10). C++: concepts for the interfaces, templates for the generics,
 std::vector + lambdas + an iterator struct; per-module `unit{k}_test.cpp` (twin of its test blocks,
 `int run_tests()`); `cpp/tests.rsp` = every module .cpp + the app package's _test.cpp +
 `app/tests_main.cpp` (plain runner: exit 0 when every test passes) -> `app_tests`, the twin of
-`crux test`. The Rust twin is left out (reference only in the plan, gap recorded).
+`agni test`. The Rust twin is left out (reference only in the plan, gap recorded).
 
-Output bytes: project.json keeps gen_project FORMAT_VERSION 3 and adds `vortex_format`; bump
+Output bytes: project.json keeps gen_project FORMAT_VERSION 4 and adds `vortex_format`; bump
 VORTEX_FORMAT (and re-pin tests/test_gen_project.py) on any byte change of a vortex tree.
 """
 import gen_project as gp
 
-VORTEX_FORMAT = 2
+VORTEX_FORMAT = 3
 MODULES, PACKAGES = 1500, 12
 BASE_LINES = 211_500   # classic bodies; + the vortex layer (~120 lines a module) -> ~400k main lines
 TEST_LINES = 350_000   # `test` blocks over all modules
@@ -61,13 +61,13 @@ class Test:
             return i["value"] if i["keep"] else 0
         return vortex(layers, self.layer, i["value"])
 
-    def crux(self, layers):
+    def agni(self, layers):
         k, i, expect = self.layer.k, self.inputs, self.value(layers)
         out = [f'test "{self.name}" {{']
         if self.kind == "mix":
             out += [f"    let u = Unit{k} {{ seed: {i['seed']} }};",
                     f"    let g = Gauge{k} {{ level: {i['level']}, bias: {i['bias']} }};",
-                    f"    assert(mix{k}({crux_args(self.layer.arity)}, {i['value']}) == {expect});"]
+                    f"    assert(mix{k}({agni_args(self.layer.arity)}, {i['value']}) == {expect});"]
         elif self.kind == "gather":
             out += [f"    assert(gather{k}({i['value']}) == {expect});"]
         elif self.kind == "slot":
@@ -194,10 +194,10 @@ def evaluate(model, layers):
 
 
 # ---------------------------------------------------------------------------------------------
-# Crux emission.
+# Agni emission.
 
 
-def crux_args(arity):
+def agni_args(arity):
     return ", ".join("&u" if i % 2 == 0 else "&g" for i in range(arity))
 
 
@@ -205,23 +205,23 @@ def cpp_args(arity):
     return ", ".join("u" if i % 2 == 0 else "g" for i in range(arity))
 
 
-def crux_impls(layer):
+def agni_impls(layer):
     impls = [f"Score{layer.k}"]
     if layer.cross is not None:
         impls.append(f"{layer.cross.name}::Score{layer.cross.index}")
     return ", ".join(impls)
 
 
-def crux_layer(layer):
+def agni_layer(layer):
     k, cross = layer.k, layer.cross
     out = [f"pub interface Score{k} {{", f"    fn score{k}(self: &Self): u64;", "}", "",
-           f"pub struct Unit{k} impl {crux_impls(layer)} {{", "    pub seed: u64;", "}", "",
+           f"pub struct Unit{k} impl {agni_impls(layer)} {{", "    pub seed: u64;", "}", "",
            f"pub fn Unit{k}.score{k}(self: &Unit{k}): u64 {{",
            f"    return (self.seed * {layer.unit_mul} + {layer.unit_add}) % 65521;", "}", ""]
     if cross is not None:
         out += [f"pub fn Unit{k}.score{cross.index}(self: &Unit{k}): u64 {{",
                 f"    return (self.seed * {layer.cross_mul} + {layer.cross_add}) % 65521;", "}", ""]
-    out += [f"pub struct Gauge{k} impl {crux_impls(layer)} {{", "    pub level: u64;", "    pub bias: u32;", "}", "",
+    out += [f"pub struct Gauge{k} impl {agni_impls(layer)} {{", "    pub level: u64;", "    pub bias: u32;", "}", "",
             f"pub fn Gauge{k}.score{k}(self: &Gauge{k}): u64 {{",
             f"    return (self.level * {layer.gauge_mul} + (self.bias as u64)) % 65521;", "}", ""]
     if cross is not None:
@@ -266,15 +266,15 @@ def crux_layer(layer):
             f"pub fn vortex{k}(value: u64): u64 {{",
             f"    let u = Unit{k} {{ seed: value % 10007 }};",
             f"    let g = Gauge{k} {{ level: value % 811, bias: {layer.bias} }};",
-            f"    var total: u64 = mix{k}({crux_args(layer.arity)}, value);"]
+            f"    var total: u64 = mix{k}({agni_args(layer.arity)}, value);"]
     if cross is not None:
-        out += [f"    total = total + {cross.name}::mix{cross.index}({crux_args(layers_arity(cross))}, value);"]
+        out += [f"    total = total + {cross.name}::mix{cross.index}({agni_args(layers_arity(cross))}, value);"]
     out += [f"    total = total + gather{k}(value);", "    return total % 1000003;", "}"]
     return out
 
 
 def mix_head(k, params, args, arity):
-    """`crux fmt` layout: one line up to 100 columns, else wrapped generic parameters."""
+    """`agni fmt` layout: one line up to 100 columns, else wrapped generic parameters."""
     head = f"pub fn mix{k}<{params}>({args}, seed: u64): u64 {{"
     if len(head) <= 100:
         return [head]
@@ -289,9 +289,9 @@ def layers_arity(module):
 RUN_TAIL = "    return total;\n}\n"
 
 
-def crux_module(layer, layers):
+def agni_module(layer, layers):
     k = layer.k
-    text = gp.crux_module(layer.module)
+    text = gp.agni_module(layer.module)
     head = f"module {layer.module.name};\n\n"
     assert text.startswith(head) and text.endswith(RUN_TAIL)
     text = (head + "import std::collection::ArrayList;\nimport std::iter;\n\n" + text[len(head):-len(RUN_TAIL)] +
@@ -304,9 +304,9 @@ def crux_module(layer, layers):
                  "    };\n"
                  "    total = (total + bonus) % 1000003;\n")
     text += RUN_TAIL
-    out = [""] + crux_layer(layer)
+    out = [""] + agni_layer(layer)
     for test in layer.tests:
-        out += [""] + test.crux(layers)
+        out += [""] + test.agni(layers)
     return text + "\n".join(out) + "\n"
 
 
@@ -475,17 +475,17 @@ def emit(model, layers):
     rsp, test_rsp = [], []
     app = model["packages"][-1]
     for package in model["packages"]:
-        root = f"crux/{gp.package_dir(package)}"
-        files[f"{root}/crux.toml"] = gp.manifest(package)
-        files[f"{root}/.gitignore"] = "/.crux/\n"
+        root = f"agni/{gp.package_dir(package)}"
+        files[f"{root}/agni.toml"] = gp.manifest(package)
+        files[f"{root}/.gitignore"] = "/.agni/\n"
         if package.app:
-            files[f"{root}/src/main.cx"] = gp.crux_main(model)
+            files[f"{root}/src/main.agni"] = gp.agni_main(model)
         else:
-            files[f"{root}/src/lib.cx"] = (f"module lib;\n\npub fn package_index(): u64 {{\n"
+            files[f"{root}/src/lib.agni"] = (f"module lib;\n\npub fn package_index(): u64 {{\n"
                                            f"    return {package.index};\n}}\n")
         for module in package.modules:
             layer = layers[module.index]
-            files[f"{root}/src/{module.name}.cx"] = crux_module(layer, layers)
+            files[f"{root}/src/{module.name}.agni"] = agni_module(layer, layers)
             files[f"cpp/{package.alias}/{module.name}.hpp"] = cpp_header(layer)
             files[f"cpp/{package.alias}/{module.name}.cpp"] = cpp_module(layer)
             files[f"cpp/{package.alias}/{module.name}_test.cpp"] = cpp_tests(layer, layers)
@@ -500,7 +500,7 @@ def emit(model, layers):
 
 
 TWINS = {
-    "crux": {"directory": "crux", "manifest": "crux/app/crux.toml", "tests": "crux test"},
+    "agni": {"directory": "agni", "manifest": "agni/app/agni.toml", "tests": "agni test"},
     "cpp": {"directory": "cpp", "response_file": "sources.rsp", "tests_response_file": "tests.rsp",
             "tests_binary": "app_tests", "std": "c++20"},
 }
@@ -524,11 +524,11 @@ def generate(seed, edit="none", salt=1, modules=None, packages=None, lines=None,
     edit_info = pick_edit(model, layers, edit, salt)
     files = emit(model, layers)
     exit_code, final_total, calls, reached = evaluate(model, layers)
-    crux_files = [data for path, data in files.items() if path.endswith(".cx")]
-    crux_bytes = sum(len(data) for data in crux_files)
-    crux_lines = sum(data.count(b"\n") for data in crux_files)
+    agni_files = [data for path, data in files.items() if path.endswith(".agni")]
+    agni_bytes = sum(len(data) for data in agni_files)
+    agni_lines = sum(data.count(b"\n") for data in agni_files)
     test_count = sum(len(layer.tests) for layer in layers)
-    test_lines_out = sum(len(t.crux(layers)) + 1 for layer in layers for t in layer.tests)
+    test_lines_out = sum(len(t.agni(layers)) + 1 for layer in layers for t in layer.tests)
     app = model["packages"][-1]
     importers = sorted(len(m.importers) for m in model["modules"])
     info = {
@@ -545,9 +545,9 @@ def generate(seed, edit="none", salt=1, modules=None, packages=None, lines=None,
                   "imports": sum(len(m.imports) for m in model["modules"]),
                   "max_fan_in": importers[-1], "median_fan_in": importers[len(importers) // 2],
                   "functions": sum(len(m.fns) for m in model["modules"])},
-        "crux": {"manifest": "crux/app/crux.toml", "files": len(crux_files), "lines": crux_lines,
-                 "test_lines": test_lines_out, "main_lines": crux_lines - test_lines_out,
-                 "bytes": crux_bytes, "bytes_per_line": round(crux_bytes / crux_lines, 2)},
+        "agni": {"manifest": "agni/app/agni.toml", "files": len(agni_files), "lines": agni_lines,
+                 "test_lines": test_lines_out, "main_lines": agni_lines - test_lines_out,
+                 "bytes": agni_bytes, "bytes_per_line": round(agni_bytes / agni_lines, 2)},
         "twins": TWINS,
         "expected_exit": exit_code,
         "expected_total": final_total,

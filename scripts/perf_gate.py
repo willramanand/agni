@@ -3,25 +3,25 @@
 Two checks on the scripts/gen_project.py 10k project (seed 1):
 
 Counter gate (default; .githooks/pre-push via the `perf-gate` ctest):
-  Builds the Crux project with `crux build --timings` in four fixed states and compares every
+  Builds the Agni project with `agni build --timings` in four fixed states and compares every
   `counters` value of the timings JSON (schema 0.2) exactly with benchmarks/perf-gate/expected.json
   for this platform:
-    cold      no .crux state (fresh compiler + runtime cache)
+    cold      no .agni state (fresh compiler + runtime cache)
     noop      nothing changed since cold
     one-body  gen_project `--edit body --salt 1` (runtime cache warm)
     public    gen_project `--edit public --salt 1` from the restored base (P2 b5: `cgus_built` =
               the hub + its direct importers only, early cutoff)
   This gate bypasses the age-sensitive stat index. The timed gate uses normal cache behavior.
   Each built program must exit with the evaluator's expected exit. Counters are deterministic (same
-  inputs + cache state -> same values on every run, checkout directory and cruxc build type), so any
+  inputs + cache state -> same values on every run, checkout directory and agni build type), so any
   difference is a real change in work done: fail, or re-record with a reason.
 
   Re-record (intended change; same commit as the change):
-    python -I scripts/perf_gate.py --crux PATH/crux --work DIR --record --reason "why"
+    python -I scripts/perf_gate.py --agni PATH/agni --work DIR --record --reason "why"
   replaces this platform's entry only (others are kept) and appends to `history`.
 
 Timed gate (`--timed`; phase ends and by hand, not pre-push):
-  Paired interleaved A/B of `--crux` vs `--baseline-crux` through scripts/benchmark_builds.py (crux
+  Paired interleaved A/B of `--agni` vs `--baseline-agni` through scripts/benchmark_builds.py (agni
   only, 10k, O0, scenarios noop / one-body / cold by default, 15 samples). No quiet host needed
   (D194): `--lease` is optional. Fails when a scenario's paired median CPU-time ratio
   (`cpu_ratio_median`: exact child-tree CPU, Windows cycle time / Linux rusage, robust to host
@@ -30,8 +30,8 @@ Timed gate (`--timed`; phase ends and by hand, not pre-push):
   build, any pair without a CPU sample on both sides). Contended samples are reported, not failed.
   The 1.05 limit is validated on Windows under load and on a quiet Linux host only (docs/history.md#performance).
   Each side with parallel_codegen builds with `-j 1` (D38: CPU gate is serial; -jN is judged on wall).
-  `--crux-env NAME=VALUE` (test hook) sets a variable for the candidate's builds only, e.g.
-  CRUX_INTERNAL_SLOW_LLVM_IR_MS (busy-waits in llvm_ir; tests/test_perf_gate.py).
+  `--agni-env NAME=VALUE` (test hook) sets a variable for the candidate's builds only, e.g.
+  AGNI_INTERNAL_SLOW_LLVM_IR_MS (busy-waits in llvm_ir; tests/test_perf_gate.py).
 
 expected.json (schema "agni-perf-gate/2", counter_schema "0.2"):
   {schema, counter_schema, project: {generator, size, seed}, scenarios: [...],
@@ -96,28 +96,16 @@ def platform_key():
     return f"{system}-{platform.machine().lower()}"
 
 
-def crux_digest(files):
-    return gen_project.tree_digest({p: d for p, d in files.items() if p.startswith("crux/")})
+def agni_digest(files):
+    return gen_project.tree_digest({p: d for p, d in files.items() if p.startswith("agni/")})
 
 
 def project_identity(files):
-    return {"format_version": gen_project.FORMAT_VERSION, "crux_digest": crux_digest(files)}
+    return {"format_version": gen_project.FORMAT_VERSION, "crux_digest": agni_digest(files)}
 
 
 def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
-
-
-def compiler_binary(crux):
-    """Resolve sibling compiler binary (agnic or cruxc) next to CLI binary `crux`."""
-    crux = Path(crux).resolve()
-    preferred = "agnic" if crux.stem == "agni" else "cruxc"
-    fallback = "cruxc" if preferred == "agnic" else "agnic"
-    for stem in (preferred, fallback):
-        candidate = crux.with_name(stem + EXE)
-        if candidate.is_file():
-            return candidate
-    return crux.with_name(preferred + EXE)
 
 
 def validate_counter_map(counters, label):
@@ -130,19 +118,17 @@ def validate_counter_map(counters, label):
     return counters
 
 
-def build(crux, app, timings):
+def build(agni, app, timings):
     # Counters were recorded debug off; dev defaults to full since H1.4 (D298, D506).
-    command = [str(crux), "build", "--manifest-path", str(app / "crux.toml"), "--offline", "--timings",
+    command = [str(agni), "build", "--manifest-path", str(app / "agni.toml"), "--offline", "--timings",
                str(timings), "--debug=none"]
     timings.unlink(missing_ok=True)  # a stale report from an earlier state must never be read back
     env = dict(os.environ)
     # Only the exact-work gate forces a full read. Otherwise crossing the two-second stat
     # guard between samples can turn a stream into an index hit without any source change.
-    env["CRUX_INTERNAL_NO_STAT_CACHE"] = "1"
-    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["AGNI_STD_CACHE"] = "off"
-    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["AGNI_DAEMON"] = "off"
+    env["AGNI_INTERNAL_NO_STAT_CACHE"] = "1"
+    env.setdefault("AGNI_STD_CACHE", "off")
+    env.setdefault("AGNI_DAEMON", "off")
     run = subprocess.run(command, capture_output=True, text=True, timeout=600, env=env)
     if run.returncode:
         raise GateError(f"build failed (exit {run.returncode}): {' '.join(command)}\n{run.stdout}{run.stderr}")
@@ -154,40 +140,39 @@ def build(crux, app, timings):
 
 
 def check_exit(app, expected, label):
-    exe = app / ".crux" / "build" / "dev" / ("app" + EXE)
+    exe = app / ".agni" / "build" / "dev" / ("app" + EXE)
     code = subprocess.run([str(exe)], capture_output=True, timeout=120).returncode
     if code != expected:
         raise GateError(f"{label}: program exit {code}, evaluator expects {expected}")
 
 
-def measure(crux, work):
+def measure(agni, work):
     """Builds the four gate states and returns ({scenario: counters}, project identity)."""
-    crux = Path(crux).resolve()
-    compiler = compiler_binary(crux)
-    if not crux.is_file() or not compiler.is_file():
-        raise GateError(f"missing {crux} or its sibling {compiler.name}")
+    agni = Path(agni).resolve()
+    if not agni.is_file():
+        raise GateError(f"missing {agni}")
     work = Path(work).resolve()
     project = work / "project"
     base, info = gen_project.generate(SEED, SIZE)
-    benchmark_builds.write_files(project, base, "crux")
-    app = project / "crux" / "app"
-    benchmark_builds.remove(app / ".crux")
-    benchmark_builds.remove(app / "crux.lock")  # a reused work dir may hold a lock from an older lock format
+    benchmark_builds.write_files(project, base, "agni")
+    app = project / "agni" / "app"
+    benchmark_builds.remove(app / ".agni")
+    benchmark_builds.remove(app / "agni.lock")  # a reused work dir may hold a lock from an older lock format
     timings = work / "timings.json"
     results = {}
-    results["cold"] = build(crux, app, timings)
+    results["cold"] = build(agni, app, timings)
     check_exit(app, info["expected_exit"], "cold")
-    results["noop"] = build(crux, app, timings)
+    results["noop"] = build(agni, app, timings)
     check_exit(app, info["expected_exit"], "noop")
     for scenario, op in (("one-body", "body"), ("public", "public")):
         edited, edit_info = gen_project.generate(SEED, SIZE, edit=op, salt=1)
         changed = {p: d for p, d in edited.items() if base.get(p) != d}
         try:
-            benchmark_builds.write_files(project, changed, "crux")
-            results[scenario] = build(crux, app, timings)
+            benchmark_builds.write_files(project, changed, "agni")
+            results[scenario] = build(agni, app, timings)
             check_exit(app, edit_info["expected_exit"], scenario)
         finally:  # leave the base tree, so the next run starts from the same bytes
-            benchmark_builds.write_files(project, {p: base[p] for p in changed if p in base}, "crux")
+            benchmark_builds.write_files(project, {p: base[p] for p in changed if p in base}, "agni")
     return results, project_identity(base)
 
 
@@ -267,7 +252,7 @@ def counter_gate(args):
     expected = load_expected(args.expected)
     key = platform_key()
     entry = (expected or {}).get("platforms", {}).get(key)
-    actual, identity = measure(args.crux, args.work)
+    actual, identity = measure(args.agni, args.work)
     if args.record:
         record(args, expected, key, actual, identity)
         return 0
@@ -284,7 +269,7 @@ def counter_gate(args):
         print(f"FAIL perf gate ({key}, {args.expected}):")
         for line in problems:
             print(f"  {line}")
-        print("intended change -> re-record in the same commit: python -I scripts/perf_gate.py --crux PATH "
+        print("intended change -> re-record in the same commit: python -I scripts/perf_gate.py --agni PATH "
               "--work DIR --record --reason \"...\"")
         return 1
     print(f"perf gate: counters match {key} ({', '.join(SCENARIOS)})")
@@ -292,7 +277,7 @@ def counter_gate(args):
 
 
 def record(args, expected, key, actual, identity):
-    version = subprocess.run([str(Path(args.crux).resolve()), "--version"], capture_output=True,
+    version = subprocess.run([str(Path(args.agni).resolve()), "--version"], capture_output=True,
                              text=True).stdout.strip()
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     data = expected or {"schema": SCHEMA, "counter_schema": COUNTER_SCHEMA_VERSION,
@@ -319,7 +304,7 @@ def timed_verdict(document, max_ratio, scenarios, floor_ms=benchmark_builds.CPU_
     rows = {(r["tool"], r["scenario"]): r for r in document.get("results", [])}
     pairs = {r["scenario"]: r for r in document.get("ab", [])}
     for scenario in scenarios:
-        for tool in ("crux", "crux-baseline"):
+        for tool in ("agni", "agni-baseline"):
             row = rows.get((tool, scenario))
             if row is None or row.get("status") != "ok":
                 problems.append(f"{scenario}: {tool} {'missing' if row is None else row.get('status')} "
@@ -341,24 +326,22 @@ def timed_verdict(document, max_ratio, scenarios, floor_ms=benchmark_builds.CPU_
     return problems, notes
 
 
-def serial_args(crux):
-    """`-j 1` for a crux whose cruxc has parallel_codegen, else nothing (D38: the CPU-time gate is serial;
-    worker threads add contention CPU that would drown the ratio, and a pre-13 cruxc has no -j)."""
-    cruxc = compiler_binary(crux)
+def serial_args(agni):
+    """Use one worker when the tool supports parallel codegen (D38 CPU-time gate)."""
     try:
-        run = subprocess.run([str(cruxc), "capabilities"], capture_output=True, text=True, timeout=60)
+        run = subprocess.run([str(Path(agni).resolve()), "capabilities"], capture_output=True, text=True, timeout=60)
         features = json.loads(run.stdout).get("features", []) if run.returncode == 0 else []
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        raise GateError(f"{cruxc} capabilities: {error}") from error
+        raise GateError(f"{agni} capabilities: {error}") from error
     return ["-j", "1"] if "parallel_codegen" in features else []
 
 
 def timed_gate(args):
-    if not args.baseline_crux:
-        raise GateError("--timed needs --baseline-crux")
+    if not args.baseline_agni:
+        raise GateError("--timed needs --baseline-agni")
     work = Path(args.work).resolve()
     out = work / "timed.json"
-    argv = ["--crux", str(args.crux), "--baseline-crux", str(args.baseline_crux), "--tools", "crux",
+    argv = ["--agni", str(args.agni), "--baseline-agni", str(args.baseline_agni), "--tools", "agni",
             "--work", str(work / "timed"), "--out", str(out), "--label", "perf-gate", "--sizes", SIZE,
             "--seed", str(SEED), "--opts", "O0", "--scenarios", args.scenarios, "--samples", str(args.samples),
             "--timeout", "600"]
@@ -366,10 +349,10 @@ def timed_gate(args):
         argv += ["--lease", str(args.lease)]
     if args.lease_owner:
         argv += ["--lease-owner", args.lease_owner]
-    for item in args.crux_env:
-        argv += ["--crux-env", item]
-    argv += [f"--crux-arg={item}" for item in serial_args(args.crux)]
-    argv += [f"--baseline-crux-arg={item}" for item in serial_args(args.baseline_crux)]
+    for item in args.agni_env:
+        argv += ["--agni-env", item]
+    argv += [f"--agni-arg={item}" for item in serial_args(args.agni)]
+    argv += [f"--baseline-agni-arg={item}" for item in serial_args(args.baseline_agni)]
     if out.exists():
         out.unlink()
     code = benchmark_builds.main(argv)
@@ -390,27 +373,27 @@ def timed_gate(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--crux", type=Path, required=True, help="crux executable (cruxc beside it)")
+    parser.add_argument("--agni", type=Path, required=True, help="agni executable")
     parser.add_argument("--work", type=Path, help="scratch directory (default: a temporary one, removed)")
     parser.add_argument("--expected", type=Path, default=DEFAULT_EXPECTED)
     parser.add_argument("--record", action="store_true", help="re-record this platform's counters")
     parser.add_argument("--reason", help="why the counters changed (required with --record)")
     parser.add_argument("--timed", action="store_true", help="paired A/B CPU-time ratio check instead")
-    parser.add_argument("--baseline-crux", type=Path, help="--timed: baseline crux (cruxc beside it)")
+    parser.add_argument("--baseline-agni", type=Path, help="--timed: baseline agni")
     parser.add_argument("--lease", type=Path, help="--timed: shared host lease file (optional, D194)")
     parser.add_argument("--lease-owner", help="--timed: lease owner (default: benchmark_builds')")
     parser.add_argument("--max-ratio", type=float, default=MAX_RATIO)
     parser.add_argument("--cpu-floor-ms", type=float, default=benchmark_builds.CPU_FLOOR_MS)
     parser.add_argument("--samples", type=int, default=SAMPLES)
     parser.add_argument("--scenarios", default=TIMED_SCENARIOS)
-    parser.add_argument("--crux-env", action="append", default=[], metavar="NAME=VALUE",
+    parser.add_argument("--agni-env", action="append", default=[], metavar="NAME=VALUE",
                         help="--timed: environment for the candidate's builds only (test hook)")
     args = parser.parse_args(argv)
     if args.record and (args.timed or not (args.reason or "").strip()):
         parser.error("--record needs a non-empty --reason and is not combined with --timed")
     scratch = None
     if args.work is None:
-        scratch = args.work = Path(tempfile.mkdtemp(prefix="crux-perf-gate-"))
+        scratch = args.work = Path(tempfile.mkdtemp(prefix="agni-perf-gate-"))
     try:
         try:
             return timed_gate(args) if args.timed else counter_gate(args)

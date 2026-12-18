@@ -16,8 +16,8 @@
   "linux-x86_64": {
    "counter_schema": "0.2",
    "project": {
-    "format_version": 3,
-    "crux_digest": "b4a6ab545ce8a7ba598364bd1230e284d3a2c6e06b1affdc1525a595d448ee5e"
+    "format_version": 4,
+    "crux_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
    },
    "counters": {
     "cold": {
@@ -228,8 +228,8 @@
   "windows-amd64": {
    "counter_schema": "0.2",
    "project": {
-    "format_version": 3,
-    "crux_digest": "b4a6ab545ce8a7ba598364bd1230e284d3a2c6e06b1affdc1525a595d448ee5e"
+    "format_version": 4,
+    "crux_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
    },
    "counters": {
     "cold": {

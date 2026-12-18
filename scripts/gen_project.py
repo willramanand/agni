@@ -1,23 +1,23 @@
-"""Seeded, deterministic generator of a large Crux project plus reference twins (fast-builds P1
+"""Seeded, deterministic generator of a large Agni project plus reference twins (fast-builds P1
 steps 1-2): C, C++, Rust, Go and C3.
 
 All trees come from one internal program model, so they share semantics and exit code; a Python
-reference evaluator runs the same model, proves every operation stays in range (Crux and Rust debug
+reference evaluator runs the same model, proves every operation stays in range (Agni and Rust debug
 trap on overflow and bounds, C does not) and records the expected exit code in `project.json`.
 
-Twin layout (each mirrors the Crux package / module structure; build commands live in
+Twin layout (each mirrors the Agni package / module structure; build commands live in
 scripts/benchmark_builds.py, which also matches debug info (none) and opt level per twin):
-  crux/<pkg>/src/unit{k}.cx     crux packages with path dependencies
+  agni/<pkg>/src/unit{k}.agni     agni packages with path dependencies
   c/pkg{p}/unit{k}.{h,c}        C11, plus c/sources.rsp
   cpp/pkg{p}/unit{k}.{hpp,cpp}  C++20: namespace per module, std::array, std::span, enum class
   rust/<pkg>/src/unit{k}.rs     cargo workspace, one crate per package, `mod` per module
-  go/pkg{p}/unit{k}/unit{k}.go  one Go module, one package per Crux module
-  c3/pkg{p}/unit{k}.c3          one C3 project (c3/project.json), module per Crux module
+  go/pkg{p}/unit{k}/unit{k}.go  one Go module, one package per Agni module
+  c3/pkg{p}/unit{k}.c3          one C3 project (c3/project.json), module per Agni module
 
 Shape (docs/history.md#fast-builds "Budgets"): ~500 formatted lines per module; 10k = 20
 modules / 1 package, 100k = 200 / 4, 1M = 2000 / 16; import DAG depth 8-12 with every module
 imported (the loader is import-driven), preferential fan-in plus one level-0 hub imported by ~5%
-of modules. Generated text is `crux fmt` stable; a line is one newline-terminated line of
+of modules. Generated text is `agni fmt` stable; a line is one newline-terminated line of
 formatted output.
 
 Execution: each module's `pub fn run{k}` calls every fn of its module once, then `run` of the
@@ -31,22 +31,22 @@ output directory rewrites only the files whose bytes change (mtimes of the rest 
 (`expected_total`); layout only permutes struct fields. Every op applies to every twin.
   body    `+ 1` in a private fn body of a mid-DAG module          (one source file per twin)
   public  extra parameter on a pub fn of a module imported by ~5% of modules (+ all call sites)
-  layout  field order of a mid-DAG module's pub struct            (.cx, .h, .hpp, .rs, .go, .c3;
+  layout  field order of a mid-DAG module's pub struct            (.agni, .h, .hpp, .rs, .go, .c3;
           C++ designated initializers follow declaration order, so its .cpp construction sites too)
   leaf    `+ 1` in a pub fn body of the most-imported leaf        (one source file per twin)
 `--salt N` (default 1, body / leaf / public) makes the edit's constant N (`+ N`; public: call-site
 arguments + N - 1), so repeated benchmark samples never hit a content-keyed cache. Salt 1 = the
 plain op's bytes.
 
-Step 1b removed cruxc's program-size caps (128 modules, 16 MiB of module source), so 100k / 1M
-build as Crux too.
+Step 1b removed the compiler's program-size caps (128 modules, 16 MiB of module source), so 100k / 1M
+build as Agni too.
 
-`--generics` (R4c c8, G9) adds to each Crux module a generic `Cell{k}<T>` with `pack{k}` / `pick{k}`
+`--generics` (R4c c8, G9) adds to each Agni module a generic `Cell{k}<T>` with `pack{k}` / `pick{k}`
 used at u64 and u32 (own module + each owned child: cross-module instances); `--generics mono` emits the
 same code hand-monomorphized (`Cell{k}U64`, `pack{k}U32`, ..). Both are identities on the result, so
-the twins and `expected_total` are unchanged; compare the two Crux trees for compile time + code size.
+the twins and `expected_total` are unchanged; compare the two Agni trees for compile time + code size.
 
-`--shape vortex` (history.md#fast-builds-p2 a1): the generic-heavy Vortex project (Crux + C++ twins, ~400k
+`--shape vortex` (history.md#fast-builds-p2 a1): the generic-heavy Vortex project (Agni + C++ twins, ~400k
 main lines + ~350k `test` lines, 1500 modules / 12 packages) from scripts/gen_vortex.py; `--size` is
 ignored (size label "vortex"), `--edit` also takes `test` and `instance`. Classic bytes are unchanged.
 
@@ -63,7 +63,8 @@ import sys
 # re-pin the digests in tests/test_gen_project.py (benchmark results are only comparable across
 # runs of the same format version). 2 = twins added; crux/ and c/ bytes identical to version 1.
 # 3 = L1: crux/ slices with `xs[a..b]` (the `.slice(a, b)` method is gone, D-C205); c/ unchanged.
-FORMAT_VERSION = 3
+# 4 = Agni paths and metadata. Source text and all other twins are unchanged.
+FORMAT_VERSION = 4
 SIZES = {"10k": (10_000, 20, 1), "100k": (100_000, 200, 4), "1M": (1_000_000, 2000, 16)}
 EDITS = ("none", "body", "public", "layout", "leaf")
 MOD = 1000003          # every running total is reduced below this
@@ -105,14 +106,14 @@ class Rng:
 
 
 def check(value):
-    """Reference-evaluator guard: Crux traps outside u64, so the model must never get there."""
+    """Reference-evaluator guard: Agni traps outside u64, so the model must never get there."""
     if not 0 <= value <= U64:
         raise OverflowError(f"generated program leaves u64: {value}")
     return value
 
 
 # ---------------------------------------------------------------------------------------------
-# Program model. Statements emit Crux and C text at an indent and execute in the evaluator.
+# Program model. Statements emit Agni and C text at an indent and execute in the evaluator.
 
 
 class Ctx:
@@ -123,9 +124,9 @@ class Ctx:
 
 
 class Stmt:
-    """One statement in every twin: crux / c / cpp / rust / go / c3 return lines, run executes."""
+    """One statement in every twin: agni / c / cpp / rust / go / c3 return lines, run executes."""
 
-    def crux(self, fn):
+    def agni(self, fn):
         raise NotImplementedError
 
     def c(self, fn):
@@ -154,7 +155,7 @@ class Seed(Stmt):
         self.modulus = modulus
         self.offset = 0
 
-    def crux(self, fn):
+    def agni(self, fn):
         extra = f" + {self.offset}" if self.offset else ""
         return [f"var total: u64 = value % {self.modulus} + record.alpha + (record.gamma as u64){extra};"]
 
@@ -187,7 +188,7 @@ class Seed(Stmt):
 class Bias(Stmt):
     """The `public` edit's new parameter, folded into the total."""
 
-    def crux(self, fn):
+    def agni(self, fn):
         return ["total = (total + adjustment % 7) % 1000003;"]
 
     def c(self, fn):
@@ -211,7 +212,7 @@ class Cells(Stmt):
     def __init__(self, slot, seed, factor, start, stop):
         self.slot, self.seed, self.factor, self.start, self.stop = slot, seed, factor, start, stop
 
-    def crux(self, fn):
+    def agni(self, fn):
         name = f"cells{self.slot}"
         return [
             f"var {name}: u64[{CELLS}] = [total % {self.seed}; {CELLS}];",
@@ -305,7 +306,7 @@ class Flag(Stmt):
         self.slot, self.modulus, self.residue = slot, modulus, residue
         self.limit, self.bonus, self.factor = limit, bonus, factor
 
-    def crux(self, fn):
+    def agni(self, fn):
         name = f"flag{self.slot}"
         return [
             f"let {name}: bool = total % {self.modulus} == {self.residue};",
@@ -374,7 +375,7 @@ class Choose(Stmt):
     def __init__(self, slot, idle, modulus):
         self.slot, self.idle, self.modulus = slot, idle, modulus
 
-    def crux(self, fn):
+    def agni(self, fn):
         k = fn.module.index
         return [
             f"let mode{self.slot} = classify{k}(total);",
@@ -445,7 +446,7 @@ class Spin(Stmt):
     def __init__(self, slot, rounds, factor):
         self.slot, self.rounds, self.factor = slot, rounds, factor
 
-    def crux(self, fn):
+    def agni(self, fn):
         name = f"round{self.slot}"
         return [
             f"var {name}: u64 = 0;",
@@ -511,7 +512,7 @@ class Local(Stmt):
     def __init__(self, callee, modulus):
         self.callee, self.modulus = callee, modulus
 
-    def crux(self, fn):
+    def agni(self, fn):
         return [f"total = (total + {self.callee.name}(total % {self.modulus}, record)) % 1000003;"]
 
     def c(self, fn):
@@ -543,7 +544,7 @@ class Cross(Stmt):
         extra = f", {self.adjustment + self.callee.bias_extra}{suffix}" if self.callee.biased else ""
         return f"{mod}{suffix}, peer{self.slot}{extra}"
 
-    def crux(self, fn):
+    def agni(self, fn):
         target = self.callee.module
         alias = target.name
         return [
@@ -648,11 +649,11 @@ class Fn:
         extra = ", adjustment: u64" if self.biased else ""
         return f"value: u64, record: Record{k}{extra}"
 
-    def crux(self):
+    def agni(self):
         head = f"{'pub ' if self.public else ''}fn {self.name}({self.params(False)}): u64 {{"
         lines = [head]
         for stmt in self.body:
-            lines += ["    " + line for line in stmt.crux(self)]
+            lines += ["    " + line for line in stmt.agni(self)]
         return lines + ["    return total % 1000003;", "}"]
 
     def c_prototype(self):
@@ -845,7 +846,7 @@ def build_model(seed, lines, modules, packages):
         module.classify_factor = rng.between(3, 97)
         cross_targets = list(module.imports)  # each import's process_0 is called at least once
         slot = 0
-        used = len(crux_module(module).splitlines())
+        used = len(agni_module(module).splitlines())
         while used < per_module or len(module.fns) < 2:  # >= 1 pub + 1 private fn for every edit op
             public = len(module.fns) % 3 == 0
             fn = Fn(module, len(module.fns), public)
@@ -878,7 +879,7 @@ def build_model(seed, lines, modules, packages):
                     fn.body.append(Cross(slot, callee, rng.between(2, 3), rng.below(2), rng.between(11, 97),
                                          rng.between(1, 99), rng.between(1, 99), rng.between(1, 99)))
             module.fns.append(fn)
-            used += 1 + len(fn.crux()) + 2  # blank line, body, its two lines in run{k}
+            used += 1 + len(fn.agni()) + 2  # blank line, body, its two lines in run{k}
         while cross_targets:  # small modules: flush remaining required calls into process_0
             target = cross_targets.pop(0)
             slot += 1
@@ -895,7 +896,7 @@ def build_model(seed, lines, modules, packages):
 GENERICS = ("generic", "mono")
 
 
-def crux_cells(k, generics):
+def agni_cells(k, generics):
     """R4c c8 G9 (`--generics`): one generic cell + two generic fns per module (`generic`), or the
     hand-monomorphized u64 / u32 twin of the same code (`mono`). Identity on the result."""
     if generics == "generic":
@@ -916,7 +917,7 @@ def crux_cells(k, generics):
     return out
 
 
-def crux_cell_uses(prefix, k, generics):
+def agni_cell_uses(prefix, k, generics):
     """Calls into module k's cells (own module: prefix ""; a child: "unitK::")."""
     u64, u32 = ("", "") if generics == "generic" else ("U64", "U32")
     return [f"    total = {prefix}pick{k}{u64}({prefix}pack{k}{u64}(total, 2), total);",
@@ -924,13 +925,13 @@ def crux_cell_uses(prefix, k, generics):
             f"    total = total - total % 1000 + low{k} as u64;"]
 
 
-def crux_module(module, generics=None):
+def agni_module(module, generics=None):
     k = module.index
     out = [f"module {module.name};", ""]
     if module.imports:
         out += [f"import {m.import_path(module)};" for m in module.imports] + [""]
     if generics:
-        out += crux_cells(k, generics)
+        out += agni_cells(k, generics)
     out += [f"pub struct Record{k} impl Copy {{"]
     out += [f"    pub {field}: {FIELD_TYPES[field][0]};" for field in module.fields]
     out += ["}", "", f"pub enum Mode{k} impl Copy {{", "    idle,", "    scaled { pub factor: u64 },", "}", ""]
@@ -950,7 +951,7 @@ def crux_module(module, generics=None):
             "    return sum;",
             "}"]
     for fn in module.fns:
-        out += [""] + fn.crux()
+        out += [""] + fn.agni()
     out += ["", f"pub fn run{k}(value: u64): u64 {{", "    var total: u64 = value;"]
     for fn in module.fns:
         record = run_record(fn)
@@ -960,9 +961,9 @@ def crux_module(module, generics=None):
                 f"    total = (total + {fn.name}(total, input{fn.slot}{extra})) % 1000003;"]
     out += [f"    total = (total + {c.name}::run{c.index}(total)) % 1000003;" for c in module.children]
     if generics:
-        out += crux_cell_uses("", k, generics)
+        out += agni_cell_uses("", k, generics)
         for c in module.children:
-            out += crux_cell_uses(f"{c.name}::", c.index, generics)
+            out += agni_cell_uses(f"{c.name}::", c.index, generics)
     out += ["    return total;", "}"]
     return "\n".join(out) + "\n"
 
@@ -1028,7 +1029,7 @@ def roots(model):
     return [m for m in model["modules"] if not m.importers]
 
 
-def crux_main(model):
+def agni_main(model):
     top, start = roots(model), model["main"]
     app = model["packages"][-1]
     out = ["module main;", ""] + [f"import {m.import_path(app.modules[0])};" for m in top] + [""]
@@ -1119,8 +1120,8 @@ def cpp_main(model):
     return "\n".join(out) + "\n"
 
 
-# Rust twin: a cargo workspace, one crate per Crux package (the app crate is the binary), one
-# `mod` file per Crux module; crate-wide `allow(warnings)` (generated names are not snake_case).
+# Rust twin: a cargo workspace, one crate per Agni package (the app crate is the binary), one
+# `mod` file per Agni module; crate-wide `allow(warnings)` (generated names are not snake_case).
 
 
 def rust_path(owner_package, module):
@@ -1193,7 +1194,7 @@ def rust_crate_root(package, model):
     return "\n".join(out) + "\n"
 
 
-# Go twin: one module (`gen`), one package per Crux module (Go's unit of incremental build).
+# Go twin: one module (`gen`), one package per Agni module (Go's unit of incremental build).
 
 GO_MODULE = "gen"
 
@@ -1246,7 +1247,7 @@ def go_main(model):
     return "\n".join(out) + "\n"
 
 
-# C3 twin: one project, one C3 module per Crux module (C3 has no package / incremental unit).
+# C3 twin: one project, one C3 module per Agni module (C3 has no package / incremental unit).
 
 
 def c3_module(module):
@@ -1311,7 +1312,7 @@ def evaluate(model):
 
 
 def manifest(package):
-    entry = "src/main.cx" if package.app else "src/lib.cx"
+    entry = "src/main.agni" if package.app else "src/lib.agni"
     name = "app" if package.app else package.alias
     out = ["[package]", f'name = "{name}"', 'version = "0.1.0"', f'entry = "{entry}"']
     if package.dependencies:
@@ -1329,20 +1330,20 @@ def emit(model, generics=None):
     files = {}
     rsp = []
     for package in model["packages"]:
-        root = f"crux/{package_dir(package)}"
-        files[f"{root}/crux.toml"] = manifest(package)
-        files[f"{root}/.gitignore"] = "/.crux/\n"
+        root = f"agni/{package_dir(package)}"
+        files[f"{root}/agni.toml"] = manifest(package)
+        files[f"{root}/.gitignore"] = "/.agni/\n"
         if package.app:
-            files[f"{root}/src/main.cx"] = crux_main(model)
+            files[f"{root}/src/main.agni"] = agni_main(model)
         else:
-            files[f"{root}/src/lib.cx"] = (f"module lib;\n\npub fn package_index(): u64 {{\n"
+            files[f"{root}/src/lib.agni"] = (f"module lib;\n\npub fn package_index(): u64 {{\n"
                                            f"    return {package.index};\n}}\n")
         croot = f"c/{package.alias}"
         rust_root = f"rust/{package_dir(package)}"
         files[f"{rust_root}/Cargo.toml"] = rust_manifest(package)
         files[f"{rust_root}/src/{'main' if package.app else 'lib'}.rs"] = rust_crate_root(package, model)
         for module in package.modules:
-            files[f"{root}/src/{module.name}.cx"] = crux_module(module, generics)
+            files[f"{root}/src/{module.name}.agni"] = agni_module(module, generics)
             files[f"{croot}/{module.name}.h"] = c_header(module)
             files[f"{croot}/{module.name}.c"] = c_module(module)
             rsp.append(f"{package.alias}/{module.name}.c")
@@ -1367,7 +1368,7 @@ def emit(model, generics=None):
 
 # Where each twin lives (project.json "twins"); build commands: scripts/benchmark_builds.py.
 TWINS = {
-    "crux": {"directory": "crux", "manifest": "crux/app/crux.toml"},
+    "agni": {"directory": "agni", "manifest": "agni/app/agni.toml"},
     "c": {"directory": "c", "response_file": "sources.rsp", "std": "c11"},
     "cpp": {"directory": "cpp", "response_file": "sources.rsp", "std": "c++20"},
     "rust": {"directory": "rust", "manifest": "rust/Cargo.toml", "binary": "app", "edition": "2021"},
@@ -1435,9 +1436,9 @@ def generate(seed, size, lines=None, modules=None, packages=None, edit="none", s
         raise ValueError(f"--generics must be one of {', '.join(GENERICS)}")
     files = emit(model, generics)
     exit_code, final_total, calls, reached = evaluate(model)
-    crux_files = [data for path, data in files.items() if path.endswith(".cx")]
-    crux_bytes = sum(len(data) for data in crux_files)
-    crux_lines = sum(data.count(b"\n") for data in crux_files)
+    agni_files = [data for path, data in files.items() if path.endswith(".agni")]
+    agni_bytes = sum(len(data) for data in agni_files)
+    agni_lines = sum(data.count(b"\n") for data in agni_files)
     importers = sorted(len(m.importers) for m in model["modules"])
     info = {
         "format_version": FORMAT_VERSION,
@@ -1451,8 +1452,8 @@ def generate(seed, size, lines=None, modules=None, packages=None, edit="none", s
                   "imports": sum(len(m.imports) for m in model["modules"]),
                   "max_fan_in": importers[-1], "median_fan_in": importers[len(importers) // 2],
                   "functions": sum(len(m.fns) for m in model["modules"])},
-        "crux": {"manifest": "crux/app/crux.toml", "files": len(crux_files), "lines": crux_lines,
-                 "bytes": crux_bytes, "bytes_per_line": round(crux_bytes / crux_lines, 2)},
+        "agni": {"manifest": "agni/app/agni.toml", "files": len(agni_files), "lines": agni_lines,
+                 "bytes": agni_bytes, "bytes_per_line": round(agni_bytes / agni_lines, 2)},
         "c": {"directory": "c", "response_file": "sources.rsp"},
         "twins": TWINS,
         "expected_exit": exit_code,
@@ -1523,7 +1524,7 @@ def main(argv=None):
     parser.add_argument("--salt", type=positive, default=1,
                         help="edit constant for body / leaf / public (1 = the plain op; see above)")
     parser.add_argument("--generics", nargs="?", const="generic", choices=GENERICS,
-                        help="add generic cells to the Crux tree (G9); 'mono' = the hand-monomorphized twin")
+                        help="add generic cells to the Agni tree (G9); 'mono' = the hand-monomorphized twin")
     args = parser.parse_args(argv)
     sys.setrecursionlimit(10_000)
     try:
@@ -1543,7 +1544,7 @@ def main(argv=None):
         parser.error(str(error))
     existed = (Path(args.out) / "project.json").exists()
     changed = write(args.out, files)
-    keys = ("expected_exit", "expected_total", "dynamic_calls", "functions_reached", "crux", "shape", "edit_target")
+    keys = ("expected_exit", "expected_total", "dynamic_calls", "functions_reached", "agni", "shape", "edit_target")
     # Rewrites of an existing project list every changed path; a fresh tree reports its file count.
     summary = {"digest": tree_digest(files), "changed": changed if existed else len(changed)}
     print(json.dumps(summary | {key: info[key] for key in keys}, indent=1))

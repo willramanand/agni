@@ -1,9 +1,9 @@
 """scripts/perf_gate.py (fast-builds P1 step 3): verdict units, then end to end on the 10k project:
 counter gate passes clean and fails on a counter-drift fixture; timed gate fails on a deliberately
-slowed candidate (CRUX_INTERNAL_SLOW_LLVM_IR_MS busy-wait in llvm_ir) and passes on equal binaries
+slowed candidate (AGNI_INTERNAL_SLOW_LLVM_IR_MS busy-wait in llvm_ir) and passes on equal binaries
 while a seeded 10% slowdown fails (opt-in: CRUX_TIMED_TESTS=1, ~5 min, no host lease since D194 unless
 CRUX_HOST_LEASE names one, as the phase-end Linux part does (D198); ctest -L perf-timed).
-Usage: test_perf_gate.py CRUX WORK [unittest args]"""
+Usage: test_perf_gate.py AGNI WORK [unittest args]"""
 import copy
 import json
 import os
@@ -14,14 +14,12 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["AGNI_STD_CACHE"] = "off"
-if "AGNI_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
-    os.environ["AGNI_DAEMON"] = "off"
+os.environ.setdefault("AGNI_STD_CACHE", "off")
+os.environ.setdefault("AGNI_DAEMON", "off")
 sys.path.insert(0, str(ROOT / "scripts"))
 import perf_gate  # noqa: E402
 
-CRUX = WORK = None
+AGNI = WORK = None
 COUNTERS = {"functions_lowered": 10, "ir_instructions": 100, "cgus_built": 1, "cgus_reused": 0,
             "processes_spawned": 3, "bytes_hashed": 1000, "borrow_work": 500, "instances": 0,
             "modules_checked": 2, "object_bytes_reused": 0, "object_digest_hits": 0,
@@ -48,7 +46,7 @@ def gate(*args):
 
 def ab_document(ratio=1.0, status="ok", contended=False, cpu=True, base_cpu=100.0, cpu_pairs=15):
     results = [{"tool": t, "scenario": "one-body", "status": status, "contended": contended, "errors": []}
-               for t in ("crux", "crux-baseline")]
+               for t in ("agni", "agni-baseline")]
     ab = [{"scenario": "one-body", "pairs": 15, "cpu_pairs": cpu_pairs,
            "cpu_ratio_median": ratio if cpu else None, "ratio_median": ratio,
            "a_median_ms": 100, "b_median_ms": 100, "a_cpu_median_ms": round(ratio * base_cpu, 3),
@@ -136,7 +134,7 @@ class Verdict(unittest.TestCase):
             original, perf_gate.subprocess.run = perf_gate.subprocess.run, write_bad
             try:
                 with self.assertRaises(perf_gate.GateError):
-                    perf_gate.build("crux", work, timings)
+                    perf_gate.build("agni", work, timings)
             finally:
                 perf_gate.subprocess.run = original
         # Committed expected.json passes strict schema validation cleanly.
@@ -147,7 +145,7 @@ class Verdict(unittest.TestCase):
 
     def test_record_needs_reason(self):
         for extra in ([], ["--reason", "  "], ["--reason", "x", "--timed"]):
-            code, output = gate("--crux", "missing", "--record", *extra)
+            code, output = gate("--agni", "missing", "--record", *extra)
             self.assertEqual(code, 2, output)
             self.assertIn("--record needs a non-empty --reason", output)
 
@@ -161,17 +159,17 @@ class Verdict(unittest.TestCase):
         original, perf_gate.subprocess.run = perf_gate.subprocess.run, silent
         try:
             with self.assertRaises(OSError):
-                perf_gate.build("crux", work, timings)
+                perf_gate.build("agni", work, timings)
         finally:
             perf_gate.subprocess.run = original
 
     def test_timed_needs_baseline_not_lease(self):
-        code, output = gate("--crux", "missing", "--timed", "--lease", "lease.json")
+        code, output = gate("--agni", "missing", "--timed", "--lease", "lease.json")
         self.assertEqual(code, 2, output)
-        self.assertIn("--timed needs --baseline-crux", output)
+        self.assertIn("--timed needs --baseline-agni", output)
         # D194: no lease needed; the run gets past the argument checks to probing the (missing) binaries.
         missing = Path(WORK).resolve() / "no-such-dir"
-        code, output = gate("--crux", missing / "crux", "--timed", "--baseline-crux", missing / "base",
+        code, output = gate("--agni", missing / "agni", "--timed", "--baseline-agni", missing / "base",
                             "--work", Path(WORK) / "nolease")
         self.assertEqual(code, 2, output)
         self.assertIn("capabilities", output)
@@ -185,12 +183,12 @@ class EndToEnd(unittest.TestCase):
         shutil.rmtree(cls.work, ignore_errors=True)
         cls.work.mkdir(parents=True)
         cls.expected = cls.work / "expected.json"
-        code, output = gate("--crux", CRUX, "--work", cls.work / "gate", "--expected", cls.expected, "--record",
+        code, output = gate("--agni", AGNI, "--work", cls.work / "gate", "--expected", cls.expected, "--record",
                             "--reason", "test fixture")
         assert code == 0, output
 
     def test_counter_gate_passes_clean(self):
-        code, output = gate("--crux", CRUX, "--work", self.work / "gate", "--expected", self.expected)
+        code, output = gate("--agni", AGNI, "--work", self.work / "gate", "--expected", self.expected)
         self.assertEqual(code, 0, output)
         self.assertIn("counters match", output)
         data = json.loads(self.expected.read_text())
@@ -235,7 +233,7 @@ class EndToEnd(unittest.TestCase):
             drift(fixture["platforms"][perf_gate.platform_key()])
             path = self.work / f"drift-{name}.json"
             path.write_text(json.dumps(fixture))
-            code, output = gate("--crux", CRUX, "--work", self.work / "gate", "--expected", path)
+            code, output = gate("--agni", AGNI, "--work", self.work / "gate", "--expected", path)
             self.assertEqual(code, 1, f"{name}: {output}")
             self.assertIn("FAIL perf gate", output)
             if name == "counter":
@@ -244,7 +242,7 @@ class EndToEnd(unittest.TestCase):
         other["platforms"] = {"other-os": entry}
         path = self.work / "drift-platform.json"
         path.write_text(json.dumps(other))
-        code, output = gate("--crux", CRUX, "--work", self.work / "gate", "--expected", path)
+        code, output = gate("--agni", AGNI, "--work", self.work / "gate", "--expected", path)
         self.assertEqual(code, 1, output)
         self.assertIn("no expected counters", output)
 
@@ -277,7 +275,7 @@ class EndToEnd(unittest.TestCase):
         directory = self.work / "corrupt-directory.json"
         directory.mkdir(exist_ok=True)
         for path in [*paths, directory]:
-            code, output = gate("--crux", CRUX, "--work", self.work / "gate", "--expected", path)
+            code, output = gate("--agni", AGNI, "--work", self.work / "gate", "--expected", path)
             self.assertEqual(code, 2, f"{path.name}: {output}")
             self.assertIn("perf gate error", output)
             self.assertNotIn("Traceback", output)
@@ -287,15 +285,15 @@ class EndToEnd(unittest.TestCase):
         # fresh cache. A valid value spins at least that long; a malformed or out-of-range one
         # (above 600000, or 7+ digits) must not spin at all - those would take minutes, so the
         # 120 s timeout (x FACTOR; a 600001 ms spin still outlasts 3 x 120 s) fails them.
-        cruxc = Path(CRUX).resolve().with_name("cruxc" + perf_gate.EXE)
+        agni = Path(AGNI).resolve()
         source = self.work / "hook" / "main.agni"
         source.parent.mkdir(exist_ok=True)
         source.write_text("module main; fn main():i32{return 0;}\n")
 
         def llvm_ir_ms(value):
             case = self.work / "hook" / f"case-{len(list(source.parent.iterdir()))}"
-            env = dict(os.environ, CRUX_INTERNAL_SLOW_LLVM_IR_MS=value)
-            run = subprocess.run([str(cruxc), "build", str(source), "-o", str(case / ("app" + perf_gate.EXE)),
+            env = dict(os.environ, AGNI_INTERNAL_SLOW_LLVM_IR_MS=value)
+            run = subprocess.run([str(agni), "build", str(source), "-o", str(case / ("app" + perf_gate.EXE)),
                                   "--timings", str(case / "t.json"), "--cache-root", str(case / "cache")],
                                  env=env, capture_output=True, text=True, timeout=120 * FACTOR)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -306,14 +304,16 @@ class EndToEnd(unittest.TestCase):
             self.assertLess(llvm_ir_ms(value), 1500, repr(value))
 
     def baseline(self):
-        """A copy of the same crux + cruxc: the A/B baseline."""
+        """Stage the same tool with the installed stdlib layout, outside its build tree."""
         base = self.work / "baseline"
-        if not base.is_dir():
-            base.mkdir()
-            crux = Path(CRUX).resolve()
-            for exe in (crux, crux.with_name("cruxc" + perf_gate.EXE)):
-                shutil.copy2(exe, base / exe.name)
-        return base / Path(CRUX).name
+        agni = Path(AGNI).resolve()
+        tool = base / "bin" / agni.name
+        if not base.exists():
+            tool.parent.mkdir(parents=True)
+            shutil.copy2(agni, tool)
+            shutil.copytree(ROOT / "stdlib", base / "share" / "agni" / "stdlib")
+        self.assertEqual(perf_gate.benchmark_builds.sha256(agni), perf_gate.benchmark_builds.sha256(tool))
+        return tool
 
     def timed(self, *extra, samples=1, scenarios="one-body"):
         # No host lease by default (D194: exact CPU time, paired + interleaved). CRUX_HOST_LEASE opts in: the
@@ -321,19 +321,19 @@ class EndToEnd(unittest.TestCase):
         lease = os.environ.get("CRUX_HOST_LEASE")
         if lease:
             extra = ("--lease", lease, "--lease-owner", "ctest", *extra)
-        return gate("--crux", CRUX, "--timed", "--baseline-crux", self.baseline(), "--work", self.work / "timed",
+        return gate("--agni", AGNI, "--timed", "--baseline-agni", self.baseline(), "--work", self.work / "timed",
                     "--scenarios", scenarios, "--samples", samples, *extra)
 
     def test_timed_gate_fails_on_slowed_build(self):
         # 3 s of CPU spin in the candidate's llvm_ir: far above 1.05 x a 10k one-body build, so host
         # load cannot hide it. Both sides build serially (D38): worker threads' contention CPU would hide the spin.
-        code, output = self.timed("--crux-env", "CRUX_INTERNAL_SLOW_LLVM_IR_MS=3000")
+        code, output = self.timed("--agni-env", "AGNI_INTERNAL_SLOW_LLVM_IR_MS=3000")
         self.assertEqual(code, 1, output)
         self.assertIn("one-body: CPU-time ratio", output)
         self.assertIn("FAIL timed perf gate", output)
         tools = json.loads((self.work / "timed" / "timed.json").read_text())["tools"]
-        self.assertEqual(tools["crux"].get("extra_args"), ["-j", "1"])
-        self.assertEqual(tools["crux-baseline"].get("extra_args"), ["-j", "1"])
+        self.assertEqual(tools["agni"].get("extra_args"), ["-j", "1"])
+        self.assertEqual(tools["agni-baseline"].get("extra_args"), ["-j", "1"])
 
     @unittest.skipUnless(os.environ.get("CRUX_TIMED_TESTS") == "1",
                          "CRUX_TIMED_TESTS=1 not set (host-load sensitive; phase ends, ctest -L perf-timed)")
@@ -347,11 +347,11 @@ class EndToEnd(unittest.TestCase):
         document = json.loads((self.work / "timed" / "timed.json").read_text())
         base_cpu = next(r["b_cpu_median_ms"] for r in document["ab"] if r["scenario"] == "one-body")
         spin = max(1, round(0.10 * base_cpu))
-        code, output = self.timed("--crux-env", f"CRUX_INTERNAL_SLOW_LLVM_IR_MS={spin}", samples=perf_gate.SAMPLES)
+        code, output = self.timed("--agni-env", f"AGNI_INTERNAL_SLOW_LLVM_IR_MS={spin}", samples=perf_gate.SAMPLES)
         self.assertEqual(code, 1, f"10% slowdown ({spin} ms of {base_cpu} ms) passed:\n{output}")
         self.assertIn("FAIL timed perf gate", output)
 
 
 if __name__ == "__main__":
-    CRUX, WORK = sys.argv[1], sys.argv[2]
+    AGNI, WORK = sys.argv[1], sys.argv[2]
     unittest.main(argv=[sys.argv[0], *sys.argv[3:]], verbosity=2)

@@ -1,10 +1,10 @@
 """Differential fuzz of incremental builds (fast-builds P1c step 16).
 
 Seeded sequences of 1..--max-ops edits on a scripts/gen_project.py project. After every op the
-project is built incrementally with `crux build` (its cache kept across the sequence) and then
-clean (the same tree, `.crux` moved aside, so a fresh cache root and output), and the two must
+project is built incrementally with `agni build` (its cache kept across the sequence) and then
+clean (the same tree, `.agni` moved aside, so a fresh cache root and output), and the two must
 agree exactly:
-  - crux exit status;
+  - agni exit status;
   - the program's exit status and stdout (and the exit = the generator's evaluator, which no op
     below changes except the generator edits themselves);
   - the CGU objects: metadata.json `cgus` (name, key, object digest) in order;
@@ -55,7 +55,7 @@ Exit 0 = every sequence agreed, 1 = a mismatch (details on stderr and in --log),
 a long run on the shared host can be bounded.
 
 Usage:
-  python -I scripts/incremental_fuzz.py --crux PATH/crux[.exe] --work DIR [--seed 1]
+  python -I scripts/incremental_fuzz.py --agni PATH/agni[.exe] --work DIR [--seed 1]
       [--sequences 500] [--first 0] [--max-ops 6] [--size 10k] [--lines N --modules N]
       [--log FILE] [--regressions FILE] [--replay FILE] [--time-limit S] [--stop-file PATH]
       [--generic] [--flags] [--reexport] [--static] [--conform]
@@ -89,7 +89,7 @@ class Rng(gen_project.Rng):
 
 
 class Variants:
-    """Generated crux/ trees per (edit, salt), with the evaluator's exit."""
+    """Generated agni/ trees per (edit, salt), with the evaluator's exit."""
 
     def __init__(self, seed, size, lines, modules):
         self.args = (seed, size, lines, modules, None)
@@ -99,8 +99,8 @@ class Variants:
         key = (edit, salt if edit in ("body", "public", "leaf") else 1)
         if key not in self.cache:
             files, info = gen_project.generate(*self.args, key[0], key[1])
-            crux = {path[len("crux/"):]: data for path, data in files.items() if path.startswith("crux/")}
-            self.cache[key] = (crux, info["expected_exit"])
+            agni = {path[len("agni/"):]: data for path, data in files.items() if path.startswith("agni/")}
+            self.cache[key] = (agni, info["expected_exit"])
         return self.cache[key]
 
 
@@ -209,15 +209,15 @@ class Project:
         self.history = []
         base, _ = variants.get("none", 1)
         self.leaves = sorted(path for path, data in base.items()
-                             if path.endswith(".cx") and "/unit" in path and not module_imports(data))
+                             if path.endswith(".agni") and "/unit" in path and not module_imports(data))
         self.importers = sorted(path for path, data in base.items()
-                                if path.endswith(".cx") and module_imports(data))
-        self.main = next((path for path in sorted(base) if path.endswith("/src/main.cx")), None)
+                                if path.endswith(".agni") and module_imports(data))
+        self.main = next((path for path in sorted(base) if path.endswith("/src/main.agni")), None)
         if generic or flags or reexport or static or conform or annotations:
             if self.main is None:
-                raise SetupError("no main.cx for the generic / flag / re-export / static overlay")
+                raise SetupError("no main.agni for the generic / flag / re-export / static overlay")
             provider = module_imports(base[self.main])[0].split("::")[-1]
-            found = [path for path in base if Path(path).stem == provider and path.endswith(".cx")]
+            found = [path for path in base if Path(path).stem == provider and path.endswith(".agni")]
             if len(found) != 1:
                 raise SetupError(f"generic overlay: {len(found)} files for module {provider}")
             self.provider = (found[0], provider)
@@ -226,7 +226,7 @@ class Project:
             if not imports:
                 raise SetupError(f"re-export / static overlay: provider {self.provider[1]} imports nothing")
             stem = imports[0].split("::")[-1]
-            found = [path for path in base if Path(path).stem == stem and path.endswith(".cx")]
+            found = [path for path in base if Path(path).stem == stem and path.endswith(".agni")]
             if len(found) != 1:
                 raise SetupError(f"re-export / static overlay: {len(found)} files for module {stem}")
             self.origin = (found[0], imports[0])  # (defining file, path as the provider spells it)
@@ -374,7 +374,7 @@ class Project:
             return f"revert ({len(self.write())} files)"
         if op == "touch":
             path = rng.pick(sorted(self.desired()[0]))
-            if not path.endswith(".cx"):
+            if not path.endswith(".agni"):
                 return None
             target = self.root / path
             stat = target.stat()
@@ -453,7 +453,7 @@ class Project:
 
 
 PROFILE = "dev"  # --release (P2 a3: O2 per-module CGUs) -> "release"
-OPT_LEVEL = None  # --opt-level N (P2 a7: O1 fast-dev CGUs + copies, D-P2.35) -> forwarded to crux
+OPT_LEVEL = None  # --opt-level N (P2 a7: O1 fast-dev CGUs + copies, D-P2.35) -> forwarded to agni
 DAEMON_MODE = False  # --daemon (P4A: incremental builds via resident daemon vs --no-daemon clean)
 DAEMON_ID = None
 DAEMON_WARM_HITS = 0
@@ -463,31 +463,29 @@ DAEMON_NON_ROOT_WARM_HITS = 0
 
 def _daemon_env(use_daemon):
     env = dict(os.environ)
-    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["AGNI_STD_CACHE"] = "off"
+    env.setdefault("AGNI_STD_CACHE", "off")
     if DAEMON_ID:
         env["AGNI_DAEMON_ID"] = DAEMON_ID
-    env.pop("CRUX_DAEMON", None)
     if use_daemon is True:
         env["AGNI_DAEMON"] = "1"
         env["AGNI_DAEMON_IDLE_SECS"] = "300"
-        env["CRUX_INTERNAL_BORROW_SMALL"] = ""
+        env["AGNI_INTERNAL_BORROW_SMALL"] = ""
     elif use_daemon is False:
         env["AGNI_DAEMON"] = "off"
     return env
 
 
-def build(crux, app, timings, use_daemon=None):
+def build(agni, app, timings, use_daemon=None):
     timings.unlink(missing_ok=True)
     env = _daemon_env(use_daemon)
     daemon_flag = ["--daemon"] if use_daemon is True else (["--no-daemon"] if use_daemon is False else [])
-    run = subprocess.run([str(crux), "build", "--manifest-path", str(app / "crux.toml"), "--offline",
+    run = subprocess.run([str(agni), "build", "--manifest-path", str(app / "agni.toml"), "--offline",
                           "--timings", str(timings), "--debug=none",  # D506: exe bytes compared
                           *daemon_flag,
                           *(["--release"] if PROFILE == "release" else []),
                           *([f"--opt-level={OPT_LEVEL}"] if OPT_LEVEL is not None else [])],
                          capture_output=True, text=True, timeout=900, env=env)
-    result = {"crux_exit": run.returncode}
+    result = {"agni_exit": run.returncode}
     if run.returncode:
         result["error"] = (run.stdout + run.stderr)[-2000:]
         result["codes"] = sorted(set(re.findall(r"\bE\d{4}\b", run.stdout + run.stderr)))
@@ -496,12 +494,12 @@ def build(crux, app, timings, use_daemon=None):
     result["built"] = counters.get("cgus_built")
     result["reused"] = counters.get("cgus_reused")
     result["modules_checked"] = counters.get("modules_checked")
-    exe = app / ".crux" / "build" / PROFILE / ("app" + EXE)
+    exe = app / ".agni" / "build" / PROFILE / ("app" + EXE)
     program = subprocess.run([str(exe)], capture_output=True, timeout=120)
     result["exit"] = program.returncode
     result["stdout"] = hashlib.sha256(program.stdout).hexdigest()[:16]
     result["exe"] = hashlib.sha256(exe.read_bytes()).hexdigest()
-    slots = [json.loads(path.read_text()) for path in (app / ".crux" / "compiler" / "cache").glob("*/metadata.json")]
+    slots = [json.loads(path.read_text()) for path in (app / ".agni" / "compiler" / "cache").glob("*/metadata.json")]
     slots = [slot for slot in slots if Path(slot["output"]) == exe]
     if len(slots) != 1:
         raise SetupError(f"{len(slots)} cache slots name {exe}")
@@ -514,25 +512,25 @@ def compare(incremental, clean, expected, failing=False):
     callee): both builds must fail with the same diagnostic codes, never an accepted incremental build."""
     problems = []
     if failing:
-        if not incremental.get("crux_exit"):
+        if not incremental.get("agni_exit"):
             problems.append("incremental build accepted a project the clean build rejects")
         if incremental.get("codes") != clean.get("codes"):
             problems.append(f"diagnostics: incremental {incremental.get('codes')} != clean {clean.get('codes')}")
-        if incremental.get("crux_exit") != clean.get("crux_exit"):
-            problems.append(f"crux_exit: incremental {incremental.get('crux_exit')!r} != clean {clean.get('crux_exit')!r}")
+        if incremental.get("agni_exit") != clean.get("agni_exit"):
+            problems.append(f"agni_exit: incremental {incremental.get('agni_exit')!r} != clean {clean.get('agni_exit')!r}")
         if not clean.get("codes"):
             problems.append("clean build failed without a diagnostic code: " + clean.get("error", ""))
         return problems
-    for key in ("crux_exit", "exit", "stdout", "exe"):
+    for key in ("agni_exit", "exit", "stdout", "exe"):
         if incremental.get(key) != clean.get(key):
             problems.append(f"{key}: incremental {incremental.get(key)!r} != clean {clean.get(key)!r}")
     if incremental.get("cgus") != clean.get("cgus"):
         a, b = incremental.get("cgus") or [], clean.get("cgus") or []
         diff = [i for i in range(max(len(a), len(b))) if i >= len(a) or i >= len(b) or a[i] != b[i]]
         problems.append(f"cgus differ at {diff[:5]} ({len(a)} vs {len(b)})")
-    if incremental.get("crux_exit") == 0 and incremental.get("exit") != expected:
+    if incremental.get("agni_exit") == 0 and incremental.get("exit") != expected:
         problems.append(f"program exit {incremental.get('exit')} != evaluator {expected}")
-    if incremental.get("crux_exit"):
+    if incremental.get("agni_exit"):
         problems.append("incremental build failed: " + incremental.get("error", ""))
     return problems
 
@@ -549,7 +547,7 @@ def retried(action, *paths):
             time.sleep(0.1)
 
 
-def run_sequence(args, crux, work, variants, base_dir, number, log):
+def run_sequence(args, agni, work, variants, base_dir, number, log):
     rng = Rng(args.seed * 1_000_003 + number)
     app_root = work / "run"
     if app_root.exists():
@@ -561,7 +559,7 @@ def run_sequence(args, crux, work, variants, base_dir, number, log):
         project.write()  # the overlays on the base copy before the cold build
     app = app_root / "app"
     timings = work / "timings.json"
-    first = build(crux, app, timings, True) if DAEMON_MODE else build(crux, app, timings)
+    first = build(agni, app, timings, True) if DAEMON_MODE else build(agni, app, timings)
     _, expected = project.desired()
     problems = compare(first, first, expected)
     steps = [f"cold built {first.get('built')}"]
@@ -574,18 +572,18 @@ def run_sequence(args, crux, work, variants, base_dir, number, log):
         project.history.append(project.snapshot())
         project.root_salt = 1
         project.write()
-        warm_inc = build(crux, app, timings, True)
+        warm_inc = build(agni, app, timings, True)
         if warm_inc.get("modules_checked") == 1:
             DAEMON_WARM_HITS += 1
             DAEMON_ROOT_WARM_HITS += 1
-        aside = app / ".crux-incremental"
-        retried(os.replace, app / ".crux", aside)
+        aside = app / ".agni-incremental"
+        retried(os.replace, app / ".agni", aside)
         try:
-            warm_clean = build(crux, app, timings, False)
+            warm_clean = build(agni, app, timings, False)
         finally:
-            if (app / ".crux").exists():
-                retried(shutil.rmtree, app / ".crux")
-            retried(os.replace, aside, app / ".crux")
+            if (app / ".agni").exists():
+                retried(shutil.rmtree, app / ".agni")
+            retried(os.replace, aside, app / ".agni")
         _, expected = project.desired()
         problems = compare(warm_inc, warm_clean, expected, project.failing())
         steps.append(f"daemon_root_warm: mods {warm_inc.get('modules_checked')} built {warm_inc.get('built')} reused {warm_inc.get('reused')}")
@@ -593,18 +591,18 @@ def run_sequence(args, crux, work, variants, base_dir, number, log):
         saved_variant = project.variant
         project.variant = ("body", 2)
         project.write()
-        nr_inc = build(crux, app, timings, True)
+        nr_inc = build(agni, app, timings, True)
         if nr_inc.get("modules_checked") == 1:
             DAEMON_WARM_HITS += 1
             DAEMON_NON_ROOT_WARM_HITS += 1
-        aside = app / ".crux-incremental"
-        retried(os.replace, app / ".crux", aside)
+        aside = app / ".agni-incremental"
+        retried(os.replace, app / ".agni", aside)
         try:
-            nr_clean = build(crux, app, timings, False)
+            nr_clean = build(agni, app, timings, False)
         finally:
-            if (app / ".crux").exists():
-                retried(shutil.rmtree, app / ".crux")
-            retried(os.replace, aside, app / ".crux")
+            if (app / ".agni").exists():
+                retried(shutil.rmtree, app / ".agni")
+            retried(os.replace, aside, app / ".agni")
         _, expected = project.desired()
         problems = compare(nr_inc, nr_clean, expected, project.failing())
         steps.append(f"daemon_non_root_warm: mods {nr_inc.get('modules_checked')} built {nr_inc.get('built')} reused {nr_inc.get('reused')}")
@@ -618,21 +616,21 @@ def run_sequence(args, crux, work, variants, base_dir, number, log):
         if what is None:
             continue
         ops_done.append(what)
-        incremental = build(crux, app, timings, True) if DAEMON_MODE else build(crux, app, timings)
+        incremental = build(agni, app, timings, True) if DAEMON_MODE else build(agni, app, timings)
         if DAEMON_MODE and incremental.get("modules_checked") == 1:
             DAEMON_WARM_HITS += 1
             if op == "root_body":
                 DAEMON_ROOT_WARM_HITS += 1
             elif what.startswith(("gen body", "gen leaf", "keep body", "keep leaf", "revert")):
                 DAEMON_NON_ROOT_WARM_HITS += 1
-        aside = app / ".crux-incremental"
-        retried(os.replace, app / ".crux", aside)
+        aside = app / ".agni-incremental"
+        retried(os.replace, app / ".agni", aside)
         try:
-            clean = build(crux, app, timings, False) if DAEMON_MODE else build(crux, app, timings)
+            clean = build(agni, app, timings, False) if DAEMON_MODE else build(agni, app, timings)
         finally:
-            if (app / ".crux").exists():
-                retried(shutil.rmtree, app / ".crux")
-            retried(os.replace, aside, app / ".crux")
+            if (app / ".agni").exists():
+                retried(shutil.rmtree, app / ".agni")
+            retried(os.replace, aside, app / ".agni")
         _, expected = project.desired()
         problems = compare(incremental, clean, expected, project.failing())
         steps.append(f"{what}: built {incremental.get('built')} reused {incremental.get('reused')}")
@@ -648,7 +646,7 @@ def run_sequence(args, crux, work, variants, base_dir, number, log):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--crux", required=True)
+    parser.add_argument("--agni", required=True)
     parser.add_argument("--work", required=True)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--sequences", type=int, default=500)
@@ -696,9 +694,9 @@ def main(argv=None):
     DAEMON_WARM_HITS = 0
     DAEMON_ROOT_WARM_HITS = 0
     DAEMON_NON_ROOT_WARM_HITS = 0
-    crux = Path(args.crux).resolve()
-    if not crux.is_file():
-        print(f"incremental_fuzz: no crux at {crux}", file=sys.stderr)
+    agni = Path(args.agni).resolve()
+    if not agni.is_file():
+        print(f"incremental_fuzz: no agni at {agni}", file=sys.stderr)
         return 2
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -714,13 +712,13 @@ def main(argv=None):
               args.reexport, args.static, args.conform, args.annotations)
              for number in range(args.first, args.first + args.sequences)]
     started = time.monotonic()
-    log.write(f"incremental_fuzz: crux {crux} seed {args.seed} jobs {len(jobs)} max-ops {args.max_ops} "
+    log.write(f"incremental_fuzz: agni {agni} seed {args.seed} jobs {len(jobs)} max-ops {args.max_ops} "
               f"size {args.size} lines {args.lines} modules {args.modules}\n")
     sys.setrecursionlimit(10_000)
     failures = done = ops_total = 0
     shapes = {}
     if DAEMON_MODE:
-        started_d = subprocess.run([str(crux), "daemon", "start", "--idle-timeout=300"],
+        started_d = subprocess.run([str(agni), "daemon", "start", "--idle-timeout=300"],
                                    capture_output=True, text=True, timeout=30, env=_daemon_env(True))
         if started_d.returncode != 0:
             print(f"incremental_fuzz: daemon start failed: {started_d.stdout}{started_d.stderr}", file=sys.stderr)
@@ -749,7 +747,7 @@ def main(argv=None):
                                                   "generic": generic, "flags": flags,
                                                   "reexport": reexport, "static": static,
                                                   "conform": conform, "annotations": annotations})
-            problems, ops_done = run_sequence(sequence_args, crux, work, variants, base_dir, number, log)
+            problems, ops_done = run_sequence(sequence_args, agni, work, variants, base_dir, number, log)
             if recorded is not None and ops_done[:len(recorded)] != recorded:
                 problems.append(f"replay diverged from the recorded ops {recorded}")
             done += 1
@@ -772,7 +770,7 @@ def main(argv=None):
                                   **({"annotations": True} if annotations else {})})
                     path.write_text(json.dumps(saved, indent=1) + "\n")
         if DAEMON_MODE and done > 0 and failures == 0:
-            st = subprocess.run([str(crux), "daemon", "status", "--format", "json"],
+            st = subprocess.run([str(agni), "daemon", "status", "--format", "json"],
                                 capture_output=True, text=True, timeout=15, env=_daemon_env(True))
             if st.returncode != 0:
                 failures += 1
@@ -792,7 +790,7 @@ def main(argv=None):
         return 2
     finally:
         if DAEMON_MODE:
-            subprocess.run([str(crux), "daemon", "stop"],
+            subprocess.run([str(agni), "daemon", "stop"],
                            capture_output=True, text=True, timeout=15, env=_daemon_env(True))
             DAEMON_MODE = False
             DAEMON_ID = None

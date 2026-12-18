@@ -1,9 +1,9 @@
 """scripts/incremental_fuzz.py replay (P1c 16): a regression entry replays its own sequence.
-The build and the comparison are stubbed (no crux runs): a fault is injected at the 4th op of every
+The build and the comparison are stubbed (no agni runs): a fault is injected at the 4th op of every
 sequence, so a sequence fails exactly when its drawn op count is >= 4. Sequences are found under
 --max-ops 6, saved, then replayed under --max-ops 4: the replay must use the recorded max_ops, show
 the same op list, and fail again; an entry whose recorded ops are tampered must fail as diverged.
-Usage: test_incremental_fuzz.py WORK [unittest args]"""
+Usage: test_incremental_fuzz.py AGNI WORK [unittest args]"""
 import contextlib
 import io
 import json
@@ -13,21 +13,20 @@ import sys
 import tempfile
 import unittest
 
-if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["AGNI_STD_CACHE"] = "off"
+os.environ.setdefault("AGNI_STD_CACHE", "off")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import incremental_fuzz  # noqa: E402
 
-WORK = None
+AGNI = WORK = None
 FAIL_AT = 5  # compare() call 1 = the cold build, call k = op k - 1: the 4th op fails
 calls = 0
 
 
-def stub_build(crux, app, timings):
-    (app / ".crux").mkdir(exist_ok=True)  # the sequence moves it aside for the clean build
-    return {"crux_exit": 0}
+def stub_build(agni, app, timings):
+    (app / ".agni").mkdir(exist_ok=True)  # the sequence moves it aside for the clean build
+    return {"agni_exit": 0}
 
 
 def stub_compare(incremental, clean, expected, failing=False):
@@ -53,7 +52,7 @@ def fuzz(work, *argv):
     incremental_fuzz.run_sequence = counting_run_sequence
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = incremental_fuzz.main(["--crux", __file__, "--work", str(work), "--size", "10k", "--lines", "1500",
+            rc = incremental_fuzz.main(["--agni", __file__, "--work", str(work), "--size", "10k", "--lines", "1500",
                                         "--modules", "5", *argv])
     finally:
         incremental_fuzz.build, incremental_fuzz.compare = real_build, real_compare
@@ -106,29 +105,22 @@ class Replay(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertNotIn("diverged", err)
         run_dir = work / "run"
-        provider_texts = [p.read_text() for p in (run_dir / "app" / "src").glob("*.cx")]
+        provider_texts = [p.read_text() for p in (run_dir / "app" / "src").glob("*.agni")]
         self.assertTrue(any("pub struct ATag" in t and "pub struct AnnRec" in t for t in provider_texts))
-        main_text = (run_dir / "app" / "src" / "main.cx").read_text()
+        main_text = (run_dir / "app" / "src" / "main.agni").read_text()
         self.assertIn("fn ann_check<T: meta::Record>(): u64", main_text)
 
     def test_daemon_mode_live_parity(self):
         # Phase 4A M3: live differential fuzzing comparing --daemon incremental builds against
         # clean --no-daemon builds across gen/keep/touch/import/drop/generic/flag/conform ops.
-        exe = ".exe" if os.name == "nt" else ""
-        candidates = []
-        if WORK:
-            candidates.append(Path(WORK).resolve().parent / ("crux" + exe))
-        candidates.append(ROOT / "build-release" / ("crux" + exe))
-        candidates.append(ROOT / "build" / ("crux" + exe))
-        crux = next((p for p in candidates if p.is_file()), None)
-        if crux is None:
-            self.skipTest("crux binary not found beside WORK or build-release")
+        self.assertIsNotNone(AGNI, "pass the current build's agni binary")
+        self.assertTrue(AGNI.is_file(), str(AGNI))
         work = (Path(WORK) / "daemon-fuzz") if WORK else Path(tempfile.mkdtemp(prefix="fuzz-daemon-"))
         work.mkdir(parents=True, exist_ok=True)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = incremental_fuzz.main([
-                "--crux", str(crux),
+                "--agni", str(AGNI),
                 "--work", str(work),
                 "--seed", "7",
                 "--sequences", "2",
@@ -147,5 +139,6 @@ class Replay(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        AGNI = Path(sys.argv.pop(1)).resolve()
         WORK = sys.argv.pop(1)
     unittest.main()
