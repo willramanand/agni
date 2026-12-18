@@ -39,7 +39,7 @@ def document(results, ab=(), seed=1, format_version=2, tools=None, harness="h1")
 
 
 def ab_row(scenario="cold", ratio=1.0):
-    return {"size": "10k", "opt": "O0", "scenario": scenario, "a": "crux", "b": "crux-baseline", "pairs": 3,
+    return {"size": "10k", "opt": "O0", "scenario": scenario, "a": "agni", "b": "agni-baseline", "pairs": 3,
             "ratio_median": ratio}
 
 
@@ -90,40 +90,40 @@ class CleanupTests(unittest.TestCase):
 
 class MergeTests(unittest.TestCase):
     def test_new_rows_replace_old_and_contended_is_recomputed(self):
-        old = document([row("crux", contended=True), row("c")])
-        new = document([row("crux", samples=(1.0, 2.0, 3.0))], harness="h2")
+        old = document([row("agni", contended=True), row("c")])
+        new = document([row("agni", samples=(1.0, 2.0, 3.0))], harness="h2")
         out = merged(old, new)
-        crux = [r for r in out["results"] if r["tool"] == "crux"]
-        self.assertEqual(len(crux), 1)
-        self.assertEqual(crux[0]["samples_ms"], [1.0, 2.0, 3.0])
+        agni = [r for r in out["results"] if r["tool"] == "agni"]
+        self.assertEqual(len(agni), 1)
+        self.assertEqual(agni[0]["samples_ms"], [1.0, 2.0, 3.0])
         self.assertEqual(out["contended"], [])
-        self.assertEqual(out["reruns"][-1]["replaced"], [["10k", "O0", "cold", "crux"]])
+        self.assertEqual(out["reruns"][-1]["replaced"], [["10k", "O0", "cold", "agni"]])
 
-    def test_run_without_crux_keeps_ab_pairs(self):
+    def test_run_without_agni_keeps_ab_pairs(self):
         """Regression (0d52ef9): a rust-only --update used to erase every A/B pair of the scenario."""
-        old = document([row("crux"), row("crux-baseline"), row("rust")], ab=[ab_row()])
+        old = document([row("agni"), row("agni-baseline"), row("rust")], ab=[ab_row()])
         new = document([row("rust", samples=(5.0, 6.0, 7.0))])
         out = merged(old, new)
         self.assertEqual(out["ab"], [ab_row()])
 
     def test_new_pairs_replace_old_pairs(self):
-        old = document([row("crux"), row("crux-baseline")], ab=[ab_row(ratio=1.0)])
-        new = document([row("crux"), row("crux-baseline")], ab=[ab_row(ratio=0.5)])
+        old = document([row("agni"), row("agni-baseline")], ab=[ab_row(ratio=1.0)])
+        new = document([row("agni"), row("agni-baseline")], ab=[ab_row(ratio=0.5)])
         self.assertEqual(merged(old, new)["ab"], [ab_row(ratio=0.5)])
 
-    def test_crux_retimed_without_baseline_marks_pairs_stale(self):
-        old = document([row("crux"), row("crux-baseline")], ab=[ab_row()])
-        new = document([row("crux", samples=(9.0, 9.0, 9.0))])
+    def test_agni_retimed_without_baseline_marks_pairs_stale(self):
+        old = document([row("agni"), row("agni-baseline")], ab=[ab_row()])
+        new = document([row("agni", samples=(9.0, 9.0, 9.0))])
         out = merged(old, new)
         self.assertEqual(len(out["ab"]), 1)
         self.assertIn("stale", out["ab"][0])
 
     def test_refuses_other_seed_or_format(self):
-        old = document([row("crux")])
+        old = document([row("agni")])
         with self.assertRaises(bench.MergeError):
-            merged(old, document([row("crux")], seed=2))
+            merged(old, document([row("agni")], seed=2))
         with self.assertRaises(bench.MergeError):
-            merged(old, document([row("crux")], format_version=3))
+            merged(old, document([row("agni")], format_version=3))
 
     def test_ok_row_not_replaced_by_unavailable_or_skipped(self):
         old = document([row("rust"), row("go")], tools={"rust": {"version": "1.99"}, "go": {"version": "1.26"}})
@@ -138,18 +138,18 @@ class MergeTests(unittest.TestCase):
                          {"rust": "unavailable", "go": "skipped"})
 
     def test_rerun_records_its_tools(self):
-        old = document([row("crux")], tools={"crux": {"version": "a"}})
-        new = document([row("crux")], tools={"crux": {"version": "b"}})
+        old = document([row("agni")], tools={"agni": {"version": "a"}})
+        new = document([row("agni")], tools={"agni": {"version": "b"}})
         out = merged(old, new)
-        self.assertEqual(out["reruns"][-1]["tools"], {"crux": {"version": "b"}})
-        self.assertEqual(out["tools"]["crux"], {"version": "b"})
+        self.assertEqual(out["reruns"][-1]["tools"], {"agni": {"version": "b"}})
+        self.assertEqual(out["tools"]["agni"], {"version": "b"})
 
 
 class RatioTests(unittest.TestCase):
     def test_paired_wall_and_cpu_ratios(self):
-        results = [row("crux", samples=(100.0, 200.0, 300.0), cpu=(50.0, 60.0, 70.0)),
-                   row("crux-baseline", samples=(200.0, 200.0, 200.0), cpu=(100.0, None, 70.0))]
-        (pair,) = bench.pair_ratios(results, "crux", "crux-baseline")
+        results = [row("agni", samples=(100.0, 200.0, 300.0), cpu=(50.0, 60.0, 70.0)),
+                   row("agni-baseline", samples=(200.0, 200.0, 200.0), cpu=(100.0, None, 70.0))]
+        (pair,) = bench.pair_ratios(results, "agni", "agni-baseline")
         self.assertEqual(pair["pairs"], 3)
         self.assertEqual(pair["ratio_median"], 1.0)  # 0.5, 1.0, 1.5
         self.assertEqual(pair["cpu_ratio_median"], 0.75)  # 0.5, 1.0 (None dropped)
@@ -158,18 +158,18 @@ class RatioTests(unittest.TestCase):
         self.assertEqual((pair["a_cpu_median_ms"], pair["b_cpu_median_ms"]), (60.0, 85.0))
 
     def test_failed_side_gives_no_pair(self):
-        results = [row("crux"), row("crux-baseline", status="failed")]
-        self.assertEqual(bench.pair_ratios(results, "crux", "crux-baseline"), [])
+        results = [row("agni"), row("agni-baseline", status="failed")]
+        self.assertEqual(bench.pair_ratios(results, "agni", "agni-baseline"), [])
 
     def test_pair_carries_cpu_medians(self):
-        results = [row("crux", cpu=(50.0, 60.0, 70.0), cpu_median_ms=60.0),
-                   row("crux-baseline", cpu=(40.0, 50.0, 60.0), cpu_median_ms=50.0)]
-        (pair,) = bench.pair_ratios(results, "crux", "crux-baseline")
+        results = [row("agni", cpu=(50.0, 60.0, 70.0), cpu_median_ms=60.0),
+                   row("agni-baseline", cpu=(40.0, 50.0, 60.0), cpu_median_ms=50.0)]
+        (pair,) = bench.pair_ratios(results, "agni", "agni-baseline")
         self.assertEqual((pair["a_cpu_median_ms"], pair["b_cpu_median_ms"]), (60.0, 50.0))
 
 
 def cpu_pair(scenario="one-body", ratio=1.0, a_cpu=110.0, b_cpu=100.0, size="10k", cpu_pairs=9):
-    return {"size": size, "opt": "O0", "scenario": scenario, "a": "crux", "b": "crux-baseline", "pairs": 9,
+    return {"size": size, "opt": "O0", "scenario": scenario, "a": "agni", "b": "agni-baseline", "pairs": 9,
             "cpu_pairs": cpu_pairs, "ratio_median": 1.0, "cpu_ratio_median": ratio, "a_cpu_median_ms": a_cpu,
             "b_cpu_median_ms": b_cpu}
 
@@ -181,29 +181,29 @@ class CpuClockTests(unittest.TestCase):
         return bench.cpu_verdict(document(results, ab), 1.10, **kwargs)
 
     def test_ratio_under_limit_passes(self):
-        problems, notes = self.verdict([row("crux", scenario="one-body")], [cpu_pair(ratio=1.08)])
+        problems, notes = self.verdict([row("agni", scenario="one-body")], [cpu_pair(ratio=1.08)])
         self.assertEqual(problems, [])
         self.assertIn("CPU-time ratio 1.08", notes[0])
 
     def test_ratio_over_limit_fails(self):
-        problems, _ = self.verdict([row("crux", scenario="one-body")], [cpu_pair(ratio=1.12, a_cpu=112.0)])
+        problems, _ = self.verdict([row("agni", scenario="one-body")], [cpu_pair(ratio=1.12, a_cpu=112.0)])
         self.assertEqual(len(problems), 1)
         self.assertIn("CPU-time ratio > 1.1: 1.12", problems[0])
 
     def test_ratio_over_limit_under_floor_is_a_note(self):
-        problems, notes = self.verdict([row("crux", scenario="noop")],
+        problems, notes = self.verdict([row("agni", scenario="noop")],
                                        [cpu_pair("noop", ratio=1.2, a_cpu=18.0, b_cpu=15.0)])
         self.assertEqual(problems, [])
         self.assertIn("under the 5 ms floor", notes[0])
-        problems, _ = self.verdict([row("crux", scenario="noop")],
+        problems, _ = self.verdict([row("agni", scenario="noop")],
                                    [cpu_pair("noop", ratio=1.2, a_cpu=18.0, b_cpu=15.0)], floor_ms=2)
         self.assertEqual(len(problems), 1, "a lower floor fails the same pair")
 
     def test_fails_closed(self):
-        # no pair at all, a failed crux row, a pair without CPU samples
-        for results, ab in (([row("crux", scenario="one-body")], []),
-                            ([row("crux", scenario="one-body", status="failed")], [cpu_pair()]),
-                            ([row("crux", scenario="one-body")], [cpu_pair() | {"cpu_ratio_median": None}])):
+        # no pair at all, a failed agni row, a pair without CPU samples
+        for results, ab in (([row("agni", scenario="one-body")], []),
+                            ([row("agni", scenario="one-body", status="failed")], [cpu_pair()]),
+                            ([row("agni", scenario="one-body")], [cpu_pair() | {"cpu_ratio_median": None}])):
             problems, _ = self.verdict(results, ab)
             self.assertEqual(len(problems), 1, (results, ab))
             self.assertIn("no paired CPU-time ratio", problems[0])
@@ -211,20 +211,20 @@ class CpuClockTests(unittest.TestCase):
     def test_a_lost_cpu_sample_fails_the_verdict(self):
         # One null cpu_ms sample drops its pair: the ratio would be a median over the survivors, outside the
         # sized noise. Fails even though the surviving ratio is clean; a row without cpu_pairs fails too.
-        results = [row("crux", scenario="one-body", samples=(1.0, 2.0, 3.0), cpu=(50.0, None, 70.0)),
-                   row("crux-baseline", scenario="one-body", samples=(1.0, 2.0, 3.0), cpu=(50.0, 60.0, 70.0))]
-        (pair,) = bench.pair_ratios(results, "crux", "crux-baseline")
+        results = [row("agni", scenario="one-body", samples=(1.0, 2.0, 3.0), cpu=(50.0, None, 70.0)),
+                   row("agni-baseline", scenario="one-body", samples=(1.0, 2.0, 3.0), cpu=(50.0, 60.0, 70.0))]
+        (pair,) = bench.pair_ratios(results, "agni", "agni-baseline")
         self.assertEqual((pair["pairs"], pair["cpu_pairs"]), (3, 2))
-        problems, _ = self.verdict([row("crux", scenario="one-body")], [pair])
+        problems, _ = self.verdict([row("agni", scenario="one-body")], [pair])
         self.assertEqual(len(problems), 1)
         self.assertIn("only 2 of 3 pairs have CPU samples", problems[0])
         stale = cpu_pair()
         del stale["cpu_pairs"]
-        self.assertEqual(len(self.verdict([row("crux", scenario="one-body")], [stale])[0]), 1)
-        self.assertEqual(self.verdict([row("crux", scenario="one-body")], [cpu_pair()])[0], [])
+        self.assertEqual(len(self.verdict([row("agni", scenario="one-body")], [stale])[0]), 1)
+        self.assertEqual(self.verdict([row("agni", scenario="one-body")], [cpu_pair()])[0], [])
 
     def test_other_tools_and_scenarios_ignored(self):
-        results = [row("c", scenario="one-body"), row("crux", scenario="cold"), row("crux", scenario="one-body")]
+        results = [row("c", scenario="one-body"), row("agni", scenario="cold"), row("agni", scenario="one-body")]
         problems, notes = self.verdict(results, [cpu_pair()], scenarios={"one-body"})
         self.assertEqual((problems, len(notes)), ([], 1))
 
@@ -236,13 +236,13 @@ class CpuClockTests(unittest.TestCase):
                 bench.sanitizer_cpu_factor({"CRUX_SANITIZER_CPU_FACTOR": bad})
 
     def test_clock_cpu_arguments_validated(self):
-        base = ["--crux", "x", "--work", tempfile.gettempdir()]
-        for extra, message in ((["--clock", "cpu"], "--clock cpu needs --baseline-crux or --baseline-version"),
-                               (["--clock", "cpu", "--baseline-crux", "y", "--budgets"], "--budgets is a wall claim"),
+        base = ["--agni", "x", "--work", tempfile.gettempdir()]
+        for extra, message in ((["--clock", "cpu"], "--clock cpu needs --baseline-agni or --baseline-version"),
+                               (["--clock", "cpu", "--baseline-agni", "y", "--budgets"], "--budgets is a wall claim"),
                                (["--clock", "cpu", "--baseline-version", "0.3.13", "--baseline-cache"],
                                 "--baseline-cache is a wall claim"),
                                (["--max-cpu-ratio", "1.1"], "--max-cpu-ratio needs --clock cpu"),
-                               (["--clock", "cpu", "--baseline-crux", "y", "--max-cpu-ratio", "0.9"],
+                               (["--clock", "cpu", "--baseline-agni", "y", "--max-cpu-ratio", "0.9"],
                                 "--max-cpu-ratio must be >= 1")):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
                 bench.main(base + extra)
@@ -327,7 +327,7 @@ class LeaseKeepingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         work = Path(self.temp.name)
-        self.args = types.SimpleNamespace(work=work, lease=work / "host-lease.json", lease_owner="crux-test",
+        self.args = types.SimpleNamespace(work=work, lease=work / "host-lease.json", lease_owner="agni-test",
                                           lease_minutes=30, lease_poll=0.05, lease_margin=10, timeout=60)
         self.bench = bench.Bench(self.args, {})
         self.out = contextlib.redirect_stdout(io.StringIO())
@@ -402,7 +402,7 @@ class LeaseKeepingTests(unittest.TestCase):
         thread.join()
         self.assertIsNotNone(got["record"], "the waiter got the host")
         self.assertEqual(self.events(), ["acquired", "yielded", "acquired"])
-        self.assertEqual(self.bench.lease["owner"], "crux-test")
+        self.assertEqual(self.bench.lease["owner"], "agni-test")
 
     def test_yields_when_the_projected_sample_outlasts_the_lease(self):
         """30 min left, margin 10 min: a sample + restore projected at 40 min must not start while
@@ -435,7 +435,7 @@ class LeaseKeepingTests(unittest.TestCase):
         threading.Timer(0.2, host_lease.release, (self.args.lease, "vortex"), {"log": lambda _m: None}).start()
         self.assertTrue(self.bench.keep_lease(boundary=True))
         self.assertEqual(self.events(), ["acquired", "lapsed", "requeued", "acquired"])
-        self.assertEqual(host_lease.read(self.args.lease, log=lambda _m: None)["owner"], "crux-test")
+        self.assertEqual(host_lease.read(self.args.lease, log=lambda _m: None)["owner"], "agni-test")
 
     def test_loss_seen_between_samples_flags_no_sample(self):
         """At a boundary no sample is running: a loss requeues, it is no "lapsed ... sample flagged"."""
@@ -483,7 +483,7 @@ class RunBlockTests(unittest.TestCase):
             args = types.SimpleNamespace(work=work, lease=None, scenarios=["one-body"], seed=1, timeout=60,
                                          wait_idle=None, quiet_cpu=25, max_wait=None, shape="classic",
                                          command="build")
-            tool = types.SimpleNamespace(name="crux", status="ok", twin="crux", setup=lambda *a: None,
+            tool = types.SimpleNamespace(name="agni", status="ok", twin="agni", setup=lambda *a: None,
                                          clean=lambda: None, exe=lambda: work / "none")
             runner = bench.Bench(args, [tool])
 
@@ -506,7 +506,7 @@ class RunBlockTests(unittest.TestCase):
             bench.gen_project = types.SimpleNamespace(generate=lambda *a, **k: ({}, {"expected_exit": 0}))
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    bench.run_block(runner, "10k", "O0", {}, {"expected_exit": 0}, {"crux": work},
+                    bench.run_block(runner, "10k", "O0", {}, {"expected_exit": 0}, {"agni": work},
                                     random.Random(1), [], samples)
             finally:
                 bench.gate, bench.gen_project = saved
@@ -526,10 +526,10 @@ class RunBlockTests(unittest.TestCase):
         self.assertEqual([t[0] for t in trace], ["gate", "keep", "gate", "keep", "gate", "keep", "gate"])
 
 
-class CruxEnvTests(unittest.TestCase):
+class AgniEnvTests(unittest.TestCase):
     def test_sample_counters_require_a_fresh_report(self):
         with tempfile.TemporaryDirectory() as work:
-            tool = bench.Crux("crux", "missing-crux", record_counters=True)
+            tool = bench.Agni("agni", "missing-agni", record_counters=True)
             tool.setup(Path(work), Path(work) / "build", "O0")
             cmd = tool.command()
             path = Path(cmd[cmd.index("--timings") + 1])
@@ -554,28 +554,28 @@ class CruxEnvTests(unittest.TestCase):
             self.assertTrue(tool.describe()["record_counters"])
 
     def test_extra_env_reaches_the_candidate_only(self):
-        candidate = bench.Crux("crux", "missing-crux", {"CRUX_INTERNAL_SLOW_LLVM_IR_MS": "5"})
-        baseline = bench.Crux("crux-baseline", "missing-crux")
+        candidate = bench.Agni("agni", "missing-agni", {"AGNI_INTERNAL_SLOW_LLVM_IR_MS": "5"})
+        baseline = bench.Agni("agni-baseline", "missing-agni")
         env = candidate.env()
-        self.assertEqual(env["CRUX_INTERNAL_SLOW_LLVM_IR_MS"], "5")
+        self.assertEqual(env["AGNI_INTERNAL_SLOW_LLVM_IR_MS"], "5")
         self.assertEqual(env.get("PATH"), os.environ.get("PATH"), "the rest of the environment is inherited")
         # Both sides pin the std cache and the daemon off (5c2b61b69); the extra env stays out.
         plain = baseline.env()
-        self.assertNotIn("CRUX_INTERNAL_SLOW_LLVM_IR_MS", plain, "the baseline gets no extra env")
+        self.assertNotIn("AGNI_INTERNAL_SLOW_LLVM_IR_MS", plain, "the baseline gets no extra env")
         self.assertEqual(plain.get("PATH"), os.environ.get("PATH"), "the baseline inherits the environment")
         self.assertEqual({k: plain[k] for k in ("AGNI_STD_CACHE", "AGNI_DAEMON") if k in plain},
                          {k: env[k] for k in ("AGNI_STD_CACHE", "AGNI_DAEMON") if k in env},
                          "both sides pin the same build environment")
-        self.assertEqual(candidate.describe()["extra_env"], {"CRUX_INTERNAL_SLOW_LLVM_IR_MS": "5"})
+        self.assertEqual(candidate.describe()["extra_env"], {"AGNI_INTERNAL_SLOW_LLVM_IR_MS": "5"})
         self.assertNotIn("extra_env", baseline.describe())
 
     def test_pre_cgu_baseline_object_rewrite_counts_as_rebuilt(self):
         # A 0.3.12 baseline keeps one module.o in a metadata 0.1 entry; without it an edit read as
         # "rebuilt nothing" and the whole baseline column was skipped as a stale cache hit.
         with tempfile.TemporaryDirectory() as work:
-            baseline = bench.Crux("crux-baseline", "missing-crux")
+            baseline = bench.Agni("agni-baseline", "missing-agni")
             baseline.project = Path(work)
-            entry = baseline.app() / ".crux" / "compiler" / "cache" / "4fb2"
+            entry = baseline.app() / ".agni" / "compiler" / "cache" / "4fb2"
             entry.mkdir(parents=True)
             (entry / "metadata.json").write_text('{"schema_version": "0.1"}')
             (entry / "module.o").write_bytes(b"old")
@@ -588,9 +588,9 @@ class CruxEnvTests(unittest.TestCase):
             self.assertEqual(baseline.rebuilt(marker, None), 1, "rewritten module.o")
 
     def test_extra_args_reach_the_candidate_only(self):
-        # P1c 13: `--crux-arg -j --crux-arg 1` (D38's -j1 row) goes to the candidate's command.
-        candidate = bench.Crux("crux", "missing-crux", None, ["-j", "1"])
-        baseline = bench.Crux("crux-baseline", "missing-crux")
+        # P1c 13: `--agni-arg -j --agni-arg 1` (D38's -j1 row) goes to the candidate's command.
+        candidate = bench.Agni("agni", "missing-agni", None, ["-j", "1"])
+        baseline = bench.Agni("agni-baseline", "missing-agni")
         candidate.opt = baseline.opt = "O0"
         candidate.project = baseline.project = Path("p")
         self.assertEqual(candidate.command()[-2:], ["-j", "1"])
@@ -603,28 +603,28 @@ class CruxEnvTests(unittest.TestCase):
         for bad in ("full", "none,verbose", "none,full,lines", ""):
             with self.subTest(bad=bad), self.assertRaises(SystemExit), \
                     contextlib.redirect_stderr(io.StringIO()) as err:
-                bench.main(["--crux", "x", "--work", tempfile.gettempdir(), "--debug", bad])
+                bench.main(["--agni", "x", "--work", tempfile.gettempdir(), "--debug", bad])
             self.assertIn("--debug needs BASE,CANDIDATE", err.getvalue())
 
-    def test_crux_env_needs_name_and_value(self):
+    def test_agni_env_needs_name_and_value(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            bench.main(["--crux", "x", "--work", tempfile.gettempdir(), "--crux-env", "NOVALUE"])
+            bench.main(["--agni", "x", "--work", tempfile.gettempdir(), "--agni-env", "NOVALUE"])
 
     def test_vortex_test_flags_validated(self):
-        # P2 a1: tests exist only in the vortex shape, and test-body times only a `crux test` run.
+        # P2 a1: tests exist only in the vortex shape, and test-body times only a `agni test` run.
         cases = ((["--command", "test"], "--command test needs --shape vortex"),
                  (["--scenarios", "new-instance"], "new-instance needs --shape vortex --command build"),
                  (["--shape", "vortex", "--command", "test", "--scenarios", "new-instance"],
                   "new-instance needs --shape vortex --command build"),
-                 (["--shape", "vortex", "--command", "test", "--crux-counters"],
-                  "--crux-counters requires --command build"),
+                 (["--shape", "vortex", "--command", "test", "--agni-counters"],
+                  "--agni-counters requires --command build"),
                  (["--shape", "vortex", "--scenarios", "test-body"], "test-body needs --command test"),
                  (["--scenarios", "test-body"], "test-body needs --command test"))
         for extra, message in cases:
             with self.subTest(extra=extra), self.assertRaises(SystemExit), \
                     mock.patch.object(bench, "find_clang", side_effect=AssertionError("tool setup started")), \
                     contextlib.redirect_stderr(io.StringIO()) as err:
-                bench.main(["--crux", "x", "--work", tempfile.gettempdir(), *extra])
+                bench.main(["--agni", "x", "--work", tempfile.gettempdir(), *extra])
             self.assertIn(message, err.getvalue())
 
 
@@ -641,7 +641,7 @@ class BenchFlagTests(unittest.TestCase):
 
     def test_opts_1m_flag_defaults_to_o0_and_is_validated(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
-            bench.main(["--crux", "x", "--work", tempfile.gettempdir(), "--opts-1m", "O3"])
+            bench.main(["--agni", "x", "--work", tempfile.gettempdir(), "--opts-1m", "O3"])
         self.assertIn("unknown opt: O3", err.getvalue())
 
     def test_ninja_argv_carries_jobs(self):
@@ -666,7 +666,7 @@ class BenchFlagTests(unittest.TestCase):
 
     def test_jobs_flag_must_be_positive(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
-            bench.main(["--crux", "x", "--work", tempfile.gettempdir(), "--jobs", "0"])
+            bench.main(["--agni", "x", "--work", tempfile.gettempdir(), "--jobs", "0"])
         self.assertIn("--jobs must be >= 1", err.getvalue())
 
     def stub_powershell(self, text):
@@ -825,15 +825,15 @@ class CacheFixture(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="bench-cache-")
         self.root = Path(self.temp.name)
         (self.root / "src").mkdir()
-        rows = [cached_row("crux", scenario=s) for s in ("noop", "cold")] + [cached_row("crux", "cold", "10k", "O2")]
+        rows = [cached_row("agni", scenario=s) for s in ("noop", "cold")] + [cached_row("agni", "cold", "10k", "O2")]
         rows += [cached_row(tool, s) for tool in ("c", "cpp") for s in ("noop", "cold")]
         self.source = {"host": HOST, "settings": {"seed": 1}, "generator": {"format_version": 2}, "results": rows,
-                       "tools": {"crux": {"version": "crux 0.3.13-prototype"}, "c": {"version": "clang 23; ninja 1.12"},
+                       "tools": {"agni": {"version": "agni 0.3.13-prototype"}, "c": {"version": "clang 23; ninja 1.12"},
                                  "cpp": {"version": "clang++ 23; ninja 1.12"}}}
         (self.root / "src" / "x.json").write_text(json.dumps(self.source))
         self.key = cache.run_key(HOST, 1, 2)
         self.index = {"schema": cache.INDEX_SCHEMA, "entries": [
-            cache.entry_from_document(self.source, "src/x.json", "crux", "a" * 40, version="0.3.13"),
+            cache.entry_from_document(self.source, "src/x.json", "agni", "a" * 40, version="0.3.13"),
             cache.entry_from_document(self.source, "src/x.json", "c", "a" * 40),
             cache.entry_from_document(self.source, "src/x.json", "cpp", "a" * 40)]}
         self.needed = [("100k", "O0", "cold"), ("100k", "O0", "noop")]
@@ -844,7 +844,7 @@ class CacheFixture(unittest.TestCase):
         cache._sources.clear()
 
     def resolve(self, key=None, needed=None, **what):
-        return cache.resolve(self.index, "crux", key or self.key, needed or self.needed,
+        return cache.resolve(self.index, "agni", key or self.key, needed or self.needed,
                              **(what or {"version": "0.3.13"}))
 
 
@@ -854,12 +854,12 @@ class ReferenceCacheTests(CacheFixture):
     def test_hit_gives_the_rows_with_provenance_and_no_load(self):
         found = self.resolve()
         self.assertTrue(found.hit, found.why)
-        rows = cache.cached_rows(found, "crux-baseline", self.needed)
-        self.assertEqual([(r["scenario"], r["tool"]) for r in rows], [("cold", "crux-baseline"), ("noop", "crux-baseline")])
+        rows = cache.cached_rows(found, "agni-baseline", self.needed)
+        self.assertEqual([(r["scenario"], r["tool"]) for r in rows], [("cold", "agni-baseline"), ("noop", "agni-baseline")])
         self.assertEqual(rows[0]["cached_from"], {"source": "src/x.json", "commit": "a" * 40,
-                                                  "identity": "crux 0.3.13-prototype", "source_tool": "crux"})
+                                                  "identity": "agni 0.3.13-prototype", "source_tool": "agni"})
         self.assertNotIn("load", rows[0], "the source run's load stays in the source JSON")
-        self.assertEqual(found.identity, "crux 0.3.13-prototype")
+        self.assertEqual(found.identity, "agni 0.3.13-prototype")
 
     def test_every_key_field_mismatch_is_a_miss_naming_that_field(self):
         mutants = {"os": {"os": "linux"}, "seed": {"seed": 2}, "format_version": {"format_version": 3},
@@ -896,28 +896,28 @@ class ReferenceCacheTests(CacheFixture):
 
     def test_a_hit_leaves_ab_untouched_and_fills_cached_ab(self):
         found = self.resolve()
-        live = [cached_row("crux", "cold", median=50.0, cpu=20.0), cached_row("crux", "noop", median=10.0)]
-        results = live + cache.cached_rows(found, "crux-baseline", self.needed)
-        self.assertEqual(bench.pair_ratios(results, "crux", "crux-baseline"), [], "no sample pairs across runs")
+        live = [cached_row("agni", "cold", median=50.0, cpu=20.0), cached_row("agni", "noop", median=10.0)]
+        results = live + cache.cached_rows(found, "agni-baseline", self.needed)
+        self.assertEqual(bench.pair_ratios(results, "agni", "agni-baseline"), [], "no sample pairs across runs")
         rows = cache.cached_ab(results)
         by = {r["scenario"]: r for r in rows}
-        self.assertEqual((by["cold"]["a"], by["cold"]["b"], by["cold"]["ratio_median"]), ("crux", "crux-baseline", 0.5))
+        self.assertEqual((by["cold"]["a"], by["cold"]["b"], by["cold"]["ratio_median"]), ("agni", "agni-baseline", 0.5))
         self.assertEqual(by["cold"]["cpu_ratio_median"], 0.4)
         self.assertEqual((by["noop"]["a_median_ms"], by["noop"]["b_median_ms"]), (10.0, 100.0))
         self.assertEqual(by["cold"]["cached_from"]["commit"], "a" * 40)
 
     def test_cached_ab_needs_a_live_candidate_and_an_ok_reference(self):
         found = self.resolve()
-        ref = cache.cached_rows(found, "crux-baseline", self.needed)
+        ref = cache.cached_rows(found, "agni-baseline", self.needed)
         self.assertEqual(cache.cached_ab(ref), [], "no live candidate row")
-        both_cached = cache.cached_rows(found, "crux", self.needed) + ref
+        both_cached = cache.cached_rows(found, "agni", self.needed) + ref
         self.assertEqual(cache.cached_ab(both_cached), [], "a cached candidate is not a comparison")
-        failed = [cached_row("crux", status="failed")]
+        failed = [cached_row("agni", status="failed")]
         self.assertEqual(cache.cached_ab(failed + ref), [])
 
     def plan_args(self, **kw):
         args = types.SimpleNamespace(baseline_cache=self.root / "index.json", baseline_version="0.3.13",
-                                     baseline_crux=None, seed=1, sizes=["100k"], opts=["O0"], opts_1m=["O0"],
+                                     baseline_agni=None, seed=1, sizes=["100k"], opts=["O0"], opts_1m=["O0"],
                                      scenarios=["cold", "noop"])
         vars(args).update(kw)
         (self.root / "index.json").write_text(json.dumps(self.index))
@@ -929,75 +929,73 @@ class ReferenceCacheTests(CacheFixture):
 
     def test_plan_cache_hit_drops_the_cached_tools_from_the_live_run(self):
         args = self.plan_args()
-        tools = [self.tool("crux"), self.tool("c", "clang 23; ninja 1.12"), self.tool("cpp", "other; ninja 1.12")]
+        tools = [self.tool("agni"), self.tool("c", "clang 23; ninja 1.12"), self.tool("cpp", "other; ninja 1.12")]
         notes = []
         with mock.patch.object(bench, "gen_project", types.SimpleNamespace(FORMAT_VERSION=2)):
             live, cached = bench.plan_cache(args, tools, HOST, log=notes.append)
-        self.assertEqual(sorted(cached), ["c", "crux-baseline"])
-        self.assertEqual([t.name for t in live], ["crux", "cpp"], "cpp: identity mismatch -> measured")
+        self.assertEqual(sorted(cached), ["agni-baseline", "c"])
+        self.assertEqual([t.name for t in live], ["agni", "cpp"], "cpp: identity mismatch -> measured")
         self.assertTrue(any("cache miss cpp (identity)" in n for n in notes), notes)
 
-    def test_plan_cache_baseline_miss_needs_baseline_crux_and_names_the_field(self):
+    def test_plan_cache_baseline_miss_needs_baseline_agni_and_names_the_field(self):
         wrong_host = HOST | {"cpu_model": "Slow CPU"}
         with mock.patch.object(bench, "gen_project", types.SimpleNamespace(FORMAT_VERSION=2)):
             with self.assertRaises(bench.CacheMiss) as raised:
-                bench.plan_cache(self.plan_args(), [self.tool("crux")], wrong_host)
+                bench.plan_cache(self.plan_args(), [self.tool("agni")], wrong_host)
             self.assertIn("host.cpu_model", str(raised.exception))
-            self.assertIn("--baseline-crux", str(raised.exception))
+            self.assertIn("--baseline-agni", str(raised.exception))
             notes = []
-            tools = [self.tool("crux"), self.tool("crux-baseline", "crux 0.3.12")]
-            live, cached = bench.plan_cache(self.plan_args(baseline_crux=Path("b")), tools, wrong_host, notes.append)
-            self.assertEqual((cached, [t.name for t in live]), ({}, ["crux", "crux-baseline"]), "paired as before")
+            tools = [self.tool("agni"), self.tool("agni-baseline", "agni 0.3.12")]
+            live, cached = bench.plan_cache(self.plan_args(baseline_agni=Path("b")), tools, wrong_host, notes.append)
+            self.assertEqual((cached, [t.name for t in live]), ({}, ["agni", "agni-baseline"]), "paired as before")
             self.assertTrue(any("host.cpu_model" in n for n in notes))
 
     def test_plan_cache_explicit_baseline_binary_must_be_the_cached_release(self):
-        tools = [self.tool("crux"), self.tool("crux-baseline", "crux 0.3.12-prototype")]
+        tools = [self.tool("agni"), self.tool("agni-baseline", "agni 0.3.12-prototype")]
         with mock.patch.object(bench, "gen_project", types.SimpleNamespace(FORMAT_VERSION=2)):
             with self.assertRaises(bench.CacheMiss) as raised:
-                bench.plan_cache(self.plan_args(baseline_crux=Path("b")), tools, HOST)
+                bench.plan_cache(self.plan_args(baseline_agni=Path("b")), tools, HOST)
         self.assertIn("identity", str(raised.exception))
 
     def test_plan_cache_off_without_the_flag(self):
-        tools = [self.tool("crux")]
+        tools = [self.tool("agni")]
         self.assertEqual(bench.plan_cache(self.plan_args(baseline_cache=None), tools, HOST), (tools, {}))
 
-    def test_main_exits_2_on_a_baseline_miss_without_baseline_crux(self):
+    def test_main_exits_2_on_a_baseline_miss_without_baseline_agni(self):
         self.index["entries"][0]["host"]["cpu_model"] = "Some Other CPU"
         index = self.root / "index.json"
         index.write_text(json.dumps(self.index))
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            code = bench.main(["--crux", str(self.root / "no-crux"), "--work", str(self.root / "w"), "--sizes", "10k",
-                               "--tools", "crux", "--baseline-cache", str(index), "--baseline-version", "0.3.13"])
+            code = bench.main(["--agni", str(self.root / "no-agni"), "--work", str(self.root / "w"), "--sizes", "10k",
+                               "--tools", "agni", "--baseline-cache", str(index), "--baseline-version", "0.3.13"])
         self.assertEqual(code, 2)
         self.assertIn("host.cpu_model", err.getvalue())
 
     def test_budgets_flag_needs_a_baseline(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
-            bench.main(["--crux", "x", "--work", str(self.root / "w"), "--budgets"])
-        self.assertIn("--budgets needs --baseline-version or --baseline-crux", err.getvalue())
+            bench.main(["--agni", "x", "--work", str(self.root / "w"), "--budgets"])
+        self.assertIn("--budgets needs --baseline-version or --baseline-agni", err.getvalue())
 
     def test_add_entry_from_a_result_json_and_replace(self):
-        entry = cache.entry_from_document(self.source, "src/x.json", "crux", "b" * 40)
+        entry = cache.entry_from_document(self.source, "src/x.json", "agni", "b" * 40)
         self.assertEqual((entry["version"], entry["identity"], entry["os"], entry["seed"], entry["measure_version"]),
-                         ("0.3.13", "crux 0.3.13-prototype", "windows", 1, cache.MEASURE_VERSION))
+                         ("0.3.13", "agni 0.3.13-prototype", "windows", 1, cache.MEASURE_VERSION))
         self.assertEqual(entry["host"], {f: HOST[f] for f in cache.HOST_FIELDS})
         index = cache.add_entry(self.index, entry)
-        self.assertEqual(len([e for e in index["entries"] if e["tool"] == "crux"]), 1, "same source: replaced")
-        self.assertEqual([e["commit"] for e in index["entries"] if e["tool"] == "crux"], ["b" * 40])
+        self.assertEqual(len([e for e in index["entries"] if e["tool"] == "agni"]), 1, "same source: replaced")
+        self.assertEqual([e["commit"] for e in index["entries"] if e["tool"] == "agni"], ["b" * 40])
         with self.assertRaises(cache.BaselineError):
-            cache.entry_from_document(self.source, "src/x.json", "crux", "b" * 40, source_tool="rust")
+            cache.entry_from_document(self.source, "src/x.json", "agni", "b" * 40, source_tool="rust")
 
     def test_baseline_binary_is_reused_and_a_different_commit_refused(self):
         entry = self.index["entries"][0] | {"commit": "c" * 40}
         dest = self.root / "bins" / "0.3.13"
-        exe = ".exe" if os.name == "nt" else ""
-        crux = cache.baseline_crux(dest)
-        crux.parent.mkdir(parents=True)
-        crux.write_text("x")
-        crux.with_name("cruxc" + exe).write_text("x")
+        agni = cache.baseline_agni(dest)
+        agni.parent.mkdir(parents=True)
+        agni.write_text("x")
         (dest / "baseline.json").write_text(json.dumps({"version": "0.3.13", "commit": "c" * 40}))
-        self.assertEqual(cache.ensure_baseline_binary(entry, self.root / "bins", log=lambda _m: None), crux)
+        self.assertEqual(cache.ensure_baseline_binary(entry, self.root / "bins", log=lambda _m: None), agni)
         with self.assertRaises(cache.BaselineError) as raised:
             cache.ensure_baseline_binary(entry | {"commit": "d" * 40}, self.root / "bins", log=lambda _m: None)
         self.assertIn("move it aside", str(raised.exception))
@@ -1038,13 +1036,11 @@ class ReferenceCacheTests(CacheFixture):
             (scripts / "build.ps1").write_text(
                 "param([string]$Configuration, [switch]$SkipTests, [string]$BuildDirectory)\n"
                 "New-Item -ItemType Directory -Force -Path $BuildDirectory | Out-Null\n"
-                "Set-Content -LiteralPath (Join-Path $BuildDirectory 'crux.exe') -Value x\n"
-                "Set-Content -LiteralPath (Join-Path $BuildDirectory 'cruxc.exe') -Value x\n", encoding="utf-8")
+                "Set-Content -LiteralPath (Join-Path $BuildDirectory 'agni.exe') -Value x\n", encoding="utf-8")
         else:
             (scripts / "build-linux.sh").write_text(
                 '#!/usr/bin/env bash\nset -e\nroot="$(cd "$(dirname "$0")/.." && pwd)"\n'
-                'mkdir -p "$root/build-linux-release"\n: > "$root/build-linux-release/crux"\n'
-                ': > "$root/build-linux-release/cruxc"\n', encoding="utf-8", newline="\n")
+                'mkdir -p "$root/build-linux-release"\n: > "$root/build-linux-release/agni"\n', encoding="utf-8", newline="\n")
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
         cache.subprocess.run([git, "-C", str(repo), "init", "-q"], check=True)
         cache.subprocess.run([git, "-C", str(repo), "add", "-A"], check=True)
@@ -1053,10 +1049,10 @@ class ReferenceCacheTests(CacheFixture):
                                       capture_output=True, text=True).stdout.strip()
         entry = self.index["entries"][0] | {"version": "0.3.99", "commit": commit}
         with mock.patch.dict(os.environ, {cache.GITDIR_ENV: str(repo / ".git")}):
-            crux = cache.ensure_baseline_binary(entry, self.root / "bins3", log=lambda _m: None)
-        self.assertTrue(crux.is_file())
-        self.assertTrue(crux.with_name("cruxc" + crux.suffix).is_file())
-        self.assertEqual(crux, cache.baseline_crux(self.root / "bins3" / "0.3.99"))
+            agni = cache.ensure_baseline_binary(entry, self.root / "bins3", log=lambda _m: None)
+        self.assertTrue(agni.is_file())
+        self.assertEqual(agni.name, "agni" + bench.EXE)
+        self.assertEqual(agni, cache.baseline_agni(self.root / "bins3" / "0.3.99"))
         marker = json.loads((self.root / "bins3" / "0.3.99" / "baseline.json").read_text(encoding="utf-8"))
         self.assertEqual(marker["commit"], commit)
         with mock.patch.dict(os.environ):   # no override: this tree does not know the commit
@@ -1098,19 +1094,19 @@ class NearBudgetTests(unittest.TestCase):
 
     def test_near_rows_pick_the_candidate_rows_without_a_live_pair(self):
         budgets = {("100k", "O0", "cold"): 1000, ("100k", "O0", "noop"): 40, ("100k", "O0", "public"): 400}
-        results = [cached_row("crux", "cold", median=976.0),                 # 0.976: near
-                   cached_row("crux", "noop", median=30.0),                  # 0.75: fine
-                   cached_row("crux", "public", median=500.0),               # over, but paired live below
-                   cached_row("crux-baseline", "public", median=900.0),
-                   cached_row("crux", "one-body", median=9e9),               # no budget row
+        results = [cached_row("agni", "cold", median=976.0),                 # 0.976: near
+                   cached_row("agni", "noop", median=30.0),                  # 0.75: fine
+                   cached_row("agni", "public", median=500.0),               # over, but paired live below
+                   cached_row("agni-baseline", "public", median=900.0),
+                   cached_row("agni", "one-body", median=9e9),               # no budget row
                    cached_row("c", "cold", median=9e9)]                      # not the candidate
         rows = cache.near_rows(results, budgets, 0.05)
         self.assertEqual([(r["scenario"], r["median_ms"], r["budget_ms"]) for r in rows], [("cold", 976.0, 1000)])
-        cached_baseline = cached_row("crux-baseline", "public", median=900.0, cached_from={"source": "s"})
+        cached_baseline = cached_row("agni-baseline", "public", median=900.0, cached_from={"source": "s"})
         results[3] = cached_baseline
         rows = cache.near_rows(results, budgets, 0.05)
         self.assertEqual([r["scenario"] for r in rows], ["cold", "public"], "a cached baseline row is no live pair")
-        self.assertEqual(cache.near_rows([cached_row("crux", "cold", median=2000.0, status="failed")], budgets), [])
+        self.assertEqual(cache.near_rows([cached_row("agni", "cold", median=2000.0, status="failed")], budgets), [])
 
     def test_budgets_json_holds_the_fast_builds_table(self):
         # docs/history.md#fast-builds (the table's old twin) went in 76cfb9886: the JSON is
@@ -1124,18 +1120,18 @@ class NearBudgetTests(unittest.TestCase):
 
     def test_rerun_argv_is_a_paired_update_run_without_cache_or_budgets(self):
         args = types.SimpleNamespace(
-            crux=Path("c.exe"), work=Path("w"), label="L", seed=1, order_seed=7, quiet_cpu=25.0, lease_minutes=60.0,
+            agni=Path("c.exe"), work=Path("w"), label="L", seed=1, order_seed=7, quiet_cpu=25.0, lease_minutes=60.0,
             lease_margin=10.0, lease_poll=60.0, timeout=None, wait_idle=25.0, max_wait=600.0, lease=Path("lease.json"),
-            lease_owner="me", allow_no_windows_load=False, keep_work=False, crux_env=["A=1"], crux_arg=["-j", "1"],
-            baseline_crux_arg=[], jobs=4, shape="vortex", command="test", crux_counters=True)
+            lease_owner="me", allow_no_windows_load=False, keep_work=False, agni_env=["A=1"], agni_arg=["-j", "1"],
+            baseline_agni_arg=[], jobs=4, shape="vortex", command="test", agni_counters=True)
         argv = bench.rerun_argv(args, "1M", "O0", ["cold", "public"], Path("out.json"), Path("b.exe"))
-        self.assertEqual(argv[argv.index("--baseline-crux") + 1], "b.exe")
+        self.assertEqual(argv[argv.index("--baseline-agni") + 1], "b.exe")
         self.assertEqual((argv[argv.index("--sizes") + 1], argv[argv.index("--opts") + 1],
                           argv[argv.index("--opts-1m") + 1], argv[argv.index("--scenarios") + 1]),
                          ("1M", "O0", "O0", "cold,public"))
         self.assertEqual((argv[argv.index("--samples") + 1], argv[argv.index("--samples-1m") + 1]), ("7", "7"))
         self.assertEqual((argv[argv.index("--shape") + 1], argv[argv.index("--command") + 1]), ("vortex", "test"))
-        for flag in ("--update", "--crux-env=A=1", "--crux-arg=-j", "--crux-arg=1", "--crux-counters"):
+        for flag in ("--update", "--agni-env=A=1", "--agni-arg=-j", "--agni-arg=1", "--agni-counters"):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index("--lease-owner") + 1], "me")
         for flag in ("--baseline-cache", "--baseline-version", "--budgets", "--check"):
@@ -1143,10 +1139,10 @@ class NearBudgetTests(unittest.TestCase):
 
     def test_reruns_go_one_block_at_a_time_and_stop_on_failure(self):
         args = types.SimpleNamespace(
-            crux=Path("c"), work=Path("w"), label="L", seed=1, order_seed=7, quiet_cpu=25.0, lease_minutes=60.0,
+            agni=Path("c"), work=Path("w"), label="L", seed=1, order_seed=7, quiet_cpu=25.0, lease_minutes=60.0,
             lease_margin=10.0, lease_poll=60.0, timeout=None, wait_idle=None, max_wait=None, lease=None,
-            lease_owner="me", allow_no_windows_load=False, keep_work=False, crux_env=[], crux_arg=[],
-            baseline_crux_arg=[], jobs=4, shape="classic", command="build", crux_counters=False)
+            lease_owner="me", allow_no_windows_load=False, keep_work=False, agni_env=[], agni_arg=[],
+            baseline_agni_arg=[], jobs=4, shape="classic", command="build", agni_counters=False)
         near = [{"size": "100k", "opt": "O0", "scenario": "cold"}, {"size": "100k", "opt": "O2", "scenario": "cold"},
                 {"size": "100k", "opt": "O0", "scenario": "public"}]
         calls = []
@@ -1163,41 +1159,41 @@ class CachedMergeTests(unittest.TestCase):
 
     @staticmethod
     def cab(scenario="cold", ratio=0.5, **extra):
-        return {"size": "10k", "opt": "O0", "scenario": scenario, "a": "crux", "b": "crux-baseline",
+        return {"size": "10k", "opt": "O0", "scenario": scenario, "a": "agni", "b": "agni-baseline",
                 "ratio_median": ratio, "cached_from": {"source": "s"}} | extra
 
     def doc(self, results, cab=(), ab=()):
         return document(results, ab=ab) | {"cached_ab": list(cab)}
 
     def test_merge_keeps_old_cached_ab_and_replaces_the_same_comparison(self):
-        old = self.doc([row("crux"), row("crux-baseline", cached_from={"source": "s"})], cab=[self.cab(ratio=0.5)])
+        old = self.doc([row("agni"), row("agni-baseline", cached_from={"source": "s"})], cab=[self.cab(ratio=0.5)])
         new = document([row("rust", samples=(1.0, 2.0, 3.0))])
         self.assertEqual(merged(old, new)["cached_ab"], [self.cab(ratio=0.5)], "a rust-only run keeps it")
-        new = self.doc([row("crux", samples=(9.0, 9.0, 9.0)), row("crux-baseline", cached_from={"source": "s"})],
+        new = self.doc([row("agni", samples=(9.0, 9.0, 9.0)), row("agni-baseline", cached_from={"source": "s"})],
                        cab=[self.cab(ratio=0.9)])
         self.assertEqual(merged(old, new)["cached_ab"], [self.cab(ratio=0.9)])
 
     def test_run_without_a_cache_marks_old_cached_ab_stale(self):
-        old = self.doc([row("crux"), row("crux-baseline", cached_from={"source": "s"})], cab=[self.cab()])
-        out = merged(old, document([row("crux", samples=(9.0, 9.0, 9.0))]))
+        old = self.doc([row("agni"), row("agni-baseline", cached_from={"source": "s"})], cab=[self.cab()])
+        out = merged(old, document([row("agni", samples=(9.0, 9.0, 9.0))]))
         self.assertIn("stale", out["cached_ab"][0])
 
     def test_live_pair_supersedes_the_cached_comparison(self):
-        old = self.doc([row("crux"), row("crux-baseline", cached_from={"source": "s"})], cab=[self.cab()])
-        new = document([row("crux"), row("crux-baseline")], ab=[ab_row()])
+        old = self.doc([row("agni"), row("agni-baseline", cached_from={"source": "s"})], cab=[self.cab()])
+        new = document([row("agni"), row("agni-baseline")], ab=[ab_row()])
         out = merged(old, new)
         self.assertEqual(out["cached_ab"], [])
         self.assertEqual(out["ab"], [ab_row()])
-        self.assertNotIn("cached_from", [r for r in out["results"] if r["tool"] == "crux-baseline"][0])
+        self.assertNotIn("cached_from", [r for r in out["results"] if r["tool"] == "agni-baseline"][0])
 
     def test_cached_row_never_replaces_a_measured_row_and_never_counts_as_contended(self):
-        old = document([row("crux"), row("crux-baseline", samples=(7.0, 8.0, 9.0))])
-        new = document([row("crux-baseline", contended=True, cached_from={"source": "s"})])
+        old = document([row("agni"), row("agni-baseline", samples=(7.0, 8.0, 9.0))])
+        new = document([row("agni-baseline", contended=True, cached_from={"source": "s"})])
         out = merged(old, new)
-        (base,) = [r for r in out["results"] if r["tool"] == "crux-baseline"]
+        (base,) = [r for r in out["results"] if r["tool"] == "agni-baseline"]
         self.assertEqual(base["samples_ms"], [7.0, 8.0, 9.0])
-        self.assertEqual(out["reruns"][-1]["kept_old"], [["10k", "O0", "cold", "crux-baseline"]])
-        only_cached = merged(document([row("crux")]), new)
+        self.assertEqual(out["reruns"][-1]["kept_old"], [["10k", "O0", "cold", "agni-baseline"]])
+        only_cached = merged(document([row("agni")]), new)
         self.assertEqual(only_cached["contended"], [], "a cached reference's flag describes another run")
 
 
@@ -1205,53 +1201,53 @@ class MergeProvenanceTests(unittest.TestCase):
     """T1.4 carry (T1.3 review): per-row tool provenance, and no cached comparison over a refused cached row."""
 
     CACHED_TOOL = {"status": "cached", "version": "0.3.13", "cached_from": ["s.json"]}
-    LIVE_TOOL = {"status": "ok", "version": "0.3.13", "path": "C:/baselines/0.3.13/crux.exe"}
+    LIVE_TOOL = {"status": "ok", "version": "0.3.13", "path": "C:/baselines/0.3.13/agni.exe"}
 
     def test_live_rerun_keeps_provenance_of_the_cached_rows_that_stay(self):
         cached = {"source": "s.json", "commit": "a" * 40}
-        old = document([row("crux", scenario="public"), row("crux-baseline", scenario="public", cached_from=cached),
-                        row("crux", scenario="cold"), row("crux-baseline", scenario="cold", cached_from=cached)],
-                       tools={"crux": {"version": "1"}, "crux-baseline": self.CACHED_TOOL})
-        new = document([row("crux", scenario="cold"), row("crux-baseline", scenario="cold")],
-                       tools={"crux": {"version": "1"}, "crux-baseline": self.LIVE_TOOL}, ab=[ab_row("cold")])
+        old = document([row("agni", scenario="public"), row("agni-baseline", scenario="public", cached_from=cached),
+                        row("agni", scenario="cold"), row("agni-baseline", scenario="cold", cached_from=cached)],
+                       tools={"agni": {"version": "1"}, "agni-baseline": self.CACHED_TOOL})
+        new = document([row("agni", scenario="cold"), row("agni-baseline", scenario="cold")],
+                       tools={"agni": {"version": "1"}, "agni-baseline": self.LIVE_TOOL}, ab=[ab_row("cold")])
         out = merged(old, new)
         by = {(r["tool"], r["scenario"]): r for r in out["results"]}
-        self.assertEqual(by[("crux-baseline", "public")]["cached_from"], cached, "the cached row still says where from")
-        self.assertNotIn("tool_info", by[("crux-baseline", "public")])
-        self.assertNotIn("cached_from", by[("crux-baseline", "cold")], "the live row replaced the cached one")
-        self.assertEqual(out["tools"]["crux-baseline"], self.LIVE_TOOL)
+        self.assertEqual(by[("agni-baseline", "public")]["cached_from"], cached, "the cached row still says where from")
+        self.assertNotIn("tool_info", by[("agni-baseline", "public")])
+        self.assertNotIn("cached_from", by[("agni-baseline", "cold")], "the live row replaced the cached one")
+        self.assertEqual(out["tools"]["agni-baseline"], self.LIVE_TOOL)
 
     def test_changed_tool_record_is_stamped_on_the_live_rows_that_stay(self):
         old_tool = {"status": "ok", "version": "0.3.12"}
-        old = document([row("crux-baseline", scenario="public"), row("crux-baseline", scenario="cold")],
-                       tools={"crux-baseline": old_tool})
-        new = document([row("crux-baseline", scenario="cold")], tools={"crux-baseline": self.LIVE_TOOL})
+        old = document([row("agni-baseline", scenario="public"), row("agni-baseline", scenario="cold")],
+                       tools={"agni-baseline": old_tool})
+        new = document([row("agni-baseline", scenario="cold")], tools={"agni-baseline": self.LIVE_TOOL})
         out = merged(old, new)
         by = {r["scenario"]: r for r in out["results"]}
         self.assertEqual(by["public"]["tool_info"], old_tool, "kept row keeps the record it was measured with")
         self.assertNotIn("tool_info", by["cold"], "the new row is the file's tool record")
-        self.assertEqual(out["tools"]["crux-baseline"], self.LIVE_TOOL)
-        same = merged(old, document([row("crux-baseline", scenario="cold")], tools={"crux-baseline": old_tool}))
+        self.assertEqual(out["tools"]["agni-baseline"], self.LIVE_TOOL)
+        same = merged(old, document([row("agni-baseline", scenario="cold")], tools={"agni-baseline": old_tool}))
         self.assertTrue(all("tool_info" not in r for r in same["results"]), "equal records need no stamp")
 
     def test_cached_comparison_is_dropped_when_its_cached_row_was_not_kept(self):
-        cab = {"size": "10k", "opt": "O0", "scenario": "cold", "a": "crux", "b": "crux-baseline",
+        cab = {"size": "10k", "opt": "O0", "scenario": "cold", "a": "agni", "b": "agni-baseline",
                "ratio_median": 0.5, "cached_from": {"source": "s"}}
-        old = document([row("crux"), row("crux-baseline", samples=(7.0, 8.0, 9.0))]) | {"cached_ab": []}
-        new = document([row("crux"), row("crux-baseline", cached_from={"source": "s"})]) | {"cached_ab": [cab]}
+        old = document([row("agni"), row("agni-baseline", samples=(7.0, 8.0, 9.0))]) | {"cached_ab": []}
+        new = document([row("agni"), row("agni-baseline", cached_from={"source": "s"})]) | {"cached_ab": [cab]}
         out = merged(old, new)
-        (base,) = [r for r in out["results"] if r["tool"] == "crux-baseline"]
+        (base,) = [r for r in out["results"] if r["tool"] == "agni-baseline"]
         self.assertEqual(base["samples_ms"], [7.0, 8.0, 9.0], "the measured row stays")
         self.assertEqual(out["cached_ab"], [], "no comparison against a cached row that is not in the file")
-        kept = merged(document([row("crux")]) | {"cached_ab": []}, new)
+        kept = merged(document([row("agni")]) | {"cached_ab": []}, new)
         self.assertEqual(kept["cached_ab"], [cab], "a kept cached row keeps its comparison")
 
 
 class OwnerTests(unittest.TestCase):
-    def test_default_owner_is_unique_and_crux_side(self):
+    def test_default_owner_is_unique_and_agni_side(self):
         owner = bench.default_owner()
-        self.assertRegex(owner, r"^crux-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-\d+$")
-        self.assertEqual(host_lease.side(owner), "crux")
+        self.assertRegex(owner, r"^agni-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-\d+$")
+        self.assertEqual(host_lease.side(owner), "agni")
         self.assertTrue(owner.endswith(f"-{os.getpid()}"))
         self.assertIn(f"-{sys.platform}-", owner, "a Windows run and a WSL run differ")
 
@@ -1260,31 +1256,45 @@ class DebugFlagTests(unittest.TestCase):
     """`--debug BASE,CANDIDATE` against a baseline that predates --debug (H1.3a): `none` is its
     default build and is dropped; another level makes the baseline unavailable, never a bad flag."""
 
-    def crux(self, help_text, args):
+    def agni(self, help_text, args):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("crux", "cruxc"):
-                (Path(tmp) / (name + bench.EXE)).write_bytes(b"")
+            (Path(tmp) / ("agni" + bench.EXE)).write_bytes(b"")
             old_help, old_first = bench.tool_help, bench.first_line
-            bench.tool_help, bench.first_line = (lambda crux: help_text), (lambda command: "crux 0.3.12")
+            bench.tool_help, bench.first_line = (lambda agni: help_text), (lambda command: "agni 0.3.12")
             try:
-                return bench.Crux("crux-baseline", Path(tmp) / ("crux" + bench.EXE), extra_args=args)
+                return bench.Agni("agni-baseline", Path(tmp) / ("agni" + bench.EXE), extra_args=args)
             finally:
                 bench.tool_help, bench.first_line = old_help, old_first
 
     def test_old_baseline_drops_none(self):
-        tool = self.crux("usage: crux build", ["-j", "1", "--debug=none"])
+        tool = self.agni("usage: agni build", ["-j", "1", "--debug=none"])
         self.assertEqual(tool.extra_args, ["-j", "1"])
         self.assertNotEqual(tool.status, "unavailable")
         tool.project, tool.opt = Path("p"), "O0"
         self.assertNotIn("--debug=none", tool.command())
 
     def test_old_baseline_other_level_unavailable(self):
-        tool = self.crux("usage: crux build", ["--debug=full"])
+        tool = self.agni("usage: agni build", ["--debug=full"])
         self.assertEqual(tool.status, "unavailable")
         self.assertIn("predates --debug", tool.reason)
 
+    def test_single_tool_codegen_help_defaults_to_no_debug(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / ("agni" + bench.EXE)
+            binary.write_bytes(b"sample")
+            help_text = "  --debug=none|lines|full       Select debug information."
+            run = types.SimpleNamespace(stdout=help_text, stderr="", returncode=0)
+            with mock.patch.object(bench, "first_line", return_value="agni 0.5.0"), \
+                    mock.patch.object(bench.subprocess, "run", return_value=run) as probe:
+                tool = bench.Agni("agni", binary)
+            self.assertEqual(probe.call_args.args[0], [str(binary.resolve()), "help", "codegen"])
+            tool.setup(Path(tmp), Path(tmp), "O0")
+            self.assertEqual(tool.command().count("--debug=none"), 1)
+            self.assertEqual(tool.describe()["paths"], {"agni": str(binary.resolve())})
+            self.assertEqual(tool.describe()["sha256"], {"agni": bench.sha256(binary)})
+
     def test_new_baseline_keeps_level(self):
-        tool = self.crux("usage: crux build [--debug[=LEVEL]]", ["--debug=none"])
+        tool = self.agni("--debug=none|lines|full       Select debug information.", ["--debug=none"])
         self.assertEqual(tool.extra_args, ["--debug=none"])
 
 

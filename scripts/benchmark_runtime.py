@@ -95,7 +95,7 @@ def linear_reference(step, count, seed=0x12345678):
 
 AGGREGATE_KINDS = ("struct_step", "result_try", "optional", "enum_match", "array_param")
 C_MIX = "static uint32_t mix(uint32_t x){x^=x<<13;x^=x>>17;x^=x<<5;return x;}\n"
-CRUX_MIX = "y ^= y << 13; y ^= y >> 17; y ^= y << 5;"
+AGNI_MIX = "y ^= y << 13; y ^= y >> 17; y ^= y << 5;"
 
 
 def aggregate_sources(kind, count):
@@ -105,7 +105,7 @@ def aggregate_sources(kind, count):
         expected = linear_reference(lambda x: mix(x) ^ (x & 63), count)
     else:
         expected = hash_reference(count)
-    crn = "module runtime_bench;\n"
+    agni = "module runtime_bench;\n"
     c = "#include <stdbool.h>\n#include <stdint.h>\n#include <stdlib.h>\n" + C_MIX
     c += "static uint32_t advance(uint32_t i){\n#ifdef CHECKED\nuint32_t next;if(__builtin_add_overflow(i,1u,&next))abort();return next;\n#else\nreturn i+1u;\n#endif\n}\n"
     loop = "for (var i: u32 = 0; i < n; i += 1)"
@@ -123,44 +123,44 @@ def aggregate_sources(kind, count):
         extra["c_x64"] = c + "struct State{uint64_t x,count,a,b;};\n"
         extra["c_x64"] += "__attribute__((noinline)) static struct State step(struct State s){s.x=mix((uint32_t)s.x);s.count+=1;return s;}\n"
         extra["c_x64"] += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){struct State s={0x12345678,0,1,2};for(uint32_t i=0;i<n;i=advance(i)){s=step(s);}return (uint32_t)s.x;}\n"
-        crn += "struct State { x: u32; count: u64; a: u64; b: u64; }\n"
-        crn += "@codegen::noinline fn step(s: State): State { var t: State = s; t.x ^= t.x << 13; t.x ^= t.x >> 17; t.x ^= t.x << 5; t.count += 1; return t; }\n"
-        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var s: State = {{ x: 0x12345678, count: 0, a: 1, b: 2 }}; {loop} {{ s = step(s); }} return s.x; }}\n"
+        agni += "struct State { x: u32; count: u64; a: u64; b: u64; }\n"
+        agni += "@codegen::noinline fn step(s: State): State { var t: State = s; t.x ^= t.x << 13; t.x ^= t.x >> 17; t.x ^= t.x << 5; t.count += 1; return t; }\n"
+        agni += f"@codegen::noinline fn kernel(n: u32): u32 {{ var s: State = {{ x: 0x12345678, count: 0, a: 1, b: 2 }}; {loop} {{ s = step(s); }} return s.x; }}\n"
         c += "struct State{uint32_t x;uint64_t count,a,b;};\n"
         c += "__attribute__((noinline)) static struct State step(struct State s){s.x=mix(s.x);s.count+=1;return s;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){struct State s={0x12345678,0,1,2};for(uint32_t i=0;i<n;i=advance(i)){s=step(s);}return s.x;}\n"
     elif kind == "result_try":
-        crn += "enum StepError { zero, }\n"
-        crn += f"@codegen::noinline fn step(x: u32): u32 fails StepError {{ if (x == 0) {{ return err(.zero); }} var y: u32 = x; {CRUX_MIX} return ok(y); }}\n"
-        crn += f"@codegen::noinline fn kernel(n: u32): u32 fails StepError {{ var x: u32 = 0x12345678; {loop} {{ x = try step(x); }} return ok(x); }}\n"
+        agni += "enum StepError { zero, }\n"
+        agni += f"@codegen::noinline fn step(x: u32): u32 fails StepError {{ if (x == 0) {{ return err(.zero); }} var y: u32 = x; {AGNI_MIX} return ok(y); }}\n"
+        agni += f"@codegen::noinline fn kernel(n: u32): u32 fails StepError {{ var x: u32 = 0x12345678; {loop} {{ x = try step(x); }} return ok(x); }}\n"
         check = f"let r: u32 = match kernel({count}) {{ ok(v) => v, err(_) => 0, }}; if (r == {expected}) {{ return 0; }} return 1;"
         c += "struct StepResult{int32_t tag;uint32_t value;};\n"
         c += "__attribute__((noinline)) static struct StepResult step(uint32_t x){struct StepResult r={0,0};if(x==0){r.tag=1;return r;}r.value=mix(x);return r;}\n"
         c += "__attribute__((noinline)) static struct StepResult kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct StepResult r=step(x);if(r.tag){return r;}x=r.value;}struct StepResult done={0,x};return done;}\n"
         c_main = f"int main(void){{struct StepResult r=kernel({count}u);return r.tag==0&&r.value=={expected}u ? 0 : 1;}}\n"
     elif kind == "optional":
-        crn += f"@codegen::noinline fn step(x: u32): u32? {{ if (x == 0) {{ return null; }} var y: u32 = x; {CRUX_MIX} return y; }}\n"
-        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = step(x) ?? 1; }} return x; }}\n"
+        agni += f"@codegen::noinline fn step(x: u32): u32? {{ if (x == 0) {{ return null; }} var y: u32 = x; {AGNI_MIX} return y; }}\n"
+        agni += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = step(x) ?? 1; }} return x; }}\n"
         c += "struct Opt{bool present;uint32_t value;};\n"
         c += "__attribute__((noinline)) static struct Opt step(uint32_t x){struct Opt o={false,0};if(x==0){return o;}o.present=true;o.value=mix(x);return o;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct Opt o=step(x);x=o.present?o.value:1u;}return x;}\n"
     elif kind == "enum_match":
-        crn += "enum Parity { even { v: u32 }, odd { v: u32 }, }\n"
-        crn += f"@codegen::noinline fn step(x: u32): Parity {{ var y: u32 = x; {CRUX_MIX} if ((y & 1) == 0) {{ return Parity.even {{ v: y }}; }} return Parity.odd {{ v: y }}; }}\n"
-        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = match step(x) {{ .even {{ v }} => v, .odd {{ v }} => v, }}; }} return x; }}\n"
+        agni += "enum Parity { even { v: u32 }, odd { v: u32 }, }\n"
+        agni += f"@codegen::noinline fn step(x: u32): Parity {{ var y: u32 = x; {AGNI_MIX} if ((y & 1) == 0) {{ return Parity.even {{ v: y }}; }} return Parity.odd {{ v: y }}; }}\n"
+        agni += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = match step(x) {{ .even {{ v }} => v, .odd {{ v }} => v, }}; }} return x; }}\n"
         c += "struct Parity{int32_t tag;uint32_t v;};\n"
         c += "__attribute__((noinline)) static struct Parity step(uint32_t x){uint32_t y=mix(x);struct Parity p={(int32_t)(y&1u),y};return p;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct Parity p=step(x);switch(p.tag){case 0:x=p.v;break;case 1:x=p.v;break;default:__builtin_unreachable();}}return x;}\n"
     else:
         table = ", ".join(str(k) for k in range(64))
-        crn += f"@codegen::noinline fn step(table: u8[64], x: u32): u32 {{ var y: u32 = x; {CRUX_MIX} return y ^ (table[(x & 63) as usize] as u32); }}\n"
-        crn += f"@codegen::noinline fn kernel(n: u32): u32 {{ let table: u8[64] = [{table}]; var x: u32 = 0x12345678; {loop} {{ x = step(table, x); }} return x; }}\n"
+        agni += f"@codegen::noinline fn step(table: u8[64], x: u32): u32 {{ var y: u32 = x; {AGNI_MIX} return y ^ (table[(x & 63) as usize] as u32); }}\n"
+        agni += f"@codegen::noinline fn kernel(n: u32): u32 {{ let table: u8[64] = [{table}]; var x: u32 = 0x12345678; {loop} {{ x = step(table, x); }} return x; }}\n"
         c += "struct Table{uint8_t t[64];};\n"
         c += "__attribute__((noinline)) static uint32_t step(struct Table table,uint32_t x){return mix(x)^table.t[x&63u];}\n"
         c += f"__attribute__((noinline)) static uint32_t kernel(uint32_t n){{struct Table table={{{{{table}}}}};uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){{x=step(table,x);}}return x;}}\n"
-    crn += f"fn main(): i32 {{ {check} }}\n"
+    agni += f"fn main(): i32 {{ {check} }}\n"
     c += c_main
-    return {"crux": crn, "c": c, **{name: text + c_main for name, text in extra.items()}, "cpp": None, "rust": None}, expected
+    return {"agni": agni, "c": c, **{name: text + c_main for name, text in extra.items()}, "cpp": None, "rust": None}, expected
 
 
 def particle_reference(count):
@@ -174,11 +174,11 @@ def particle_reference(count):
 
 
 SIMD_KINDS = ("simd_dot", "simd_saxpy", "simd_utf8", "simd_matmul")
-# H7.6: SSE kernels, Crux `std::arch::x86_64` vs the same `<immintrin.h>` calls in C. Both fill
+# H7.6: SSE kernels, Agni `std::arch::x86_64` vs the same `<immintrin.h>` calls in C. Both fill
 # their buffers from one xorshift stream; each rep stores into the buffer so no rep is hoisted.
 # Buffers are locals and indices size_t on both sides (H7 review: like-for-like).
 # The oracle is a scalar C program (-O0, same lane order, no contraction) run once per count.
-CRUX_FILL = ("var s: u32 = 0x12345678;\n"
+AGNI_FILL = ("var s: u32 = 0x12345678;\n"
              "for (var i: usize = 0; i < 4096; i += 1) {{\n"
              "    s ^= s << 13; s ^= s >> 17; s ^= s << 5; x[i] = (s >> 8) as f32 * {unit};\n"
              "    s ^= s << 13; s ^= s >> 17; s ^= s << 5; y[i] = (s >> 8) as f32 * {unit};\n"
@@ -249,30 +249,30 @@ def simd_c(kind, scalar):
     return c
 
 
-def simd_crux(kind, count, expected):
-    crn = "module runtime_bench;\nimport std::arch::x86_64;\nimport std::memory;\n"
+def simd_agni(kind, count, expected):
+    agni = "module runtime_bench;\nimport std::arch::x86_64;\nimport std::memory;\n"
     rot = "h = ((h << 5) | (h >> 27)) ^ "
     if kind in ("simd_dot", "simd_saxpy"):
-        crn += ("@codegen::noinline fn kernel(n: u32): u32 {\nvar x: f32[4096] = [0.0; 4096];\n"
-                "var y: f32[4096] = [0.0; 4096];\n" + CRUX_FILL + "var h: u32 = 0;\n"
+        agni += ("@codegen::noinline fn kernel(n: u32): u32 {\nvar x: f32[4096] = [0.0; 4096];\n"
+                "var y: f32[4096] = [0.0; 4096];\n" + AGNI_FILL + "var h: u32 = 0;\n"
                 "for (var r: u32 = 0; r < n; r += 1) {\n")
         if kind == "simd_dot":
-            crn += ("var acc = x86_64::_mm_setzero_ps();\n"
+            agni += ("var acc = x86_64::_mm_setzero_ps();\n"
                     "for (var i: usize = 0; i < 4096; i += 4) { unsafe {\n"
                     "acc = x86_64::_mm_add_ps(acc, x86_64::_mm_mul_ps(x86_64::_mm_loadu_ps(&raw x[i]),"
                     " x86_64::_mm_loadu_ps(&raw y[i])));\n} }\n"
                     "let a = acc.repr();\nlet d: f32 = (a[0] + a[1]) + (a[2] + a[3]);\n"
                     + rot + "memory::bitcast<u32>(d);\n")
         else:
-            crn += ("let va = x86_64::_mm_set1_ps(0.5);\n"
+            agni += ("let va = x86_64::_mm_set1_ps(0.5);\n"
                     "for (var i: usize = 0; i < 4096; i += 4) { unsafe {\n"
                     "x86_64::_mm_storeu_ps(&raw mut y[i], x86_64::_mm_add_ps(x86_64::_mm_mul_ps(va,"
                     " x86_64::_mm_loadu_ps(&raw x[i])), x86_64::_mm_loadu_ps(&raw y[i])));\n} }\n"
                     + rot + "memory::bitcast<u32>(y[(r & 4095) as usize]);\n")
-        crn += "x[(r & 4095) as usize] += 1.0;\n}\nreturn h;\n}\n"
+        agni += "x[(r & 4095) as usize] += 1.0;\n}\nreturn h;\n}\n"
     elif kind == "simd_utf8":
         fail = "{ ok = false; break; }"
-        crn += ("import std::arch::x86_64::M128i;\n"
+        agni += ("import std::arch::x86_64::M128i;\n"
                 "fn cont(b: u8): bool { return (b & 0xC0) == 0x80; }\n"
                 "@codegen::noinline fn kernel(n: u32): u32 {\nvar buf: u8[65536] = [0; 65536];\n"
                 "for (var i: usize = 0; i < 65536; i += 1) { buf[i] = (0x61 + i % 26) as u8; }\n"
@@ -298,7 +298,7 @@ def simd_crux(kind, count, expected):
                 "if (b0 == 0xF4 && buf[i + 1] > 0x8F) " + fail + "\ni += 4;\n}\n"
                 "else " + fail + "\n}\nif (ok) { h += 1; }\n}\nreturn h;\n}\n")
     else:
-        crn += ("import std::arch::x86_64::M128;\n"
+        agni += ("import std::arch::x86_64::M128;\n"
                 "@codegen::noinline fn kernel(n: u32): u32 {\nvar a: f32[16] = [0.0; 16];\nvar c: f32[16] = [0.0; 16];\n"
                 "let b: f32[16] = [" + ", ".join(
                     x.strip() if "." in x else x.strip() + ".0" for x in MATMUL_B.split(",")) + "];\n"
@@ -316,8 +316,8 @@ def simd_crux(kind, count, expected):
                 "t = x86_64::_mm_add_ps(t, x86_64::_mm_mul_ps(x86_64::_mm_shuffle_ps(row, row, 0xFF), b3));\n"
                 "x86_64::_mm_storeu_ps(&raw mut c[i], t);\n}\n} a = c;\n"
                 + rot + "memory::bitcast<u32>(a[(r & 15) as usize]);\n}\nreturn h;\n}\n")
-    crn += f"fn main(): i32 {{ if (kernel({count}) == {expected}) {{ return 0; }} return 1; }}\n"
-    return crn
+    agni += f"fn main(): i32 {{ if (kernel({count}) == {expected}) {{ return 0; }} return 1; }}\n"
+    return agni
 
 
 def simd_sources(kind, count, clang, work, env):
@@ -329,29 +329,29 @@ def simd_sources(kind, count, clang, work, env):
     execute([clang, "-O0", "-ffp-contract=off", source, "-o", binary], folder, env)
     expected = int(execute([binary], folder, env).strip())
     c = simd_c(kind, False) + f"int main(void){{return kernel({count}u)=={expected}u ? 0 : 1;}}\n"
-    return {"crux": simd_crux(kind, count, expected), "c": c, "cpp": None, "rust": None}, expected
+    return {"agni": simd_agni(kind, count, expected), "c": c, "cpp": None, "rust": None}, expected
 
 
 def sources(kind, count):
     expected = hash_reference(count) if kind == "hash" else particle_reference(count)
-    crn = "module runtime_bench;\n"
+    agni = "module runtime_bench;\n"
     c = "#include <stdint.h>\n#include <stdlib.h>\n"
     c += "static uint32_t advance(uint32_t i){\n#ifdef CHECKED\nuint32_t next;if(__builtin_add_overflow(i,1u,&next))abort();return next;\n#else\nreturn i+1u;\n#endif\n}\n"
     rust = "fn advance(i:u32)->u32 { if cfg!(checked) { i.checked_add(1).unwrap() } else { i.wrapping_add(1) } }\n"
     if kind == "hash":
-        crn += "@codegen::noinline fn kernel(n:u32):u32{var x:u32=0x12345678;for(var i:u32=0;i<n;i+=1){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
+        agni += "@codegen::noinline fn kernel(n:u32):u32{var x:u32=0x12345678;for(var i:u32=0;i<n;i+=1){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){x^=x<<13;x^=x>>17;x^=x<<5;}return x;}\n"
         rust += "#[inline(never)] fn kernel(n:u32)->u32 { let mut x:u32=0x12345678;let mut i=0;while i<n{x^=x<<13;x^=x>>17;x^=x<<5;i=advance(i);}x}\n"
         literal = str(expected)
     else:
-        crn += "struct Particle{x:f64;y:f64;vx:f64;vy:f64;}\n@codegen::noinline fn kernel(n:u32):f64{var p:Particle={x:0.25,y:-0.5,vx:0.125,vy:-0.0625};for(var i:u32=0;i<n;i+=1){p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
+        agni += "struct Particle{x:f64;y:f64;vx:f64;vy:f64;}\n@codegen::noinline fn kernel(n:u32):f64{var p:Particle={x:0.25,y:-0.5,vx:0.125,vy:-0.0625};for(var i:u32=0;i<n;i+=1){p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
         c += "struct Particle{double x,y,vx,vy;};\n__attribute__((noinline)) static double kernel(uint32_t n){struct Particle p={.25,-.5,.125,-.0625};for(uint32_t i=0;i<n;i=advance(i)){p.vx=(p.vx+.00001)*.999999;p.vy=(p.vy-.00002)*.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;}return p.x+p.y+p.vx+p.vy;}\n"
         rust += "#[repr(C)] struct Particle{x:f64,y:f64,vx:f64,vy:f64}\n#[inline(never)] fn kernel(n:u32)->f64{let mut p=Particle{x:0.25,y:-0.5,vx:0.125,vy:-0.0625};let mut i=0;while i<n{p.vx=(p.vx+0.00001)*0.999999;p.vy=(p.vy-0.00002)*0.999998;p.x=p.x+p.vx;p.y=p.y+p.vy;i=advance(i);}p.x+p.y+p.vx+p.vy}\n"
         literal = repr(expected)
-    crn += f"fn main():i32{{if(kernel({count})=={literal}){{return 0;}}return 1;}}\n"
+    agni += f"fn main():i32{{if(kernel({count})=={literal}){{return 0;}}return 1;}}\n"
     c += f"int main(void){{return kernel({count}u)=={literal} ? 0 : 1;}}\n"
     rust += f"fn main(){{std::process::exit(if kernel({count})=={literal} {{0}} else {{1}});}}\n"
-    return {"crux": crn, "c": c, "cpp": c, "rust": rust}, expected
+    return {"agni": agni, "c": c, "cpp": c, "rust": rust}, expected
 
 
 def retained_kernel(objdump, obj, folder, env):
@@ -587,20 +587,20 @@ def main():
     parser.add_argument("--callgrind", type=Path, metavar="VALGRIND",
                         help="struct_step: also run each binary once under this valgrind launcher (Linux) and "
                              "record exact step calls + retired instructions per iteration (slow: ~1 min per variant)")
-    parser.add_argument("--crux-variant", action="append", default=[], metavar="NAME=ARG[,ARG..][,env:K=V]",
-                        help="P2 a6: one more crux variant `crux_checked_NAME`, built with these extra cruxc "
+    parser.add_argument("--agni-variant", action="append", default=[], metavar="NAME=ARG[,ARG..][,env:K=V]",
+                        help="P2 a6: one more agni variant `agni_checked_NAME`, built with these extra agni "
                              "arguments, timed interleaved; a last `env:K=V` item (V may hold commas: LLVM "
                              "pipelines) sets K for that build only")
     args = parser.parse_args()
-    crux_variants = []
-    for text in args.crux_variant:
+    agni_variants = []
+    for text in args.agni_variant:
         variant_name, _, items = text.partition("=")
         if not re.fullmatch(r"[a-z0-9_]+", variant_name):
-            parser.error("--crux-variant NAME: lowercase letters, digits, '_'")
+            parser.error("--agni-variant NAME: lowercase letters, digits, '_'")
         items, env_marker, env_item = items.partition("env:")
         extra = [item for item in items.split(",") if item]
         variant_env = dict([env_item.split("=", 1)]) if env_marker else {}
-        crux_variants.append((variant_name, extra, variant_env))
+        agni_variants.append((variant_name, extra, variant_env))
     if not 3 <= args.samples <= 31 or not 0 <= args.warmup <= 5:
         parser.error("samples must be 3..31; warmup 0..5")
     if not all(1 <= count <= 1_000_000_000 for count in (args.hash_iterations, args.particle_iterations, args.aggregate_iterations)):
@@ -617,14 +617,12 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     cache = cache_values(compiler.parent)
     env = dict(os.environ)
-    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["AGNI_STD_CACHE"] = "off"
-    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["AGNI_DAEMON"] = "off"
+    env.setdefault("AGNI_STD_CACHE", "off")
+    env.setdefault("AGNI_DAEMON", "off")
     for variable in ("INCLUDE", "LIB"):
-        if cache.get("CRUX_HOST_" + variable):
-            env[variable] = cache["CRUX_HOST_" + variable]
-    clang = Path(cache["CRUX_CLANG"])
+        if cache.get("AGNI_HOST_" + variable):
+            env[variable] = cache["AGNI_HOST_" + variable]
+    clang = Path(cache["AGNI_CLANG"])
     cpp = clang.with_name("clang++.exe" if os.name == "nt" else "clang++-23")
     objdump = clang.with_name("llvm-objdump.exe" if os.name == "nt" else "llvm-objdump-23")
     rust = shutil.which("rustc")
@@ -648,7 +646,7 @@ def main():
               "samples": args.samples, "warmup": args.warmup, "schedule_seed": 1729,
               "unavailable": [] if rust else ["Rust compiler"], "workloads": {}}
     result["harness_sha256"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    result["toolchain_environment"]={name:cache.get("CRUX_HOST_"+name,"") for name in ("INCLUDE","LIB")}
+    result["toolchain_environment"]={name:cache.get("AGNI_HOST_"+name,"") for name in ("INCLUDE","LIB")}
     if os.name == "nt":
         import winreg
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as cpu:
@@ -672,24 +670,24 @@ def main():
         else:
             texts, expected = aggregate_sources(kind, count) if kind in AGGREGATE_KINDS else sources(kind, count)
         data = {"iterations": count, "expected": expected, "variants": {}}
-        for language in ("crux", "c", "c_byptr", "c_x64", "cpp", "rust"):
+        for language in ("agni", "c", "c_byptr", "c_x64", "cpp", "rust"):
             base = "c" if language.startswith("c_") else language
             if texts.get(language) is None or (language == "rust" and not rust):
                 continue
-            modes=[(True,False,None)] if language=="crux" else [(False,False,None),(True,False,None)]
+            modes=[(True,False,None)] if language=="agni" else [(False,False,None),(True,False,None)]
             if language=="rust" and os.name=="nt":modes += [(False,True,None),(True,True,None)]
-            if language=="crux":modes += [(True,False,variant) for variant in crux_variants]
+            if language=="agni":modes += [(True,False,variant) for variant in agni_variants]
             for checked,static_crt,variant in modes:
                 name = language + ("_checked" if checked else "_ordinary") + ("_static_crt" if static_crt else "") + ("_" + variant[0] if variant else "")
                 folder = work / kind / name
                 folder.mkdir(parents=True, exist_ok=True)
-                source = folder / ("main." + {"crux": "crn", "c": "c", "cpp": "cpp", "rust": "rs"}[base])
+                source = folder / ("main." + {"agni": "agni", "c": "c", "cpp": "cpp", "rust": "rs"}[base])
                 source.write_text(texts[language], encoding="utf-8")
                 binary = folder / ("program.exe" if os.name == "nt" else "program")
                 obj = folder / "kernel.o"
                 commands = []
                 variant_env = dict(env, **variant[2]) if variant else env
-                if language == "crux":
+                if language == "agni":
                     commands.append([compiler, "build", source, "-o", binary, "--release", "--format", "json", *(variant[1] if variant else [])])
                 elif base in ("c", "cpp"):
                     driver = clang if base == "c" else cpp
@@ -702,8 +700,8 @@ def main():
                                      *(["-C", "target-feature=+crt-static"] if static_crt else []),
                                      *(["-C", "linker=" + str(clang.with_name("lld-link.exe"))] if os.name == "nt" else (["-C","linker="+str(clang),"-C","link-arg=--ld-path="+selected_lld] if selected_lld else []))])
                 logs = [execute(command, work, variant_env) for command in commands]
-                if language == "crux":
-                    metadata = next(path for path in (work / ".crux/compiler/cache").glob("*/metadata.json") if json.loads(path.read_text())["output"] == str(binary))
+                if language == "agni":
+                    metadata = next(path for path in (work / ".agni/compiler/cache").glob("*/metadata.json") if json.loads(path.read_text())["output"] == str(binary))
                     # --release: per-module CGUs (D-P2.30); unit order follows imports, so take the
                     # CGU object that defines the kernel (an importing kernel is not cgus[0]).
                     objects = metadata.parent.parent.parent / "objects"
@@ -747,8 +745,8 @@ def main():
             variant["summary"]["ns_per_iteration"]=variant["summary"]["median_ms"]*1e6/count
             if variant["summary"]["process_cycles_median"]:  # QueryProcessCycleTime ticks at the TSC rate, not core clock
                 variant["summary"]["tsc_cycles_per_iteration"]=variant["summary"]["process_cycles_median"]/count
-        crux = data["variants"]["crux_checked"]["summary"]["median_ms"]
-        data["crux_over_baseline_median_ratios"] = {name: crux / variant["summary"]["median_ms"] for name, variant in data["variants"].items() if name != "crux_checked"}
+        agni = data["variants"]["agni_checked"]["summary"]["median_ms"]
+        data["agni_over_baseline_median_ratios"] = {name: agni / variant["summary"]["median_ms"] for name, variant in data["variants"].items() if name != "agni_checked"}
         if args.baseline:
             baseline=json.loads(args.baseline.read_text())
             if any(baseline.get(key) != result.get(key) for key in ("cpu_model", "host", "cpu_isa", "affinity", "optimization")) or baseline["workloads"][kind]["iterations"] != count:
@@ -756,8 +754,10 @@ def main():
             data["baseline_review"]={}
             for name,variant in data["variants"].items():
                 recorded=baseline["workloads"][kind]["variants"]
-                # Baselines measured before the Crux rename name the checked variant coval_checked.  # rename-crux:keep
-                historical=recorded.get(name) or recorded.get(name.replace("crux", "coval"))  # rename-crux:keep
+                # Keep archived measurements comparable under their original labels.
+                historical=recorded.get(name)
+                if not historical and name.startswith("agni_checked"):
+                    historical=recorded.get("crux"+name[4:]) or recorded.get("coval"+name[4:])
                 if historical:
                     limit=historical["summary"]["max_ms"]
                     data["baseline_review"][name]={"observed_limit_ms":limit,"status":"needs_repeat" if variant["summary"]["median_ms"]>limit else "within_observed_band"}
@@ -765,8 +765,8 @@ def main():
         result["updated_utc"]=datetime.now(timezone.utc).isoformat()
         (work / "results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(kind, {name: round(variant["summary"]["median_ms"], 3) for name, variant in data["variants"].items()}, flush=True)
-        print(kind, "crux / reference median ratios",
-              {name: round(ratio, 3) for name, ratio in data["crux_over_baseline_median_ratios"].items()}, flush=True)
+        print(kind, "agni / reference median ratios",
+              {name: round(ratio, 3) for name, ratio in data["agni_over_baseline_median_ratios"].items()}, flush=True)
 
 
 if __name__ == "__main__":

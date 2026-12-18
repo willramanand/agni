@@ -141,7 +141,7 @@ def program(shape, size_bytes, element="u64"):
 
 
 class Job:
-    """Windows job object: kills the whole tree (cruxc + clang + lld) and tracks peak memory."""
+    """Windows job object: kills the whole tree (agni + clang + lld) and tracks peak memory."""
 
     class Basic(ctypes.Structure):
         _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
@@ -349,14 +349,12 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     cache = cache_values(compiler.parent)
     env = dict(os.environ)
-    if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-        env["AGNI_STD_CACHE"] = "off"
-    if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
-        env["AGNI_DAEMON"] = "off"
+    env.setdefault("AGNI_STD_CACHE", "off")
+    env.setdefault("AGNI_DAEMON", "off")
     for variable in ("INCLUDE", "LIB"):
-        if cache.get("CRUX_HOST_" + variable):
-            env[variable] = cache["CRUX_HOST_" + variable]
-    clang = cache.get("CRUX_CLANG") or shutil.which("clang")
+        if cache.get("AGNI_HOST_" + variable):
+            env[variable] = cache["AGNI_HOST_" + variable]
+    clang = cache.get("AGNI_CLANG") or shutil.which("clang")
     memory_limit = args.memory_limit_mib * 1024 * 1024
     capabilities = subprocess.run([str(compiler), "capabilities", "--format", "json"], capture_output=True,
                                   text=True, env=env).stdout

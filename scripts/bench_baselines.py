@@ -6,12 +6,12 @@ rows (and the C / C++ twins') do not change between phase ends, so they come fro
 through an index, `benchmarks/performance/baselines.json`, instead of being measured again:
 
   {"schema": "crux-baseline-index/1", "entries": [{
-      "tool": "crux" | "c" | "cpp",   the name injected into a run ("crux" rows are injected as "crux-baseline")
-      "source_tool": "crux",          the row name inside `source` (default: tool)
-      "version": "0.3.13",            crux only: what --baseline-version names
-      "identity": "crux 0.3.13-prototype",   `crux --version`; for twins the clang + ninja version line
+      "tool": "agni" | "c" | "cpp",   the name injected into a run ("agni" rows are injected as "agni-baseline")
+      "source_tool": "agni",          the row name inside `source` (default: tool)
+      "version": "<version>",            agni only: what --baseline-version names
+      "identity": "agni <version>-prototype",   `agni --version`; for twins the clang + ninja version line
       "os": "windows", "host": {cpu_model, logical_cpus, memory_bytes, platform},
-      "seed": 1, "format_version": 2,         the generator's program
+      "seed": 1, "format_version": 4,         the generator's program
       "measure_version": 1,           MEASURE_VERSION: bumped when the timing method changes
       "commit": "<40 hex>",           the source revision the rows were measured at (baseline builds start here)
       "source": "benchmarks/performance/.../x.json"}]}
@@ -26,8 +26,8 @@ binary (D93). A missing baseline binary is built once from the index commit into
 C:\\repos\\tmp\\baselines\\<version>\\ (~/tmp/baselines/<version>/ on Linux), a cache that is kept.
 
 CLI (adds / replaces an index entry from a result JSON):
-  python -I scripts/bench_baselines.py add --source benchmarks/performance/.../x.json --tool crux
-      --commit REV [--source-tool crux] [--version 0.3.13] [--measure-version N] [--index PATH]
+  python -I scripts/bench_baselines.py add --source benchmarks/performance/.../x.json --tool agni
+      --commit REV [--source-tool agni] [--version <version>] [--measure-version N] [--index PATH]
 """
 import argparse
 import json
@@ -110,7 +110,7 @@ def source_rows(root, entry):
 
 
 def resolve(index, tool, key, needed, identity=None, version=None, root=None):
-    """Look `tool` up. `identity` (twins) or `version` (crux baseline) picks the candidate entries; `key` =
+    """Look `tool` up. `identity` (twins) or `version` (agni baseline) picks the candidate entries; `key` =
     run_key(...); `needed` = [(size, opt, scenario)] the run asks for; entry sources are under `root` (the repo)."""
     root = root or ROOT
     what = f"{tool} {version or identity}"
@@ -154,7 +154,7 @@ def ratio(a, b):
     return round(a / b, 4) if a is not None and b else None
 
 
-def cached_ab(results, candidate="crux"):
+def cached_ab(results, candidate="agni"):
     """Cached comparisons: the live `candidate` row over each cached row of the same (size, opt, scenario)
     (ratio of medians, wall and CPU). Rows measured paired are in `ab`, never here."""
     index = {(r["size"], r["opt"], r["scenario"], r["tool"]): r for r in results}
@@ -190,11 +190,11 @@ def near_rows(results, budgets, margin=NEAR_BUDGET):
     """Live candidate rows near / over their budget that no live baseline row already pairs
     -> [{size, opt, scenario, median_ms, budget_ms}] (D93)."""
     paired = {(r["size"], r["opt"], r["scenario"]) for r in results
-              if r["tool"] == "crux-baseline" and "cached_from" not in r and r["status"] == "ok"}
+              if r["tool"] == "agni-baseline" and "cached_from" not in r and r["status"] == "ok"}
     rows = []
     for row in results:
         where = (row["size"], row["opt"], row["scenario"])
-        if (row["tool"] != "crux" or row["status"] != "ok" or row.get("median_ms") is None
+        if (row["tool"] != "agni" or row["status"] != "ok" or row.get("median_ms") is None
                 or where in paired or where not in budgets):
             continue
         if near_budget(row["median_ms"], budgets[where], margin):
@@ -210,9 +210,9 @@ def baselines_root():
     return Path(r"C:\repos\tmp\baselines") if os.name == "nt" else Path.home() / "tmp" / "baselines"
 
 
-def baseline_crux(dest):
-    """Where the Release crux of a baseline build lands (cruxc sits beside it)."""
-    exe = "crux.exe" if os.name == "nt" else "crux"
+def baseline_agni(dest):
+    """Where the Release agni of a baseline build lands."""
+    exe = "agni.exe" if os.name == "nt" else "agni"
     return dest / "build" / exe if os.name == "nt" else dest / "src" / "build-linux-release" / exe
 
 
@@ -236,20 +236,20 @@ def git_command():
 
 
 def ensure_baseline_binary(entry, root=None, log=print, run=subprocess.run):
-    """crux of the baseline `entry` (version + commit): reused when built before, else `git archive` of the
+    """agni of the baseline `entry` (version + commit): reused when built before, else `git archive` of the
     commit into <root>/<version>/src and a Release build (a minutes-long build, logged to build.log)."""
     version, commit = entry["version"], entry["commit"]
     if not VERSION_PATTERN.match(version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise BaselineError(f"index entry has an unusable version {version!r} / commit {commit!r}")
     dest = Path(root or baselines_root()) / version
     marker = dest / "baseline.json"
-    crux = baseline_crux(dest)
+    agni = baseline_agni(dest)
     if marker.is_file():
         built = json.loads(marker.read_text(encoding="utf-8")).get("commit")
         if built != commit:
             raise BaselineError(f"{dest} holds a build of {built}, the index says {commit}: move it aside")
-        if crux.is_file() and crux.with_name("cruxc" + crux.suffix).is_file():
-            return crux
+        if agni.is_file():
+            return agni
     log(f"baseline {version}: building {commit[:9]} into {dest} (log {dest / 'build.log'})")
     for part in ("src", "build"):  # an earlier attempt that never wrote its marker
         shutil.rmtree(dest / part, ignore_errors=True)
@@ -271,11 +271,11 @@ def ensure_baseline_binary(entry, root=None, log=print, run=subprocess.run):
     done = run(build_command(dest), capture_output=True, text=True)
     (dest / "build.log").write_text(f"{build_command(dest)}\n--- stdout\n{done.stdout}\n--- stderr\n{done.stderr}\n",
                                     encoding="utf-8")
-    if done.returncode or not crux.is_file() or not crux.with_name("cruxc" + crux.suffix).is_file():
+    if done.returncode or not agni.is_file():
         tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-15:])
         raise BaselineError(f"baseline {version} build failed (rc {done.returncode}, log {dest / 'build.log'}):\n{tail}")
     marker.write_text(json.dumps({"version": version, "commit": commit}) + "\n", encoding="utf-8")
-    return crux
+    return agni
 
 
 # ---------------------------------------------------------------------------------------------
@@ -290,14 +290,14 @@ def entry_from_document(doc, source, tool, commit, source_tool=None, version=Non
         raise BaselineError(f"{source}: no tools.{source_tool}.version")
     if not any(r["tool"] == source_tool and r["status"] == "ok" for r in doc["results"]):
         raise BaselineError(f"{source}: no ok rows of {source_tool}")
-    if tool == "crux" and not version:
+    if tool == "agni" and not version:
         match = re.search(r"(\d+\.\d+\.\d+)", identity)
         version = match.group(1) if match else None
         if not version:
             raise BaselineError(f"cannot derive a version from {identity!r}: pass --version")
     host = doc["host"]
     entry = {"tool": tool, "source_tool": source_tool}
-    if tool == "crux":
+    if tool == "agni":
         entry["version"] = version
     entry |= {"identity": identity, "os": host["os"], "host": {name: host.get(name) for name in HOST_FIELDS},
               "seed": doc["settings"]["seed"], "format_version": doc["generator"]["format_version"],
@@ -319,10 +319,10 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     add = sub.add_parser("add", help="add / replace an index entry from a result JSON")
     add.add_argument("--source", type=Path, required=True, help="result JSON (under the repo)")
-    add.add_argument("--tool", required=True, choices=("crux", "c", "cpp"))
+    add.add_argument("--tool", required=True, choices=("agni", "c", "cpp"))
     add.add_argument("--source-tool", help="row name in the source (default: --tool)")
     add.add_argument("--commit", required=True, help="revision the rows were measured at")
-    add.add_argument("--version", help="crux: what --baseline-version names (default: from the identity)")
+    add.add_argument("--version", help="agni: what --baseline-version names (default: from the identity)")
     add.add_argument("--measure-version", type=int, default=MEASURE_VERSION)
     add.add_argument("--index", type=Path, default=DEFAULT_INDEX)
     args = parser.parse_args(argv)

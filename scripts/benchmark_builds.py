@@ -1,8 +1,8 @@
-"""Build-time benchmark: Crux vs reference twins (fast-builds P1 step 2).
+"""Build-time benchmark: Agni vs reference twins (fast-builds P1 step 2).
 
 Builds the scripts/gen_project.py project and its twins (C, C++, Rust, Go, C3) per scenario x size
 x opt level, interleaved in a seeded random order per sample, optionally paired against a
-baseline `crux` (A/B). Wall ms per build (Python perf_counter around the whole build command).
+baseline `agni` (A/B). Wall ms per build (Python perf_counter around the whole build command).
 
 Scenarios (docs/history.md#fast-builds "Budgets"):
   noop       nothing changed since the last build
@@ -14,10 +14,10 @@ Scenarios (docs/history.md#fast-builds "Budgets"):
   new-instance  vortex build only, opt in with `--scenarios new-instance`. A single run body
                 requests slot<u32> in addition to the original slot<u64>.
 Vortex (history.md#fast-builds-p2 a1): `--shape vortex` builds scripts/gen_vortex.py's project (size label
-"vortex", twins crux + cpp only); `--command test` times `crux test` (C++: the `app_tests` target from
+"vortex", twins agni + cpp only); `--command test` times `agni test` (C++: the `app_tests` target from
 cpp/tests.rsp) and expects exit 0 from the test binary. Default scenarios: the classic five, plus
-test-body for vortex. One debug-full row = `--crux-arg=--debug=full --scenarios one-body --update`.
-Edit samples use salt = sample + 1, so content-keyed caches (Crux, Go) can never hit an earlier
+test-body for vortex. One debug-full row = `--agni-arg=--debug=full --scenarios one-body --update`.
+Edit samples use salt = sample + 1, so content-keyed caches (Agni, Go) can never hit an earlier
 sample; after each edit sample the base is restored and rebuilt (untimed). A tool whose edit
 build shows no rebuild evidence (`rebuilt` == 0) gets status "cache-hit" (a failed sample).
 Every timed build runs the produced executable and compares its exit with the generator's
@@ -26,17 +26,17 @@ Each (size, opt) block starts with one untimed warm-up build per tool (first-run
 c3c's 4 s first start; it also establishes the built state noop / link-only / edits need).
 
 Tool settings (debug info off everywhere; O0 / O2 per twin):
-  crux       `crux build --offline [--release]` (cruxc -O0 / -O2; cache root <project>/.crux)
+  agni       `agni build --offline [--release]` (agni -O0 / -O2; cache root <project>/.agni)
   c, cpp     generated build.ninja (outside the tree): one object per module, `-MD` depfiles,
-             link through the clang driver with lld (as cruxc links); -O0 / -O2, no -g;
+             link through the clang driver with lld (as agni links); -O0 / -O2, no -g;
              C: -std=c11, C++: -std=c++20 (clang++ next to --clang); `ninja -j N`, N = --jobs
-             (default: this process's CPUs, crux's default worker count; not ninja's nproc + 2)
+             (default: this process's CPUs, agni's default worker count; not ninja's nproc + 2)
   rust       cargo workspace profiles from the generator: dev = opt-level 0, debug 0,
              incremental; release = opt-level 2, debug 0; `cargo build --offline [--release]`,
              CARGO_TARGET_DIR outside the tree
   go         `go build -v -ldflags=-w` (no DWARF), O0 adds `-gcflags=all=-N -l`; GOTOOLCHAIN=local,
              GOPROXY=off, GOWORK=off, CGO_ENABLED=0. GOCACHE per (size, opt); cold copies a
-             std-only cache built untimed with the same flags (Go has no precompiled std; Crux,
+             std-only cache built untimed with the same flags (Go has no precompiled std; Agni,
              C, Rust do not rebuild their standard libraries either)
   c3         `c3c build app -O0|-O2 -g0` (c3c -O2 = "unsafe, high optimization"; -O1 would be
              "safe, high"); c3c has no incremental cache, so every scenario is a full build
@@ -60,30 +60,30 @@ benchmarks/performance/<UTC date>/<os>-builds-<label>.json:
   lease_events: [{event: acquired | renewed | yielded | requeued | lapsed, owner, purpose, start, until}];
              requeued (at a sample boundary the lease file no longer held our lease) has reason;
              lapsed has reason (expired | lost to <owner>), yielded has left_s / needed_s
-             (--lease; owner default crux-<platform>-<host>-<pid>, unique per run)
+             (--lease; owner default agni-<platform>-<host>-<pid>, unique per run)
   reruns:    [{invocation, started_utc, finished_utc, harness_sha256, load, settings, lease_events,
                tools, replaced, kept_old}]
              (only after --update merged a re-run into this file; refused on a different seed or
              generator format; an ok row is kept over an unavailable / skipped one unless
-             --allow-downgrade; old A/B rows of a scenario whose crux was re-timed without a
+             --allow-downgrade; old A/B rows of a scenario whose agni was re-timed without a
              baseline get "stale")
   generator: {format_version, <size>: {lines, bytes, modules, packages, functions, expected_exit}}
-  tools: {<name>: {status, reason, version, command_template, paths, sha256 (crux)}}
+  tools: {<name>: {status, reason, version, command_template, paths, sha256 (agni)}}
   results: [{size, opt, scenario, tool, status, samples_ms (wall), median_ms, min_ms, max_ms,
              cpu_ms (per sample: user + kernel CPU of the build's whole process tree; Windows: the
              cycle time of every job process, exact, null when one was missed; POSIX RUSAGE_CHILDREN;
              settings.cpu_method names it; less sensitive to host contention than wall), cpu_median_ms,
              sample_contended (per sample: load before or after it was contended, or lease lapsed),
              lease_lapsed (per sample),
-             counters (optional, one --timings counters object per live Crux build sample with --crux-counters),
+             counters (optional, one --timings counters object per live Agni build sample with --agni-counters),
              summary (same sample order, null when an older compiler has no summary metrics),
-             rebuilt (per sample; crux: cache entries whose objects were rewritten, ninja: compile steps,
+             rebuilt (per sample; agni: cache entries whose objects were rewritten, ninja: compile steps,
              cargo: crates compiled, go: packages built, c3: null = always full), salts, exits, errors,
              load (sampled between builds: before each sample + after the last), contended}]
   ab: [{size, opt, scenario, a, b, pairs, ratio_median (median of per-sample a/b wall),
         cpu_ratio_median (same on cpu_ms; paired + interleaved, so gates prefer these), cpu_pairs (samples
         where BOTH sides have a CPU value; the CPU verdicts fail when it is below `pairs`), a_median_ms,
-        b_median_ms, a_cpu_median_ms, b_cpu_median_ms (medians over those CPU pairs only), stale (set by --update when a later run re-timed crux without a baseline)}]
+        b_median_ms, a_cpu_median_ms, b_cpu_median_ms (medians over those CPU pairs only), stale (set by --update when a later run re-timed agni without a baseline)}]
   cached_ab: [{size, opt, scenario, a, b, ratio_median (a_median / b_median: a live row over a cached
         reference row measured in another run), cpu_ratio_median, a_median_ms, b_median_ms, cached_from,
         stale (set by --update)}]  (additive, T1.3; `ab` stays paired-only)
@@ -94,8 +94,8 @@ benchmarks/performance/<UTC date>/<os>-builds-<label>.json:
   block, so its build state is unknown)
 
 Usage (Windows: run from a VS x64 environment or pass --include / --lib for clang):
-  python -I scripts/benchmark_builds.py --crux PATH/crux.exe [--baseline-crux PATH/crux.exe]
-      --work DIR [--sizes 10k,100k] [--opts O0,O2 (O1: crux + C / C++ twins only)] [--opts-1m O0] [--jobs N] [--samples 5] [--samples-1m 1]
+  python -I scripts/benchmark_builds.py --agni PATH/agni.exe [--baseline-agni PATH/agni.exe]
+      --work DIR [--sizes 10k,100k] [--opts O0,O2 (O1: agni + C / C++ twins only)] [--opts-1m O0] [--jobs N] [--samples 5] [--samples-1m 1]
       [--check]
   --opts-1m: opt levels at 1M (default O0; 1M O2 builds take ~5 min Windows / ~9 min Linux each).
   Under WSL, --wait-idle needs the Windows load (powershell.exe interop): unreadable at startup -> exit 2
@@ -103,20 +103,20 @@ Usage (Windows: run from a VS x64 environment or pass --include / --lib for clan
   mid-run never exits: re-read, then the sample is flagged contended.
   --baseline-cache [INDEX] --baseline-version V (scripts/bench_baselines.py, D92): the baseline release's rows
   and the C / C++ twins' come from committed result JSONs; a key mismatch is a miss (twin: measured; baseline:
-  needs --baseline-crux, else exit 2 naming the field). --budgets [FILE] --near-budget 0.05 (D93): rows within
+  needs --baseline-agni, else exit 2 naming the field). --budgets [FILE] --near-budget 0.05 (D93): rows within
   5% of their budget (or over it) are re-run paired against the baseline binary, 7 samples, and merged; a missing
   binary is built once from the index commit. MEASURE_VERSION (bench_baselines) is bumped when the timing method
   changes, which makes older cached rows misses.
-  --crux-env NAME=VALUE (repeatable) sets a variable for --crux builds only, never the baseline
-  (scripts/perf_gate.py tests slow the candidate with CRUX_INTERNAL_SLOW_LLVM_IR_MS).
-  --crux-arg / --baseline-crux-arg ARG (repeatable) append `crux build` arguments to one side only
+  --agni-env NAME=VALUE (repeatable) sets a variable for --agni builds only, never the baseline
+  (scripts/perf_gate.py tests slow the candidate with AGNI_INTERNAL_SLOW_LLVM_IR_MS).
+  --agni-arg / --baseline-agni-arg ARG (repeatable) append `agni build` arguments to one side only
   (perf_gate.py --timed passes `-j 1` to each side that has parallel_codegen: D38's serial CPU gate).
-  --debug BASE,CANDIDATE (H1.4): shorthand for --baseline-crux-arg=--debug=BASE --crux-arg=--debug=CANDIDATE,
-  baseline binary = --crux unless --baseline-crux is given (e.g. `--debug none,full --clock cpu`).
-  --clock cpu (D194, D195): the verdict is on CPU time, paired with a LIVE baseline (--baseline-crux, or
+  --debug BASE,CANDIDATE (H1.4): shorthand for --baseline-agni-arg=--debug=BASE --agni-arg=--debug=CANDIDATE,
+  baseline binary = --agni unless --baseline-agni is given (e.g. `--debug none,full --clock cpu`).
+  --clock cpu (D194, D195): the verdict is on CPU time, paired with a LIVE baseline (--baseline-agni, or
   --baseline-version alone = the binary built from the index commit); no --baseline-cache (rows from another
   window never pair), no --budgets (a wall claim). --max-cpu-ratio R [--cpu-floor-ms 5] with --check: exit 1
-  when a crux row's paired cpu_ratio_median is above R and its CPU median is >= the floor above the baseline's;
+  when a agni row's paired cpu_ratio_median is above R and its CPU median is >= the floor above the baseline's;
   a missing pair or CPU sample fails closed. Needs no lease: CPU time barely moves under host load.
 """
 import argparse
@@ -148,9 +148,9 @@ SCHEMA = "crux-build-benchmark/1"
 EXE = ".exe" if os.name == "nt" else ""
 SCENARIOS = ("noop", "link-only", "one-body", "public", "cold", "test-body", "new-instance")
 EDIT_OPS = {"one-body": "body", "public": "public", "test-body": "test", "new-instance": "instance"}
-VORTEX_TOOLS = ("crux", "cpp")  # the twins gen_vortex emits
-TOOLS = ("crux", "c", "cpp", "rust", "go", "c3")
-HEAVY = {"clang", "clang++", "clang-cl", "cl", "link", "lld-link", "ld.lld", "lld", "ld", "cruxc", "crux", "rustc",
+VORTEX_TOOLS = ("agni", "cpp")  # the twins gen_vortex emits
+TOOLS = ("agni", "c", "cpp", "rust", "go", "c3")
+HEAVY = {"clang", "clang++", "clang-cl", "cl", "link", "lld-link", "ld.lld", "lld", "ld", "agni", "rustc",
          "cargo", "go", "compile", "c3c", "ninja", "msbuild", "cmake", "ctest", "cc1", "cc1plus", "make", "gcc",
          "g++", "cc", "c++"}  # matched by heavy_name (case, .exe and -N version suffix stripped)
 
@@ -163,9 +163,9 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def tool_help(crux):
+def tool_help(agni):
     try:
-        run = subprocess.run([str(crux), "--help"], capture_output=True, text=True, timeout=60)
+        run = subprocess.run([str(agni), "help", "codegen"], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return (run.stdout or "") + (run.stderr or "")
@@ -454,53 +454,50 @@ class Tool:
         return {"status": self.status, "reason": self.reason, "version": self.version}
 
 
-class Crux(Tool):
-    twin = "crux"
+class Agni(Tool):
+    twin = "agni"
 
-    def __init__(self, name, crux, extra_env=None, extra_args=None, record_counters=False):
+    def __init__(self, name, agni, extra_env=None, extra_args=None, record_counters=False):
         super().__init__(name)
         self.record_counters = record_counters
-        self.extra_env = dict(extra_env or {})  # --crux-env: this tool only (A/B test hook)
-        self.extra_args = list(extra_args or [])  # --crux-arg: this tool only (e.g. -j 1)
+        self.extra_env = dict(extra_env or {})  # --agni-env: this tool only (A/B test hook)
+        self.extra_args = list(extra_args or [])  # --agni-arg: this tool only (e.g. -j 1)
         self.debug_flag = False
-        self.crux = Path(crux).resolve()
-        self.cruxc = self.crux.with_name("cruxc" + EXE)
-        if not self.crux.is_file() or not self.cruxc.is_file():
-            self.unavailable(f"missing {self.crux} or its sibling cruxc")
+        self.agni = Path(agni).resolve()
+        if not self.agni.is_file():
+            self.unavailable(f"missing {self.agni}")
             return
-        self.version = first_line([str(self.crux), "--version"])
+        self.version = first_line([str(self.agni), "--version"])
         # Releases before H1.3a have no --debug (and build debug off).
-        self.debug_flag = "--debug[=" in tool_help(self.crux)
+        self.debug_flag = "--debug=" in tool_help(self.agni)
         if not self.debug_flag:
             # `--debug BASE,CANDIDATE` against a pre-H1.3a baseline: such a build is debug off, so
             # `--debug=none` is its default (dropped); any other level cannot be measured.
             levels = [arg for arg in self.extra_args if arg.startswith("--debug")]
             self.extra_args = [arg for arg in self.extra_args if arg != "--debug=none"]
             if any(level != "--debug=none" for level in levels):
-                self.unavailable(f"{self.crux} predates --debug ({', '.join(levels)})")
+                self.unavailable(f"{self.agni} predates --debug ({', '.join(levels)})")
 
     def env(self):
         env = dict(os.environ)
         env.update(self.extra_env)
-        if "AGNI_STD_CACHE" not in env and "CRUX_STD_CACHE" not in env:
-            env["AGNI_STD_CACHE"] = "off"
-        if "AGNI_DAEMON" not in env and "CRUX_DAEMON" not in env:
-            env["AGNI_DAEMON"] = "off"
+        env.setdefault("AGNI_STD_CACHE", "off")
+        env.setdefault("AGNI_DAEMON", "off")
         return env
 
     def app(self):
-        return self.project / "crux" / "app"
+        return self.project / "agni" / "app"
 
     def timings(self):
-        return (self.project / "crux-timings.json").absolute()
+        return (self.project / "agni-timings.json").absolute()
 
     def command(self):
-        command = [str(self.crux), "test" if self.tests else "build", "--manifest-path", str(self.app() / "crux.toml"),
+        command = [str(self.agni), "test" if self.tests else "build", "--manifest-path", str(self.app() / "agni.toml"),
                    "--offline"]
         if self.record_counters:
             command.extend(["--timings", str(self.timings())])
         # D506: dev builds default to debug full since H1.4 (D298); rows stay debug off (comparable
-        # with cached / older baselines) unless a --crux-arg names a level.
+        # with cached / older baselines) unless a --agni-arg names a level.
         if self.debug_flag and not any(arg.startswith("--debug") for arg in self.extra_args):
             command.append("--debug=none")
         # P2 a6 (D-P2.35): O1 = the fast-dev level on the release profile (`--release --opt-level=1`).
@@ -508,16 +505,16 @@ class Crux(Tool):
         return command + level + self.extra_args
 
     def exe(self):
-        out = self.app() / ".crux" / "build" / ("dev" if self.opt == "O0" else "release")
+        out = self.app() / ".agni" / "build" / ("dev" if self.opt == "O0" else "release")
         return out / "tests" / ("app-tests" + EXE) if self.tests else out / ("app" + EXE)
 
     def clean(self):
-        remove(self.app() / ".crux")
+        remove(self.app() / ".agni")
 
     def entries(self):
         """Cache entry -> its CGU keys from metadata.json (entries are keyed per build output; P1c 14b:
         objects live in the shared store, so an edit shows as a changed key, not a rewritten file)."""
-        cache = self.app() / ".crux" / "compiler" / "cache"
+        cache = self.app() / ".agni" / "compiler" / "cache"
         found = {}
         for entry in cache.iterdir() if cache.is_dir() else ():
             metadata = entry / "metadata.json"
@@ -559,9 +556,9 @@ class Crux(Tool):
         if self.record_counters:
             info["record_counters"] = True
         if self.status != "unavailable":
-            info |= {"paths": {"crux": str(self.crux), "cruxc": str(self.cruxc)},
-                     "sha256": {"crux": sha256(self.crux), "cruxc": sha256(self.cruxc)}}
-        info["command_template"] = (f"crux {'test' if self.tests else 'build'} --manifest-path crux/app/crux.toml "
+            info |= {"paths": {"agni": str(self.agni)},
+                     "sha256": {"agni": sha256(self.agni)}}
+        info["command_template"] = (f"agni {'test' if self.tests else 'build'} --manifest-path agni/app/agni.toml "
                                     "--offline [--release]")
         return info
 
@@ -574,7 +571,7 @@ class Ninja(Tool):
         self.twin = name
         self.compiler, self.ninja, self.std = compiler, ninja, std
         self.include, self.lib = include, lib
-        self.jobs = jobs or process_cpus()  # ninja's own default (nproc + 2) is not crux's worker count
+        self.jobs = jobs or process_cpus()  # ninja's own default (nproc + 2) is not agni's worker count
         if not compiler or not Path(compiler).is_file():
             self.unavailable(f"compiler not found ({compiler})")
         elif not ninja:
@@ -792,7 +789,7 @@ def is_wsl():
 
 
 def process_cpus():
-    """CPUs this process may use (crux's default worker count): os.process_cpu_count (3.13+), else the
+    """CPUs this process may use (agni's default worker count): os.process_cpu_count (3.13+), else the
     scheduler affinity, else os.cpu_count."""
     counter = getattr(os, "process_cpu_count", None)
     if counter is not None and (count := counter()):
@@ -1220,7 +1217,7 @@ def run_block(bench, size, opt, base, base_info, dirs, rng, results, samples):
     for tool in live:
         tool.setup(dirs[tool.name], args.work / size / "build" / f"{tool.name}-{opt}", opt)
         try:
-            # A content-keyed store (Crux P1c 14b) outlives a run in the same --work: a cold warm-up
+            # A content-keyed store (Agni P1c 14b) outlives a run in the same --work: a cold warm-up
             # keeps a salted edit from hitting objects an earlier run built for the same salt.
             tool.clean()
             warm, _ = bench.run(tool, f"{tool.name} {size} {opt} warm-up")
@@ -1389,7 +1386,7 @@ def cpu_pair_problem(pair):
     return None
 
 
-def cpu_verdict(document, max_ratio, floor_ms=CPU_FLOOR_MS, a="crux", b="crux-baseline", scenarios=None):
+def cpu_verdict(document, max_ratio, floor_ms=CPU_FLOOR_MS, a="agni", b="agni-baseline", scenarios=None):
     """Ratio verdict of a CPU-clock A/B (D194): (problems, notes). Every ok `a` row needs a paired CPU ratio
     against `b` (a failed side or any missing CPU sample fails closed: `cpu_pairs` must equal `pairs`); a ratio above `max_ratio` fails unless
     the CPU medians differ by less than `floor_ms` (a 10k noop is ~15 ms of process start: +-1 ms is 7%)."""
@@ -1440,7 +1437,7 @@ def merge(old, new, allow_downgrade=False, log=print):
     """`--update`: new rows replace old ones with the same key; everything else of `old` stays.
     Refuses a different seed or generator format (different programs). An ok row is never replaced by
     an unavailable / skipped one unless `allow_downgrade`. Old A/B pairs are replaced where the new
-    run measured pairs; where crux was re-timed without a baseline they are marked stale."""
+    run measured pairs; where agni was re-timed without a baseline they are marked stale."""
     for what, a, b in (("seed", old["settings"].get("seed"), new["settings"].get("seed")),
                        ("generator format_version", old["generator"].get("format_version"),
                         new["generator"].get("format_version"))):
@@ -1467,7 +1464,7 @@ def merge(old, new, allow_downgrade=False, log=print):
         incoming.append(row)
     replaced = {key(r) for r in incoming}
     # Per-row tool provenance (T1.4): `tools[name]` is one record, so when this run measured a tool with another
-    # record than the file's (a live crux-baseline binary after cached rows, or another version) the rows that stay
+    # record than the file's (a live agni-baseline binary after cached rows, or another version) the rows that stay
     # keep theirs: a cached row says where it came from (`cached_from`), a live one gets `tool_info`.
     stamped = {name for name in {k[3] for k in replaced}
                if name in old["tools"] and name in new["tools"] and old["tools"][name] != new["tools"][name]}
@@ -1483,18 +1480,18 @@ def merge(old, new, allow_downgrade=False, log=print):
                                       if name in measured or name not in old["tools"]}
     keys = {(r["size"], r["opt"], r["scenario"]) for r in results}
     paired = {(r["size"], r["opt"], r["scenario"]) for r in new["ab"]}
-    retimed = {k[:3] for k in replaced if k[3] in ("crux", "crux-baseline")}
+    retimed = {k[:3] for k in replaced if k[3] in ("agni", "agni-baseline")}
     ab = []
     for row in old["ab"]:
         where = (row["size"], row["opt"], row["scenario"])
         if where in paired:
             continue
         if where in retimed:
-            row = row | {"stale": "crux re-timed by a later run without --baseline-crux"}
+            row = row | {"stale": "agni re-timed by a later run without --baseline-agni"}
         ab.append(row)
     merged["ab"] = [r for r in ab + new["ab"] if (r["size"], r["opt"], r["scenario"]) in keys]
     # `cached_ab` (T1.3): new comparisons replace the same (scenario, a, b); a live pair of the scenario supersedes
-    # its cached ones; the rest stays, marked stale when crux or its baseline was re-timed in this run.
+    # its cached ones; the rest stays, marked stale when agni or its baseline was re-timed in this run.
     # A fresh comparison whose cached reference row was not kept (a measured row stays, above) would describe a row
     # that is not in the file: dropped.
     fresh = []
@@ -1511,7 +1508,7 @@ def merge(old, new, allow_downgrade=False, log=print):
         if where in paired or where + (row["a"], row["b"]) in fresh_keys:
             continue
         if where in retimed:
-            row = row | {"stale": "crux re-timed by a later run without a cached comparison"}
+            row = row | {"stale": "agni re-timed by a later run without a cached comparison"}
         cached.append(row)
     merged["cached_ab"] = [r for r in cached + fresh if (r["size"], r["opt"], r["scenario"]) in keys]
     merged["reruns"] = old.get("reruns", []) + [
@@ -1525,9 +1522,9 @@ def merge(old, new, allow_downgrade=False, log=print):
 
 def default_owner():
     """Unique per run, so a Windows run and a WSL run never mistake each other's lease for their own;
-    the `crux` prefix names the side (scripts/host_lease.py `side`)."""
+    the `agni` prefix names the side (scripts/host_lease.py `side`)."""
     host = re.sub(r"[^A-Za-z0-9_.]", "_", platform.node() or "host")
-    return f"crux-{sys.platform}-{host}-{os.getpid()}"
+    return f"agni-{sys.platform}-{host}-{os.getpid()}"
 
 
 def find_ninja(explicit):
@@ -1578,8 +1575,8 @@ def needed_rows(args):
 
 
 def plan_cache(args, tools, host, log=print):
-    """--baseline-cache: (tools still to measure, {name: Resolution} of the cached ones). The crux baseline
-    (--baseline-version) is cached as "crux-baseline"; a miss needs --baseline-crux (paired run, as before),
+    """--baseline-cache: (tools still to measure, {name: Resolution} of the cached ones). The agni baseline
+    (--baseline-version) is cached as "agni-baseline"; a miss needs --baseline-agni (paired run, as before),
     else CacheMiss names the field. A twin (c, cpp) is cached by toolchain identity; a miss measures it."""
     if args.baseline_cache is None:
         return tools, {}
@@ -1587,19 +1584,19 @@ def plan_cache(args, tools, host, log=print):
     key = bench_baselines.run_key(host, args.seed, gen_project.FORMAT_VERSION)
     needed = needed_rows(args)
     cached = {}
-    if args.baseline_version and any(t.name == "crux" for t in tools):
-        found = bench_baselines.resolve(index, "crux", key, needed, version=args.baseline_version)
+    if args.baseline_version and any(t.name == "agni" for t in tools):
+        found = bench_baselines.resolve(index, "agni", key, needed, version=args.baseline_version)
         if found.hit:
-            cached["crux-baseline"] = found
+            cached["agni-baseline"] = found
             for tool in tools:  # an explicit binary must be the cached release (it serves the near-budget reruns)
-                if tool.name == "crux-baseline" and tool.version != found.identity:
-                    raise CacheMiss(f"--baseline-crux is {tool.version!r}, cached baseline "
+                if tool.name == "agni-baseline" and tool.version != found.identity:
+                    raise CacheMiss(f"--baseline-agni is {tool.version!r}, cached baseline "
                                     f"{args.baseline_version} is {found.identity!r} (field: identity)")
-        elif not args.baseline_crux:
-            raise CacheMiss(f"baseline cache miss ({', '.join(found.fields)}): {found.why}; pass --baseline-crux "
+        elif not args.baseline_agni:
+            raise CacheMiss(f"baseline cache miss ({', '.join(found.fields)}): {found.why}; pass --baseline-agni "
                             "to measure the baseline paired")
         else:
-            log(f"baseline cache miss ({', '.join(found.fields)}): {found.why}; measuring --baseline-crux paired")
+            log(f"baseline cache miss ({', '.join(found.fields)}): {found.why}; measuring --baseline-agni paired")
     for tool in tools:
         if tool.name in ("c", "cpp") and tool.status != "unavailable":
             found = bench_baselines.resolve(index, tool.name, key, needed, identity=tool.version)
@@ -1611,20 +1608,20 @@ def plan_cache(args, tools, host, log=print):
 
 
 def baseline_binary(version, index_path=None):
-    """crux of release `version` (index commit; built once into the baselines dir) for a live paired run."""
+    """agni of release `version` (index commit; built once into the baselines dir) for a live paired run."""
     index = bench_baselines.load_index(index_path or bench_baselines.DEFAULT_INDEX)
-    entries = [e for e in index["entries"] if e["tool"] == "crux" and e.get("version") == version]
+    entries = [e for e in index["entries"] if e["tool"] == "agni" and e.get("version") == version]
     if not entries:
-        raise bench_baselines.BaselineError(f"no crux entry for version {version} in the baseline index")
+        raise bench_baselines.BaselineError(f"no agni entry for version {version} in the baseline index")
     return bench_baselines.ensure_baseline_binary(entries[0])
 
 
 def rerun_argv(args, size, opt, scenarios, out, baseline):
-    """main() arguments of one near-budget paired rerun (D93): crux against the baseline binary, NEAR_SAMPLES
+    """main() arguments of one near-budget paired rerun (D93): agni against the baseline binary, NEAR_SAMPLES
     samples, merged into `out` with --update. No cache and no budgets (no further rerun)."""
-    argv = ["--crux", str(args.crux), "--baseline-crux", str(baseline), "--work", str(args.work), "--out", str(out),
+    argv = ["--agni", str(args.agni), "--baseline-agni", str(baseline), "--work", str(args.work), "--out", str(out),
             "--update", "--label", args.label, "--seed", str(args.seed), "--order-seed", str(args.order_seed),
-            "--sizes", size, "--opts", opt, "--opts-1m", opt, "--scenarios", ",".join(scenarios), "--tools", "crux",
+            "--sizes", size, "--opts", opt, "--opts-1m", opt, "--scenarios", ",".join(scenarios), "--tools", "agni",
             "--shape", args.shape, "--command", args.command,
             "--samples", str(bench_baselines.NEAR_SAMPLES), "--samples-1m", str(bench_baselines.NEAR_SAMPLES),
             "--quiet-cpu", str(args.quiet_cpu), "--lease-minutes", str(args.lease_minutes),
@@ -1637,11 +1634,11 @@ def rerun_argv(args, size, opt, scenarios, out, baseline):
         argv.append("--allow-no-windows-load")
     if args.keep_work:
         argv.append("--keep-work")
-    if args.crux_counters:
-        argv.append("--crux-counters")
-    argv += [f"--crux-env={item}" for item in args.crux_env]
-    argv += [f"--crux-arg={item}" for item in args.crux_arg]
-    argv += [f"--baseline-crux-arg={item}" for item in args.baseline_crux_arg]
+    if args.agni_counters:
+        argv.append("--agni-counters")
+    argv += [f"--agni-env={item}" for item in args.agni_env]
+    argv += [f"--agni-arg={item}" for item in args.agni_arg]
+    argv += [f"--baseline-agni-arg={item}" for item in args.baseline_agni_arg]
     return argv
 
 
@@ -1661,50 +1658,50 @@ def near_budget_reruns(args, near, out, baseline, log=print):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--crux", type=Path, required=True, help="crux executable (cruxc beside it)")
-    parser.add_argument("--baseline-crux", type=Path, help="A/B: baseline crux (cruxc beside it)")
-    parser.add_argument("--crux-counters", action="store_true",
-                        help="include --timings counters for each live Crux build sample, including a live baseline. "
+    parser.add_argument("--agni", type=Path, required=True, help="agni executable")
+    parser.add_argument("--baseline-agni", type=Path, help="A/B: baseline agni")
+    parser.add_argument("--agni-counters", action="store_true",
+                        help="include --timings counters for each live Agni build sample, including a live baseline. "
                              "Requires --command build. "
                              "Writing the report is part of the measured time.")
     parser.add_argument("--baseline-cache", nargs="?", type=Path, const=bench_baselines.DEFAULT_INDEX, metavar="INDEX",
                         help="reference rows from committed result JSONs through this index instead of measuring "
-                             "them (D92; default index benchmarks/performance/baselines.json): the crux baseline "
+                             "them (D92; default index benchmarks/performance/baselines.json): the agni baseline "
                              "named by --baseline-version and the C / C++ twins (by toolchain identity). A miss "
-                             "measures the twin; a baseline miss needs --baseline-crux, else exit 2 naming the field")
+                             "measures the twin; a baseline miss needs --baseline-agni, else exit 2 naming the field")
     parser.add_argument("--baseline-version", metavar="V",
-                        help="crux baseline release taken from the cache (index `version`, e.g. 0.3.13); implies "
+                        help="agni baseline release taken from the cache (index `version`, e.g. 0.3.13); implies "
                              "--baseline-cache")
     parser.add_argument("--budgets", nargs="?", type=Path, const=bench_baselines.DEFAULT_BUDGETS, metavar="FILE",
                         help="benchmarks/budgets.json: rows whose candidate median is >= (1 - --near-budget) x "
                              "budget are re-run paired against the baseline binary (7 samples) and merged (D93); "
-                             "needs --baseline-version or --baseline-crux")
+                             "needs --baseline-version or --baseline-agni")
     parser.add_argument("--near-budget", type=float, default=bench_baselines.NEAR_BUDGET, metavar="FRACTION",
                         help="with --budgets: rerun rows within this fraction of the budget (default 0.05)")
-    parser.add_argument("--crux-env", action="append", default=[], metavar="NAME=VALUE",
-                        help="environment for --crux builds only, not the baseline (test hook, e.g. "
-                             "CRUX_INTERNAL_SLOW_LLVM_IR_MS; recorded in tools.crux.extra_env)")
-    parser.add_argument("--crux-arg", action="append", default=[], metavar="ARG",
-                        help="extra `crux build` argument for --crux builds only, not the baseline "
-                             "(repeatable, e.g. --crux-arg=-j --crux-arg=1)")
-    parser.add_argument("--baseline-crux-arg", action="append", default=[], metavar="ARG",
-                        help="extra `crux build` argument for --baseline-crux builds only (repeatable)")
+    parser.add_argument("--agni-env", action="append", default=[], metavar="NAME=VALUE",
+                        help="environment for --agni builds only, not the baseline (test hook, e.g. "
+                             "AGNI_INTERNAL_SLOW_LLVM_IR_MS; recorded in tools.agni.extra_env)")
+    parser.add_argument("--agni-arg", action="append", default=[], metavar="ARG",
+                        help="extra `agni build` argument for --agni builds only, not the baseline "
+                             "(repeatable, e.g. --agni-arg=-j --agni-arg=1)")
+    parser.add_argument("--baseline-agni-arg", action="append", default=[], metavar="ARG",
+                        help="extra `agni build` argument for --baseline-agni builds only (repeatable)")
     parser.add_argument("--debug", metavar="BASE,CANDIDATE",
-                        help="H1.4 debug A/B: baseline side builds with --debug=BASE, crux side with "
-                             "--debug=CANDIDATE (none|lines|full); --baseline-crux defaults to --crux")
+                        help="H1.4 debug A/B: baseline side builds with --debug=BASE, agni side with "
+                             "--debug=CANDIDATE (none|lines|full); --baseline-agni defaults to --agni")
     parser.add_argument("--work", type=Path, required=True, help="scratch directory (projects, build dirs)")
     parser.add_argument("--out", type=Path, help="result JSON (default benchmarks/performance/<date>/...)")
     parser.add_argument("--label", default="baseline")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--sizes", help="default 10k,100k (vortex shape: vortex)")
     parser.add_argument("--shape", choices=gen_project.SHAPES, default="classic",
-                        help="generated project (vortex: scripts/gen_vortex.py, twins crux + cpp)")
+                        help="generated project (vortex: scripts/gen_vortex.py, twins agni + cpp)")
     parser.add_argument("--command", choices=("build", "test"), default="build",
-                        help="test (vortex only): time `crux test` / the C++ app_tests target"),
+                        help="test (vortex only): time `agni test` / the C++ app_tests target"),
     parser.add_argument("--opts", default="O0,O2")
     parser.add_argument("--opts-1m", default="O0", help="opt levels at 1M (default O0: D88, 1M O2 only on request)")
     parser.add_argument("--jobs", type=int, help="ninja -j for the C / C++ twins (default: this process's CPUs = "
-                                                 "crux's default worker count)")
+                                                 "agni's default worker count)")
     parser.add_argument("--scenarios", help="default: all applicable scenarios except new-instance "
                                             "(opt-in, vortex build only)")
     parser.add_argument("--tools", default=",".join(TOOLS))
@@ -1733,12 +1730,12 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true",
                         help="exit 1 unless every result of an available tool has status ok")
     parser.add_argument("--clock", choices=("wall", "cpu"), default="wall",
-                        help="cpu (D194): the verdict is the paired CPU-time ratio of crux vs a live baseline in "
-                             "the same window (--baseline-crux, or --baseline-version's binary, built once from "
+                        help="cpu (D194): the verdict is the paired CPU-time ratio of agni vs a live baseline in "
+                             "the same window (--baseline-agni, or --baseline-version's binary, built once from "
                              "the index commit); no reference cache, no near-budget rerun (budgets are wall), "
                              "no host lease needed. wall (default): as before")
     parser.add_argument("--max-cpu-ratio", type=float, metavar="R",
-                        help="with --clock cpu --check: exit 1 when a crux row's paired CPU-time ratio is above R "
+                        help="with --clock cpu --check: exit 1 when a agni row's paired CPU-time ratio is above R "
                              "(and the CPU medians differ by >= --cpu-floor-ms) or missing")
     parser.add_argument("--cpu-floor-ms", type=float, default=CPU_FLOOR_MS, metavar="MS",
                         help=f"with --max-cpu-ratio: ignore a ratio whose CPU medians differ by less (default "
@@ -1748,11 +1745,11 @@ def main(argv=None):
                         help="shared host lease file (scripts/host_lease.py): wait for it and hold it per "
                              "(size, opt) block; renewed before a sample unless another owner waits")
     parser.add_argument("--lease-owner", default=default_owner(),
-                        help="lease owner, unique per run (default crux-<platform>-<host>-<pid>)")
+                        help="lease owner, unique per run (default agni-<platform>-<host>-<pid>)")
     parser.add_argument("--lease-minutes", type=float, default=60.0, help="lease length (max 60)")
     parser.add_argument("--lease-margin", type=float, default=10.0, metavar="MIN",
                         help="before every build, renew when the lease ends within MIN minutes (default 10 >= "
-                             "1.5x the longest single build seen, 1M O2 crux ~5.2 min); at a sample boundary "
+                             "1.5x the longest single build seen, 1M O2 agni ~5.2 min); at a sample boundary "
                              "(after the idle gate) also when it ends before 1.5x the longest sample + restore "
                              "measured so far; yield only there")
     parser.add_argument("--lease-poll", type=float, default=60.0, help="seconds between lease checks")
@@ -1775,10 +1772,10 @@ def main(argv=None):
     args.opts_1m = args.opts_1m.split(",")
     args.scenarios = args.scenarios.split(",")
     selected = args.tools.split(",")
-    if args.crux_counters and tests:
-        parser.error("--crux-counters requires --command build")
-    if args.crux_counters and "--timings" in args.crux_arg + args.baseline_crux_arg:
-        parser.error("--crux-counters supplies its own --timings path")
+    if args.agni_counters and tests:
+        parser.error("--agni-counters requires --command build")
+    if args.agni_counters and "--timings" in args.agni_arg + args.baseline_agni_arg:
+        parser.error("--agni-counters supplies its own --timings path")
     if args.command == "test" and not vortex:
         parser.error("--command test needs --shape vortex (the classic project has no tests)")
     if "test-body" in args.scenarios and not tests:
@@ -1803,42 +1800,42 @@ def main(argv=None):
         if len(levels) != 2 or any(level not in ("none", "lines", "full") for level in levels):
             parser.error("--debug needs BASE,CANDIDATE levels from none|lines|full (e.g. none,full)")
         # H1.4: the same binary on both sides unless a baseline is named; one level per side.
-        args.baseline_crux = args.baseline_crux or args.crux
-        args.baseline_crux_arg.append(f"--debug={levels[0]}")
-        args.crux_arg.append(f"--debug={levels[1]}")
+        args.baseline_agni = args.baseline_agni or args.agni
+        args.baseline_agni_arg.append(f"--debug={levels[0]}")
+        args.agni_arg.append(f"--debug={levels[1]}")
     explicit_cache = args.baseline_cache is not None
     if args.baseline_version and args.baseline_cache is None:
         args.baseline_cache = bench_baselines.DEFAULT_INDEX
     if not 0 <= args.near_budget < 1:
         parser.error("--near-budget must be in [0, 1)")
-    if args.budgets is not None and not (args.baseline_version or args.baseline_crux):
-        parser.error("--budgets needs --baseline-version or --baseline-crux (near-budget rows are re-run paired)")
+    if args.budgets is not None and not (args.baseline_version or args.baseline_agni):
+        parser.error("--budgets needs --baseline-version or --baseline-agni (near-budget rows are re-run paired)")
     if args.clock == "cpu":
         if args.budgets is not None:
             parser.error("--budgets is a wall claim: run it with --clock wall")
         if explicit_cache:
             parser.error("--baseline-cache is a wall claim (rows from another window): --clock cpu pairs live")
-        if not (args.baseline_version or args.baseline_crux):
-            parser.error("--clock cpu needs --baseline-crux or --baseline-version (a live paired baseline)")
+        if not (args.baseline_version or args.baseline_agni):
+            parser.error("--clock cpu needs --baseline-agni or --baseline-version (a live paired baseline)")
         args.baseline_cache = None  # implied by --baseline-version; cached rows are never paired
     elif args.max_cpu_ratio is not None:
         parser.error("--max-cpu-ratio needs --clock cpu")
     if args.max_cpu_ratio is not None and args.max_cpu_ratio < 1:
         parser.error("--max-cpu-ratio must be >= 1")
-    crux_env = {}
-    for item in args.crux_env:
+    agni_env = {}
+    for item in args.agni_env:
         name, sep, value = item.partition("=")
         if not sep or not name:
-            parser.error(f"--crux-env needs NAME=VALUE, got {item!r}")
-        crux_env[name] = value
+            parser.error(f"--agni-env needs NAME=VALUE, got {item!r}")
+        agni_env[name] = value
     sys.setrecursionlimit(10_000)
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     started = datetime.datetime.now(datetime.timezone.utc)
     harness = sha256(Path(__file__))  # at start: the script may be edited while a long run goes on
-    if args.clock == "cpu" and not args.baseline_crux:
+    if args.clock == "cpu" and not args.baseline_agni:
         try:
-            args.baseline_crux = baseline_binary(args.baseline_version)
+            args.baseline_agni = baseline_binary(args.baseline_version)
         except (bench_baselines.BaselineError, OSError, ValueError) as error:
             print(f"error: --clock cpu baseline {args.baseline_version}: {error}", file=sys.stderr)
             return 2
@@ -1847,9 +1844,9 @@ def main(argv=None):
     ninja = find_ninja(args.ninja)
     include, lib = paths_arg(args.include), paths_arg(args.lib)
     makers = {
-        "crux": lambda: [Crux("crux", args.crux, crux_env, args.crux_arg, record_counters=args.crux_counters)] + (
-            [Crux("crux-baseline", args.baseline_crux, extra_args=args.baseline_crux_arg,
-                  record_counters=args.crux_counters)] if args.baseline_crux else []),
+        "agni": lambda: [Agni("agni", args.agni, agni_env, args.agni_arg, record_counters=args.agni_counters)] + (
+            [Agni("agni-baseline", args.baseline_agni, extra_args=args.baseline_agni_arg,
+                  record_counters=args.agni_counters)] if args.baseline_agni else []),
         "c": lambda: [Ninja("c", clang, ninja, "c11", include, lib, args.jobs)],
         "cpp": lambda: [Ninja("cpp", cxx_for(clang), ninja, "c++20", include, lib, args.jobs)],
         "rust": lambda: [Cargo("rust", args.cargo)],
@@ -1878,11 +1875,11 @@ def main(argv=None):
     for size in args.sizes:
         print(f"generating {size}", flush=True)
         base, info = make_project(args, size)
-        generator[size] = {"lines": info["crux"]["lines"], "bytes": info["crux"]["bytes"],
+        generator[size] = {"lines": info["agni"]["lines"], "bytes": info["agni"]["bytes"],
                            "modules": info["shape"]["modules"], "packages": info["shape"]["packages"],
                            "functions": info["shape"]["functions"], "expected_exit": info["expected_exit"]}
         if "vortex_format" in info:
-            generator[size] |= {"vortex_format": info["vortex_format"], "test_lines": info["crux"]["test_lines"],
+            generator[size] |= {"vortex_format": info["vortex_format"], "test_lines": info["agni"]["test_lines"],
                                 "tests": info["tests"], "app_tests": info["app_tests"]}
         dirs = {}
         for tool in tools:
@@ -1891,7 +1888,7 @@ def main(argv=None):
                 write_files(dirs[tool.name], base, tool.twin)
         samples = args.samples_1m if size == "1M" else args.samples
         for opt in opts_for(size, args):
-            bench.take_lease(f"crux build benchmark {size} {opt} ({args.label})")
+            bench.take_lease(f"agni build benchmark {size} {opt} ({args.label})")
             try:
                 load = gate(args)
                 loads.append({"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -1908,7 +1905,7 @@ def main(argv=None):
     needed = needed_rows(args)
     for name, found in cached.items():
         results += bench_baselines.cached_rows(found, name, needed)
-    ab = pair_ratios(results, "crux", "crux-baseline") if args.baseline_crux else []
+    ab = pair_ratios(results, "agni", "agni-baseline") if args.baseline_agni else []
     cab = bench_baselines.cached_ab(results)
     document = {
         "schema_version": SCHEMA, "label": args.label, "invocation": sys.argv if argv is None else [sys.argv[0], *argv],
@@ -1965,8 +1962,8 @@ def main(argv=None):
             print(f"near budget {row['size']} {row['opt']} {row['scenario']}: {row['median_ms']:.0f} ms of "
                   f"{row['budget_ms']} ms")
         try:
-            baseline = args.baseline_crux or bench_baselines.ensure_baseline_binary(
-                cached["crux-baseline"].entries[0])
+            baseline = args.baseline_agni or bench_baselines.ensure_baseline_binary(
+                cached["agni-baseline"].entries[0])
         except (bench_baselines.BaselineError, KeyError, OSError) as error:
             print(f"error: near-budget rerun needs a baseline binary: {error}", file=sys.stderr)
             return 2
@@ -1977,12 +1974,12 @@ def main(argv=None):
         results = document["results"]
         for row in near:
             measured = [r for r in results if (r["size"], r["opt"], r["scenario"]) == (row["size"], row["opt"],
-                        row["scenario"]) and r["tool"] == "crux"]
+                        row["scenario"]) and r["tool"] == "agni"]
             pair = [r for r in document["ab"] if (r["size"], r["opt"], r["scenario"]) == (row["size"], row["opt"],
                     row["scenario"])]
             if measured and measured[0]["median_ms"] is not None:
                 ratio = pair[-1]["ratio_median"] if pair else None
-                print(f"rerun {row['size']} {row['opt']} {row['scenario']}: crux {measured[0]['median_ms']:.0f} ms "
+                print(f"rerun {row['size']} {row['opt']} {row['scenario']}: agni {measured[0]['median_ms']:.0f} ms "
                       f"(budget {row['budget_ms']}), paired ratio {ratio}")
     if args.check:
         bad = [r for r in results if r["status"] not in ("ok", "unavailable")]
@@ -2003,7 +2000,7 @@ def main(argv=None):
             for line in slow:
                 print(f"FAIL {line}")
             if not slow:
-                print(f"CPU-time verdict: every crux / crux-baseline ratio <= {args.max_cpu_ratio}")
+                print(f"CPU-time verdict: every agni / agni-baseline ratio <= {args.max_cpu_ratio}")
         return 1 if bad or slow else 0
     return 0
 

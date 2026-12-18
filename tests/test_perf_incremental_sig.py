@@ -23,9 +23,9 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BUILD_DIR = Path(os.environ.get("CRUX_BUILD_DIR", REPO / "build-release"))
+BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
 EXE = ".exe" if os.name == "nt" else ""
-AGNIC = BUILD_DIR / f"agnic{EXE}"
+CLI = BUILD_DIR / f"agni{EXE}"
 
 
 LIB_V0 = """module lib;
@@ -63,8 +63,8 @@ fn main(): i32 {
 class PerfIncrementalSigTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if not AGNIC.is_file():
-            raise RuntimeError(f"agnic binary not found at {AGNIC}")
+        if not CLI.is_file():
+            raise RuntimeError(f"agni binary not found at {CLI}")
 
     def _run_build(
         self,
@@ -77,12 +77,11 @@ class PerfIncrementalSigTests(unittest.TestCase):
     ) -> tuple[dict, str]:
         env = dict(os.environ)
         env.pop("AGNI_NO_INCREMENTAL", None)
-        env.pop("CRUX_NO_INCREMENTAL", None)
         if extra_env:
             env.update(extra_env)
         proc = subprocess.run(
             [
-                str(AGNIC),
+                str(CLI),
                 "build",
                 str(entry),
                 "-o",
@@ -101,7 +100,7 @@ class PerfIncrementalSigTests(unittest.TestCase):
         self.assertEqual(
             proc.returncode,
             0,
-            f"agnic build failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            f"agni build failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
         )
         data = json.loads(timings.read_text(encoding="utf-8"))
         return data, proc.stderr
@@ -160,7 +159,7 @@ class PerfIncrementalSigTests(unittest.TestCase):
 
             # 4) Soundness verification via --verify-incremental on the private-helper edit.
             verify = subprocess.run(
-                [str(AGNIC), "build", str(main), "-o", str(out), "--verify-incremental"],
+                [str(CLI), "build", str(main), "-o", str(out), "--verify-incremental"],
                 cwd=str(tmp),
                 capture_output=True,
                 text=True,
@@ -253,7 +252,7 @@ fn helper(x: i32): i32 {{
                 out,
                 timings,
                 extra_args=("--release", "--lto=thin"),
-                extra_env={"CRUX_INTERNAL_LINK_LINE": str(link_line)},
+                extra_env={"AGNI_INTERNAL_LINK_LINE": str(link_line)},
             )
             cold_link_ms = cold["milliseconds"].get("link", 0.0)
             link_args = link_line.read_text(encoding="utf-8").splitlines()
@@ -278,7 +277,7 @@ fn helper(x: i32): i32 {{
                 out,
                 timings,
                 extra_args=("--release", "--lto=thin"),
-                extra_env={"CRUX_INTERNAL_LINK_LINE": str(link_line)},
+                extra_env={"AGNI_INTERNAL_LINK_LINE": str(link_line)},
             )
             warm_link_ms = warm["milliseconds"].get("link", 0.0)
             self.assertGreaterEqual(warm["counters"]["cgus_reused"], 2, err_warm)
@@ -297,7 +296,7 @@ fn helper(x: i32): i32 {{
                 timings,
                 extra_args=("--release", "--lto=thin"),
                 extra_env={
-                    "CRUX_INTERNAL_LINK_LINE": str(link_line),
+                    "AGNI_INTERNAL_LINK_LINE": str(link_line),
                     "AGNI_NO_INCREMENTAL": "1",
                 },
             )

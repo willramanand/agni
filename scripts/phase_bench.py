@@ -1,12 +1,12 @@
 """Phase-end build-speed record (measure only, user 2026-11-23).
 
-Runs the Crux-only 10k + 100k O0 build bench (all five scenarios, 3 samples, ~2 min) with a Release
-`crux.exe`, writes benchmarks/performance/<date>/windows-phase-record.json, and compares each
+Runs the Agni-only 10k + 100k O0 build bench (all five scenarios, 3 samples, ~2 min) with a Release
+`agni.exe`, writes benchmarks/performance/<date>/windows-phase-record.json, and compares each
 scenario median against the previous phase record. A scenario at >= 2x the previous median is
 flagged (exit 1) for a closer look; nothing is tuned here (perf work waits for real workloads:
-Rhift + crux fmt, then P2).
+Rhift + agni fmt, then P2).
 
-Usage: python scripts/phase_bench.py --crux <Release crux.exe> [--work DIR]
+Usage: python scripts/phase_bench.py --agni <Release agni.exe> [--work DIR]
 """
 
 import argparse
@@ -23,15 +23,15 @@ NAME = "windows-phase-record.json"
 FLAG_RATIO = 2.0
 
 
-def medians(path):
+def medians(path, tool="agni"):
     data = json.loads(path.read_text(encoding="utf-8"))
     return {(r["size"], r["opt"], r["scenario"]): r["median_ms"]
-            for r in data["results"] if r.get("tool") == "crux" and r.get("status") == "ok"}
+            for r in data["results"] if r.get("tool") == tool and r.get("status") == "ok"}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--crux", required=True)
+    ap.add_argument("--agni", required=True)
     ap.add_argument("--work", default="C:/repos/tmp/phase-bench")
     args = ap.parse_args()
 
@@ -47,9 +47,9 @@ def main():
     out = out_dir / NAME
     previous = sorted(p for p in PERF.glob("*/" + NAME) if p != out)
 
-    cmd = [sys.executable, str(ROOT / "scripts" / "benchmark_builds.py"), "--crux", args.crux,
+    cmd = [sys.executable, str(ROOT / "scripts" / "benchmark_builds.py"), "--agni", args.agni,
            "--work", args.work, "--out", str(out), "--sizes", "10k,100k", "--opts", "O0",
-           "--tools", "crux", "--samples", "3", "--allow-no-windows-load"]
+           "--tools", "agni", "--samples", "3", "--allow-no-windows-load"]
     try:
         result = subprocess.run(cmd)
     finally:
@@ -61,7 +61,11 @@ def main():
     if not previous:
         print("phase_bench: first record, nothing to compare")
         return 0
-    before = medians(previous[-1])
+    # Historical phase records store the previous row label. They remain read-only.
+    before = medians(previous[-1]) or medians(previous[-1], "crux")
+    if not before or not now:
+        print("phase_bench: missing successful phase rows", file=sys.stderr)
+        return 2
     flagged = 0
     print(f"phase_bench: vs {previous[-1].parent.name}")
     for key in sorted(now):

@@ -12,7 +12,7 @@ import time
 
 
 def captured_link(config, objects, output):
-    """The direct linker argv cruxc runs (src/main.cpp link_command), from the generated config."""
+    """The direct linker argv agni runs (src/main.cpp link_command), from the generated config."""
     text = config.read_text()
     define = lambda name: re.search(r"#define " + name + r" (.*)", text).group(1)
     linker = re.fullmatch(r'R"\((.*)\)"', define("CRUX_LINKER_PATH")).group(1)
@@ -33,7 +33,7 @@ def main():
     parser.add_argument("--work", type=Path, default=Path("build/benchmark"))
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--compiler-build", default="unknown; supply --compiler-build")
-    parser.add_argument("--release", action="store_true", help="measure Crux release optimization separately")
+    parser.add_argument("--release", action="store_true", help="measure Agni release optimization separately")
     parser.add_argument("--legacy-link",action="store_true",help="control experiment: link-only through the clang driver (pre-step-5 path)")
     args = parser.parse_args()
     if args.samples<1: parser.error("--samples must be positive")
@@ -44,12 +44,10 @@ def main():
         if line and not line.startswith(("#","//")) and ":" in line and "=" in line:
             cache_values[line.split(":",1)[0]]=line.split("=",1)[1]
     environment=dict(os.environ)
-    if "AGNI_STD_CACHE" not in environment and "CRUX_STD_CACHE" not in environment:
-        environment["AGNI_STD_CACHE"] = "off"
-    if "AGNI_DAEMON" not in environment and "CRUX_DAEMON" not in environment:
-        environment["AGNI_DAEMON"] = "off"
+    environment.setdefault("AGNI_STD_CACHE", "off")
+    environment.setdefault("AGNI_DAEMON", "off")
     for variable in ("INCLUDE","LIB"):
-        if cache_values.get("CRUX_HOST_"+variable):environment[variable]=cache_values["CRUX_HOST_"+variable]
+        if cache_values.get("AGNI_HOST_"+variable):environment[variable]=cache_values["AGNI_HOST_"+variable]
     capabilities=json.loads(subprocess.check_output([str(compiler),"capabilities","--format","json"],text=True))
     target=capabilities["targets"][0]["triple"]
     measurements = {key: [] for key in ("cold", "no_op", "private_body_edit", "public_signature_edit", "link_only")}
@@ -84,7 +82,7 @@ def main():
         core.write_text(core_text)
         api.write_text(api_text.replace("value(x:i32):i32","value(x:i32):i64"))
         build("public_signature_edit")
-        metadata_path = next(p for p in (work/".crux/compiler/cache").glob("*/metadata.json") if json.loads(p.read_text())["output"] == str(output))
+        metadata_path = next(p for p in (work/".agni/compiler/cache").glob("*/metadata.json") if json.loads(p.read_text())["output"] == str(output))
         cache = metadata_path.parent
         # Use the configured pinned backend, without assuming clang is on PATH.
         config_text = (compiler.parent/"generated"/"config.hpp").read_text()
@@ -95,11 +93,11 @@ def main():
         objects = [*map(str, cgu_objects), str(cache/"panic.o")]
         link_output = str(folder/("link-only.exe" if os.name=="nt" else "link-only"))
         if args.legacy_link:
-            # Control: the clang driver link cruxc used before fast-builds step 5.
+            # Control: the clang driver link agni used before fast-builds step 5.
             linker_options=["-fuse-ld=lld"] if os.name=="nt" else []
             link_args=[clang, "-target", target, *objects, "-o", link_output, *linker_options]
         else:
-            # cruxc's own link: the lld argv captured at configure time (scripts/link_command.cmake).
+            # agni's own link: the lld argv captured at configure time (scripts/link_command.cmake).
             link_args=captured_link(compiler.parent/"generated"/"config.hpp", objects, link_output)
             linker_options=link_args[1:]
         start = time.perf_counter()
@@ -118,7 +116,7 @@ def main():
     result["toolchain_environment"]={key:environment.get(key) for key in ("INCLUDE","LIB")}
     result["output_validation"]="every timed build executed and checked after the timing interval"
     result["link_only_flags"]=linker_options
-    result["link_only_path"]="clang driver (legacy control)" if args.legacy_link else "captured lld argv (cruxc link)"
+    result["link_only_path"]="clang driver (legacy control)" if args.legacy_link else "captured lld argv (agni link)"
     (work/"results.json").write_text(json.dumps(result, indent=2))
     print(json.dumps({name: {key: value for key,value in stats.items() if key != "samples_ms"} for name,stats in summary.items()}, indent=2))
 
