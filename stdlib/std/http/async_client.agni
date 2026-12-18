@@ -736,7 +736,9 @@ async fn run_h2_async_exchange(
         true
     );
 
-    var tx_buf = ArrayList<u8>.new();
+    let sensitive = (*req).headers.has_sensitive();
+    var tx = RequestWire.empty(sensitive);
+    let tx_buf = &mut tx.bytes;
     var rx_buf = ArrayList<u8>.new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
 
@@ -748,7 +750,7 @@ async fn run_h2_async_exchange(
     while (!done) {
         try check_deadline_and_scope(dl, sc);
         tx_buf.clear();
-        discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+        discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
         if (!tx_buf.is_empty()) {
             let wto = effective_step_timeout((*cfg).read_timeout, dl);
             *wrote_bytes = true;
@@ -777,7 +779,7 @@ async fn run_h2_async_exchange(
         }
 
         tx_buf.clear();
-        discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+        discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
         if (!tx_buf.is_empty()) {
             let wto = effective_step_timeout((*cfg).read_timeout, dl);
             *wrote_bytes = true;
@@ -806,7 +808,7 @@ async fn run_h2_async_exchange(
     // Drain any trailing WINDOW_UPDATE/PING ACKs queued by nghttp2 before returning connection to pool.
     var pool_ok = true;
     tx_buf.clear();
-    discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+    discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
     if (!tx_buf.is_empty()) {
         let wto = effective_step_timeout((*cfg).read_timeout, dl);
         if let _we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {

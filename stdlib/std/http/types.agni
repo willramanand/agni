@@ -7,6 +7,8 @@ import std::collection::array_list::ArrayList;
 import std::context::Reason;
 import std::fmt;
 import std::io::error as io_error;
+import std::memory::core as memory;
+import std::memory::secret::SecretBytes;
 import std::memory::secret::SecretString;
 import std::ops::Eq;
 import std::string::String;
@@ -327,6 +329,26 @@ pub(pkg) fn is_sensitive_header(name: StringView): bool {
         name.eq_ignore_ascii_case("x-amz-security-token");
 }
 
+// An H2 frame can cross a flush threshold. For sensitive headers, grow by
+// moving the old allocation into a wipe-on-drop owner before copying its data.
+pub(pkg) fn append_h2_frame(
+    dst: &mut ArrayList<u8>,
+    frame: Slice<u8>,
+    sensitive: bool
+) {
+    if (
+        sensitive && dst.capacity() != 0 && frame.len() > dst.capacity() - dst.len()
+    ) {
+        let need = dst.len() + frame.len();
+        let doubled = dst.capacity() * 2;
+        let size = if (need > doubled) { need } else { doubled };
+        let larger = ArrayList<u8>.with_capacity_in(size, dst.allocator().clone());
+        let old = SecretBytes.from_list(memory::replace(dst, move larger));
+        dst.extend_from_slice(old.expose());
+    }
+    dst.extend_from_slice(frame);
+}
+
 // Keep the public Header fields movable. The collection owns each value until
 // replacement, removal or drop. Transferring its String wipes the full capacity.
 fn dispose_header(header: Header) {
@@ -468,6 +490,17 @@ pub fn Headers.remove(self: &mut Self, name: StringView) {
             i += 1;
         }
     }
+}
+
+pub(pkg) fn Headers.has_sensitive(self: &Self): bool {
+    var i: usize = 0;
+    while (i < self.items.len()) {
+        if (is_sensitive_header(self.items[i].name.view())) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 // Cross-origin redirects must not carry any of the retained credential fields.

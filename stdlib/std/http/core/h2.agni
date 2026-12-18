@@ -12,6 +12,7 @@ import std::collection::deque::Deque;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::ServerLimits;
+import std::http::types::append_h2_frame;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::memory::core as memory;
@@ -791,6 +792,15 @@ pub fn H2SessionCore.drain_tx(
     dst: &mut ArrayList<u8>,
     max_bytes: usize
 ): usize fails HttpError {
+    return self.drain_request_tx(dst, max_bytes, false);
+}
+
+pub(pkg) fn H2SessionCore.drain_request_tx(
+    self: &mut Self,
+    dst: &mut ArrayList<u8>,
+    max_bytes: usize,
+    sensitive: bool
+): usize fails HttpError {
     var written: usize = 0;
     while (max_bytes == 0 || written < max_bytes) {
         var ptr: (const u8*)? = null;
@@ -810,7 +820,7 @@ pub fn H2SessionCore.drain_tx(
             /// SAFETY(raw-rw): `mem_send2` guaranteed `len` readable bytes at `p`.
             unsafe {
                 let anchor: u8 = 0;
-                dst.extend_from_slice(Slice.from_raw_parts(&anchor, p, len));
+                append_h2_frame(dst, Slice.from_raw_parts(&anchor, p, len), sensitive);
             }
         }
         written += len;

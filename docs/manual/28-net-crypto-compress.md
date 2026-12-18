@@ -485,8 +485,10 @@ application logs, vendor storage, TLS and operating system buffers are outside
 the collection's wipe guarantee.
 
 For requests containing one of these six fields, both clients wipe the
-serialized HTTP/1.1 request buffer on drop, including after errors or
-cancellation. This does not cover a separate request or response body.
+serialized HTTP/1.1 request buffer and outgoing HTTP/2 frame buffers on
+drop, including after errors or cancellation. A separate request or response
+body and buffers supplied to low-level encoders remain the caller's
+responsibility.
 
 HTTP/2 borrows the field values through submission and requests no indexing
 of sensitive fields. The HTTP/2 library takes its own copy. Its internal

@@ -15,6 +15,7 @@ import std::http::types::HttpErrorKind;
 import std::http::types::Method;
 import std::http::types::QueryParam;
 import std::http::types::Status;
+import std::http::types::append_h2_frame;
 import std::http::types::form_urlencode;
 import std::http::types::is_sensitive_header;
 import std::http::types::is_valid_header_name;
@@ -852,6 +853,10 @@ pub(pkg) struct RequestWire {
     sensitive: bool;
 }
 
+pub(pkg) fn RequestWire.empty(sensitive: bool): Self {
+    return RequestWire { bytes: ArrayList<u8>.new(), sensitive: sensitive };
+}
+
 drop fn RequestWire(self: &mut RequestWire) {
     if (self.sensitive) {
         discard SecretBytes.from_list(
@@ -1636,9 +1641,11 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
 
 fn h2_flush_send(
     session: nghttp2::nghttp2_session*?,
-    tls: &mut tls::TlsStream<TcpStream>
+    tls: &mut tls::TlsStream<TcpStream>,
+    sensitive: bool
 ) fails HttpError {
-    var buf = ArrayList<u8>.new();
+    var wire = RequestWire.empty(sensitive);
+    let buf = &mut wire.bytes;
     while (true) {
         var data_ptr: (const u8*)? = null;
         var n: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
@@ -1678,7 +1685,7 @@ fn h2_flush_send(
                         },
                     }
                 } else {
-                    buf.extend_from_slice(sl);
+                    append_h2_frame(buf, sl, sensitive);
                 }
             }
         }
@@ -1840,10 +1847,11 @@ fn H2Conn.send_request(
     }
     self.state.active_stream_id = sid;
 
+    let sensitive = (*req).headers.has_sensitive();
     var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
     while (true) {
         try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
-        try h2_flush_send(self.session, &mut self.tls);
+        try h2_flush_send(self.session, &mut self.tls, sensitive);
 
         if let ek = self.state.err_kind {
             self.state.req_body.clear();
@@ -1918,7 +1926,7 @@ fn H2Conn.send_request(
                 want_w = nghttp2::nghttp2_session_want_write(self.session);
             }
             if (want_w != 0) {
-                discard h2_flush_send(self.session, &mut self.tls);
+                discard h2_flush_send(self.session, &mut self.tls, sensitive);
             }
             break;
         }
