@@ -21,6 +21,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import tomllib
 import unittest
 from unittest import mock
 
@@ -42,7 +43,7 @@ SCHEMA = json.loads((ROOT / "docs/diagnostics.schema.json").read_text())
 SEEDS = json.loads((ROOT / "docs/conformance_cases.json").read_text())
 C_INTEROP = json.loads((ROOT / "docs/c_interop_cases.json").read_text())
 SYNTAX = json.loads((ROOT / "docs/syntax_adjustment_cases.json").read_text())
-# D152: the TSan build (CMake CRUX_SANITIZE_THREAD) sets 3; every other build leaves it unset = 1, so no
+# D152: the TSan build (CMake AGNI_SANITIZE_THREAD) sets 3; every other build leaves it unset = 1, so no
 # bound moves outside the sanitizer build. Absolute CPU bounds scale by it; CPU ratios give way to units.
 CPU_FACTOR = float(os.environ.get("CRUX_SANITIZER_CPU_FACTOR", "1"))
 if CPU_FACTOR < 1:
@@ -50,22 +51,20 @@ if CPU_FACTOR < 1:
 
 
 INVOKE_LOCK = threading.Lock()
-# sp6k: CRUX_INTERNAL_SPARSE_CROSSCHECK=1 runs the dense D410 oracle beside the shipped sparse engine
+# sp6k: AGNI_INTERNAL_SPARSE_CROSSCHECK=1 runs the dense D410 oracle beside the shipped sparse engine
 # (about 2-3 x the borrow pass on ordinary bodies). Hang guards grow by this factor; scale probes and
 # cost bounds run the shipped engine instead (SHIPPED_ENGINE switches the oracle off for that run: the
 # dense oracle is superlinear there), never a loosened bound.
-ORACLE_FACTOR = 3 if os.environ.get("CRUX_INTERNAL_SPARSE_CROSSCHECK") == "1" else 1
-SHIPPED_ENGINE = {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "0"}
+ORACLE_FACTOR = 3 if os.environ.get("AGNI_INTERNAL_SPARSE_CROSSCHECK") == "1" else 1
+SHIPPED_ENGINE = {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "0"}
 # D452: small bodies take the dense engine by default; these tests pin the sparse engine on every
 # body (units, scaling, hooks), so the cutoff is off unless a test asks for it
 # (test_borrow_harness.py SmallBodyTests covers the default).
-os.environ.setdefault("CRUX_INTERNAL_BORROW_SMALL", "0")
+os.environ.setdefault("AGNI_INTERNAL_BORROW_SMALL", "0")
 # Phase 3A: isolate compiler tests from the user's real global stdlib cache unless explicitly configured.
-if "AGNI_STD_CACHE" not in os.environ and "CRUX_STD_CACHE" not in os.environ:
-    os.environ["AGNI_STD_CACHE"] = "off"
+os.environ.setdefault("AGNI_STD_CACHE", "off")
 # Phase 4A: keep resident daemon off by default in tests unless explicitly enabled.
-if "AGNI_DAEMON" not in os.environ and "CRUX_DAEMON" not in os.environ:
-    os.environ["AGNI_DAEMON"] = "off"
+os.environ.setdefault("AGNI_DAEMON", "off")
 
 
 def arch_rows(table):
@@ -132,8 +131,7 @@ REPORT_WORK = WORK
 RUN = Path(tempfile.mkdtemp(prefix="run-",dir=WORK))
 # Keep cache inspection local to this suite; previous runs must not affect its cost or observations.
 WORK = RUN
-# Standalone cache selection follows the invoked binary, including CTest's legacy alias.
-COMPILER_DIR = ".crux" if COMPILER.stem.lower().startswith("crux") else ".agni"
+COMPILER_DIR = ".agni"
 COMPILER_CACHE = WORK / COMPILER_DIR / "compiler/cache"
 sys.argv[1:] = sys.argv[3:]
 
@@ -323,7 +321,7 @@ def arraylist_model_hash(sequences):
 # override). Tests of the other backend or the daemon must exercise their
 # requested path even when the surrounding shard compares LLVM and text IR.
 def normal_backend_and_daemon(test):
-    return mock.patch.dict(os.environ, {"CRUX_INTERNAL_SINK_CHECK": ""})(test)
+    return mock.patch.dict(os.environ, {"AGNI_INTERNAL_SINK_CHECK": ""})(test)
 
 
 def _find_vendor_stage():
@@ -506,10 +504,10 @@ class CompilerTests(unittest.TestCase):
                     if plan is not None:
                         args.extend(["--source-plan", plan])
                         break
-        if "CRUX_INTERNAL_VENDOR_ROOT" not in (env or {}) and "CRUX_INTERNAL_VENDOR_ROOT" not in os.environ:
+        if "AGNI_INTERNAL_VENDOR_ROOT" not in (env or {}) and "AGNI_INTERNAL_VENDOR_ROOT" not in os.environ:
             vs = _find_vendor_stage()
             if vs is not None:
-                env = dict(env or {}, CRUX_INTERNAL_VENDOR_ROOT=str(vs))
+                env = dict(env or {}, AGNI_INTERNAL_VENDOR_ROOT=str(vs))
         if (os.environ.get("CRUX_TEST_EXPECT_STD_SNAPSHOT") != "1" or not args or
                 args[0] != "build" or {"--timings", "--no-incremental"} & set(map(str, args)) or
                 {"AGNI_STD_CACHE", "AGNI_STD_SNAPSHOT"} & set(env or ())):
@@ -941,7 +939,7 @@ class CompilerTests(unittest.TestCase):
         """
         for recheck in ("0", "1"):
             with self.subTest(recheck=recheck), mock.patch.dict(
-                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=recheck):
+                    os.environ, AGNI_INTERNAL_RECHECK_INSTANCES=recheck):
                 self.resources(self.PARTIAL + body, frees=[2, 1], drops=[])
 
     def test_return_moves_rejections(self):
@@ -2110,7 +2108,7 @@ fn main(): i32 { return two<Root<i32>>(); }
 """
         for mode in ("0", "1"):
             with self.subTest(recheck=mode), mock.patch.dict(
-                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                    os.environ, AGNI_INTERNAL_RECHECK_INSTANCES=mode):
                 self.native(text, exit_code=42)
                 for bad, member, reason in (
                     (text.replace("Middle = Box<T>", "Middle = T"), "Middle", "does not implement Outer"),
@@ -2377,7 +2375,7 @@ fn main() {
                     source = self.fixture(text)
                     for cmd, recheck in (("check", "0"), ("build", "0"), ("build", "1")):
                         result = self.invoke(cmd, source, "--format", "json",
-                                             env={"CRUX_INTERNAL_RECHECK_INSTANCES": recheck})
+                                             env={"AGNI_INTERNAL_RECHECK_INSTANCES": recheck})
                         diag = self.envelope(result)["diagnostics"]
                         self.assertEqual([d["code"] for d in diag], ["E0301"], diag)
                         self.assertEqual(diag[0]["primary_span"]["start_line"], 6)
@@ -2578,7 +2576,7 @@ fn read(): i32 fails i32 { return ok(42); }
         for _ in range(300):nested="Result<"+nested+",E>"
         deep="module result_depth; enum E{bad,} fn f(r:"+nested+"){discard r;} fn main(){}"
         self.accept(deep)
-        self.reject(deep,"E0002",env={"CRUX_INTERNAL_STACK_SIZE":str(8<<20)})
+        self.reject(deep,"E0002",env={"AGNI_INTERNAL_STACK_SIZE":str(8<<20)})
         # RF1.c (82d0b719): a shared-ref result with no borrowed input is legal in the signature
         # (static loans only); the borrow pass rejects a non-static loan. `&mut` still fails early.
         self.reject("module result_borrow; enum E{bad,} fn f():Result<i32,Result<&mut i32,E>>{return ok(1);} fn main(){}","E0204")
@@ -2828,7 +2826,7 @@ fn read(): i32 fails i32 { return ok(42); }
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("destroy_empty on a non-empty list", run.stderr)
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_linear_list_rollback_recheck(self):
         # The list owns only the two remaining elements. Rollback must drop them in
         # order and free the block, while the removed element stays live in the caller.
@@ -2916,7 +2914,7 @@ struct Tag<linear T> { n: i32; }
                 source = self.fixture(body)
                 data = self.envelope(self.invoke(
                     "build", source, "-o", source.parent / "bad.exe", "--format", "json",
-                    env={"CRUX_INTERNAL_RECHECK_INSTANCES": mode}))
+                    env={"AGNI_INTERNAL_RECHECK_INSTANCES": mode}))
                 self.assertEqual([d["code"] for d in data["diagnostics"]], ["E0208"], data)
                 self.assertEqual(data["diagnostics"][0]["primary_span"]["start_line"], 6)
         self.accept(head + "fn plain<T>(x: T) {} fn inspect<linear T>(x: &T) {} "
@@ -2949,7 +2947,7 @@ fn main(): i32 {
 """
         for mode in ("0", "1"):
             with self.subTest(recheck=mode), mock.patch.dict(
-                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                    os.environ, AGNI_INTERNAL_RECHECK_INSTANCES=mode):
                 run = self.native(source, 42)
                 self.assertEqual(run.stdout.splitlines(), ["drop", "drop"])
 
@@ -3099,7 +3097,7 @@ fn main(): i32 {
         self.reject(prefix + "fn main(){let t=Plain<Txn>{k:1};}", "E0126")
         self.accept(prefix + "fn main(){let t=Tag<u32>{k:1};}")
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_linear_generic_receiver_recheck(self):
         # Substitution makes Tag<Txn> a linear root. A consuming method ends only
         # the root, never an outstanding field or the owner behind a shared borrow.
@@ -3311,11 +3309,11 @@ fn main(): i32 {
                 self.assertEqual([d["code"] for d in result["diagnostics"]],[] if ok else ["E0005"])
 
     def test_check_rejects_debug_level(self):
-        # D505: check emits no code, so `cruxc check --debug=lines|full` is E0005; none is accepted.
+        # D505: check emits no code, so `agni check --debug=lines|full` is E0005; none is accepted.
         source = WORK / "check_debug.agni"
         source.write_text("module check_debug;\nfn main(): i32 { return 0; }\n")
         self.assertEqual(self.envelope(self.invoke("check", source, "--debug=none", "--format", "json"))["diagnostics"], [])
-        # H1.7: cruxc capabilities list the --debug= levels (crux side: test_project).
+        # H1.7: agni capabilities list the --debug= levels (project coverage in test_project).
         caps = json.loads(self.invoke("capabilities", "--format", "json").stdout)
         self.assertEqual(caps["debug_info"], ["none", "lines", "full"])
         for level in ("lines", "full"):
@@ -3324,7 +3322,7 @@ fn main(): i32 {
                 self.assertEqual([d["code"] for d in result["diagnostics"]], ["E0005"], result)
 
     def test_opt_level_refusals(self):
-        # D-P2.35: cruxc takes --opt-level=0|1|2 on build only; any other level, or the flag on
+        # D-P2.35: agni takes --opt-level=0|1|2 on build only; any other level, or the flag on
         # check (no code emitted), is one E0005.
         source = WORK / "opt_level_refusals.agni"
         source.write_text("module opt_level_refusals;\nfn main(): i32 { return 0; }\n")
@@ -3337,7 +3335,7 @@ fn main(): i32 {
                 self.assertIn(message, result["diagnostics"][0]["message"])
 
     def test_o1_pipeline_override_refusals(self):
-        # P2 a7: CRUX_INTERNAL_O1_PIPELINE reaches newline-joined fingerprints (cache slot, link
+        # P2 a7: AGNI_INTERNAL_O1_PIPELINE reaches newline-joined fingerprints (cache slot, link
         # identity); a newline, control character, space or an over-long text is the malformed
         # recipe (E9001), never handed to LLVM or keyed into a slot.
         source = WORK / "o1_pipeline_refusals.agni"
@@ -3350,14 +3348,14 @@ fn main(): i32 {
             with self.subTest(recipe=recipe[:24]):
                 result = self.envelope(self.invoke("build", source, "-o", executable,
                                                    "--opt-level=1", "--format", "json",
-                                                   env={"CRUX_INTERNAL_O1_PIPELINE": recipe}))
+                                                   env={"AGNI_INTERNAL_O1_PIPELINE": recipe}))
                 self.assertEqual([d["code"] for d in result["diagnostics"]], ["E9001"], result)
-                self.assertIn("CRUX_INTERNAL_O1_PIPELINE: malformed recipe",
+                self.assertIn("AGNI_INTERNAL_O1_PIPELINE: malformed recipe",
                               result["diagnostics"][0]["message"])
         # The shipped recipe syntax still builds.
         result = self.envelope(self.invoke("build", source, "-o", executable, "--opt-level=1",
                                            "--format", "json",
-                                           env={"CRUX_INTERNAL_O1_PIPELINE": "default<O1>;unroll"}))
+                                           env={"AGNI_INTERNAL_O1_PIPELINE": "default<O1>;unroll"}))
         self.assertEqual(result["diagnostics"], [], result)
 
     def test_lto_thin_refusals_and_link_tuning(self):
@@ -3389,7 +3387,7 @@ fn main(): i32 {
         line_o1 = WORK / "lto_o1.link"
         r1 = self.envelope(self.invoke("build", source, "-o", exe_o1, "--opt-level=1",
                                        "--format", "json",
-                                       env={"CRUX_INTERNAL_LINK_LINE": str(line_o1)}))
+                                       env={"AGNI_INTERNAL_LINK_LINE": str(line_o1)}))
         self.assertEqual(r1["diagnostics"], [], r1)
         args_o1 = line_o1.read_text().splitlines()
         if os.name == "nt":
@@ -3401,7 +3399,7 @@ fn main(): i32 {
         line_o2 = WORK / "lto_o2.link"
         r2 = self.envelope(self.invoke("build", source, "-o", exe_o2, "--opt-level=2",
                                        "--lto=thin", "--format", "json",
-                                       env={"CRUX_INTERNAL_LINK_LINE": str(line_o2)}))
+                                       env={"AGNI_INTERNAL_LINK_LINE": str(line_o2)}))
         self.assertEqual(r2["diagnostics"], [], r2)
         args_o2 = line_o2.read_text().splitlines()
         if os.name == "nt":
@@ -3435,7 +3433,7 @@ fn main(): i32 {
         r_off = self.envelope(self.invoke("build", source, "-o", exe_off, "--opt-level=2",
                                           "--cache-root", cache_root, "--timings", timing,
                                           "--format", "json",
-                                          env={"CRUX_INTERNAL_LINK_MAP": str(map_off)}))
+                                          env={"AGNI_INTERNAL_LINK_MAP": str(map_off)}))
         self.assertEqual(r_off["diagnostics"], [], r_off)
         self.assertEqual(subprocess.run([str(exe_off)], timeout=30 * SCALE).returncode, 0)
         self.assertIn("compute", map_off.read_text(errors="replace"))
@@ -3445,7 +3443,7 @@ fn main(): i32 {
         r_thin = self.envelope(self.invoke("build", source, "-o", exe_thin, "--opt-level=2",
                                            "--lto=thin", "--cache-root", cache_root,
                                            "--timings", timing, "--format", "json",
-                                           env={"CRUX_INTERNAL_LINK_MAP": str(map_thin)}))
+                                           env={"AGNI_INTERNAL_LINK_MAP": str(map_thin)}))
         self.assertEqual(r_thin["diagnostics"], [], r_thin)
         self.assertEqual(subprocess.run([str(exe_thin)], timeout=30 * SCALE).returncode, 0)
         c_thin = json.loads(timing.read_text())["counters"]
@@ -3768,9 +3766,9 @@ fn main(): i32 {
         output = source.parent / ("program.exe" if os.name == "nt" else "program")
         cache_root = source.parent / "cache"
         def build(fault=None, *extra):
-            env = {k: v for k, v in os.environ.items() if k != "CRUX_INTERNAL_IR_FAULT"}
+            env = {k: v for k, v in os.environ.items() if k != "AGNI_INTERNAL_IR_FAULT"}
             if fault:
-                env["CRUX_INTERNAL_IR_FAULT"] = fault
+                env["AGNI_INTERNAL_IR_FAULT"] = fault
             return subprocess.run([str(COMPILER), "build", str(source), "-o", str(output), "--cache-root",
                                    str(cache_root), "--format", "json", *extra], cwd=WORK, env=env,
                                   capture_output=True, text=True, timeout=60 * SCALE)
@@ -3818,9 +3816,9 @@ fn main(): i32 {
         output = source.parent / ("program.exe" if os.name == "nt" else "program")
         cache_root = source.parent / "cache"
         def build(fault=None):
-            env = {k: v for k, v in os.environ.items() if k != "CRUX_INTERNAL_IR_FAULT"}
+            env = {k: v for k, v in os.environ.items() if k != "AGNI_INTERNAL_IR_FAULT"}
             if fault:
-                env["CRUX_INTERNAL_IR_FAULT"] = fault
+                env["AGNI_INTERNAL_IR_FAULT"] = fault
             return subprocess.run([str(COMPILER), "build", str(source), "-o", str(output), "--cache-root",
                                    str(cache_root), "--format", "json"], cwd=WORK, env=env,
                                   capture_output=True, text=True, timeout=60 * SCALE)
@@ -3846,16 +3844,16 @@ fn main(): i32 {
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(subprocess.run([str(output)]).returncode, 42)
 
-    # D24: an LLVM fatal error or a crash during code generation ends cruxc with an E9001 report
+    # D24: an LLVM fatal error or a crash during code generation ends agni with an E9001 report
     # and an ordinary exit status (never a host crash), and leaves no lock behind.
     def test_llvm_fatal_and_crash_are_internal_errors(self):
         source = self.fixture("module main; fn main():i32{return 42;}", "llvm fatal crash")
         output = source.parent / ("program.exe" if os.name == "nt" else "program")
         cache_root = source.parent / "cache"
         def build(fault=None, json_format=True):
-            env = {k: v for k, v in os.environ.items() if k != "CRUX_INTERNAL_IR_FAULT"}
+            env = {k: v for k, v in os.environ.items() if k != "AGNI_INTERNAL_IR_FAULT"}
             if fault:
-                env["CRUX_INTERNAL_IR_FAULT"] = fault
+                env["AGNI_INTERNAL_IR_FAULT"] = fault
             command = [str(COMPILER), "build", str(source), "-o", str(output), "--cache-root", str(cache_root)]
             if json_format:
                 command += ["--format", "json"]
@@ -3891,7 +3889,7 @@ fn main(): i32 {
             with self.subTest(fault="llvm-fatal-refault", json_format=json_format):
                 result = build("llvm-fatal-refault", json_format)
                 self.assertEqual(result.returncode, 70, (result.returncode, result.stdout, result.stderr))
-                self.assertIn("cruxc: internal compiler error: crashed while reporting", result.stderr)
+                self.assertIn("agni: internal compiler error: crashed while reporting", result.stderr)
                 self.assertEqual(build().returncode, 0)
 
     # An internal compiler error (a crash, an LLVM fatal error) blanks the terminal progress line
@@ -3901,8 +3899,8 @@ fn main(): i32 {
         output = source.parent / ("program.exe" if os.name == "nt" else "program")
         for fault in ("llvm-crash", "llvm-fatal"):
             with self.subTest(fault=fault):
-                env = {**os.environ, "CRUX_INTERNAL_IR_FAULT": fault,
-                       "CRUX_INTERNAL_PROGRESS_CONSOLE": "stderr"}
+                env = {**os.environ, "AGNI_INTERNAL_IR_FAULT": fault,
+                       "AGNI_INTERNAL_PROGRESS_CONSOLE": "stderr"}
                 result = subprocess.run(
                     [str(COMPILER), "build", str(source), "-o", str(output), "--progress=always",
                      "--cache-root", str(source.parent / "cache")],
@@ -3961,7 +3959,7 @@ fn main(): i32 {
         self.assertEqual(digests["8"], digests["1"])
         self.assertEqual(digests["3"], digests["1"])
         # No thread can start: the calling thread builds every CGU, same objects.
-        env = dict(os.environ, CRUX_INTERNAL_STACK_THREAD="fail")
+        env = dict(os.environ, AGNI_INTERNAL_STACK_THREAD="fail")
         result, output, _ = self.parallel_build(source, "nothreads", "-j", "8", env=env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         objects = sorted((source.parent / "cache-nothreads" / "objects").glob("*.o"))
@@ -3997,7 +3995,7 @@ fn main(): i32 {
         exe_j4 = WORK / ("prio_j4" + (".exe" if os.name == "nt" else ""))
         r_j4 = self.envelope(self.invoke("build", source, "-o", exe_j4, "-j", "4",
                                          "--format", "json",
-                                         env={"CRUX_INTERNAL_LINK_LINE": str(line_explicit)}))
+                                         env={"AGNI_INTERNAL_LINK_LINE": str(line_explicit)}))
         self.assertEqual(r_j4["diagnostics"], [], r_j4)
         args_j4 = line_explicit.read_text().splitlines()
         if os.name == "nt":
@@ -4008,7 +4006,7 @@ fn main(): i32 {
         line_default = WORK / "prio_def.link"
         exe_def = WORK / ("prio_def" + (".exe" if os.name == "nt" else ""))
         r_def = self.envelope(self.invoke("build", source, "-o", exe_def, "--format", "json",
-                                          env={"CRUX_INTERNAL_LINK_LINE": str(line_default)}))
+                                          env={"AGNI_INTERNAL_LINK_LINE": str(line_default)}))
         self.assertEqual(r_def["diagnostics"], [], r_def)
         args_def = line_default.read_text().splitlines()
         prefix = "/threads:" if os.name == "nt" else "--threads="
@@ -4032,19 +4030,19 @@ fn main(): i32 {
                     ("llvm-fatal", 1, "internal compiler error: LLVM failed: Cannot select: intrinsic %llvm.aarch64.irg; please report"),
                     ("llvm-crash", 70, crash), ("llvm-abort", 70, crash)):
                 with self.subTest(fault=fault, cgu=cgu):
-                    env = dict(os.environ, CRUX_INTERNAL_IR_FAULT=fault, CRUX_INTERNAL_IR_FAULT_CGU=cgu)
+                    env = dict(os.environ, AGNI_INTERNAL_IR_FAULT=fault, AGNI_INTERNAL_IR_FAULT_CGU=cgu)
                     result, output, _ = self.parallel_build(source, "fault", "-j", "4", env=env)
                     self.assertEqual(result.returncode, status, (result.returncode, result.stdout, result.stderr))
                     report = json.loads(result.stdout)
                     self.assertEqual(report["checks"]["code_generation"], "failed", report)
                     self.assertEqual([(d["code"], d["message"]) for d in report["diagnostics"]],
                                      [("E9001", message)], report)
-                    clean = {k: v for k, v in os.environ.items() if not k.startswith("CRUX_INTERNAL_IR_FAULT")}
+                    clean = {k: v for k, v in os.environ.items() if not k.startswith("AGNI_INTERNAL_IR_FAULT")}
                     result, output, _ = self.parallel_build(source, "fault", "-j", "4", env=clean)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertEqual(subprocess.run([str(output)], timeout=10 * SCALE).returncode, self.PARALLEL_EXIT)
         # An index past the last CGU injects nothing.
-        env = dict(os.environ, CRUX_INTERNAL_IR_FAULT="llvm-crash", CRUX_INTERNAL_IR_FAULT_CGU="8")
+        env = dict(os.environ, AGNI_INTERNAL_IR_FAULT="llvm-crash", AGNI_INTERNAL_IR_FAULT_CGU="8")
         result, _, _ = self.parallel_build(source, "fault", "-j", "4", env=env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -4094,7 +4092,7 @@ fn main(): i32 {
         self.assertEqual(guards, ["if (fault == IrFault::Text && cgu == 0) {"], guards)
         # The hook value comes from the internal variable only; every other spelling is no fault
         # (tests/ir_failure.cpp fault_kinds).
-        self.assertIn('ir_fault(environment_value("CRUX_INTERNAL_IR_FAULT"))',
+        self.assertIn('ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"))',
                       (ROOT / "src/main.cpp").read_text(encoding="utf-8"))
 
     # P1b 11c: ir/<cgu>.ll (--emit-llvm, P1c D35) and failed-module.ll are published by rename at
@@ -4106,9 +4104,9 @@ fn main(): i32 {
         cache_root = source.parent / "cache"
         victim = source.parent / "victim.txt"
         def build(fault=None, *extra):
-            env = {k: v for k, v in os.environ.items() if k != "CRUX_INTERNAL_IR_FAULT"}
+            env = {k: v for k, v in os.environ.items() if k != "AGNI_INTERNAL_IR_FAULT"}
             if fault:
-                env["CRUX_INTERNAL_IR_FAULT"] = fault
+                env["AGNI_INTERNAL_IR_FAULT"] = fault
             return subprocess.run([str(COMPILER), "build", str(source), "-o", str(output), "--cache-root",
                                    str(cache_root), "--format", "json", *extra], cwd=WORK, env=env,
                                   capture_output=True, text=True, timeout=60 * SCALE)
@@ -4177,11 +4175,11 @@ fn main(): i32 {
         # chain on the smallest (8 MiB) frontend stack gets E0002 instead of overflowing it.
         chain="".join(f"struct T{i} {{next:T{i+1};}}" for i in range(2000))+"struct T2000{x:i32;} fn main(){}"
         self.accept("module limits; "+chain)
-        self.reject("module limits; "+chain,"E0002",env={"CRUX_INTERNAL_STACK_SIZE":str(8<<20)})
+        self.reject("module limits; "+chain,"E0002",env={"AGNI_INTERNAL_STACK_SIZE":str(8<<20)})
         # Review finding: failing to start the big frontend thread was fatal. It now falls back to
         # the calling thread under the main-thread budget: ordinary programs still compile and the
         # deep chain gets the 8 MiB guard's E0002 (the old binary ignored the hook and accepted).
-        no_thread={"CRUX_INTERNAL_STACK_THREAD":"fail"}
+        no_thread={"AGNI_INTERNAL_STACK_THREAD":"fail"}
         self.accept("module limits; struct T{x:i32;} fn main(){}",env=no_thread)
         self.reject("module limits; "+chain,"E0002",env=no_thread)
         # P1a security review: the fallback assumed an 8 MiB main stack, but POSIX starts the main
@@ -4590,12 +4588,12 @@ fn main(): i32 {
         # its defs; a loop head reached live with no def inside makes the whole loop one interval
         # without visiting it. Its block transfers stay linear in the body from loop depth 15 to
         # 60 (the old recursive walk re-walked every inner loop on each outer round: audit #4).
-        # CRUX_INTERNAL_LIVENESS_WORK=1 prints the work per function before the forward pass,
+        # AGNI_INTERNAL_LIVENESS_WORK=1 prints the work per function before the forward pass,
         # so the line is there even when the forward pass stops at its own budget.
         def work(text,name):
             result=subprocess.run([str(COMPILER),"check",str(self.fixture(text,name)),"--format","json"],
                                   cwd=WORK,capture_output=True,text=True,encoding="utf-8",timeout=300,
-                                  env=dict(os.environ,CRUX_INTERNAL_LIVENESS_WORK="1"))
+                                  env=dict(os.environ,AGNI_INTERNAL_LIVENESS_WORK="1"))
             line=next((l for l in result.stderr.splitlines() if l.startswith("liveness-work f ")),None)
             self.assertIsNotNone(line,result.stderr[:2000])
             fields=dict(item.split("=") for item in line.split()[2:])
@@ -4624,13 +4622,13 @@ fn main(): i32 {
         self.assertLessEqual(large/small,4.4)
 
     def forward_work(self,text,name,env=None):
-        """The `forward-work g` counters (CRUX_INTERNAL_LIVENESS_WORK test hook) of body `g` in
+        """The `forward-work g` counters (AGNI_INTERNAL_LIVENESS_WORK test hook) of body `g` in
         `text`, budget lifted: runs, steps, scans, prune_scans, end_locals, units, tables, exit_hits,
         exit_misses, revives, addressed_misses."""
         source=self.fixture("module probe; "+text+" fn main() {}",name)
         result=subprocess.run([str(COMPILER),"check",str(source),"--format","json","--borrow-work-scale","0"],
                               cwd=WORK,capture_output=True,text=True,encoding="utf-8",timeout=300,
-                              env=dict(os.environ,CRUX_INTERNAL_LIVENESS_WORK="1",**(env or {})))
+                              env=dict(os.environ,AGNI_INTERNAL_LIVENESS_WORK="1",**(env or {})))
         self.assertEqual(result.returncode,0,result.stdout[:2000])
         line=next((l for l in result.stderr.splitlines() if l.startswith("forward-work g ")),None)
         self.assertIsNotNone(line,result.stderr[:2000])
@@ -4639,11 +4637,11 @@ fn main(): i32 {
     def sparse_pools(self,text,name):
         """`tables`, `regions` + `pools` (forward-work) of body `g` from one sparse (default) +
         CROSSCHECK run, budget lifted."""
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}
         source=self.fixture("module probe; "+text+" fn main() {}",name)
         result=subprocess.run([str(COMPILER),"check",str(source),"--format","json","--borrow-work-scale","0"],
                               cwd=WORK,capture_output=True,text=True,encoding="utf-8",timeout=300,
-                              env=dict(os.environ,CRUX_INTERNAL_LIVENESS_WORK="1",**env))
+                              env=dict(os.environ,AGNI_INTERNAL_LIVENESS_WORK="1",**env))
         self.assertEqual(result.returncode,0,result.stdout[:2000])
         line=next(l for l in result.stderr.splitlines() if l.startswith("forward-work g "))
         fields={k:int(v) for k,v in (f.split("=") for f in line.split()[2:])}
@@ -4662,7 +4660,7 @@ fn main(): i32 {
         # linear ratio + 2 x the dense constant until sp6k / sp7 measure it.
         for shape,per in ((shapes.borrowers,3),(shapes.live_borrowers,5)):
             for engine,bound in (("dense",per),("sparse",2*per)):
-                env={"CRUX_INTERNAL_BORROW_DENSE":"1" if engine=="dense" else ""}
+                env={"AGNI_INTERNAL_BORROW_DENSE":"1" if engine=="dense" else ""}
                 def scans(n):
                     return self.forward_work(shape(n),f"prune_scans_{shape.__name__}_{engine}_{n}",env)["prune_scans"]
                 small,large=scans(250),scans(1000)
@@ -4850,7 +4848,7 @@ fn main(): i32 {
         for name,n in (("indirect",200),("reborrows",200),("nloops2",30),("borrowers",200),("chain",30)):
             probe=shapes.scaling_probes(n)[name].replace("fn main() {}","").replace("fn f(","fn g(")
             work=self.forward_work(probe,f"regions_{name}",sparse)
-            dense=self.forward_work(probe,f"regions_dense_{name}",{"CRUX_INTERNAL_BORROW_DENSE":"1"})
+            dense=self.forward_work(probe,f"regions_dense_{name}",{"AGNI_INTERNAL_BORROW_DENSE":"1"})
             pools=self.sparse_pools(probe,f"regions_pools_{name}")
             with self.subTest(sparse=name,work=work,dense_tables=dense["tables"],pools=pools):
                 self.assertLessEqual(work["tables"],2*work["units"])
@@ -4883,7 +4881,7 @@ fn main(): i32 {
         # recurses per nesting level under the parser's stack-derived guards. At every depth around
         # the 8 MiB stack's limit (19 levels here, 680 at 256 MiB) each shape is accepted or
         # refused with E0002, never a stack overflow, with loans live at every level.
-        small={"CRUX_INTERNAL_STACK_SIZE":str(8<<20)}
+        small={"AGNI_INTERNAL_STACK_SIZE":str(8<<20)}
         shapes={
             "if":lambda n:"fn f(c: bool) { var x: i32 = 1; "+"if (c) { let r: &mut i32 = &mut x; *r = 1; "*n+"} "*n+"}",
             "while":lambda n:"fn f(c: bool) { var x: i32 = 1; "+"while (c) { let r: &i32 = &x; discard *r; "*n+"} "*n+"}",
@@ -4973,7 +4971,7 @@ fn main(): i32 {
         # 5.2M floor; sp6e4 4.67M), so it is an accept pin under SPARSE. Every case keeps a CPU
         # cap: D87 10 s, except DENSE=1 nested loops (7-13 s Debug to refuse): a new DENSE-only 20 s
         # cap (the D181 15 s cap is gone, history.md#borrow-stopgap; no ctest runs DENSE).
-        sparse=not os.environ.get("CRUX_INTERNAL_BORROW_DENSE")  # sp6j: sparse is the default
+        sparse=not os.environ.get("AGNI_INTERNAL_BORROW_DENSE")  # sp6j: sparse is the default
         for name,(function,text) in shapes.budget_cases().items():
             with self.subTest(case=name):
                 text="module budget; "+text+" fn main() {}"
@@ -5099,9 +5097,9 @@ fn main(): i32 {
             ("carried", "var v=View{n:&y}; var r=&v; " + loop + "discard r;", "E0902"),
             ("exclusive", "var x=1; var r=&mut x; while(c) { r=&mut *r; } *r=2;", "E0902"),
         ]
-        for env in ({"CRUX_INTERNAL_BORROW_DENSE":"1"},
-                    {"CRUX_INTERNAL_BORROW_SMALL":"0", "CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-                     "CRUX_INTERNAL_CLOSE_CHECK":"1"}):
+        for env in ({"AGNI_INTERNAL_BORROW_DENSE":"1"},
+                    {"AGNI_INTERNAL_BORROW_SMALL":"0", "AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+                     "AGNI_INTERNAL_CLOSE_CHECK":"1"}):
             for name, body, code in cases:
                 with self.subTest(case=name, env=env):
                     text = head + "fn f(c:bool,d:bool) { var y=0; " + body + " } fn main() {}"
@@ -6308,7 +6306,7 @@ fn main(): i32 {
         source = self.fixture("module main; fn main(){}")
         cache = source.parent / "cache"
         env = {"AGNI_DAEMON_ID": f"diag-{os.getpid()}-{time.monotonic_ns()}",
-               "AGNI_DAEMON": "1", "CRUX_INTERNAL_BORROW_SMALL": ""}
+               "AGNI_DAEMON": "1", "AGNI_INTERNAL_BORROW_SMALL": ""}
         try:
             for command in ("build", "check"):
                 for version in ("1.2", "1.1", "1.2"):
@@ -6349,8 +6347,8 @@ fn main(): i32 {
         # be the dense diagnostic (code + span), so the step replay, not D182, produced it.
         log=RUN/"h_side_log"
         log.mkdir()
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-             "CRUX_INTERNAL_BORROW_LOG":str(log)}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+             "AGNI_INTERNAL_BORROW_LOG":str(log)}
         self.check_conflict_messages(env)
         # A certain conflict no rest fact precedes (the read of x leaves r's loan intact).
         text="module conflicts; fn f() { var x: i32 = 1; let r: &mut i32 = &mut x; discard x; *r = 2; } fn main() {}"
@@ -6375,8 +6373,8 @@ fn main(): i32 {
         # field is the sparse engine's own first error: it must equal the dense code + span.
         log=RUN/"escape_log"
         log.mkdir()
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-             "CRUX_INTERNAL_BORROW_LOG":str(log)}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+             "AGNI_INTERNAL_BORROW_LOG":str(log)}
         cases=[
             # store: a reference escapes its source storage's scope
             ("store","fn main(){var escaped:&i32?=null;{let x=1;escaped=&x;}if let r=escaped{let seen=*r;}}",
@@ -6422,12 +6420,12 @@ fn main(): i32 {
         # cases the store check raises E0204 first, so both sides find nothing at the close.
         # CROSSCHECK also asserts C's set is non-empty exactly when H hits, so a stubbed C
         # (returning nothing) fails every reject here (Notes sp6g2).
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-             "CRUX_INTERNAL_CLOSE_CHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+             "AGNI_INTERNAL_CLOSE_CHECK":"1"}
         # A subslice borrows its array root, with or without an explicit borrow.
         for view in ("w[..]", "&w[..]", "&mut w[..]"):
             with self.subTest(view=view):
-                config = env | {"CRUX_INTERNAL_BORROW_SMALL": "0"}
+                config = env | {"AGNI_INTERNAL_BORROW_SMALL": "0"}
                 head = "module c_side; fn main(){var w:u8[1]=[1];let r=" + view + ";"
                 self.accept(head + "discard r[0];}", config)
                 self.reject(head + "w[0]=2;discard r[0];}", "E0202", env=config)
@@ -6460,7 +6458,7 @@ fn main(): i32 {
         for name,body,code in rejects[5:7]:
             with self.subTest(case=name+"_fault"):
                 self.reject("module c_side; "+body,code,"error",
-                            env|{"CRUX_INTERNAL_BORROW_SPARSE_FAULT":"close"})
+                            env|{"AGNI_INTERNAL_BORROW_SPARSE_FAULT":"close"})
         self.accept("module c_side_ok; fn f(c:bool){var x=1;var r=&mut x;while(c){let s=&mut *r;*s=2;}"
                     "*r=3;x=4;}fn main(){}",env)
 
@@ -6470,13 +6468,13 @@ fn main(): i32 {
                      "let a=s.start(fn():u64{n=n+2;return 0;});n=4;});}")
 
     def test_sparse_holder_index_fault(self):
-        # R4a+ sp6g3 (sp6g2b review): CRUX_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops the
+        # R4a+ sp6g3 (sp6g2b review): AGNI_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops the
         # region -> holders index notes of one call site, so CROSSCHECK's index completeness
         # check raises E9000 at the first C query that meets the unlisted live holder. Without
         # the fault each program is a plain E0202. field: a ref struct field store (HX1.2, ref
         # struct fields hold references now). reinstate / join_deferred: no user shape found that
         # reaches them with a live holder (history.md#hardening-debt sp6g3).
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}
         cases=[
             ("store","fn f(){var x=1;let r=&mut x;x=2;*r=3;}"),
             ("join_local","fn f(c:bool){var x=1;var y=1;var r=&mut y;while(c){r=&mut x;}x=2;*r=3;}"),
@@ -6490,7 +6488,7 @@ fn main(): i32 {
                 text="module holder_index; "+body+" fn main(){}"
                 self.reject(text,"E0202","error",env)
                 data=self.reject(text,"E9000","error",
-                                 env|{"CRUX_INTERNAL_BORROW_SPARSE_FAULT":"note_"+site})
+                                 env|{"AGNI_INTERNAL_BORROW_SPARSE_FAULT":"note_"+site})
                 self.assertIn("missing from the region holders index",
                               data["diagnostics"][0]["message"])
 
@@ -6499,8 +6497,8 @@ fn main(): i32 {
         # struct reference fields now exist, so joins, loops and sibling scopes over a ref struct
         # holding a loan run under CROSSCHECK + CLOSE_CHECK (H == C == explicit, dense oracle,
         # close hook): no E9000, the same verdict as the dense engine.
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1","CRUX_INTERNAL_CLOSE_CHECK":"1"}
-        dense={"CRUX_INTERNAL_BORROW_DENSE":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1","AGNI_INTERNAL_CLOSE_CHECK":"1"}
+        dense={"AGNI_INTERNAL_BORROW_DENSE":"1"}
         head="module seams; ref struct T{r:&mut i32;} "
         cases=[
             ("join reject","fn f(c:bool){var x=1;var y=1;var t=T{r:&mut y};if(c){t=T{r:&mut x};}x=2;*t.r=3;}","E0202"),
@@ -6529,8 +6527,8 @@ fn main(): i32 {
         # child-loan graph (every permit = its own loan or an ancestor). FAULT=edges records no
         # edge, so the first reference taken through another one raises E9000; without the
         # fault the same programs check clean (the dovetail answer == H == C at every query).
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-             "CRUX_INTERNAL_CLOSE_CHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+             "AGNI_INTERNAL_CLOSE_CHECK":"1"}
         cases=[
             ("child","fn f(){var x=1;let r=&mut x;let c=&mut *r;*c=3;}"),
             ("loop","fn f(c:bool){var x=1;var r=&mut x;while(c){let s=&mut *r;*s=2;}*r=3;}"),
@@ -6539,17 +6537,17 @@ fn main(): i32 {
             with self.subTest(case=name):
                 text="module permits_hook; "+body+" fn main(){}"
                 self.accept(text,env)
-                data=self.reject(text,"E9000","error",env|{"CRUX_INTERNAL_BORROW_SPARSE_FAULT":"edges"})
+                data=self.reject(text,"E9000","error",env|{"AGNI_INTERNAL_BORROW_SPARSE_FAULT":"edges"})
                 self.assertIn("I7 permits",data["diagnostics"][0]["message"])
 
     def test_sparse_permit_fold_fault(self):
         # R4a+ sp7g (sp7f review should): FAULT=permit_fold adds a bogus id to each permits_of
         # fold miss, so CROSSCHECK's fold == per-reference scan compare raises E9000 (the check
         # can fire); the same program checks clean without the fault.
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}
         text="module permit_fold; "+shapes.gated_probes(15)["repoint"]
         self.accept(text,env)
-        data=self.reject(text,"E9000","error",env|{"CRUX_INTERNAL_BORROW_SPARSE_FAULT":"permit_fold"})
+        data=self.reject(text,"E9000","error",env|{"AGNI_INTERNAL_BORROW_SPARSE_FAULT":"permit_fold"})
         self.assertIn("permit fold differs",data["diagnostics"][0]["message"])
 
     def test_sparse_oracle_verify_fault(self):
@@ -6557,18 +6555,18 @@ fn main(): i32 {
         # (the first live local compared differs), so CROSSCHECK's sparse == dense oracle compare
         # is shown raising E9000; the same program checks clean without the fault. Old binary:
         # the fault value is unknown (= off), no E9000.
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}
         text=("module oracle_fault; fn main():i32{var x:i32=1;let r=&x;var k=0;"
               "while(k<5){k=k+*r;}return k;}")
         self.accept(text,env)
-        data=self.reject(text,"E9000","error",env|{"CRUX_INTERNAL_BORROW_SPARSE_FAULT":"oracle"})
+        data=self.reject(text,"E9000","error",env|{"AGNI_INTERNAL_BORROW_SPARSE_FAULT":"oracle"})
         self.assertIn("differs from the dense oracle",data["diagnostics"][0]["message"])
 
     def sparse_work_line(self,text,name):
         """The `forward-work` fields of body `g` (sparse default + CROSSCHECK), as ints."""
         source=self.fixture(text,name)
-        env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-             "CRUX_INTERNAL_LIVENESS_WORK":"1"}
+        env={"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+             "AGNI_INTERNAL_LIVENESS_WORK":"1"}
         result=self.invoke("check",source,env=env)
         self.assertEqual(result.returncode,0,result.stderr[:1500])
         line=next(l for l in result.stderr.splitlines() if l.startswith("forward-work g "))
@@ -6610,8 +6608,8 @@ fn main(): i32 {
             return json.loads(timing.read_text())["counters"]["borrow_work"]
         small,large=units(15,sparse),units(60,sparse)
         self.assertLessEqual(large/small,4.4)
-        self.assertEqual(units(60,sparse|{"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}),large)
-        self.assertGreater(units(60,sparse|{"CRUX_INTERNAL_BORROW_SHARE":"0"}),2*large)
+        self.assertEqual(units(60,sparse|{"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}),large)
+        self.assertGreater(units(60,sparse|{"AGNI_INTERNAL_BORROW_SHARE":"0"}),2*large)
         nest=shapes.scaling_probes(15)["nloops3"].replace("fn f(","fn g(")
         self.assertGreater(self.sparse_work_line("module shared; "+nest,"shared_line")["shared_joins"],0)
         # Notes sp5 slice 5 counterexample: the outer loop defines s outside the inner loop, so
@@ -6628,8 +6626,8 @@ fn main(): i32 {
                 def codes(env):
                     result=self.invoke("check",source,"--format","json",env=env)
                     return [d["code"] for d in self.envelope(result)["diagnostics"]]
-                dense=codes({"CRUX_INTERNAL_BORROW_DENSE":"1"})
-                checked=codes(sparse|{"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"})
+                dense=codes({"AGNI_INTERNAL_BORROW_DENSE":"1"})
+                checked=codes(sparse|{"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"})
                 self.assertNotIn("E9000",checked)
                 self.assertEqual(checked,dense)
                 self.assertEqual(bool(dense),verdict=="reject",dense)
@@ -6637,7 +6635,7 @@ fn main(): i32 {
         text="module shared_reject; "+nest.replace("discard r15;","x = 3; discard r15;")
         source=self.fixture(text,"shared_reject")
         got=[[d["code"] for d in self.envelope(self.invoke("check",source,"--format","json",env=env))["diagnostics"]]
-             for env in ({"CRUX_INTERNAL_BORROW_DENSE":"1"},sparse|{"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"})]
+             for env in ({"AGNI_INTERNAL_BORROW_DENSE":"1"},sparse|{"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"})]
         self.assertEqual(got[0],got[1])
         self.assertTrue(got[0])
 
@@ -6647,7 +6645,7 @@ fn main(): i32 {
         # same with the hook on or off. Old code: the reruns pre-filled memos (chain n=15: 2810
         # units plain, 2616 with CROSSCHECK; live borrowers ~7K fewer near the budget).
         plain={}
-        cross=plain|{"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
+        cross=plain|{"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1"}
         def units(text,name,env,*extra):
             source=self.fixture(text,name)
             timing=source.parent/"timings.json"
@@ -6702,15 +6700,15 @@ fn main(): i32 {
         text=("module stale; fn a(c:bool){var x:i32=1;var y:i32=2;var r:&i32=&x;var s:&i32=&x;"
               "var k:&i32=&x;while(c){let t:&i32=&*r;k=t;r=s;s=&y;}discard k;} fn main(){}")
         source=self.fixture(text)
-        for env in ({"CRUX_INTERNAL_BORROW_DENSE":"1"},{},
-                    {"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
-                     "CRUX_INTERNAL_CLOSE_CHECK":"1"}):
+        for env in ({"AGNI_INTERNAL_BORROW_DENSE":"1"},{},
+                    {"AGNI_INTERNAL_SPARSE_CROSSCHECK":"1",
+                     "AGNI_INTERNAL_CLOSE_CHECK":"1"}):
             with self.subTest(env=env):
-                result=self.invoke("check",source,env=env|{"CRUX_INTERNAL_LIVENESS_WORK":"1"})
+                result=self.invoke("check",source,env=env|{"AGNI_INTERNAL_LIVENESS_WORK":"1"})
                 self.assertEqual(result.returncode,0,result.stderr[:1500])
                 line=next(l for l in result.stderr.splitlines() if l.startswith("forward-work a "))
                 work={k:int(v) for k,v in (item.split("=") for item in line.split()[2:])}
-                if "CRUX_INTERNAL_BORROW_DENSE" in env:
+                if "AGNI_INTERNAL_BORROW_DENSE" in env:
                     self.assertEqual(work["validations"],0,line)
                 else:
                     self.assertGreater(work["validations"],0,line)
@@ -6771,18 +6769,18 @@ fn main(): i32 {
         for body in self.SHORT_CIRCUIT_DEATHS:
             with self.subTest(body=body):
                 self.accept("module short_circuit; "+body)
-                self.accept("module short_circuit; "+body,env={"CRUX_INTERNAL_CLOSE_CHECK":"1"})
+                self.accept("module short_circuit; "+body,env={"AGNI_INTERNAL_CLOSE_CHECK":"1"})
 
     def test_if_let_edge_deaths(self):
         for body in self.IF_LET_EDGE_DEATHS:
             with self.subTest(body=body):
                 self.accept("module if_let_edge; "+body)
-                self.accept("module if_let_edge; "+body,env={"CRUX_INTERNAL_CLOSE_CHECK":"1"})
+                self.accept("module if_let_edge; "+body,env={"AGNI_INTERNAL_CLOSE_CHECK":"1"})
 
     def test_close_shortcut_holds(self):
         # close() skips its E0204 scan when no closing local has a loan (a4 review). It relies on
         # the scope lists naming every local declared at the closing level (bindings, `if let`
-        # and arm payloads, call temporaries). CRUX_INTERNAL_CLOSE_CHECK=1 re-runs the full scan
+        # and arm payloads, call temporaries). AGNI_INTERNAL_CLOSE_CHECK=1 re-runs the full scan
         # behind the shortcut and reports a skipped E0204 as an internal error (E9000); verdicts
         # must not change.
         cases=[
@@ -6805,7 +6803,7 @@ fn main(): i32 {
                                           capture_output=True,text=True,encoding="utf-8",timeout=120,
                                           env=dict(os.environ,**env))
                     return [d["code"] for d in self.envelope(result)["diagnostics"]]
-                plain,checked=codes(),codes(CRUX_INTERNAL_CLOSE_CHECK="1")
+                plain,checked=codes(),codes(AGNI_INTERNAL_CLOSE_CHECK="1")
                 self.assertNotIn("E9000",checked)
                 self.assertEqual(checked,plain)
 
@@ -6999,8 +6997,8 @@ fn main():i32{
                              "fn main() {}")
         data = self.envelope(self.invoke("check", clean, "--format", "json", "--doc-check"))
         self.assertEqual(data["diagnostics"], [])
-        # A crux fence in any spelling doc_examples runs: no W0711 (was: "``` crux" fired).
-        for fence in ("```crux", "  ```crux", "``` crux", "```crux run", "``` crux compile  "):
+        # All supported agni fences run as doc examples without W0711.
+        for fence in ("```agni", "  ```agni", "``` agni", "```agni run", "``` agni compile  "):
             with self.subTest(fence=fence):
                 fenced = self.fixture("module m;\n/// F.\n/// @example\n/// " + fence +
                                       "\n/// f();\n/// ```\nfn f() {}\nfn main() {}")
@@ -7160,7 +7158,7 @@ fn main():i32{
         self.assertIn(": error E0611: C symbol 'bind' is declared with a different signature", mixed.stderr)
 
     def test_doc_json(self):
-        # history.md#crux-doc step 3: `cruxc doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
+        # history.md#crux-doc step 3: `agni doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
         # Golden = tests/doc/links/expected.json (compared as parsed JSON).
         fixture = ROOT / "tests/doc/links"
         expected = json.loads((fixture / "expected.json").read_text())
@@ -7874,8 +7872,8 @@ fn main():i32{
             "fn Plain.bump(self: &mut Self, n: usize) { self.count += n; }\n"
             "fn Plain.take(self: &mut Self): usize { self.count = 0; return 1; }\n"
             "fn Plain.keep(self: &mut Self, r: &usize): usize { self.count += 1; return *r; }\n")
-        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
-        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        dense = dict(os.environ, AGNI_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         source = decls + (
             "fn f(q: Plain) { var p = q; p.bump(p.count); let r = p.at(p.count - 1); *r = 1; }\n"
             "fn g(p: &mut Plain) { p.bump(p.count); let r = p.at(p.count - 1); *r = 1; }\n"
@@ -7933,7 +7931,7 @@ fn main():i32{
                 self.accept(reads, env=env)
 
     def test_borrow_lost_loan_guard_fault(self):
-        # F4 review: CRUX_INTERNAL_BORROW_SPARSE_FAULT=lost drops every borrowed call result's
+        # F4 review: AGNI_INTERNAL_BORROW_SPARSE_FAULT=lost drops every borrowed call result's
         # loans, so the lost-loan guard is shown firing (E9000) for a whole result and for a
         # variant (`T?`'s value, `Result`'s ok, a ref enum's) it would prune and leave unchecked.
         # An input with no loan (`pass(o)` of a null `o`) is the precise case and stays accepted.
@@ -7962,9 +7960,9 @@ fn main():i32{
                          " .none => {} } }", " in one of its variants"),
         }
         for engine in ("sparse", "dense"):
-            env = dict(os.environ, CRUX_INTERNAL_BORROW_SPARSE_FAULT="lost")
+            env = dict(os.environ, AGNI_INTERNAL_BORROW_SPARSE_FAULT="lost")
             if engine == "dense":
-                env["CRUX_INTERNAL_BORROW_DENSE"] = "1"
+                env["AGNI_INTERNAL_BORROW_DENSE"] = "1"
             for name, (body, variant) in cases.items():
                 with self.subTest(name=name, engine=engine):
                     self.accept(decls + body + "\nfn main() {}")
@@ -7985,7 +7983,7 @@ fn main():i32{
             "fn f(): i32 { let z = 1; let c = Ctx.from(&z); return *c.cur; }\nfn main() {}"))
 
     def test_l1_counting_for_lint(self):
-        # L1 slice 3 (D-C219, D-C266): `cruxc check --lint` reports W0920 on a counting C-style
+        # L1 slice 3 (D-C219, D-C266): `agni check --lint` reports W0920 on a counting C-style
         # `for` the range form says the same way, naming the rewrite of its head; loops whose
         # body steps the counter or changes the bound, or whose type the range would change
         # (D-C264), are left alone. Warnings never fail the check; plain checks never lint.
@@ -8498,9 +8496,9 @@ fn main(): i32 {
         # has no panic call in the loop function and vectorizes it.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         source = self.fixture(
             "module main;\n"
             "@codegen::noinline fn sum(xs: Slice<i32>): i32 { var t = 0; for (x in xs) { t +%= *x; } return t; }\n"
@@ -9493,14 +9491,14 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, exit_code=20, mode=mode)
-        self.accept(program, env={"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1"})
-        self.accept(program, env={"CRUX_INTERNAL_BORROW_DENSE": "1"})
+        self.accept(program, env={"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1"})
+        self.accept(program, env={"AGNI_INTERNAL_BORROW_DENSE": "1"})
         # parens are a flag, not a node: still the literal origin. D430: a `let` bound directly
         # to a literal keeps the literal origin, so its bytes may be returned.
         for accepted in ("fn main(): i32 { return ((\"abc\")).bytes()[0] as i32; }",
                          "fn f(p: &i32): Slice<u8> { let v = \"abc\"; return v.bytes(); }"
                          " fn main() {}"):
-            for env in (None, {"CRUX_INTERNAL_BORROW_DENSE": "1"}):
+            for env in (None, {"AGNI_INTERNAL_BORROW_DENSE": "1"}):
                 with self.subTest(accepted=accepted, dense=bool(env)):
                     self.accept("module s; " + accepted, env=env)
         cases = {
@@ -9537,12 +9535,12 @@ fn main(): i32 {
                          " fn main() { let b = g().bytes(); }",
                          "fn f(p: &i32): Slice<u8> { var v = \"abc\"; return v.bytes(); }"
                          " fn main() {}"):
-            for env in (None, {"CRUX_INTERNAL_BORROW_DENSE": "1"}):
+            for env in (None, {"AGNI_INTERNAL_BORROW_DENSE": "1"}):
                 with self.subTest(accepted=accepted, dense=bool(env)):
                     self.accept("module s; " + accepted, env=env)
         for body, code in cases.items():
-            for env in (None, {"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1"},
-                        {"CRUX_INTERNAL_BORROW_DENSE": "1"}):
+            for env in (None, {"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1"},
+                        {"AGNI_INTERNAL_BORROW_DENSE": "1"}):
                 with self.subTest(body=body, crosscheck=bool(env)):
                     data = self.reject("module s; " + body, code, env=env)
                     if "Slice<u8> from p" in body:
@@ -10048,7 +10046,7 @@ fn main(): i32 {
             "    if (memory::size_of<&Shape>() != 16 || memory::size_of<&mut Shape>() != 16) { return 6; }\n"
             "    return 42;\n"
             "}\n")
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -10090,7 +10088,7 @@ fn main(): i32 {
 }
 """
         self.native(source, 42)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         self.reject(head + "fn test(x: &&Shape) { x.change(); } fn main() {}", "E0102")
         self.reject(head + "fn test(x: &&Shape): i32 { return x.unit(); } fn main() {}", "E0421")
         self.reject(head + "fn take(s: &Shape) {} fn test(x: &&Shape) { take(x); } fn main() {}",
@@ -10166,7 +10164,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 155, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_static_interface_backend_shape(self):
         # R4-1 (rhift-design 4.2): a marker backend whose entry points take `Self.Device` /
@@ -10386,7 +10384,7 @@ fn main(): i32 {
         # with the instance's args), and `&Box2<T>` inside a generic fn. Failing fails request 2
         # through `&Allocator`. Old code: E0901 "a type parameter as `&Shape`" / "a generic
         # type instance as `&Shape`".
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(self.D1B_SOURCE, 42, mode=mode)
@@ -10505,7 +10503,7 @@ fn main(): i32 {
             "    if (memory::size_of<fn(i32): i32>() != 8 || memory::size_of<Op>() != 16) { return 9; }\n"
             "    return 42;\n"
             "}\n")
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -10542,7 +10540,7 @@ fn main(): i32 {
             "    if (nest(1) != 2 || pick(fn(x: i32): i32 => x * 5, true) != 10) { return 6; }\n"
             "    return 42;\n"
             "}\n")
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -10864,7 +10862,7 @@ fn main(): i32 {
     if (out != 42) { return 2; }
     return *pick<i32>(&x, &y, true) + *pick<i32>(&x, &y, false);
 }"""
-        self.accept(text, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(text, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         self.native(text, 42)
         self.accept("module main; fn take<F: Fn(&i32): &i32>(f:F,x:&i32):i32{return *f(x);} "
                     "fn main(){let k=4;let v=2;discard take(fn(x:&i32)=>if k==1{x}else{x},&v);}")
@@ -10921,14 +10919,14 @@ fn main(): i32 {
             text = ("module main; " + named + "fn outer<ref T:Copy>(k:i32,x:T,y:T):T from x "
                     "{var t=x;" + closure + "return f(&mut t,y);} "
                     "fn main(){let a=2;let b=4;discard *outer(7,&a,&b);}")
-            for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+            for env in (None, dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")):
                 with self.subTest(captured=captured, forced=env is not None):
                     self.reject(text, "E0204", env=env)
                     valid = text.replace("from x ", "from x,y ")
                     self.accept(valid, env=env)
                     if env:
                         # The concrete call must use the stored loans, not the address of t.
-                        with mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"):
+                        with mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"):
                             self.native(valid, 0)
 
     def test_closure_bound_result_lifetime(self):
@@ -10948,7 +10946,7 @@ fn main(): i32 {
                         "fn(x:&i32)=>if k==1{x}else{x}"):
             text = ("module main; fn use<F:Fn(&i32):&i32>(f:F,a:&i32):&i32 from a "
                     "{let v=2;return f(a);} fn main(){let k=4;let a=1;discard *use(" + closure + ",&a);}")
-            for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+            for env in (None, dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")):
                 self.accept(text, env=env)
                 self.reject(text.replace("f(a)", "f(&v)"), "E0204", env=env)
         self._reject_one_at("module main; fn use<F:Fn(&mut i32):&mut i32>(f:F){var v=2;"
@@ -11005,7 +11003,7 @@ fn main(): i32 {
                 "let g=fn(x:&mut i32,y:&mut i32):&mut i32 from x,y {if(k==1){return x;}return y;};")
         text = head + "var b=2;let r=use(g,&mut a,&mut b,true);*r=5;}"
         escape = head + "var r=&mut a;{var b=2;let t=use(g,move r,&mut b,true);r=move t;}*r=5;}"
-        for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+        for env in (None, dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")):
             self.accept(reduction, env=env)
             self.reject(reduction.replace("if let", "xs[0]=3;if let"), "E0202", env=env)
             self.accept(text, env=env)
@@ -11045,7 +11043,7 @@ fn main(): i32 {
         opaque = ('module main; fn use<ref T,F:Fn(T?):T>(f:F){var a=1;let r=&a;let p=f(null);'
                   'a=4;discard *r;discard move p;} fn main(){let k=1;'
                   'use(fn(x:&u8?):&u8 from x {discard k;return &"abc".bytes()[0];});}')
-        for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+        for env in (None, dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")):
             self.reject(opaque, "E0202", env=env)
         # A live actual source still holds its loan. Static text cannot
         # supply an exclusive reference on the null path.
@@ -11079,14 +11077,14 @@ fn main(): i32 {
                     "let p=P{x:x,y:&c};let t=g(" + arg + ");discard *t;}fn main(){use(false);}")
             self.accept(text)
             self.reject(text.replace("discard *t;", "b=3;discard *t;"), "E0202")
-            self.reject(text, "E9000", env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "lost"})
+            self.reject(text, "E9000", env={"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "lost"})
 
     def test_projected_return_ignores_mutable_sibling(self):
         # An empty x cannot lend a mutable result from y. A shared static
         # variant can still be returned and later statements must be checked.
         head = ("module main; ref struct P{x:&mut u8?;y:&mut u8;} "
                 "ref enum Got{ok{v:&u8},other{w:&mut u8}} ")
-        lost = {"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "lost"}
+        lost = {"AGNI_INTERNAL_BORROW_SPARSE_FAULT": "lost"}
         for captured in (False, True):
             for typ, value in (("&mut u8?", "null"), ("&u8?", '&"x".bytes()[0]'),
                                ("Got", 'Got.ok{v:&"x".bytes()[0]}')):
@@ -11134,7 +11132,7 @@ fn main(): i32 {
                     'let g=fn(x:&u8?):&u8 from x {discard k;return &"abc".bytes()[0];};use(g);}')
             for forced in ("0", "1"):
                 with self.subTest(forward=forward, forced=forced):
-                    env = {"CRUX_INTERNAL_RECHECK_INSTANCES": forced}
+                    env = {"AGNI_INTERNAL_RECHECK_INSTANCES": forced}
                     self.accept(text, env=env)
                     self.reject(text.replace("discard *r;", "a=4;discard *r;"), "E0202", env=env)
                     if "id(move p)" in forward:
@@ -11145,8 +11143,8 @@ fn main(): i32 {
         # body must still know that its arguments are whole moves of one T.
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_reduce_"))
         env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
-               "CRUX_INTERNAL_RECHECK_INSTANCES": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1",
+               "AGNI_INTERNAL_RECHECK_INSTANCES": "1"}
         program = ("module main; import std::iter; import std::slice; "
                    "fn main():i32{let k=4;var xs:i32[2]=[1,42];let r=iter::reduce(xs[..].iter(),"
                    "fn(x:&i32,y:&i32):&i32 from x,y {if(k==1){return x;}return y;});"
@@ -11583,7 +11581,7 @@ fn main() {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_fn_pointer_field_call(self):
         # CI.3 (D-CI3-2): `v.f(x)` with no method `f` calls a fn-pointer field `f` like
@@ -11621,7 +11619,7 @@ fn main() {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 54, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for body, code, words in (
                 ("let o = ops(); let k = o.double(1);", "E0830", "requires an `unsafe"),
                 ("let o = ops(); let k = o.count(1);", "E0102",
@@ -11765,7 +11763,7 @@ fn main() {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         # d4 slice 4 (D756): boxing and a captured bound F call run now
         # (test_closure_calls_captured_closure_run).
         # RF2.d.7: a non-capturing literal over T is the fn's own instance (was E0901
@@ -12507,7 +12505,7 @@ fn Ticket.finish(self: Ticket) {}
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         data = self.reject("module main;\nfn c<F: FnMut(): i32>(f: F): i32 {\n"
                            "var g = fn(): i32 => f(); return g(); }\nfn main() {}\n", "E0104")
         self.assertTrue(any("mutable place" in d["message"] for d in data["diagnostics"]), data)
@@ -12549,7 +12547,7 @@ fn Ticket.finish(self: Ticket) {}
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         rejects = {
             # Alias: two exclusive reborrows of the captured `&mut F` in one call.
             "alias": ("fn both<G: FnMut(): i32>(a: &mut G, b: &mut G): i32 "
@@ -12593,7 +12591,7 @@ fn Ticket.finish(self: Ticket) {}
             "concrete": ("fn d(t: Res): i32 {\n"
                          "    let r = &t; sink(move t); return look(r); }\n"),
         }
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for name, body in rejects.items():
             source = prelude + body + "fn main() { let x = d"
             source += ("(Res { id: 1 })" if name == "concrete" else
@@ -12897,8 +12895,8 @@ fn Ticket.finish(self: Ticket) {}
             "}\n")
         # walk: k = 30 (n 1), then next(f, 30 + 1 + 30) = 61 (n 2); main: j = next(c.p, 2) = 2;
         # 61 + 2 + 4 = 67.
-        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
-        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        dense = dict(os.environ, AGNI_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for env in (None, dense, crosscheck):
             with self.subTest(accept=env is None):
                 self.accept(source, env=env)
@@ -12969,8 +12967,8 @@ fn Ticket.finish(self: Ticket) {}
         # carries its payload loans, a match binds them, a shared-only one copies, `var`
         # reassignment adds loans, a destructor runs before the loans end, generic `ref enum`
         # over a linear ref struct (rhift `Acquired<B>`) and over `<ref T>`. Old code: E0003.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1",
-                       CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1",
+                       AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         source = (
             "module main;\n"
             "ref enum Pick { none, one { r: &i32 }, two { a: &i32, b: &i32 } }\n"
@@ -13151,14 +13149,14 @@ fn Ticket.finish(self: Ticket) {}
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1"))
 
     def test_static_defs_parameter_reborrow(self):
         # DF.4a debt: a write through a reborrow of a borrowing parameter's referent (a field
         # reborrow, a `&mut` match payload of an enum / Result) updates the parameter's own
         # local (its referent is no local), so its static-defs row must name the parameter.
         # Old code: CROSSCHECK E9000 "static defs miss symbol 0" on every row.
-        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        crosscheck = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         head = ("module main;\nenum G { none, held { c: i32 } }\nstruct S { n: i32; }\n"
                 "fn g(p: &mut i32) {}\n")
         for body in [
@@ -13652,8 +13650,8 @@ fn Ticket.finish(self: Ticket) {}
             "inner escape": ("var p = &a; { let i: i32 = 2; let t = R { v: &i }; p = id(&t).v; } "
                              "return *p;", "E0204"),
         }
-        forced = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1",
-                      CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        forced = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1",
+                      AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for env in (None, forced):
             self.accept(good, env=env)
             for label, (body, code) in refused.items():
@@ -13684,7 +13682,7 @@ fn Ticket.finish(self: Ticket) {}
             "fn main(): i32 { let a: i32 = 42; let p = P<&M> { v: &a }; return *pass(&p).v; }\n")
         for mode in ("0", "1"):
             with self.subTest(recheck=mode), mock.patch.dict(
-                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                    os.environ, AGNI_INTERNAL_RECHECK_INSTANCES=mode):
                 self.native(good, exit_code=42)
                 self.native(phantom, exit_code=42)
                 for stmt in ("let s = S<&M> { x: &m }; let t = keep(&s);",
@@ -13694,7 +13692,7 @@ fn Ticket.finish(self: Ticket) {}
                         self.reject(head + main + stmt + " }\n", "E0902", "unsupported")
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="returned_record_"))
         env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0"}
+               "AGNI_DAEMON": "0"}
         imported = "module main;\nimport std::memory::AllocRef;\n"
         self.snapshot_cold_warm_off(root, env, good.replace("module main;", imported), 1)
         bad = head.replace("module main;", imported) + main + "forward(&n); }\n"
@@ -13715,7 +13713,7 @@ fn Ticket.finish(self: Ticket) {}
                                 "let x = Expr.num { v: 2 }; let two = &x;")
         for mode in ("0", "1"):
             with self.subTest(recheck=mode), mock.patch.dict(
-                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                    os.environ, AGNI_INTERNAL_RECHECK_INSTANCES=mode):
                 self.accept(source)
                 self.native(source, exit_code=53)
                 self.reject(reset, "E0202")
@@ -13760,7 +13758,7 @@ fn Ticket.finish(self: Ticket) {}
             "    a[0] = 3;\n"
             "    return (sum + a[0]) as i32;\n"
             "}\n")
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -13786,7 +13784,7 @@ fn Ticket.finish(self: Ticket) {}
             "generic": ("fn Items.set(self: &mut Items<T>, q: Slice<T>) { self.rest = q; }\n"
                         "fn use(q: Slice<u8>) { var i = Items<u8> { rest: q }; i.set(q); }"),
         }
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for name, body in cases.items():
             with self.subTest(name=name):
                 self.reject(head + body + "\nfn main() {}\n", "E0204", env=recheck)
@@ -13835,8 +13833,8 @@ fn Ticket.finish(self: Ticket) {}
             "    return (sum + a[0] + a[3]) as i32;\n"
             "}\n")
         # 1+2+3+4 = 10; a = [2,3,4,5]; skip leaves [4,5]: +4 +1; Items +4; 19 + 5 + 5 = 29.
-        env = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1",
-                   CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        env = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1",
+                   AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source.replace("a[0] + a[3])", "a[0] + a[3] + 13)"), 42, mode=mode)
@@ -13887,8 +13885,8 @@ fn Ticket.finish(self: Ticket) {}
             "foreign loan": ("fn It.f(self: &mut It, o: SliceMut<u32>) { "
                              "self.rest = pick(move self.rest, o); }", "E0204"),
         }
-        env = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1",
-                   CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        env = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1",
+                   AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for name, (body, code) in cases.items():
             with self.subTest(name=name):
                 self.reject(head + body + "\nfn main() {}\n", code,
@@ -13907,7 +13905,7 @@ fn Ticket.finish(self: Ticket) {}
     def test_ref_generic_param_runs(self):
         # DF.3a (D122 / D123): `<ref T>` admits borrowed args; the result borrows from the
         # input (D123 default), through a nested `ref` call and a generic ref struct.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         source = ("module m; fn id<ref U>(x:U):U{return move x;} "
                   "fn outer<ref T>(x:T):T{return id(move x);} "
                   "fn pick<ref T>(x:T,y:T,second:bool):T from x, y{if(second){return move y;}return move x;} "
@@ -13954,12 +13952,12 @@ fn Ticket.finish(self: Ticket) {}
                  "return (*it.rest) as i32;}}")
         self.reject(probe.format(""), "E0213")
         self.reject(probe.format("ref "), "E0204",
-                    env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+                    env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_ref_generic_param_paths(self):
         # DF.3a debt (untested `ref T` paths): `T?`, closure capture, a method's own `<ref U>`,
         # explicit `f<&u32>`; borrowed enum payloads require ref storage. RECHECK on every accept.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for name, source in {
             "optional": "module m; fn opt<ref T>(x:T,keep:bool):T?{if(keep){return move x;}return null;} "
                         "fn main():i32{let a:u32=40;let r=opt(&a,true);if let p=r{return (*p) as i32+2;}return 1;}",
@@ -14007,7 +14005,7 @@ fn Ticket.finish(self: Ticket) {}
             "fn main():i32{let a:u32[3]=[1,2,3];var it=Items{s:a[0..3],at:0};var sum:u32=0;"
             "while(true){if let x=it.next(){sum+=*x;}else{break;}}"
             "let c=count(Items{s:a[0..3],at:0});return (sum+c) as i32+30;}")
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         self.native(source, exit_code=39)
         self.native(source, exit_code=39, mode="release")
 
@@ -14036,14 +14034,14 @@ fn Ticket.finish(self: Ticket) {}
                  "fn two<ref G: Get>(var g:G):u32{let k:u32=1;let a=g.get(&k);let b=g.get(&k);"
                  "return g.pair(move a,move b);} "
                  "fn main():i32{var h=H{m:0};return two(h) as i32;}")
-        data = self.reject(probe, "E0204", env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        data = self.reject(probe, "E0204", env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         self.assertIn("borrows the receiver", data["diagnostics"][0]["message"])
 
     def test_self_x_carried_loans(self):
         # DF.3b slice 8 (D770): a bound call's `I.Item` (X `ref`) result lies in the loans the
         # receiver's referent holds, not on `it` itself: the item outlives the `&mut it` reborrow
         # and may be returned with the default `from it`. Old compiler: E0204.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         source = self.REF_ITER.format(kind="ref type", contract="from self.s") + (
             "fn first<ref I: Iter>(var it: I):I.Item?{return it.next();} "
             "fn main():i32{let a:u32[3]=[30,2,10];var n:u32=0;"
@@ -14087,7 +14085,7 @@ fn Ticket.finish(self: Ticket) {}
         # DF.3b slice 9 (D775): `memory::replace<ref T>` of a borrow-carrying T = the store
         # `*dest = value` at the caller (same-loan store) + an old value holding `*dest`'s loans.
         # Old compiler: E0204 "declare `<ref T>`" for every borrow-carrying T.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         source = self.REPLACE_HEAD + (
             "fn Holder.take(self:&mut Holder):It? from self.it{"
             "let old=memory::replace(&mut self.it,null);return move old;} "
@@ -14134,8 +14132,8 @@ fn Ticket.finish(self: Ticket) {}
         # parameters that can deliver a `T` makes each call the store `*d = value`: a caller
         # local takes the loans, else the same-loan store. Old compiler: user `put` dangling
         # accepted (unsound), `swap` of borrowed T E0204 "declare `<ref T>`", local replace E0204.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         put = ("fn put<ref T>(d:&mut T,v:T){unsafe{let p=&raw mut *d;"
                "memory::copy_nonoverlapping(&raw v,p,1);memory::forget(move v);}} ")
         setget = ("fn setget<ref T:Copy>(d:&mut T,v:T):T from d{unsafe{let p=&raw mut *d;"
@@ -14179,7 +14177,7 @@ fn Ticket.finish(self: Ticket) {}
         # R4-5 (history.md#r4-rhift-spec-notes `## R4-5`, D1018-D1021): `ArenaList<ref T>` stores borrowed
         # values; the sealed `push` adds the value's loans to the local list. Old compiler: every
         # borrowed push E0204 "only `T`, `&T` and `&mut T` arguments are tracked".
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         head = ("module main;\nimport std::memory::arena::Arena;\nimport std::memory::arena::ArenaList;\n"
                 "import std::memory::AllocRef;\n")
         arena = "let arena=Arena.new(AllocRef.heap());"
@@ -14257,7 +14255,7 @@ fn Ticket.finish(self: Ticket) {}
         # local takes f's loans at every borrow position, the callee may store only the source's
         # own entry loans. Old compiler: `self.passes.push(..)` E0204 (list behind a parameter),
         # `Bag.put` callers E0204 (only `T`, `&T`, `&mut T` tracked).
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         head = ("module main;\nimport std::memory::arena::Arena;\nimport std::memory::arena::ArenaList;\n"
                 "import std::memory::AllocRef;\n")
         arena = "let arena=Arena.new(AllocRef.heap());"
@@ -14361,8 +14359,8 @@ fn Ticket.finish(self: Ticket) {}
         # at the carried position, so they stay live as long as the result. Old compiler: every
         # borrowed create E0204 "declare `<ref T>`"; with only `<ref T>` (r4-5b try) the block
         # escape, the captured write and the returned local loan were accepted (unsound).
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1",
-                      CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1",
+                      AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module main;\nimport std::memory::arena::Arena;\n"
                 "import std::memory::AllocRef;\n")
         arena = "let arena=Arena.new(AllocRef.heap());"
@@ -14515,8 +14513,8 @@ fn Ticket.finish(self: Ticket) {}
         head = ("module main;\nimport std::memory::arena::Arena;\nimport std::memory::AllocRef;\n"
                 "import render::graph::Graph;\nimport render::graph::Pass;\n"
                 "fn main():i32{")
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1",
-                      CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1",
+                      AGNI_INTERNAL_RECHECK_INSTANCES="1")
         frame = ("let arena=Arena.new(AllocRef.heap());let s:i32=20;var g=Graph.begin(&arena);"
                  "g.pass(&*arena.create(fn(p:&mut Pass){p.log=p.log+s;}));"
                  "g.pass(&*arena.create(fn(p:&mut Pass){p.log=p.log+1;}));"
@@ -14550,8 +14548,8 @@ fn Ticket.finish(self: Ticket) {}
         # transparent: its loans are the join of its elements', an element read takes them all,
         # an element write is a weak update. Old compiler: every case E0901 "arrays of borrowed
         # elements"; a lift without the borrow_cfg index order accepted "element escape".
-        sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1",
-                      CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        sparse = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1",
+                      AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module main;\nimport std::string::StringView;\nimport std::string::String;\n"
                 "import std::memory;\nfn same(a:StringView,b:StringView):bool{if(a.byte_len()!=b.byte_len()){return false;}"
                 "for(var i:usize=0;i<a.byte_len();i+=1){if(a.byte(i)!=b.byte(i)){return false;}}"
@@ -14647,7 +14645,7 @@ fn Ticket.finish(self: Ticket) {}
         # DF.3b K20 (D763): a value holding loans that may run a destructor uses them when it is
         # dropped at its scope end, so its loans do not end early. Old compiler accepted every
         # reject below (k20 "eat": the destructor reads freed memory).
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module tests::k20; struct Buf{n:u32;} ref struct G{b:&Buf;} drop fn G(self:&mut G){} "
                 "ref struct P{b:&Buf;} ref struct Pair<ref T>{a:&u32;t:T;} fn peek(g:&G){} fn eat(g:G){} ")
         # Accept: no destructor (P, a plain reference), a moved-out G, a generic Pair whose loan
@@ -14735,8 +14733,8 @@ fn Ticket.finish(self: Ticket) {}
             "    return c.n;\n"
             "}\n"
         )
-        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
-        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        dense = dict(os.environ, AGNI_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for env in (None, dense, crosscheck):
             with self.subTest(accept=env is None):
                 self.accept(valid, env=env)
@@ -14832,8 +14830,8 @@ fn Ticket.finish(self: Ticket) {}
             "}\n"
             "fn main(): i32 { return if (t1() && t12()) { 0 } else { 1 }; }\n"
         )
-        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
-        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        dense = dict(os.environ, AGNI_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, AGNI_INTERNAL_SPARSE_CROSSCHECK="1")
         for env in (None, dense, crosscheck):
             with self.subTest(accept=env is None):
                 self.accept(valid, env=env)
@@ -15159,7 +15157,7 @@ fn Ticket.finish(self: Ticket) {}
         # with a live reborrow taken through its field (`p = &mut *t.r`): two `&mut x` live.
         # Old binary accepted every reject below ("drop" ran and exited 3: the destructor wrote
         # through `t.r` while `p` was live).
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module tests::carried; ref struct T{r:&mut u32;} ref struct G{r:&mut u32;} "
                 "drop fn G(self:&mut G){*self.r=*self.r+10;} fn peek(t:&T):u32{return *t.r;} "
                 "fn poke(t:&mut T){*t.r=5;} fn T.poke(self:&mut T){*self.r=5;} ")
@@ -15648,7 +15646,7 @@ fn main(): i32 {
 }
 """ % ("slot" if held == "CmdSlot" else "Outer { slot: move slot }"), "E0102")
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_consumer_optional_linear_drop_guard(self):
         head = """module main;
 linear struct Ticket { id: i32; }
@@ -16257,7 +16255,7 @@ fn main() {}
                   "fn main(): i32 { return run<Z>() - run<A>(); }\n")
         self.native(source, exit_code=69)  # Z 114 - A 45: each instance calls its own B.v
         self.native(source, exit_code=69, mode="release")
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_fn_types_over_generic_params(self):
         # RF2.d.2 (Rhift F-035): `type Callback<T> = &Fn(&mut Boxed<T>);` and `fn(&mut Boxed<T>)`
@@ -16311,7 +16309,7 @@ fn main() {}
         # as a whole-local overwrite. Old binary accepted "field" / "nested field" (the destructor
         # wrote x while p was live). A referent overwrite (`*pg = ..`) is refused first by the
         # same-loan store rule (DF.2), which is why only Name / Member places reach the drop.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module tests::fieldov; ref struct G{r:&mut u32;} "
                 "drop fn G(self:&mut G){*self.r=*self.r+10;} ref struct H{g:G;n:u32;} "
                 "ref struct H2{h:H;} ")
@@ -16345,7 +16343,7 @@ fn main() {}
         # (`& &T`, `&Slice<T>`, `&mut &T`); the reference carries the referent's loans and a
         # store through `&mut` follows DF.2's same-loan rule (K8 E0204), `&mut StringView` too
         # (D776; was E0901, D558). Old compiler: E0902 on every accept below.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = "module main; import std::string::StringView; "
         runs = head + ("fn get(x:& &u32):&u32 from x{return *x;} fn n(s:&Slice<u8>):usize{return s.len();} "
                        "fn re(x:&mut &u32,y:&u32){let k=*y;} fn deep(x:& &u32):u32{return **x;} "
@@ -16391,8 +16389,8 @@ fn main() {}
         # DF.3b slice 7 (D769): a local may hold a reference to a borrow-carrying local
         # (`let rr = &r`); each use of rr (and every read through it) also reads r, so the loans
         # r holds stay live while rr can reach them. Old compiler: E0902 on every accept.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
-        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
+        dense = dict(os.environ, AGNI_INTERNAL_BORROW_DENSE="1")
         head = ("module main;\nref struct R { a: &mut i32; }\nref struct S { a: &i32; }\n"
                 "fn get(r: &R): i32 { return *r.a; }\nfn gs(s: &S): i32 { return *s.a; }\n"
                 "fn sink(r: R) { }\nfn hold<ref T>(t: T): i32 { let rt = &t; let q = rt; return 1; }\n")
@@ -16912,7 +16910,7 @@ fn main() {}
         # RF1.i (D-C376): the whole-program (O2) CGU lowers a function only once main, a call,
         # a vtable slot (Sq.area), a fn pointer (twice) or drop glue (D) reaches it; 40 unused
         # fns (a C binding's unused wrappers) are never lowered. Old code lowered all at O2.
-        # D-P2.30: O2 defaults to per-module CGUs (lowered eagerly); CRUX_INTERNAL_O2_CGUS=whole.
+        # D-P2.30: O2 defaults to per-module CGUs (lowered eagerly); AGNI_INTERNAL_O2_CGUS=whole.
         unused = "".join(f"fn unused_{i}(x: i32): i32 {{ return x + {i}; }}\n" for i in range(40))
         source = self.fixture(
             "module main;\ninterface Shape { fn area(self: &Self): i32; }\n"
@@ -16929,9 +16927,9 @@ fn main() {}
                 exe = source.parent / f"{mode}{'.exe' if os.name == 'nt' else ''}"
                 timing = source.parent / f"{mode}.json"
                 args = ["build", source, "-o", exe, "--format", "json", "--timings", timing]
-                env = {"CRUX_INTERNAL_O2_CGUS": "whole"}
+                env = {"AGNI_INTERNAL_O2_CGUS": "whole"}
                 if mode == "off":
-                    env["CRUX_INTERNAL_REACHABILITY"] = "off"
+                    env["AGNI_INTERNAL_REACHABILITY"] = "off"
                 result = self.invoke(*(args + (["--release"] if mode == "release" else [])),
                                      env=env)
                 self.assertEqual(result.returncode, 0, self.envelope(result))
@@ -17147,7 +17145,7 @@ fn main() {}
     def test_link_name_and_link_lib(self):
         # R6a.8 (spec 15 Link directives, D-C242, D988): `@link::name("sym")` sets the C symbol
         # of an `extern` / `export C fn` or `extern C let / var` (ASCII C identifier, E0603;
-        # collisions / runtime names E0611); cruxc `--link-lib=` takes bare library names only.
+        # collisions / runtime names E0611); agni `--link-lib=` takes bare library names only.
         # Runs vs user32 / libm: test_project.py test_link_libraries_manifest.
         self.accept("module main;\n@link::name(\"abs\") extern C fn absolute(x: c_int): c_int;\n"
                     "@link::name(\"c_value\") extern C var value: c_int;\n"
@@ -17186,7 +17184,7 @@ fn main() {}
         self.assertEqual(data["diagnostics"][0]["code"], "E0005", data)
 
     def test_link_archive_absolute_only(self):
-        # CI.2: cruxc `--link-archive=` takes an absolute path only, so the linker never reads it
+        # CI.2: agni `--link-archive=` takes an absolute path only, so the linker never reads it
         # as an option (`-x`; on a Windows host also `/x`, though `//srv/x` is absolute there) or
         # a response file (`@x`). E0005 before any work.
         source = self.fixture("module main;\nfn main(): i32 { return 0; }\n")
@@ -17619,11 +17617,11 @@ fn main() {}
             }
         """)
         self.accept(source)
-        self.accept(source, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.accept(source, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"})
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="order_eq_"))
         env = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
-               "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1", "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0"}
+               "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1", "AGNI_INTERNAL_RECHECK_INSTANCES": "1",
+               "AGNI_DAEMON": "0"}
         self.snapshot_cold_warm_off(root, env, source, warm_hit=1)
 
     def test_order_equality_bound_limits(self):
@@ -17748,7 +17746,7 @@ fn main() {}
     def test_user_conditional_specialization_skips_std_snapshot(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="user_conditional_eq_"))
         env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = ("module main; import std::ops; pub struct Local { pub n: i32; } "
                 "fn need<T: ops::Eq<Local>>() {} ")
         extension = ("ops::Reverse<T: ops::Eq> impl ops::Eq<Local>; "
@@ -17769,7 +17767,7 @@ fn main() {}
     def test_default_equality_head_after_snapshot(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="conditional_eq_"))
         env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = ("module main; import std::ops; struct P impl ops::Eq<i32> { n: i32; } "
                 "fn P.eq(self: &Self, o: &i32): bool { return true; } "
                 "fn need<T: ops::Eq>() {} fn main() { ")
@@ -17940,7 +17938,7 @@ fn main() {}
             "let a = N { n: 1 }; let b = N { n: 2 };\n"
             "if (bits(a, b).n != 13 || sum3(a, b, a).n != 4 || bits(1 as u32, 2 as u32) != 13 as u32) { return 5; }\n"
             "return 42; }\n")
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -19464,7 +19462,7 @@ fn main() {}
                               " let p = wrap(Pair { a: new Item { value: 1 }, b: new Item { value: 1 } });"
                               " return h.item.value + p.item.a.value + p.item.b.value; }\n")
         executable = source.parent / "glue.exe"
-        checked = dict(os.environ, CRUX_INTERNAL_SINK_CHECK="1")
+        checked = dict(os.environ, AGNI_INTERNAL_SINK_CHECK="1")
         data = self.envelope(self.invoke("build", source, "-o", executable, "--sanitize=address",
                                          "--format", "json", env=checked))
         if data["diagnostics"] and data["diagnostics"][0]["code"] == "E0816":
@@ -19474,7 +19472,7 @@ fn main() {}
         self.assertEqual(run.returncode, 42, run.stderr)
 
     def test_generic_instance_recheck(self):
-        # D115 / D466: CRUX_INTERNAL_RECHECK_INSTANCES=1 rechecks every instance (substitution
+        # D115 / D466: AGNI_INTERNAL_RECHECK_INSTANCES=1 rechecks every instance (substitution
         # complete + borrow check) and a correct program still builds and runs; `fault` keeps the
         # first instance's result unsubstituted and the recheck reports E9000.
         source = self.fixture("module tests::recheck;\nstruct B { v: i32; }\n"
@@ -19483,11 +19481,11 @@ fn main() {}
                               "fn main(): i32 { let p = new B { v: 5 }; let q = id(move p);"
                               " let r = new B { v: 1 }; let f = first(&q, &r); return f.v + id(2); }\n")
         executable = source.parent / "recheck.exe"
-        on = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        on = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         result = self.invoke("build", source, "-o", executable, "--format", "json", env=on)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(subprocess.run([str(executable)]).returncode, 7)
-        fault = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="fault")
+        fault = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="fault")
         data = self.envelope(self.invoke("build", source, "-o", source.parent / "fault.exe", "--format", "json", env=fault))
         self.assertEqual([d["code"] for d in data["diagnostics"]], ["E9000"], data)
         self.assertIn("keeps a type parameter", data["diagnostics"][0]["message"])
@@ -19501,11 +19499,11 @@ fn main() {}
                               "fn main(): i32 { var arena = Arena.new(AllocRef.heap());\n"
                               "let m = arena.create(Mesh { id: 3 }); return m.id; }\n")
         executable = source.parent / "recheck_std.exe"
-        on = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        on = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         data = self.envelope(self.invoke("build", source, "-o", executable, "--format", "json", env=on))
         self.assertEqual(data["diagnostics"], [], data)
         self.assertEqual(subprocess.run([str(executable)]).returncode, 3)
-        fault = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="fault")
+        fault = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="fault")
         result = self.invoke("build", source, "-o", source.parent / "fault_std.exe", "--format", "json",
                              env=fault)
         data = self.envelope(result)
@@ -19519,7 +19517,7 @@ fn main() {}
                                          env=fault))
         self.assertEqual([d["code"] for d in data["diagnostics"]], ["E9000"], data)
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_instance_recheck_iterator_item_loans(self):
         # The same ref associated type can be plain or carry a loan after substitution.
         head = """module main;
@@ -19544,7 +19542,7 @@ fn main(): i32 {
 }
 """, "E0202")
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_instance_recheck_receiver_views(self):
         # A generic method can read one field while calling a method that writes another.
         # No task library import should be needed to use the inferred receiver view.
@@ -19670,7 +19668,7 @@ fn main(): i32 {
 
     def test_generic_instances_owned(self):
         # P2 b7 (D-P2.49): an instance two modules call is defined once, in an instance shard
-        # (`<instances>`); CRUX_INTERNAL_INSTANCES=copies puts a copy in each caller. A new
+        # (`<instances>`); AGNI_INTERNAL_INSTANCES=copies puts a copy in each caller. A new
         # instance in one caller rebuilds that caller and the shard only.
         source = self.module_fixture({
             "main.agni": "module app; import dep; import other;"
@@ -19685,7 +19683,7 @@ fn main(): i32 {
             return (counters["instances"], counters["instances_placed"], counters["cgus_built"],
                     counters["cgus_reused"], subprocess.run([str(output)]).returncode)
         # Its own output (slot): the no-op check does not read the internal A/B variable.
-        copies = {**os.environ, "CRUX_INTERNAL_INSTANCES": "copies"}
+        copies = {**os.environ, "AGNI_INTERNAL_INSTANCES": "copies"}
         self.assertEqual(build(copies, source.parent / "copies.exe"), (1, 2, 2, 0, 4))
         self.assertEqual(build(), (1, 1, 3, 0, 4))
         other = source.parent / "other.agni"
@@ -19699,7 +19697,7 @@ fn main(): i32 {
     def test_generic_instances_copied_when_optimized(self):
         # R10 / P2 b7 x a3 (D-P2.49 / D-P2.30): per-module CGUs at O1 and O2 own generic
         # instances in `<instances>` shards (eliminating per-CGU duplicate lowering/optimization;
-        # O2 may still copy small instances `internal` for inlining). `CRUX_INTERNAL_INSTANCES=copies`
+        # O2 may still copy small instances `internal` for inlining). `AGNI_INTERNAL_INSTANCES=copies`
         # and the whole-program CGU place copies without `<instances>` shards.
         source = self.module_fixture({
             "main.agni": "module app; import dep; import other;"
@@ -19711,9 +19709,9 @@ fn main(): i32 {
                 ("o2-module", ("--opt-level=2",), None, 1, True),
                 ("o1-module", ("--opt-level=1",), None, 1, True),
                 ("o2-copies", ("--opt-level=2",),
-                 {**os.environ, "CRUX_INTERNAL_INSTANCES": "copies"}, 2, False),
+                 {**os.environ, "AGNI_INTERNAL_INSTANCES": "copies"}, 2, False),
                 ("o2-whole", ("--opt-level=2",),
-                 {**os.environ, "CRUX_INTERNAL_O2_CGUS": "whole"}, 1, False)):
+                 {**os.environ, "AGNI_INTERNAL_O2_CGUS": "whole"}, 1, False)):
             with self.subTest(name):
                 executable = source.parent / f"{name}.exe"
                 result = self.invoke("build", source, "-o", executable, *flags, "--timings", timing,
@@ -20036,7 +20034,7 @@ fn main(): i32 {
                         result = self.invoke("build", src, "-o", exe, "--cache-root", src.parent / workers,
                                              "--timings", timing, "--explain-cache", "-j", workers, timeout=120,
                                              env={"AGNI_FRONTEND_THREADS": workers, "AGNI_STD_CACHE": "off",
-                                                  "AGNI_DAEMON": "off", "CRUX_INTERNAL_SUMMARIES": "on"})
+                                                  "AGNI_DAEMON": "off", "AGNI_INTERNAL_SUMMARIES": "on"})
                         self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(subprocess.run([str(exe)]).returncode, 11 + value)
                     data = json.loads(timing.read_text())
@@ -20083,7 +20081,7 @@ fn main(): i32 {
         })
         exe, timing = src.parent / "app.exe", src.parent / "t.json"
         result = self.invoke("build", src, "-o", exe, "--timings", timing, "--explain-cache",
-                             "--no-incremental", env={"CRUX_INTERNAL_SUMMARIES": "on"})
+                             "--no-incremental", env={"AGNI_INTERNAL_SUMMARIES": "on"})
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(timing.read_text())
         self.assertEqual((data["counters"]["units_tainted"], data["counters"]["fns_tainted"]), (1, 2))
@@ -20104,8 +20102,8 @@ fn main(): i32 {
         timing, exe = src.parent / "t.json", src.parent / "work.exe"
         def measure(recheck, reach="on"):
             result = self.invoke("build", src, "-o", exe, "--timings", timing, "--no-incremental",
-                                 env={"AGNI_DAEMON": "off", "CRUX_INTERNAL_REACHABILITY": reach,
-                                      "CRUX_INTERNAL_RECHECK_INSTANCES": recheck})
+                                 env={"AGNI_DAEMON": "off", "AGNI_INTERNAL_REACHABILITY": reach,
+                                      "AGNI_INTERNAL_RECHECK_INSTANCES": recheck})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(subprocess.run([str(exe)]).returncode, 14)
             return json.loads(timing.read_text())["counters"]
@@ -20124,7 +20122,7 @@ fn main(): i32 {
 
     def test_module_summaries(self):
         # P2 b4: an unchanged unit's plain bodies skip check + borrow check via its keyed
-        # summary; the build matches CRUX_INTERNAL_SUMMARIES=off. A planted, forged or truncated
+        # summary; the build matches AGNI_INTERNAL_SUMMARIES=off. A planted, forged or truncated
         # summary file is refused (counter 0, build still correct).
         source = self.module_fixture({
             "main.agni": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
@@ -20146,7 +20144,7 @@ fn main(): i32 {
         self.assertEqual(build(8), 1)
         self.assertEqual(decision()["lookup"], {"prediction_miss": 1, "local_hit": 1})
         main.write_text(main.read_text().replace("a + 2", "a + 3"))
-        self.assertEqual(build(9, {"CRUX_INTERNAL_SUMMARIES": "off"}), 0)
+        self.assertEqual(build(9, {"AGNI_INTERNAL_SUMMARIES": "off"}), 0)
         self.assertEqual(json.loads(timing.read_text())["summary"], {})
         files = sorted(cache.rglob("summaries"))
         self.assertEqual(len(files), 1, files)
@@ -20168,7 +20166,7 @@ fn main(): i32 {
             "dep.agni": "module dep; pub fn pick<T: Copy>(a: T, b: T): T { return a; }"})
 
     def test_no_incremental_kill_switch(self):
-        # P2 b8: `--no-incremental` / CRUX_NO_INCREMENTAL=1 reads no cache (no-op, summaries,
+        # P2 b8: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no cache (no-op, summaries,
         # CGU manifest + early cutoff): every CGU is built, the executable equals a clean build's.
         source = self.incremental_fixture()
         executable = source.parent / "inc.exe"; timing = source.parent / "t.json"
@@ -20193,8 +20191,8 @@ fn main(): i32 {
         build(output=clean, cache_root=source.parent / "clean-cache")
         self.assertEqual(executable.read_bytes(), clean.read_bytes())
         # Unchanged sources: the environment switch skips the no-op and every reuse too.
-        self.assertEqual(build(env={"CRUX_NO_INCREMENTAL": "1"}), (False, cold[1], 0, 0))
-        self.assertEqual(build(env={"CRUX_NO_INCREMENTAL": "0"})[0], True)
+        self.assertEqual(build(env={"AGNI_NO_INCREMENTAL": "1"}), (False, cold[1], 0, 0))
+        self.assertEqual(build(env={"AGNI_NO_INCREMENTAL": "0"})[0], True)
 
     def test_verify_incremental(self):
         # P2 b8: `--verify-incremental` shadows each build with a clean one in a temp dir and
@@ -20233,7 +20231,7 @@ fn main(): i32 {
         self.assertEqual(list(temp.iterdir()), []) # a match keeps nothing
         # RED proof: the stale-object mutant reuses lib's previous object after a body edit.
         edit("lib.agni", "x * 3", "x * 7")
-        err = build(1, {"CRUX_INTERNAL_CACHE_FAULT": "stale-object"})
+        err = build(1, {"AGNI_INTERNAL_CACHE_FAULT": "stale-object"})
         self.assertIn("differs from a clean build: CGU", err)
         self.assertIn("(module `lib`) object differs (the incremental build reused", err)
         dumps = list(temp.iterdir())
@@ -20244,7 +20242,7 @@ fn main(): i32 {
             self.assertTrue((dumps[0] / name).is_file(), name)
         self.assertNotEqual((dumps[0] / "incremental.o").read_bytes(),
                             (dumps[0] / "clean.o").read_bytes())
-        self.assertIn("CRUX_INTERNAL_CACHE_FAULT=stale-object",
+        self.assertIn("AGNI_INTERNAL_CACHE_FAULT=stale-object",
                       (dumps[0] / "inputs.txt").read_text())
         # Only a build verifies; another command refuses the flag.
         result = self.invoke("check", source, "--verify-incremental")
@@ -20255,7 +20253,7 @@ fn main(): i32 {
         # P2 b4 slice 2: a summarized unit's plain bodies are never lexed or parsed (spans in the
         # summary); a lazy unit whose prediction then misses (an import's surface changed)
         # parses them before its check; a skipped unit whose CGU misses the store reruns with
-        # summaries off (SummaryStale). Every build matches CRUX_INTERNAL_SUMMARIES=off.
+        # summaries off (SummaryStale). Every build matches AGNI_INTERNAL_SUMMARIES=off.
         source = self.module_fixture({
             "main.agni": "module app; import lib; fn main(): i32 { let a = lib::twice(3); return a + 1; }",
             "lib.agni": "module lib; import leaf;"
@@ -20273,7 +20271,7 @@ fn main(): i32 {
             counters = json.loads(timing.read_text())["counters"]
             return counters["units_summarized"], counters["bodies_unparsed"], self.envelope(result)
         def off(code):
-            truth = build(code, source.parent / "cache-off", {"CRUX_INTERNAL_SUMMARIES": "off"})
+            truth = build(code, source.parent / "cache-off", {"AGNI_INTERNAL_SUMMARIES": "off"})
             self.assertEqual(truth[:2], (0, 0))
             return truth[2]["diagnostics"]
         self.assertEqual(build(7)[:2], (0, 0))
@@ -20304,7 +20302,7 @@ fn main(): i32 {
     def test_parallel_frontend_matches_serial(self):
         # P2 b3 (D-P2.40): the loader prefetches and parses imports on the pool; every
         # diagnostic, its order and the exit code equal the 1-thread serial run
-        # (CRUX_FRONTEND_THREADS=1, the same as -j 1). Cases: parse + lex errors in several
+        # (AGNI_FRONTEND_THREADS=1, the same as -j 1). Cases: parse + lex errors in several
         # imports (only the first in walk order may report), a diamond with an item import,
         # semantic errors in several units, borrow errors in three units (D-P2.42: units are
         # borrow-checked on the pool) and a clean build.
@@ -20348,7 +20346,7 @@ fn main(): i32 {
                     result = self.invoke("build", source, "-o", source.parent / "par.exe",
                                          "--timings", timing, "--format", "json",
                                          "--cache-root", source.parent / f"cache-{threads}", *limit,
-                                         env={"CRUX_FRONTEND_THREADS": threads})
+                                         env={"AGNI_FRONTEND_THREADS": threads})
                     # A failed build writes no timings; the clean case proves the path ran.
                     stages = json.loads(timing.read_text())["milliseconds"] if timing.exists() else {}
                     return (result.returncode, self.envelope(result)["diagnostics"],
@@ -20377,8 +20375,8 @@ fn main(): i32 {
                 output = source.parent / f"fault-{fault}.exe"
                 result = self.invoke("build", source, "-o", output, "--timings", timing,
                                      "--cache-root", source.parent / f"cache-{fault}",
-                                     env={"CRUX_FRONTEND_THREADS": "8",
-                                          "CRUX_INTERNAL_PREFETCH_FAULT": fault})
+                                     env={"AGNI_FRONTEND_THREADS": "8",
+                                          "AGNI_INTERNAL_PREFETCH_FAULT": fault})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("load_modules.prefetch", json.loads(timing.read_text())["milliseconds"])
                 self.assertEqual(subprocess.run([output]).returncode, 7)
@@ -20417,7 +20415,7 @@ fn main(): i32 {
     def test_module_summaries_callee_flags(self):
         # P2 b4 (fix round 1): an importer's check reads its callees' `unsafe` / `never` /
         # `@codegen::target_feature` flags, so a lib edit flipping one rekeys the importer's
-        # prediction: the same diagnostic as CRUX_INTERNAL_SUMMARIES=off, never a silent accept.
+        # prediction: the same diagnostic as AGNI_INTERNAL_SUMMARIES=off, never a silent accept.
         cases = [
             # (a multi-statement body: a one-`return` body is an inline projection, whose line in
             # the surface would rekey the importer on its own)
@@ -20443,7 +20441,7 @@ fn main(): i32 {
                 lib.write_text("module lib; " + after)
                 on = self.envelope(build(cache))
                 # A fresh cache root: the truth, with no summary and no cached build to reuse.
-                off = self.envelope(build(source.parent / "cache-off", {"CRUX_INTERNAL_SUMMARIES": "off"}))
+                off = self.envelope(build(source.parent / "cache-off", {"AGNI_INTERNAL_SUMMARIES": "off"}))
                 self.assertEqual(off["status"], "error")
                 if code:
                     self.assertEqual([d["code"] for d in off["diagnostics"]], [code], off)
@@ -20455,7 +20453,7 @@ fn main(): i32 {
             "main.agni": "module app; import lib; fn main(): i32 { let a = 5; lib::f(); return a; }",
             "lib.agni": "module lib; pub fn f(): never { while (true) {} }"})
         executable = source.parent / "never.exe"; cache = source.parent / "cache"
-        off = {"CRUX_INTERNAL_SUMMARIES": "off"}
+        off = {"AGNI_INTERNAL_SUMMARIES": "off"}
         built = self.invoke("build", source, "-o", executable, "--cache-root", cache, "--format", "json", env=off)
         self.assertEqual(built.returncode, 0, built.stderr)
         (source.parent / "lib.agni").write_text("module lib; pub fn f() { }")
@@ -21155,7 +21153,7 @@ fn main(): i32 {
                 args = ["build", src, "-o", exe, "--format", "json"]
                 if mode == "release":
                     args.append("--release")
-                res = self.invoke(*args, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
+                res = self.invoke(*args, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
                 data = self.envelope(res)
                 self.assertEqual(res.returncode, 0, data)
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -21305,7 +21303,7 @@ fn main(): i32 {
                 args = ["build", source, "-o", exe, "--format", "json"]
                 if mode == "release":
                     args.append("--release")
-                res = self.invoke(*args, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
+                res = self.invoke(*args, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
                 data = self.envelope(res)
                 self.assertEqual(res.returncode, 0, data)
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -21556,8 +21554,8 @@ fn main(): i32 {
     def test_generic_rule_scan_linear(self):
         # c1 review: the D560 scan from each `<` ran to the first token no type argument holds,
         # so `[a < b, a < b, ...]` (and comparison chains) cost one O(n) scan per `<`. One scan
-        # now decides every `<` it passes. CRUX_INTERNAL_TYPE_SCAN=1 prints the tokens visited.
-        env = dict(os.environ, CRUX_INTERNAL_TYPE_SCAN="1")
+        # now decides every `<` it passes. AGNI_INTERNAL_TYPE_SCAN=1 prints the tokens visited.
+        env = dict(os.environ, AGNI_INTERNAL_TYPE_SCAN="1")
         forms = {
             "list": lambda n: "let c = [" + ", ".join(["a < b"] * n) + "];",
             "chain": lambda n: "let c = a" + " < b" * n + ";",
@@ -21581,7 +21579,7 @@ fn main(): i32 {
         # skipped token, and each ask rescanned its `<` group / `a::b` path -> quadratic on
         # `a<a<..` (4 KB took 0.44 s, 1 MB hours). Groups + paths are memoized now; the
         # `statement-scan` line counts the tokens those scans visit (old: ratio ~16).
-        env = dict(os.environ, CRUX_INTERNAL_TYPE_SCAN="1")
+        env = dict(os.environ, AGNI_INTERNAL_TYPE_SCAN="1")
         forms = {
             "angles": lambda n: "a<" * n,
             "paths": lambda n: "a::" * n + "a",
@@ -22361,9 +22359,9 @@ fn main(): i32 {
         # compilers: E0100 / E0110 (no memory::size_of).
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         probe = COMPILER.parent / ("crux-layout-probe.exe" if os.name == "nt"
                                    else "crux-layout-probe")
         targets = re.findall(r"^target (\S+) ", subprocess.run(
@@ -23133,7 +23131,7 @@ fn main(): i32 {
                     "fn g<linear T>(){ let u = memory::Uninit<T>.new(); memory::forget(move u); }"
                     "fn main(){}")
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_uninit_linear_slot(self):
         # D589 applies only to the sealed storage type. A value taken back out
         # has its own obligation, even when the slot was formed through a generic.
@@ -23252,7 +23250,7 @@ fn main(): i32 {
         # `[T]::split_first` / `split_at` parity values (one-element rest empty, mid 0 / len give
         # an empty half). Empty split_first and mid > len panic (P0006) instead of Rust's None /
         # panic. The parts borrow the viewed elements (`from view`). Old: E0102 (no such fn).
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         program = (
             "module main; import std::slice;"
             " fn main(): i32 { let xs: u32[4] = [1, 2, 3, 4];"
@@ -23310,7 +23308,7 @@ fn main(): i32 {
         # `SliceMut.from_raw_parts_split`; Rust `[T]::split_first_mut` / `split_at_mut` parity
         # values (both parts written while both live, one-element rest empty, mid 0 / len give
         # an empty half, a part split again). Old: E0102 (no such fn).
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         program = (
             "module main; import std::slice;"
             " fn main(): i32 { var xs: u32[4] = [1, 2, 3, 4];"
@@ -23488,7 +23486,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         # The empty-view data pointer and the parts' bounds under ASan (O0 and O2).
         for mode in ([], ["--release"]):
             with self.subTest(sanitize=mode):
@@ -23508,7 +23506,7 @@ fn main(): i32 {
         # of such a contract returns a value that left the field through move-out + split: a
         # borrow of the field (`&mut self.rest[0]` K16b, shared `&self.rest[0]` K16d, a split of a
         # reborrow, the whole reborrow) is E0204 at the impl. Old: E0202 at the caller.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module main; import std::slice; import std::iter::Iterator;"
                 " ref struct ItemsMut<T> impl Iterator { rest: SliceMut<T>; } type ItemsMut.Item = &mut T;"
                 " fn ItemsMut.next(self: &mut ItemsMut<T>): &mut T? from self.rest {"
@@ -23579,7 +23577,7 @@ fn main(): i32 {
         # `&mut self` across statements (P1b `next` shape) and must be restored before every exit;
         # the store may carry a split of the moved-out view (call results on it), not a reborrow
         # of the field or a foreign loan. Old: E0902 (same-statement restore only).
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module main; import std::slice; enum E { bad }"
                 " ref struct ItemsMut<T> { rest: SliceMut<T>; other: u32; }"
                 " fn fail(): void fails E { return err(E.bad); }"
@@ -23666,7 +23664,7 @@ fn main(): i32 {
             " if (!b\"hello\".starts_with(b\"he\") || !b\"hello\".starts_with(b\"\") || b\"he\".starts_with(b\"hello\")) { return 3; }"
             " if (!b\"hello\".ends_with(b\"llo\") || !b\"hello\".ends_with(b\"\") || b\"lo\".ends_with(b\"hello\") || b\"hello\".ends_with(b\"he\")) { return 4; }"
             " if (at((&xs[..]).find(&2)) != 1 || at((&xs[..]).find(&9)) != -1 || at(b\"\".find(&b'a')) != -1) { return 5; }"
-            " if (!\"crux fmt\".starts_with(\"crux\") || \"cr\".starts_with(\"crux\") || !\"main.agni\".ends_with(\".agni\") || \"main.agni\".ends_with(\".c\")) { return 6; }"
+            " if (!\"agni fmt\".starts_with(\"agni\") || \"ag\".starts_with(\"agni\") || !\"main.agni\".ends_with(\".agni\") || \"main.agni\".ends_with(\".c\")) { return 6; }"
             " if (at(\"a::b::c\".find(\"::\")) != 1 || at(\"abc\".find(\"\")) != 0 || at(\"abc\".find(\"abcd\")) != -1 || at(\"aab\".find(\"ab\")) != 1 || at(\"h\\u{e9}llo\".find(\"llo\")) != 3) { return 7; }"
             " if (!ascii::is_alpha(b'a') || !ascii::is_alpha(b'Z') || ascii::is_alpha(b'0') || ascii::is_alpha(b'@') || ascii::is_alpha(b'[') || ascii::is_alpha(b'\\xC3')) { return 8; }"
             " if (!ascii::is_digit(b'0') || !ascii::is_digit(b'9') || ascii::is_digit(b'a') || ascii::is_digit(b'/')) { return 9; }"
@@ -23687,7 +23685,7 @@ fn main(): i32 {
         # empty piece, trailing sep = trailing empty piece, multi-byte sep). Empty sep stops the
         # program. Pieces borrow the text (String write while a piece lives = E0202, piece of a
         # local String returned = E0204) and not the separator.
-        recheck = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+        recheck = dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
         head = ("module main; import std::slice; import std::string; import std::string::String;"
                 " import std::string::StringView;"
                 " fn pieces(text: StringView, sep: StringView): String {"
@@ -24548,7 +24546,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         source = self.fixture(program)
         executable = source.parent / ("tls.exe" if os.name == "nt" else "tls")
         result = self.invoke("build", source, "-o", executable, "--format", "json", "--emit-llvm")
@@ -24609,7 +24607,7 @@ fn main(): i32 {
                     else:
                         self.assertNotIn(run.returncode, (0, 42))
                         self.assertIn(needle, run.stderr)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         data = self.reject("module main; import std::thread; import std::thread::MainThread;\n"
                            "fn main() { let m = MainThread.new(1);"
                            " let h = thread::start(fn [move m](): i32 { return 0; });"
@@ -24661,7 +24659,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_atomic_operations(self):
         # H4.2 (spec 12 Atomics rules 2-5, history.md#memory-model B / C): compiler-provided Atomic<T>
@@ -24836,7 +24834,7 @@ fn main(): i32 {
             "    else { return 23; }\n"
             "    return 42;\n"
             "}\n")
-        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(source, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for mode in ["debug", "release"]:
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
@@ -24845,15 +24843,15 @@ fn main(): i32 {
         # H4.2b aarch64 (history.md#memory-model B table): host IR retargeted (vendored LLVM is X86-only,
         # so the external clang compiles it) gives ldar / stlr / an ldaxr-stlxr loop inline (no
         # outline atomics, D-H4.8) / `dmb ishld` for an acquire fence. Skipped (with the reason)
-        # without the CMake-cached CRUX_CLANG or llvm-objdump.
+        # without the CMake-cached AGNI_CLANG or llvm-objdump.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         objdump = shutil.which("llvm-objdump") or next(
             (str(p) for p in [Path("C:/Program Files/LLVM/bin/llvm-objdump.exe")] if p.exists()),
             None)
         if not clang or not objdump:
-            self.skipTest("needs CRUX_CLANG (CMake cache) and llvm-objdump for the aarch64 object")
+            self.skipTest("needs AGNI_CLANG (CMake cache) and llvm-objdump for the aarch64 object")
         shapes = (self.ATOMIC_PRELUDE +
                   "fn ld(a: &Atomic<u32>): u32 { return a.load_explicit(.acquire); }"
                   "fn rl(a: &Atomic<u32>) { a.store_explicit(6, .release); }"
@@ -25224,7 +25222,7 @@ fn main(): i32 {
     def test_fast_math_snapshot_identity(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_fast_math_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         prefix = 'module main; import std::math::fast as hw; '
         program = prefix + """
 fn sin(x: i32): i32 { return x; }
@@ -25603,7 +25601,7 @@ fn main(): i32 {
             with self.subTest(reject=body):
                 self.reject(shared + "fn main() {" + body + "}", "E0863")
         self.accept(prelude + "fn main() { let k = 1; fwd(&k); } fn fwd<T: Share>(x: &T) { need_share(x); }",
-                    env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+                    env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         # H4.1 review nit: a user interface named `Share` shadows the builtin bound (scope first).
         self.reject("module main; interface Share { } fn f<T: Share>(x: &T) {}\n"
                     "fn main() { let v = 1; f(&v); }\n", "E0414")
@@ -25957,9 +25955,8 @@ fn main(): i32 {
     def test_h7m_linalg_twins(self):
         # H7.9 slice 2 (D-C396): Vec3A / Mat3 (f32, SIMD) and the generated f64 / i32 / u32
         # twins (scripts/gen_linalg.py; the file is current).
-        agni = COMPILER.with_name('agni' + COMPILER.suffix)
         check = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'gen_linalg.py'),
-                                '--check', '--crux', str(agni)], capture_output=True, text=True)
+                                '--check', '--agni', str(COMPILER)], capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stderr)
         self.native(textwrap.dedent("""\
             module main;
@@ -26192,7 +26189,7 @@ fn main(): i32 {
         self.reject(prelude + "fn h<T: Share>(x: &Mx<T>) { t(x); } fn main() {}", "E0863")
         self.accept(prelude + "fn main() { let w = Wrap<i32> { v: 1 }; g(&w); }\n"
                     "fn g<T: Share>(x: &Wrap<T>) { s(x); }\n",
-                    env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+                    env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         # Refusals: no `///` (E0863), outside the own module (E0415), non-marker bound (E0863),
         # wrong arity (E0102), a second opt-in (E0418), a bounded head on another interface.
         rejects = [
@@ -26300,7 +26297,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode, run_timeout=60)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         linux = self.invoke("check", self.fixture(program), "--target", "linux-x64",
                             "--format", "json")
         self.assertEqual(linux.returncode, 0, self.envelope(linux))
@@ -27385,7 +27382,7 @@ fn main(): i32 {
 }""".replace("WORKER", worker)
                 self.assertEqual(self.native(code, 1, pkg=worker == "jobs").stdout.splitlines(), ["drop"])
 
-    @mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")
+    @mock.patch.dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1")
     def test_async_cancellation_hidden_elements(self):
         head = self.CANCEL_LINEAR.replace("import std::iter;", """import std::iter;
 import std::collection::ArrayList;
@@ -28331,7 +28328,7 @@ fn main(): i32 {
 """
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="task_results_"))
         env = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
 
     def test_fallible_task_obligations(self):
@@ -28360,14 +28357,14 @@ fn main(): i32 {
                 "ex.run(); let alias = &mut b; discard alias.take();"):
             with self.subTest(body=body):
                 data = self.reject(start + body + finish, "E0301",
-                                   env={"CRUX_INTERNAL_SPARSE_CROSSCHECK": "1"})
+                                   env={"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1"})
                 self.assertNotEqual(data["diagnostics"][0]["primary_span"]["start_line"],
                                     start.count("\n"), data)
         self.accept(start + "if (flag) { ex.run(); } else { ex.run(); } discard b.take();" + finish)
         generic = start.replace("work(flag: bool)", "work<T>(flag: T)")
         self.accept(generic + "ex.run(); discard b.take();" +
                     finish.replace("main() {}", "main() { work(1); }"),
-                    env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+                    env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"})
         self.reject(self.TASK_RESULT + """
 struct Saved impl task::Operation { prior: Result<i32, E>; }
 type Saved.Output = i32;
@@ -28621,7 +28618,7 @@ fn main() { var t = Task.new(); discard t.take(); }
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
 
     def _assert_void_callback_site(self, diagnostic, source, argument, declaration, bound, storage,
                                    reason="a type argument must be a value type"):
@@ -28667,7 +28664,7 @@ fn main() {{
             for forced in ("0", "1"):
                 with self.subTest(library=lib, forced=forced):
                     result = self.invoke("check", source, "--format", "json",
-                                         env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                                         env={"AGNI_INTERNAL_RECHECK_INSTANCES": forced})
                     diagnostic, = self.envelope(result)["diagnostics"]
                     declaration = "lib.agni" if lib == "jobs" else "thread.agni"
                     self._assert_void_callback_site(diagnostic, source, first, declaration, "F", "R")
@@ -28718,7 +28715,7 @@ fn main() { let t = make(fn() {}); }
             for command in ("check", "build"):
                 with self.subTest(forced=forced, command=command):
                     result = self.invoke(command, source, "--format", "json",
-                                         env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                                         env={"AGNI_INTERNAL_RECHECK_INSTANCES": forced})
                     data = self.envelope(result)
                     self.assertEqual(data["checks"]["types"], "failed", data)
                     diagnostic, = data["diagnostics"]
@@ -28747,7 +28744,7 @@ fn main(): i32 {
     let answer = run(fn(): void fails E { return ok(); });
     return match answer { ok() => m.id, err(_) => 1, };
 }"""
-        self.accept(program, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.accept(program, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"})
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode, build_timeout=60)
@@ -28768,7 +28765,7 @@ fn noop() {}
                     for command in ("check", "build"):
                         with self.subTest(body=body, call=call, forced=forced, command=command):
                             result = self.invoke(command, source, "--format", "json",
-                                                 env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                                                 env={"AGNI_INTERNAL_RECHECK_INSTANCES": forced})
                             data = self.envelope(result)
                             self.assertEqual(data["checks"]["types"], "failed", data)
                             diagnostic, = data["diagnostics"]
@@ -28787,7 +28784,7 @@ fn noop() {}
 }
 fn main(): i32 { return relay(true, fn() {}, fn(): i32 => 42); }
 """
-        self.accept(program, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.accept(program, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"})
         self.native(program, 42)
 
     def test_nested_void_type_arguments(self):
@@ -28913,7 +28910,7 @@ fn wrap<R, F: FnOnce(): R>(f: F) {
 }
 fn main(): i32 { wrap(fn() {}); return 42; }
 """
-        self.accept(control, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.accept(control, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"})
         self.native(control, 42)
 
     def test_void_callback_matches_required_slot(self):
@@ -29077,7 +29074,7 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         linux = self.invoke("check", self.fixture(program), "--target", "linux-x64",
                             "--format", "json")
         self.assertEqual(linux.returncode, 0, self.envelope(linux))
@@ -29272,7 +29269,7 @@ fn main(): i32 {
         self.assertEqual(counts["std_snapshot_hit"], 1, counts)
         self.assertGreater(counts["pkg_snapshot_hydrated_modules"], 0, counts)
         self.assertEqual(subprocess.run([str(exe)], timeout=30 * SCALE).returncode, 42)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"), pkg=True)
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"), pkg=True)
         linux = self.invoke("check", self.pkg_fixture(program), "--target", "linux-x64",
                             "--format", "json")
         self.assertEqual(linux.returncode, 0, self.envelope(linux))
@@ -29402,7 +29399,7 @@ fn main(): i32 {
                 started = time.monotonic()
                 self.native(program, 42, mode=mode)
                 self.assertLess(time.monotonic() - started, 60 * CPU_FACTOR)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
                 other = self.invoke("check", self.fixture(program), "--target", target,
@@ -29672,7 +29669,7 @@ fn main(): i32 {
                 started = time.monotonic()
                 self.native(program, 42, mode=mode)
                 self.assertLess(time.monotonic() - started, 60 * CPU_FACTOR)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
                 other = self.invoke("check", self.fixture(program), "--target", target,
@@ -29827,7 +29824,7 @@ const N: u64 = 1000000;
         run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=60 * SCALE)
         self.assertEqual(run.returncode, 42, run.stderr)
         self.assertLess(time.monotonic() - started, 90 * CPU_FACTOR)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
                 other = self.invoke("check", self.fixture(program), "--target", target,
@@ -29943,7 +29940,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         # Share / Transfer need T: Share + Transfer.
         data = self.reject(
             "module main; import std::thread; import std::sync;\nimport std::cell::Cell;\n"
@@ -30014,7 +30011,7 @@ fn main(): i32 {
                 started = time.monotonic()
                 self.native(program, 42, mode=mode)
                 self.assertLess(time.monotonic() - started, 30 * CPU_FACTOR)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
                 other = self.invoke("check", self.fixture(program), "--target", target,
@@ -30108,7 +30105,7 @@ fn main(): i32 {
                 + "    return (move h0).join() + (move h1).join() + (move h2).join()"
                   " + (move h3).join() + (move h4).join() + (move h5).join() + (move h6).join()"
                   " + (move h7).join(); }\n")
-        self.accept(many, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(many, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         for target in ("linux-x64", "macos-arm64"):
             with self.subTest(target=target):
                 other = self.invoke("check", self.fixture(many), "--target", target,
@@ -30186,7 +30183,7 @@ fn main(): i32 {
                  "fn wait<linear T: Transfer>(h: JoinHandle<T>): T { return (move h).join(); }\n"
                  "fn main(): i32 { return wait(thread::start(fn (): i32 { return 40; })) + 2; }\n")
         self.native(relay, 42)
-        self.accept(relay, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(relay, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         other = self.invoke("check", self.fixture(relay), "--target", "linux-x64",
                             "--format", "json")
         self.assertEqual(other.returncode, 0, self.envelope(other))
@@ -30682,7 +30679,13 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # The legacy conformance list is refused for good (E0003 since E0411 retired, D706),
         # not unsupported.
         self.reject('module tests::future;\nstruct X:Interface{}', "E0003")
-        self.envelope(self.invoke("build", "--format", "json"))
+        # With no positional source, build reports project discovery via the package protocol.
+        missing = self.invoke("build", "--format", "json")
+        self.assertEqual(missing.returncode, 1, missing.stdout + missing.stderr)
+        report = json.loads(missing.stdout)
+        self.assertEqual(report["component"], "agni")
+        self.assertEqual(report["schema_version"], "1.0")
+        self.assertEqual(report["diagnostics"][0]["code"], "PKG0002")
         self.envelope(self.invoke("check", WORK/"nonexistent.agni", "--format", "json"))
         source = self.fixture("module x; fn main(){}")
         self.envelope(self.invoke("build", source, "--target", "macos-arm64", "--format", "json"))
@@ -30739,7 +30742,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # Depth guards derive from the frontend stack (the old fixed caps were 256): deep but
         # legitimate nesting passes; absurd nesting, or the same source on the smallest (8 MiB)
         # frontend stack, gets E0002 instead of overflowing the stack.
-        small={"CRUX_INTERNAL_STACK_SIZE":str(8<<20)}
+        small={"AGNI_INTERNAL_STACK_SIZE":str(8<<20)}
         deep=[
             "module types; fn f(x:"+"("*300+"i32"+")"*300+"){} fn main(){}",
             "module x; fn main(){let x="+"+".join(["1"]*1000)+";}",
@@ -30868,8 +30871,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(result['diagnostics'][0]['code'],'E0111',expression)
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
         self.assertIn('module_qualification',caps['features'])
-        self.assertNotIn('fmt',caps['commands'])
-        self.assertEqual(caps['formatter']['command'],'crux fmt')
+        self.assertEqual(caps['component'], 'agni')
+        self.assertEqual(caps['compiler'], 'agni')
+        self.assertIn('fmt', caps['commands'])
+        self.assertEqual(caps['formatter']['command'], 'agni fmt')
         self.assertEqual(caps['features']['queries']['status'],'stable')
 
     def test_v18_module_syntax_migration_diagnostics(self):
@@ -31110,8 +31115,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                      "lowering_setup","cgu_codegen","llvm_ir","runtime_stage","link","exe_record","publish",
                      "metadata"):
             self.assertIn(name,stages,name)
-        self.assertNotIn("driver",stages)  # cruxc alone: no driver origin
-        nested=set(cold["nested_stages"])  # cruxc names its nested stages (one source)
+        self.assertNotIn("driver",stages)  # standalone file, no project driver origin
+        nested=set(cold["nested_stages"])  # agni names its nested stages (one source)
         self.assertIn("load_modules.read",nested); self.assertIn("llvm_ir",nested)
         self.assertNotIn("link",nested)
         top=sum(ms for name,ms in stages.items() if name not in nested)
@@ -31130,7 +31135,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertGreater(relink["counters"]["object_bytes_reused"],0)
         self.assertEqual(relink["counters"]["object_bytes_streamed"], relink["counters"]["object_bytes_reused"])
         self.assertEqual(relink["counters"]["link_input_bytes"],counters["link_input_bytes"])
-        # The crux driver's stage `driver`: tests/test_project.py (timings pass-through).
+        # The project driver's stage `driver`: tests/test_project.py (timings pass-through).
 
     def test_timings_lazy_llvm_setup(self):
         # The fast backend can skip lazy LLVM initialization. Force it on a cold build.
@@ -31139,7 +31144,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         result = self.invoke("build", root, "-o", root.parent / "llvm.exe",
                              "--backend=llvm", "--timings", timing, "--format", "json",
                              env={"AGNI_STD_CACHE": str(root.parent / "std-cache"),
-                                  "AGNI_STD_SNAPSHOT": "on", "CRUX_INTERNAL_SUMMARIES": "on"})
+                                  "AGNI_STD_SNAPSHOT": "on", "AGNI_INTERNAL_SUMMARIES": "on"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cold = json.loads(timing.read_text())
         stages = cold["milliseconds"]
@@ -31160,7 +31165,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         output=source.parent/"program with spaces.exe"
         timing=source.parent/"timings.json"
         # A recheck build never takes the no-op path (L926), so the sweep's env is pinned off here.
-        no_recheck={"CRUX_INTERNAL_RECHECK_INSTANCES":"0"}
+        no_recheck={"AGNI_INTERNAL_RECHECK_INSTANCES":"0"}
         def build():
             self.envelope(self.invoke("build",source,"-o",output,"--timings",timing,"--format","json",env=no_recheck))
             return json.loads(timing.read_text())
@@ -31253,7 +31258,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
     def test_cache_security_audit(self):
         """P1c 14c audit (docs/history.md#2026-11-19-p1c-cache-security): the cache directory is
         untrusted input. Rows: foreign cache (another secret) -> 0 reused; forged executable beside
-        a valid manifest -> relinked; interrupted write (CRUX_INTERNAL_CACHE_FAULT=before-manifest)
+        a valid manifest -> relinked; interrupted write (AGNI_INTERNAL_CACHE_FAULT=before-manifest)
         -> next build correct; link inputs = cache root + hex names / staging only."""
         import re, shutil, tempfile
         source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v()+1;}",
@@ -31267,7 +31272,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         keys=Path(tempfile.mkdtemp(prefix="crux-audit-"))
         self.addCleanup(shutil.rmtree,keys,True)
         def build(secret="a",**extra):
-            env={"CRUX_INTERNAL_CACHE_SECRET_FILE":str(keys/secret/"cache-key"),**extra}
+            env={"AGNI_INTERNAL_CACHE_SECRET_FILE":str(keys/secret/"cache-key"),**extra}
             return subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--cache-root",str(cache),
                                    "--timings",str(timing),"--format","json"],cwd=WORK,env=dict(os.environ,**env),
                                   capture_output=True,text=True,encoding="utf-8",timeout=120)
@@ -31296,7 +31301,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         slot=next(p.parent for p in (cache/"cache").glob("*/manifest"))
         before=(slot/"manifest").read_bytes()
         source.parent.joinpath("dep.agni").write_text("module dep; pub fn v():i32{return 20;}",encoding="utf-8")
-        result=build(CRUX_INTERNAL_CACHE_FAULT="before-manifest",CRUX_INTERNAL_LINK_RSP_THRESHOLD="0")
+        result=build(AGNI_INTERNAL_CACHE_FAULT="before-manifest",AGNI_INTERNAL_LINK_RSP_THRESHOLD="0")
         self.assertEqual(result.returncode,75,result.stdout+result.stderr)
         self.assertEqual((slot/"manifest").read_bytes(),before)
         # Link argv (left in staging by the fault): object inputs are the store's
@@ -31326,7 +31331,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_manifest_over_entry_limit_is_not_written(self):
         """D61: a program of more CGUs than the manifest bound writes no manifest, removes the stale
-        one and says so; every build then rebuilds. CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT (test-only,
+        one and says so; every build then rebuilds. AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT (test-only,
         lowers the 2^20 bound) puts a 2-CGU program over it."""
         source=self.module_fixture({"main.agni":"module app; import dep; fn main():i32{return dep::v()+1;}",
                                     "dep.agni":"module dep; pub fn v():i32{return 10;}"})
@@ -31336,9 +31341,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         timing=folder/"timings.json"
         def build(limit=None):
             env=dict(os.environ)
-            env.pop("CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT",None)
+            env.pop("AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",None)
             if limit is not None:
-                env["CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT"]=limit
+                env["AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT"]=limit
             result=subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--cache-root",str(cache),
                                    "--timings",str(timing),"--format","json"],cwd=WORK,env=env,
                                   capture_output=True,text=True,encoding="utf-8",timeout=120)
@@ -31411,9 +31416,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # changes -> not the fast path; the same context again hits.
         # The frontend stack size / thread fault (stack.hpp) shape whether a build passes: context.
         for name,value in (("LIB",os.environ.get("LIB","")+os.pathsep+str(folder)),
-                           ("CRUX_INTERNAL_LINK_RSP_THRESHOLD","0"),
-                           ("CRUX_INTERNAL_STACK_SIZE","1073741824"),
-                           ("CRUX_INTERNAL_STACK_THREAD","fail")):
+                           ("AGNI_INTERNAL_LINK_RSP_THRESHOLD","0"),
+                           ("AGNI_INTERNAL_STACK_SIZE","1073741824"),
+                           ("AGNI_INTERNAL_STACK_THREAD","fail")):
             env={**os.environ,name:value}
             fast=lambda data:set(data["milliseconds"])=={"input_manifest"}
             self.assertFalse(fast(built(env=env)),name)
@@ -31507,12 +31512,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(set(noop_lto["milliseconds"]),{"input_manifest"})
 
         # Vendor archives (> 2 MiB, e.g. aws-lc-5.12.0.a ~5.4 MiB) still hit check_noop even
-        # when CRUX_INTERNAL_SOURCE_LIMIT is lowered below archive size (only .agni/notices use it).
+        # when AGNI_INTERNAL_SOURCE_LIMIT is lowered below archive size (only .agni/notices use it).
         # The limit stays above every std source (std::time::zone::tzdb_data is ~1.3 MiB).
         low_limit=2*1024*1024
         biggest=max((ROOT/"stdlib").rglob("*.agni"),key=lambda p:p.stat().st_size)
         self.assertLess(biggest.stat().st_size,low_limit,biggest)
-        low_limit_env={**os.environ,"CRUX_INTERNAL_SOURCE_LIMIT":str(low_limit)}
+        low_limit_env={**os.environ,"AGNI_INTERNAL_SOURCE_LIMIT":str(low_limit)}
         out_lim=folder/("app_lim"+exe)
         _,cold_lim,_=run_build(out_lim,env=low_limit_env)
         self.assertFalse(cold_lim["cache_hit"])
@@ -31578,12 +31583,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_missing_toolchain_is_reported_after_the_frontend(self):
         """A missing LLVM library or linker is E9000 after the frontend (D69), never masked by the
-        no-op fast path (D68), and the build output says which one. CRUX_INTERNAL_MISSING_TOOL
+        no-op fast path (D68), and the build output says which one. AGNI_INTERNAL_MISSING_TOOL
         (test-only) reports the configured tool missing."""
         source=self.fixture("module missingtool; fn main():i32{return 4;}","missingtool")
         output=source.parent/"missingtool.exe"
         def build(missing):
-            env={**os.environ,"CRUX_INTERNAL_MISSING_TOOL":missing} if missing else None
+            env={**os.environ,"AGNI_INTERNAL_MISSING_TOOL":missing} if missing else None
             return subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--format","json"],
                                   cwd=WORK,env=env,capture_output=True,text=True,timeout=120)
         self.assertEqual(build(None).returncode,0)
@@ -31624,17 +31629,17 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertGreater(auto_first["counters"]["fast_cgus"],0)
 
     def test_sink_check_stage_runs_only_when_asked(self):
-        """CRUX_INTERNAL_SINK_CHECK=1 (fast-builds P1b 10b) adds the `sink_check` stage on a
+        """AGNI_INTERNAL_SINK_CHECK=1 (fast-builds P1b 10b) adds the `sink_check` stage on a
         cache miss (LlvmSink vs TextSink, D22); any other value or none never runs it."""
         source=self.fixture("module sinkhook; fn main():i32{return 3;}","sinkhook")
         output=source.parent/"sinkhook.exe"
         timing=source.parent/"timings.json"
-        base={k:v for k,v in os.environ.items() if k!="CRUX_INTERNAL_SINK_CHECK"}
+        base={k:v for k,v in os.environ.items() if k!="AGNI_INTERNAL_SINK_CHECK"}
         builds=iter(range(10,20))
         def build(value):
             env=dict(base)
             if value is not None:
-                env["CRUX_INTERNAL_SINK_CHECK"]=value
+                env["AGNI_INTERNAL_SINK_CHECK"]=value
             # A new exit code per build: always a cache miss, so the stage gets its chance.
             source.write_text(f"module sinkhook; fn main():i32{{return {next(builds)};}}")
             completed=subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--timings",
@@ -31650,16 +31655,16 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_sink_check_mismatch_is_internal_error(self):
         """The sink check's fail path (fast-builds P1b 10b, D22): when the text side differs from
-        the LlvmSink module the build fails with E9000. `sink-mismatch` (CRUX_INTERNAL_IR_FAULT)
+        the LlvmSink module the build fails with E9000. `sink-mismatch` (AGNI_INTERNAL_IR_FAULT)
         alters only the compared text, so this fails if the gate stops failing; without the
         check on, the same fault changes nothing."""
         source=self.fixture("module sinkfail; fn main():i32{return 42;}","sinkfail")
         output=source.parent/"sinkfail.exe"
         def build(check):
-            env={k:v for k,v in os.environ.items() if k not in ("CRUX_INTERNAL_SINK_CHECK","CRUX_INTERNAL_IR_FAULT")}
-            env["CRUX_INTERNAL_IR_FAULT"]="sink-mismatch"
+            env={k:v for k,v in os.environ.items() if k not in ("AGNI_INTERNAL_SINK_CHECK","AGNI_INTERNAL_IR_FAULT")}
+            env["AGNI_INTERNAL_IR_FAULT"]="sink-mismatch"
             if check:
-                env["CRUX_INTERNAL_SINK_CHECK"]="1"
+                env["AGNI_INTERNAL_SINK_CHECK"]="1"
             return subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--format","json"],
                                   cwd=WORK,env=env,capture_output=True,text=True,timeout=120)
         result=build(True)
@@ -31687,7 +31692,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         source=self.fixture(body,"sinkgen")
         output=source.parent/("sinkgen.exe" if os.name=="nt" else "sinkgen")
         env=dict(os.environ)
-        env["CRUX_INTERNAL_SINK_CHECK"]="1"
+        env["AGNI_INTERNAL_SINK_CHECK"]="1"
         for mode in ([],["--release"]):
             with self.subTest(mode=mode):
                 completed=subprocess.run([str(COMPILER),"build",str(source),"-o",str(output),"--format","json",*mode],
@@ -31696,7 +31701,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 self.assertEqual(subprocess.run([str(output)]).returncode,42)
 
     def test_cache_links_are_refused(self):
-        """A checkout may ship `.crux` (or anything below it) as a link: cruxc must refuse it with
+        """A checkout may ship `.agni` (or anything below it) as a link: agni must refuse it with
         E9000 instead of emptying staging or renaming artifacts through it, and the link target
         stays byte for byte unchanged. Windows plants both a junction (always allowed) and a
         directory symlink (when the privilege is held)."""
@@ -31840,7 +31845,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                     self.assertFalse(os.path.lexists(slot/(record+".staged")))
 
     def test_embedded_runtime(self):
-        """The panic runtime is precompiled into cruxc: no runtime compile, slot or C headers."""
+        """The panic runtime is precompiled into agni: no runtime compile, slot or C headers."""
         source=self.fixture("module embedded_runtime; fn main():i32{return 42;}","embedded runtime $ with spaces")
         output=source.parent/("program.exe" if os.name=="nt" else "program")
         timing=source.parent/"timings.json"
@@ -31991,7 +31996,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         """D507: the fixed staging name (exe or PDB) held by a foreign entry falls back to a
         per-process name and leaves the entry alone; a stale regular file there is removed."""
         suffix=".exe" if os.name=="nt" else ""
-        prefix=".program"+suffix+".crux-staged"
+        prefix=".program"+suffix+".agni-staged"
         def build(name):
             source=self.fixture("module staged; fn main():i32{return 7;}",name)
             return source,source.parent/("program"+suffix)
@@ -32075,13 +32080,13 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                     self.assertEqual(runs[0][0], run[0], "RSDS PDB GUID differs between builds")
                     self.assertEqual(runs[0], run, "exe / PDB bytes differ between builds")
         self.assertEqual(subprocess.run([str(output)],timeout=10 * SCALE).returncode,3)
-        self.assertEqual(list(source.parent.glob(".program.exe.crux-staged*")),[])
+        self.assertEqual(list(source.parent.glob(".program.exe.agni-staged*")),[])
 
     def test_lock_wait_is_reported(self):
         """A build blocked on another holder's output lock says what it waits for."""
         source=self.fixture("module waiting; fn main():i32{return 5;}","lock wait")
         output=source.parent/("program.exe" if os.name=="nt" else "program")
-        lock=source.parent/("."+output.name+".crux-lock")
+        lock=source.parent/("."+output.name+".agni-lock")
         holder=open(lock,"a+b")
         try:
             if os.name=="nt":
@@ -32094,6 +32099,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             build=subprocess.Popen([str(COMPILER),"build",str(source),"-o",str(output),"--cache-root",
                                     str(source.parent/"cache"),"--format","json"],
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            self.enterContext(build)  # Close both pipes even on an assertion failure.
             # Event-driven: hold the lock until the notice appears (or a generous timeout), so a
             # slow start under parallel tests cannot release it before the 2 s notice is due.
             lines=[];noticed=threading.Event()
@@ -32273,7 +32279,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
 
     def test_std_sources_check_as_root(self):
         # A shipped std file checked as the root unit keeps its std privileges (D556 retype):
-        # `cruxc check stdlib/std/string/utf8.agni` once failed E0110 on StringView.from_utf8_unchecked.
+        # `agni check stdlib/std/string/utf8.agni` once failed E0110 on StringView.from_utf8_unchecked.
         import concurrent.futures
         sources = sorted((ROOT / 'stdlib').rglob('*.agni'))
         self.assertTrue(any(p.name == 'utf8.agni' for p in sources), sources)
@@ -32604,9 +32610,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual({item['name'] for item in snapshots[-1]['modules']},{'app','left','right'})
 
     def invoke_limited(self, limit, *args):
-        """invoke with the test-only CRUX_INTERNAL_SOURCE_LIMIT lowering the per-file bound (the
+        """invoke with the test-only AGNI_INTERNAL_SOURCE_LIMIT lowering the per-file bound (the
         real bound, INT32_MAX - 1 bytes, would need 2 GiB fixtures)."""
-        env=dict(os.environ);env["CRUX_INTERNAL_SOURCE_LIMIT"]=str(limit)
+        env=dict(os.environ);env["AGNI_INTERNAL_SOURCE_LIMIT"]=str(limit)
         return subprocess.run([str(COMPILER), *map(str, args)], cwd=WORK, env=env,
                               capture_output=True, text=True, encoding="utf-8", timeout=20 * SCALE)
 
@@ -32689,7 +32695,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         cache=source.parent/"cache-root-deep-enough-for-a-long-link-line"/"another-level-of-depth"
         executable=source.parent/("program.exe" if os.name=="nt" else "program")
         self.assertGreater(302*len(str(cache/"cache"/("0"*64)/"staging"/"cgu-300.o")),32767)
-        env={k:v for k,v in os.environ.items() if k!="CRUX_INTERNAL_LINK_RSP_THRESHOLD"}
+        env={k:v for k,v in os.environ.items() if k!="AGNI_INTERNAL_LINK_RSP_THRESHOLD"}
         result=subprocess.run([str(COMPILER),"build",str(source),"-o",str(executable),"--cache-root",str(cache),
                                "--format","json"],cwd=WORK,env=env,capture_output=True,text=True,timeout=120 * SCALE)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -32698,7 +32704,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             # The response file was what made it link: the same build with the threshold raised past
             # the line (the pre-response-file behaviour) cannot launch the linker.
             executable.unlink()
-            env["CRUX_INTERNAL_LINK_RSP_THRESHOLD"]="1000000"
+            env["AGNI_INTERNAL_LINK_RSP_THRESHOLD"]="1000000"
             plain=subprocess.run([str(COMPILER),"build",str(source),"-o",str(executable),"--cache-root",
                                   # Same path length as `cache`, a different directory (no cache hit).
                                   str(source.parent/"cache-root-deep-enough-for-a-long-link-lin2"/"another-level-of-depth"),
@@ -32720,7 +32726,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 # A cache root per threshold: a hit would skip the link under test.
                 cache=folder/("cache "+threshold)
                 data=self.envelope(self.invoke("build",source,"-o",executable,"--cache-root",cache,
-                                               "--format","json",env={"CRUX_INTERNAL_LINK_RSP_THRESHOLD":threshold}))
+                                               "--format","json",env={"AGNI_INTERNAL_LINK_RSP_THRESHOLD":threshold}))
                 self.assertEqual(data["status"],"success",data)
                 self.assertEqual(subprocess.run([str(executable)],timeout=10 * SCALE).returncode,42)
                 # Staging (and the response file in it) is gone after the build.
@@ -32744,7 +32750,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 if executable.exists():
                     executable.unlink()
                 data=self.envelope(self.invoke("build",source,"-o",executable,"--cache-root",folder/("cache "+threshold),
-                                               "--format","json",env={"CRUX_INTERNAL_LINK_RSP_THRESHOLD":threshold}))
+                                               "--format","json",env={"AGNI_INTERNAL_LINK_RSP_THRESHOLD":threshold}))
                 self.assertEqual(data["status"],"success",data)
                 self.assertEqual(subprocess.run([str(executable)],timeout=10 * SCALE).returncode,42)
 
@@ -33309,7 +33315,7 @@ pub const fn VertexLayout.of<T>(): VertexLayout {
 
     def test_target_nested_condition_trees_fuzz(self):
         # HX1.7 (debt build-config H5 FAST): seeded random any / all / not trees up to depth 7
-        # over every predicate kind, evaluated here and by cruxc per target. Each tree gates two
+        # over every predicate kind, evaluated here and by agni per target. Each tree gates two
         # `g<i>` overloads (bool when true, i32 when false) and `check` passes the literal this
         # evaluator picks, so one wrong verdict is an argument-type error naming that `g<i>`.
         targets=json.loads(self.invoke('capabilities').stdout)['targets']
@@ -33493,7 +33499,7 @@ test "unannotated_always_checked" {{
                     continue
                 result=self.invoke('run',source,*flags)
                 self.assertEqual(result.returncode,expected,result.stderr)
-        env=dict(os.environ);env['CRUX_INTERNAL_SINK_CHECK']='1'
+        env=dict(os.environ);env['AGNI_INTERNAL_SINK_CHECK']='1'
         def ir(*flags):
             executable=WORK/('cpu_levels_ir'+('.exe' if os.name=='nt' else ''))
             cache=source.parent/'cpu-cache'
@@ -33563,11 +33569,11 @@ test "unannotated_always_checked" {{
             "check", source, "--target", "linux-arm64", "--cpu=native", "--format", "json"))
         self.assertEqual([d["code"] for d in bad["diagnostics"]], ["E0005"], bad)
 
-        # CRUX_INTERNAL_LLVM_TIME_PASSES=1 wires -time-passes cleanly without failing codegen.
+        # AGNI_INTERNAL_LLVM_TIME_PASSES=1 wires -time-passes cleanly without failing codegen.
         exe_tp = WORK / ("r10_tp" + (".exe" if os.name == "nt" else ""))
         tp_res = self.envelope(self.invoke(
             "build", source, "-o", exe_tp, "--opt-level=3", "--cache-root", WORK / "r10_tp_cache",
-            "--format", "json", env={"CRUX_INTERNAL_LLVM_TIME_PASSES": "1"}))
+            "--format", "json", env={"AGNI_INTERNAL_LLVM_TIME_PASSES": "1"}))
         self.assertEqual(tp_res["diagnostics"], [], tp_res)
 
     def test_target_gated_variants_and_arms(self):
@@ -34081,9 +34087,9 @@ test "unannotated_always_checked" {{
         # offsets O0 + O2. Old compilers: E0901 "(H3.2b)" for every packed c struct.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         folder = RUN / "c_packed_twins"
         folder.mkdir(exist_ok=True)
         c_source = folder / "twins.c"
@@ -34231,9 +34237,9 @@ test "unannotated_always_checked" {{
         # "(H3.3a)" for every bits directive.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         folder = RUN / "c_bits_twins"
         folder.mkdir(exist_ok=True)
         c_source = folder / "twins.c"
@@ -34357,9 +34363,9 @@ test "unannotated_always_checked" {{
         # "H3.3a slice 2" on any member access / initializer of a bitfield record.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         if (os.environ.get("PROCESSOR_ARCHITECTURE", "") if os.name == "nt"
                 else os.uname().machine).lower() not in ("amd64", "x86_64"):
             self.skipTest("byte images pinned for x64 hosts")
@@ -35567,9 +35573,9 @@ fn main(): i32 {
         # The CMake-cached clang (a PATH clang can be older and fail to parse the emitted IR).
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         indirect = re.compile(r"call [^@\n]*%[\w.]+\(")
         path = self.fixture(self.ALLOCREF_PRELUDE + "fn main(): i32 { let h = AllocRef.heap();"
                             " return fails_at(&h, 3) + 43; }\n")
@@ -37277,7 +37283,7 @@ fn main(): i32 {
         # The real declarations must keep their roles across snapshot hydration.
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_lang_items_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::memory;
@@ -37346,7 +37352,7 @@ fn main(): i32 {
     def test_meta_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_meta_roles_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::meta as m;
@@ -37466,7 +37472,7 @@ fn main(): i32 {
     def test_reflect_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_reflect_roles_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         prefix = """
 module main;
 import std::reflect::info as describe;
@@ -37516,7 +37522,7 @@ fn main(): i32 {
     def test_range_and_flag_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_ranges_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::ops::Range as Span;
@@ -37568,7 +37574,7 @@ fn main(): i32 {
     def test_c_struct_lang_items_cold_warm_off(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_c_structs_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         program = """
 module main;
 import std::memory;
@@ -38325,7 +38331,7 @@ fn main(): i32 {
                                      stderr=subprocess.STDOUT, timeout=10 * SCALE)
                 self.assertEqual((run.returncode, run.stdout),
                                  (0, b"locked a\ninner println\nnested\nerr\nlocked b end\n"))
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.accept(program, env=dict(os.environ, AGNI_INTERNAL_RECHECK_INSTANCES="1"))
         data = self.reject("module main; import std::io; import std::thread;\n"
                            "fn main() { let l = io::stdout().lock();"
                            " let h = thread::start(fn [move l](): i32 { return 0; });"
@@ -40479,7 +40485,7 @@ fn main(): i32 {
             data = self.envelope(self.invoke(*(args + (["--release"] if mode == "release" else []))))
             self.assertEqual(data["status"], "success", data)
             self.assertEqual(subprocess.run([str(executable)], timeout=30 * SCALE).returncode, 15)
-            failing = dict(os.environ, CRUX_INTERNAL_RUNTIME_FAULT="try-alloc")
+            failing = dict(os.environ, AGNI_INTERNAL_RUNTIME_FAULT="try-alloc")
             self.assertEqual(subprocess.run([str(executable)], env=failing,
                                             timeout=30 * SCALE).returncode, 150, mode)
         traced = source.parent / "try-new-trace.exe"
@@ -40490,7 +40496,7 @@ fn main(): i32 {
         events = [line.split()[0] for line in run.stderr.splitlines()]
         self.assertEqual((events.count("crux.alloc"), events.count("crux.free")), (3, 3), run)
         run = subprocess.run([str(traced)], capture_output=True, text=True, timeout=30 * SCALE,
-                             env=dict(os.environ, CRUX_INTERNAL_RUNTIME_FAULT="try-alloc"))
+                             env=dict(os.environ, AGNI_INTERNAL_RUNTIME_FAULT="try-alloc"))
         self.assertEqual(run.returncode, 150, run)
         lines = run.stderr.splitlines()
         # Two failed `try new`s, each dropping its built Node (and nothing allocated).
@@ -43820,7 +43826,7 @@ fn main(): i32 {
 """
         root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_simd_'))
         env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_STD_SNAPSHOT': 'on',
-               'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+               'AGNI_DAEMON': '0', 'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
         self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
         self.reject('module main; struct Simd {} fn f(x: Simd<f32, 4>) {} fn main() {}', 'E0102')
         self.reject('module main; struct f32x4 { x: f32; } '
@@ -44194,7 +44200,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_target_feature_dispatch(self):
         # H7.4 (spec 15 SIMD rules 7-8): the guarded fast path runs on a host with AVX2 + FMA;
-        # CRUX_CPU_FEATURES=-fma (D-H7.6) takes the fallback; both give the same sum.
+        # AGNI_CPU_FEATURES=-fma (D-H7.6) takes the fallback; both give the same sum.
         source = self.fixture(self.TARGET_FEATURE_KERNELS + textwrap.dedent("""\
             fn main(): i32 {
                 let a: f32[8] = [1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5];
@@ -44229,7 +44235,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 run = subprocess.run([str(executable)], capture_output=True, timeout=10 * SCALE)
                 self.assertEqual(run.returncode, 11 if host else 10, run.stderr)
                 env = dict(os.environ)
-                env['CRUX_CPU_FEATURES'] = '-avx512f,-fma'
+                env['AGNI_CPU_FEATURES'] = '-avx512f,-fma'
                 run = subprocess.run([str(executable)], capture_output=True, env=env,
                                      timeout=10 * SCALE)
                 self.assertEqual(run.returncode, 10, run.stderr)
@@ -44406,8 +44412,8 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 ('linux-x64', 'x86_64', 'hw::M128', '_mm_add_ps', '_mm_sqrt_ps'),
                 ('linux-arm64', 'aarch64', 'f32x4', 'vaddq_f32', 'vabsq_f32')]:
             root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_arch_'))
-            env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_DAEMON': '0', 'CRUX_DAEMON': '0',
-                   'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+            env = {'AGNI_STD_CACHE': str(root / 'std_cache'), 'AGNI_DAEMON': '0',
+                   'AGNI_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
             program = (f'module main; import std::arch::{arch} as hw; '
                        f'fn add(v: {vector}): {vector} {{ return hw::{op}(v, v); }} fn main() {{}}')
             for mode, hit in [('on', 0), ('on', 1), ('off', 0)]:
@@ -44627,9 +44633,9 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                     self.assertEqual(closure(needs, name), want)
         sys.path.insert(0, str(ROOT / 'scripts'))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get('CRUX_CLANG')
+        clang = benchmark_compile.cache_values(COMPILER.parent).get('AGNI_CLANG')
         if not clang:
-            self.skipTest('compiler build has no CMakeCache.txt naming CRUX_CLANG')
+            self.skipTest('compiler build has no CMakeCache.txt naming AGNI_CLANG')
 
         def macros(flag):
             out = subprocess.run([clang, '--target=x86_64-pc-windows-msvc', '-march=x86-64',
@@ -44810,9 +44816,9 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             self.skipTest('host lacks AVX2 or FMA')
         sys.path.insert(0, str(ROOT / 'scripts'))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get('CRUX_CLANG')
+        clang = benchmark_compile.cache_values(COMPILER.parent).get('AGNI_CLANG')
         if not clang:
-            self.skipTest('compiler build has no CMakeCache.txt naming CRUX_CLANG')
+            self.skipTest('compiler build has no CMakeCache.txt naming AGNI_CLANG')
         import random
         rng = random.Random(75)
         host_tags = {'sse', 'sse2', 'sse3', 'ssse3', 'sse4.1', 'sse4.2', 'crc32', 'avx', 'avx2',
@@ -44884,8 +44890,8 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         cache = benchmark_compile.cache_values(COMPILER.parent)
         env = dict(os.environ)
         if os.name == 'nt':  # the build's MSVC / SDK paths (CMake cache), not a dev prompt
-            env['INCLUDE'] = cache.get('CRUX_HOST_INCLUDE', env.get('INCLUDE', ''))
-            env['LIB'] = cache.get('CRUX_HOST_LIB', env.get('LIB', ''))
+            env['INCLUDE'] = cache.get('AGNI_HOST_INCLUDE', env.get('INCLUDE', ''))
+            env['LIB'] = cache.get('AGNI_HOST_LIB', env.get('LIB', ''))
             probe = folder / 'fma_probe.c'
             probe.write_text('#include <intrin.h>\nint main(void) { int r[4]; __cpuid(r, 1);'
                              ' return (r[2] >> 12) & 1 ? 0 : 3; }\n')
@@ -45203,7 +45209,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_test_declarations(self):
         # L3 (D637-D640): `test "name" [panics P....] { }` is checked in every build and lowered
-        # only by `--test`, whose `main` is crux_test_main (list / run protocol of `crux test`).
+        # only by `--test`, whose `main` is crux_test_main (list / run protocol of `agni test`).
         # `assert` panics P0009 with the message, the condition text and the call's location.
         program=('module main; fn add(a:i32,b:i32):i32{ return a+b; }'
                  'fn main():i32{ return add(1,2); }'
@@ -45549,20 +45555,121 @@ fn main(): i32 {
     C_INTEROP_IN_LANGUAGE = {"c_union_access_in_unsafe", "c_union_member_access_requires_unsafe"}
     C_INTEROP_R6A1_CODES = {"E0609", "E0611"}
 
+    def _check_archived_binding(self, case, folder, target, unconfigured):
+        """Test the real C11 importer separately from the archived mixed-language runner."""
+        request = case["binding_request"]
+        header = folder / request["header"]
+        output = folder / (request["module"] + ".agni")
+        self.assertEqual(request["language_mode"], "c11")
+        self.assertEqual(request["target"], "active_test_target")
+        args = ["bind-c", "--header", header, "--module", request["module"], "--out", output]
+        if unconfigured:
+            # Do not request builtin headers before checking the unavailable library itself.
+            result = self.invoke(*args, "--target", target)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertEqual(result.stderr.strip(), "error: bind-c: libclang is not configured "
+                             "(no libclang found at build time; set AGNI_LIBCLANG to its absolute path)")
+            self.assertFalse(output.exists())
+            self.assertFalse(output.with_suffix(".bind-c.toml").exists())
+            return "Verified unconfigured libclang diagnostic. No declarations imported."
+        if "#include <" in case["files"][request["header"]]:
+            args.append("--clang-builtins")
+
+        def bind(*extra, profile=target, cached=False):
+            result = self.invoke(*args, "--target", profile, *extra, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual("is up to date" in result.stdout, cached, result.stdout)
+            manifest = tomllib.loads(output.with_suffix(".bind-c.toml").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["target"], profile)
+            self.assertEqual(manifest["module"], request["module"])
+            checked = self.invoke("check", output, "--target", profile, "--format", "json")
+            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+            return output.read_text(encoding="utf-8"), manifest, result.stderr
+
+        text, manifest, warnings = bind()
+        bound = {item["c_name"] for item in manifest.get("item", [])}
+        case_id = case["id"]
+        unsupported = {
+            "static_inline_requires_compiled_shim": ("function", "no external linkage (static / inline)"),
+            "required_tls_rejected_without_accessor": ("variable", "C globals are not bound yet"),
+            "required_c_atomic_rejected_without_accessor": ("variable", "C globals are not bound yet"),
+            "required_varargs_rejected_without_bridge": ("function", "variadic functions are not supported by bind-c"),
+            "required_long_double_not_approximated": ("function", "C type long double has no Agni binding yet"),
+        }
+        if case_id in unsupported:
+            kind, reason = unsupported[case_id]
+            name, = request["roots"]
+            self.assertIn(f"warning: bind-c: not bound: {kind} {name}: {reason}", warnings.splitlines())
+            self.assertIn({"kind": kind, "name": name, "reason": reason}, manifest["skipped"])
+            self.assertNotIn(name, bound)
+            self.assertNotRegex(text, rf"(?m)^pub .*\b{re.escape(name)}\b")
+            return f"Importer omitted {name} ({reason}). No required-root diagnostic or shim tested."
+
+        self.assertTrue(set(request["roots"]) <= bound, (bound, warnings))
+        if case_id == "header_enum_actual_representation":
+            self.assertIn("pub c enum VendorMode: c_int {", text)
+            self.assertIn("VENDOR_NEGATIVE = -1", text)
+            self.assertIn("VENDOR_READY = 1", text)
+            self.assertIn("pub extern C fn vendor_mode(): VendorMode;", text)
+        elif case_id == "typedef_and_record_share_identity":
+            self.assertEqual(text.count("pub c struct VendorPoint {"), 1)
+            self.assertNotIn("pub type VendorPoint =", text)
+            self.assertIn("pub extern C fn vendor_identity(value: VendorPoint): VendorPoint;", text)
+        elif case_id == "numeric_macro_becomes_constant":
+            self.assertRegex(text, r"(?m)^pub const VENDOR_LIMIT: \w+ = 1024;$")
+            self.assertNotRegex(text, r"(?m)^pub extern .*\bVENDOR_LIMIT\b")
+        elif case_id == "required_bitfield_by_value_rejected_without_shim":
+            self.assertIn("@layout::bits(3) pub flags: c_uint;", text)
+            self.assertIn("@layout::bits(5) pub mode: c_uint;", text)
+            self.assertIn("pub extern C fn vendor_bits(): VendorBits;", text)
+            return "Named bit fields now bind by value. The archived rejection no longer applies."
+        elif case_id == "nullable_const_pointer_preserved":
+            self.assertIn("pub extern C fn vendor_bytes(): (const c_uchar*)?;", text)
+        elif case_id == "binding_cache_header_and_config_invalidation":
+            self.assertIn("pub const VENDOR_COMPUTED: c_int = 2;", text)
+            self.assertEqual(bind(cached=True)[:2], (text, manifest))
+            included = folder / "values.h"
+            included.write_text("#define VENDOR_VALUE 2\n", encoding="utf-8")
+            header.write_text('#include "values.h"\n' + case["files"][request["header"]], encoding="utf-8")
+            self.assertIn("pub const VENDOR_COMPUTED: c_int = 3;", bind()[0])
+            included.write_text("#define VENDOR_VALUE 3\n", encoding="utf-8")
+            self.assertIn("pub const VENDOR_COMPUTED: c_int = 4;", bind()[0])
+            included.write_text("/* select the default or command-line value */\n", encoding="utf-8")
+            self.assertEqual(bind()[0], text)
+            define = ("--define", "VENDOR_VALUE=6")
+            self.assertIn("pub const VENDOR_COMPUTED: c_int = 7;", bind(*define)[0])
+            other = "linux-x64" if target == "windows-x64" else "windows-x64"
+            self.assertIn("pub const VENDOR_COMPUTED: c_int = 7;", bind(*define, profile=other)[0])
+            return "Verified reuse and header, define and target invalidation. Toolchain change not exercised."
+        else:
+            self.fail(f"Missing binding assertions for {case_id}")
+        return "Generated and type-checked the requested bindings. No mixed-language execution."
+
     def test_c_interop_contract_and_unsupported_cases(self):
         capabilities=json.loads(self.invoke("capabilities","--format","json").stdout)
         self.assertEqual(capabilities["language_version"],"0.2-draft")
         self.assertEqual(capabilities["supported_c_interop_seed_cases"],[],
                          "the archived mixed-language seeds still need a fixture runner")
         self.assertEqual(capabilities["features"]["c_abi"]["status"],"stable")
-        self.assertNotIn("bind-c",capabilities["commands"])
+        self.assertIn("bind-c",capabilities["commands"])
+        # CMake permits builds without libclang. An absent cache is not proof of that configuration.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import benchmark_compile
+        library = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_LIBCLANG_LIBRARY")
+        unconfigured = (library in ("", "AGNI_LIBCLANG_LIBRARY-NOTFOUND")
+                        and not os.environ.get("AGNI_LIBCLANG"))
         results=[]
         for case in C_INTEROP["cases"]:
             with self.subTest(case=case["id"]):
                 folder=self.fixture("module probe; fn main(){}").parent
-                for name,content in case["files"].items():
-                    path=folder/name; path.parent.mkdir(parents=True,exist_ok=True)
-                    path.write_text(adapt_legacy_source(content) if name.endswith((".crn",".cx",".agni")) else content,encoding="utf-8")
+                # Keep the archived names in the seed data. Only scratch sources go to the CLI.
+                sources = {name: (folder / name).with_suffix(".agni") for name in case["files"]
+                           if Path(name).suffix in (".crn", ".agni")}
+                self.assertEqual(len(set(sources.values())), len(sources))
+                for name, content in case["files"].items():
+                    path = sources.get(name, folder / name)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(adapt_legacy_source(content) if name in sources else content, encoding="utf-8")
                 if case["id"] in self.C_INTEROP_IN_LANGUAGE:
                     # H3.1b3 (D704): pure-Crux C-union cases (no C file, no extern C) run against
                     # their expected outcome now; mixed-language support stays unadvertised.
@@ -45576,27 +45683,27 @@ fn main(): i32 {
                     results.append({"id":case["id"],"minimum_checkpoint":case["minimum_checkpoint"],"status":"passed","reason":"pure Crux (c union, H3.1b3)"})
                     continue
                 if case["kind"]=="header_binding":
-                    result=self.invoke("bind-c","--header",folder/case["binding_request"]["header"],"--module",case["binding_request"]["module"],"--format","json")
-                    data=self.envelope(result)
-                    self.assertEqual(data["status"],"unsupported"); self.assertEqual(data["diagnostics"][0]["code"],"E0901")
+                    reason = self._check_archived_binding(case, folder, capabilities["host"], unconfigured)
+                    results.append({"id": case["id"], "minimum_checkpoint": case["minimum_checkpoint"],
+                                    "status": "unsupported" if unconfigured else "partial", "reason": reason})
+                    continue
                 else:
                     checked=0
                     reached=[]
-                    for name in case["files"]:
-                        if name.endswith((".crn",".cx",".agni")):
-                            checked+=1
-                            data=self.envelope(self.invoke("check",folder/name,"--format","json"))
-                            codes=[d["code"] for d in data["diagnostics"]]
-                            if "E0901" in codes:
-                                self.assertEqual(data["status"],"unsupported"); self.assertEqual(codes[0],"E0901")
-                                continue
-                            # R6a.1 (M3a partial): `extern C fn` / `export C fn` parse and check.
-                            # A negative seed whose code R6a.1 implements must report exactly it;
-                            # every other reached case stays unadvertised (R6a.11 runs them).
-                            reached.append(codes[:1])
-                            expected=case["expected"]
-                            if expected["status"]=="compile_error" and expected["diagnostic_code"] in self.C_INTEROP_R6A1_CODES and sum(n.endswith((".crn",".agni")) for n in case["files"])==1:
-                                self.assertIn(expected["diagnostic_code"],codes,data)
+                    for source in sources.values():
+                        checked+=1
+                        data=self.envelope(self.invoke("check",source,"--format","json"))
+                        codes=[d["code"] for d in data["diagnostics"]]
+                        if "E0901" in codes:
+                            self.assertEqual(data["status"],"unsupported"); self.assertEqual(codes[0],"E0901")
+                            continue
+                        # R6a.1 (M3a partial): `extern C fn` / `export C fn` parse and check.
+                        # A negative seed whose code R6a.1 implements must report exactly it;
+                        # every other reached case stays unadvertised (R6a.11 runs them).
+                        reached.append(codes[:1])
+                        expected=case["expected"]
+                        if expected["status"]=="compile_error" and expected["diagnostic_code"] in self.C_INTEROP_R6A1_CODES and len(sources)==1:
+                            self.assertIn(expected["diagnostic_code"],codes,data)
                     self.assertGreater(checked,0,"every C source case must actually be checked")
                     if reached:
                         results.append({"id":case["id"],"minimum_checkpoint":case["minimum_checkpoint"],"status":"partial","reason":f"R6a.1 checks it (first codes {reached}); run / header assertions not executed"})
@@ -45787,7 +45894,7 @@ fn main(): i32 {
         capabilities=json.loads(self.invoke("capabilities","--format","json").stdout)
         self.assertEqual(capabilities["syntax_addendum_version"],"0.3-draft")
         supported=set(capabilities["supported_syntax_seed_cases"])
-        # The historical fixture still labels &I dispatch as pending. Both tools now advertise it.
+        # The historical fixture still labels &I dispatch as pending. Agni now advertises it.
         landed={"declared_interface_dynamic_borrow"}
         self.assertTrue(landed <= supported)
         results=[]
@@ -46265,9 +46372,9 @@ fn main(): i32 {
         # llvm-readobj elsewhere) must report a frame, not record an error and keep going.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         text, _, value_bytes = benchmark_compile.program("binding", 64 << 10)
         ir = self.generated_ir(text)[0]
         triple = re.search(r'target triple = "([^"]+)"', ir).group(1)
@@ -46496,12 +46603,12 @@ fn main(): i32 {
 
     def test_bool_call_isel(self):
         # FastISel lowers every call; no bool `ret` falls back to the DAG selector. Split from
-        # test_bool_call_abi so a build without CRUX_CLANG skips only this check.
+        # test_bool_call_abi so a build without AGNI_CLANG skips only this check.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         ir = self.generated_ir(self.BOOL_CALLS)[0]
         folder = RUN / "bool_isel"
         folder.mkdir(exist_ok=True)
@@ -47656,7 +47763,7 @@ fn main(): i32 {
         # (O(1) each), so chain length and depth follow the stack-derived guards (old fixed caps:
         # chain 64, type depth 512) and on the smallest (8 MiB) frontend stack the same source
         # gets E0002 instead of overflowing it.
-        small = {"CRUX_INTERNAL_STACK_SIZE": str(8 << 20)}
+        small = {"AGNI_INTERNAL_STACK_SIZE": str(8 << 20)}
         deep = "[1]" * 200
         legit = {
             "chain": "type A0 = u8; " + "".join(f"type A{i} = A{i - 1}; " for i in range(1, 1001))
@@ -48729,7 +48836,7 @@ fn main(): i32 {
         ]
         for source in cases:
             with self.subTest(shape=source[30:60]):
-                self.reject(source, "E0002", env={"CRUX_INTERNAL_STACK_SIZE": str(8 << 20)})
+                self.reject(source, "E0002", env={"AGNI_INTERNAL_STACK_SIZE": str(8 << 20)})
 
     def test_vg_g1a_instant_duration_cputime_blackbox(self):
         program = (
@@ -50097,7 +50204,7 @@ fn main(): i32 {
 
     def test_std_time_zone_pay_for_what_you_use_and_docs(self):
         # Verify civil/clock-only programs do not pull embedded TZif tzdb tables into LLVM IR,
-        # and verify `cruxc doc` generates JSON documentation for std::time::{clock, zone}.
+        # and verify `agni doc` generates JSON documentation for std::time::{clock, zone}.
         civil_prog = textwrap.dedent("""\
             module main;
             import std::time::{Date, ManualClock, UtcOffset};
@@ -52764,14 +52871,14 @@ fn main(): i32 {
                 "}\n",
                 encoding="utf-8",
             )
-            (pkg_dir / "crux.toml").write_text(
+            (pkg_dir / "agni.toml").write_text(
                 '[package]\nname = "lz4clash"\nversion = "0.1.0"\n\n'
                 '[c-source.hostlz4]\npath = "csrc"\nfiles = ["host.c"]\n',
                 encoding="utf-8",
             )
             clash_exe = pkg_dir / ("lz4clash" + EXE)
             cr = subprocess.run(
-                [str(COMPILER.with_name("crux" + EXE)), "build", "--manifest-path", str(pkg_dir / "crux.toml"), "-o", str(clash_exe), "--offline"],
+                [str(COMPILER), "build", "--manifest-path", str(pkg_dir / "agni.toml"), "-o", str(clash_exe), "--offline"],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
@@ -58693,7 +58800,7 @@ fn main(): i32 {
             data = self.reject(f'module bad; import std::meta;\n{snippet}\n', 'E0102', 'error')
             self.assertEqual(data['diagnostics'][0]['code'], 'E0102', data)
 
-        # 4. E0806: eager concrete const for, eager concrete generic call (cruxc check), and
+        # 4. E0806: eager concrete const for, eager concrete generic call (agni check), and
         # indirect generic chain with instantiation chain.
         nc_decl = 'struct NC { pub x: i32; }\ndrop fn NC(self: &mut NC) {}\n'
         self.reject(
@@ -59039,7 +59146,7 @@ fn main(): i32 {
         # 3. O2 IR gate: optimize the O2 CGUs with clang -O2 and compare normalized LLVM IR.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang_bin = (benchmark_compile.cache_values(COMPILER.parent).get('CRUX_CLANG')
+        clang_bin = (benchmark_compile.cache_values(COMPILER.parent).get('AGNI_CLANG')
                      or shutil.which('clang-23') or shutil.which('clang'))
         if not clang_bin and os.name == 'nt':
             candidate = Path(r'C:\Program Files\LLVM\bin\clang.exe')
@@ -61540,7 +61647,7 @@ fn main(): i32 {
         # R10.1 / R10.2: reference, Indirect/sret & split slice parameter attributes, exclusions
         # (raw ptrs, fat interface refs, interior-mut slices, C ABI), cold/nounwind/noreturn
         # @crux_panic, weighted guard branches, and -O2 LICM/DSE/cold-panic placement, verified
-        # under CRUX_INTERNAL_SINK_CHECK=1.
+        # under AGNI_INTERNAL_SINK_CHECK=1.
         program = self.CELL_PRELUDE + """
 struct Empty {}
 struct Pair { a: i64; b: i32; }
@@ -61643,7 +61750,7 @@ fn main(): i32 {
 """
         source = self.fixture(program)
         executable = source.parent / ("r10.exe" if os.name == "nt" else "r10")
-        checked_env = dict(os.environ, CRUX_INTERNAL_SINK_CHECK="1")
+        checked_env = dict(os.environ, AGNI_INTERNAL_SINK_CHECK="1")
         result = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json",
                              env=checked_env)
         self.assertEqual(result.returncode, 0, self.envelope(result))
@@ -61725,7 +61832,7 @@ fn main(): i32 {
         # guard's panic block stays cold / out-of-line.
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if clang:
             main_ll = next(p.read_text() for p in (slots[0] / "ir").glob("*.ll")
                            if "crux_fn_main$dse_mut" in p.read_text())
@@ -62434,7 +62541,7 @@ fn main(): i32 {
                 args = ["build", src, "-o", exe, "--format", "json"]
                 if mode == "release":
                     args.append("--release")
-                res = self.invoke(*args, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
+                res = self.invoke(*args, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
                 data = self.envelope(res)
                 self.assertEqual(res.returncode, 0, data)
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -62521,7 +62628,7 @@ fn main(): i32 {
                 args = ["build", src, "-o", exe, "--format", "json"]
                 if mode == "release":
                     args.append("--release")
-                res = self.invoke(*args, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
+                res = self.invoke(*args, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
                 data = self.envelope(res)
                 self.assertEqual(res.returncode, 0, data)
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -62644,7 +62751,7 @@ fn main(): i32 {
                 args = ["build", src, "-o", exe, "--format", "json"]
                 if mode == "release":
                     args.append("--release")
-                res = self.invoke(*args, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
+                res = self.invoke(*args, env={"AGNI_INTERNAL_RECHECK_INSTANCES": "1"}, timeout=60)
                 data = self.envelope(res)
                 self.assertEqual(res.returncode, 0, data)
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -63523,9 +63630,9 @@ fn main(): i32 {
     def test_r5d_iter_o2_fusion(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         source = (
             "module main;\n"
             "import std::iter;\n"
@@ -63578,7 +63685,7 @@ fn main(): i32 {
         self.assertIn("-->", rich_color.stderr)
         self.assertIn("3 |", rich_color.stderr)
         self.assertIn("^", rich_color.stderr)
-        self.assertIn("crux explain", rich_color.stderr)
+        self.assertIn("agni explain", rich_color.stderr)
 
         rich_plain = self.invoke("check", err_src, "--diagnostic-style=rich", "--color=never")
         self.assertNotEqual(rich_plain.returncode, 0)
@@ -63618,22 +63725,20 @@ fn main(): i32 {
         self.assertEqual(w921_fix["edits"][0]["replacement"], "x")
         self.assertEqual(w921_fix["edits"][0]["original_sha256"], expected_sha)
 
-        crux_tool = COMPILER.with_name("crux" + COMPILER.suffix)
-        if crux_tool.is_file():
-            exp_color = subprocess.run(
-                [str(crux_tool), "explain", "E0102", "--color=always"],
-                capture_output=True, text=True, encoding="utf-8", timeout=30,
-            )
-            self.assertEqual(exp_color.returncode, 0, exp_color.stderr)
-            self.assertIn("E0102", exp_color.stdout)
-            self.assertIn("\x1b[", exp_color.stdout)
-            exp_plain = subprocess.run(
-                [str(crux_tool), "explain", "E0102", "--color=never"],
-                capture_output=True, text=True, encoding="utf-8", timeout=30,
-            )
-            self.assertEqual(exp_plain.returncode, 0, exp_plain.stderr)
-            self.assertIn("E0102:", exp_plain.stdout)
-            self.assertNotIn("\x1b[", exp_plain.stdout)
+        exp_color = subprocess.run(
+            [str(COMPILER), "explain", "E0102", "--color=always"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(exp_color.returncode, 0, exp_color.stderr)
+        self.assertIn("E0102", exp_color.stdout)
+        self.assertIn("\x1b[", exp_color.stdout)
+        exp_plain = subprocess.run(
+            [str(COMPILER), "explain", "E0102", "--color=never"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(exp_plain.returncode, 0, exp_plain.stderr)
+        self.assertIn("E0102:", exp_plain.stdout)
+        self.assertNotIn("\x1b[", exp_plain.stdout)
 
     def test_stdlib_interop_audit(self):
         import tempfile
@@ -64407,8 +64512,7 @@ fn main(): i32 {
         self.assertEqual(run.returncode, 0, run.returncode)
 
         # Formatter keeps `.{events, &velocities}` and `.{}` tight and idempotent.
-        crux_bin = COMPILER.parent / f"crux{COMPILER.suffix}"
-        fmt_check = subprocess.run([str(crux_bin), "fmt", "--check", str(world_path)],
+        fmt_check = subprocess.run([str(COMPILER), "fmt", "--check", str(world_path)],
                                    capture_output=True, text=True, check=False)
         self.assertEqual(fmt_check.returncode, 0, fmt_check.stdout + fmt_check.stderr)
 
@@ -66049,7 +66153,7 @@ fn main(): i32 {
                 src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_{label}{EXE}")
                 link_map = src.with_name(f"a6_{label}.map")
-                env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
+                env = {"AGNI_INTERNAL_LINK_MAP": str(link_map)}
                 r = self.invoke("build", src, "--release", "-o", out_exe, "--format", "json", env=env, timeout=180)
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(link_map.exists(), (label, link_map))
@@ -66136,7 +66240,7 @@ fn main(): i32 {
                 map_file = RUN / f"sql_a6_{label}.map"
                 map_file.unlink(missing_ok=True)
                 r = self.invoke("build", src, "--release", "-o", exe, "--format", "json",
-                                timeout=240, env={"CRUX_INTERNAL_LINK_MAP": str(map_file)})
+                                timeout=240, env={"AGNI_INTERNAL_LINK_MAP": str(map_file)})
                 self.assertEqual(r.returncode, 0, self.envelope(r))
                 self.assertTrue(map_file.is_file(), f"missing linker map {map_file}")
                 map_text = map_file.read_text(encoding="utf-8", errors="replace")
@@ -66231,7 +66335,7 @@ fn main(): i32 {
                 map_file = RUN / f"sql_a6_cmp_{label}.map"
                 map_file.unlink(missing_ok=True)
                 r = self.invoke("build", src, "--release", "-o", exe, "--format", "json",
-                                timeout=240, env={"CRUX_INTERNAL_LINK_MAP": str(map_file)})
+                                timeout=240, env={"AGNI_INTERNAL_LINK_MAP": str(map_file)})
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(map_file.is_file(), f"missing linker map {map_file}")
                 text = map_file.read_text(encoding="utf-8", errors="replace")
@@ -66258,7 +66362,7 @@ fn main(): i32 {
         pos_map = RUN / "sql_a6_cmp_pos.map"
         pos_map.unlink(missing_ok=True)
         r = self.invoke("build", pos_src, "--release", "-o", pos_exe, "--format", "json",
-                        timeout=240, env={"CRUX_INTERNAL_LINK_MAP": str(pos_map)})
+                        timeout=240, env={"AGNI_INTERNAL_LINK_MAP": str(pos_map)})
         self.assertEqual(r.returncode, 0, self.envelope(r))
         pos_text = pos_map.read_text(encoding="utf-8", errors="replace")
         for sym in forbidden:
@@ -66440,7 +66544,7 @@ fn main(): i32 {
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
                 r = self.invoke("build", src, "--release", "-o", exe, "--format", "json",
-                                timeout=240, env={"CRUX_INTERNAL_LINK_MAP": str(map_file)})
+                                timeout=240, env={"AGNI_INTERNAL_LINK_MAP": str(map_file)})
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(map_file.is_file(), f"missing linker map {map_file}")
                 text = map_file.read_text(encoding="utf-8", errors="replace")
@@ -66531,7 +66635,7 @@ fn main(): i32 {
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
                 r = self.invoke("build", src, "--release", "-o", exe, "--format", "json",
-                                timeout=240, env={"CRUX_INTERNAL_LINK_MAP": str(map_file)})
+                                timeout=240, env={"AGNI_INTERNAL_LINK_MAP": str(map_file)})
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(map_file.is_file(), f"missing linker map {map_file}")
                 text = map_file.read_text(encoding="utf-8", errors="replace")
@@ -70423,7 +70527,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                 src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_async_{label}{EXE}")
                 link_map = src.with_name(f"a6_async_{label}.map")
-                env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
+                env = {"AGNI_INTERNAL_LINK_MAP": str(link_map)}
                 r = self.invoke("build", src, "--release", "-o", out_exe, "--format", "json", env=env, timeout=180)
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(link_map.exists(), (label, link_map))
@@ -70573,7 +70677,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                 src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_async_{label}{EXE}")
                 link_map = src.with_name(f"a6_async_{label}.map")
-                env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
+                env = {"AGNI_INTERNAL_LINK_MAP": str(link_map)}
                 r = self.invoke("build", src, "--release", "-o", out_exe, "--format", "json", env=env, timeout=180)
                 self.assertEqual(r.returncode, 0, (label, self.envelope(r)))
                 self.assertTrue(link_map.exists(), (label, link_map))
@@ -71911,10 +72015,9 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "enum Neg: i8{lo=-128,hi=127,}\n"
             "fn main():i32{return 0;}\n"
         )
-        crux_exe = COMPILER.parent / ("crux.exe" if os.name == "nt" else "crux")
         fmt_file = RUN / "fmt_backed.agni"
         fmt1 = subprocess.run(
-            [str(crux_exe), "fmt", "--stdin", "--stdin-filepath", str(fmt_file)],
+            [str(COMPILER), "fmt", "--stdin", "--stdin-filepath", str(fmt_file)],
             input=fmt_src,
             capture_output=True,
             text=True,
@@ -71927,7 +72030,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         self.assertIn("= 0x0104", fmt1.stdout)
         self.assertIn("= -128", fmt1.stdout)
         fmt2 = subprocess.run(
-            [str(crux_exe), "fmt", "--stdin", "--stdin-filepath", str(fmt_file)],
+            [str(COMPILER), "fmt", "--stdin", "--stdin-filepath", str(fmt_file)],
             input=fmt1.stdout,
             capture_output=True,
             text=True,
@@ -73350,9 +73453,9 @@ fn main(): i32 {
         """A cancellation or foreign timer drop between the two initial polls must end a mixed wait."""
         sys.path.insert(0, str(ROOT / "scripts"))
         import benchmark_compile
-        clang = benchmark_compile.cache_values(COMPILER.parent).get("CRUX_CLANG")
+        clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
-            self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
+            self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
         shim = RUN / "mixed_wake.obj"
         source = ROOT / "tests/std_os/context/mixed_wake.c"
         subprocess.run([clang, "-c", str(source), "-o", str(shim)], check=True)
@@ -73558,7 +73661,7 @@ fn main(): i32 {
                     cache = source.parent / (mode + "_cache")
                     r = self.invoke("build", source, "-o", exe, "--format", "json", *flags,
                                     "--cache-root", cache, timeout=120,
-                                    env={"CRUX_INTERNAL_O2_CGUS": "whole" if mode == "whole" else "module"})
+                                    env={"AGNI_INTERNAL_O2_CGUS": "whole" if mode == "whole" else "module"})
                     self.assertEqual(r.returncode, 0, self.envelope(r))
                     run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
                     self.assertEqual(run.returncode, 0, run.stderr)
@@ -73779,7 +73882,7 @@ fn main(): i32 {
 
     def test_embed_dir_basic(self):
         """@build::embed_dir: nested, binary NUL, sorted order,
-        fn return, module const, empty dir, and fmt-cx."""
+        fn return, module const, empty dir, and both formatter engines."""
         EXE = ".exe" if os.name == "nt" else ""
         src_cx = (
             "module main;\n\n"
@@ -73838,7 +73941,6 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fmt_bin = COMPILER.parent / ("fmt-cx" + EXE)
         source = self.fixture(src_cx)
         pkg = source.parent
         (pkg / "empty").mkdir(exist_ok=True)
@@ -73854,14 +73956,20 @@ fn main(): i32 {
         self.assertEqual(r.returncode, 0, self.envelope(r))
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
-        if fmt_bin.exists():
-            fmt_apply = subprocess.run([str(fmt_bin), str(source)],
+        original = source.read_bytes()
+        rendered = []
+        for engine in ("agni", "cxx"):
+            source.write_bytes(original)
+            env = dict(os.environ, AGNI_FMT_ENGINE=engine)
+            fmt_apply = subprocess.run([str(COMPILER), "fmt", str(source)], env=env,
                                        capture_output=True, text=True, timeout=20)
             self.assertEqual(fmt_apply.returncode, 0, fmt_apply.stdout + fmt_apply.stderr)
             self.assertIn('@build::embed_dir("dist")', source.read_text(encoding="utf-8"))
-            fmt = subprocess.run([str(fmt_bin), "--check", str(source)],
+            rendered.append(source.read_bytes())
+            fmt = subprocess.run([str(COMPILER), "fmt", "--check", str(source)], env=env,
                                  capture_output=True, text=True, timeout=20)
             self.assertEqual(fmt.returncode, 0, fmt.stdout + fmt.stderr)
+        self.assertEqual(rendered[0], rendered[1])
 
     def test_embed_dir_security_and_limits(self):
         """@build::embed_dir rejects escapes/bad paths (E0890), missing/non-dir (E0891),
@@ -73950,9 +74058,9 @@ fn main(): i32 {
         (lim_src.parent / "dist/b.bin").write_bytes(b"5678")
         (lim_src.parent / "dist/c.bin").write_bytes(b"90")
         for env_key, env_val in [
-            ("CRUX_INTERNAL_EMBED_LIMIT", "3"),
-            ("CRUX_INTERNAL_EMBED_DIR_LIMIT", "8"),
-            ("CRUX_INTERNAL_EMBED_DIR_MAX_FILES", "2"),
+            ("AGNI_INTERNAL_EMBED_LIMIT", "3"),
+            ("AGNI_INTERNAL_EMBED_DIR_LIMIT", "8"),
+            ("AGNI_INTERNAL_EMBED_DIR_MAX_FILES", "2"),
         ]:
             with self.subTest(limit=env_key):
                 r = self.invoke("check", lim_src, "--format", "json", env={env_key: env_val})
@@ -75253,7 +75361,7 @@ fn main(): i32 {
         self.assertNotIn("aws_lc", ir_text)
 
     def test_std_encoding_g24_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::encoding::{base32, pem, escape} emit zero E0704/errors."""
+        """Downstream doc-check and `agni doc` on std::encoding::{base32, pem, escape} emit zero E0704/errors."""
         src = self.fixture(
             "module encoding_doc_user;\n"
             "import std::encoding::base32;\n"
@@ -75837,7 +75945,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_csv_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::csv emit zero errors."""
+        """Downstream doc-check and `agni doc` on std::csv emit zero errors."""
         src = self.fixture(
             "module csv_doc_user;\n"
             "import std::csv;\n"
@@ -76442,7 +76550,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_toml_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::toml emit zero errors."""
+        """Downstream doc-check and `agni doc` on std::toml emit zero errors."""
         src = self.fixture(
             "module toml_doc_user;\n"
             "import std::toml;\n"
@@ -77041,7 +77149,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_xml_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::xml emit zero errors."""
+        """Downstream doc-check and `agni doc` on std::xml emit zero errors."""
         src = self.fixture(
             "module xml_doc_user;\n"
             "import std::xml;\n"
@@ -77515,7 +77623,7 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_uuid_decimal_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::uuid and std::math::decimal emit zero errors on our modules."""
+        """Downstream doc-check and `agni doc` on std::uuid and std::math::decimal emit zero errors on our modules."""
         dec_src = self.fixture(
             "module decimal_doc_user;\n"
             "import std::math::decimal::Decimal;\n"
@@ -79195,7 +79303,7 @@ fn main(): i32 {
         results = {}
         for label, env in (
             ("on", dict(os.environ)),
-            ("off", {**os.environ, "CRUX_INTERNAL_REACHABILITY": "off"}),
+            ("off", {**os.environ, "AGNI_INTERNAL_REACHABILITY": "off"}),
         ):
             cache_dir = source.parent / f"cache_{label}"
             exe = source.parent / f"app_{label}{exe_ext}"
@@ -79447,7 +79555,7 @@ fn main(): i32 {
             res = self.invoke(
                 "build", source, "--cache-root", cache_dir, "-o", exe,
                 "--timings", timings, "--format", "json",
-                env={"CRUX_INTERNAL_PARTITION_MEMO": "off"},
+                env={"AGNI_INTERNAL_PARTITION_MEMO": "off"},
             )
             self.assertEqual(res.returncode, 0, (val, self.envelope(res), res.stderr))
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
@@ -79805,7 +79913,7 @@ fn main(): i32 {
         # Force relinks to populate and then read the object entries, and verify bypass.
         for bypass, hits, streamed in (("0", 0, object_bytes), ("0", len(objects), 0), ("1", 0, object_bytes)):
             exe.unlink()
-            counters = build({"CRUX_INTERNAL_NO_STAT_CACHE": bypass})["counters"]
+            counters = build({"AGNI_INTERNAL_NO_STAT_CACHE": bypass})["counters"]
             self.assertEqual(counters["object_bytes_reused"], object_bytes)
             self.assertEqual(counters["object_digest_hits"], hits)
             self.assertEqual(counters["object_bytes_streamed"], streamed)
@@ -79838,10 +79946,10 @@ fn main(): i32 {
         t6 = build()
         self.assertTrue(t6["cache_hit"])
 
-        # CRUX_INTERNAL_NO_STAT_CACHE=1 completely bypasses stat-index.v1.
+        # AGNI_INTERNAL_NO_STAT_CACHE=1 completely bypasses stat-index.v1.
         stat_file.unlink()
         backdate_clean([source, lib_path, exe])
-        t7 = build({"CRUX_INTERNAL_NO_STAT_CACHE": "1"})
+        t7 = build({"AGNI_INTERNAL_NO_STAT_CACHE": "1"})
         self.assertTrue(t7["cache_hit"])
         self.assertFalse(stat_file.exists())
 
@@ -80114,7 +80222,7 @@ fn main(): i32 {
         self.assertGreater(c_after["cgus_reused"], 0, c_after)
 
     def test_phase3a_stdlib_cache_reuse_and_verify_fast_caches(self):
-        """Phase 3A audit: a second project reuses the global stdlib cache, and CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1 validates fast caches against clean builds."""
+        """Phase 3A audit: a second project reuses the global stdlib cache, and AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1 validates fast caches against clean builds."""
         exe_ext = ".exe" if os.name == "nt" else ""
         std_cache_dir = Path(tempfile.mkdtemp(prefix="crux-std-fe-test-"))
         self.addCleanup(shutil.rmtree, std_cache_dir, True)
@@ -80161,12 +80269,12 @@ fn main(): i32 {
         self.assertEqual(c_cx2["std_snapshot_hit"], 1, c_cx2)
         self.assertGreater(c_cx2["cgus_reused"], 0, c_cx2)
 
-        # 3. CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1 keeps StdlibCache + StatIndex active during
+        # 3. AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1 keeps StdlibCache + StatIndex active during
         #    --verify-incremental and verifies byte-for-byte parity with a pure clean build.
         src_vf = make_app("verify_fast", 4)
         exe_vf = src_vf.parent / f"vf{exe_ext}"
         tim_vf = src_vf.parent / "tvf.json"
-        env_vf = {**env_on, "CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"}
+        env_vf = {**env_on, "AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"}
         res_vf = self.invoke("build", src_vf, "-o", exe_vf,
                              "--cache-root", src_vf.parent / "c", "--timings", tim_vf,
                              "--verify-incremental", env=env_vf)
@@ -80180,13 +80288,22 @@ fn main(): i32 {
     def test_changed_build_uses_fresh_cache_context(self):
         source = self.incremental_fixture()
         work = source.parent
-        compiler = work / ("cruxc" + COMPILER.suffix)
+        compiler = work / ("agni" + COMPILER.suffix)
         next_compiler = work / ("next" + COMPILER.suffix)
         shutil.copy2(COMPILER, compiler)
         env = compiler_pair.daemon_environment(f"cache-{os.getpid()}-{time.monotonic_ns()}")
-        status = subprocess.run([str(compiler), "--daemon-status", "--format", "json"],
-                                env=env, capture_output=True, timeout=15 * SCALE)
-        compiler_pair.alternate_compiler(compiler, next_compiler, json.loads(status.stdout)["build_id"])
+
+        def build_id():
+            status = subprocess.run([str(compiler), "--daemon-status", "--format", "json"],
+                                    env=env, capture_output=True, timeout=15 * SCALE)
+            self.assertEqual(status.returncode, 1, status.stderr)
+            info = json.loads(status.stdout)
+            self.assertEqual(info["status"], "stopped", info)
+            return info["build_id"]
+
+        original = build_id()
+        expected = compiler_pair.alternate_compiler(compiler, next_compiler, original)
+        self.assertNotEqual(expected, original)
 
         def build(cache="reused", *extra):
             timings = work / "timings.json"
@@ -80202,6 +80319,7 @@ fn main(): i32 {
         cold, _ = build()
         self.assertTrue(build()[0]["cache_hit"])
         next_compiler.replace(compiler)
+        self.assertEqual(build_id(), expected)
         changed, diagnostics = build()
         self.assertFalse(changed["cache_hit"])
         self.assertGreater(changed["counters"]["cgus_built"], 0)
@@ -80222,15 +80340,23 @@ fn main(): i32 {
         source = self.fixture("module main; fn main(): i32 { return 26; }")
         work = source.parent
         output = work / ("out.exe" if os.name == "nt" else "out")
-        other = work / ("other" + COMPILER.suffix)
+        other = work / ("agni" + COMPILER.suffix)
 
-        def status():
-            return json.loads(self.invoke("--daemon-status", "--format", "json", env=env).stdout)
+        def status(expected="running"):
+            response = self.invoke("--daemon-status", "--format", "json", env=env)
+            self.assertEqual(response.returncode, 0 if expected == "running" else 1, response.stderr)
+            info = json.loads(response.stdout)
+            self.assertEqual(info["status"], expected, info)
+            return info
 
-        original = status()
+        original = status("stopped")
         expected = compiler_pair.alternate_compiler(COMPILER, other, original["build_id"])
-        second = json.loads(subprocess.run([str(other), "--daemon-status", "--format", "json"],
-                                           env=env, capture_output=True, timeout=15 * SCALE).stdout)
+        self.assertNotEqual(expected, original["build_id"])
+        response = subprocess.run([str(other), "--daemon-status", "--format", "json"],
+                                  env=env, capture_output=True, timeout=15 * SCALE)
+        self.assertEqual(response.returncode, 1, response.stderr)
+        second = json.loads(response.stdout)
+        self.assertEqual(second["status"], "stopped", second)
         self.assertEqual(second["build_id"], expected)
         self.assertNotEqual(second["endpoint"], original["endpoint"])
         try:
@@ -80238,7 +80364,7 @@ fn main(): i32 {
                 warm = self.invoke("check", source, "--daemon", env=env)
                 self.assertEqual(warm.returncode, 0, warm.stderr)
                 running = status()
-                self.assertEqual(running["status"], "running", running)
+                self.assertEqual(running["build_id"], original["build_id"])
                 self.assertEqual(running["requests_served"], count)
             shared = {**env, "AGNI_DAEMON_SOCKET": running["endpoint"]}
             result = subprocess.run([str(other), "build", str(source), "--daemon", "-o", str(output)],
@@ -80246,7 +80372,7 @@ fn main(): i32 {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(subprocess.run([str(output)], timeout=15 * SCALE).returncode, 26)
             after = status()
-            for key in ("pid", "requests_served", "cache_entries"):
+            for key in ("build_id", "pid", "requests_served", "cache_entries"):
                 self.assertEqual(after[key], running[key], key)
         finally:
             self.invoke("--daemon-stop", env=env)
@@ -80263,9 +80389,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_on.pop("CRUX_DAEMON", None)
         env_off = {**env_on, "AGNI_DAEMON": "off"}
         env_other = {**env_on, "AGNI_DAEMON_ID": daemon_id + "-other"}
 
@@ -80375,9 +80500,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel_path, content):
@@ -80605,9 +80729,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
@@ -80728,9 +80851,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         (work / "dep.agni").write_text("module dep;\npub fn base(): i32 { return 10; }\n", encoding="utf-8")
@@ -80834,9 +80956,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        base_env.pop("CRUX_DAEMON", None)
 
         src = work / "main.agni"
         exe = work / f"app{exe_ext}"
@@ -80900,9 +81021,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
@@ -81138,9 +81258,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text):
@@ -81329,7 +81448,7 @@ fn main(): i32 {
             )
             self.assertEqual(run_step("after_seq_err", expect_warm=True), 15)
 
-            # (f) `cruxc check` also preserves warm cache across root errors.
+            # (f) `agni check` also preserves warm cache across root errors.
             run_step("check_cold", cmd="check", expect_warm=False)
             write_pair(
                 "main.agni",
@@ -81353,7 +81472,7 @@ fn main(): i32 {
         # Verifies `modules_checked == 1` on non-root body edits (mod_49.agni & transitive leaf),
         # error->fix recovery staying warm (type, borrow, syntax), and 100% `--no-daemon` parity
         # across closures, generics, result_shapes, inline_projection edits, replaces_parameters
-        # destructor flips (E0210), interface/signature edits, and `cruxc check`.
+        # destructor flips (E0210), interface/signature edits, and `agni check`.
         exe_ext = ".exe" if os.name == "nt" else ""
         work = Path(tempfile.mkdtemp(prefix="daemon-p7a-", dir=WORK))
         proj_d = work / "proj_d"
@@ -81367,9 +81486,8 @@ fn main(): i32 {
             "AGNI_DAEMON": "1",
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "60",
-            "CRUX_INTERNAL_BORROW_SMALL": "",
+            "AGNI_INTERNAL_BORROW_SMALL": "",
         }
-        env_d.pop("CRUX_DAEMON", None)
         env_c = {**env_d, "AGNI_DAEMON": "off"}
 
         def write_pair(rel, text, backdate=False):
@@ -81604,7 +81722,7 @@ fn main(): i32 {
             )
             self.assertEqual(run_step("mod49_warm_after_sig", expect_mods=1), 37)
 
-            # 12. `cruxc check` non-root body edit (mods=1), zero-dirty re-check (mods=0), and error->fix!
+            # 12. `agni check` non-root body edit (mods=1), zero-dirty re-check (mods=0), and error->fix!
             run_step("check_cold", cmd="check", expect_mods="full")
             run_step("check_noop", cmd="check", expect_mods=0)
             write_pair(
@@ -81775,7 +81893,7 @@ fn main(): i32 {
         exe = src.parent / f"app{exe_ext}"
         line1 = src.parent / "link1.txt"
         res1 = self.invoke("build", src, "-o", exe, "--cache-root", cache_root,
-                           env={"CRUX_INTERNAL_LINK_LINE": str(line1)})
+                           env={"AGNI_INTERNAL_LINK_LINE": str(line1)})
         self.assertEqual(res1.returncode, 0, res1.stdout + res1.stderr)
         self.assertEqual(subprocess.run([str(exe)], timeout=10 * SCALE).returncode, 7)
 
@@ -81798,7 +81916,7 @@ fn main(): i32 {
         src.write_text(make_src(9), encoding="utf-8")
         line2 = src.parent / "link2.txt"
         res2 = self.invoke("build", src, "-o", exe, "--cache-root", cache_root,
-                           env={"CRUX_INTERNAL_LINK_LINE": str(line2)})
+                           env={"AGNI_INTERNAL_LINK_LINE": str(line2)})
         self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
         self.assertEqual(subprocess.run([str(exe)], timeout=10 * SCALE).returncode, 9)
         self.assertIn(str(bundle_file), line2.read_text().splitlines())
@@ -81825,7 +81943,7 @@ fn main(): i32 {
         src.write_text(make_src(15), encoding="utf-8")
         res_v2 = self.invoke("build", src, "-o", exe, "--cache-root", cache_root,
                              "--verify-incremental",
-                             env={"CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
+                             env={"AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
         self.assertEqual(res_v2.returncode, 0, res_v2.stdout + res_v2.stderr)
         self.assertIn("matches a clean build", res_v2.stderr)
         self.assertEqual(subprocess.run([str(exe)], timeout=10 * SCALE).returncode, 15)
@@ -81836,7 +81954,7 @@ fn main(): i32 {
         noinc_line = src.parent / "noinc.link"
         res_noinc = self.invoke("build", src, "-o", noinc_exe, "--no-incremental",
                                 "--cache-root", noinc_cache,
-                                env={"CRUX_INTERNAL_LINK_LINE": str(noinc_line)})
+                                env={"AGNI_INTERNAL_LINK_LINE": str(noinc_line)})
         self.assertEqual(res_noinc.returncode, 0, res_noinc.stdout + res_noinc.stderr)
         self.assertEqual(subprocess.run([str(noinc_exe)], timeout=10 * SCALE).returncode, 15)
         self.assertFalse((noinc_cache / "bundles").exists(), "bundles dir created under --no-incremental")
@@ -81845,15 +81963,15 @@ fn main(): i32 {
         # Even against a warm cache_root, --no-incremental must not link the persistent cached bundle.
         res_noinc2 = self.invoke("build", src, "-o", noinc_exe, "--no-incremental",
                                  "--cache-root", cache_root,
-                                 env={"CRUX_INTERNAL_LINK_LINE": str(noinc_line)})
+                                 env={"AGNI_INTERNAL_LINK_LINE": str(noinc_line)})
         self.assertEqual(res_noinc2.returncode, 0, res_noinc2.stdout + res_noinc2.stderr)
         self.assertNotIn(str(bundle_file), noinc_line.read_text().splitlines())
 
-        # CRUX_INTERNAL_STD_BUNDLE=off links individual stdlib CGUs (no bundle archive) with identical runtime behavior.
+        # AGNI_INTERNAL_STD_BUNDLE=off links individual stdlib CGUs (no bundle archive) with identical runtime behavior.
         off_exe = src.parent / f"bundle_off{exe_ext}"
         off_line = src.parent / "bundle_off.link"
         res_off = self.invoke("build", src, "-o", off_exe, "--cache-root", cache_root,
-                              env={"CRUX_INTERNAL_STD_BUNDLE": "off", "CRUX_INTERNAL_LINK_LINE": str(off_line)})
+                              env={"AGNI_INTERNAL_STD_BUNDLE": "off", "AGNI_INTERNAL_LINK_LINE": str(off_line)})
         self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
         off_args = off_line.read_text().splitlines()
         self.assertFalse(any("bundles" in a or "std-bundle" in a for a in off_args), off_args)
@@ -81894,7 +82012,7 @@ fn main(): i32 {
         self.assertIn("crux-trace build-id=", run_h.stderr)
 
     def test_phase4b_stdlib_cache_vendor_env_isolation(self):
-        """Phase 3/4B follow-up: CRUX_INTERNAL_VENDOR_LINKS and CRUX_INTERNAL_VENDOR_ROOT isolate global stdlib summary contexts."""
+        """Phase 3/4B follow-up: AGNI_INTERNAL_VENDOR_LINKS and AGNI_INTERNAL_VENDOR_ROOT isolate global stdlib summary contexts."""
         exe_ext = ".exe" if os.name == "nt" else ""
         std_cache_dir = Path(tempfile.mkdtemp(prefix="crux-std-vendor-iso-"))
         self.addCleanup(shutil.rmtree, std_cache_dir, True)
@@ -81936,8 +82054,8 @@ fn main(): i32 {
         self.assertGreater(c_hit["units_summarized"], 0, c_hit)
 
         for label, extra_env in (
-            ("vendor-links", {"CRUX_INTERNAL_VENDOR_LINKS": "absent_mod=fake_lib"}),
-            ("vendor-root", {"CRUX_INTERNAL_VENDOR_ROOT": str(std_cache_dir / "fake-vendor-root")}),
+            ("vendor-links", {"AGNI_INTERNAL_VENDOR_LINKS": "absent_mod=fake_lib"}),
+            ("vendor-root", {"AGNI_INTERNAL_VENDOR_ROOT": str(std_cache_dir / "fake-vendor-root")}),
         ):
             with self.subTest(override=label):
                 src_iso = make_app(label.replace("-", "_"))
@@ -82635,15 +82753,13 @@ fn main(): i32 {
             self.assertTrue(exe_dbg.with_suffix(".pdb").is_file(), "PDB emitted for fast_x64 --debug=lines")
         raw_panic = subprocess.run([str(exe_dbg)], capture_output=True, text=True, timeout=30 * SCALE)
         self.assertNotEqual(raw_panic.returncode, 0)
-        crux_bin = COMPILER.with_name(f"crux{exe_ext}")
-        if crux_bin.is_file():
-            sym = subprocess.run([str(crux_bin), "symbolize", str(exe_dbg)],
-                                 input=raw_panic.stderr, capture_output=True, text=True,
-                                 timeout=30 * SCALE)
-            self.assertEqual(sym.returncode, 0, sym.stderr)
-            self.assertRegex(sym.stdout, r"  #0 (main::)?leaf at .*main\.agni:4:")
-            self.assertRegex(sym.stdout, r"  #1 (main::)?mid at .*main\.agni:7:")
-            self.assertRegex(sym.stdout, r"  #2 (main::)?main at .*main\.agni:10:")
+        sym = subprocess.run([str(COMPILER), "symbolize", str(exe_dbg)],
+                             input=raw_panic.stderr, capture_output=True, text=True,
+                             timeout=30 * SCALE)
+        self.assertEqual(sym.returncode, 0, sym.stderr)
+        self.assertRegex(sym.stdout, r"  #0 (main::)?leaf at .*main\.agni:4:")
+        self.assertRegex(sym.stdout, r"  #1 (main::)?mid at .*main\.agni:7:")
+        self.assertRegex(sym.stdout, r"  #2 (main::)?main at .*main\.agni:10:")
 
         # 4. Zero-LLVM cold empty-std-cache stdlib build (`AGNI_STD_CACHE=off`, `llvm_cgus == 0`,
         #    `llvm_loaded == False`).
@@ -82920,7 +83036,7 @@ fn main(): i32 {
         for name in std_inst_b:
             self.assertTrue(cgus_b_edit[name]["reused"], f"edit invalidated {name}: {rb_edit.stderr}")
 
-        # Verify `--verify-incremental` (plain AND with `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1`)
+        # Verify `--verify-incremental` (plain AND with `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1`)
         # at BOTH `-O2` (`--release`) and `O0`!
         for opt_label, opt_flags in (("o2", ["--release"]), ("o0", [])):
             vcache = root / f"vcache_{opt_label}"
@@ -82936,7 +83052,7 @@ fn main(): i32 {
             write_proj_b(12)
             rv3 = self.invoke("build", src_b, "-o", vexe, "--cache-root", vcache,
                               "--verify-incremental", *opt_flags,
-                              env={**env_std, "CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
+                              env={**env_std, "AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
             self.assertEqual(rv3.returncode, 0, f"{opt_label} fast-cache verify failed:\n{rv3.stdout}\n{rv3.stderr}")
             self.assertEqual(subprocess.run([str(vexe)], timeout=30 * SCALE).returncode, 0)
 
@@ -83022,7 +83138,7 @@ fn main(): i32 {
     def test_std_snapshot_generic_result_requirements(self):
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="result_snapshot_"))
         env = {"AGNI_STD_CACHE": str(root / "std"), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         head = "module main; import std::iter; fn main() { "
         # Cold and warm projects use the same generic function. A later
         # project supplies a result-bearing iterator to the hydrated body.
@@ -83052,7 +83168,7 @@ fn main(): i32 {
         # identities must never be exported to another project's std cache.
         cache = Path(tempfile.mkdtemp(dir=RUN, prefix="scope_cache_"))
         env = {"AGNI_STD_CACHE": str(cache), "AGNI_STD_SNAPSHOT": "on",
-               "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+               "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         for name in ("first_private_l34_binder", "second_private_l34_binder"):
             source = self.module_fixture({
                 "main.agni": f"module main; import {name}; fn main() {{}}\n",
@@ -83076,7 +83192,7 @@ fn main(): i32 {
         exactly like `AGNI_STD_SNAPSHOT=off`."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_closure_env_"))
         env_on = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
-                  "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+                  "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
             "module main; import std::thread;\n"
             "import std::collection::ArrayList;\n"
@@ -83106,7 +83222,7 @@ fn main(): i32 {
         operation type."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_async_op_"))
         env_on = {"AGNI_STD_CACHE": str(root / "std_cache"), "AGNI_STD_SNAPSHOT": "on",
-                  "AGNI_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+                  "AGNI_DAEMON": "0", "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
             "module main; import std::io; import std::task; import std::net::async_tcp;\n"
             "import std::net::async_tcp::AsyncRead; import std::net::async_tcp::AsyncWrite;\n"
@@ -83180,8 +83296,8 @@ fn main(): i32 {
             for prog_name, program, want_rc in (("print", printing, 55), ("echo", echo, 0)):
                 # A fresh std cache per program: its cold build is the one that publishes.
                 env_on = {"AGNI_STD_CACHE": str(root / f"std_cache_{tag}_{prog_name}"),
-                          "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0", "CRUX_DAEMON": "0",
-                          "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+                          "AGNI_STD_SNAPSHOT": "on", "AGNI_DAEMON": "0",
+                          "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
                 runs = {}
                 for name, env, hit in (("cold", env_on, 0), ("warm", env_on, 1),
                                        ("off", {**env_on, "AGNI_STD_SNAPSHOT": "off"}, 0)):
@@ -83235,7 +83351,7 @@ fn main(): i32 {
         1. Brand-new project with warm AGNI_STD_CACHE hits `std.cxmod` (`std_snapshot_hit == 1`,
            `--explain-cache`, `modules_checked == 1`, dramatically lower `borrow_work`), produces
            identical output to `AGNI_STD_SNAPSHOT=off`, and union-merges extra std modules cleanly.
-        2. `--verify-incremental` with `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1` passes at both
+        2. `--verify-incremental` with `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` passes at both
            O0 and -O2 (user generics instantiating stdlib types, trait conformances, closures),
            and error diagnostics (type + borrow errors) match `AGNI_STD_SNAPSHOT=off` identically.
         3. Corruption mitigations (tampered bytes, truncated file, oversized >64 MiB file) fall
@@ -83248,14 +83364,13 @@ fn main(): i32 {
             "AGNI_STD_CACHE": str(std_cache),
             "AGNI_STD_SNAPSHOT": "on",
             "AGNI_DAEMON": "0",
-            "CRUX_DAEMON": "0",
-            "CRUX_INTERNAL_RECHECK_INSTANCES": "0",
+            "AGNI_INTERNAL_RECHECK_INSTANCES": "0",
         }
         # invoke() adds this input to the snapshot key. Keep the same
         # vendor root for the raw subprocesses that change working directory.
         vendor = _find_vendor_stage()
-        if vendor is not None and "CRUX_INTERNAL_VENDOR_ROOT" not in os.environ:
-            env_on["CRUX_INTERNAL_VENDOR_ROOT"] = str(vendor)
+        if vendor is not None and "AGNI_INTERNAL_VENDOR_ROOT" not in os.environ:
+            env_on["AGNI_INTERNAL_VENDOR_ROOT"] = str(vendor)
         env_off = {**env_on, "AGNI_STD_SNAPSHOT": "off"}
 
         # 1. Warm AGNI_STD_CACHE via Project A (direct non-daemon build).
@@ -83409,7 +83524,7 @@ fn main(): i32 {
         self.assertEqual(data_d["counters"]["std_snapshot_hit"], 1, data_d["counters"])
         self.assertEqual(data_d["counters"]["modules_checked"], 1, data_d["counters"])
 
-        # 2. `--verify-incremental` with `CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES=1` at BOTH O0 and -O2.
+        # 2. `--verify-incremental` with `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` at BOTH O0 and -O2.
         for opt_label, opt_flags in (("o0", []), ("o2", ["--release"])):
             vcache = root / f"vcache_{opt_label}"
             vexe = root / f"vexe_{opt_label}{exe_ext}"
@@ -83422,7 +83537,7 @@ fn main(): i32 {
             write_proj_b(11)
             rv = self.invoke("build", src_b, "-o", vexe, "--cache-root", vcache,
                              "--verify-incremental", "--timings", vtim, *opt_flags,
-                             env={**env_on, "CRUX_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
+                             env={**env_on, "AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES": "1"})
             self.assertEqual(rv.returncode, 0, f"{opt_label} verify-incremental failed:\n{rv.stdout}\n{rv.stderr}")
             vdata = json.loads(vtim.read_text(encoding="utf-8"))
             self.assertEqual(vdata["counters"]["std_snapshot_hit"], 1,
@@ -83690,7 +83805,6 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
         dm_exe = d_dir / f"dm{exe_ext}"
         dm_cache = d_dir / "cache"
         try:
@@ -83834,7 +83948,7 @@ fn main(): i32 {
 
         r1 = self.invoke("build", src, "-o", exe_shared, "--cache-root", cache_root,
                          "--dev-shared-deps", "--timings", tim1,
-                         env={"CRUX_INTERNAL_LINK_LINE": str(line1)})
+                         env={"AGNI_INTERNAL_LINK_LINE": str(line1)})
         self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
         run1 = subprocess.run([str(exe_shared)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(run1.returncode, run_st.returncode)
@@ -83856,7 +83970,7 @@ fn main(): i32 {
             src.write_text(make_std_src(9), encoding="utf-8")
             line2 = src.parent / "link2.txt"
             r2 = self.invoke("build", src, "-o", exe_shared, "--cache-root", cache_root,
-                             "--dev-shared-deps", env={"CRUX_INTERNAL_LINK_LINE": str(line2)})
+                             "--dev-shared-deps", env={"AGNI_INTERNAL_LINK_LINE": str(line2)})
             self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
             run2 = subprocess.run([str(exe_shared)], capture_output=True, text=True, timeout=10 * SCALE)
             self.assertEqual(run2.returncode, 9)
@@ -83922,7 +84036,7 @@ fn main(): i32 {
         line_rel = src.parent / "link_rel.txt"
         r_rel = self.invoke("build", src, "-o", exe_rel, "--cache-root", cache_root,
                             "--release", "--dev-shared-deps",
-                            env={"CRUX_INTERNAL_LINK_LINE": str(line_rel)})
+                            env={"AGNI_INTERNAL_LINK_LINE": str(line_rel)})
         self.assertEqual(r_rel.returncode, 0, r_rel.stdout + r_rel.stderr)
         self.assertNotIn("dev-deps-", line_rel.read_text())
 
@@ -83930,7 +84044,7 @@ fn main(): i32 {
         line_no = src.parent / "link_no.txt"
         r_no = self.invoke("build", src, "-o", exe_no, "--cache-root", cache_root,
                            "--no-dev-shared-deps",
-                           env={"AGNI_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(line_no)})
+                           env={"AGNI_DEV_SHARED_DEPS": "1", "AGNI_INTERNAL_LINK_LINE": str(line_no)})
         self.assertEqual(r_no.returncode, 0, r_no.stdout + r_no.stderr)
         self.assertNotIn("dev-deps-", line_no.read_text())
 
@@ -83940,7 +84054,7 @@ fn main(): i32 {
         self.assertIn("matches a clean build", r_ver.stderr)
 
         # 2. Vendored-C app (sqlite + blake3 + sha2/aws-lc + zstd + lz4) via AGNI_DEV_SHARED_DEPS=1.
-        vendor_root = os.environ.get("CRUX_INTERNAL_VENDOR_ROOT")
+        vendor_root = os.environ.get("AGNI_INTERNAL_VENDOR_ROOT")
         if vendor_root and Path(vendor_root).is_dir():
             def make_vendor_src(v):
                 return (
@@ -83988,7 +84102,7 @@ fn main(): i32 {
             self.assertEqual(run_vst.returncode, 13, run_vst.stdout + run_vst.stderr)
 
             rv1 = self.invoke("build", vsrc, "-o", vexe_sh, "--cache-root", vcache,
-                              env={"AGNI_DEV_SHARED_DEPS": "1", "CRUX_INTERNAL_LINK_LINE": str(vline1)})
+                              env={"AGNI_DEV_SHARED_DEPS": "1", "AGNI_INTERNAL_LINK_LINE": str(vline1)})
             self.assertEqual(rv1.returncode, 0, rv1.stdout + rv1.stderr)
             run_v1 = subprocess.run([str(vexe_sh)], capture_output=True, text=True, timeout=15 * SCALE)
             self.assertEqual(run_v1.returncode, run_vst.returncode)
@@ -84067,9 +84181,9 @@ fn main(): i32 {
             rd = self.invoke(
                 "build", dsrc, "-o", dexe, "--cache-root", dcache, "--dev-shared-deps",
                 env={
-                    "CRUX_INTERNAL_VENDOR_ROOT": str(vdir),
-                    "CRUX_INTERNAL_VENDOR_LINKS": "p8b_data=datav",
-                    "CRUX_INTERNAL_LINK_LINE": str(dline),
+                    "AGNI_INTERNAL_VENDOR_ROOT": str(vdir),
+                    "AGNI_INTERNAL_VENDOR_LINKS": "p8b_data=datav",
+                    "AGNI_INTERNAL_LINK_LINE": str(dline),
                 },
             )
             self.assertEqual(rd.returncode, 0, rd.stdout + rd.stderr)
@@ -84135,14 +84249,12 @@ fn main(): i32 {
         self.assertEqual(run_t.returncode, 3, run_t.stdout + run_t.stderr)
         self.assertIn("crux-trace build-id=", run_t.stderr)
         self.assertIn("crux-frame 0 ", run_t.stderr)
-        crux_tool = COMPILER.parent / f"crux{exe_ext}"
-        if crux_tool.is_file():
-            sym = subprocess.run(
-                [str(crux_tool), "symbolize", str(trace_exe)],
-                input=run_t.stderr, capture_output=True, text=True, timeout=15 * SCALE,
-            )
-            self.assertEqual(sym.returncode, 0, sym.stdout + sym.stderr)
-            self.assertIn("main.agni:5", sym.stdout, sym.stdout + sym.stderr)
+        sym = subprocess.run(
+            [str(COMPILER), "symbolize", str(trace_exe)],
+            input=run_t.stderr, capture_output=True, text=True, timeout=15 * SCALE,
+        )
+        self.assertEqual(sym.returncode, 0, sym.stdout + sym.stderr)
+        self.assertIn("main.agni:5", sym.stdout, sym.stdout + sym.stderr)
 
         # 6 (M2). Function-pointer equality & dyn/vtable interface dispatch across EXE/DLL boundary.
         fp_src = self.module_fixture({
@@ -84261,7 +84373,6 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
         try:
             # 1. Cold build: 1 + 10 + 3 + 2 + 26 = 42
             write_proj(10, 26)
@@ -84327,7 +84438,6 @@ fn main(): i32 {
             "AGNI_STD_CACHE": str(std_cache),
             "AGNI_STD_SNAPSHOT": "on",
             "AGNI_DAEMON": "0",
-            "CRUX_DAEMON": "0",
         }
 
         # Warm std.cxmod with a tiny project first so daemon cold build hydrates from std.cxmod.
@@ -84397,7 +84507,6 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
         exe = root / f"shared{exe_ext}"
         dm_cache = root / "dm_cache"
         tim1 = root / "tim1.json"
@@ -84484,7 +84593,6 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
         try:
             r_dm = subprocess.run(
                 [str(COMPILER), "check", str(bad_cx), "--format", "json"],
@@ -84524,7 +84632,6 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
         try:
             for i in range(19):
                 lib_cx.write_text(
@@ -84552,7 +84659,7 @@ fn main(): i32 {
             )
 
     def test_daemon_parsed_ast_cache_preserves_unencoded_fields(self):
-        """V-019: AGNI_DAEMON=1 `cruxc check` -> `cruxc build --test/--bench` must not silently
+        """V-019: AGNI_DAEMON=1 `agni check` -> `agni build --test/--bench` must not silently
         drop unencoded AST fields (`user_annotations`, `Function::has_default_body`, `Function::bench`)."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="v019_ast_cache_"))
         exe_ext = ".exe" if os.name == "nt" else ""
@@ -84563,9 +84670,8 @@ fn main(): i32 {
             "AGNI_DAEMON_ID": daemon_id,
             "AGNI_DAEMON_IDLE_SECS": "30",
         }
-        env_dm.pop("CRUX_DAEMON", None)
 
-        def run_cruxc(*args):
+        def run_agni(*args):
             return subprocess.run(
                 [str(COMPILER), *map(str, args)],
                 capture_output=True, text=True, timeout=120 * SCALE, env=env_dm,
@@ -84606,10 +84712,10 @@ fn main(): i32 {
                 "}\n",
                 encoding="utf-8",
             )
-            r_chk = run_cruxc("check", str(single_cx), "--format", "json")
+            r_chk = run_agni("check", str(single_cx), "--format", "json")
             self.assertEqual(r_chk.returncode, 0, r_chk.stdout + r_chk.stderr)
             single_exe = single_dir / f"single_test{exe_ext}"
-            r_bld = run_cruxc("build", str(single_cx), "--test", "-o", str(single_exe),
+            r_bld = run_agni("build", str(single_cx), "--test", "-o", str(single_exe),
                               "--cache-root", str(single_dir / "cache"), "--format", "json")
             self.assertEqual(r_bld.returncode, 0, r_bld.stdout + r_bld.stderr)
             r_run = subprocess.run([str(single_exe), "--crux-test-run", "0"],
@@ -84662,17 +84768,17 @@ fn main(): i32 {
                 "}\n",
                 encoding="utf-8",
             )
-            r_schk = run_cruxc("check", str(split_main), "--format", "json")
+            r_schk = run_agni("check", str(split_main), "--format", "json")
             self.assertEqual(r_schk.returncode, 0, r_schk.stdout + r_schk.stderr)
             split_exe = split_dir / f"split_test{exe_ext}"
-            r_sbld = run_cruxc("build", str(split_main), "--test", "-o", str(split_exe),
+            r_sbld = run_agni("build", str(split_main), "--test", "-o", str(split_exe),
                                "--cache-root", str(split_dir / "cache"), "--format", "json")
             self.assertEqual(r_sbld.returncode, 0, r_sbld.stdout + r_sbld.stderr)
             r_srun = subprocess.run([str(split_exe), "--crux-test-run", "0"],
                                     capture_output=True, text=True, timeout=30 * SCALE)
             self.assertEqual(r_srun.returncode, 0, r_srun.stdout + r_srun.stderr)
 
-            # (b) `bench "..."` in a module without user annotations across `cruxc check` -> `cruxc build --bench`.
+            # (b) `bench "..."` in a module without user annotations across `agni check` -> `agni build --bench`.
             bench_dir = root / "bench"
             bench_dir.mkdir()
             bench_cx = bench_dir / "main.agni"
@@ -84683,10 +84789,10 @@ fn main(): i32 {
                 "fn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_bchk = run_cruxc("check", str(bench_cx), "--format", "json")
+            r_bchk = run_agni("check", str(bench_cx), "--format", "json")
             self.assertEqual(r_bchk.returncode, 0, r_bchk.stdout + r_bchk.stderr)
             bench_exe = bench_dir / f"bench_run{exe_ext}"
-            r_bbld = run_cruxc("build", str(bench_cx), "--bench", "-o", str(bench_exe),
+            r_bbld = run_agni("build", str(bench_cx), "--bench", "-o", str(bench_exe),
                                "--cache-root", str(bench_dir / "cache"), "--format", "json")
             self.assertEqual(r_bbld.returncode, 0, r_bbld.stdout + r_bbld.stderr)
             r_blist = subprocess.run([str(bench_exe), "--crux-bench-list"],
@@ -85449,7 +85555,7 @@ fn main(): i32 {
                     self.assertEqual(len(zf.read("assets/comp.bin")), 4096)
 
     def test_std_archive_pay_for_what_you_use_and_doc_check(self):
-        """std::archive::tar avoids zlib-ng linkage; downstream --doc-check and cruxc doc succeed."""
+        """std::archive::tar avoids zlib-ng linkage; downstream --doc-check and agni doc succeed."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1. Plain std::archive::tar must NOT link zlib-ng, zstd, lz4, or aws-lc.
         tar_only = self.fixture(
@@ -86310,7 +86416,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode)
 
     def test_std_term_pay_for_what_you_use_and_doc_check(self):
-        """Pure style/ansi avoids OS terminal/env FFI in LLVM IR; cross-target obj emit, --doc-check, cruxc doc, and design example pass."""
+        """Pure style/ansi avoids OS terminal/env FFI in LLVM IR; cross-target obj emit, --doc-check, agni doc, and design example pass."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1. Pay-for-what-you-use: importing std::term::style + std::term::ansi pulls zero TTY/env FFI symbols.
         pure_style = self.fixture(
@@ -86379,7 +86485,7 @@ fn main(): i32 {
                 objects = sorted(out_dir.glob("cgu-*.o"))
                 self.assertTrue(objects and all(o.stat().st_size > 0 for o in objects), objects)
 
-        # 3. Downstream --doc-check, --lint, and cruxc doc across std::term modules (host + POSIX targets).
+        # 3. Downstream --doc-check, --lint, and agni doc across std::term modules (host + POSIX targets).
         for check_target in (None, "linux-x64", "macos-arm64"):
             with self.subTest(doc_lint_target=check_target or "host"):
                 args = ["check", full_prog, "--format", "json", "--doc-check", "--lint"]
@@ -87196,7 +87302,7 @@ fn main(): i32 {
         for forbidden in ("EVP_", "SSL_", "bcrypt", "BCrypt", "crux_rt_os_random", "WSAStartup"):
             self.assertNotIn(forbidden, ir_text, f"unexpected crypto/OS symbol in IR: {forbidden}")
 
-        # Downstream --doc-check and cruxc doc verification.
+        # Downstream --doc-check and agni doc verification.
         doc_user = self.fixture(
             "module big_doc_user;\n"
             "import std::math::big;\n"
@@ -88032,7 +88138,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode)
 
     def test_std_diag_pay_for_what_you_use_and_doc_check(self):
-        """Pure metric callers avoid OS RNG/sync/time/trace FFI in LLVM IR; cross-target obj emit, --doc-check, cruxc doc, and std-index pass."""
+        """Pure metric callers avoid OS RNG/sync/time/trace FFI in LLVM IR; cross-target obj emit, --doc-check, agni doc, and std-index pass."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1. Pay-for-what-you-use: std::diag::metric + std::diag::value pulls zero OS RNG / sync / clock / listener symbols.
         pure_metric = self.fixture(
@@ -88102,7 +88208,7 @@ fn main(): i32 {
                 objects = sorted(out_dir.glob("cgu-*.o"))
                 self.assertTrue(objects and all(o.stat().st_size > 0 for o in objects), objects)
 
-        # 3. --doc-check + --lint + cruxc doc on std::diag modules
+        # 3. --doc-check + --lint + agni doc on std::diag modules
         for check_target in (None, "linux-x64", "macos-arm64"):
             with self.subTest(doc_lint_target=check_target or "host"):
                 args = ["check", full_prog, "--format", "json", "--doc-check", "--lint"]
@@ -88711,7 +88817,7 @@ fn main(): i32 {
             self.assertEqual(run.returncode, 0, (tag, run.returncode, run.stdout, run.stderr))
 
     def test_std_crypto_x509_pay_for_what_you_use_doc_and_targets(self):
-        """G3.1: Pay-for-what-you-use linkage, downstream --doc-check, cruxc doc, and cross-target object emission."""
+        """G3.1: Pay-for-what-you-use linkage, downstream --doc-check, agni doc, and cross-target object emission."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1a. Program without x509/crypto (std::io + std::encoding::pem) pulls zero aws-lc / X509 / crypt32 symbols.
         plain_prog = self.fixture(
@@ -88798,7 +88904,7 @@ fn main(): i32 {
                 objects = sorted(out_dir.glob("cgu-*.o"))
                 self.assertTrue(objects and all(o.stat().st_size > 0 for o in objects), objects)
 
-        # 3. Downstream --doc-check (host + POSIX targets) and cruxc doc.
+        # 3. Downstream --doc-check (host + POSIX targets) and agni doc.
         for check_target in (None, "linux-x64", "macos-arm64"):
             with self.subTest(doc_target=check_target or "host"):
                 args = ["check", x509_prog, "--format", "json", "--doc-check"]
@@ -89678,7 +89784,7 @@ fn main(): i32 {
                     pass
 
     def test_std_net_dns_pay_for_what_you_use_doc_and_targets(self):
-        """G3.3: Pay-for-what-you-use isolation, downstream --doc-check, cruxc doc, and linux-x64 / macos-arm64 object emission."""
+        """G3.3: Pay-for-what-you-use isolation, downstream --doc-check, agni doc, and linux-x64 / macos-arm64 object emission."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1. Program importing std::net (TCP + UDP without dns) pulls zero std::net::dns or iphlpapi symbols.
         net_prog = self.fixture(
@@ -90806,7 +90912,7 @@ fn main(): i32 {
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
     def test_std_net_smtp_pay_for_what_you_use_doc_and_targets(self):
-        """G3.4: Pay-for-what-you-use isolation, downstream --doc-check, cruxc doc, and linux-x64 / macos-arm64 object emission."""
+        """G3.4: Pay-for-what-you-use isolation, downstream --doc-check, agni doc, and linux-x64 / macos-arm64 object emission."""
         EXE = ".exe" if os.name == "nt" else ""
         # 1. Program importing std::net (TCP + UDP without smtp) pulls zero std::net::smtp / Md5 / base64 symbols.
         net_prog = self.fixture(
